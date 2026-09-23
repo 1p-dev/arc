@@ -100,7 +100,7 @@ describe("a connected instance's speaker", () => {
   it("becomes one verified agent contact on the first message and is found, not made, after", async () => {
     await setUp("acme");
     const first = await resolveA2aSpeakerContact(connected());
-    expect(first).toEqual({ contactId: expect.any(String), isAgent: true });
+    expect(first).toEqual({ contactId: expect.any(String), channelId: expect.any(String), isAgent: true });
 
     const contact = getContact(first!.contactId)!;
     expect(contact).toMatchObject({

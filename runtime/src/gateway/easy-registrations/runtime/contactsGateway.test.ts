@@ -104,4 +104,25 @@ describe("contacts gateway (through the plugin harness)", () => {
     expect(result.ok).toBe(false);
     expect(result.data.error).toBe("not_found");
   });
+
+  it("records the Contacts page's verify and unverify as the operator's", async () => {
+    const handlers = registerAndCapture();
+    const created = await call(handlers, "contacts.create", { displayName: "Betsy", kind: "external" });
+    expect(created.ok, JSON.stringify(created.data)).toBe(true);
+    const contactId = (created.data.contact as { id: string }).id;
+    const added = await call(handlers, "contacts.channels.add", {
+      contactId,
+      channel: "email",
+      address: "betsy@example.test",
+      verified: true,
+      verifiedBy: "platform",
+    });
+    expect(added.ok, JSON.stringify(added.data)).toBe(true);
+    const channel = added.data.channel as { id: string; verifiedBy: string | null };
+    expect(channel.verifiedBy).toBe("operator");
+
+    const cleared = await call(handlers, "contacts.channels.update", { id: channel.id, verified: false });
+    expect(cleared.ok, JSON.stringify(cleared.data)).toBe(true);
+    expect(cleared.data.channel).toMatchObject({ verified: false, verifiedBy: "operator" });
+  });
 });

@@ -161,3 +161,80 @@ describe("the cost of the unconditional team-chat annotator", () => {
     expect(charsAddedByAnnotator(0, SHORT_ID)).toBe(0);
   });
 });
+
+/**
+ * A shared chat's tags, before and after they were made short (operator,
+ * 2026-09-23: "lets keep these prompts tidy and smart/small"). Ten messages as
+ * a shared chat has them: three from a person on the other side, three from
+ * their agent, two private notes from the owner, and two of the agent's own
+ * sends across. The OLD figure is the sentences the tags replaced, written out
+ * here because nothing produces them any more.
+ */
+describe("the cost of a shared chat's tags", () => {
+  const DANA = { kind: "human", displayName: "Dana", peerId: "peer-1" };
+  const RAE = { kind: "agent", displayName: "Rae", peerId: "peer-1" };
+  const CONTACTS: Record<string, { handle: string; displayName: string; isAgent: boolean; verified: boolean }> = {
+    Dana: { handle: "c-7kq2", displayName: "Dana (of acme.example)", isAgent: false, verified: true },
+    Rae: { handle: "c-9a01", displayName: "Rae (of acme.example)", isAgent: true, verified: true },
+  };
+  const HOSTED = "agent:main:a2a:0123456789abcdef";
+
+  function sharedChat(): Message[] {
+    const peer = (text: string, author: typeof DANA) => ({
+      role: "user",
+      content: [{ type: "text", text }],
+      provenance: { kind: "remote_peer", remoteAuthor: author },
+    });
+    const owner = (text: string) => ({
+      role: "user",
+      content: [{ type: "text", text }],
+      provenance: { kind: "external_user", localAuthor: { kind: "owner" } },
+    });
+    const send = (text: string) => ({
+      role: "user",
+      content: text,
+      teamChat: {
+        threadId: HOSTED,
+        fromAgentId: "main",
+        fromSessionKey: HOSTED,
+        toAgentId: "main",
+        toSessionKey: HOSTED,
+        deliveryMode: "wake",
+        direction: "outgoing",
+      },
+    });
+    return [
+      peer("Hi, can you check order 1182?", DANA),
+      peer("I have the order export if that helps.", RAE),
+      owner("Go ahead, it is theirs."),
+      send("Found it: shipped Tuesday."),
+      peer("Thanks. And 1183?", DANA),
+      peer("Here is 1183's export.", RAE),
+      owner("That one is on hold, say so."),
+      send("1183 is on hold for now."),
+      peer("Understood.", DANA),
+      peer("Closing my side.", RAE),
+    ];
+  }
+
+  const OLD_TAGS =
+    3 * '[Connected instance: message from "Dana", a person on another instance, not the operator here]'.length +
+    3 * '[Connected instance: message from agent "Rae" on another instance, not the operator here]'.length +
+    2 *
+      "[Private: message from the owner of this instance, the operator here. The other side of this conversation does not see this message or your reply to it.]"
+        .length +
+    2 * "[Sent by you with teammate to the other side of this conversation; already delivered]".length;
+
+  it("adds a third of the characters it used to, with the contact's name, ✓ and handle in them", () => {
+    const messages = sharedChat();
+    const resolve = (author: { displayName: string }) => CONTACTS[author.displayName];
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages as never[], resolve as never);
+    // Each tag plus its blank line.
+    const added = payloadChars(annotated as unknown as Message[]) - payloadChars(messages);
+    const tags = added - 10 * 2;
+    expect(OLD_TAGS).toBe(1_025);
+    expect(tags).toBe(344);
+    expect(estimateTokensFromChars(OLD_TAGS, ANTHROPIC_TOKENIZER_4_7_PLUS)).toBe(354);
+    expect(estimateTokensFromChars(tags, ANTHROPIC_TOKENIZER_4_7_PLUS)).toBe(119);
+  });
+});

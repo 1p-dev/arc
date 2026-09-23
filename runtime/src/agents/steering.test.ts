@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  buildMidTurnRemoteAuthorHeader,
   buildRemoteAuthorModelMarker,
+  MID_TURN_REMOTE_AUTHOR_HEADER,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
+  UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
 } from "../sessions/remote-author.js";
 import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
 import { stripEnvelope } from "../shared/chat-envelope.js";
@@ -66,11 +67,9 @@ describe("mid-turn steering", () => {
     const author = { kind: "human" as const, displayName: "Dana", peerId: "peer-1" };
     const wrapped = formatMidTurnSteerText("can you re-run the numbers?", "remote_peer", undefined, author);
     expect(wrapped).toBe(
-      `${buildMidTurnRemoteAuthorHeader(author)}\n\n${buildRemoteAuthorModelMarker(author)}\n\n` +
-        "can you re-run the numbers?",
+      `${MID_TURN_REMOTE_AUTHOR_HEADER}\n\n${buildRemoteAuthorModelMarker(author)}\n\ncan you re-run the numbers?`,
     );
-    expect(wrapped).toContain('"Dana", a person on a connected instance');
-    expect(wrapped).toContain("not the operator here");
+    expect(wrapped).toContain('[remote person "Dana"]');
     // The defect this source exists to close: anything that was not
     // `inter_session` rendered as the local user's own words.
     expect(wrapped).not.toContain("the user sent this");
@@ -81,10 +80,18 @@ describe("mid-turn steering", () => {
     const author = { kind: "agent" as const, displayName: "Rae", peerId: "peer-1" };
     const wrapped = formatMidTurnSteerText("here are the numbers", "remote_peer", undefined, author);
     expect(wrapped).toBe(
-      `${buildMidTurnRemoteAuthorHeader(author)}\n\n${buildRemoteAuthorModelMarker(author)}\n\nhere are the numbers`,
+      `${MID_TURN_REMOTE_AUTHOR_HEADER}\n\n${buildRemoteAuthorModelMarker(author)}\n\nhere are the numbers`,
     );
-    expect(wrapped).toContain('agent "Rae" on a connected instance');
+    expect(wrapped).toContain('[remote agent "Rae"]');
     expect(wrapped).not.toContain("the user sent this");
+  });
+
+  it("names the speaker's contact when the caller resolved one, and says the speaker once", () => {
+    const author = { kind: "agent" as const, displayName: "Rae", peerId: "peer-1" };
+    const contact = { handle: "c-7kq2", displayName: "Rae (of acme)", isAgent: true, verified: true };
+    const wrapped = formatMidTurnSteerText("done", "remote_peer", undefined, author, false, contact);
+    expect(wrapped).toBe(`${MID_TURN_REMOTE_AUTHOR_HEADER}\n\n[remote agent "Rae (of acme)" ✓ c-7kq2]\n\ndone`);
+    expect(wrapped.match(/Rae/g)).toHaveLength(1);
   });
 
   it("carries the remote author into a live run from the delivery's own provenance", () => {
@@ -105,10 +112,8 @@ describe("mid-turn steering", () => {
     ).toBe(true);
 
     const content = steerCustom.mock.calls[0]?.[0].content as string;
-    expect(content).toContain('[Mid-turn message from "Dana", a person on a connected instance');
-    expect(content).toContain(
-      '[Connected instance: message from "Dana", a person on another instance, not the operator here]',
-    );
+    expect(content).toContain(MID_TURN_REMOTE_AUTHOR_HEADER);
+    expect(content).toContain('[remote person "Dana"]');
     expect(content).not.toContain("the user sent this");
     expect(steerCustom.mock.calls[0]?.[0].details.source).toBe("remote_peer");
     // Attribution and nothing else: the visible transcript text stays clean.
@@ -158,13 +163,12 @@ describe("mid-turn steering", () => {
       } as never,
     });
     expect(steerCustom.mock.calls[0]?.[0].content).not.toContain(OWNER_PRIVATE_AUTHOR_MODEL_MARKER);
-    expect(steerCustom.mock.calls[0]?.[0].content).toContain("not the operator here");
+    expect(steerCustom.mock.calls[0]?.[0].content).toContain('[remote person "Dana"]');
   });
 
   it("degrades to an honest remote message when the peer sent no readable author", () => {
     const wrapped = formatMidTurnSteerText("ping", "remote_peer");
-    expect(wrapped).toBe(`${buildMidTurnRemoteAuthorHeader(undefined)}\n\nping`);
-    expect(wrapped).toContain("from another instance");
+    expect(wrapped).toBe(`${MID_TURN_REMOTE_AUTHOR_HEADER}\n\n${UNNAMED_REMOTE_AUTHOR_MODEL_MARKER}\n\nping`);
     expect(wrapped).not.toContain("the user sent this");
   });
 

@@ -1,0 +1,163 @@
+/**
+ * `contacts_manage` for remote parties: the two channels they arrive on, what
+ * a lookup shows about them, and who an agent's change to `verified` is
+ * recorded as. Real store, in-memory SQLite.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../../easy-db/orchestration-store.js";
+import { CONTACT_HANDLE_PATTERN } from "../../../flowdown/runtime/contact-handle.js";
+import {
+  addChannel,
+  CONNECTIONS_LIST_ID,
+  createContact,
+  createContactList,
+  deleteContact,
+  getChannel,
+  getContact,
+  resolveContactRef,
+} from "../../../flowdown/runtime/contacts.js";
+import { createContactsManageTool } from "./contactsAgentTools.js";
+
+type Result = { status: string; [k: string]: unknown };
+
+function tool(agentId?: string) {
+  const built = createContactsManageTool("default", agentId);
+  return (params: Record<string, unknown>) => built.execute("call", params) as Promise<Result>;
+}
+
+/** A remote party as the ingress creates one: in the connections list, unverified. */
+function seedVisitor() {
+  createContactList({ id: CONNECTIONS_LIST_ID, name: "Connections" });
+  const contact = createContact({
+    id: "contact_3f2a9b00000000000000000000000000",
+    listId: CONNECTIONS_LIST_ID,
+    displayName: "Visitor 3f2a9b",
+    kind: "external",
+    isAgent: false,
+    metadata: {
+      claimedName: "Visitor",
+      connection: { channel: "open-link", publicationId: "pub_1", name: "Support" },
+    },
+  });
+  const channel = addChannel({ contactId: contact.id, channel: "open-link", address: "pub_1/3f2a9bdeadbeef" });
+  return { contact, channel };
+}
+
+beforeEach(() => {
+  setDbPathForTests(":memory:");
+});
+
+afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
+});
+
+describe("contacts_manage for remote parties", () => {
+  it("lists them with isAgent, the handle and each channel's trust bit, and no connection ids", async () => {
+    const { contact } = seedVisitor();
+    const listed = await tool("bay")({ action: "list", listId: CONNECTIONS_LIST_ID });
+    expect(listed.status).toBe("ok");
+    const [row] = listed.contacts as Array<Record<string, unknown>>;
+    expect(row).toMatchObject({ id: contact.id, handle: contact.handle, isAgent: false });
+    const [channel] = row.channels as Array<Record<string, unknown>>;
+    expect(channel).toMatchObject({ channel: "open-link", verified: false, verifiedBy: null, verifiedAt: null });
+    // How they reached us is not something to show a model.
+    expect(channel).not.toHaveProperty("address");
+    expect(row.metadata).toEqual({ claimedName: "Visitor", connection: { channel: "open-link", name: "Support" } });
+    expect(JSON.stringify(listed)).not.toContain("3f2a9bdeadbeef");
+    // The agent-or-person filter.
+    const agents = await tool("bay")({ action: "list", listId: CONNECTIONS_LIST_ID, isAgent: true });
+    expect(agents.contacts).toEqual([]);
+  });
+
+  it("gets one by the handle a chat label shows, and renames and tags it", async () => {
+    const { contact } = seedVisitor();
+    const got = await tool("bay")({ action: "contact.get", id: contact.handle });
+    expect(got.status).toBe("ok");
+    expect(got.contact).toMatchObject({ id: contact.id, handle: contact.handle });
+
+    const renamed = await tool("bay")({
+      action: "contact.update",
+      id: contact.handle,
+      displayName: "Betsy (order 1182)",
+      tags: ["customer"],
+    });
+    expect(renamed.status).toBe("ok");
+    expect(getContact(contact.id)).toMatchObject({ displayName: "Betsy (order 1182)", tags: ["customer"] });
+
+    const missing = await tool("bay")({ action: "contact.get", id: "c-0000" });
+    expect(missing).toMatchObject({ status: "error", error: "not_found" });
+  });
+
+  it("records an agent's verify and unverify as that agent, whatever the arguments claim", async () => {
+    const { channel } = seedVisitor();
+    const verified = await tool("bay")({
+      action: "channel.update",
+      id: channel.id,
+      verified: true,
+      // Not a parameter: the tool context names the caller.
+      verifiedBy: "platform",
+    });
+    expect(verified.status).toBe("ok");
+    const afterVerify = getChannel(channel.id);
+    expect(afterVerify).toMatchObject({ verified: true, verifiedBy: "agent:bay" });
+    expect(afterVerify?.verifiedAt).toBeTruthy();
+
+    // A patch that does not touch the bit leaves the audit pair alone.
+    await tool("other")({ action: "channel.update", id: channel.id, priority: 3 });
+    expect(getChannel(channel.id)).toMatchObject({ verified: true, verifiedBy: "agent:bay" });
+
+    const cleared = await tool("other")({ action: "channel.update", id: channel.id, verified: false });
+    expect(cleared.status).toBe("ok");
+    expect(getChannel(channel.id)).toMatchObject({ verified: false, verifiedBy: "agent:other" });
+  });
+
+  it("accepts the a2a and open-link channels on channel.add, verified by the calling agent", async () => {
+    const { contact } = seedVisitor();
+    const added = await tool("bay")({
+      action: "channel.add",
+      contactId: contact.handle,
+      channel: "a2a",
+      address: "key_1/subjectsubjectsubject",
+      verified: true,
+    });
+    expect(added.status).toBe("ok");
+    expect(added.channel).toMatchObject({ contactId: contact.id, verified: true, verifiedBy: "agent:bay" });
+  });
+});
+
+describe("contact handles", () => {
+  it("issues every contact a short handle that no other contact has held", () => {
+    const handles = new Set<string>();
+    for (let i = 0; i < 200; i += 1) {
+      const contact = createContact({ displayName: `Person ${i}`, kind: "external" });
+      expect(contact.handle).toMatch(CONTACT_HANDLE_PATTERN);
+      expect(contact.handle).toMatch(/^c-[0-9a-z]{4}$/);
+      handles.add(contact.handle);
+      expect(resolveContactRef(contact.handle)).toBe(contact.id);
+      expect(resolveContactRef(contact.id)).toBe(contact.id);
+    }
+    expect(handles.size).toBe(200);
+  });
+
+  it("never hands a deleted contact's handle to anybody else", () => {
+    const gone = createContact({ displayName: "Gone", kind: "external" });
+    deleteContact(gone.id);
+    expect(resolveContactRef(gone.handle)).toBeNull();
+    const issued = getOrchestrationDb().prepare("SELECT 1 FROM contact_handles WHERE handle = ?").get(gone.handle);
+    expect(issued).toBeTruthy();
+  });
+
+  it("gives a row from before handles one the first time it is read, and keeps it", () => {
+    const contact = createContact({ displayName: "Old", kind: "external" });
+    getOrchestrationDb().prepare("UPDATE contacts SET handle = NULL WHERE id = ?").run(contact.id);
+    const first = getContact(contact.id)?.handle;
+    expect(first).toMatch(CONTACT_HANDLE_PATTERN);
+    expect(first).not.toBe(contact.handle);
+    expect(getContact(contact.id)?.handle).toBe(first);
+  });
+});

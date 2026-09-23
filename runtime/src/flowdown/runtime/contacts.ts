@@ -27,6 +27,7 @@ import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from ".
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { CONTACT_HANDLE_PATTERN, issueContactHandle } from "./contact-handle.js";
 import { type Contact, type ContactChannel, type ContactKind, type ContactList, type ContactRef } from "./types.js";
 
 /**
@@ -60,6 +61,18 @@ export const CONNECTIONS_LIST_ID = "list_connections";
 /** The list's name, unless an operator already has a list called that. */
 export const CONNECTIONS_LIST_NAME = "Connections";
 
+/**
+ * Who set or cleared a channel's `verified`, as `verifiedBy` records it. The
+ * platform, when it proved the address itself; the operator, from the
+ * Contacts page; an agent, through `contacts_manage`, by its id from the
+ * trusted tool context. Never taken from an argument.
+ */
+export const PLATFORM_VERIFIER = "platform";
+export const OPERATOR_VERIFIER = "operator";
+export function agentVerifier(agentId: string | undefined): string {
+  return `agent:${agentId?.trim() || "unknown"}`;
+}
+
 // ---------------------------------------------------------------------------
 // Row marshalling
 // ---------------------------------------------------------------------------
@@ -72,6 +85,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const tags = Array.isArray(tagsParsed) ? tagsParsed.filter((v): v is string => typeof v === "string") : [];
   return {
     id: String(row.id),
+    handle: handleOf(row),
     listId: (row.listId as string | null) ?? MAIN_LIST_ID,
     workspaceId: textFromUnknown(row.workspaceId ?? DEFAULT_CONTACTS_WORKSPACE_ID),
     displayName: String(row.displayName),
@@ -84,6 +98,23 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     createdAt: String(row.createdAt),
     updatedAt: String(row.updatedAt),
   };
+}
+
+/**
+ * The row's handle, issuing one the first time a row without one is read: a
+ * contact from before handles existed, or restored from a bundle that did not
+ * carry one. One write per such row, ever; a writer that lost the race reads
+ * the winner's.
+ */
+function handleOf(row: Row): string {
+  if (typeof row.handle === "string" && row.handle) {
+    return row.handle;
+  }
+  const db = getDb();
+  const id = String(row.id);
+  db.prepare("UPDATE contacts SET handle = ? WHERE id = ? AND handle IS NULL").run(issueContactHandle(db), id);
+  const stored = db.prepare("SELECT handle FROM contacts WHERE id = ?").get(id) as { handle?: unknown } | undefined;
+  return typeof stored?.handle === "string" ? stored.handle : "";
 }
 
 function rowToChannel(row: Row): ContactChannel {
@@ -153,26 +184,26 @@ export function createContact(input: CreateContactInput): Contact {
   const listId = input.listId?.trim() || MAIN_LIST_ID;
   const workspaceId = input.workspaceId?.trim() || DEFAULT_CONTACTS_WORKSPACE_ID;
   const now = nowIso();
-  getDb()
-    .prepare(
-      `INSERT INTO contacts (id, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      ...sqlParams(
-        id,
-        listId,
-        workspaceId,
-        input.displayName,
-        input.kind,
-        input.isAgent ? 1 : 0,
-        input.isPrimary ? 1 : 0,
-        input.metadata == null ? null : JSON.stringify(input.metadata),
-        JSON.stringify(input.tags ?? []),
-        now,
-        now,
-      ),
-    );
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    ...sqlParams(
+      id,
+      issueContactHandle(db, now),
+      listId,
+      workspaceId,
+      input.displayName,
+      input.kind,
+      input.isAgent ? 1 : 0,
+      input.isPrimary ? 1 : 0,
+      input.metadata == null ? null : JSON.stringify(input.metadata),
+      JSON.stringify(input.tags ?? []),
+      now,
+      now,
+    ),
+  );
   const created = getContact(id);
   if (!created) {
     throw new Error(`createContact: row ${id} not visible after insert`);
@@ -242,6 +273,78 @@ export function deleteContact(id: string): boolean {
   // Channel rows cascade via ON DELETE CASCADE.
   const result = getDb().prepare("DELETE FROM contacts WHERE id = ?").run(id);
   return Number(result.changes) > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Handles
+// ---------------------------------------------------------------------------
+
+/**
+ * The contact id a handle (`c-7kq2`) or an id names, or null when nobody has
+ * it. The one place a handle is turned back into a row: every surface that
+ * takes a contact accepts either. One indexed read.
+ */
+export function resolveContactRef(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const row = CONTACT_HANDLE_PATTERN.test(trimmed)
+    ? (getDb().prepare("SELECT id FROM contacts WHERE handle = ?").get(trimmed) as Row | undefined)
+    : (getDb().prepare("SELECT id FROM contacts WHERE id = ?").get(trimmed) as Row | undefined);
+  return typeof row?.id === "string" ? row.id : null;
+}
+
+/**
+ * The handle a restored contact may keep: its own from the bundle when no
+ * other contact here holds it (recorded as issued, so it is never drawn for
+ * anyone else), otherwise null and a fresh one is issued on first read. A
+ * restore writes rows with INSERT OR REPLACE, so a colliding handle kept as
+ * it came would silently replace the contact that holds it.
+ */
+export function adoptRestoredContactHandle(value: unknown): string | null {
+  if (typeof value !== "string" || !CONTACT_HANDLE_PATTERN.test(value)) {
+    return null;
+  }
+  const db = getDb();
+  if (db.prepare("SELECT 1 FROM contacts WHERE handle = ?").get(value)) {
+    return null;
+  }
+  db.prepare("INSERT OR IGNORE INTO contact_handles (handle, issuedAt) VALUES (?, ?)").run(value, nowIso());
+  return value;
+}
+
+/** What a shared chat's tag says about one speaker, read by primary key. */
+export type ContactModelLabel = {
+  handle: string;
+  displayName: string;
+  isAgent: boolean;
+  /** The named channel is verified; false when no channel was named or it is gone. */
+  verified: boolean;
+};
+
+/**
+ * One contact's handle, name, agent-or-person and one channel's trust bit, in
+ * one point read. For the per-turn tag resolver, which asks once per speaker.
+ */
+export function readContactModelLabel(contactId: string, channelId?: string): ContactModelLabel | null {
+  const row = getDb()
+    .prepare(
+      `SELECT c.id AS id, c.handle AS handle, c.displayName AS displayName, c.isAgent AS isAgent,
+              ch.verified AS verified
+         FROM contacts c LEFT JOIN contact_channels ch ON ch.id = ? AND ch.contactId = c.id
+        WHERE c.id = ?`,
+    )
+    .get(...sqlParams(channelId ?? null, contactId)) as Row | undefined;
+  if (!row) {
+    return null;
+  }
+  return {
+    handle: handleOf(row),
+    displayName: String(row.displayName),
+    isAgent: Number(row.isAgent) === 1,
+    verified: Number(row.verified) === 1,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -844,11 +947,12 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
         const contactId = `contact_${ulid()}`;
         const channelId = `cch_${ulid()}`;
         db.prepare(
-          `INSERT INTO contacts (id, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
+          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
         ).run(
           ...sqlParams(
             contactId,
+            issueContactHandle(db, now),
             CONNECTIONS_LIST_ID,
             DEFAULT_CONTACTS_WORKSPACE_ID,
             input.create.displayName,

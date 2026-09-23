@@ -26,12 +26,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import {
-  buildMidTurnRemoteAuthorHeader,
   buildRemoteAuthorModelMarker,
   buildVisitorRemoteAuthor,
   normalizeTeamChatRemoteAuthor,
   REMOTE_AUTHOR_MARKER_LINE,
-  VISITOR_AUTHOR_MODEL_MARKER,
   VISITOR_REMOTE_AUTHOR_DISPLAY_NAME,
 } from "../../sessions/remote-author.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
@@ -116,23 +114,30 @@ describe("the visitor author", () => {
     expect(normalizeTeamChatRemoteAuthor({ kind: "stranger", displayName: "x", peerId: "@open" })).toBeUndefined();
   });
 
-  it("gets a marker that says public link and says it without quoting anybody", () => {
+  it("gets a tag that quotes nothing the visitor wrote", () => {
+    // Without a contact: this instance's own constant, and nothing else.
     const marker = buildRemoteAuthorModelMarker(buildVisitorRemoteAuthor({ peerId: "@open" }));
-    expect(marker).toBe(VISITOR_AUTHOR_MODEL_MARKER);
-    expect(marker).toContain("public link");
-    expect(marker).toContain("not the operator here");
-    // NOT the other instance's sentence, which would be the one untrue line in
-    // the turn: nobody paired, nobody signed, there is no instance out there.
-    expect(marker).not.toContain("another instance");
-    expect(marker).not.toContain("Connected instance");
+    expect(marker).toBe(`[remote person ${JSON.stringify(VISITOR_REMOTE_AUTHOR_DISPLAY_NAME)}]`);
+    // With one: the name this instance gave the contact, and what the caller
+    // declared only as agent-or-person. Never a ✓: a public link's channel is
+    // never verified by the platform.
+    expect(
+      buildRemoteAuthorModelMarker(buildVisitorRemoteAuthor({ peerId: "@open" }), {
+        handle: "c-9a01",
+        displayName: "Visitor 3f2a9b",
+        isAgent: true,
+        verified: false,
+      }),
+    ).toBe('[remote agent "Visitor 3f2a9b" c-9a01]');
 
-    // THE POSITIVE CONTROL. Both older markers still say what they said, so a
-    // change that emptied this function would not pass the assertions above.
+    // THE POSITIVE CONTROL. A connected instance's speakers are tagged with
+    // their claimed names, so a change that emptied this function would not
+    // pass the assertions above.
     expect(buildRemoteAuthorModelMarker({ kind: "human", displayName: "Dana", peerId: "p1" })).toBe(
-      '[Connected instance: message from "Dana", a person on another instance, not the operator here]',
+      '[remote person "Dana"]',
     );
     expect(buildRemoteAuthorModelMarker({ kind: "agent", displayName: "Rae", peerId: "p1" })).toBe(
-      '[Connected instance: message from agent "Rae" on another instance, not the operator here]',
+      '[remote agent "Rae"]',
     );
   });
 
@@ -147,20 +152,12 @@ describe("the visitor author", () => {
     // The matcher exists so the annotator does not mark a message twice and the
     // prose stripper does not publish a marker back. Both would break if it
     // matched a line the model merely wrote about one.
-    expect(REMOTE_AUTHOR_MARKER_LINE.test("[Public link: message from an anonymous visitor]")).toBe(false);
-    expect(REMOTE_AUTHOR_MARKER_LINE.test(`x ${VISITOR_AUTHOR_MODEL_MARKER}`)).toBe(false);
-  });
-
-  it("gets a mid-turn header that does not claim another instance", () => {
-    const header = buildMidTurnRemoteAuthorHeader(buildVisitorRemoteAuthor({ peerId: "@open" }));
-    expect(header).toContain("an anonymous visitor on this agent's public link");
-    expect(header).toContain("a message from a stranger on a public link");
-    expect(header).toContain("not as your operator's");
-    expect(header).not.toContain("from another instance");
-    // The control: a paired human still gets the connected-instance sentence.
-    expect(buildMidTurnRemoteAuthorHeader({ kind: "human", displayName: "Dana", peerId: "p1" })).toContain(
-      "a message from another instance",
-    );
+    expect(REMOTE_AUTHOR_MARKER_LINE.test("[remote visitor]")).toBe(false);
+    expect(
+      REMOTE_AUTHOR_MARKER_LINE.test(
+        `x ${buildRemoteAuthorModelMarker(buildVisitorRemoteAuthor({ peerId: "@open" }))}`,
+      ),
+    ).toBe(false);
   });
 });
 

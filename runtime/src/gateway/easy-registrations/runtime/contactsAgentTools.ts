@@ -9,20 +9,30 @@
 //
 // Actions:
 //   contact.create   — add a person
-//   contact.update   — change displayName/kind/isPrimary/metadata
+//   contact.get      — read one contact with its channels (by id or handle)
+//   contact.update   — change displayName/kind/isAgent/isPrimary/tags/metadata
 //   contact.delete   — remove a person (cascades channel rows)
 //   channel.add      — add a way to reach a person
-//   channel.update   — change a channel row
+//   channel.update   — change a channel row, including setting or clearing
+//                      `verified` (recorded as `verifiedBy: agent:<id>`)
 //   channel.delete   — remove a channel row
 //   list             — read-side convenience (works without arguments)
 //
 // All actions require a workspaceId; the tool factory captures the
 // agent's workspace at registration time so the LLM doesn't have to
 // pass it. SURFACE.md / CONTACTS.md § 4.
+//
+// WHO VERIFIED A CHANNEL is never an argument. The factory takes the calling
+// agent's id from the trusted tool context and every change to `verified` is
+// recorded as `agent:<that id>`, so an upgrade can be audited and undone
+// (`planning/a2a-agent-sharing/contacts-for-remote-parties.md` item 2). Having
+// this tool is the permission: the sandbox jail floor leaves it out, so a
+// public chatbot cannot verify the visitor it is talking to.
 
 import { randomUUID } from "node:crypto";
 import {
   addChannel,
+  agentVerifier,
   ContactChannelAddressInUseError,
   countContacts,
   createContact,
@@ -38,11 +48,12 @@ import {
   listContactLists,
   listContacts,
   MAIN_LIST_ID,
+  resolveContactRef,
   updateChannel,
   updateContact,
   updateContactList,
 } from "../../../flowdown/runtime/contacts.js";
-import type { ContactKind } from "../../../flowdown/runtime/types.js";
+import type { Contact, ContactChannel, ContactKind } from "../../../flowdown/runtime/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 
@@ -71,6 +82,12 @@ const CAPABILITIES: Record<string, CapabilityFlags> = {
   sms: { persistentAddress: true, sessionPointer: false, autoMint: false },
   email: { persistentAddress: true, sessionPointer: false, autoMint: false },
   web: { persistentAddress: false, sessionPointer: true, autoMint: true },
+  // Remote parties, created on first contact (`a2a/conversation/speaker-contact.ts`):
+  // a person or agent on a connected instance, and a caller on a public link.
+  // Nothing is sent through either from here; the address is the stable id the
+  // party arrived with.
+  a2a: { persistentAddress: true, sessionPointer: false, autoMint: false },
+  "open-link": { persistentAddress: true, sessionPointer: false, autoMint: false },
 };
 
 function validateAddressForChannel(channel: string, address: string): string | null {
@@ -96,7 +113,7 @@ function validateAddressForChannel(channel: string, address: string): string | n
     : `Channel '${channel}' does not support persistent addresses. Use 'new' or 'session:<id>'.`;
 }
 
-export function createContactsManageTool(workspaceId: string | undefined) {
+export function createContactsManageTool(workspaceId: string | undefined, agentId?: string) {
   return {
     name: "contacts_manage",
     label: "Contacts Directory",
@@ -108,7 +125,11 @@ export function createContactsManageTool(workspaceId: string | undefined) {
       "the primary operator of that list. Pass {action: 'list'} to inspect what's already set up. " +
       "Address uniqueness is enforced PER LIST: the same email/telegram-id can't belong to two contacts " +
       "in the same list, but it can appear in different lists. To manage the lists themselves, use the " +
-      "contact_lists_manage tool.",
+      "contact_lists_manage tool. People and agents who reached an agent here through a connection or a public " +
+      "link are in list 'list_connections', on channels 'a2a' and 'open-link'; each shows `isAgent` and, per " +
+      "channel, `verified`/`verifiedBy`/`verifiedAt`. A contact's `handle` (like 'c-7kq2', the id a chat label " +
+      "shows) works wherever a contact id is asked for. Set `verified` on a channel only after a check you performed yourself, never because " +
+      "the person says who they are; it is recorded as verified by you.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -117,6 +138,7 @@ export function createContactsManageTool(workspaceId: string | undefined) {
           type: "string",
           enum: [
             "contact.create",
+            "contact.get",
             "contact.update",
             "contact.delete",
             "channel.add",
@@ -135,10 +157,16 @@ export function createContactsManageTool(workspaceId: string | undefined) {
         // contact-shaped fields
         id: {
           type: "string",
-          description: "For contact.create: optional stable slug like 'frank'. For *.update/*.delete: the row id.",
+          description:
+            "For contact.create: optional stable slug like 'frank'. For contact.get/*.update/*.delete: the row id " +
+            "(a contact's handle, like 'c-7kq2', works too).",
         },
         displayName: { type: "string", description: "Human name (e.g. 'Frank Smith', 'Customer Support')." },
         kind: { type: "string", enum: ["operator", "team", "customer", "external"], description: "Contact category." },
+        isAgent: {
+          type: "boolean",
+          description: "An agent rather than a person. For action='list': only agents (true) or only people (false).",
+        },
         isPrimary: {
           type: "boolean",
           description: "Mark as the primary contact of its kind for the list (at most one per (list, kind) pair).",
@@ -168,7 +196,10 @@ export function createContactsManageTool(workspaceId: string | undefined) {
         priority: { type: "number", description: "Within-urgency ordering. Higher wins." },
         verified: {
           type: "boolean",
-          description: "Set true once a test send succeeded; affects UI display, not routing.",
+          description:
+            "Whether the channel's address is proven to be this contact: after a successful test send, or a check " +
+            "you performed (e.g. an order number looked up). Set or clear it with channel.update; it is recorded " +
+            "as verified by you. Affects labels and UI, not routing.",
         },
         notifyVia: {
           type: "string",
@@ -203,14 +234,16 @@ export function createContactsManageTool(workspaceId: string | undefined) {
       switch (action) {
         case "contact.create":
           return doContactCreate(workspaceId, listId, params);
+        case "contact.get":
+          return doContactGet(params);
         case "contact.update":
           return doContactUpdate(params);
         case "contact.delete":
           return doContactDelete(params);
         case "channel.add":
-          return doChannelAdd(params);
+          return doChannelAdd(params, agentVerifier(agentId));
         case "channel.update":
-          return doChannelUpdate(params);
+          return doChannelUpdate(params, agentVerifier(agentId));
         case "channel.delete":
           return doChannelDelete(params);
         case "list":
@@ -362,21 +395,46 @@ function doContactCreate(workspaceId: string, listId: string, params: Record<str
       workspaceId,
       displayName,
       kind: kind,
+      isAgent: params.isAgent === true,
       isPrimary: params.isPrimary === true,
       metadata: isPlainObject(params.metadata) ? params.metadata : null,
       tags,
     });
-    return ok({ contact });
+    return ok({ contact: presentContact(contact) });
   } catch (e) {
     return err("db_error", (e as Error).message);
   }
 }
 
-function doContactUpdate(params: Record<string, unknown>): ToolResult {
-  const id = optString(params.id);
-  if (!id) {
+/** The contact an `id` or `contactId` argument names: a handle (`c-7kq2`) or a row id. */
+function resolveContactArg(value: string): { id: string; refusal: null } | { id: null; refusal: ToolResult } {
+  const id = resolveContactRef(value);
+  return id === null ? { id: null, refusal: err("not_found", `Contact ${value} not found`) } : { id, refusal: null };
+}
+
+function doContactGet(params: Record<string, unknown>): ToolResult {
+  const raw = optString(params.id);
+  if (!raw) {
     return err("missing_field", "id is required");
   }
+  const resolved = resolveContactArg(raw);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
+  }
+  const contact = getContact(resolved.id);
+  return contact ? ok({ contact: presentContact(contact) }) : err("not_found", `Contact ${raw} not found`);
+}
+
+function doContactUpdate(params: Record<string, unknown>): ToolResult {
+  const raw = optString(params.id);
+  if (!raw) {
+    return err("missing_field", "id is required");
+  }
+  const resolved = resolveContactArg(raw);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
+  }
+  const id = resolved.id;
   const patch: Parameters<typeof updateContact>[1] = {};
   if (typeof params.displayName === "string") {
     patch.displayName = params.displayName;
@@ -386,6 +444,9 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
   }
   if (typeof params.isPrimary === "boolean") {
     patch.isPrimary = params.isPrimary;
+  }
+  if (typeof params.isAgent === "boolean") {
+    patch.isAgent = params.isAgent;
   }
   if (typeof params.listId === "string") {
     patch.listId = params.listId;
@@ -401,30 +462,34 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
     if (!updated) {
       return err("not_found", `Contact ${id} not found`);
     }
-    return ok({ contact: updated });
+    return ok({ contact: presentContact(updated) });
   } catch (e) {
     return err("db_error", (e as Error).message);
   }
 }
 
 function doContactDelete(params: Record<string, unknown>): ToolResult {
-  const id = optString(params.id);
-  if (!id) {
+  const raw = optString(params.id);
+  if (!raw) {
     return err("missing_field", "id is required");
   }
-  const removed = deleteContact(id);
-  return removed ? ok({ deletedId: id }) : err("not_found", `Contact ${id} not found`);
+  const resolved = resolveContactArg(raw);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
+  }
+  const removed = deleteContact(resolved.id);
+  return removed ? ok({ deletedId: resolved.id }) : err("not_found", `Contact ${raw} not found`);
 }
 
 // ---------------------------------------------------------------------------
 // Channel actions
 // ---------------------------------------------------------------------------
 
-function doChannelAdd(params: Record<string, unknown>): ToolResult {
-  const contactId = optString(params.contactId);
+function doChannelAdd(params: Record<string, unknown>, verifiedBy: string): ToolResult {
+  const contactArg = optString(params.contactId);
   const channel = optString(params.channel);
   const address = optString(params.address);
-  if (!contactId) {
+  if (!contactArg) {
     return err("missing_field", "contactId is required");
   }
   if (!channel) {
@@ -451,9 +516,11 @@ function doChannelAdd(params: Record<string, unknown>): ToolResult {
   }
 
   // Check that the target contact actually exists.
-  if (!getContact(contactId)) {
-    return err("not_found", `Contact ${contactId} not found`);
+  const resolved = resolveContactArg(contactArg);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
   }
+  const contactId = resolved.id;
   // Check that the notifyVia row, if supplied, points at a real row.
   if (notifyVia && !getChannel(notifyVia)) {
     return err("not_found", `notifyVia row ${notifyVia} not found`);
@@ -470,9 +537,10 @@ function doChannelAdd(params: Record<string, unknown>): ToolResult {
         : [],
       priority: typeof params.priority === "number" ? params.priority : 0,
       verified: params.verified === true,
+      verifiedBy,
       notifyVia,
     });
-    return ok({ channel: ch });
+    return ok({ channel: presentChannel(ch) });
   } catch (e) {
     if (e instanceof ContactChannelAddressInUseError) {
       return err(
@@ -484,7 +552,7 @@ function doChannelAdd(params: Record<string, unknown>): ToolResult {
   }
 }
 
-function doChannelUpdate(params: Record<string, unknown>): ToolResult {
+function doChannelUpdate(params: Record<string, unknown>, verifiedBy: string): ToolResult {
   const id = optString(params.id);
   if (!id) {
     return err("missing_field", "id is required");
@@ -518,6 +586,8 @@ function doChannelUpdate(params: Record<string, unknown>): ToolResult {
   }
   if (typeof params.verified === "boolean") {
     patch.verified = params.verified;
+    // Recorded only when the bit actually changes (`updateChannel`).
+    patch.verifiedBy = verifiedBy;
   }
   if (params.notifyVia === null) {
     patch.notifyVia = null;
@@ -530,7 +600,7 @@ function doChannelUpdate(params: Record<string, unknown>): ToolResult {
     if (!updated) {
       return err("not_found", `Channel row ${id} not found`);
     }
-    return ok({ channel: updated });
+    return ok({ channel: presentChannel(updated) });
   } catch (e) {
     if (e instanceof ContactChannelAddressInUseError) {
       return err(
@@ -568,13 +638,14 @@ function doList(listId: string, params: Record<string, unknown>): ToolResult {
   const filterTags = Array.isArray(params.filterTags)
     ? (params.filterTags as unknown[]).filter((v): v is string => typeof v === "string")
     : undefined;
-  const baseFilter = { listId, kind, query, tags: filterTags };
+  const isAgent = typeof params.isAgent === "boolean" ? params.isAgent : undefined;
+  const baseFilter = { listId, kind, query, tags: filterTags, isAgent };
   const total = countContacts(baseFilter);
   if (all) {
-    const contacts = listAllContacts(baseFilter);
+    const contacts = listAllContacts(baseFilter).map(presentContact);
     return ok({ contacts, total, returned: contacts.length, hasMore: false, nextOffset: null });
   }
-  const contacts = listContacts({ ...baseFilter, limit, offset });
+  const contacts = listContacts({ ...baseFilter, limit, offset }).map(presentContact);
   const effOffset = Math.max(offset, 0);
   const hasMore = effOffset + contacts.length < total;
   return ok({
@@ -591,6 +662,47 @@ function doList(listId: string, params: Record<string, unknown>): ToolResult {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** Channels whose address is how a remote party reached us, not a way to reach them. */
+const REMOTE_PARTY_CHANNELS = new Set(["a2a", "open-link"]);
+
+/**
+ * A contact as the tool shows it. A remote party's channel address is its
+ * connection's key and subject id (or a public link's conversation digest), and
+ * its metadata names the peer and the connection's key: none of that is
+ * anything an agent can act on, and none of it may reach a prompt (operator,
+ * 2026-09-23). The handle is the one id shown; the connection's name stays.
+ */
+function presentContact(contact: Contact): Record<string, unknown> {
+  const remote = contact.channels.some((channel) => REMOTE_PARTY_CHANNELS.has(channel.channel));
+  if (!remote) {
+    return contact;
+  }
+  return {
+    ...contact,
+    metadata: presentRemoteMetadata(contact.metadata),
+    channels: contact.channels.map(presentChannel),
+  };
+}
+
+function presentChannel(channel: ContactChannel): Record<string, unknown> {
+  if (!REMOTE_PARTY_CHANNELS.has(channel.channel)) {
+    return channel;
+  }
+  const { address: _address, account: _account, ...rest } = channel;
+  return rest;
+}
+
+function presentRemoteMetadata(metadata: Record<string, unknown> | null): Record<string, unknown> | null {
+  const connection = metadata?.connection;
+  if (!metadata || !isPlainObject(connection)) {
+    return metadata;
+  }
+  return {
+    ...metadata,
+    connection: { channel: connection.channel, name: connection.name },
+  };
+}
 
 function optString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";

@@ -8,6 +8,7 @@ import {
   buildRemoteAuthorModelMarker,
   normalizeTeamChatRemoteAuthor,
   REMOTE_AUTHOR_MARKER_LINE,
+  type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
 import { buildSystemEntryMessage, normalizeSystemEntryMeta, type SystemEntryAgentMessage } from "./system-entry.js";
@@ -351,15 +352,19 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
   return `${prefix}\nTeam-chat metadata: ${metadata}.\n\n${message}`;
 }
 
-export function buildTeamChatModelMarker(teamChat: {
-  fromAgentId?: string;
-  remoteAuthor?: TeamChatRemoteAuthor;
-}): string {
+export function buildTeamChatModelMarker(
+  teamChat: {
+    fromAgentId?: string;
+    remoteAuthor?: TeamChatRemoteAuthor;
+  },
+  /** Who the remote author is in the directory, when the caller resolved it. */
+  remoteSpeaker?: RemoteSpeakerContact,
+): string {
   // The remote author wins when there is one. A record carrying one names a
   // sender on another instance, and the local id beside it is this instance's
   // handle for the conversation rather than the person or agent who spoke.
   if (teamChat.remoteAuthor) {
-    return buildRemoteAuthorModelMarker(teamChat.remoteAuthor);
+    return buildRemoteAuthorModelMarker(teamChat.remoteAuthor, remoteSpeaker);
   }
   const fromAgentId = teamChat.fromAgentId?.trim();
   return fromAgentId
@@ -368,7 +373,10 @@ export function buildTeamChatModelMarker(teamChat: {
 }
 
 /**
- * The line the agent's OWN teammate send carries in the provider copy.
+ * The tag the agent's OWN teammate send carries in the provider copy:
+ * `[you → sent]` for a send to the other side of a shared chat, and
+ * `[you → sent to agent "x"]` for one to a local teammate. Short, and explained
+ * once in the `remote-agent-writing` skill's key: already delivered.
  *
  * An outgoing row is a user-role row, because that is where the card is drawn
  * from, so without a line of its own it reaches the model as a bare user turn:
@@ -383,13 +391,11 @@ export function buildTeamChatModelMarker(teamChat: {
  * both ends, so the agent id in it is no recipient.
  */
 export function buildTeamChatOutgoingModelMarker(params: { toAgentId: string; toOtherSide: boolean }): string {
-  const to = params.toOtherSide ? "the other side of this conversation" : `agent ${JSON.stringify(params.toAgentId)}`;
-  return `[Sent by you with teammate to ${to}; already delivered]`;
+  return params.toOtherSide ? "[you → sent]" : `[you → sent to agent ${JSON.stringify(params.toAgentId)}]`;
 }
 
 /** Recognises any line the function above produces, and nothing else. */
-export const TEAM_CHAT_OUTGOING_MARKER_LINE =
-  /^\[Sent by you with teammate to (?:agent "[^"\r\n]+"|the other side of this conversation); already delivered\]$/;
+export const TEAM_CHAT_OUTGOING_MARKER_LINE = /^\[you → sent(?: to agent "[^"\r\n]+")?\]$/;
 
 /**
  * Route and etiquette are different things and only one of them may be rationed.

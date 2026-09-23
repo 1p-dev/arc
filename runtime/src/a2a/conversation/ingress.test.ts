@@ -825,8 +825,8 @@ describe("receiving a peer's message", () => {
         verifiedBy: "platform",
       });
       expect(contacts).toEqual([
-        { contactId: filed[0]?.id, isAgent: true },
-        { contactId: filed[0]?.id, isAgent: true },
+        { contactId: filed[0]?.id, channelId: filed[0]?.channels[0]?.id, isAgent: true },
+        { contactId: filed[0]?.id, channelId: filed[0]?.channels[0]?.id, isAgent: true },
       ]);
     });
 

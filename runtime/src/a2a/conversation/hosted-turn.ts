@@ -185,7 +185,9 @@ export function buildA2aSharedChatReminder(hostedSessionKey: string): string {
   const send = isAgentJailed(hostedSessionKey.split(":")[1])
     ? `${A2A_REMOTE_SEND_TOOL}(message="...")`
     : `teammate(action="send", sessionKey=${JSON.stringify(hostedSessionKey)}, message="...")`;
-  return `[Shared chat: the other side sees only what you send with ${send}; your ordinary reply stays here with your operator; the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply to what you send]`;
+  // One short sentence (operator, 2026-09-23); what the tags mean is the
+  // skill's key, and the skill is in the prompt already.
+  return `[Shared chat: only what you send with ${send} reaches the other side]`;
 }
 
 export function resolveA2aHostedTurn(sessionKey: string | null | undefined): A2aHostedTurn | null {

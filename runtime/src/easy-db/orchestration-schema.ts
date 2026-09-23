@@ -1523,6 +1523,20 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "contact_channels", "verifiedBy", "TEXT");
   migrateAddColumn(db, "contact_channels", "verifiedAt", "TEXT");
 
+  // A contact's short handle (`c-7kq2`), the one id a model ever sees for it
+  // (`flowdown/runtime/contact-handle.ts`). Issued at creation; a row from
+  // before this column, or restored from a bundle without one, is given one
+  // the first time it is read. `contact_handles` remembers every handle ever
+  // issued, so a deleted contact's handle is never handed to somebody else.
+  migrateAddColumn(db, "contacts", "handle", "TEXT");
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_handle ON contacts(handle);
+    CREATE TABLE IF NOT EXISTS contact_handles (
+      handle   TEXT PRIMARY KEY,
+      issuedAt TEXT NOT NULL
+    );
+  `);
+
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
 }

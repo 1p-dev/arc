@@ -7,6 +7,7 @@ import {
   buildSessionContext,
   sessionEntryToContextMessages,
 } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
 import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
@@ -1343,7 +1344,10 @@ export async function compactEmbeddedPiSessionDirect(
       // `run/attempt.ts`: gated on nothing, attribution from each message's own
       // record, a payload with no incoming record returned unchanged. No
       // fallback, no reading of the text to decide whose it is.
-      session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(session.agent.streamFunction);
+      session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
+        session.agent.streamFunction,
+        createRemoteSpeakerResolver(params.sessionKey),
+      );
       installToolResultErrorAlignment(session.agent);
       // pi 0.82: per-call api keys reach a custom streamFunction only through
       // the agent's getApiKey callback; wire it to the credential store the

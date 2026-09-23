@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
 import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
@@ -287,6 +288,13 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       displayText: input.text,
       ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
+      // A peer's message joining a running turn carries its speaker's tag in
+      // its own text, so who they are in the directory is read here, once.
+      ...(input.inputProvenance?.kind === "remote_peer" && input.inputProvenance.remoteAuthor
+        ? {
+            remoteSpeaker: createRemoteSpeakerResolver(params.sessionKey)(input.inputProvenance.remoteAuthor),
+          }
+        : {}),
       ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
       onDrained: callbacks.onDrained,
       onLost: callbacks.onLost,

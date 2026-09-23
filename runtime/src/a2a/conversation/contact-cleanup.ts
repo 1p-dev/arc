@@ -1,0 +1,128 @@
+/**
+ * A contact made for a chat, and never touched, goes when the chat goes.
+ *
+ * `planning/a2a-agent-sharing/contacts-for-remote-parties.md` item 6: a contact
+ * created automatically, with no verified channel, no name anybody gave it and
+ * no tag, expires with its conversations. Everything else is kept: a contact
+ * somebody renamed, tagged, verified or moved to another list is one somebody
+ * decided to keep.
+ *
+ * WHEN. There is no retention sweep to hang this on: the open publication's
+ * `retentionDays` is stored and editable but nothing enforces it yet, and a
+ * conversation's row is marked deleted only when a late message finds its chat
+ * gone. What does happen is the one door every chat leaves by, `sessions.delete`
+ * removing the chat's runtime row (a permanent delete from Trash, or an
+ * internal cleanup; moving to Trash leaves the row, so a chat can still come
+ * back). That handler calls this with the entry it read before the delete,
+ * because the entry is what says who the chat's speakers were.
+ *
+ * It first marks the chat's own conversations deleted, which is what they are
+ * (`markA2aContextDeleted`: terminal, a late message is refused without
+ * touching the session store). A late message would have found that out the
+ * slow way; saying it now is what lets the NEXT chat's cleanup see that this
+ * conversation is over.
+ *
+ * NO SCAN. The contacts come from the deleted entry's own participants, each is
+ * one read by primary key and at most one delete by primary key. Whether it was
+ * their last conversation:
+ *
+ *   `open-link`  always: the channel's address is the visitor id of this one
+ *                conversation (`speaker-contact.ts`), so nothing else is theirs.
+ *   `a2a`        when no other live conversation remains with that connection:
+ *                one indexed probe per grant the connection holds. A chat is
+ *                one of several a person or agent there may be in, and the
+ *                entries only say who spoke last in each, so the connection is
+ *                the honest bound: a contact is kept while anything with its
+ *                connection lives.
+ *
+ * Never throws: a chat's deletion is never held up by its contacts.
+ */
+
+import type { SessionParticipant } from "../../config/sessions/types.js";
+import { CONNECTIONS_LIST_ID, deleteContact, getContact } from "../../flowdown/runtime/contacts.js";
+import type { Contact } from "../../flowdown/runtime/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { hasLiveA2aContextOnGrant, listA2aContextsForSession, markA2aContextDeleted } from "../store/contexts.js";
+import { listA2aGrants } from "../store/grants.js";
+import { A2A_CONTACT_CHANNEL, autoContactDisplayName, OPEN_LINK_CONTACT_CHANNEL } from "./speaker-contact.js";
+
+const log = createSubsystemLogger("a2a-conversation");
+
+/** Filed by the platform and left exactly as filed: nobody named, tagged, verified or moved it. */
+export function isUntouchedAutoContact(contact: Contact): boolean {
+  return (
+    contact.listId === CONNECTIONS_LIST_ID &&
+    contact.tags.length === 0 &&
+    contact.channels.every((channel) => !channel.verified) &&
+    autoContactDisplayName(contact) === contact.displayName
+  );
+}
+
+function connectionOf(contact: Contact): { channel: string; peerId?: string } | null {
+  const connection = contact.metadata?.connection;
+  if (!connection || typeof connection !== "object" || Array.isArray(connection)) {
+    return null;
+  }
+  const { channel, peerId } = connection as { channel?: unknown; peerId?: unknown };
+  return typeof channel === "string" ? { channel, ...(typeof peerId === "string" ? { peerId } : {}) } : null;
+}
+
+/** Nothing else with this contact's connection is alive, so this was their last conversation. */
+function wasLastConversation(contact: Contact, sessionKey: string): boolean {
+  const connection = connectionOf(contact);
+  if (connection?.channel === OPEN_LINK_CONTACT_CHANNEL) {
+    return true;
+  }
+  if (connection?.channel !== A2A_CONTACT_CHANNEL || !connection.peerId) {
+    return false;
+  }
+  return !listA2aGrants({ granteePeerId: connection.peerId }).some((grant) =>
+    hasLiveA2aContextOnGrant(grant.grantId, sessionKey),
+  );
+}
+
+/**
+ * A chat has just been deleted: end its conversations, and delete its
+ * untouched automatic contacts when it was their last conversation. Answers
+ * the contact ids deleted.
+ */
+export async function releaseA2aConversationContacts(params: {
+  sessionKey: string;
+  participants: readonly SessionParticipant[] | undefined;
+}): Promise<string[]> {
+  const contactIds = new Set(
+    (params.participants ?? []).flatMap((participant) => (participant.contactId ? [participant.contactId] : [])),
+  );
+  if (contactIds.size === 0) {
+    return [];
+  }
+  try {
+    for (const row of listA2aContextsForSession(params.sessionKey)) {
+      await markA2aContextDeleted(row.contextKey);
+    }
+  } catch (error) {
+    log.warn(
+      `evt=a2a_contact_cleanup_failed stage=conversations` +
+        ` error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+    );
+    // Without the conversations marked, a live row of this chat's would keep
+    // its contacts; that is the safe side, so carry on.
+  }
+  const deleted: string[] = [];
+  for (const contactId of contactIds) {
+    try {
+      const contact = getContact(contactId);
+      if (contact && isUntouchedAutoContact(contact) && wasLastConversation(contact, params.sessionKey)) {
+        if (deleteContact(contactId)) {
+          deleted.push(contactId);
+        }
+      }
+    } catch (error) {
+      log.warn(
+        `evt=a2a_contact_cleanup_failed contact=${contactId}` +
+          ` error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+      );
+    }
+  }
+  return deleted;
+}

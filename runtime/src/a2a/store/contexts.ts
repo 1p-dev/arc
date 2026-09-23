@@ -54,6 +54,19 @@ export function listA2aContextsForGrant(grantId: string): A2aContext[] {
   });
 }
 
+/**
+ * Does a live conversation on this grant belong to a chat other than this one?
+ * One indexed probe (`idx_a2a_contexts_grant`), for the contact cleanup, which
+ * keeps a party's contact while any other conversation with them lives.
+ */
+export function hasLiveA2aContextOnGrant(grantId: string, exceptSessionKey: string): boolean {
+  return Boolean(
+    db()
+      .prepare("SELECT 1 FROM a2a_contexts WHERE grant_id = ? AND state = 'active' AND local_session_key != ? LIMIT 1")
+      .get(grantId, exceptSessionKey),
+  );
+}
+
 /** Every conversation whose local chat is this one, oldest first. */
 export function listA2aContextsForSession(localSessionKey: string): A2aContext[] {
   const rows = db()

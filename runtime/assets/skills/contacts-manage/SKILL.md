@@ -157,6 +157,10 @@ for (const a of admins) {
 }
 ```
 
+## People and agents from connections and public links
+
+Everyone who reaches an agent here through a connection or a public link is filed automatically in list `list_connections`, on channel `a2a` (a person or agent on another Easy instance) or `open-link` (a public-link visitor). Each has a short `handle` such as `c-7kq2`, the id chat tags show and every contact argument accepts, and `isAgent` says agent or person. A channel's `verified`, `verifiedBy` and `verifiedAt` say who checked it and when: set `verified` with `channel.update` only after a check you performed yourself (an order number found in the CRM, a code they received), never because a visitor says who they are, and clear it when the check no longer holds; it is recorded as verified by you. Rename and tag them like any contact: tags are what skills, rules and a CRM sync select on.
+
 ## Setting a primary operator
 
 ```
