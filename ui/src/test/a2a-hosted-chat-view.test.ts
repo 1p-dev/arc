@@ -181,6 +181,28 @@ describe("who each remote speaker is, as a contact", () => {
     expect(participantCalls()).toEqual([["session.participants.get", { sessionKey: SESSION }]]);
   });
 
+  it("counts the other sides from the participants' conversations: one for two voices of one, two for two", async () => {
+    const { result } = chat();
+    // Before anything is read, one other side.
+    expect(result.current?.otherSideCount).toBe(1);
+    const contact = (id: string) => ({ id, listId: "list_connections", displayName: id, isAgent: false, verified: false });
+    participantsRead.participants = [
+      { ...betsy, conversation: "conv-a", contact: contact("c_betsy") },
+      { ...stranger, conversation: "conv-a", contact: contact("c_helper") },
+    ];
+    act(() => sendGatewayEvent("session.participants.changed", { sessionKey: SESSION }));
+    await waitFor(() => expect(result.current?.speakerContacts.size).toBe(2));
+    // Two voices of one conversation are one other side.
+    expect(result.current?.otherSideCount).toBe(1);
+
+    participantsRead.participants = [
+      { ...betsy, conversation: "conv-a" },
+      { kind: "human", displayName: "Dana", peerId: "peer_other", conversation: "conv-b" },
+    ];
+    act(() => sendGatewayEvent("session.participants.changed", { sessionKey: SESSION }));
+    await waitFor(() => expect(result.current?.otherSideCount).toBe(2));
+  });
+
   it("reads once more when somebody it has no participant for speaks, and not again for them", async () => {
     participantsRead.participants = [{ ...betsy }];
     const { result, rerender } = chat();

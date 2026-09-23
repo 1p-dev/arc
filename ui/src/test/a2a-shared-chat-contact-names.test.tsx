@@ -87,6 +87,7 @@ function hostedWith(contacts: Array<[typeof BETSY_AUTHOR | Record<string, string
   return {
     agentName: "Wanda",
     otherSideName: "Acme Ltd",
+    otherSideCount: 1,
     connectionLabels: new Map([["peer-1", "Acme Ltd"]]),
     speakerContacts: new Map(
       contacts.map(([author, contact]) => [

@@ -4,6 +4,7 @@
  * the host's and the participants on it are what the ingress already wrote.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { a2aConversationRef } from "../../../a2a/conversation/hosted-session-key.js";
 import type { SessionParticipant } from "../../../config/sessions/types.js";
 import {
   closeOrchestrationDb as closeDb,
@@ -117,6 +118,7 @@ describe("session.participants.get", () => {
           kind: "human",
           displayName: "Betsy",
           peerId: "peer_1",
+          conversation: a2aConversationRef("g1:ctx1"),
           contact: {
             id: "c_betsy",
             listId: "list_connections",
@@ -129,6 +131,7 @@ describe("session.participants.get", () => {
           kind: "agent",
           displayName: "Helper",
           peerId: "peer_1",
+          conversation: a2aConversationRef("g1:ctx2"),
           contact: {
             id: "c_bot",
             listId: "list_connections",
@@ -173,8 +176,8 @@ describe("session.participants.get", () => {
     const result = await call({ sessionKey: KEY });
 
     expect(result.data.participants).toEqual([
-      { kind: "human", displayName: "Old Row", peerId: "peer_1" },
-      { kind: "visitor", displayName: "Visitor", peerId: "peer_2" },
+      { kind: "human", displayName: "Old Row", peerId: "peer_1", conversation: a2aConversationRef("g1:old") },
+      { kind: "visitor", displayName: "Visitor", peerId: "peer_2", conversation: a2aConversationRef("g1:gone") },
     ]);
   });
 

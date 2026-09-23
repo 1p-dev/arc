@@ -39,7 +39,7 @@ export function SharedChatComposerNotice({ className }: { className?: string }) 
       data-shared-chat-composer-notice="true"
     >
       <Users className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
-      <span>{sharedChatComposerNotice(hosted.agentName, hosted.otherSideName)}</span>
+      <span>{sharedChatComposerNotice(hosted.agentName, hosted.otherSideName, hosted.otherSideCount)}</span>
     </p>
   );
 }

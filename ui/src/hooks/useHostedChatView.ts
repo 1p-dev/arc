@@ -35,6 +35,8 @@ type SpeakerRead = {
   contacts: ReadonlyMap<string, RemoteSpeakerContact>;
   /** Every speaker the chat has a participant for, with a contact or not. */
   known: ReadonlySet<string>;
+  /** How many conversations those speakers are in: the chat's other sides. */
+  otherSides: number;
 };
 
 /**
@@ -57,7 +59,10 @@ type SpeakerRead = {
  * to them carries no author from their instance, so the card that draws it and
  * the line above the composer both take the name from here. A peer this
  * instance has no row for is "Another installation", by the same rule: the page
- * never builds a name out of an id the Connections page would not show.
+ * never builds a name out of an id the Connections page would not show. A team
+ * room has more than one other side, counted from the participants read below
+ * (their distinct conversations), and the line above the composer then names
+ * none of them.
  *
  * WHO EACH SPEAKER IS, AS A CONTACT, IS READ HERE TOO: `session.participants.get`
  * joins the chat's participants with their contacts' current names, so a
@@ -143,11 +148,11 @@ export function useHostedChatView(params: {
         .then((participants) => {
           if (cancelled) return;
           const index = speakerContactIndex(participants);
-          setSpeakers({ sessionKey, contacts: index.contacts, known: index.keys });
+          setSpeakers({ sessionKey, contacts: index.contacts, known: index.keys, otherSides: index.otherSides });
         })
         .catch(() => {
           // The names stand as their rows were stored.
-          if (!cancelled) setSpeakers({ sessionKey, contacts: NO_SPEAKERS, known: new Set() });
+          if (!cancelled) setSpeakers({ sessionKey, contacts: NO_SPEAKERS, known: new Set(), otherSides: 0 });
         })
         .finally(() => {
           if (asked.current === state) state.inFlight = false;
@@ -190,12 +195,22 @@ export function useHostedChatView(params: {
   }, [hostedChat, sessionKey, speakers, speakerKeys]);
 
   const speakerContacts = speakers && speakers.sessionKey === sessionKey ? speakers.contacts : NO_SPEAKERS;
+  // One other side until the participants say more: nobody unread is a room.
+  const otherSideCount = Math.max(1, speakers && speakers.sessionKey === sessionKey ? speakers.otherSides : 0);
 
   // A string, so a streamed word (a new `messages` array) rebuilds nothing below.
   const peerId = useMemo(() => (hostedChat ? a2aSharedChatPeerId(messages) : null), [hostedChat, messages]);
   return useMemo(() => {
     if (!hostedChat) return null;
     const otherSideName = (peerId ? connectionLabels.get(peerId) : undefined) ?? peerName(undefined);
-    return { agentName, otherSideName, connectionLabels, speakerContacts, agentSandboxed, ownerRefusal };
-  }, [hostedChat, peerId, connectionLabels, speakerContacts, agentName, agentSandboxed, ownerRefusal]);
+    return {
+      agentName,
+      otherSideName,
+      otherSideCount,
+      connectionLabels,
+      speakerContacts,
+      agentSandboxed,
+      ownerRefusal,
+    };
+  }, [hostedChat, peerId, connectionLabels, speakerContacts, otherSideCount, agentName, agentSandboxed, ownerRefusal]);
 }

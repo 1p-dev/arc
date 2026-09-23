@@ -268,6 +268,7 @@ describe("the composer of a chat with a shared agent", () => {
         value={{
           agentName: "Planner",
           otherSideName: "Acme Ltd",
+          otherSideCount: 1,
           connectionLabels: new Map(),
           speakerContacts: new Map(),
           agentSandboxed: false,

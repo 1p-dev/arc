@@ -136,5 +136,16 @@ describe("the line above the composer", () => {
     expect(sharedChatComposerNotice("Wanda", "Acme Ltd")).toBe(
       "You are talking to Wanda. Acme Ltd sees only what it sends them.",
     );
+    expect(sharedChatComposerNotice("Wanda", "Acme Ltd", 1)).toBe(
+      "You are talking to Wanda. Acme Ltd sees only what it sends them.",
+    );
+  });
+
+  it("says Multiple users, in the same sentence, as soon as there is more than one other side", () => {
+    for (const count of [2, 3, 12]) {
+      expect(sharedChatComposerNotice("Wanda", "Acme Ltd", count)).toBe(
+        "You are talking to Wanda. Multiple users see only what it sends them.",
+      );
+    }
   });
 });

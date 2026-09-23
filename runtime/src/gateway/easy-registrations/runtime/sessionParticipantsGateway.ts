@@ -1,8 +1,9 @@
 // `session.participants.get`: who a shared chat's other side is, as contacts.
 //
-// A shared chat's session entry keeps one participant per conversation it
-// holds with another instance or a public link (`a2a/conversation/
-// participants.ts`), each with the contact the ingress filed them under. The
+// A shared chat's session entry keeps one participant per speaker per
+// conversation it holds with another instance or a public link
+// (`a2a/conversation/participants.ts`), each with the contact the ingress
+// filed them under. The
 // page draws a remote speaker by that contact's CURRENT name, so a rename on
 // the Contacts page or by an agent reaches every chat. This is the one read
 // that gives it: the chat page asks once when a shared chat opens, and again
@@ -11,9 +12,12 @@
 //
 // What it answers is what the page draws and nothing else: the stored
 // attribution the chat's rows carry (to match them), and the contact's name,
-// handle, picture, agent-or-person and whether any of its channels is verified. The
-// conversation's context key and the contact's channel addresses stay here.
+// handle, picture, agent-or-person and whether any of its channels is verified,
+// and which conversation each speaker is in as an opaque ref (so the page can
+// count the other sides). The conversation's context key and the contact's
+// channel addresses stay here.
 
+import { a2aConversationRef } from "../../../a2a/conversation/hosted-session-key.js";
 import { getContact } from "../../../flowdown/runtime/contacts.js";
 import type { Contact } from "../../../flowdown/runtime/types.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
@@ -43,6 +47,11 @@ export type SessionParticipantView = {
   displayName: string;
   /** This instance's id for the connection, as the chat's rows carry it. */
   peerId: string;
+  /**
+   * The conversation they speak in, as the opaque ref a transcript row may
+   * carry (`a2aConversationRef`): speakers sharing one are one other side.
+   */
+  conversation: string;
   /** Absent on a row written before contacts, or whose contact was deleted. */
   contact?: SessionParticipantContactView;
 };
@@ -82,6 +91,7 @@ export function readSessionParticipants(sessionKey: string): SessionParticipantV
       kind: participant.kind,
       displayName: participant.displayName,
       peerId: participant.peerId,
+      conversation: a2aConversationRef(participant.id),
       ...(contact ? { contact } : {}),
     };
   });

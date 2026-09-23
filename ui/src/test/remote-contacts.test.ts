@@ -100,6 +100,30 @@ describe("a shared chat's participants, indexed by speaker", () => {
     ]);
   });
 
+  it("names each voice of one conversation by its own contact, and counts conversations as the other sides", () => {
+    const rae = { kind: "agent", displayName: "Rae", peerId: "peer_1", conversation: "conv-a" };
+    const dana = { kind: "human", displayName: "Dana", peerId: "peer_1", conversation: "conv-a" };
+    const betsy = { kind: "human", displayName: "Betsy", peerId: "peer_2", conversation: "conv-b" };
+    const contact = (id: string, displayName: string) => ({ id, listId: "list_connections", displayName });
+
+    const one = speakerContactIndex([
+      { ...rae, contact: contact("c_rae", "Rae (acme)") },
+      { ...dana, contact: contact("c_dana", "Dana (acme)") },
+    ]);
+    expect(one.contacts.get(remoteSpeakerKey(rae))?.id).toBe("c_rae");
+    expect(one.contacts.get(remoteSpeakerKey(dana))?.id).toBe("c_dana");
+    // Two voices, one conversation: one other side.
+    expect(one.otherSides).toBe(1);
+
+    const two = speakerContactIndex([
+      { ...rae, contact: contact("c_rae", "Rae (acme)") },
+      { ...dana, contact: contact("c_dana", "Dana (acme)") },
+      { ...betsy, contact: contact("c_betsy", "Betsy (beta)") },
+    ]);
+    expect(two.otherSides).toBe(2);
+    expect(two.contacts.get(remoteSpeakerKey(betsy))?.id).toBe("c_betsy");
+  });
+
   it("draws the stored name for a key two different contacts share, never one of them", () => {
     const rae = { kind: "agent", displayName: "Rae", peerId: "peer_1" };
     const index = speakerContactIndex([

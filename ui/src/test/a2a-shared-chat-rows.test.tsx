@@ -77,6 +77,7 @@ const HOSTED_KEY = "agent:wanda:a2a:6b1f0c2d9e8a7b3c";
 const HOSTED: HostedChatView = {
   agentName: "Wanda",
   otherSideName: "Acme Ltd",
+  otherSideCount: 1,
   connectionLabels: new Map([["peer-1", "Acme Ltd"]]),
   speakerContacts: new Map(),
   agentSandboxed: false,
