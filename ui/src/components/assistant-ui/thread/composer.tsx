@@ -9,8 +9,7 @@ import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
-import { ExternalAudienceNotice } from "@/components/chat/ExternalAudienceNotice";
-import { SharedChatComposerNotice } from "@/components/chat/SharedChatComposerNotice";
+import { BelowComposerRow } from "@/components/chat/BelowComposerRow";
 import { Progress } from "@/components/ui/progress";
 import {
   DropdownMenu,
@@ -827,7 +826,7 @@ const RECORDER_HELP_HOVER_DELAY_MS = 500;
 const COMPOSER_FRAME_HANDOFF_CLASS =
   "data-[preserve-navigation-focus=true]:border-transparent data-[preserve-navigation-focus=true]:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)] data-[preserve-navigation-focus=true]:transition-none";
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
+export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; footnote?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   // Which of the three surfaces this is (hooks/use-surface.ts). The Easy
   // Rider side panel is narrower than the tablet breakpoint and is not a
   // phone: it is a desktop area with a mouse and a keyboard, so it takes the
@@ -1443,6 +1442,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       {fileInputs.inputs}
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
+        className="relative"
         style={{
           transition: "opacity 250ms ease-in-out",
           opacity: voiceMode ? 0 : 1,
@@ -1555,16 +1555,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 )}
               >
                 <SlashCommandPalette />
-                {externalAudienceAgentName && (
-                  <ExternalAudienceNotice
-                    agentDisplayName={externalAudienceAgentName}
-                    className={cn("pt-1", compact ? "px-3.5" : "px-5")}
-                  />
-                )}
-                {/* The opposite chat, the opposite sentence: in a chat another
-                    instance started, what is typed here stays with this agent.
-                    Draws nothing anywhere else. */}
-                <SharedChatComposerNotice className={cn("pt-1", compact ? "px-3.5" : "px-5")} />
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
@@ -1816,6 +1806,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         </div>
         </ComposerPrimitive.Root>
       </div>
+      {/* Under the frame, not in it: who else reads a chat with an imported
+          agent, or who the owner talks to in a chat another instance started,
+          beside the page's own footnote to the composer. */}
+      <BelowComposerRow
+        externalAudienceAgentName={externalAudienceAgentName}
+        footnote={footnote}
+        inBand={!flat && !compact}
+      />
       </div>
 
     </div>

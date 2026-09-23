@@ -103,6 +103,7 @@ interface ChatArtifactWorkspaceProps {
   /** Route-level loading start, retained while the chat runtime mounts. */
   historyLoadingStartedAt?: number;
   centerFooter?: ReactNode;
+  composerFootnote?: ReactNode;
   className?: string;
   onNewChat?: () => void;
   onVoiceCall?: () => void;
@@ -339,6 +340,7 @@ function ChatArtifactWorkspaceView({
   historyLoading,
   historyLoadingStartedAt,
   centerFooter,
+  composerFootnote,
   className,
   onNewChat,
   onVoiceCall,
@@ -384,6 +386,7 @@ function ChatArtifactWorkspaceView({
   historyLoading?: boolean;
   historyLoadingStartedAt?: number;
   centerFooter?: ReactNode;
+  composerFootnote?: ReactNode;
   className?: string;
   onNewChat?: () => void;
   onVoiceCall?: () => void;
@@ -1829,6 +1832,7 @@ function ChatArtifactWorkspaceView({
                     historyLoading={historyLoading}
                     historyLoadingStartedAt={historyLoadingStartedAt}
                     centerFooter={centerFooter}
+                    composerFootnote={composerFootnote}
                     onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
                     onPreviewUrlOpen={handlePreviewUrlOpen}
@@ -1877,6 +1881,7 @@ function ChatArtifactWorkspaceView({
                       historyLoading={historyLoading}
                       historyLoadingStartedAt={historyLoadingStartedAt}
                       centerFooter={centerFooter}
+                      composerFootnote={composerFootnote}
                       onArtifactOpen={openArtifact}
                       onPreviewUrlOpen={handlePreviewUrlOpen}
                       onWorkspaceOpen={handleWorkspaceOpen}
@@ -1992,6 +1997,7 @@ export default function ChatArtifactWorkspace({
   historyLoading,
   historyLoadingStartedAt,
   centerFooter,
+  composerFootnote,
   className,
   onNewChat,
   onVoiceCall: externalOnVoiceCall,
@@ -2121,6 +2127,7 @@ export default function ChatArtifactWorkspace({
         historyLoading={historyLoading}
         historyLoadingStartedAt={historyLoadingStartedAt}
         centerFooter={centerFooter}
+        composerFootnote={composerFootnote}
         className={className}
         onNewChat={onNewChat}
         onVoiceCall={onVoiceCall}

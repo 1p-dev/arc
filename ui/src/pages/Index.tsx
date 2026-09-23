@@ -51,7 +51,7 @@ import {
   sidebarAgentSelectionAfterChatOpen,
 } from "@/lib/sidebar-agent-scope";
 import type { AgentEntry } from "@/monitors/agents";
-import { AgentAvatarLock } from "@/components/AgentAvatarLock";
+import { NewChatAgentNote } from "@/components/chat/NewChatAgentNote";
 import { EasySwoosh } from "@/components/EasySwoosh";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
@@ -1324,30 +1324,11 @@ export default function Dashboard() {
                       {isPassthrough ? null : <>{" "}help today?</>}
                     </span>
                   </h1>
-                  {/* Sandboxed agents are locked to the tools their sandbox
-                      block allows, so say plainly what this one can be asked
-                      for. Same gold lock the agents list and the agent page
-                      badge an avatar with, set inline here: the badge's ring
-                      and shadow exist to lift it off a photograph and only
-                      muddy it on a plain background.
-
-                      Outside the h1 so the sweep-in mask does not wipe across
-                      it, but held behind the same font gate, or it would sit
-                      on its own above an invisible greeting. */}
-                  {selected?.sandbox ? (
-                    <div
-                      className={cn(
-                        "mt-3 flex items-center justify-center gap-1.5 text-xs text-muted-foreground transition-opacity duration-300",
-                        heroFontReady ? "opacity-100" : "opacity-0",
-                      )}
-                    >
-                      <AgentAvatarLock
-                        size="sm"
-                        className="!static shrink-0 border-0 shadow-none"
-                      />
-                      <span>This is a sandboxed agent: it can only do tasks you have allowed.</span>
-                    </div>
-                  ) : null}
+                  {/* Sandboxed or imported: a line saying what kind of agent
+                      this is. Outside the h1 so the sweep-in mask does not
+                      wipe across it, but held behind the same font gate, or it
+                      would sit on its own above an invisible greeting. */}
+                  <NewChatAgentNote agent={selected} visible={heroFontReady} />
                 </div>
               </div>
             )
@@ -1367,65 +1348,6 @@ export default function Dashboard() {
                * at `/dashboard`; the new-chat surface stays focused.
                */
               <div className="w-full mt-6 mb-4 relative z-30">
-                {/* Sits in the band the composer already reserves below itself
-                    (composer.tsx pads 2rem), absolutely positioned so it adds
-                    no height and the prompt row does not move. Kept OUT of the
-                    space-y wrapper below: `space-y-*` margins every child after
-                    the first, so an extra sibling in there would offset the
-                    prompt row even though this one is out of flow. */}
-                {!isPassthrough && passthroughIndex >= 0 && (
-                  <div className="pointer-events-none absolute -top-[50px] inset-x-0 mx-auto flex w-full max-w-[795px] justify-end px-3 pr-9">
-                    <Tooltip delayDuration={150}>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={() => handleAgentSelect(passthroughIndex)}
-                          className="pointer-events-auto text-xs text-muted-foreground/50 transition-colors hover:text-foreground"
-                        >
-                          LLM only
-                          {/* The asterisk marks this as a footnote to the
-                              composer above it: the same box, a different
-                              thing on the other end of it. */}
-                          <span aria-hidden="true" className="ml-0.5 align-super text-[9px]">
-                            *
-                          </span>
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="top" align="end" arrow className="max-w-64">
-                        Talk straight to the model, with no agent around it: no
-                        tools, no workspace, no memory of your other chats. Just
-                        the model and what you type.
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                )}
-                {isPassthrough && backToAgenticIndex >= 0 && (
-                  <div className="pointer-events-none absolute -top-[50px] inset-x-0 mx-auto flex w-full max-w-[795px] justify-end px-3 pr-9">
-                    <Tooltip delayDuration={150}>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={() => handleAgentSelect(backToAgenticIndex)}
-                          className="pointer-events-auto text-xs text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
-                        >
-                          Back to agentic
-                          {/* No footnote of its own, but its counterpart's
-                              superscript grows that line box and lifts the
-                              baseline. An invisible one of the same size holds
-                              both links on one line, so switching between them
-                              does not nudge the text. */}
-                          <span aria-hidden="true" className="invisible ml-0.5 align-super text-[9px]">
-                            *
-                          </span>
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="top" align="end" arrow className="max-w-64">
-                        Return to your agent, with its tools, workspace and
-                        memory of your other chats.
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                )}
                 {/* Passthrough has no agent behind it to serve example
                     prompts, but hiding the box outright would move the hero
                     and composer every time the operator switches to or from
@@ -1449,6 +1371,64 @@ export default function Dashboard() {
                   Chat history &rarr;
                 </button>
               </div>
+            ) : null
+          }
+          composerFootnote={
+            selected && !isForgeSession && !flowEditTarget ? (
+              // The composer's footnote: the switch to the bare model and back.
+              // The composer draws it on the right of the row below itself,
+              // beside the line that says who else reads a chat with an
+              // imported agent, so the two share a line and wrap together
+              // (BelowComposerRow). The Thread passes it on only while the
+              // page is centred, where this row used to be placed by hand.
+              !isPassthrough && passthroughIndex >= 0 ? (
+                <Tooltip delayDuration={150}>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => handleAgentSelect(passthroughIndex)}
+                      className="text-xs text-muted-foreground/50 transition-colors hover:text-foreground"
+                    >
+                      LLM only
+                      {/* The asterisk marks this as a footnote to the
+                          composer above it: the same box, a different
+                          thing on the other end of it. */}
+                      <span aria-hidden="true" className="ml-0.5 align-super text-[9px]">
+                        *
+                      </span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" align="end" arrow className="max-w-64">
+                    Talk straight to the model, with no agent around it: no
+                    tools, no workspace, no memory of your other chats. Just
+                    the model and what you type.
+                  </TooltipContent>
+                </Tooltip>
+              ) : isPassthrough && backToAgenticIndex >= 0 ? (
+                <Tooltip delayDuration={150}>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => handleAgentSelect(backToAgenticIndex)}
+                      className="text-xs text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
+                    >
+                      Back to agentic
+                      {/* No footnote of its own, but its counterpart's
+                          superscript grows that line box and lifts the
+                          baseline. An invisible one of the same size holds
+                          both links on one line, so switching between them
+                          does not nudge the text. */}
+                      <span aria-hidden="true" className="invisible ml-0.5 align-super text-[9px]">
+                        *
+                      </span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" align="end" arrow className="max-w-64">
+                    Return to your agent, with its tools, workspace and
+                    memory of your other chats.
+                  </TooltipContent>
+                </Tooltip>
+              ) : null
             ) : null
           }
           composerExtra={

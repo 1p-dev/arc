@@ -4,7 +4,7 @@
 // other side sees only what the agent sends them (`lib/a2a-connections`).
 //
 // Null for every other chat, and that null is what keeps them unchanged: the
-// line above the composer, the name a send to the other side goes under and the
+// line under the composer, the name a send to the other side goes under and the
 // connection's label beside a peer's name are all drawn from this value and
 // from nothing else.
 //
@@ -41,13 +41,13 @@ export type HostedChatView = {
   /**
    * The roster says this chat's agent is sandboxed. Such a chat still crosses by
    * the agent's reply, so "sees only what it sends them" would be false there,
-   * and the owner's door into it is shut. The line above the composer is not
+   * and the owner's door into it is shut. The line under the composer is not
    * drawn.
    */
   agentSandboxed: boolean;
   /**
    * The runtime's own sentence, once it has refused the owner's message in this
-   * chat (`no_return_channel`). Drawn above the composer in place of the line.
+   * chat (`no_return_channel`). Drawn under the composer in place of the line.
    */
   ownerRefusal: string | null;
 };

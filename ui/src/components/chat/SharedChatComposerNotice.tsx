@@ -1,5 +1,5 @@
-// The line above the composer of a shared chat: who the owner is talking to,
-// and what the other side sees of it.
+// The line under the composer of a shared chat (`BelowComposerRow`, on the
+// left): who the owner is talking to, and what the other side sees of it.
 //
 // A chat another instance started is a team chat. The owner of this instance
 // talks to their agent in it and the agent's words stay here; the other side

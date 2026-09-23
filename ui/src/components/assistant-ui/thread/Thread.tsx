@@ -266,6 +266,9 @@ interface ThreadProps {
   historyLoadingStartedAt?: number;
   /** Content rendered below the composer when centered (e.g. a chat-history link). */
   centerFooter?: ReactNode;
+  /** The page's footnote to the composer, drawn on the right of the row below
+   *  it and only while centered (the new-chat page's "LLM only"). */
+  composerFootnote?: ReactNode;
   /** System-notice discriminators this stream hides (matched against a
    *  notice's `type` and `data.source`). The site-assist panel passes
    *  `["surface"]` so its own attach/detach notices don't clutter it. */
@@ -603,6 +606,7 @@ const Thread = ({
   historyLoading,
   historyLoadingStartedAt,
   centerFooter,
+  composerFootnote,
   hiddenSystemNotices,
   onVoiceCall,
   voiceMode,
@@ -1394,7 +1398,7 @@ const Thread = ({
           // the desktop slot's painting order is untouched.
           <div className={isMobile ? "relative" : undefined}>
             {isMobile && <ThreadRibbonBand active={ribbonsActive} placement="above-composer" />}
-            <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
           </div>
         )}
       </div>
