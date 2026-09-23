@@ -3,7 +3,7 @@
  * really gone.
  *
  * The child runs `src/index.ts` through tsx rather than `dist/index.js`, which
- * is what `test/helpers/gateway-e2e-harness.ts` spawns: in a lane worktree
+ * is what the old `test/helpers/gateway-e2e-harness.ts` spawned: in a lane worktree
  * `runtime/dist` is a symlink into the shared checkout, so a dist child runs
  * whatever that tree last built and never the branch under test. The cost is a
  * transpile per boot, about thirteen seconds warm, and no build at all.

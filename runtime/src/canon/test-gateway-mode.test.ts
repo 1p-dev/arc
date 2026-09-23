@@ -21,9 +21,10 @@ describe("isVitestRun", () => {
   });
 
   it("reads the marker a hand-written launcher writes", () => {
-    // test/helpers/gateway-e2e-harness.ts spawns its gateway child with
-    // VITEST: "1". It was the only caller the old comparison ever agreed with,
-    // and it must keep working.
+    // The A2A harness (test/a2a/instance-roots.ts) spawns its gateway
+    // children with VITEST=1, as the deleted test/helpers/gateway-e2e-harness.ts
+    // did before it. That spelling was the only one the old comparison ever
+    // agreed with, and it must keep working.
     expect(isVitestRun({ VITEST: "1" })).toBe(true);
   });
 
