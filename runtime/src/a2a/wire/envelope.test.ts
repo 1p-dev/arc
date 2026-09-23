@@ -142,7 +142,7 @@ describe("the Easy A2A wire envelope", () => {
    * rather than refused: who spoke matters more than what they look like, so a
    * bad path leaves the author standing without one.
    */
-  it("keeps an agent's plain picture path and drops any path that could leave it", () => {
+  it("keeps a speaker's plain picture path and drops any path that could leave it", () => {
     const withPath = (avatarPath: unknown, kind = "agent") =>
       readEasyWireEnvelope({
         [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind, displayName: "Rae", avatarPath } },
@@ -174,9 +174,12 @@ describe("the Easy A2A wire envelope", () => {
       });
       expect(read.ok && read.envelope.author.avatarPath).toBeFalsy();
     }
-    // A person's picture does not travel this round, whatever they send.
-    const person = withPath("/__avatars__/dana", "human");
-    expect(person.ok && person.envelope.author.avatarPath).toBeFalsy();
+    // A person's picture travels too since 2026-09-23 (the operator's card),
+    // under the same path rules.
+    const person = withPath("/__avatars__/shared/contact-0123456789abcdef", "human");
+    expect(person.ok && person.envelope.author.avatarPath).toBe("/__avatars__/shared/contact-0123456789abcdef");
+    const climbing = withPath("/__avatars__/../secrets", "human");
+    expect(climbing.ok && climbing.envelope.author.avatarPath).toBeFalsy();
     // And the writer carries it as it was given.
     const written = readEasyWireEnvelope(
       writeEasyWireEnvelope({ author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae" } }),

@@ -1,0 +1,152 @@
+/** @vitest-environment jsdom */
+
+import type { ReactNode } from "react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Who the operator is, read from their contact card and nowhere else
+ * (operator ruling, 2026-09-23). The provider reads `contacts.operator.get`
+ * and every reader takes it: the sidebar's user card, the chat's user row (its
+ * own tests mock this hook), Admin > User and Admin > Branding, which link to
+ * the card instead of editing a profile.
+ */
+
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
+vi.mock("@/contexts/SiteSettingsContext", () => ({
+  useSiteSettings: () => ({
+    settings: { siteName: "Acme", siteDescription: "Example", hasSiteLogo: false, hasSiteIcon: false, hasTopbarLogo: false },
+    ready: true,
+    update: vi.fn(),
+  }),
+}));
+
+import { SidebarUserCard } from "@/components/sidebar/SidebarUserCard";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  notifyOperatorCardChanged,
+  OperatorIdentityProvider,
+  useOperatorIdentity,
+} from "@/contexts/OperatorIdentityContext";
+import { GatewayContext } from "@/gateway/store";
+import AdminSite from "@/pages/admin/AdminSite";
+import AdminUser from "@/pages/admin/AdminUser";
+
+const CARD_PICTURE = "/__avatars__/shared/contact-0123456789abcdef0123456789abcdef01234567?v=1";
+
+function gateway(identities: Array<Record<string, unknown>>) {
+  let read = 0;
+  const request = vi.fn((method: string) => {
+    if (method !== "contacts.operator.get") throw new Error(`Unexpected request ${method}`);
+    const identity = identities[Math.min(read, identities.length - 1)];
+    read += 1;
+    return Promise.resolve({ ok: true, payload: { identity } });
+  });
+  return {
+    status: "connected",
+    error: null,
+    httpBaseUrl: "",
+    onStatus: () => () => undefined,
+    request,
+  };
+}
+
+function Probe() {
+  const operator = useOperatorIdentity();
+  return (
+    <div>
+      <span data-testid="name">{operator.displayName}</span>
+      <span data-testid="line">{operator.description ?? ""}</span>
+      <span data-testid="picture">{operator.avatarUrl ?? ""}</span>
+      <span data-testid="card">{operator.cardPath}</span>
+    </div>
+  );
+}
+
+function Tree({ client, children }: { client: ReturnType<typeof gateway>; children: ReactNode }) {
+  return (
+    <MemoryRouter>
+      <GatewayContext.Provider value={client as never}>
+        <TooltipProvider delayDuration={0}>
+          <OperatorIdentityProvider>{children}</OperatorIdentityProvider>
+        </TooltipProvider>
+      </GatewayContext.Provider>
+    </MemoryRouter>
+  );
+}
+
+afterEach(cleanup);
+
+describe("the operator's identity comes from their contact card", () => {
+  it("reads the card's name, line and picture, and links to the card", async () => {
+    const client = gateway([
+      { contactId: "contact_card", displayName: "Ada Example", description: "Head of AI", avatarRef: CARD_PICTURE },
+    ]);
+    render(<Tree client={client}><Probe /></Tree>);
+    await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Ada Example"));
+    expect(screen.getByTestId("line")).toHaveTextContent("Head of AI");
+    expect(screen.getByTestId("picture").textContent).toContain(CARD_PICTURE);
+    expect(screen.getByTestId("card")).toHaveTextContent("/manage/contacts?list=list_main&contact=contact_card");
+    expect(client.request).toHaveBeenCalledWith("contacts.operator.get", {});
+  });
+
+  it("reads the card again when it changes", async () => {
+    const client = gateway([
+      { contactId: "contact_card", displayName: "Operator" },
+      { contactId: "contact_card", displayName: "Ada Example", description: "Head of design" },
+    ]);
+    render(<Tree client={client}><Probe /></Tree>);
+    await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Operator"));
+    act(() => notifyOperatorCardChanged());
+    await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Ada Example"));
+    expect(screen.getByTestId("line")).toHaveTextContent("Head of design");
+  });
+
+  it("refuses a picture that is not this instance's own path", async () => {
+    const client = gateway([{ contactId: "c", displayName: "Ada Example", avatarRef: "https://elsewhere.example/face.png" }]);
+    render(<Tree client={client}><Probe /></Tree>);
+    await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Ada Example"));
+    expect(screen.getByTestId("picture")).toHaveTextContent("");
+  });
+
+  it("the sidebar's user card shows the card's name and line", () => {
+    render(
+      <MemoryRouter>
+        <SidebarUserCard
+          collapsed={false}
+          drawer={false}
+          userAvatar={<span>AE</span>}
+          operatorName="Ada Example"
+          operatorDescription="Head of AI"
+          trashCount={0}
+          gateway={{} as never}
+          setEmptyTrashOpen={() => undefined}
+          setCollapsed={() => undefined}
+          previewActive={false}
+          requestHide={() => undefined}
+          navigateAfterSidebarReveal={() => undefined}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Ada Example")).toBeInTheDocument();
+    expect(screen.getByText("Head of AI")).toBeInTheDocument();
+  });
+});
+
+describe("Admin no longer edits the operator's profile", () => {
+  for (const [label, Page] of [["Admin > User", AdminUser], ["Admin > Branding", AdminSite]] as const) {
+    it(`${label} has no profile fields and links to the operator's card`, async () => {
+      const client = gateway([{ contactId: "contact_card", displayName: "Ada Example" }]);
+      render(<Tree client={client}><Page /></Tree>);
+      const link = await screen.findByRole("link", { name: "Your name and picture are on your contact card" });
+      await waitFor(() =>
+        expect(link).toHaveAttribute("href", "/manage/contacts?list=list_main&contact=contact_card"),
+      );
+      expect(screen.queryByText("Your profile")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Avatar image file")).not.toBeInTheDocument();
+      expect(screen.queryByPlaceholderText("Head of AI")).not.toBeInTheDocument();
+    });
+  }
+});

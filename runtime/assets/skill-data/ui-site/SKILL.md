@@ -1,6 +1,6 @@
 ---
 name: ui-site
-description: "Two Admin pages: Branding (/admin/branding), the instance name, description, logo, app icon and colours, and User (/admin/user), the operator's own name, role, avatar and theme. Load when the operator wants to rename the installation, change its logo or colours, or edit their profile."
+description: "Two Admin pages: Branding (/admin/branding), the instance name, description, logo, app icon and colours, and User (/admin/user), the browser theme and a link to the operator's contact card, where their own name, line and picture live. Load when the operator wants to rename the installation, change its logo or colours, or change their own name or picture."
 tags: [branding, brand, logo, display-logo, icon, app-icon, colours, colors, accent, topbar, topbar-icon, instance-name, description, user, profile, avatar, role, theme, browser-local, dark-mode]
 parent: ui-admin
 metadata:
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Branding and Admin → User
 
-Two separate pages, because they answer different questions. **Branding** (`/admin/branding`) is how the installation looks to everyone: its name and description, its two brand images and the three colours. **User** (`/admin/user`) is who the operator is here: their own name, role badge and avatar, plus the light or dark **theme**, which is browser-local and changes nothing anyone else sees.
+Two separate pages, because they answer different questions. **Branding** (`/admin/branding`) is how the installation looks to everyone: its name and description, its two brand images and the three colours. **User** (`/admin/user`) holds the light or dark **theme**, which is browser-local and changes nothing anyone else sees, and a link to the operator's own contact card: since 2026-09-23 their name, the line under it and their picture live on that card in Contacts (moved there once from Branding), and both pages link to it rather than editing them.
 
 They were one page with two tabs until 2026-08-17. The old `/admin/branding/user` redirects to `/admin/user`, so links already written into transcripts still land, but say **User** when telling an operator where to go. The Advanced and Development toggles, Flush Caches, Restart Runtime and the component versions are on **Admin → Runtime**, not on either.
 
@@ -20,7 +20,7 @@ They were one page with two tabs until 2026-08-17. The old `/admin/branding/user
 - **Branding** -- the instance name, accent colour, and two separate brand images: the **display logo** (a proportional wordmark, kept at its own aspect ratio -- shown at the top of the sign-in screen, on the dashboard's branding card and in the link-preview image; when one is set, the sign-in screen moves Easy's own mark, smaller, below its description, and with none it shows Easy's mark alone. The sign-in panel is dark and the logo is shown as is, so a logo with dark lettering can be hard to read there: suggest a version with light lettering if the operator mentions it) and the **app icon** (always cropped square -- the browser tab favicon, the apple-touch icon and the installed-app icon). Each image uploads and saves on its own, so changing one never touches the other; the image uploads themselves happen on the page. The name and colours are server-side config you can change: the `config-safety` skill governs the write (state exactly what you will set, get a yes, then write). Talk to the operator about "your installation's name, logo and colour", not config keys.
 
 Branding is two sections: **Identity** (name, description, the two images and a live app preview) and **Colours** (topbar, topbar icons, accent), sharing one **Save branding**. Topbar icons only overrides the automatic black-or-white contrast choice the topbar colour makes. **Theme** now sits on the User page instead, after the profile form: it is browser-local, applies immediately and saves nothing, so it never belonged with settings that need a confirmed write.
-- **Profile and workspace user name** (the User page) -- the operator's profile and the display name they go by on this installation; same config path, same confirm-before-write rule. The theme beneath it is a browser switch, not config: you cannot set it, but you can say where it is.
+- **Their own name and line** -- on their contact card, not here: change them with `contacts_manage` (`contact.update` on the card, `operatorCard: true`) when asked, or send them to the card; the picture is set in the card's editor. The theme on the User page is a browser switch, not config: you cannot set it, but you can say where it is.
 
 ## Related places
 

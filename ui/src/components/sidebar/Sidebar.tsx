@@ -9,7 +9,7 @@ import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_STORAGE_KEY, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { SIDEBAR_RAIL_WIDTH, SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
 import { useSidebarResize } from "@/hooks/useSidebarResize";
 import { SidebarUserCard } from "./SidebarUserCard";
@@ -128,14 +128,14 @@ export default function Sidebar({
   const scopedAgentId = projectSelectedAgentId && projectSelectedAgentId !== "main" ? projectSelectedAgentId : null;
   const scopedAgent = scopedAgentId ? chatNavAgents.find((a) => a.id === scopedAgentId) : undefined;
   const scopedAgentName = scopedAgentId ? (scopedAgent?.name || scopedAgent?.identity?.name || scopedAgentId) : null;
-  const { settings: siteSettings, initials, derivedAvatarUrl, userAvatarUrl } = useSiteSettings();
-  // The uploaded operator avatar: the optimistic just-cropped dataURL if present,
-  // otherwise the hosted `/__branding__/user-avatar.png` URL. Two component-local
-  // failure flags drive the fallback chain (uploaded → Gravatar → initials) so a
-  // 404 on the hosted asset or a Gravatar miss falls through cleanly instead of
-  // rendering a broken <img>. Reset whenever a source changes so a fresh upload
-  // or a renamed user gets another chance to load.
-  const uploadedAvatarSrc = siteSettings.userAvatarDataUrl ?? userAvatarUrl;
+  // Who the operator is: their contact card, never Branding. Two component-local
+  // failure flags drive the fallback chain (the card's picture -> Gravatar ->
+  // initials) so a picture that will not load or a Gravatar miss falls through
+  // cleanly instead of rendering a broken <img>. Reset whenever a source
+  // changes so a new picture or a renamed operator gets another chance to load.
+  const operator = useOperatorIdentity();
+  const uploadedAvatarSrc = operator.avatarUrl;
+  const derivedAvatarUrl = operator.gravatarUrl;
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [gravatarFailed, setGravatarFailed] = useState(false);
   useEffect(() => {
@@ -145,7 +145,7 @@ export default function Sidebar({
 
   const resolvedAvatarSrc =
     (!avatarFailed ? uploadedAvatarSrc : undefined)
-    ?? (!gravatarFailed ? derivedAvatarUrl : null)
+    ?? (!gravatarFailed ? derivedAvatarUrl : undefined)
     ?? null;
   const visibleNavItems = sidebarNavItemsForPresentation(presentation);
   const concreteProjectAvailable = !projectsEnabled || !allProjects;
@@ -514,7 +514,7 @@ export default function Sidebar({
       }}
     />
   ) : (
-    <span className="text-sm font-bold tracking-wider">{initials}</span>
+    <span className="text-sm font-bold tracking-wider">{operator.initials}</span>
   );
 
   const sidebarContent = (
@@ -558,7 +558,8 @@ export default function Sidebar({
         collapsed={collapsed}
         drawer={drawer}
         userAvatar={userAvatar}
-        siteSettings={siteSettings}
+        operatorName={operator.displayName}
+        {...(operator.description ? { operatorDescription: operator.description } : {})}
         trashCount={trashCount}
         gateway={gateway}
         setEmptyTrashOpen={setEmptyTrashOpen}

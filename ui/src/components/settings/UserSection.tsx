@@ -1,42 +1,33 @@
 /**
- * Admin > Branding > User: the operator's own name in this workspace.
+ * Where the operator's own name, line and picture are edited: their contact
+ * card, not here. Until 2026-09-23 this section edited `userName`, `userRole`
+ * and an avatar in Branding; those moved onto the operator's card (operator
+ * ruling), which the chat, the sidebar and connections all read. This is the
+ * short line that sends the operator there, on Admin > User and Admin >
+ * Branding alike.
  */
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
-import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
+import { Link } from "react-router-dom";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
+
+export function OperatorCardLink() {
+  const operator = useOperatorIdentity();
+  return (
+    <p className="text-sm text-muted-foreground" data-operator-card-link="true">
+      <Link to={operator.cardPath} className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+        Your name and picture are on your contact card
+      </Link>
+      {" "}in Contacts: they are how you appear in chats, in the sidebar and to your connections.
+    </p>
+  );
+}
 
 export function UserSection() {
-  const { settings, update } = useSiteSettings();
-  const inputCls =
-    "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
-
   return (
-    <div className="space-y-6">
-      {/* Your name, role and avatar: the same form, scoped so this tab saves
-          only the profile fields it shows. */}
-      <BrandingSettingsForm scope="user" saveLabel="Save profile" />
-
-      <div className="border-t border-border" />
-
     <div className="space-y-3 sm:space-y-4">
       <div>
-        <h2 className="text-base font-semibold text-foreground mb-0.5">User</h2>
-        <p className="text-xs text-muted-foreground">Your personal name inside this workspace.</p>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">You</h2>
       </div>
-
-      <div className="flex max-w-[360px] flex-col gap-1.5">
-        <input
-          className={inputCls}
-          autoComplete="off"
-          placeholder="User"
-          value={settings.userName}
-          onChange={(e) => {
-            void update({ userName: e.target.value }).catch((error) => {
-              console.error("[site-settings] failed to save user name", error);
-            });
-          }}
-        />
-      </div>
-    </div>
+      <OperatorCardLink />
     </div>
   );
 }

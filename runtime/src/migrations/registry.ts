@@ -1,6 +1,7 @@
 import { migration as updateDbVersionNormalise } from "./2026-08-28-update-db-version-normalise.js";
 import { migration as engramOrphanMemorySettings } from "./2026-08-29-engram-orphan-memory-settings.js";
 import { migration as easyNameAliases } from "./2026-09-01-easy-name-aliases.js";
+import { migration as operatorCardFromBranding } from "./2026-09-23-operator-card-from-branding.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -17,4 +18,5 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   updateDbVersionNormalise,
   engramOrphanMemorySettings,
   easyNameAliases,
+  operatorCardFromBranding,
 ];

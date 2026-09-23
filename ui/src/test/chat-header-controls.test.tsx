@@ -92,8 +92,9 @@ vi.mock("@/contexts/ProjectContext", () => ({
   }),
 }));
 
-vi.mock("@/contexts/SiteSettingsContext", () => ({
-  useSiteSettings: () => ({ settings: { userName: "tester" } }),
+// The folders' cache is keyed by the operator's name, read from their contact card.
+vi.mock("@/contexts/OperatorIdentityContext", () => ({
+  useOperatorIdentity: () => ({ displayName: "tester", initials: "T", cardPath: "/manage/contacts", ready: true }),
 }));
 
 vi.mock("@/hooks/useChatFolders", () => ({

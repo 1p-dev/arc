@@ -86,7 +86,12 @@ function safeVerify(migration: EasyMigration, context: EasyMigrationContext, whe
   }
 }
 
-function runOne(migration: EasyMigration, db: DatabaseSync, logger: EasyMigrationLogger): EasyMigrationResult {
+function runOne(
+  migration: EasyMigration,
+  db: DatabaseSync,
+  logger: EasyMigrationLogger,
+  prepared: ReadonlyMap<string, unknown> | undefined,
+): EasyMigrationResult {
   const base = {
     id: migration.id,
     introducedIn: migration.introducedIn,
@@ -94,7 +99,11 @@ function runOne(migration: EasyMigration, db: DatabaseSync, logger: EasyMigratio
     kind: migration.kind,
   } as const;
   const key = easyMigrationMarkerKey(migration.id);
-  const context: EasyMigrationContext = { db, log: logger };
+  const context: EasyMigrationContext = {
+    db,
+    log: logger,
+    ...(prepared?.has(migration.id) ? { prepared: prepared.get(migration.id) } : {}),
+  };
 
   if (readMarker(db, key) !== undefined) {
     return { ...base, outcome: "already-marked", verified: null };
@@ -183,6 +192,8 @@ export function runEasyMigrations(
   options: {
     migrations?: readonly EasyMigration[];
     log?: EasyMigrationLogger;
+    /** What `prepareEasyMigrations()` answered, by migration id. */
+    prepared?: ReadonlyMap<string, unknown>;
   } = {},
 ): EasyMigrationRunSummary {
   const logger = options.log ?? log;
@@ -220,10 +231,55 @@ export function runEasyMigrations(
     };
   }
 
-  const results = migrations.map((migration) => runOne(migration, db, logger));
+  const results = migrations.map((migration) => runOne(migration, db, logger, options.prepared));
   const ran = results.filter((result) => result.outcome === "ran").length;
   if (ran > 0) {
     logger.info(`${ran} of ${results.length} registered migration(s) ran on this boot`);
   }
   return { skippedReason: null, results };
+}
+
+/**
+ * The asynchronous half of a boot's migrations: await every unmarked
+ * migration's `prepare`, in id order, and hand the answers to
+ * `runEasyMigrations({ prepared })`, which boot calls straight after.
+ *
+ * The same fences as the runner: runtime process only, nothing when no
+ * registered migration has a `prepare`, and a migration whose marker is
+ * present is not prepared at all. A `prepare` that throws is logged and
+ * left out, so its `run` sees no preparation and defers to the next boot;
+ * it never fails the boot.
+ */
+export async function prepareEasyMigrations(
+  options: {
+    migrations?: readonly EasyMigration[];
+    log?: EasyMigrationLogger;
+  } = {},
+): Promise<Map<string, unknown>> {
+  const logger = options.log ?? log;
+  const prepared = new Map<string, unknown>();
+  const candidates = (options.migrations ?? EASY_MIGRATIONS)
+    .filter((migration) => typeof migration.prepare === "function")
+    .toSorted((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+  if (candidates.length === 0 || !isGatewayProcess()) {
+    return prepared;
+  }
+  let db: DatabaseSync;
+  try {
+    db = getEasyDb();
+  } catch (error) {
+    logger.warn(`prepare skipped: easy.db could not be opened: ${String(error)}`);
+    return prepared;
+  }
+  for (const migration of candidates) {
+    if (readMarker(db, easyMigrationMarkerKey(migration.id)) !== undefined) {
+      continue;
+    }
+    try {
+      prepared.set(migration.id, await migration.prepare?.({ log: logger }));
+    } catch (error) {
+      logger.warn(`${migration.id}: prepare failed; it retries on the next boot: ${String(error)}`);
+    }
+  }
+  return prepared;
 }

@@ -21,6 +21,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { contactAvatarKey, setOperatorContactAvatarRef, updateContact } from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
@@ -32,7 +34,7 @@ import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aOutboundMessage, A2aSendResult, A2aTransport } from "../transport/types.js";
 import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
-import { sendA2aConversationMessage, type A2aOutboundDeps } from "./outbound.js";
+import { A2A_LOCAL_HUMAN_FALLBACK_NAME, sendA2aConversationMessage, type A2aOutboundDeps } from "./outbound.js";
 
 const REMOTE = createA2aTestKeys();
 const LOCAL_AGENT = "acme-researcher";
@@ -762,6 +764,30 @@ describe("whose chat the conversation lives in", () => {
     await send({ target, text: "a person asking" });
     expect(sent[2]?.author.kind).toBe("human");
     expect(sent[2]?.author.avatarPath).toBeUndefined();
+  });
+
+  /**
+   * THE OPERATOR SPEAKS AS THEIR CARD SAYS (operator ruling, 2026-09-23): the
+   * card's name rather than "Operator", and the path this instance serves the
+   * card's picture on, without the `?v=` stamp, so the other side imports it
+   * once through the peer-picture pipeline. A placeholder card sends neither.
+   */
+  it("names the operator from their contact card and says where their picture is served", async () => {
+    const target = await setUpImport();
+    await send({ target, text: "before a name" });
+    expect(sent[0]?.author).toMatchObject({ kind: "human", displayName: A2A_LOCAL_HUMAN_FALLBACK_NAME });
+    expect(sent[0]?.author.avatarPath).toBeUndefined();
+
+    const card = ensureOperatorCard();
+    updateContact(card.id, { displayName: "Ada Example" });
+    const key = contactAvatarKey(card.id);
+    setOperatorContactAvatarRef(card.id, `/__avatars__/shared/${key}?v=abc`);
+    await send({ target, text: "with a name and a face" });
+    expect(sent[1]?.author).toMatchObject({
+      kind: "human",
+      displayName: "Ada Example",
+      avatarPath: `/__avatars__/shared/${key}`,
+    });
   });
 
   it("still crosses the wire for a teammate conversation, which is the control", async () => {

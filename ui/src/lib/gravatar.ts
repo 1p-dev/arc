@@ -1,9 +1,9 @@
 /**
  * Gravatar helpers.
  *
- * The operator only has a `userName` field today — no first-class email on
- * the Easy auth user model only stores username and role.
- * The product decision is to treat `userName` as the Gravatar seed: if the
+ * The operator has no first-class email: the Easy auth user model stores only
+ * username and role, and their display name is on their contact card.
+ * The product decision is to treat that name as the Gravatar seed: if the
  * operator happens to use their email as the username (the common case),
  * Gravatar serves their profile picture; if not, the `?d=404` parameter
  * ensures the request returns 404 and the existing initials fallback kicks

@@ -26,6 +26,7 @@ import { DevModeProvider } from "./contexts/DevModeContext";
 import { DevelopmentModeProvider } from "./contexts/DevelopmentModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
+import { OperatorIdentityProvider } from "./contexts/OperatorIdentityContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { ProjectScopeRouteGuard } from "@/components/ProjectScopeRouteGuard";
 import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
@@ -145,6 +146,7 @@ const App = () => (
     <TooltipProvider>
       <GatewayProvider>
         <SiteSettingsProvider>
+        <OperatorIdentityProvider>
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
         {/* Reads ?presentation off the chat routes and off /rider, so the
             layout can drop the app shell for a native Easy Rider window or the
@@ -361,6 +363,7 @@ const App = () => (
         </ProjectProvider>
         </PresentationProvider>
         </BrowserRouter>
+        </OperatorIdentityProvider>
         </SiteSettingsProvider>
       </GatewayProvider>
     </TooltipProvider>

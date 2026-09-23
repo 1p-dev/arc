@@ -204,7 +204,15 @@ export type Contact = {
   avatarRef?: string;
   /** Who filed `avatarRef`, present with it. The ingress never replaces an operator's. */
   avatarSource?: ContactAvatarSource;
+  /** One line about who this is, shown under the name. Absent when there is none. */
+  description?: string;
   isPrimary: boolean;
+  /**
+   * Present (and true) on the operator's own card: the primary `operator` in
+   * the main list, which holds the operator's name, description and picture
+   * and can never be deleted (`operator-card.ts`).
+   */
+  operatorCard?: true;
   metadata: Record<string, unknown> | null;
   /** Free-form labels for ad-hoc filtering within a list. */
   tags: string[];

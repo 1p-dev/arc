@@ -7,12 +7,11 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { cn } from "@/lib/utils";
 
 /**
- * Which half of the form to show and save. The instance's look and the
- * operator's own profile sit on separate Branding tabs, but they share one
- * component and one save, so the scope gates BOTH the fields rendered and the
- * keys written -- a tab must never save a field it did not show.
+ * The site's own look. The operator's profile half ("user") left this form on
+ * 2026-09-23: their name, line and picture are on their contact card now
+ * (Contacts, the operator's card), so both scopes show the same site fields.
  */
-export type BrandingFormScope = "all" | "site" | "user";
+export type BrandingFormScope = "all" | "site";
 
 interface BrandingSettingsFormProps {
   scope?: BrandingFormScope;
@@ -228,7 +227,7 @@ export function BrandingSettingsForm({
   showDescriptionField = true,
   scope = "all",
 }: BrandingSettingsFormProps) {
-  const { settings, update, siteLogoUrl, siteIconUrl, userAvatarUrl } = useSiteSettings();
+  const { settings, update, siteLogoUrl, siteIconUrl } = useSiteSettings();
   const [companyName, setCompanyName] = useState(settings.siteName || "Easy");
   const [description, setDescription] = useState(settings.siteDescription || "AI agent orchestration platform");
   // The server no longer sends the existing logo dataURL (it's served as a
@@ -241,9 +240,9 @@ export function BrandingSettingsForm({
   const [logoTouched, setLogoTouched] = useState(false);
   const [siteIconDataUrl, setSiteIconDataUrl] = useState<string | undefined>(undefined);
   const [siteIconTouched, setSiteIconTouched] = useState(false);
-  // App icon, topbar wordmark, and avatar are hosted assets (their dataURLs are stripped
+  // App icon and topbar wordmark are hosted assets (their dataURLs are stripped
   // from the wire), so local state starts empty and the CURRENT asset is shown
-  // from the hosted `topbarLogoUrl` / `userAvatarUrl` (via context). Like the
+  // from the hosted `topbarLogoUrl` (via context). Like the
   // logo, only write them on save when the operator actually changed them this
   // session (the `*Touched` flag): omitting the key preserves the existing hosted
   // asset; sending `null` for an untouched field would clear it.
@@ -252,13 +251,9 @@ export function BrandingSettingsForm({
   const [topbarColor, setTopbarColor] = useState<string | undefined>(settings.topbarColor);
   const [accentColor, setAccentColor] = useState<string | undefined>(settings.accentColor);
   const [topbarIconColor, setTopbarIconColor] = useState<string | undefined>(settings.topbarIconColor);
-  const [userName, setUserName] = useState(settings.userName || "");
-  const [userRole, setUserRole] = useState(settings.userRole || "Head of AI");
-  const [userAvatarDataUrl, setUserAvatarDataUrl] = useState<string | undefined>(undefined);
-  const [userAvatarTouched, setUserAvatarTouched] = useState(false);
   const [cropFile, setCropFile] = useState<{
     file: File;
-    target: "site" | "icon" | "topbar" | "user";
+    target: "site" | "icon" | "topbar";
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -275,24 +270,19 @@ export function BrandingSettingsForm({
     setTopbarColor(settings.topbarColor);
     setAccentColor(settings.accentColor);
     setTopbarIconColor(settings.topbarIconColor);
-    setUserName(settings.userName || "");
-    setUserRole(settings.userRole || "Head of AI");
-    setUserAvatarDataUrl(undefined);
-    setUserAvatarTouched(false);
-    // Depend on the hosted-asset flags (hasSiteLogo/hasSiteIcon/hasTopbarLogo/hasUserAvatar),
+    // Depend on the hosted-asset flags (hasSiteLogo/hasSiteIcon/hasTopbarLogo),
     // NOT the dataURL fields — those are stripped from the wire and always
     // undefined, so they'd never fire this effect to clear the *Touched flags
     // after a save (which would re-upload the full base64 on the next save).
   }, [
     settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.hasSiteIcon,
-    settings.hasTopbarLogo, settings.hasUserAvatar,
+    settings.hasTopbarLogo,
     settings.topbarColor, settings.accentColor, settings.topbarIconColor,
-    settings.userName, settings.userRole,
   ]);
 
   const validateAndStart = useCallback((
     file: File,
-    target: "site" | "icon" | "topbar" | "user",
+    target: "site" | "icon" | "topbar",
   ) => {
     if (!file.type.startsWith("image/")) {
       setError("Choose an image file.");
@@ -315,14 +305,12 @@ export function BrandingSettingsForm({
     setCropFile({ file, target });
   }, []);
 
-  const showSite = scope !== "user";
-  const showUser = scope !== "site";
+  // Both scopes are the site's now (see `BrandingFormScope`).
+  const showSite = scope === "all" || scope === "site";
 
   const handleSave = useCallback(async () => {
     const nextName = companyName.trim() || "Easy";
     const nextDescription = description.trim() || "AI agent orchestration platform";
-    const nextUserName = userName.trim() || "User";
-    const nextUserRole = userRole.trim() || "Head of AI";
     setSaving(true);
     setError(null);
     try {
@@ -336,11 +324,7 @@ export function BrandingSettingsForm({
         patch.accentColor = accentColor ?? null;
         patch.topbarIconColor = topbarIconColor ?? null;
       }
-      if (showUser) {
-        patch.userName = nextUserName;
-        patch.userRole = nextUserRole;
-      }
-      // Only write image assets (display logo, app icon, topbar wordmark, avatar) when the
+      // Only write image assets (display logo, app icon, topbar wordmark) when the
       // operator actually changed them this session. Their dataURLs are stripped
       // from the wire and served as hosted assets, so omitting the key preserves
       // the existing hosted asset; sending `null` for an untouched field would
@@ -348,7 +332,6 @@ export function BrandingSettingsForm({
       if (logoTouched) patch.siteLogoDataUrl = logoDataUrl ?? null;
       if (siteIconTouched) patch.siteIconDataUrl = siteIconDataUrl ?? null;
       if (topbarLogoTouched) patch.topbarLogoDataUrl = topbarLogoDataUrl ?? null;
-      if (userAvatarTouched) patch.userAvatarDataUrl = userAvatarDataUrl ?? null;
       await update(patch);
       onComplete?.();
     } catch (saveError) {
@@ -359,8 +342,7 @@ export function BrandingSettingsForm({
   }, [
     companyName, description, logoDataUrl, logoTouched, siteIconDataUrl, siteIconTouched,
     topbarLogoDataUrl, topbarLogoTouched, topbarColor, accentColor, topbarIconColor,
-    userName, userRole, userAvatarDataUrl, userAvatarTouched,
-    onComplete, settings.brandingCompletedAt, update,
+    onComplete, settings.brandingCompletedAt, showSite, update,
   ]);
 
   const askRemoveLogo = useCallback(() => {
@@ -377,11 +359,6 @@ export function BrandingSettingsForm({
     if (!window.confirm("Remove the topbar logo?")) return;
     setTopbarLogoDataUrl(undefined);
     setTopbarLogoTouched(true);
-  }, []);
-  const askRemoveUserAvatar = useCallback(() => {
-    if (!window.confirm("Remove your avatar?")) return;
-    setUserAvatarDataUrl(undefined);
-    setUserAvatarTouched(true);
   }, []);
 
   const canSave = companyName.trim().length > 0;
@@ -488,48 +465,6 @@ export function BrandingSettingsForm({
 
         </div>}
 
-        {/* Right: your profile (sidebar user card) */}
-        {showUser && <div className="min-w-0 flex-1 lg:border-l lg:border-border lg:pl-6">
-          <div className="mb-3">
-            <h2 className="text-base font-semibold text-foreground">Your profile</h2>
-            <p className="text-xs text-muted-foreground">
-              Shown in the sidebar user card. Distinct from the brand assets on the left.
-            </p>
-          </div>
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-            <ImageUploadSlot
-              value={userAvatarDataUrl ?? (userAvatarTouched ? undefined : userAvatarUrl)}
-              onFileChosen={(f) => validateAndStart(f, "user")}
-              onRemove={askRemoveUserAvatar}
-              label="Avatar"
-              sizeClassName="h-32 w-32"
-              hint="Shown in the sidebar user card and beside your chat messages. Falls back to your initials."
-            />
-            <div className="min-w-0 flex-1 space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Name</label>
-                <input
-                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
-                  value={userName}
-                  onChange={(event) => setUserName(event.target.value)}
-                  placeholder="contributor"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Role / Title</label>
-                <input
-                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
-                  value={userRole}
-                  onChange={(event) => setUserRole(event.target.value)}
-                  placeholder="Head of AI"
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  A small badge under your name in the sidebar user card.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>}
       </div>
       </div>
 
@@ -607,7 +542,6 @@ export function BrandingSettingsForm({
         file={cropFile?.file ?? null}
         title={
           cropFile?.target === "topbar" ? "Adjust topbar logo"
-          : cropFile?.target === "user" ? "Adjust avatar"
           : cropFile?.target === "icon" ? "Adjust app icon"
           : "Adjust display logo"
         }
@@ -621,7 +555,6 @@ export function BrandingSettingsForm({
         allowModeChange={false}
         onConfirm={(dataUrl) => {
           if (cropFile?.target === "topbar") { setTopbarLogoDataUrl(dataUrl); setTopbarLogoTouched(true); }
-          else if (cropFile?.target === "user") { setUserAvatarDataUrl(dataUrl); setUserAvatarTouched(true); }
           else if (cropFile?.target === "icon") { setSiteIconDataUrl(dataUrl); setSiteIconTouched(true); }
           else { setLogoDataUrl(dataUrl); setLogoTouched(true); }
           setCropFile(null);

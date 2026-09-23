@@ -16,6 +16,8 @@ Before this directory existed, markers lived in four places (the orchestration s
 
 **Markers go in one table, `easy_meta`, keyed `easy_migration:<id>`, written in the same transaction as the migration's last step.** The runner opens `BEGIN IMMEDIATE`, calls `run`, writes the marker, and commits. A migration must not commit, roll back or open a nested transaction of its own. There is therefore no window where the work is committed and the marker is not, or the reverse: a throw rolls both back and the next boot starts from the state this one started from.
 
+**Asynchronous work goes in an optional `prepare`, never in `run`.** A step that cannot be synchronous (an image re-encode, a promise-only file read) is `prepare`, which `prepareEasyMigrations()` awaits at boot immediately before the runner, only while the migration has no marker. It runs outside the transaction and should only read and compute; its answer reaches `run` and `verify` as `context.prepared`, and a migration with a `prepare` treats a missing answer as "not ready" (throw from `run`, false from `verify`), so a boot that could not prepare defers to the next one. `2026-09-23-operator-card-from-branding.ts` is the first.
+
 **Every step of a migration is idempotent on its own**, because a step that throws leaves the next boot to run the whole migration again from the beginning.
 
 **A failed migration degrades one conversion, never the boot.** The runner catches, rolls back, logs, and carries on to the next one. A runtime that throws on the way up takes the entire machine away from its owner.

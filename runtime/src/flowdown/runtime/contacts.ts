@@ -135,21 +135,67 @@ export function contactAvatarKey(contactId: string): string {
   return `contact-${createHash("sha256").update(contactId).digest("hex").slice(0, 40)}`;
 }
 
+/** Bounds a contact's description line; it is one line under a name. */
+export const CONTACT_DESCRIPTION_MAX_LENGTH = 200;
+
+/**
+ * A description as stored: trimmed, one line, bounded, or null when empty.
+ * Applied on write and on read, because a restored bundle writes rows as they
+ * came.
+ */
+export function readContactDescription(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const line = value.replace(/\s+/g, " ").trim().slice(0, CONTACT_DESCRIPTION_MAX_LENGTH).trim();
+  return line || null;
+}
+
+/**
+ * THE OPERATOR'S CARD: the primary `operator` contact in the main list. The one
+ * rule, read by the store's own guards below and by `operator-card.ts`, which
+ * keeps exactly one in existence. It holds the operator's own name, description
+ * and picture, so it can be edited but never deleted, demoted, re-kinded or
+ * moved out of the main list (`OperatorCardProtectedError`).
+ */
+export function isOperatorCardShape(contact: { listId: string; kind: string; isPrimary: boolean }): boolean {
+  return contact.listId === MAIN_LIST_ID && contact.kind === "operator" && contact.isPrimary;
+}
+
+/** Refused: the operator's card cannot be deleted, demoted, re-kinded or moved. */
+export class OperatorCardProtectedError extends Error {
+  readonly code = "operator_card_protected";
+  constructor(action: "delete" | "change") {
+    super(
+      action === "delete"
+        ? "This is the operator's own contact card; it cannot be deleted. Edit its name, description or picture instead."
+        : "This is the operator's own contact card; it stays the primary operator in the main list. Edit its name, description or picture instead.",
+    );
+    this.name = "OperatorCardProtectedError";
+  }
+}
+
 function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const parsedMeta = row.metadata == null ? null : safeJson(row.metadata);
   const tagsParsed = safeJson(row.tags);
   const tags = Array.isArray(tagsParsed) ? tagsParsed.filter((v): v is string => typeof v === "string") : [];
   const avatarRef = localContactAvatarRef(row.avatarRef);
+  const description = readContactDescription(row.description);
+  const listId = (row.listId as string | null) ?? MAIN_LIST_ID;
+  const kind = String(row.kind) as ContactKind;
+  const isPrimary = Number(row.isPrimary) === 1;
   return {
     id: String(row.id),
     handle: handleOf(row),
-    listId: (row.listId as string | null) ?? MAIN_LIST_ID,
+    listId,
     workspaceId: textFromUnknown(row.workspaceId ?? DEFAULT_CONTACTS_WORKSPACE_ID),
     displayName: String(row.displayName),
-    kind: String(row.kind) as ContactKind,
+    kind,
     isAgent: Number(row.isAgent) === 1,
     ...(avatarRef ? { avatarRef, avatarSource: readAvatarSource(row.avatarSource) } : {}),
-    isPrimary: Number(row.isPrimary) === 1,
+    ...(description ? { description } : {}),
+    isPrimary,
+    ...(isOperatorCardShape({ listId, kind, isPrimary }) ? { operatorCard: true as const } : {}),
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
     tags,
     channels,
@@ -233,6 +279,8 @@ export interface CreateContactInput {
   /** An agent rather than a person. Defaults to false. */
   isAgent?: boolean;
   isPrimary?: boolean;
+  /** One line about who this is; see `readContactDescription`. */
+  description?: string | null;
   metadata?: Record<string, unknown> | null;
   tags?: string[];
 }
@@ -244,8 +292,8 @@ export function createContact(input: CreateContactInput): Contact {
   const now = nowIso();
   const db = getDb();
   db.prepare(
-    `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, isPrimary, description, metadata, tags, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     ...sqlParams(
       id,
@@ -256,6 +304,7 @@ export function createContact(input: CreateContactInput): Contact {
       input.kind,
       input.isAgent ? 1 : 0,
       input.isPrimary ? 1 : 0,
+      readContactDescription(input.description),
       input.metadata == null ? null : JSON.stringify(input.metadata),
       JSON.stringify(input.tags ?? []),
       now,
@@ -274,6 +323,8 @@ export interface UpdateContactInput {
   kind?: ContactKind;
   isAgent?: boolean;
   isPrimary?: boolean;
+  /** One line about who this is; null or empty clears it. */
+  description?: string | null;
   metadata?: Record<string, unknown> | null;
   tags?: string[];
   /** Move the contact (and its channels) to a different list. */
@@ -296,11 +347,16 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
     tags: patch.tags ?? current.tags,
     metadata: patch.metadata === undefined ? current.metadata : patch.metadata,
   };
+  if (current.operatorCard && !isOperatorCardShape(next)) {
+    throw new OperatorCardProtectedError("change");
+  }
+  const description =
+    patch.description === undefined ? (current.description ?? null) : readContactDescription(patch.description);
   const now = nowIso();
   getDb()
     .prepare(
       `UPDATE contacts
-         SET listId = ?, displayName = ?, kind = ?, isAgent = ?, isPrimary = ?, metadata = ?, tags = ?, updatedAt = ?
+         SET listId = ?, displayName = ?, kind = ?, isAgent = ?, isPrimary = ?, description = ?, metadata = ?, tags = ?, updatedAt = ?
          WHERE id = ?`,
     )
     .run(
@@ -310,6 +366,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
         next.kind,
         next.isAgent ? 1 : 0,
         next.isPrimary ? 1 : 0,
+        description,
         next.metadata == null ? null : JSON.stringify(next.metadata),
         JSON.stringify(next.tags),
         now,
@@ -328,7 +385,19 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
 }
 
 export function deleteContact(id: string): boolean {
-  const held = getDb().prepare("SELECT avatarSource FROM contacts WHERE id = ?").get(id) as Row | undefined;
+  const held = getDb().prepare("SELECT avatarSource, listId, kind, isPrimary FROM contacts WHERE id = ?").get(id) as
+    | Row
+    | undefined;
+  if (
+    held &&
+    isOperatorCardShape({
+      listId: (held.listId as string | null) ?? MAIN_LIST_ID,
+      kind: String(held.kind),
+      isPrimary: Number(held.isPrimary) === 1,
+    })
+  ) {
+    throw new OperatorCardProtectedError("delete");
+  }
   // Channel rows cascade via ON DELETE CASCADE.
   const result = getDb().prepare("DELETE FROM contacts WHERE id = ?").run(id);
   const removed = Number(result.changes) > 0;

@@ -35,13 +35,14 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { getOperatorIdentity, type OperatorIdentity } from "../../flowdown/runtime/operator-card.js";
 import { appendUserTranscriptMessage } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { UNNAMED_REMOTE_HUMAN_WIRE_NAME } from "../../sessions/remote-author.js";
 import { withoutA2aWorkspaceLinksLeft } from "../files/workspace-links-crossing.js";
-import { a2aOwnAgentPicturePath } from "../profile/own-picture.js";
+import { a2aOperatorPicturePath, a2aOwnAgentPicturePath } from "../profile/own-picture.js";
 import { projectForPeer } from "../projection/public.js";
 import type { A2aImportedTarget } from "../service.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
@@ -79,15 +80,15 @@ import { isTerminalA2aTaskState } from "./task-state.js";
 const log = createSubsystemLogger("a2a-conversation");
 
 /**
- * What a peer is told a local person is called, when this instance has no name
- * of its own recorded.
+ * What a peer is told a local person is called, when the operator's card has
+ * no name yet (it still carries its placeholder) and this instance has no
+ * label of its own recorded.
  *
  * A ROLE, NOT AN INVENTED PERSON. `docs/conversations.md` requires the actual
- * author to be preserved and forbids inventing a human identity, and the
- * minimal display profile two instances are meant to exchange has no owner in
- * the product yet. So the KIND is truthful -- a human said this, not an agent
- * -- and the label says only what is known. When the profile exchange lands,
- * this is the one line that changes.
+ * author to be preserved and forbids inventing a human identity. So the KIND is
+ * truthful -- a human said this, not an agent -- and the label says only what
+ * is known. The operator's own name comes from their contact card
+ * (`flowdown/runtime/operator-card.ts`) as soon as they give one.
  */
 export const A2A_LOCAL_HUMAN_FALLBACK_NAME = UNNAMED_REMOTE_HUMAN_WIRE_NAME;
 
@@ -157,14 +158,23 @@ export function resolveA2aOutboundAuthor(params: {
    * is already public.
    */
   agentId?: string;
+  /** Who the operator is; the card by default. Injected by a test. */
+  operatorIdentity?: () => OperatorIdentity | undefined;
 }): A2aWireAuthor {
   if (resolveA2aLocalActor(params.provenance) === "local_human") {
-    // A person's face does not travel this round: a person on this instance
-    // has no picture route for the other side to fetch.
+    // The operator, as their contact card says (operator ruling, 2026-09-23):
+    // their name, and the PATH this instance serves their picture on, so the
+    // other side imports it once through the same pipeline an agent's picture
+    // takes (`profile/peer-picture.ts`). Only the operator speaks as a human
+    // on this wire; a public link's replies are always the agent's
+    // (`transport/reply-stream.ts`), so the owner's picture never goes there.
+    const operator = readOperatorIdentity(params.operatorIdentity);
+    const avatarPath = operator ? a2aOperatorPicturePath(operator.avatarRef) : undefined;
     const subjectId = deriveA2aSubjectId({ kind: "human" });
     return {
       kind: "human",
-      displayName: getSelfA2aPeer()?.label?.trim() || A2A_LOCAL_HUMAN_FALLBACK_NAME,
+      displayName: operator?.name || getSelfA2aPeer()?.label?.trim() || A2A_LOCAL_HUMAN_FALLBACK_NAME,
+      ...(avatarPath ? { avatarPath } : {}),
       ...(subjectId ? { subjectId } : {}),
     };
   }
@@ -178,6 +188,20 @@ export function resolveA2aOutboundAuthor(params: {
     ...(avatarPath ? { avatarPath } : {}),
     ...(subjectId ? { subjectId } : {}),
   };
+}
+
+/**
+ * The operator's identity, or undefined when the card cannot be read: a person
+ * still speaks, under the fallback name and with no picture, rather than not
+ * at all.
+ */
+function readOperatorIdentity(read?: () => OperatorIdentity | undefined): OperatorIdentity | undefined {
+  try {
+    return (read ?? getOperatorIdentity)();
+  } catch (error) {
+    log.warn(`evt=a2a_operator_identity_unreadable error=${JSON.stringify(String(error))}`);
+    return undefined;
+  }
 }
 
 /**

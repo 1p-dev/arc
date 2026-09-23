@@ -89,6 +89,7 @@
     "contacts.channels.delete",
     "contacts.avatar.set",
     "contacts.avatar.remove",
+    "contacts.operator.get",
     "session.participants.get",
     "webhook.register",
     "webhook.revoke",

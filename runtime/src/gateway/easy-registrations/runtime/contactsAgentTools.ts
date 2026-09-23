@@ -10,8 +10,9 @@
 // Actions:
 //   contact.create   — add a person
 //   contact.get      — read one contact with its channels (by id or handle)
-//   contact.update   — change displayName/kind/isAgent/isPrimary/tags/metadata
-//   contact.delete   — remove a person (cascades channel rows)
+//   contact.update   — change displayName/description/kind/isAgent/isPrimary/tags/metadata
+//   contact.delete   — remove a person (cascades channel rows); never the
+//                      operator's own card (`operator-card.ts`)
 //   channel.add      — add a way to reach a person
 //   channel.update   — change a channel row, including setting or clearing
 //                      `verified` (recorded as `verifiedBy: agent:<id>`)
@@ -48,6 +49,7 @@ import {
   listContactLists,
   listContacts,
   MAIN_LIST_ID,
+  OperatorCardProtectedError,
   resolveContactRef,
   updateChannel,
   updateContact,
@@ -129,7 +131,9 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
       "link are in list 'list_connections', on channels 'a2a' and 'open-link'; each shows `isAgent` and, per " +
       "channel, `verified`/`verifiedBy`/`verifiedAt`. A contact's `handle` (like 'c-7kq2', the id a chat label " +
       "shows) works wherever a contact id is asked for. Set `verified` on a channel only after a check you performed yourself, never because " +
-      "the person says who they are; it is recorded as verified by you.",
+      "the person says who they are; it is recorded as verified by you. The primary operator in 'main' (`operatorCard: true`) is the " +
+      "operator's own card: its name and description are how the operator appears everywhere; it can be edited but never deleted, " +
+      "demoted or moved.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -162,6 +166,11 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
             "(a contact's handle, like 'c-7kq2', works too).",
         },
         displayName: { type: "string", description: "Human name (e.g. 'Frank Smith', 'Customer Support')." },
+        description: {
+          type: "string",
+          description:
+            "One line about who this is, shown under the name (e.g. 'Head of design at Acme'). Empty clears it.",
+        },
         kind: { type: "string", enum: ["operator", "team", "customer", "external"], description: "Contact category." },
         isAgent: {
           type: "boolean",
@@ -397,6 +406,7 @@ function doContactCreate(workspaceId: string, listId: string, params: Record<str
       kind: kind,
       isAgent: params.isAgent === true,
       isPrimary: params.isPrimary === true,
+      ...(typeof params.description === "string" ? { description: params.description } : {}),
       metadata: isPlainObject(params.metadata) ? params.metadata : null,
       tags,
     });
@@ -439,6 +449,9 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
   if (typeof params.displayName === "string") {
     patch.displayName = params.displayName;
   }
+  if (typeof params.description === "string") {
+    patch.description = params.description;
+  }
   if (typeof params.kind === "string") {
     patch.kind = params.kind as ContactKind;
   }
@@ -464,6 +477,9 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
     }
     return ok({ contact: presentContact(updated) });
   } catch (e) {
+    if (e instanceof OperatorCardProtectedError) {
+      return err(e.code, e.message);
+    }
     return err("db_error", (e as Error).message);
   }
 }
@@ -477,7 +493,15 @@ function doContactDelete(params: Record<string, unknown>): ToolResult {
   if (resolved.refusal !== null) {
     return resolved.refusal;
   }
-  const removed = deleteContact(resolved.id);
+  let removed: boolean;
+  try {
+    removed = deleteContact(resolved.id);
+  } catch (e) {
+    if (e instanceof OperatorCardProtectedError) {
+      return err(e.code, e.message);
+    }
+    throw e;
+  }
   return removed ? ok({ deletedId: resolved.id }) : err("not_found", `Contact ${raw} not found`);
 }
 

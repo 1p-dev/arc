@@ -768,6 +768,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "contacts.channels.delete",
     "contacts.avatar.set",
     "contacts.avatar.remove",
+    "contacts.operator.get",
     "session.participants.get",
     "flowdown.startRun",
     "flowdown.getRun",

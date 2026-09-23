@@ -444,7 +444,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "flowdown/runtime/contacts.ts": {
     store: "orchestration.db",
     route: "slot",
-    note: "the writes on a message's path go through the slot: `ensureChannelContact` (a remote party created on first contact at A2A ingress) and `setContactAvatarRef` (their picture, written only when it changed and never over the operator's); the operator and agent CRUD beside them stays synchronous, the operator's own picture (`setOperatorContactAvatarRef`, `clearOperatorContactAvatarRef`, reached from `contact-avatar.ts`) included.",
+    note: "the writes on a message's path go through the slot: `ensureChannelContact` (a remote party created on first contact at A2A ingress) and `setContactAvatarRef` (their picture, written only when it changed and never over the operator's); the operator and agent CRUD beside them stays synchronous, the operator's own picture (`setOperatorContactAvatarRef`, `clearOperatorContactAvatarRef`, reached from `contact-avatar.ts` and once from the operator card migration's synchronous `run`) included, as is the operator's card (`operator-card.ts` creates or promotes it through `createContact` / `updateContact`).",
   },
   "flowdown/runtime/pending-asks.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/runtime/run-waits.ts": { store: "orchestration.db", route: "sync" },

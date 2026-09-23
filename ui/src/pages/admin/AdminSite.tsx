@@ -3,6 +3,7 @@ import { Globe } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { BrandingSection } from "@/components/settings/BrandingSection";
+import { OperatorCardLink } from "@/components/settings/UserSection";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -24,8 +25,8 @@ const BRANDING_ASSIST_DEF = defineAssist({
   summary:
     "Admin > Branding: the installation name and description, the display logo (sign-in screen, dashboard, " +
     "link previews) and the app icon, " +
-    "and the topbar, accent and topbar-icon colours. The operator's own name, picture and theme are on " +
-    "Admin > User.",
+    "and the topbar, accent and topbar-icon colours. The operator's own name and picture are on their contact " +
+    "card in Contacts (linked from here and from Admin > User); the theme is on Admin > User.",
   skills: ["ui-site"],
   panel: { autoOpen: true, title: "Branding", placeholder: "Ask about branding…" },
 });
@@ -49,6 +50,11 @@ export default function AdminSite() {
         />
 
         <BrandingSection />
+
+        {/* The operator's own profile left Branding on 2026-09-23. */}
+        <div className="border-t border-border pt-6">
+          <OperatorCardLink />
+        </div>
       </div>
     </PageShell>
   );

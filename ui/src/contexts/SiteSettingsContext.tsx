@@ -4,12 +4,15 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { updateAppIcons } from "../lib/generate-icon";
 import { setGatewayBaseUrl } from "../lib/agentAvatar";
 import { setProjectAvatarBaseUrl } from "../lib/project-avatar";
-import { gravatarUrl, isEmailLike } from "../lib/gravatar";
 
+/**
+ * The site's own identity and look. Who the OPERATOR is (their name, the line
+ * under it and their picture) is not here since 2026-09-23: it is their contact
+ * card, read through `useOperatorIdentity()` (`OperatorIdentityContext`).
+ */
 export interface SiteSettings {
   siteName: string;
   siteDescription: string;
-  userName: string;
   /** Proportional brand logo for display surfaces such as the dashboard and login. */
   siteLogoDataUrl?: string;
   /** Whether a brand logo exists server-side. The runtime sets this so the UI
@@ -50,16 +53,6 @@ export interface SiteSettings {
    *  buttons render with near-black glyphs that disappear into the
    *  topbar gradient). Hex string, same shape as accentColor. */
   topbarIconColor?: string;
-  /** The signed-in user's personal avatar. Distinct from the brand logo
-   *  so the sidebar user-card doesn't conflate brand and user identity. */
-  userAvatarDataUrl?: string;
-  /** Whether an operator avatar exists server-side (hosted at
-   *  `/__branding__/user-avatar.png`). The heavy dataURL is no longer sent on
-   *  the wire; render from `userAvatarUrl` instead. */
-  hasUserAvatar?: boolean;
-  /** The signed-in user's role / title shown under their name in the
-   *  sidebar user-card (Figma: "Head of AI"). */
-  userRole?: string;
   /** Deployment-provided help-centre URL (HELP_URL env var on the runtime).
    *  When set, the sidebar Help item opens this instead of the built-in
    *  default. Not operator-editable: the plugin injects it into the settings
@@ -72,8 +65,6 @@ export interface SiteSettings {
 const defaults: SiteSettings = {
   siteName: "Easy",
   siteDescription: "AI agent orchestration platform",
-  userName: "User",
-  userRole: "Head of AI",
 };
 
 function normaliseSettings(raw: unknown): SiteSettings {
@@ -81,8 +72,6 @@ function normaliseSettings(raw: unknown): SiteSettings {
   const settings: SiteSettings = {
     siteName: typeof value.siteName === "string" && value.siteName.trim() ? value.siteName.trim() : defaults.siteName,
     siteDescription: typeof value.siteDescription === "string" && value.siteDescription.trim() ? value.siteDescription.trim() : defaults.siteDescription,
-    userName: typeof value.userName === "string" && value.userName.trim() ? value.userName.trim() : defaults.userName,
-    userRole: typeof value.userRole === "string" && value.userRole.trim() ? value.userRole.trim() : defaults.userRole,
   };
   if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;
   if (typeof value.hasSiteLogo === "boolean") settings.hasSiteLogo = value.hasSiteLogo;
@@ -93,23 +82,12 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
   if (typeof value.accentColor === "string" && value.accentColor.trim()) settings.accentColor = value.accentColor.trim();
   if (typeof value.topbarIconColor === "string" && value.topbarIconColor.trim()) settings.topbarIconColor = value.topbarIconColor.trim();
-  if (typeof value.userAvatarDataUrl === "string" && value.userAvatarDataUrl) settings.userAvatarDataUrl = value.userAvatarDataUrl;
-  if (typeof value.hasUserAvatar === "boolean") settings.hasUserAvatar = value.hasUserAvatar;
   // http(s) only, mirroring the server-side guard — this URL is handed to
   // window.open(), so anything else is dropped rather than trusted.
   if (typeof value.helpUrl === "string" && /^https?:\/\//i.test(value.helpUrl.trim())) settings.helpUrl = value.helpUrl.trim();
   if (typeof value.brandingCompletedAt === "string" && value.brandingCompletedAt) settings.brandingCompletedAt = value.brandingCompletedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) settings.updatedAt = value.updatedAt;
   return settings;
-}
-
-function getInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase())
-    .slice(0, 2)
-    .join("");
 }
 
 function setMeta(selector: string, content: string): void {
@@ -169,17 +147,7 @@ function mergeLocalOverrides(s: SiteSettings): SiteSettings {
 
 interface SiteSettingsContextValue {
   settings: SiteSettings;
-  initials: string;
   ready: boolean;
-  /**
-   * Gravatar URL derived from `settings.userName` (treated as an email
-   * seed per product decision — see ui/src/lib/gravatar.ts for why).
-   * `null` when the username doesn't look like an email or before the
-   * SHA-256 has finished computing. Consumers use it as a fallback
-   * avatar source: uploaded `userAvatarDataUrl` always wins, otherwise
-   * this, otherwise initials.
-   */
-  derivedAvatarUrl: string | null;
   /**
    * Hosted URL for the brand logo (`/__branding__/logo.png?v=<updatedAt>`),
    * or `undefined` when no logo exists. Render the logo from this instead of
@@ -195,13 +163,6 @@ interface SiteSettingsContextValue {
    */
   siteIconUrl?: string;
   /**
-   * Hosted URL for the operator avatar (`/__branding__/user-avatar.png?v=<updatedAt>`),
-   * or `undefined` when none exists. Render the avatar from this instead of the
-   * inline dataURL so the bytes don't travel over the socket; fall through to
-   * the Gravatar / initials chain on load error.
-   */
-  userAvatarUrl?: string;
-  /**
    * Hosted URL for the topbar wordmark (`/__branding__/topbar-logo.png?v=<updatedAt>`),
    * or `undefined` when none exists. The topbar falls back to `siteLogoUrl` when
    * no dedicated wordmark is set.
@@ -214,7 +175,6 @@ interface SiteSettingsContextValue {
     topbarColor?: string | null;
     accentColor?: string | null;
     topbarIconColor?: string | null;
-    userAvatarDataUrl?: string | null;
   }) => Promise<void>;
 }
 
@@ -225,33 +185,6 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const { status } = useGatewayStatus();
   const [settings, setSettings] = useState<SiteSettings>(() => mergeLocalOverrides({ ...defaults }));
   const [ready, setReady] = useState(false);
-
-  const initials = getInitials(settings.userName);
-
-  // Auto-derived Gravatar URL keyed off settings.userName. Treating the
-  // username as an email seed is the cheapest path (the Easy auth schema
-  // change) — when it's a real email the operator's Gravatar serves;
-  // when it isn't (e.g. "admin"), `isEmailLike` short-circuits so we
-  // don't waste a network request on a guaranteed 404.
-  //
-  // The hash is computed via Web Crypto (async) so we keep the result
-  // in state. Recomputes only when `userName` changes — Gravatar URLs
-  // are content-addressed by hash, so a stable username produces a
-  // stable URL.
-  const [derivedAvatarUrl, setDerivedAvatarUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    if (!isEmailLike(settings.userName)) {
-      setDerivedAvatarUrl(null);
-      return;
-    }
-    gravatarUrl(settings.userName).then((url) => {
-      if (!cancelled) setDerivedAvatarUrl(url);
-    }).catch(() => {
-      if (!cancelled) setDerivedAvatarUrl(null);
-    });
-    return () => { cancelled = true; };
-  }, [settings.userName]);
 
   useEffect(() => {
     if (status !== "connected") {
@@ -286,7 +219,6 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     topbarColor?: string | null;
     accentColor?: string | null;
     topbarIconColor?: string | null;
-    userAvatarDataUrl?: string | null;
   }) => {
     // Mirror the topbar icon-colour pick into localStorage so the
     // operator's choice survives a reload even when the runtime plugin
@@ -361,19 +293,16 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const siteIconUrl = brandBase && (settings.hasSiteIcon ?? Boolean(settings.siteIconDataUrl))
     ? `${brandBase}/icon-512.png?v=${settings.updatedAt ?? 0}`
     : undefined;
-  // Hosted operator avatar + topbar wordmark, same hosted-asset pattern as the
-  // logo (bytes served under /__branding__, cache-busted by updatedAt). The
-  // `?? Boolean(dataUrl)` keeps the optimistic just-uploaded dataURL working
-  // before the server round-trip swaps in `hasUserAvatar`/`hasTopbarLogo`.
-  const userAvatarUrl = brandBase && (settings.hasUserAvatar ?? Boolean(settings.userAvatarDataUrl))
-    ? `${brandBase}/user-avatar.png?v=${settings.updatedAt ?? 0}`
-    : undefined;
+  // The topbar wordmark, same hosted-asset pattern as the logo (bytes served
+  // under /__branding__, cache-busted by updatedAt). The `?? Boolean(dataUrl)`
+  // keeps the optimistic just-uploaded dataURL working before the server
+  // round-trip swaps in `hasTopbarLogo`.
   const topbarLogoUrl = brandBase && (settings.hasTopbarLogo ?? Boolean(settings.topbarLogoDataUrl))
     ? `${brandBase}/topbar-logo.png?v=${settings.updatedAt ?? 0}`
     : undefined;
 
   return (
-    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, siteLogoUrl, siteIconUrl, userAvatarUrl, topbarLogoUrl, update }}>
+    <SiteSettingsContext.Provider value={{ settings, ready, siteLogoUrl, siteIconUrl, topbarLogoUrl, update }}>
       {children}
     </SiteSettingsContext.Provider>
   );

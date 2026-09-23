@@ -6,7 +6,7 @@ import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { Archive, ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, Folder, FolderInput, Loader2, Search, Trash2, Users, X } from "lucide-react";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useSession } from "@/contexts/SessionContext";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentPagePathForSelection, newChatPathForSelection, resolveSidebarAgentScope, sidebarAgentIdForPath, sidebarAgentRouteIntent } from "@/lib/sidebar-agent-scope";
@@ -166,7 +166,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const location = useLocation();
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
-  const { settings: chatFolderSettings } = useSiteSettings();
+  // The folders' local cache is keyed by the operator's name (their contact card).
+  const chatFolderOwner = useOperatorIdentity().displayName;
   const {
     enabled: projectsEnabled,
     projects,
@@ -179,12 +180,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
   const concreteProjectOrganisation = projectScopeReady && !allProjectOrganisation;
   const concreteFolders = useChatFolders(
-    chatFolderSettings.userName,
+    chatFolderOwner,
     lastProjectId,
     concreteProjectOrganisation,
   );
   const allProjectFolders = useAllProjectChatFolders(
-    chatFolderSettings.userName,
+    chatFolderOwner,
     projects.map((project) => project.id),
     allProjectOrganisation,
   );

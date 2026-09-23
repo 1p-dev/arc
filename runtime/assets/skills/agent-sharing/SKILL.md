@@ -42,7 +42,7 @@ Then the agent appears in our roster, marked "Shared with you".
 
 Chat with it exactly as with any other agent: open a chat and send. The turn runs on their machine, so its model, tools, files and memory are theirs and none of ours -- our settings pages do not offer them for it, and neither should you.
 
-**Everything typed in that chat is read by their operator.** Say so before the operator puts anything sensitive in one. When you are the one writing, to their agent or as our shared agent answering them, `remote-agent-writing` holds what may go in the message.
+**Everything typed in that chat is read by their operator.** Say so before the operator puts anything sensitive in one. They see our operator under the name and picture on our operator's own contact card (Contacts); a public link never carries them. When you are the one writing, to their agent or as our shared agent answering them, `remote-agent-writing` holds what may go in the message.
 
 Its name and picture are a copy taken at the moment of pairing and kept, so a face cannot change behind the person who approved it. **Refresh card** on the agent's own page asks their installation for the current one. When their installation cannot be reached it says so and keeps what we have.
 

@@ -59,12 +59,12 @@ describe("site settings defaults", () => {
 
 describe("a site settings patch", () => {
   it("merges the keys it carries and leaves the rest of the record standing", async () => {
-    await writeSiteSettings(stateDir, { siteName: "Acme", userRole: "Head of Delivery" });
-    const next = await writeSiteSettings(stateDir, { userName: "Ada" });
+    await writeSiteSettings(stateDir, { siteName: "Acme", accentColor: "#5354D8" });
+    const next = await writeSiteSettings(stateDir, { topbarColor: "#0b1b3a" });
 
     expect(next.siteName).toBe("Acme");
-    expect(next.userName).toBe("Ada");
-    expect(next.userRole).toBe("Head of Delivery");
+    expect(next.topbarColor).toBe("#0b1b3a");
+    expect(next.accentColor).toBe("#5354D8");
     // The description was never patched, so it is still the default.
     expect(next.siteDescription).toBe("AI agent orchestration platform");
   });
@@ -74,14 +74,12 @@ describe("a site settings patch", () => {
       topbarColor: "#0b1b3a",
       accentColor: "#5354D8",
       topbarIconColor: "#ffffff",
-      userRole: "Head of Delivery",
       brandingCompletedAt: "2026-08-29T00:00:00.000Z",
     });
     expect(storedFile()).toMatchObject({
       topbarColor: "#0b1b3a",
       accentColor: "#5354D8",
       topbarIconColor: "#ffffff",
-      userRole: "Head of Delivery",
       brandingCompletedAt: "2026-08-29T00:00:00.000Z",
     });
 
@@ -89,7 +87,6 @@ describe("a site settings patch", () => {
       topbarColor: null,
       accentColor: null,
       topbarIconColor: null,
-      userRole: null,
       brandingCompletedAt: null,
     });
 
@@ -97,7 +94,6 @@ describe("a site settings patch", () => {
       "topbarColor",
       "accentColor",
       "topbarIconColor",
-      "userRole",
       "brandingCompletedAt",
     ] as const) {
       expect(cleared, key).not.toHaveProperty(key);
@@ -116,11 +112,27 @@ describe("a site settings patch", () => {
   it("leaves a stored key alone when the patch omits it -- the inversion", async () => {
     // Without this, "null clears" would be indistinguishable from "every write
     // is a full replacement", and the pin above would prove nothing.
-    await writeSiteSettings(stateDir, { topbarColor: "#0b1b3a", userRole: "Ops" });
+    await writeSiteSettings(stateDir, { topbarColor: "#0b1b3a", accentColor: "#5354D8" });
     const next = await writeSiteSettings(stateDir, { siteName: "Acme" });
     expect(next.topbarColor).toBe("#0b1b3a");
-    expect(next.userRole).toBe("Ops");
-    expect(storedFile()).toMatchObject({ topbarColor: "#0b1b3a", userRole: "Ops" });
+    expect(next.accentColor).toBe("#5354D8");
+    expect(storedFile()).toMatchObject({ topbarColor: "#0b1b3a", accentColor: "#5354D8" });
+  });
+
+  it("no longer writes the operator's own name, role or picture, and keeps what was stored", async () => {
+    // Those moved onto the operator's contact card (2026-09-23); the stored
+    // values stay for the previous image, and a patch naming them changes nothing.
+    nodeFs.writeFileSync(
+      nodePath.join(stateDir, "site-settings.json"),
+      JSON.stringify({ siteName: "Acme", siteDescription: "d", userName: "Ada Example", userRole: "Head of AI" }),
+    );
+    const next = await writeSiteSettings(stateDir, {
+      userName: "Somebody Else",
+      userRole: null,
+      userAvatarDataUrl: null,
+    } as never);
+    expect(next).toMatchObject({ userName: "Ada Example", userRole: "Head of AI" });
+    expect(storedFile()).toMatchObject({ userName: "Ada Example", userRole: "Head of AI" });
   });
 
   it("stamps updatedAt on every write, which is what cache-busts the hosted assets", async () => {

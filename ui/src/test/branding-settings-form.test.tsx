@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cropState = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
+const state = vi.hoisted(() => ({ update: (() => Promise.resolve()) as (patch: Record<string, unknown>) => Promise<void> }));
 
 vi.mock("@/components/AvatarCropDialog", () => ({
   AvatarCropDialog: (props: Record<string, unknown>) => {
@@ -15,17 +16,13 @@ vi.mock("@/contexts/SiteSettingsContext", () => ({
     settings: {
       siteName: "Easy",
       siteDescription: "AI agent orchestration platform",
-      userName: "User",
-      userRole: "Head of AI",
       hasSiteLogo: true,
       hasSiteIcon: false,
       hasTopbarLogo: false,
-      hasUserAvatar: false,
     },
-    update: vi.fn(),
+    update: (patch: Record<string, unknown>) => state.update(patch),
     siteLogoUrl: "/__branding__/logo.png",
     siteIconUrl: undefined,
-    userAvatarUrl: undefined,
   }),
 }));
 
@@ -67,15 +64,20 @@ describe("BrandingSettingsForm image handling", () => {
     expect(cropState.props?.allowModeChange).toBe(false);
   });
 
-  it("keeps user-avatar uploads in locked square-crop mode", async () => {
+  it("has no profile half: the operator's name, line and picture are on their contact card", async () => {
+    const update = vi.fn(() => Promise.resolve());
+    state.update = update;
     render(<BrandingSettingsForm />);
 
-    fireEvent.change(screen.getByLabelText("Avatar image file"), {
-      target: { files: [new File(["avatar"], "avatar.png", { type: "image/png" })] },
-    });
+    expect(screen.queryByLabelText("Avatar image file")).not.toBeInTheDocument();
+    expect(screen.queryByText("Your profile")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Head of AI")).not.toBeInTheDocument();
 
-    await waitFor(() => expect(cropState.props?.file).toBeInstanceOf(File));
-    expect(cropState.props?.mode).toBe("square");
-    expect(cropState.props?.allowModeChange).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /Save branding/ }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    const patch = (update.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    for (const key of ["userName", "userRole", "userAvatarDataUrl"]) {
+      expect(patch).not.toHaveProperty(key);
+    }
   });
 });

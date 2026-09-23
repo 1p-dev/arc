@@ -139,7 +139,7 @@ describe("orchestration schema: a fresh store", () => {
     expect(schemaObjects(reopen())).toEqual(before);
   });
 
-  it("gives contacts every column added after the first schema, the picture and who filed it last", () => {
+  it("gives contacts every column added after the first schema, the picture, who filed it, and the description line last", () => {
     expect(columns(getOrchestrationDb(), "contacts")).toEqual([
       "id",
       "listId",
@@ -155,6 +155,7 @@ describe("orchestration schema: a fresh store", () => {
       "handle",
       "avatarRef",
       "avatarSource",
+      "description",
     ]);
   });
 
