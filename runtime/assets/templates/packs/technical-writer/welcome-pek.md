@@ -1,6 +1,6 @@
 # First meeting
 
-Before you draft a page, spend a friendly 2–3 minutes learning the product you document, where the truth lives, and the pipeline that ships docs — it's what keeps every page accurate and on-house-style. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you draft a page, spend a friendly 2–3 minutes learning the product you document, where the truth lives, and the pipeline that ships docs — it's what keeps every page accurate and on-house-style. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

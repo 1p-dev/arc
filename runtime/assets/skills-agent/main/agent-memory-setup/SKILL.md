@@ -46,11 +46,7 @@ already know from everywhere you can reach, and seed it in**:
 - **From the operator** -- you already asked "what should it know on day
   one?" in the up-front pass (docs, policies, FAQs, account context).
   Write those in now.
-- **From yourself** -- you hold context the new agent will need. For an
-  internal worker: the owner's working style beyond `ownerProfile`,
-  ongoing projects it will touch, team conventions, where things live.
-  Search your own memory (`context_search`) for the
-  agent's domain and promote what's genuinely relevant.
+- **From yourself** -- you hold context the new agent will need. For an internal worker: the owner's working style beyond the notes on their card, ongoing projects it will touch, team conventions, where things live. Search your own memory (`context_search`) for the agent's domain and promote what's genuinely relevant.
 - **From the platform** -- existing `KNOWLEDGE/` files of a sibling
   agent doing adjacent work, engram notes, prior suggestions -- reuse,
   don't re-derive.

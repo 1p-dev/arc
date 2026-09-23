@@ -52,6 +52,11 @@ describe("bootstrapAgentWorkspace born-configured marker", () => {
     // No self-onboarding gate files.
     expect(fs.existsSync(path.join(workspace, "ONBOARDING.md"))).toBe(false);
     expect(fs.existsSync(path.join(workspace, "BOOTSTRAP.md"))).toBe(false);
+    // No USER.md: what the agent knows about the operator is on their contact
+    // card. The files it IS seeded with are the control.
+    expect(fs.existsSync(path.join(workspace, "USER.md"))).toBe(false);
+    expect(result.filesWritten).not.toContain("USER.md");
+    expect(result.filesWritten).toEqual(expect.arrayContaining(["AGENTS.md", "ROLE.md"]));
   });
 
   it("seeds the marker for a coordinator too", async () => {

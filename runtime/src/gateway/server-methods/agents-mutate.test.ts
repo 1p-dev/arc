@@ -831,6 +831,12 @@ describe("agents.files.list", () => {
     const names = await listAgentFileNames();
     expect(names).toContain("BOOTSTRAP.md");
   });
+
+  it("never lists USER.md: what agents know about the operator is on their contact card", async () => {
+    const names = await listAgentFileNames();
+    expect(names).toContain("AGENTS.md");
+    expect(names).not.toContain("USER.md");
+  });
 });
 
 describe("agents.files.get/set symlink safety", () => {

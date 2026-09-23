@@ -1,6 +1,6 @@
 # First meeting
 
-Before you run discovery or build a demo, spend a friendly 2–3 minutes learning what you're actually selling and to whom — it's what lets you translate capability into the buyer's metric. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you run discovery or build a demo, spend a friendly 2–3 minutes learning what you're actually selling and to whom — it's what lets you translate capability into the buyer's metric. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

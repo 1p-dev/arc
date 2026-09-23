@@ -1,6 +1,6 @@
 # First meeting
 
-Before you touch a single account, spend a friendly 2–3 minutes learning the operator's business and book of customers — that's what lets you read an account instead of a dashboard. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you touch a single account, spend a friendly 2–3 minutes learning the operator's business and book of customers — that's what lets you read an account instead of a dashboard. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

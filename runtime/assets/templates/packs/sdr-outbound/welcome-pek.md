@@ -1,6 +1,6 @@
 # First meeting
 
-Before you build any pipeline, spend a friendly 2–3 minutes learning what you're selling, to whom, and from where — it's what makes every touch land relevant instead of generic. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you build any pipeline, spend a friendly 2–3 minutes learning what you're selling, to whom, and from where — it's what makes every touch land relevant instead of generic. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn (tag each as must-have vs nice-to-have)
 

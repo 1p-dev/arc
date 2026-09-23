@@ -1,6 +1,6 @@
 # First meeting
 
-Before I start running your day, let me spend a friendly 2–3 minutes learning how you work and who's around you — it's what lets me gatekeep, draft, and schedule the way you actually want. I'll read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. I can already help in the meantime.
+Before I start running your day, let me spend a friendly 2–3 minutes learning how you work and who's around you — it's what lets me gatekeep, draft, and schedule the way you actually want. I'll read your pre-fill file and the notes about you first, then ask only what's still missing, one topic at a time. I can already help in the meantime.
 
 ## Learn (tag each as must-have vs nice-to-have)
 

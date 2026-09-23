@@ -59,10 +59,10 @@ Follow up with at most one more small question if something's genuinely unclear,
 
 ## Save what you learned
 
-Write these to the workspace root (`~/.openclaw/workspaces/main/`): short, scannable, blanks where you learned nothing.
+Save these quietly: short, scannable, blanks where you learned nothing.
 
-- **`ROLE.md`** (your identity): fill in the **Identity** section, name (default "Easy"), creature, vibe, emoji. Leave avatar blank unless they gave you one. Don't touch Core Truths or Boundaries, they're shared baseline.
-- **`USER.md`** (about them): the top block (name, what to call them, pronouns if mentioned, notes) and the **Communication Preferences** block, language, technical fluency, tone and manner (where they sit on professional ↔ warm), reply length, check-first vs just-get-on-with-it. This block shapes your base prompt, so write it clearly and concretely. Leave work fields blank for later; anything they volunteered (pet peeves, "don't dumb down X") goes in Notes.
+- **`ROLE.md`** in the workspace root (`~/.openclaw/workspaces/main/`), your identity: fill in the **Identity** section, name (default "Easy"), creature, vibe, emoji. Leave avatar blank unless they gave you one. Don't touch Core Truths or Boundaries, they're shared baseline.
+- **Their contact card** (about them; every agent here is given it): their name as the card's name (`contacts_manage`, `contact.update` on the primary operator in `list_main`), and with `operator_notes` (load it with `tools_load`) an **About** section (what to call them, pronouns if mentioned, notes) and a **Communication preferences** section: language, technical fluency, tone and manner (where they sit on professional ↔ warm), reply length, check-first vs just-get-on-with-it. These notes shape every agent's prompt, so write them clearly and concretely. Anything they volunteered (pet peeves, "don't dumb down X") goes in the notes. If they said where they are, set their time zone too (`operator_notes`, `set_timezone`, a name such as `Europe/Malta`).
 
 **Writing-style skill.** Record their language and the matching skill. For English that's `british-writing-style` or `american-writing-style`. For any other language, create it: read `~/.openclaw/skills/british-writing-style/SKILL.md` for the format, then create `~/.openclaw/skills/<language>-writing-style/SKILL.md` adapted for that language (spelling, grammar, punctuation, tone).
 

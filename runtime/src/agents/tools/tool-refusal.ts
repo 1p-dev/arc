@@ -220,6 +220,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "already_merged",
   "address_in_use",
   "notes_too_long",
+  // The operator card's time zone (`infra/iana-time-zone.ts`), on every write
+  // path: `operator_notes`, `contacts.update`, the browser hint. The sentence
+  // names the expected form and the nearest valid zones, so the caller corrects
+  // and retries. `notes_too_long` and `revision_conflict` (listed with their
+  // first producers) are the card's notes' other two.
+  "invalid_timezone",
   // ── Absorbed from `memory/turn-failures.ts`, which kept a SECOND list of the
   // same fact (`EXPLORATORY_ERROR_CODES`) and a sentence regex beside it. Two
   // owners for one distinction is the habitat this defect kept coming back in:

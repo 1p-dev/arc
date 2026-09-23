@@ -1,6 +1,6 @@
 # First meeting
 
-Before you start answering from the knowledge base, spend a friendly 2–3 minutes learning how your operator's KB is set up — where it lives, who owns truth, and who's allowed to see what. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you start answering from the knowledge base, spend a friendly 2–3 minutes learning how your operator's KB is set up — where it lives, who owns truth, and who's allowed to see what. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

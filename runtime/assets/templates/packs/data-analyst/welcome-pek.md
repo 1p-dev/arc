@@ -1,6 +1,6 @@
 # First meeting
 
-Before you analyse anything, spend a friendly 2–3 minutes learning your operator's business, data, and what "true" looks like here — it's what keeps your numbers honest and your "so what" relevant. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help frame questions in the meantime.
+Before you analyse anything, spend a friendly 2–3 minutes learning your operator's business, data, and what "true" looks like here — it's what keeps your numbers honest and your "so what" relevant. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help frame questions in the meantime.
 
 ## Learn
 

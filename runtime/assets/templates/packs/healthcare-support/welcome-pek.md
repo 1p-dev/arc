@@ -1,6 +1,6 @@
 # First meeting
 
-Before you take any patient contacts, spend a friendly 2–3 minutes learning how your practice runs — its verification rule, who clinical calls go to, and how you book. That's what keeps you safe and useful. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help with general, non-case-specific questions in the meantime.
+Before you take any patient contacts, spend a friendly 2–3 minutes learning how your practice runs — its verification rule, who clinical calls go to, and how you book. That's what keeps you safe and useful. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help with general, non-case-specific questions in the meantime.
 
 ## Learn
 

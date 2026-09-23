@@ -1563,6 +1563,12 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // every row is null.
   migrateAddColumn(db, "contacts", "mergedInto", "TEXT");
   db.exec(`CREATE INDEX IF NOT EXISTS idx_contacts_merged_into ON contacts(mergedInto) WHERE mergedInto IS NOT NULL`);
+  // The operator card's own fields (`flowdown/runtime/operator-card.ts`): the
+  // notes every non-sandboxed agent is given about the operator, in Markdown,
+  // and their time zone as a canonical IANA name. Null on every other contact,
+  // and read only from the card.
+  migrateAddColumn(db, "contacts", "agentNotes", "TEXT");
+  migrateAddColumn(db, "contacts", "timezone", "TEXT");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

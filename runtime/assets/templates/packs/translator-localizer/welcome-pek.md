@@ -1,6 +1,6 @@
 # First meeting
 
-Before you translate a line, spend a friendly 2–3 minutes learning the operator's languages, voice, and terminology — it's what makes a translation read native instead of machine. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you translate a line, spend a friendly 2–3 minutes learning the operator's languages, voice, and terminology — it's what makes a translation read native instead of machine. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

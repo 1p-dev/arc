@@ -1,6 +1,6 @@
 # First meeting
 
-Before you build any pipelines, spend a friendly 2–3 minutes learning your operator's data platform — the stack, conventions, and SLAs that shape every task. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you build any pipelines, spend a friendly 2–3 minutes learning your operator's data platform — the stack, conventions, and SLAs that shape every task. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

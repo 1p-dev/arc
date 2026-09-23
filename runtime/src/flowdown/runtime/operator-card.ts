@@ -24,7 +24,15 @@
  * `contacts_manage`, the Contacts page) goes through the store.
  */
 
-import { createContact, getPrimaryContact, listContacts, MAIN_LIST_ID, updateContact } from "./contacts.js";
+import type { OperatorCardFacts } from "../../infra/operator-card-facts.js";
+import {
+  createContact,
+  getPrimaryContact,
+  listContacts,
+  MAIN_LIST_ID,
+  readOperatorCardNotes,
+  updateContact,
+} from "./contacts.js";
 import type { Contact } from "./types.js";
 
 /**
@@ -83,7 +91,9 @@ export function operatorCardName(card: Pick<Contact, "displayName">): string | u
  * never Branding, which held these fields until 2026-09-23.
  *
  * AN OBJECT, NOT A NAME, so it can carry more of the card without its readers
- * changing shape (notes for agents are expected next).
+ * changing shape. The notes for agents are deliberately NOT on it: this shape
+ * travels to readers that show or send who the operator is, and the notes are
+ * for this instance's own non-sandboxed agents only.
  */
 export type OperatorIdentity = {
   /** The card's id: the key of its picture in the shared store, and the Contacts page link. */
@@ -98,6 +108,12 @@ export type OperatorIdentity = {
   description?: string;
   /** The card's picture: a bare path this instance serves, or undefined. */
   avatarRef?: string;
+  /**
+   * The operator's time zone as set on the card (a canonical IANA name), or
+   * undefined. The browser's hint is not here: it is not the card's
+   * (`infra/operator-time-zone.ts` answers the zone agents are told).
+   */
+  timezone?: string;
 };
 
 export function getOperatorIdentity(): OperatorIdentity {
@@ -110,5 +126,26 @@ export function getOperatorIdentity(): OperatorIdentity {
     ...(name ? { name } : {}),
     ...(card.description ? { description: card.description } : {}),
     ...(card.avatarRef ? { avatarRef: card.avatarRef } : {}),
+    ...(card.timezone ? { timezone: card.timezone } : {}),
+  };
+}
+
+/**
+ * What an agent's turn is told about the operator, read without creating a
+ * card: the reader `infra/operator-card-facts.ts` is given at boot, on every
+ * agent turn's path. The notes are here because this reader serves the
+ * prompt of a non-sandboxed agent; the builder decides who sees them.
+ */
+export function readOperatorCardFactsFromStore(): OperatorCardFacts | undefined {
+  const card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  if (!card) {
+    return undefined;
+  }
+  const name = operatorCardName(card);
+  const agentNotes = readOperatorCardNotes(card.id)?.agentNotes;
+  return {
+    ...(name ? { name } : {}),
+    ...(agentNotes ? { agentNotes } : {}),
+    ...(card.timezone ? { timezone: card.timezone } : {}),
   };
 }

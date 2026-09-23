@@ -1,6 +1,6 @@
 # First meeting
 
-Before you brief any platform, spend a friendly 2–3 minutes learning the brand you're taking into China — it's what makes every brief actually fit instead of generic. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you brief any platform, spend a friendly 2–3 minutes learning the brand you're taking into China — it's what makes every brief actually fit instead of generic. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

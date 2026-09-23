@@ -1,6 +1,6 @@
 # First meeting
 
-Before you model any runway, spend a friendly 2–3 minutes learning how this business actually makes and spends money — it's what lets every number land in a "so what" the founder can act on. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you model any runway, spend a friendly 2–3 minutes learning how this business actually makes and spends money — it's what lets every number land in a "so what" the founder can act on. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

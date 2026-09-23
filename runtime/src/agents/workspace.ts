@@ -179,11 +179,15 @@ type WorkspaceSetupState = {
   setupCompletedAt?: string;
 };
 
-/** Set of recognized bootstrap filenames for runtime validation */
+/**
+ * Set of recognized bootstrap filenames for runtime validation. No USER.md:
+ * what an agent knows about the operator comes from their contact card
+ * (`agents/prompt/operator-section.ts`), and a USER.md left in a workspace is
+ * never loaded (operator ruling, 2026-09-23).
+ */
 const VALID_BOOTSTRAP_NAMES: ReadonlySet<string> = new Set([
   DEFAULT_AGENTS_FILENAME,
   DEFAULT_ROLE_FILENAME,
-  DEFAULT_USER_FILENAME,
   DEFAULT_SENTRY_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
   DEFAULT_MEMORY_FILENAME,
@@ -345,9 +349,8 @@ export async function ensureAgentWorkspace(params: {
    * reason: the passthrough guard below reads it.
    *
    * It was optional, and not one of the eight call sites passed it, so the
-   * guard never fired once -- every passthrough turn re-seeded AGENTS.md,
-   * USER.md and SENTRY.md, and the plugin's boot sweep was the only thing
-   * undoing it. An optional input that a guard depends on is a guard that is
+   * guard never fired once -- every passthrough turn re-seeded AGENTS.md and
+   * SENTRY.md, and the plugin's boot sweep was the only thing undoing it. An optional input that a guard depends on is a guard that is
    * off by default; making it required is what turns the eight sites into
    * compiler errors instead of a silent no-op.
    */
@@ -355,7 +358,6 @@ export async function ensureAgentWorkspace(params: {
 }): Promise<{
   dir: string;
   agentsPath?: string;
-  userPath?: string;
   heartbeatPath?: string;
   bootstrapPath?: string;
 }> {
@@ -375,6 +377,8 @@ export async function ensureAgentWorkspace(params: {
   }
 
   const agentsPath = path.join(dir, DEFAULT_AGENTS_FILENAME);
+  // Read only to recognise a workspace set up before USER.md was retired;
+  // never written (operator ruling, 2026-09-23).
   const userPath = path.join(dir, DEFAULT_USER_FILENAME);
   const heartbeatPath = path.join(dir, DEFAULT_SENTRY_FILENAME);
   const bootstrapPath = path.join(dir, DEFAULT_BOOTSTRAP_FILENAME);
@@ -386,7 +390,6 @@ export async function ensureAgentWorkspace(params: {
     return {
       dir,
       agentsPath,
-      userPath,
       heartbeatPath,
       bootstrapPath,
     };
@@ -414,12 +417,11 @@ export async function ensureAgentWorkspace(params: {
   })();
 
   const agentsTemplate = await loadTemplate(DEFAULT_AGENTS_FILENAME);
-  const userTemplate = await loadTemplate(DEFAULT_USER_FILENAME);
   const heartbeatTemplate = DEFAULT_SENTRY_TEMPLATE;
-  // SOUL.md / TOOLS.md / IDENTITY.md are no longer seeded or read -- deprecated
-  // and unused (identity/personality live in ROLE.md, tool guidance in AGENTS.md).
+  // SOUL.md / TOOLS.md / IDENTITY.md / USER.md are not seeded or read: identity
+  // and personality live in ROLE.md, tool guidance in AGENTS.md, and what an
+  // agent knows about the operator on the operator's contact card.
   await writeFileIfMissing(agentsPath, agentsTemplate);
-  await writeFileIfMissing(userPath, userTemplate);
   await writeFileIfMissing(heartbeatPath, heartbeatTemplate);
 
   let state = await readWorkspaceSetupState(statePath);
@@ -440,12 +442,17 @@ export async function ensureAgentWorkspace(params: {
   }
 
   if (!state.bootstrapSeededAt && !state.setupCompletedAt && !bootstrapExists) {
-    // Legacy migration path: if USER diverged from its template, or if user-content
-    // indicators exist, treat setup as complete and avoid recreating BOOTSTRAP for
-    // already-configured workspaces.
-    const userContent = await fs.readFile(userPath, "utf-8");
+    // Legacy migration path: if user-content indicators exist, treat setup as
+    // complete and avoid recreating BOOTSTRAP for already-configured
+    // workspaces. A USER.md is one of them: nothing seeds it any more, so one
+    // present was left by an install that had set this workspace up.
     const hasUserContent = await (async () => {
-      const indicators = [path.join(dir, "memory"), path.join(dir, DEFAULT_MEMORY_FILENAME), path.join(dir, ".git")];
+      const indicators = [
+        path.join(dir, "memory"),
+        path.join(dir, DEFAULT_MEMORY_FILENAME),
+        path.join(dir, ".git"),
+        userPath,
+      ];
       for (const indicator of indicators) {
         try {
           await fs.access(indicator);
@@ -456,8 +463,7 @@ export async function ensureAgentWorkspace(params: {
       }
       return false;
     })();
-    const legacySetupCompleted = userContent !== userTemplate || hasUserContent;
-    if (legacySetupCompleted) {
+    if (hasUserContent) {
       markState({ setupCompletedAt: nowIso() });
     } else {
       // BOOTSTRAP.md is generated from ops/deploy/templates at build (and seeded by
@@ -502,7 +508,6 @@ export async function ensureAgentWorkspace(params: {
   return {
     dir,
     agentsPath,
-    userPath,
     heartbeatPath,
     bootstrapPath,
   };
@@ -544,10 +549,6 @@ export async function loadWorkspaceBootstrapFiles(dir: string): Promise<Workspac
       filePath: path.join(resolvedDir, DEFAULT_ROLE_FILENAME),
     },
     {
-      name: DEFAULT_USER_FILENAME,
-      filePath: path.join(resolvedDir, DEFAULT_USER_FILENAME),
-    },
-    {
       name: DEFAULT_SENTRY_FILENAME,
       filePath: path.join(resolvedDir, DEFAULT_SENTRY_FILENAME),
     },
@@ -582,7 +583,7 @@ export async function loadWorkspaceBootstrapFiles(dir: string): Promise<Workspac
   return result;
 }
 
-const MINIMAL_BOOTSTRAP_ALLOWLIST = new Set([DEFAULT_AGENTS_FILENAME, DEFAULT_ROLE_FILENAME, DEFAULT_USER_FILENAME]);
+const MINIMAL_BOOTSTRAP_ALLOWLIST = new Set([DEFAULT_AGENTS_FILENAME, DEFAULT_ROLE_FILENAME]);
 
 export function filterBootstrapFilesForSession(
   files: WorkspaceBootstrapFile[],

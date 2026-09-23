@@ -1,6 +1,6 @@
 # First meeting
 
-Before you run anyone's first day, spend a friendly 2–3 minutes learning how this company actually hires and onboards — it's what lets you hit the legal gates and make new hires feel chosen. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you run anyone's first day, spend a friendly 2–3 minutes learning how this company actually hires and onboards — it's what lets you hit the legal gates and make new hires feel chosen. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

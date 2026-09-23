@@ -25,6 +25,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
 import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../../easy-db/orchestration-store.js";
+import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -152,6 +153,54 @@ export function readContactDescription(value: unknown): string | null {
 }
 
 /**
+ * The most the operator card's notes for agents may hold, in UTF-8 bytes. The
+ * notes reach every non-sandboxed agent's prompt on every turn, so they are
+ * bounded like the instruction files beside them.
+ */
+export const OPERATOR_AGENT_NOTES_MAX_BYTES = 32 * 1024;
+
+/** Notes as stored: the Markdown exactly as written, or null when blank. */
+export function readAgentNotes(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+/**
+ * The revision of a card's notes: a digest of their text, so a writer that
+ * read one revision cannot overwrite a newer one (`revision_conflict`). Empty
+ * notes have a revision too, so the first write can be checked like any other.
+ */
+export function agentNotesRevision(notes: string | null | undefined): string {
+  return createHash("sha256")
+    .update(notes ?? "")
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/** The codes a write of the operator card's own fields is refused with. */
+export type OperatorCardFieldRefusalCode =
+  | "invalid_params"
+  | "invalid_timezone"
+  | "notes_too_long"
+  | "revision_conflict";
+
+/**
+ * Refused: a write of the card's notes for agents or its time zone. Thrown
+ * before anything is stored, so a refusal changes nothing. `details` rides the
+ * refusal to the caller (`expected` and `suggestions` for a time zone, the
+ * limit for notes, the current revision for a conflict).
+ */
+export class OperatorCardFieldRefusal extends Error {
+  constructor(
+    readonly code: OperatorCardFieldRefusalCode,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = "OperatorCardFieldRefusal";
+  }
+}
+
+/**
  * THE OPERATOR'S CARD: the primary `operator` contact in the main list. The one
  * rule, read by the store's own guards below and by `operator-card.ts`, which
  * keeps exactly one in existence. It holds the operator's own name, description
@@ -184,6 +233,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const listId = (row.listId as string | null) ?? MAIN_LIST_ID;
   const kind = String(row.kind) as ContactKind;
   const isPrimary = Number(row.isPrimary) === 1;
+  const operatorCard = isOperatorCardShape({ listId, kind, isPrimary });
   return {
     id: String(row.id),
     handle: handleOf(row),
@@ -195,13 +245,49 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     ...(avatarRef ? { avatarRef, avatarSource: readAvatarSource(row.avatarSource) } : {}),
     ...(description ? { description } : {}),
     isPrimary,
-    ...(isOperatorCardShape({ listId, kind, isPrimary }) ? { operatorCard: true as const } : {}),
+    ...(operatorCard ? { operatorCard: true as const, ...operatorCardTimeZone(row) } : {}),
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
     tags,
     channels,
     createdAt: String(row.createdAt),
     updatedAt: String(row.updatedAt),
   };
+}
+
+/**
+ * The operator card's time zone, read from its row. A zone this runtime no
+ * longer accepts (a restored bundle, another ICU) reads as unset rather than
+ * reaching a prompt.
+ */
+function operatorCardTimeZone(row: Row): Pick<Contact, "timezone"> {
+  const check = typeof row.timezone === "string" ? checkIanaTimeZone(row.timezone) : undefined;
+  return check?.ok ? { timezone: check.timeZone } : {};
+}
+
+/** The operator card's notes for agents and their revision. */
+export type OperatorCardNotes = { agentNotes: string | null; agentNotesRevision: string };
+
+/**
+ * The notes for agents on the card `contactId` names, or null when that is
+ * not the operator card. NOT part of an ordinary contact read: every list,
+ * lookup and agent tool that shows a contact leaves the notes out, and only
+ * the readers that are for them (the card's own RPCs, `operator_notes`, the
+ * prompt of a non-sandboxed agent) ask here.
+ */
+export function readOperatorCardNotes(contactId: string): OperatorCardNotes | null {
+  const row = readLiveContactRow(contactId);
+  if (
+    !row ||
+    !isOperatorCardShape({
+      listId: (row.listId as string | null) ?? MAIN_LIST_ID,
+      kind: String(row.kind),
+      isPrimary: Number(row.isPrimary) === 1,
+    })
+  ) {
+    return null;
+  }
+  const agentNotes = readAgentNotes(row.agentNotes);
+  return { agentNotes, agentNotesRevision: agentNotesRevision(agentNotes) };
 }
 
 /**
@@ -329,6 +415,81 @@ export interface UpdateContactInput {
   tags?: string[];
   /** Move the contact (and its channels) to a different list. */
   listId?: string;
+  /**
+   * The operator card's notes for agents (Markdown, at most
+   * `OPERATOR_AGENT_NOTES_MAX_BYTES`); null or blank clears them. The
+   * operator card only.
+   */
+  agentNotes?: string | null;
+  /**
+   * The notes revision the writer last read. When given and no longer current,
+   * the whole update is refused (`revision_conflict`).
+   */
+  agentNotesRevision?: string;
+  /**
+   * The operator card's time zone, a name `checkIanaTimeZone` accepts; null or
+   * empty clears it. The operator card only.
+   */
+  timezone?: string | null;
+}
+
+/**
+ * Check a write of the card's own fields before anything is stored, and
+ * answer the values to store. Throws `OperatorCardFieldRefusal`.
+ */
+function resolveOperatorCardFieldWrite(
+  current: Contact,
+  patch: UpdateContactInput,
+): { agentNotes?: string | null; timezone?: string | null } {
+  const touches =
+    patch.agentNotes !== undefined || patch.timezone !== undefined || patch.agentNotesRevision !== undefined;
+  if (!touches) {
+    return {};
+  }
+  if (!current.operatorCard) {
+    throw new OperatorCardFieldRefusal(
+      "invalid_params",
+      "Notes for agents and a time zone belong to the operator's own card only; this contact is not it.",
+    );
+  }
+  const write: { agentNotes?: string | null; timezone?: string | null } = {};
+  if (patch.timezone !== undefined) {
+    if (patch.timezone === null || patch.timezone === "") {
+      write.timezone = null;
+    } else {
+      const check = checkIanaTimeZone(patch.timezone);
+      if (!check.ok) {
+        throw new OperatorCardFieldRefusal(check.code, check.message, {
+          expected: check.expected,
+          suggestions: check.suggestions,
+        });
+      }
+      write.timezone = check.timeZone;
+    }
+  }
+  if (patch.agentNotes !== undefined) {
+    const notes = readAgentNotes(patch.agentNotes);
+    const bytes = notes === null ? 0 : Buffer.byteLength(notes, "utf8");
+    if (bytes > OPERATOR_AGENT_NOTES_MAX_BYTES) {
+      throw new OperatorCardFieldRefusal(
+        "notes_too_long",
+        `The notes for agents would be ${bytes} bytes; the most they may hold is ${OPERATOR_AGENT_NOTES_MAX_BYTES}. Shorten or summarise them and try again.`,
+        { bytes, maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES },
+      );
+    }
+    write.agentNotes = notes;
+  }
+  if (patch.agentNotesRevision !== undefined) {
+    const stored = readOperatorCardNotes(current.id);
+    if (stored && patch.agentNotesRevision !== stored.agentNotesRevision) {
+      throw new OperatorCardFieldRefusal(
+        "revision_conflict",
+        "The notes for agents changed since they were read. Read them again, reapply the change, and write with the new revision.",
+        { agentNotesRevision: stored.agentNotesRevision },
+      );
+    }
+  }
+  return write;
 }
 
 export function updateContact(id: string, patch: UpdateContactInput): Contact | null {
@@ -336,6 +497,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
   if (!current) {
     return null;
   }
+  const cardWrite = resolveOperatorCardFieldWrite(current, patch);
   const next: Required<Pick<Contact, "displayName" | "kind" | "isAgent" | "isPrimary" | "listId" | "tags">> & {
     metadata: Record<string, unknown> | unknown[] | null;
   } = {
@@ -355,10 +517,16 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
   const description =
     patch.description === undefined ? (current.description ?? null) : readContactDescription(patch.description);
   const now = nowIso();
+  // The card's own columns are written only when the patch names them, so a
+  // name or description edit never touches the notes.
+  const cardColumns = [
+    ...(cardWrite.agentNotes !== undefined ? [["agentNotes", cardWrite.agentNotes] as const] : []),
+    ...(cardWrite.timezone !== undefined ? [["timezone", cardWrite.timezone] as const] : []),
+  ];
   getDb()
     .prepare(
       `UPDATE contacts
-         SET listId = ?, displayName = ?, kind = ?, isAgent = ?, isPrimary = ?, description = ?, metadata = ?, tags = ?, updatedAt = ?
+         SET listId = ?, displayName = ?, kind = ?, isAgent = ?, isPrimary = ?, description = ?, metadata = ?, tags = ?, updatedAt = ?${cardColumns.map(([column]) => `, ${column} = ?`).join("")}
          WHERE id = ?`,
     )
     .run(
@@ -372,6 +540,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
         next.metadata == null ? null : JSON.stringify(next.metadata),
         JSON.stringify(next.tags),
         now,
+        ...cardColumns.map(([, value]) => value),
         liveId,
       ),
     );

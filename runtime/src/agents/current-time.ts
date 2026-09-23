@@ -2,7 +2,7 @@ import { type TimeFormatPreference, formatUserTime, resolveUserTimeFormat, resol
 
 const AGENT_REQUEST_TIME_BUCKET_MS = 60_000;
 const AGENT_TIME_CONTEXT_MINUTE_PATTERN =
-  /\[system\] time: (\d{1,2}:\d{2})(?::\d{2})?(am|pm) (\d{1,2}\/[A-Z][a-z]{2}\/\d{4} UTC) \[\/system\]/;
+  /\[system\] time: (\d{1,2}:\d{2})(?::\d{2})?(am|pm) (\d{1,2}\/[A-Z][a-z]{2}\/\d{4} [A-Za-z0-9_+\-/]+) \[\/system\]/;
 const SHORT_UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 export type CronStyleNow = {
@@ -27,43 +27,95 @@ function resolveAgentRequestTimeBucket(nowMs: number): number {
   return Math.floor(nowMs / AGENT_REQUEST_TIME_BUCKET_MS) * AGENT_REQUEST_TIME_BUCKET_MS;
 }
 
-/** Compact UTC time with second precision. */
-export function formatAgentRequestTime(nowMs: number): string {
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** The wall-clock fields of `date` in `timeZone`, or undefined when Intl refuses the zone. */
+function zonedFields(
+  date: Date,
+  timeZone: string,
+): { year: number; month: number; day: number; hour: number; minute: number; second: number } | undefined {
+  let formatter = zonedFormatters.get(timeZone);
+  if (!formatter) {
+    try {
+      formatter = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        hourCycle: "h23",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+      });
+    } catch {
+      return undefined;
+    }
+    zonedFormatters.set(timeZone, formatter);
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+  };
+}
+
+/**
+ * Compact time with second precision, in `timeZone` when given and in UTC
+ * otherwise, named at the end either way. Never the host's zone. Callers pass
+ * `operatorTimeZoneForTurn` (`prompt/operator-section.ts`), which is the
+ * operator's zone for a turn that may know it and undefined for a sandboxed
+ * agent or a chat another instance started.
+ */
+export function formatAgentRequestTime(nowMs: number, timeZone?: string): string {
   const date = new Date(nowMs);
   if (!Number.isFinite(nowMs) || Number.isNaN(date.getTime())) {
     throw new RangeError(`Invalid agent request time: ${nowMs}`);
   }
 
-  const hour24 = date.getUTCHours();
-  const hour12 = hour24 % 12 || 12;
-  const minute = String(date.getUTCMinutes()).padStart(2, "0");
-  const second = String(date.getUTCSeconds()).padStart(2, "0");
-  const meridiem = hour24 < 12 ? "am" : "pm";
-  return `${hour12}:${minute}:${second}${meridiem} ${date.getUTCDate()}/${SHORT_UTC_MONTHS[date.getUTCMonth()]}/${date.getUTCFullYear()} UTC`;
+  const zoned = timeZone && timeZone !== "UTC" ? zonedFields(date, timeZone) : undefined;
+  const fields = zoned ?? {
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
+    hour: date.getUTCHours(),
+    minute: date.getUTCMinutes(),
+    second: date.getUTCSeconds(),
+  };
+  const zoneName = zoned && timeZone ? timeZone : "UTC";
+  const hour12 = fields.hour % 12 || 12;
+  const minute = String(fields.minute).padStart(2, "0");
+  const second = String(fields.second).padStart(2, "0");
+  const meridiem = fields.hour < 12 ? "am" : "pm";
+  return `${hour12}:${minute}:${second}${meridiem} ${fields.day}/${SHORT_UTC_MONTHS[fields.month - 1]}/${fields.year} ${zoneName}`;
 }
 
 /** Hidden suffix context for a turn. Keep this out of every base/system prompt. */
-export function buildAgentRequestTimeContext(nowMs: number): string {
-  return `[system] time: ${formatAgentRequestTime(nowMs)} [/system]`;
+export function buildAgentRequestTimeContext(nowMs: number, timeZone?: string): string {
+  return `[system] time: ${formatAgentRequestTime(nowMs, timeZone)} [/system]`;
 }
 
 /**
  * Hidden context for an agent reply. Opening replies are always dated; later
- * replies add a new suffix only after the UTC minute changes.
+ * replies add a new suffix only after the minute changes.
  */
 export function buildAgentReplyTimeContext(params: {
   previousTimestampMs: number;
   replyTimestampMs: number;
   force?: boolean;
+  timeZone?: string;
 }): string | undefined {
   const isSameMinute =
     resolveAgentRequestTimeBucket(params.previousTimestampMs) ===
     resolveAgentRequestTimeBucket(params.replyTimestampMs);
-  const reply = buildAgentRequestTimeContext(params.replyTimestampMs);
+  const reply = buildAgentRequestTimeContext(params.replyTimestampMs, params.timeZone);
   return params.force === true || !isSameMinute ? reply : undefined;
 }
 
-/** Compare old or second-precision hidden time blocks by their UTC minute. */
+/** Compare old or second-precision hidden time blocks by their minute and zone. */
 export function areAgentTimeContextsInSameMinute(first: string | undefined, second: string): boolean {
   const firstMatch = first?.match(AGENT_TIME_CONTEXT_MINUTE_PATTERN);
   const secondMatch = second.match(AGENT_TIME_CONTEXT_MINUTE_PATTERN);
@@ -80,11 +132,14 @@ export function buildAgentTurnPromptWithTimeContext(params: {
   requestTimestampMs: number;
   replyTimestampMs: number;
   forceReplyTimestamp?: boolean;
+  /** The zone the reply's time is printed in (`operatorTimeZoneForTurn`); UTC when absent. */
+  timeZone?: string;
 }): string {
   const replySystemContext = buildAgentReplyTimeContext({
     previousTimestampMs: params.requestTimestampMs,
     replyTimestampMs: params.replyTimestampMs,
     force: params.forceReplyTimestamp,
+    timeZone: params.timeZone,
   });
   return [params.requestSystemContext, params.prompt, replySystemContext].filter(Boolean).join("\n\n");
 }

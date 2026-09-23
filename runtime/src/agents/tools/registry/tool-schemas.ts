@@ -940,19 +940,6 @@ export const AgentForgeInput = {
         properties: { path: { type: "string" }, content: { type: "string" } },
       },
     },
-    ownerProfile: {
-      type: "object",
-      description:
-        "What you (main) already know about the platform OWNER, seeded into the new agent's USER.md so an internal worker knows who it serves from birth -- and its first meeting starts already configured. Pass only facts the owner would want a worker to have; never secrets/credentials. Ignored for sandboxed (customer-facing) agents. All fields optional.",
-      properties: {
-        name: { type: "string", description: "The owner's name." },
-        callThem: { type: "string", description: "What to call them (preferred name / nickname)." },
-        pronouns: { type: "string" },
-        timezone: { type: "string" },
-        commPrefs: { type: "string", description: "Communication style / channel preferences." },
-        notes: { type: "string", description: "Anything else durable + useful (role, focus, hard preferences)." },
-      },
-    },
     examplePrompts: {
       type: "array",
       items: { type: "string" },

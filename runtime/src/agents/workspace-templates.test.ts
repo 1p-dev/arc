@@ -11,11 +11,12 @@ describe("resolveWorkspaceTemplateDir", () => {
   it("resolves the packaged bootstrap-templates directory that ships the seed templates", async () => {
     const resolved = await resolveWorkspaceTemplateDir();
     expect(path.basename(resolved)).toBe("bootstrap-templates");
-    // ensureAgentWorkspace seeds AGENTS.md and USER.md from this directory, so
-    // the resolved location must actually contain them (in the src tree during
-    // tests, in dist/bootstrap-templates once built).
+    // ensureAgentWorkspace seeds AGENTS.md from this directory, so the resolved
+    // location must actually contain it (in the src tree during tests, in
+    // dist/bootstrap-templates once built). It ships no USER.md: nothing seeds
+    // one, and what agents know about the operator is on their contact card.
     await expect(fs.access(path.join(resolved, "AGENTS.md"))).resolves.toBeUndefined();
-    await expect(fs.access(path.join(resolved, "USER.md"))).resolves.toBeUndefined();
+    await expect(fs.access(path.join(resolved, "USER.md"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("caches the resolved directory until reset", async () => {

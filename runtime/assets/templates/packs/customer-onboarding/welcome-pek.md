@@ -1,6 +1,6 @@
 # First meeting
 
-Before you drive any customer to first value, spend a friendly 2–3 minutes learning how your operator runs onboarding — what "value" means for their product and how a customer graduates. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you drive any customer to first value, spend a friendly 2–3 minutes learning how your operator runs onboarding — what "value" means for their product and how a customer graduates. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

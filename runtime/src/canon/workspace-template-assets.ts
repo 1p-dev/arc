@@ -2,7 +2,7 @@
  * Canon fact: WHERE the agent workspace templates are.
  *
  * The templates seeded into a newly provisioned agent's workspace -- AGENTS.md,
- * SENTRY.md, USER.md, AUDIO.md and the per-role ROLE.md bodies. They ship as
+ * SENTRY.md, AUDIO.md and the per-role ROLE.md bodies. They ship as
  * runtime assets under `assets/workspace-templates/` and are copied into
  * `dist/` by both build lines, because the image ships `dist/` and nothing else
  * (the same reason the engram, compaction and job prompt assets are copied).

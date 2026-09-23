@@ -89,6 +89,7 @@ import { createModelsTool } from "../../agents/tools/models.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
 import { createOcVaultTool } from "../../agents/tools/oc-vault-tool.js";
 import { createOnboardingCompleteTool } from "../../agents/tools/onboarding-complete.js";
+import { createOperatorNotesTool } from "../../agents/tools/operator-notes.js";
 import { createOperatorAskTool } from "../../agents/tools/operator/ask.js";
 import { createOperatorChannelConfigTool } from "../../agents/tools/operator/channel-config.js";
 import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
@@ -285,6 +286,10 @@ export function installCoreAgentTools(): void {
   // --- Agent tools ---
   api.registerTool((ctx: any) => createA2aConnectionsTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((ctx: any) => createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
+  // The operator's notes and time zone, on their card: every non-sandboxed
+  // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
+  // chat another instance started.
+  api.registerTool((ctx: any) => createOperatorNotesTool({ agentId: ctx?.agentId, sessionKey: ctx?.sessionKey }));
   api.registerTool((_ctx: any) => createJobCloseTool());
   api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake, sessionInputForWake));
   api.registerTool((_ctx: any) => createJobDeleteTool());

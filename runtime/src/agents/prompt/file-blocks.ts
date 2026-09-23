@@ -2,7 +2,7 @@
  * One shape for "here is a file" in a system prompt.
  *
  * Two assemblers put whole files into the prompt: the bootstrap block
- * (workspace files: AGENTS.md, USER.md, MEMORY.md, custom paths) and the
+ * (workspace files: AGENTS.md, ROLE.md, MEMORY.md, custom paths) and the
  * force-loaded skills block (the nano-* kit and the sandbox kernel). Before
  * 2026-09-15 they disagreed -- bootstrap named each file under `## <name>`
  * while force-loaded skills were concatenated with a blank line and nothing

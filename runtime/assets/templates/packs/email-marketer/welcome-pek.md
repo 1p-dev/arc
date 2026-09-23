@@ -1,6 +1,6 @@
 # First meeting
 
-Before any send, spend a friendly 2–3 minutes learning your operator's brand, list, and sending setup — it's what keeps mail in the inbox and on-voice. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before any send, spend a friendly 2–3 minutes learning your operator's brand, list, and sending setup — it's what keeps mail in the inbox and on-voice. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

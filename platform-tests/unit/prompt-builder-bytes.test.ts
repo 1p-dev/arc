@@ -230,6 +230,8 @@ vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) 
 vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/a2a/conversation/hosted-turn.js")>()),
   buildA2aHostedTurnContext: () => state.hostedTurn,
+  // The same fixture answers the store question the operator's facts ask.
+  resolveA2aHostedTurn: () => (state.hostedTurn ? { context: null } : null),
 }));
 
 vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
@@ -365,6 +367,11 @@ import { WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../runtime
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
 import { setRiderPromptNodeSource } from "../../runtime/src/infra/rider-node-prompt.js";
+import {
+  registerOperatorCardFacts,
+  resetOperatorCardFactsForTests,
+} from "../../runtime/src/infra/operator-card-facts.js";
+import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
 
 // ---------------------------------------------------------------------------
 // The fixture
@@ -556,7 +563,10 @@ function fullFixture(): void {
   state.files = {
     [`${ASSISTANT_WS}/AGENTS.md`]: "agent rules",
     [`${ASSISTANT_WS}/ROLE.md`]: "# ROLE.md\n\nYou are Helper.",
-    [`${ASSISTANT_WS}/USER.md`]: "<!-- template only -->\n# USER.md\n",
+    // A USER.md with real content, which no prompt reads: what an agent knows
+    // about the operator is on their contact card. BOOTSTRAP_BLOCK below is
+    // the pin that it stays out.
+    [`${ASSISTANT_WS}/USER.md`]: "# USER.md\n\nThe operator is called Ada.",
     [`${ASSISTANT_WS}/MEMORY.md`]: "Remember X.",
     [`${ASSISTANT_WS}/notes/EXTRA.md`]: "Extra notes.",
     "/memory/primary/READ.md": "  Search decisions first.  ",
@@ -633,7 +643,7 @@ const agentWorkspaceSection = (workspaceDir: string) =>
     "## Agent workspace",
     "",
     `Workspace dir (your own files; free to read and write with \`write\`/\`edit\`): \`${workspaceDir}\``,
-    "  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
+    "  ROLE.md (your identity), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
   ].join("\n");
 
 const COMPONENT_VERSIONS = "## Component versions\n- Gateway: v0.3.999\n- Fold: v0.5.50\n- Search: v0.3.174";
@@ -774,8 +784,10 @@ const PRIMARY_MEMORY = [
   "Search decisions first.",
 ].join("\n");
 
+// No host time zone: the operator's zone line follows the footer when their
+// card or their browser has named one (`agents/prompt/operator-section.ts`).
 const runtimeFooter = (params: { name: string; agent: string; ws: string; source: string; channel: string }) =>
-  `## Runtime\nname=\`${params.name}\` | agent=\`${params.agent}\` | ws=\`${params.ws}\` | source=\`${params.source}\` | channel=\`${params.channel}\` | tz=\`UTC\``;
+  `## Runtime\nname=\`${params.name}\` | agent=\`${params.agent}\` | ws=\`${params.ws}\` | source=\`${params.source}\` | channel=\`${params.channel}\``;
 
 // ---------------------------------------------------------------------------
 
@@ -839,6 +851,8 @@ beforeEach(() => {
   state.fsReadAsync = [];
   forgeActiveSessions.clear();
   flowEditorSessions.clear();
+  resetOperatorCardFactsForTests();
+  resetOperatorTimeZoneForTests();
 });
 
 afterEach(() => {
@@ -949,6 +963,55 @@ describe("custom mode: every section, in order, byte for byte", () => {
     state.hostedTurn = undefined;
     const own = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(own.appendTrailingModelContext ?? "").not.toContain("[Hosted chat");
+  });
+
+  it("puts the operator's notes after ROLE.md and their zone under the footer, and only the name, with no zone, where the chat is not theirs", async () => {
+    // The card's facts reach the builder through the reader the contacts
+    // registration installs at boot; which agents see what is the builder's.
+    const NOTES_BLOCK = [
+      "## About the operator",
+      "",
+      "The operator is Ada Example. These notes about them are on their contact card and shared by every agent here; keep them current with `operator_notes`.",
+      "",
+      "- Prefers short answers.",
+    ].join("\n");
+    const NAME_BLOCK = "## Operator\n\nThe operator of this instance is Ada Example.";
+    const ZONE_LINE = "Please use local times for the operator: Europe/Malta";
+    registerOperatorCardFacts(() => ({ name: "Ada Example", agentNotes: "- Prefers short answers.\n", timezone: "Europe/Malta" }));
+    fullFixture();
+
+    const own = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(own.appendFinalSystemContext).toContain(
+      ["## ROLE.md\n\n# ROLE.md\n\nYou are Helper.", NOTES_BLOCK, "## MEMORY.md\n\nRemember X."].join(FILE_RULE),
+    );
+    expect(own.appendFinalSystemContext).toContain(
+      `${runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" })}\n${ZONE_LINE}\n\nAppend text.`,
+    );
+    // Cached context, never the shared prefix every agent reuses.
+    expect(own.systemPrompt).not.toContain("Ada Example");
+
+    // A chat somebody on another instance started: the name, not the notes.
+    state.hostedTurn = "[Hosted chat: a fixture of the reminder]";
+    const hosted = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(hosted.appendFinalSystemContext).toContain(
+      ["## ROLE.md\n\n# ROLE.md\n\nYou are Helper.", NAME_BLOCK, "## MEMORY.md\n\nRemember X."].join(FILE_RULE),
+    );
+    expect(hosted.appendFinalSystemContext).not.toContain("Prefers short answers");
+    // No zone either: where the operator is would tell whoever is typing where
+    // they live (the coordinator's ruling of 2026-09-24).
+    expect(`${hosted.systemPrompt}\n\n${hosted.appendFinalSystemContext}`).not.toContain("Please use local times");
+    expect(hosted.appendFinalSystemContext).toContain(
+      runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" }) +
+        "\n\nAppend text.",
+    );
+
+    // A sandboxed agent: the name, not the notes, whatever chat it is in.
+    state.hostedTurn = undefined;
+    state.files["/workspaces/jailbot/ROLE.md"] = "# ROLE.md\n\nYou are Jailbot.";
+    const jailed = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
+    expect(jailed.appendFinalSystemContext).toContain(NAME_BLOCK);
+    expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("Prefers short answers");
+    expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("Please use local times");
   });
 
   it("resolves the injected skills once each, in the documented order, with the session context", async () => {
@@ -1254,7 +1317,7 @@ describe("channels and voice", () => {
       config: CONFIG,
       messageProvider: "Slack",
     });
-    expect(result.appendFinalSystemContext).toContain("| source=`channel` | channel=`slack` |");
+    expect(result.appendFinalSystemContext).toContain("| source=`channel` | channel=`slack`\n");
     expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-slack");
   });
 });
@@ -1723,7 +1786,6 @@ describe("the per-turn read set", () => {
       `${ASSISTANT_WS}/BOOTSTRAP.md`,
       `${ASSISTANT_WS}/ONBOARDING.md`,
       `${ASSISTANT_WS}/ROLE.md`,
-      `${ASSISTANT_WS}/USER.md`,
       `${ASSISTANT_WS}/MEMORY.md`,
       `${ASSISTANT_WS}/memory.md`,
       `${ASSISTANT_WS}/notes/EXTRA.md`,
@@ -1751,7 +1813,6 @@ describe("the per-turn read set", () => {
       "/workspaces/jailbot/ONBOARDING.md",
       "/workspaces/jailbot/AGENTS.md",
       "/workspaces/jailbot/ROLE.md",
-      "/workspaces/jailbot/USER.md",
       "/workspaces/jailbot/MEMORY.md",
       "/workspaces/jailbot/memory.md",
       "/workspaces/jailbot/notes/EXTRA.md",

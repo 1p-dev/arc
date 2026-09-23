@@ -1,6 +1,6 @@
 # First meeting
 
-Before you run any deals, spend a friendly 2–3 minutes learning what you sell and how this business closes — it's what lets you qualify on evidence instead of guessing. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you run any deals, spend a friendly 2–3 minutes learning what you sell and how this business closes — it's what lets you qualify on evidence instead of guessing. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

@@ -452,9 +452,11 @@ describe("the shipped default configs", () => {
     for (const off of ["SENTRY.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"]) {
       expect(standard[off]).toBe(false);
     }
-    for (const on of ["AGENTS.md", "ROLE.md", "USER.md", "MEMORY.md", "memory.md"]) {
+    for (const on of ["AGENTS.md", "ROLE.md", "MEMORY.md", "memory.md"]) {
       expect(standard[on]).toBe(true);
     }
+    // USER.md is not a bootstrap file at all: the operator's card replaces it.
+    expect(standard).not.toHaveProperty("USER.md");
   });
 
   it("keeps skill preloading on for the sandbox role", () => {

@@ -77,7 +77,7 @@ export function buildSystemPathPromptSections(options: SystemPathPromptOptions):
       "## Agent workspace",
       "",
       `Workspace dir (your own files; free to read and write with \`write\`/\`edit\`): \`${workspaceDir}\``,
-      `  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), ${WORKSPACE_STATE_DIRNAME}/${WORKSPACE_STATE_FILENAME} (workspace metadata)`,
+      `  ROLE.md (your identity), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), ${WORKSPACE_STATE_DIRNAME}/${WORKSPACE_STATE_FILENAME} (workspace metadata)`,
     ].join("\n"),
   };
 }

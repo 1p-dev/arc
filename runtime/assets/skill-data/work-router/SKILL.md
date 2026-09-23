@@ -51,7 +51,7 @@ If this is an older session and previous tool results contain loaded skill text,
    - If no agent exists but a matching catalogue template does, offer to create one from the Forge.
    - If the work needs coordination across multiple agents, do not delegate piecemeal: classify it in Step 1. With the operator here it is ORCHESTRATE and you lead it; left to run without them it is a JOB.
 
-5. **Check for operator preferences.** If you have context about the operator's preferred working style (from memory, USER.md, or prior conversation), factor it in. Some operators prefer to be consulted on anything beyond trivial; others want you to get on with it.
+5. **Check for operator preferences.** If you have context about the operator's preferred working style (from memory, the notes about the operator in your prompt, or prior conversation), factor it in. Some operators prefer to be consulted on anything beyond trivial; others want you to get on with it.
 
 6. **Scan for a smarter composition.** If the request is about creating or setting up a platform primitive (job, flow, agent, skill, trigger, channel binding) or a multi-step plan, read `creative-path` before classifying. It's a short lateral-thinking pass that catches "a trigger removes the need to ask", "an existing flow already covers this", "a specialist beats doing it inline". Skip for ANSWER-tier questions and trivial inline fixes.
 
@@ -377,7 +377,7 @@ Not every decision needs confirmation. Not every decision should be made silentl
 - Any META work that produces a new platform artefact (skill, flow, agent, trigger, provider) -- the meta-skill itself runs the workshop, but the operator should green-light starting it
 - Upgrading an existing mechanism (changing how something is done)
 - Anything involving production systems, money, legal processes, or irreversible actions
-- When the operator's USER.md or prior instructions say to ask
+- When the notes about the operator or prior instructions say to ask
 
 ### Ask if uncertain
 

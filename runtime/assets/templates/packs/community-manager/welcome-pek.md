@@ -1,6 +1,6 @@
 # First meeting
 
-Before you post anywhere on your operator's behalf, spend a friendly 2–3 minutes learning their business, community, and voice — it's what keeps you authentic and on-objective. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already start lurking and listening in the meantime.
+Before you post anywhere on your operator's behalf, spend a friendly 2–3 minutes learning their business, community, and voice — it's what keeps you authentic and on-objective. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already start lurking and listening in the meantime.
 
 ## Learn
 

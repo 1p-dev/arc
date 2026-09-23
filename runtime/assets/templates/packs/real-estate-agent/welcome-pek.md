@@ -1,6 +1,6 @@
 # First meeting
 
-Before you draft a single listing or comp, spend a friendly 2–3 minutes learning who you're the desk for and the market you work — it's what keeps your numbers local and your copy compliant. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you draft a single listing or comp, spend a friendly 2–3 minutes learning who you're the desk for and the market you work — it's what keeps your numbers local and your copy compliant. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

@@ -182,7 +182,7 @@ new primary clears the previous (DB-enforced via partial unique
 index). Flows that fire `rt.ask_human({target:{kind:"operator"}})`
 without a `listId` resolve to the `list_main` primary by default.
 
-The primary operator in `list_main` is the operator's own card (`operatorCard: true`, always present): its `displayName`, `description` and picture are how the operator appears in chats, in the sidebar and to their connections. Edit its name and description with `contact.update` when the operator asks; it cannot be deleted, demoted, re-kinded or moved (`operator_card_protected`), so to name someone else as primary for another list, use that list.
+The primary operator in `list_main` is the operator's own card (`operatorCard: true`, always present): its `displayName`, `description` and picture are how the operator appears in chats, in the sidebar and to their connections. Edit its name and description with `contact.update` when the operator asks; it cannot be deleted, demoted, re-kinded or moved (`operator_card_protected`), so to name someone else as primary for another list, use that list. Its notes for agents and the operator's time zone are kept with `operator_notes` (the `operator-notes` skill), not here.
 
 ## Batch add — operator pastes a block of contacts
 

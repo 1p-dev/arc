@@ -60,7 +60,6 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         emoji?: string;
         owner?: string;
         knowledge?: Array<{ path: string; content: string }>;
-        ownerProfile?: AgentSpec["ownerProfile"];
         examplePrompts?: string[];
         synthesisedDir?: string;
       };
@@ -88,7 +87,6 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         owner: p.owner,
         skills: p.skills,
         knowledge: Array.isArray(p.knowledge) ? p.knowledge : undefined,
-        ownerProfile: p.ownerProfile && typeof p.ownerProfile === "object" ? p.ownerProfile : undefined,
         examplePrompts: Array.isArray(p.examplePrompts) ? p.examplePrompts : undefined,
         sourceTemplateId: p.pack?.trim() || undefined,
       };

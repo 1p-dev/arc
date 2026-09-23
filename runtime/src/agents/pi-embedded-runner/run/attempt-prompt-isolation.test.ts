@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../../infra/operator-card-facts.js";
 import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
@@ -8,6 +9,16 @@ import {
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
+
+vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+}));
+vi.mock("../../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../a2a/conversation/hosted-turn.js")>()),
+  resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
+    sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
+}));
 
 // pi 0.82 moved the reply-time seam: dequeueSteeringMessages/
 // dequeueFollowUpMessages became PendingMessageQueue objects on stable
@@ -60,7 +71,9 @@ describe("Engram attempt prompt isolation", () => {
     ).toBe(false);
 
     const replyTime = createReplyTimeAgent();
-    expect(installAttemptReplyTimeContext({ agentId: "engram", agent: replyTime.agent as never })).toBeUndefined();
+    expect(
+      installAttemptReplyTimeContext({ agentId: "engram", sessionKey: undefined, agent: replyTime.agent as never }),
+    ).toBeUndefined();
     expect(replyTime.agent.steeringQueue.drain).toBe(replyTime.steeringDrain);
     expect(replyTime.agent.followUpQueue.drain).toBe(replyTime.followUpDrain);
     expect(replyTime.subscribe).not.toHaveBeenCalled();
@@ -140,6 +153,7 @@ describe("Engram attempt prompt isolation", () => {
     const replyTime = createReplyTimeAgent();
     const remove = installAttemptReplyTimeContext({
       agentId: "main",
+      sessionKey: "agent:main:main",
       agent: replyTime.agent as never,
     });
     expect(remove).toBeTypeOf("function");
@@ -171,5 +185,27 @@ describe("Engram attempt prompt isolation", () => {
       }),
       { triggerTurn: false },
     );
+  });
+});
+
+describe("the attempt's reply times and the operator's zone", () => {
+  afterEach(() => {
+    resetOperatorCardFactsForTests();
+  });
+
+  function replyTimeFor(agentId: string, sessionKey: string): string {
+    const replyTime = createReplyTimeAgent();
+    const remove = installAttemptReplyTimeContext({ agentId, sessionKey, agent: replyTime.agent as never });
+    replyTime.subscribe.mock.calls[0]?.[0]({ type: "agent_start" });
+    const [message] = replyTime.agent.steeringQueue.drain() as Array<{ content?: unknown }>;
+    remove?.();
+    return typeof message?.content === "string" ? message.content : "";
+  }
+
+  it("prints the operator's zone for an ordinary agent, and UTC for a sandboxed agent or a hosted chat", () => {
+    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta" }));
+    expect(replyTimeFor("main", "agent:main:main")).toMatch(/ Europe\/Malta \[\/system\]$/);
+    expect(replyTimeFor("jailbot", "agent:jailbot:aa:k")).toMatch(/ UTC \[\/system\]$/);
+    expect(replyTimeFor("main", "agent:main:a2a:abc123")).toMatch(/ UTC \[\/system\]$/);
   });
 });

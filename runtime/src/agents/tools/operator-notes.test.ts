@@ -1,0 +1,199 @@
+/**
+ * `operator_notes`: read, replace a section, append, and set the time zone,
+ * against the real store in memory. Revision-checked, size-capped, strict on
+ * the zone, and refused to a jailed agent and in a hosted chat.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../policy/local-resource-principal.js", () => ({
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailed",
+}));
+vi.mock("../../a2a/conversation/hosted-turn.js", () => ({
+  resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
+    sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
+}));
+
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import {
+  agentNotesRevision,
+  getContact,
+  OPERATOR_AGENT_NOTES_MAX_BYTES,
+  readOperatorCardNotes,
+} from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
+import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
+import { appendToNotes, createOperatorNotesTool, listNoteSections, replaceNoteSection } from "./operator-notes.js";
+
+type Result = Record<string, unknown> & { status: string; error?: string };
+
+const KEY = "agent:main:main";
+let stateSnapshot: ReturnType<typeof snapshotStateDirEnv>;
+let stateDir: string;
+
+async function call(params: Record<string, unknown>, ctx: { agentId?: string; sessionKey?: string } = {}) {
+  const tool = createOperatorNotesTool({ agentId: "main", sessionKey: KEY });
+  return (await tool.execute("call", params, ctx)) as Result;
+}
+
+beforeEach(() => {
+  setOrchestrationDbPathForTests(":memory:");
+  stateSnapshot = snapshotStateDirEnv();
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "operator-notes-"));
+  setStateDirEnv(stateDir);
+  resetOperatorTimeZoneForTests();
+});
+
+afterEach(() => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
+  resetOperatorTimeZoneForTests();
+  restoreStateDirEnv(stateSnapshot);
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("the section helpers", () => {
+  const NOTES = [
+    "# About Ada",
+    "",
+    "## Address",
+    "Call her Ada.",
+    "",
+    "### Formal",
+    "Dr Example in letters.",
+    "",
+    "## Style",
+    "Short answers.",
+    "",
+    "```",
+    "## Not a heading",
+    "```",
+    "",
+  ].join("\n");
+
+  it("lists headings, skipping fenced code", () => {
+    expect(listNoteSections(NOTES)).toEqual(["About Ada", "Address", "Formal", "Style"]);
+  });
+
+  it("replaces a section's body up to the next heading of its level, keeping the heading", () => {
+    const replaced = replaceNoteSection(NOTES, "address", "Call her A.");
+    expect(replaced).toMatchObject({ ok: true, added: false });
+    const notes = replaced.ok ? replaced.notes : "";
+    expect(notes).toContain("## Address\n\nCall her A.\n\n## Style");
+    expect(notes).not.toContain("Dr Example");
+    expect(notes).toContain("## Not a heading");
+  });
+
+  it("adds a section that is not there, and refuses a heading that is there twice", () => {
+    const added = replaceNoteSection(NOTES, "Time", "Keeps Malta time.");
+    expect(added.ok && added.notes.endsWith("## Time\n\nKeeps Malta time.\n")).toBe(true);
+    expect(added).toMatchObject({ added: true });
+    expect(replaceNoteSection(`${NOTES}\n## Style\nAgain.\n`, "Style", "x")).toMatchObject({
+      ok: false,
+      code: "not_unique",
+    });
+  });
+
+  it("appends after a blank line, and starts empty notes cleanly", () => {
+    expect(appendToNotes("# A\n\ntext\n\n", "- more\n")).toBe("# A\n\ntext\n\n- more\n");
+    expect(appendToNotes("", "- first")).toBe("- first\n");
+  });
+});
+
+describe("operator_notes", () => {
+  it("reads empty notes with a revision a first write can pass back", async () => {
+    const read = await call({ action: "read" });
+    expect(read).toMatchObject({
+      status: "ok",
+      notes: "",
+      revision: agentNotesRevision(null),
+      sections: [],
+      timezone: null,
+      maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
+    });
+  });
+
+  it("writes only against the current revision, and says what to do on a conflict", async () => {
+    const missing = await call({ action: "append", content: "- Prefers short answers." });
+    expect(missing).toMatchObject({ status: "error", error: "missing_field" });
+    const first = await call({ action: "read" });
+    const appended = await call({ action: "append", content: "- Prefers short answers.", revision: first.revision });
+    expect(appended).toMatchObject({ status: "ok" });
+    expect(appended.revision).not.toBe(first.revision);
+    const stale = await call({ action: "append", content: "- Stale.", revision: first.revision });
+    expect(stale).toMatchObject({ status: "error", error: "revision_conflict" });
+    const card = ensureOperatorCard();
+    expect(readOperatorCardNotes(card.id)?.agentNotes).toBe("- Prefers short answers.\n");
+    const replaced = await call({
+      action: "replace_section",
+      section: "Style",
+      content: "Short answers, British English.",
+      revision: appended.revision,
+    });
+    expect(replaced).toMatchObject({ status: "ok", added: true });
+    expect((await call({ action: "read" })).sections).toEqual(["Style"]);
+  });
+
+  it("refuses a write past the cap and stores nothing", async () => {
+    const { revision } = await call({ action: "read" });
+    const refused = await call({
+      action: "append",
+      content: "x".repeat(OPERATOR_AGENT_NOTES_MAX_BYTES + 1),
+      revision,
+    });
+    expect(refused).toMatchObject({
+      status: "error",
+      error: "notes_too_long",
+      maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
+    });
+    expect((await call({ action: "read" })).notes).toBe("");
+  });
+
+  it("sets only a canonical IANA zone, refusing the rest with suggestions and storing nothing", async () => {
+    setOperatorTimeZoneHint("Europe/Malta");
+    for (const timezone of ["CET", "GMT+2", "Malta", "+02:00", "europe/malta", "", undefined]) {
+      const refused = await call({ action: "set_timezone", timezone });
+      expect(refused).toMatchObject({ status: "error", error: "invalid_timezone" });
+      expect(refused.expected).toEqual(expect.stringContaining("Region/City"));
+      expect(Array.isArray(refused.suggestions)).toBe(true);
+    }
+    const bare = await call({ action: "set_timezone", timezone: "Malta" });
+    expect((bare.suggestions as string[])[0]).toBe("Europe/Malta");
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("timezone");
+    expect(await call({ action: "set_timezone", timezone: "Europe/Malta" })).toEqual({
+      status: "ok",
+      timezone: "Europe/Malta",
+    });
+    expect(getContact(ensureOperatorCard().id)?.timezone).toBe("Europe/Malta");
+    expect((await call({ action: "read" })).timezone).toBe("Europe/Malta");
+  });
+
+  it("shows the browser's hint on a read while the card has no zone", async () => {
+    setOperatorTimeZoneHint("Asia/Tokyo");
+    expect(await call({ action: "read" })).toMatchObject({ timezone: null, timezoneHint: "Asia/Tokyo" });
+  });
+
+  it("is refused to a jailed agent and in a chat another instance started, whatever the action", async () => {
+    for (const action of ["read", "append", "set_timezone"]) {
+      const jailed = await call(
+        { action, content: "x", revision: "r", timezone: "Europe/Malta" },
+        { agentId: "jailed" },
+      );
+      expect(jailed).toMatchObject({ status: "error", error: "access_denied" });
+      const hosted = await call(
+        { action, content: "x", revision: "r", timezone: "Europe/Malta" },
+        { agentId: "main", sessionKey: "agent:main:a2a:abc123" },
+      );
+      expect(hosted).toMatchObject({ status: "error", error: "access_denied" });
+    }
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("timezone");
+    expect(readOperatorCardNotes(ensureOperatorCard().id)?.agentNotes).toBeNull();
+  });
+
+  it("refuses an unknown action", async () => {
+    expect(await call({ action: "delete" })).toMatchObject({ status: "error", error: "invalid_action" });
+  });
+});

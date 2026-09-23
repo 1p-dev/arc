@@ -10,38 +10,6 @@ export interface ForgeLogger {
   warn: (msg: string) => void;
 }
 
-/**
- * Render an owner-facts "## About the owner" section for USER.md from the spec's
- * ownerProfile. Returns null when no field carries content. Kept as plain markdown
- * appended to the existing USER.md so the worker template's operator-contact info
- * survives -- this just fills in WHO the operator concretely is.
- */
-function renderOwnerSection(owner: NonNullable<AgentSpec["ownerProfile"]>): string | null {
-  const lines: string[] = [];
-  const add = (label: string, val?: string) => {
-    const v = (val ?? "").trim();
-    if (v) {
-      lines.push(`- **${label}:** ${v}`);
-    }
-  };
-  add("Name", owner.name);
-  add("What to call them", owner.callThem);
-  add("Pronouns", owner.pronouns);
-  add("Timezone", owner.timezone);
-  add("Communication", owner.commPrefs);
-  add("Notes", owner.notes);
-  if (lines.length === 0) {
-    return null;
-  }
-  return [
-    "## About the owner",
-    "",
-    "_Seeded at creation from what the platform owner shared. Keep it current as you learn more._",
-    "",
-    ...lines,
-  ].join("\n");
-}
-
 export interface ApplyPackToAgentParams {
   /** The new agent's own workspace directory (where ROLE.md, skills/ live). */
   workspaceDir: string;
@@ -106,8 +74,10 @@ export interface ApplyPackResult {
  *   5. Install the pack's bundled skill bodies into <workspace>/skills/
  *   6. Overwrite the avatar with the pack's bytes
  *   7. Install the pack's welcome-pek.md (first-meeting instructions)
- *   8. Owner-seed USER.md (internal workers only) so it knows the owner
- *   9. Install example-prompts.md (chat-home starters) from spec or pack
+ *   8. Install example-prompts.md (chat-home starters) from spec or pack
+ *
+ * Who the operator is reaches every non-sandboxed agent from the operator's
+ * own contact card, in its prompt, so nothing about the owner is seeded here.
  *
  * No self-onboarding gate is seeded: agents are BORN CONFIGURED. The forge
  * conducts onboarding up-front (gathers the essentials from the operator and
@@ -407,7 +377,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   //    synthesised packs (materialisePack returns <root>/skills for each). When
   //    present, the create flow surfaces a "first meeting" link; clicking it
   //    lands on /chat/agent/<id>/aa/welcome, whose hidden kickoff tells the agent
-  //    to read welcome-pek.md + USER.md and run its onboarding chat. Manual /
+  //    to read welcome-pek.md and run its onboarding chat. Manual /
   //    craft specs ship no pack (packSkillsDir omitted) -> no welcome-pek ->
   //    welcomeMeeting stays false and no first meeting is offered.
   let welcomeMeeting = false;
@@ -425,38 +395,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  // 8) Owner-seed USER.md. So an internal worker knows who the platform owner is
-  //    from birth -- and the first-meeting pre-fill walks in already configured
-  //    (welcome-pek tells the agent to read USER.md). USER.md is per-agent +
-  //    seed-once + runtime-write-protected; the create flow seeds it server-side
-  //    here (the protected runtime path can't). NEVER for sandboxed
-  //    customer-facing agents -- they serve external customers, not the owner, so
-  //    the owner's profile must not leak to them. Append (not overwrite) so the
-  //    worker template's operator-contact info survives; idempotent on re-run.
-  if (!draft.sandbox && draft.ownerProfile) {
-    const ownerSection = renderOwnerSection(draft.ownerProfile);
-    if (ownerSection) {
-      try {
-        const userPath = nodePath.join(workspaceDir, "USER.md");
-        let existing = "";
-        try {
-          existing = await fs.readFile(userPath, "utf-8");
-        } catch {
-          /* none seeded yet */
-        }
-        if (!existing.includes("## About the owner")) {
-          const base = existing.trimEnd();
-          const next = base ? `${base}\n\n${ownerSection}` : `# USER.md - About Your Human\n\n${ownerSection}`;
-          await fs.writeFile(userPath, next + "\n", "utf-8");
-          logger.info(`[forge.commit] seeded USER.md owner facts for ${newAgentId}`);
-        }
-      } catch (err) {
-        logger.warn(`[forge.commit] failed to seed USER.md owner facts for ${newAgentId}: ${textFromUnknown(err)}`);
-      }
-    }
-  }
-
-  // 9) Install example-prompts.md (the chat-home starter prompts shown under the
+  // 8) Install example-prompts.md (the chat-home starter prompts shown under the
   //    composer on a new chat). Two sources, spec wins: an explicit
   //    draft.examplePrompts array (agent-composed on the craft/conversational
   //    paths) is written verbatim (one prompt per blank-line paragraph, the

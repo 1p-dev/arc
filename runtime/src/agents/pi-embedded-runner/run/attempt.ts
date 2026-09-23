@@ -2717,6 +2717,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       activeSession.agent.steeringMode = "all";
       removeReplyTimeContext = installAttemptReplyTimeContext({
         agentId: sessionAgentId,
+        sessionKey: params.sessionKey,
         agent: activeSession.agent,
       });
       abortSessionForYield = () => {

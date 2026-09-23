@@ -20,7 +20,7 @@ import { resolveRoleHint } from "../prompt-config/roles.js";
  *   - drops the force-disabled list (SOUL.md / IDENTITY.md / TOOLS.md —
  *     plugin owns these via the custom-mode prompt builder, Easy's
  *     built-in renderer should not see them)
- *   - drops standard files (AGENTS.md, ROLE.md, USER.md, etc.) when the
+ *   - drops standard files (AGENTS.md, ROLE.md, MEMORY.md, etc.) when the
  *     per-agent prompt-config toggle is off
  *   - injects enabled custom files from the workspace, plus ROLE.md when
  *     the config has it enabled (ROLE.md is NOT a standard Easy

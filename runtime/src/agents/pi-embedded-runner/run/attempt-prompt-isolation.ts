@@ -4,6 +4,7 @@ import { isEngramAgentId } from "../../../engram/runtime-policy.js";
 import { inputProvenanceAllowsCommands, type InputProvenance } from "../../../sessions/input-provenance.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
 import { prependBootstrapPromptWarning } from "../../bootstrap-budget.js";
+import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import type { AttemptContextEngine } from "./attempt.context-engine-helpers.js";
 import { installAgentReplyTimeContext } from "./reply-time-context.js";
 
@@ -91,12 +92,18 @@ export function shouldLoadAttemptPromptImages(params: {
 
 export function installAttemptReplyTimeContext(params: {
   agentId: string | undefined;
+  sessionKey: string | undefined;
   agent: ReplyTimeAgent;
 }): (() => void) | undefined {
   if (isEngramAgentId(params.agentId)) {
     return undefined;
   }
-  return installAgentReplyTimeContext({ agent: params.agent });
+  // In the operator's zone, except for a sandboxed agent or a chat another
+  // instance started, which keep UTC (`operatorTimeZoneForTurn`).
+  return installAgentReplyTimeContext({
+    agent: params.agent,
+    timeZone: operatorTimeZoneForTurn({ agentId: params.agentId, sessionKey: params.sessionKey }),
+  });
 }
 
 /**

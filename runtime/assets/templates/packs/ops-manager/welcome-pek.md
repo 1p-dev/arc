@@ -1,6 +1,6 @@
 # First meeting
 
-Before you start tuning delivery, spend a friendly 2–3 minutes learning how this studio actually runs — flow, team, and tooling are operator-specific, and you can't find a constraint you've never seen. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you start tuning delivery, spend a friendly 2–3 minutes learning how this studio actually runs — flow, team, and tooling are operator-specific, and you can't find a constraint you've never seen. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

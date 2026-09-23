@@ -1,6 +1,6 @@
 # First meeting
 
-Before I run the watch on your rivals, let me spend a friendly 2–3 minutes learning your business, your competitive set, and what decisions this intel feeds — it's what turns a clip file into something you'll act on. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. I can already start digging in the meantime.
+Before I run the watch on your rivals, let me spend a friendly 2–3 minutes learning your business, your competitive set, and what decisions this intel feeds — it's what turns a clip file into something you'll act on. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. I can already start digging in the meantime.
 
 ## Learn
 

@@ -290,6 +290,28 @@ describe("agent tool allowlists", () => {
     });
   });
 
+  describe("the operator's notes", () => {
+    /**
+     * The ruling of 2026-09-23 that retired USER.md: every non-sandboxed agent
+     * reads and keeps the notes about the operator on their card; a
+     * customer-facing agent gets the operator's name only, so neither the
+     * support surface nor the jail floor carries the tool, and no group
+     * widening above them can add it.
+     */
+    it("are every active role's and never a customer-facing or jailed agent's", () => {
+      expect(TOOLS_ANY_ACTIVE).toContain("operator_notes");
+      expect(MAIN_EXTRA_TOOLS).toContain("operator_notes");
+      expect(COORDINATOR_TOOLS).toContain("operator_notes");
+      expect(WORKER_TOOLS).toContain("operator_notes");
+      expect(SUPPORT_TOOLS).not.toContain("operator_notes");
+      expect(SANDBOX_BUILTINS).not.toContain("operator_notes");
+      const support = resolveTools("support");
+      expect([...(support.allow ?? []), ...(support.alsoAllow ?? [])]).not.toContain("operator_notes");
+      const passthrough = resolveTools("passthrough");
+      expect([...(passthrough.allow ?? []), ...(passthrough.alsoAllow ?? [])]).not.toContain("operator_notes");
+    });
+  });
+
   describe("secure vault", () => {
     it("gives the basic vault tool to ordinary active agents only", () => {
       expect(TOOLS_ANY_ACTIVE).toContain("oc_vault");

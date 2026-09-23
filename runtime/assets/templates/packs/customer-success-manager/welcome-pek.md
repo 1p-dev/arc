@@ -1,6 +1,6 @@
 # First meeting
 
-Before you take on any account, spend a friendly 2–3 minutes learning the operator's product, customers, and what "value realised" actually means here — it's what lets you steer by the customer's outcome instead of a green dashboard. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you take on any account, spend a friendly 2–3 minutes learning the operator's product, customers, and what "value realised" actually means here — it's what lets you steer by the customer's outcome instead of a green dashboard. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

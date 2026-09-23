@@ -4,6 +4,7 @@ import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
 import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
+import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import type { EasyConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
@@ -535,7 +536,9 @@ export async function runPreparedReply(
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   const enqueuedAt = Date.now();
   const requestSystemContext = [
-    buildAgentRequestTimeContext(enqueuedAt),
+    // In the operator's zone, except for a sandboxed agent or a chat another
+    // instance started, which keep UTC (`operatorTimeZoneForTurn`).
+    buildAgentRequestTimeContext(enqueuedAt, operatorTimeZoneForTurn({ agentId, sessionKey })),
     isBareSessionReset ? undefined : inboundUserContext || undefined,
   ]
     .filter((value): value is string => Boolean(value))

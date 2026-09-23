@@ -215,6 +215,13 @@ describe("guard B: the producers are found by reading the tree", () => {
     // `mergeContacts`: a `ContactMergeRefusal`, each registered in
     // `tool-refusal.ts`.
     "result.error": "flowdown/runtime/contacts.ts",
+    // `operator_notes`: the store's `OperatorCardFieldRefusal` (invalid_params,
+    // invalid_timezone, notes_too_long, revision_conflict), the time zone
+    // rule's `invalid_timezone`, and the section helper's `not_unique`, a
+    // descriptor built in the tool's own module. All registered.
+    "fieldRefusal.code": "flowdown/runtime/contacts.ts",
+    "zoneCheck.code": "infra/iana-time-zone.ts",
+    "replaced.code": "agents/tools/operator-notes.ts",
     // The jailed agent's search tool, visible to the census only since its
     // `err` stopped hiding behind its own comment. Both are descriptors built
     // in the same module and forwarded to `err` at the tool boundary: the

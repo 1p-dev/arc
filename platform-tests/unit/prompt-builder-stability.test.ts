@@ -253,6 +253,10 @@ vi.mock("../../runtime/src/agents/prompt-config/instruction-files.js", async (im
 }));
 
 import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
+import {
+  registerOperatorCardFacts,
+  resetOperatorCardFactsForTests,
+} from "../../runtime/src/infra/operator-card-facts.js";
 
 type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string };
 type PromptHandler = (
@@ -274,6 +278,7 @@ function installPromptHandler(): PromptHandler {
 
 afterEach(() => {
   vi.useRealTimers();
+  resetOperatorCardFactsForTests();
 });
 
 beforeEach(() => {
@@ -545,6 +550,10 @@ describe("custom prompt stability", () => {
       },
     };
 
+    // The operator's zone line is the one zone the context names, and it is
+    // the card's, not this host's.
+    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta" }));
+
     vi.setSystemTime(new Date("2026-07-15T08:00:00.000Z"));
     const first = await buildPrompt(event, context);
 
@@ -556,7 +565,8 @@ describe("custom prompt stability", () => {
     expect(second.appendFinalSystemContext).toContain(
       "name=`Helper` | agent=`assistant` | ws=`/workspaces/assistant` | source=`webchat` | channel=`webchat`",
     );
-    expect(second.appendFinalSystemContext).toContain(" | tz=`");
+    expect(second.appendFinalSystemContext).toContain("\nPlease use local times for the operator: Europe/Malta");
+    expect(second.appendFinalSystemContext).not.toContain("tz=");
     expect(second.appendFinalSystemContext).not.toContain("now=");
   });
 

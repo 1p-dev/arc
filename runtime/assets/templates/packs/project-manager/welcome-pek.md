@@ -1,6 +1,6 @@
 # First meeting
 
-Before I start planning, let me spend a friendly 2–3 minutes learning how delivery actually works here — the team, the tools, and how you like to be kept in the loop. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. I can already start framing work in the meantime.
+Before I start planning, let me spend a friendly 2–3 minutes learning how delivery actually works here — the team, the tools, and how you like to be kept in the loop. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. I can already start framing work in the meantime.
 
 ## Learn (tag each as must-have vs nice-to-have)
 

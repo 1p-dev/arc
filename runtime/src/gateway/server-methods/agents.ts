@@ -8,7 +8,6 @@ import {
   DEFAULT_SENTRY_FILENAME,
   DEFAULT_MEMORY_ALT_FILENAME,
   DEFAULT_MEMORY_FILENAME,
-  DEFAULT_USER_FILENAME,
   ensureAgentWorkspace,
   isWorkspaceSetupCompleted,
 } from "../../agents/workspace.js";
@@ -54,12 +53,10 @@ import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const log = createSubsystemLogger("agents");
 
-const BOOTSTRAP_FILE_NAMES = [
-  DEFAULT_AGENTS_FILENAME,
-  DEFAULT_USER_FILENAME,
-  DEFAULT_SENTRY_FILENAME,
-  DEFAULT_BOOTSTRAP_FILENAME,
-] as const;
+// No USER.md: what an agent knows about the operator is on the operator's
+// contact card (`contacts.update`), and an agent's files never list, read or
+// write one (operator ruling, 2026-09-23).
+const BOOTSTRAP_FILE_NAMES = [DEFAULT_AGENTS_FILENAME, DEFAULT_SENTRY_FILENAME, DEFAULT_BOOTSTRAP_FILENAME] as const;
 const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter((name) => name !== DEFAULT_BOOTSTRAP_FILENAME);
 // `CONFIG_WRITE_CONFLICT_MESSAGE` is said only when the retry below has ALSO
 // lost. It moved to its own module when `skills.update` joined the handlers
