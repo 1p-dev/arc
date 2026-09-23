@@ -38,6 +38,7 @@ export const ORCHESTRATION_TABLES = [
   "backup_exports",
   "backup_imports",
   "contact_channels",
+  "contact_handles",
   "contact_lists",
   "contacts",
   "domain_events",
