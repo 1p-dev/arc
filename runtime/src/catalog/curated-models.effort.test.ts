@@ -220,8 +220,8 @@ describe("thinking surface reads the catalogue", () => {
     expect(listThinkingLevels("openai-codex", "gpt-6-sol")).toContain("xhigh");
     expect(listThinkingLevels("openai", "gpt-6-sol")).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
     expect(listThinkingLevels("openai-codex", "gpt-5.6-sol")).not.toContain("ultra");
-    expect(listThinkingLevels("xai", "grok-4.5")).toEqual(["low", "medium", "high"]);
-    expect(curatedEffortSpec("xai", "grok-4.5")?.native).toBe("high");
+    expect(listThinkingLevels("xai", "grok-4.7")).toEqual(["low", "medium", "high", "xhigh"]);
+    expect(curatedEffortSpec("xai", "grok-4.7")?.native).toBe("high");
     expect(listThinkingLevels("xai", "grok-build-0.1")).toEqual(["adaptive"]);
   });
 

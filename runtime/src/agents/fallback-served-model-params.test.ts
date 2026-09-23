@@ -23,7 +23,7 @@ import { resolveExtraParams } from "./pi-embedded-runner/extra-params.js";
 import { resolveAttemptThinking } from "./thinking-resolution.js";
 
 const REQUESTED = { provider: "openai-codex", model: "gpt-5.6-terra" } as const;
-const SERVED = { provider: "xai", model: "grok-4.6" } as const;
+const SERVED = { provider: "xai", model: "grok-4.7" } as const;
 
 /** mai's shape: one line of effort config, on the requested model only. */
 const MAI_CONFIG = {
@@ -67,7 +67,7 @@ describe("a served fallback candidate and the requested model's config entry", (
         defaults: {
           models: {
             "openai-codex/gpt-5.6-terra": { params: { thinking: "medium" } },
-            "xai/grok-4.6": { params: { thinking: "low" } },
+            "xai/grok-4.7": { params: { thinking: "low" } },
           },
         },
       },

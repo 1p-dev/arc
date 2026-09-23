@@ -1155,16 +1155,17 @@ const CODEX: CuratedModel[] = [
 // values mirror the extension's connection (api.x.ai/v1, openai-completions).
 const XAI: CuratedModel[] = [
   {
-    // grok-4.6 (public Aug 2026): a post-training upgrade of the 1.5T V9 base
-    // shared with grok-4.5 -- xAI reports a meaningful agentic-coding, reasoning
-    // and instruction-following gain over 4.5. Specs confirmed against x.ai's
-    // public model docs (docs.x.ai/docs/models, 2026-08-12): 500k context, $2/$6
-    // per 1M at standard context, doubling to $4/$12 above a 200k-token
-    // long-context band (the flat cost shape holds the standard rate; the band
-    // is documented, not encodable -- models-runbook). The recommended xai
-    // default as of 2026-08-12 (operator decision), replacing grok-4.3 (removed).
-    id: "grok-4.6",
-    name: "Grok 4.6",
+    // grok-4.7 (21 Sep 2026, x.ai/news/grok-4-7): "served at the same price and
+    // speed as Grok 4.6" on a new, larger base model with a longer RL run, so it
+    // superseded 4.6 and 4.5 on 2026-09-23 (see SUPERSEDED). Specs from
+    // docs.x.ai/developers/models/grok-4.7 and mai's account /v1/models +
+    // /v1/language-models/grok-4.7 the same day: 500k context, text+image, $2
+    // in / $6 out / $0.50 cached per 1M, doubling above a 200k long-context band
+    // (documented, not encodable). Output cap is not published; held at the
+    // 64k of the 4.x line. The recommended xai default (operator ruling,
+    // 2026-09-23).
+    id: "grok-4.7",
+    name: "Grok 4.7",
     recommended: true,
     provider: "xai",
     api: "openai-completions",
@@ -1173,43 +1174,16 @@ const XAI: CuratedModel[] = [
     cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
     contextWindow: 500_000,
     maxTokens: 64_000,
-    releasedAt: "2026-08-07",
+    releasedAt: "2026-09-21",
     tokenUsage: "average",
-    tagline: "xAI's latest Grok — a coding and agentic upgrade over 4.5",
+    tagline: "xAI's frontier Grok for coding, agentic and knowledge work",
     description:
-      "Grok 4.6 (Aug 2026): xAI's latest Grok, a post-training upgrade of the same 1.5T-parameter V9 foundation as Grok 4.5, tuned for stronger agentic coding, reasoning and instruction following. 500k-token context and text-plus-image input, $2/$6 per 1M in/out at standard context (xAI doubles the rate above a 200k long-context band).",
+      "Grok 4.7 (21 Sep 2026): xAI's most capable model for coding, agentic tasks and knowledge work, on a new, larger base model with a longer reinforcement-learning run. It works longer on difficult tasks and checks its own work more carefully, at Grok 4.6's price and speed: $2/$6 per 1M in/out ($0.50 cached input), doubling above a 200k long-context band. 500k-token context, text-plus-image input.",
     capabilities: { "tool-use": "native", coding: "native" },
+    // xAI publishes low|medium|high|xhigh with a high default; reasoning is
+    // not documented as switchable off.
     effort: {
-      levels: ["low", "medium", "high"],
-      native: "high",
-      default: "high",
-    },
-  },
-  {
-    id: "grok-4.5",
-    name: "Grok 4.5",
-    // Not the default -- grok-4.6 is the recommended xai flagship. grok-4.5 stays
-    // as a selectable sibling at the same 500k / $2/$6 tier, one release behind.
-    provider: "xai",
-    api: "openai-completions",
-    reasoning: true,
-    input: ["text", "image"],
-    // Per https://docs.x.ai/developers/models/grok-4.5: 500k context, text+image,
-    // $2 in / $6 out / $0.50 cached input per MTok (no separate cache-write rate).
-    cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
-    contextWindow: 500_000,
-    maxTokens: 64_000,
-    releasedAt: "2026-07-08",
-    tokenUsage: "average",
-    tagline: "xAI's Opus-class flagship: fastest, most intelligent Grok",
-    description:
-      "Grok 4.5 (8 Jul 2026): xAI's flagship for coding, agentic tasks and knowledge work. 500k-token context, text-plus-image input, $2/$6 in/out ($0.50 cached input). It unifies the frontier and Grok Build coding lines (aliases grok-4.5-latest and grok-build-latest) and is the default in Grok Build.",
-    // Opus-class flagship and the coding successor to grok-build-0.1.
-    capabilities: { "tool-use": "native", coding: "native" },
-    // xAI publishes low|medium|high; reasoning cannot be disabled and the
-    // provider default is high. Easy starts fresh sessions at medium.
-    effort: {
-      levels: ["low", "medium", "high"],
+      levels: ["low", "medium", "high", "xhigh"],
       native: "high",
       default: "high",
     },
@@ -3054,6 +3028,11 @@ const SUPERSEDED: Readonly<Record<string, string>> = {
   "openai/gpt-5.6-sol": "gpt-6-sol",
   "openai/gpt-5.6-terra": "gpt-6-sol",
   "openai/gpt-5.6-luna": "gpt-6-luna",
+  // xAI: Grok 4.7 (21 Sep 2026) is served at Grok 4.6's price and speed and is
+  // better, so it supersedes 4.6 and 4.5 (same $2/$6 tier). The cheaper Grok
+  // 4.20 and Grok Build rows are not superseded.
+  "xai/grok-4.6": "grok-4.7",
+  "xai/grok-4.5": "grok-4.7",
   // ChatGPT subscription: the same moves on the Codex surface.
   "openai-codex/gpt-5.4": "gpt-6-sol",
   "openai-codex/gpt-5.4-mini": "gpt-6-luna",

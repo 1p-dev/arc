@@ -601,7 +601,7 @@ describe("applyXaiProviderConfig", () => {
     expect(cfg.models?.providers?.xai?.models.map((m) => m.id)).toEqual(
       expect.arrayContaining([
         "custom-model",
-        "grok-4.5",
+        "grok-4.7",
         "grok-4.20-0309-reasoning",
         "grok-4.20-0309-non-reasoning",
         "grok-build-0.1",

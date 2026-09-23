@@ -22,7 +22,7 @@ function captureWrappedHeaders(params: {
     {
       api: params.api ?? "openai-completions",
       provider: params.provider ?? "xai",
-      id: "grok-4.5",
+      id: "grok-4.7",
       headers: params.modelHeaders,
     } as Model<"openai-completions">,
     { messages: [] } as Context,
@@ -121,11 +121,12 @@ describe("xai effort wrapper", () => {
   // grok-4.3 was removed from the catalogue; grok-4.6 is the adjustable row now,
   // and no xai row still offers an "off"/"none" effort level, so that case is
   // gone rather than moved.
-  it("sends reasoning_effort per level on grok-4.6", () => {
-    expect(patchXaiPayload({ modelId: "grok-4.6", thinkingLevel: "high" }).reasoning_effort).toBe("high");
+  it("sends reasoning_effort per level on grok-4.7", () => {
+    expect(patchXaiPayload({ modelId: "grok-4.7", thinkingLevel: "high" }).reasoning_effort).toBe("high");
+    expect(patchXaiPayload({ modelId: "grok-4.7", thinkingLevel: "xhigh" }).reasoning_effort).toBe("xhigh");
     // xhigh/max clamp to the model's ceiling; minimal never crosses into off.
-    expect(patchXaiPayload({ modelId: "grok-4.6", thinkingLevel: "max" }).reasoning_effort).toBe("high");
-    expect(patchXaiPayload({ modelId: "grok-4.6", thinkingLevel: "minimal" }).reasoning_effort).toBe("low");
+    expect(patchXaiPayload({ modelId: "grok-4.7", thinkingLevel: "max" }).reasoning_effort).toBe("xhigh");
+    expect(patchXaiPayload({ modelId: "grok-4.7", thinkingLevel: "minimal" }).reasoning_effort).toBe("low");
   });
 
   // #189: a non-reasoning Grok has the derived spec levels ["off"] -- no
@@ -158,15 +159,15 @@ describe("xai effort wrapper", () => {
     expect(patchXaiPayload({ modelId: "grok-4.20-0309-reasoning", thinkingLevel: "high" })).not.toHaveProperty(
       "reasoning_effort",
     );
-    expect(patchXaiPayload({ modelId: "grok-4.6", thinkingLevel: "high" }).reasoning_effort).toBe("high");
+    expect(patchXaiPayload({ modelId: "grok-4.7", thinkingLevel: "high" }).reasoning_effort).toBe("high");
   });
 
   it("defaults to the catalogue default when no level is set", () => {
     // Reads the catalogue rather than naming a level: which rung a family starts
     // at is a product decision, and the claim here is that the wrapper carries
     // WHATEVER the catalogue says onto the wire.
-    expect(patchXaiPayload({ modelId: "grok-4.6" }).reasoning_effort).toBe(
-      curatedEffortSpec("xai", "grok-4.6")?.default,
+    expect(patchXaiPayload({ modelId: "grok-4.7" }).reasoning_effort).toBe(
+      curatedEffortSpec("xai", "grok-4.7")?.default,
     );
   });
 
