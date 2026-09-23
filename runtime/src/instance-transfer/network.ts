@@ -23,7 +23,26 @@ export async function responseBytes(response: Response): Promise<Buffer> {
   if (!response.body) {
     throw new TransferError("interrupted");
   }
-  return readJsonBytes(response.body);
+  return readJsonBytes(chunksOf(response.body));
+}
+/**
+ * A response body as the async iterable readJsonBytes takes. Node's stream is
+ * iterable already, but the DOM typing the plugin-sdk declaration build uses
+ * does not say so; reading through the reader is true under both.
+ */
+async function* chunksOf(body: ReadableStream<Uint8Array>): AsyncIterable<Uint8Array> {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        return;
+      }
+      yield value;
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 export async function responseFailure(response: Response): Promise<TransferError> {
   try {
@@ -41,7 +60,7 @@ export const requestSignal = (signal: AbortSignal) => AbortSignal.any([signal, A
 export async function readWithDeadline(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   signal: AbortSignal,
-): Promise<ReadableStreamReadResult<Uint8Array>> {
+): Promise<Awaited<ReturnType<typeof reader.read>>> {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(LIMITS.idleMs)]);
   deadline.throwIfAborted();
   let aborted: () => void = () => {};
