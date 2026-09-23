@@ -367,6 +367,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "runs once when a chat is deleted for good (sessions.delete removing the runtime row), never on a message's path: marks that chat's conversations deleted and point-deletes an untouched automatic contact.",
   },
+  "a2a/invites/store.ts": { store: "easy.db", route: "slot" },
   "a2a/store/contexts.ts": { store: "easy.db", route: "slot" },
   "a2a/store/file-transfers.ts": { store: "easy.db", route: "slot" },
   "a2a/store/grants.ts": { store: "easy.db", route: "slot" },
