@@ -522,6 +522,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "operator.getConfig",
     "operator.setConfig",
     "operator.testChannel",
+    // One-way notification; its caller is a harness through `/mcp`, whose key
+    // allowlist is what admits it (planning/easy-mcp/README.md).
+    "operator.notify",
     "context_connections.bulk_update",
     "fold_sources.create",
     "fold_sources.update",

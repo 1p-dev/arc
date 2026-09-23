@@ -268,6 +268,8 @@ const ADVERTISED = [
   "operator.getConfig",
   "operator.getRequest",
   "operator.listRequests",
+  // The one-way notification a harness sends through `/mcp` (planning/easy-mcp).
+  "operator.notify",
   "operator.releaseAction",
   "operator.respondToRequest",
   "operator.setConfig",

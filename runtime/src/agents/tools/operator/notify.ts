@@ -14,7 +14,7 @@
  * registrar.
  */
 
-import { askOperator, cancelOperatorRequest, type Urgency } from "../../../channels/operator/registry.js";
+import { notifyOperator, type Urgency } from "../../../channels/operator/registry.js";
 
 const OperatorNotifyInput = {
   type: "object",
@@ -42,18 +42,12 @@ export function createOperatorNotifyTool(agentId?: string) {
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as { message: string; urgency?: Urgency };
 
-      const { requestId, notifiedChannels, failedChannels } = await askOperator({
-        question: input.message,
+      // One-way: no reply footer, closed at once, the row kept for audit.
+      const { notifiedChannels, failedChannels } = await notifyOperator({
+        message: input.message,
         source: { kind: "agent", agentId: agentId ?? "unknown" },
         urgency: input.urgency ?? "normal",
-        // One-way alert -- no reply expected, so suppress the
-        // "reply to this message" footer on external channels.
-        expectReply: false,
       });
-
-      // Close immediately -- notifications don't wait for a reply. The row
-      // stays for audit.
-      await cancelOperatorRequest({ requestId, reason: "notify_only" });
 
       return {
         content: [

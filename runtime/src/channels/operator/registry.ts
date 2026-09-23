@@ -43,7 +43,19 @@ export type OperatorRequestSource =
   | { kind: "agent"; agentId: string; sessionKey?: string }
   | { kind: "job"; jobId: string; runId?: string }
   | { kind: "cron"; cronId: string }
-  | { kind: "webhook"; webhookId: string };
+  | { kind: "webhook"; webhookId: string }
+  /**
+   * A coding harness the operator connected over MCP (planning/easy-mcp):
+   * its contact in the directory and the name it goes by, both taken from the
+   * API key the request arrived with and never from what it sent.
+   */
+  | { kind: "harness"; contactId: string; displayName: string };
+
+/**
+ * Who answered a request, when the channel knows: a conversation and sender on
+ * an external channel, or a harness's contact and name (`via: "mcp"`).
+ */
+export type OperatorAnswerSender = { conversationId?: string; senderId?: string; displayName?: string };
 
 /**
  * An optional click-action carried by a request so the in-app inbox can render
@@ -90,7 +102,7 @@ export type OperatorRequest = {
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;
-  answeredFrom?: { conversationId?: string; senderId?: string };
+  answeredFrom?: OperatorAnswerSender;
   createdAt: string;
   deadline?: string;
   timedOutAt?: string;
@@ -730,6 +742,53 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
 }
 
 // ---------------------------------------------------------------------------
+// notifyOperator -- the one-way notification
+// ---------------------------------------------------------------------------
+
+export type NotifyOperatorParams = {
+  message: string;
+  source: OperatorRequestSource;
+  urgency?: Urgency;
+  /** Only these channels; the urgency's routing otherwise. */
+  channels?: string[];
+  /** Recorded on the closed row. Default `notify_only`. */
+  reason?: string;
+};
+
+export type NotifyOperatorResult = {
+  requestId: string;
+  notifiedChannels: string[];
+  failedChannels: Array<{ channel: string; error: string }>;
+};
+
+/**
+ * Tell the operator something, on every channel the urgency routes to, and
+ * wait for nothing.
+ *
+ * An ask with no reply expected (so no reply footer and no conversation
+ * binding on the channel), closed at once so it never sits in the inbox as a
+ * question. The row stays for the record. Three callers: the `operator_notify`
+ * agent tool, the Communication page's test send, and `operator.notify` for a
+ * harness.
+ *
+ * WHO IT IS FROM travels on the source, and a harness's name also goes on the
+ * text, because an external channel carries the text and nothing else.
+ */
+export async function notifyOperator(params: NotifyOperatorParams): Promise<NotifyOperatorResult> {
+  const question =
+    params.source.kind === "harness" ? `${params.source.displayName} (MCP): ${params.message}` : params.message;
+  const { requestId, notifiedChannels, failedChannels } = await askOperator({
+    question,
+    source: params.source,
+    urgency: params.urgency ?? "normal",
+    ...(params.channels ? { channels: params.channels } : {}),
+    expectReply: false,
+  });
+  await cancelOperatorRequest({ requestId, reason: params.reason ?? "notify_only" });
+  return { requestId, notifiedChannels, failedChannels };
+}
+
+// ---------------------------------------------------------------------------
 // notifyOpenChat -- "click to open a chat and start a prompt" notification
 // ---------------------------------------------------------------------------
 
@@ -1050,7 +1109,7 @@ export type RespondParams = {
   token?: string;
   answer: string;
   via: string;
-  from?: { conversationId?: string; senderId?: string };
+  from?: OperatorAnswerSender;
 };
 
 export type RespondResult = {

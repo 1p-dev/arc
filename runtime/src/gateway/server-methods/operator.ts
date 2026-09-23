@@ -6,8 +6,10 @@ import {
   getOperatorRequest,
   listOperatorRequests,
   normaliseChannelTargets,
+  notifyOperator,
   releaseOperatorRequestAction,
   respondToOperatorRequest,
+  type OperatorAnswerSender,
   type OperatorRequestAction,
   type OperatorRequestCursor,
   type OperatorRequestSource,
@@ -15,14 +17,16 @@ import {
 } from "../../channels/operator/registry.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 /**
  * `operator.*` -- the operator inbox's whole API surface: the bell, the reply
  * box, the one-click nudges, and the Communication settings page.
  *
- * Eleven methods over the request registry in `channels/operator/registry.ts`
+ * Twelve methods over the request registry in `channels/operator/registry.ts`
  * and its `operator.json` config store:
  *
  *   ask / respondToRequest / cancelRequest       the two-way lifecycle
+ *   notify                                       one-way, for a harness (`/mcp`)
  *   claimAction / finaliseAction / releaseAction the in-app action lease
  *   listRequests / getRequest                    the inbox reads
  *   getConfig / setConfig                        the Communication page
@@ -35,16 +39,17 @@ import { projectIdForOperatorRequest } from "../../projects/notification-project
  * 17 frees it from `flowProviderRuntime.ts`). The bodies are the plugin's,
  * including their envelope: each answers `respond(ok, payload)` with a
  * hand-shaped payload carrying its own `error` key, never the runtime's
- * `ErrorShape`, because the operator UI reads those keys. All eleven keep the
- * WRITE scope they resolved to as unclassified plugin methods
- * (`method-scopes.ts`), and all eleven join the advertised set
- * (`server-methods-list.ts`) they were already in as plugin registrations.
+ * `ErrorShape`, because the operator UI reads those keys. All twelve are
+ * WRITE-scoped (`method-scopes.ts`) and advertised (`server-methods-list.ts`);
+ * `notify` shares the envelope, and a harness reaches it only through its
+ * key's method allowlist.
  *
  * `projectId` is decorated onto every request the inbox reads, so the
  * project-scoped Activity view can filter without a second round trip.
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import { resolveCallerIdentity } from "../api-key-caller.js";
+import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 /** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
 function readRequestCursor(value: unknown): OperatorRequestCursor | undefined | null {
@@ -88,6 +93,33 @@ function readParams(raw: unknown): Record<string, any> {
   return (raw ?? {}) as Record<string, any>;
 }
 
+const URGENCIES: ReadonlySet<string> = new Set<Urgency>(["critical", "normal", "fyi"]);
+
+function isUrgency(value: unknown): value is Urgency {
+  return typeof value === "string" && URGENCIES.has(value);
+}
+
+/**
+ * Who answered, as the request records it. A harness is its key's contact and
+ * name, on `via: "mcp"`, whatever the params say: the answer is its word, not
+ * the operator's, and the params are the harness's to write. Every other
+ * caller answers as before, the channel it names or `in-app`. The same rule
+ * exec approvals follow (`exec-approval.ts`): the resolver is the client.
+ */
+function resolveAnswerer(
+  client: GatewayRequestHandlerOptions["client"],
+  params: Record<string, any>,
+): { via: string; from?: OperatorAnswerSender } {
+  const identity = resolveCallerIdentity(client);
+  if (identity.kind === "api-key") {
+    return {
+      via: MCP_HARNESS_CHANNEL,
+      from: { senderId: identity.caller.contactId, displayName: identity.caller.displayName },
+    };
+  }
+  return { via: params?.via ?? "in-app", from: params?.from };
+}
+
 export const operatorHandlers: GatewayRequestHandlers = {
   "operator.ask": async ({ params: raw, respond }) => {
     const params = readParams(raw);
@@ -106,15 +138,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "operator.respondToRequest": async ({ params: raw, respond }) => {
+  "operator.respondToRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     try {
       const result = await respondToOperatorRequest({
         requestId: params?.requestId,
         token: params?.token,
         answer: String(params?.answer ?? ""),
-        via: params?.via ?? "in-app",
-        from: params?.from,
+        ...resolveAnswerer(client, params),
       });
       respond(result.ok, result);
     } catch (e: any) {
@@ -281,14 +312,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
       }
 
       const ts = new Date().toISOString();
-      const { requestId, notifiedChannels, failedChannels } = await askOperator({
-        question: `Test notification from Communication page at ${ts}`,
+      const { notifiedChannels, failedChannels } = await notifyOperator({
+        message: `Test notification from Communication page at ${ts}`,
         source: { kind: "agent", agentId: "ui" },
         urgency: "fyi",
         channels: [channel],
-        expectReply: false,
+        reason: "test_send",
       });
-      await cancelOperatorRequest({ requestId, reason: "test_send" });
       const ok_ = notifiedChannels.includes(channel);
       respond(true, {
         ok: ok_,
@@ -298,6 +328,35 @@ export const operatorHandlers: GatewayRequestHandlers = {
       });
     } catch (e: any) {
       respond(false, { error: "test_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  // notify tells the operator something on the channels the urgency routes
+  // to, one-way. Who it is from is the caller: a harness's key names it (its
+  // contact and name, and the text says so on every channel); any other
+  // connection is the UI, as `operator.ask` defaults.
+  "operator.notify": async ({ params: raw, respond, client }) => {
+    const params = readParams(raw);
+    try {
+      const message = typeof params?.message === "string" ? params.message.trim() : "";
+      if (!message) {
+        return respond(false, { error: "missing_param", message: "message is required" });
+      }
+      const urgency: Urgency = isUrgency(params?.urgency) ? params.urgency : "normal";
+      const identity = resolveCallerIdentity(client);
+      const source: OperatorRequestSource =
+        identity.kind === "api-key"
+          ? { kind: "harness", contactId: identity.caller.contactId, displayName: identity.caller.displayName }
+          : { kind: "agent", agentId: "ui" };
+      const { requestId, notifiedChannels, failedChannels } = await notifyOperator({ message, source, urgency });
+      respond(true, {
+        requestId,
+        notified: notifiedChannels.length > 0,
+        channels: notifiedChannels,
+        failedChannels,
+      });
+    } catch (e: unknown) {
+      respond(false, { error: "notify_failed", message: e instanceof Error ? e.message : String(e) });
     }
   },
 };
