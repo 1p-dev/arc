@@ -282,6 +282,8 @@ describe("step 1: the key", () => {
         },
       },
     ]);
+    // The form is gone, so focus lands on the key's Copy rather than the page body.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy key" }));
     // Masked until Show, copied in full.
     const shown = document.querySelector("[data-harness-key-value]") as HTMLElement;
     expect(shown.textContent).toBe(`${CREATED.slice(0, 12)}••••••••`);
@@ -347,6 +349,7 @@ describe("step 1: the key", () => {
     fireEvent.change(paste, { target: { value: ` ${SAVED} ` } });
     expect(screen.queryByRole("textbox", { name: "Paste the key" })).toBeNull();
     expect(screen.getByText("Filled into everything below, and kept on this page only.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy key" }));
     expect(await copied("Claude Code agent prompt")).toContain(`Bearer ${SAVED}`);
     expect(callsTo("apikeys.reissue")).toEqual([]);
   });

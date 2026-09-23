@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Check, Copy, Eye, EyeOff, Loader2, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -100,6 +100,13 @@ export function HarnessKeyPicker({
   const shown = choice.choice || (keys !== null && options.length === 0 ? NEW_KEY_CHOICE : "");
   const record = options.find((key) => key.id === shown) ?? null;
   const held = choice.held;
+  // The form or field that produced a key unmounts as the key is held, which
+  // would drop focus on the page body; the held key's Copy takes it instead.
+  const [focusHeld, setFocusHeld] = useState(false);
+  const holdNow = (key: HeldHarnessKey) => {
+    choice.hold(key);
+    setFocusHeld(true);
+  };
 
   return (
     <div className="space-y-3" data-harness-key-picker>
@@ -138,21 +145,27 @@ export function HarnessKeyPicker({
       {shown === NEW_KEY_CHOICE ? (
         <CreateKeyForm
           onCreated={(issued) => {
-            choice.hold({ ...issued, how: "created" });
+            holdNow({ ...issued, how: "created" });
             onKeysChanged?.();
           }}
         />
       ) : null}
 
       {held ? (
-        <HeldKey held={held} revealed={choice.revealed} onRevealedChange={choice.setRevealed} />
+        <HeldKey
+          held={held}
+          revealed={choice.revealed}
+          onRevealedChange={choice.setRevealed}
+          takeFocus={focusHeld}
+          onFocusTaken={() => setFocusHeld(false)}
+        />
       ) : record ? (
         <ExistingKey
           key={record.id}
           record={record}
-          onPasted={(token) => choice.hold({ record, token, how: "pasted" })}
+          onPasted={(token) => holdNow({ record, token, how: "pasted" })}
           onReissued={(issued) => {
-            choice.hold({ ...issued, how: "reissued" });
+            holdNow({ ...issued, how: "reissued" });
             onKeysChanged?.();
           }}
         />
@@ -418,11 +431,22 @@ function HeldKey({
   held,
   revealed,
   onRevealedChange,
+  takeFocus,
+  onFocusTaken,
 }: {
   held: HeldHarnessKey;
   revealed: boolean;
   onRevealedChange: (revealed: boolean) => void;
+  takeFocus: boolean;
+  onFocusTaken: () => void;
 }) {
+  const copyButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!takeFocus) return;
+    copyButton.current?.focus();
+    onFocusTaken();
+  }, [takeFocus, onFocusTaken]);
+
   return (
     <div
       className="space-y-1.5 rounded-lg border border-l-4 border-border border-l-primary p-3"
@@ -447,6 +471,7 @@ function HeldKey({
           {revealed ? "Hide" : "Show"}
         </Button>
         <Button
+          ref={copyButton}
           variant="ghost"
           size="sm"
           className="h-8 text-xs"
