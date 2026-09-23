@@ -3,7 +3,7 @@ name: easy-rider-troubleshoot
 parent: rider-router
 description: "What each Easy Rider refusal and failure means and what fixes it, on a paired computer or in a paired browser. Load when something there does not work: refused, not connected, a missing Mac grant, an installer that will not open, or a blank snapshot."
 tier: deferred
-tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices, failure, fix, gatekeeper, keychain, stale, duplicate, node-commands, went-away, offline, tick, windows, mac, warning, turned-off, paired-computer, browser, extension, blank-snapshot, empty-snapshot, depth, sign-in, connect-device, redirect, missing-tick, device-removed, installer, instance-too-old, capture, sign-in-no-longer-valid]
+tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices, failure, fix, gatekeeper, keychain, stale, duplicate, node-commands, went-away, offline, tick, windows, mac, warning, turned-off, paired-computer, browser, extension, blank-snapshot, empty-snapshot, depth, sign-in, connect-device, redirect, missing-tick, device-removed, installer, instance-too-old, capture, sign-in-no-longer-valid, signed, smart-apps-limited, publisher]
 metadata:
   easy:
     emoji: "🩺"
@@ -53,9 +53,9 @@ Every refusal names its cause, and almost every fix is one thing the person does
 
 **Nothing appears in the chat after they say they connected.** The pairing did not complete. Start again at Add connection in the app.
 
-**Windows warns about the app.** The build is unsigned, so SmartScreen shows "Windows protected your PC" on first run; **More info**, then **Run anyway**. Say this only about the installer from rider.host.example.com, never about a file from anywhere else.
+**Windows warns about the app.** The installer is signed by Smart Apps Limited, but SmartScreen can still show "Windows protected your PC" on first run while that signature is new; **More info** names the publisher as Smart Apps Limited, then **Run anyway**. Say this only about the installer from rider.host.example.com, never about a file from anywhere else.
 
-**macOS will not open the installer.** The same reason: "Apple could not verify ... is free of malware". **Done**, then System Settings, Privacy & Security, down to Security, **Open Anyway**, password, **Open**. Control-click and Open does not work on macOS 15 and later, and Open Anyway only appears after that first refused attempt. Never suggest turning Gatekeeper off.
+**macOS will not open the installer.** The Mac build is not signed yet: "Apple could not verify ... is free of malware". **Done**, then System Settings, Privacy & Security, down to Security, **Open Anyway**, password, **Open**. Control-click and Open does not work on macOS 15 and later, and Open Anyway only appears after that first refused attempt. Never suggest turning Gatekeeper off.
 
 **A Mac asks about the keychain after an update.** "EasyRider wants to use your confidential information stored in EasyRider:device-token", once per item: **Allow** is the right answer, and Always Allow lasts until the next update. An unsigned build is a new identity to macOS each time, which is also why its Screen Recording and Accessibility grants come back as Not granted after an update; the Permissions card is where they are given again.
 

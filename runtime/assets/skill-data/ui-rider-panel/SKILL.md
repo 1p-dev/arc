@@ -3,7 +3,7 @@ name: ui-rider-panel
 parent: rider-router
 description: "The Easy Rider side panel and chat windows: agent faces, the All agents picker, the chat list, project selector, New chat, the pin, Open in browser, and previews opening as windows. Use when someone chatting from Easy Rider asks about the panel around the chat or where a link or file opened."
 tier: deferred
-tags: [easy-rider, rider, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, windows, macos, all-agents, picker, faces, displays, dragging, move, chats, recent, folders, pinned, download, all-projects, link, file, not-shown, paired-computer]
+tags: [easy-rider, rider, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, windows, macos, all-agents, picker, faces, displays, dragging, move, chats, recent, folders, pinned, download, all-projects, link, file, not-shown, paired-computer, font, use-the-easy-font, this-computers-font]
 metadata:
   easy:
     emoji: "🪟"
@@ -22,6 +22,7 @@ One bar at the top, which is also how the panel is moved. Left to right:
 
 - The Easy mark, which starts a new chat with the open agent, then the other agents they have used most recently, up to five, as a row of small overlapping faces with no names on the bar. Hovering a face, or reaching it with the keyboard, shows the agent's name and the one line the site says about it; clicking switches the panel to that agent. The open agent is not in the row: it is named in the bar below.
 - **All agents** (the "+" at the end of the row) opens the site's agent picker: a search box, then every agent with its avatar, name and what it does.
+- The font button: **Use the Easy font** or **Use this computer's font** switches the panel's text between Easy's own typeface and the computer's (the computer's is the default), and the panel remembers the choice.
 - The pin: **Keep the panel open** or **Let the panel close**. Pinned, the panel stays put when they click elsewhere or another window takes focus; Esc and the icon still hide it.
 - **Open in browser** opens the current chat's ordinary page in their default browser, where the full web app is, the preview pane and the sidebar included.
 - **Close the panel**, at the far right, hides it; the icon brings it back.

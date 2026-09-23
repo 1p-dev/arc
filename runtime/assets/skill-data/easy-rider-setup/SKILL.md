@@ -3,7 +3,7 @@ name: easy-rider-setup
 parent: rider-router
 description: "Install Easy Rider on a Windows PC or Mac, or its browser extension, and connect it to this instance: download, install, sign in, approve the device and choose the access. Load when the operator asks to set up, install or pair Easy Rider, or when it will not connect."
 tier: deferred
-tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture, browser-extension, chrome-web-store, connect-device]
+tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture, browser-extension, chrome-web-store, connect-device, signed, smart-apps-limited, publisher]
 metadata:
   easy:
     emoji: "🔌"
@@ -28,9 +28,9 @@ No yes, no setup: answer their questions, and stop. A "yes" given with a questio
 
 ## The download
 
-The download page is **https://rider.host.example.com**. Give the person that address and nothing else; it carries the Windows installer and the Mac installer. Neither is signed yet, so each operating system stops it once, and the way past is worth saying before they run it so the warning does not look like a fault:
+The download page is **https://rider.host.example.com**. Give the person that address and nothing else; it carries the Windows installer and the Mac installer. The Windows one is signed by Smart Apps Limited; the Mac one is not signed yet. So macOS stops it once, Windows may still warn while the signature is new, and the way past is worth saying before they run it so the warning does not look like a fault:
 
-- **Windows** shows "Windows protected your PC" with only a Don't run button: **More info**, then **Run anyway**. It installs for their own account with no administrator prompt.
+- **Windows** may show "Windows protected your PC" with only a Don't run button: **More info**, which names the publisher as Smart Apps Limited, then **Run anyway**. It installs for their own account with no administrator prompt.
 - **macOS** says "Apple could not verify ... is free of malware" with **Done** and **Move to Trash**. They choose **Done**, then open **System Settings**, **Privacy & Security**, scroll to **Security**, and press **Open Anyway** on the line about the blocked installer, then their password and **Open**. Control-clicking the file and choosing Open no longer works on a current Mac; the Open Anyway button appears only after that first attempt, which is why Done comes first. The installer then offers **Install for me only** (their home folder, no password) or **Install for all users**; either works and updates itself in place.
 
 Never suggest turning Gatekeeper or SmartScreen off, and never send anyone to a download other than that page.
@@ -60,7 +60,7 @@ A person can change any of this at any moment. It survives a restart of the app 
 
 Easy Rider also comes as a browser extension, which pairs the browser itself rather than the computer it runs on. It is a pairing of its own: a person can have both, or either, and page work belongs to the extension where there is one. One Chromium build serves Chrome, Brave and Edge.
 
-**It is not in the Chrome Web Store yet**, so there is no address to send anyone to and no automatic update. Today it is installed unpacked, from a built folder somebody has given them: **Developer mode** on at the top right of `chrome://extensions` (or `brave://extensions`, `edge://extensions`), **Load unpacked**, choose that folder, then pin the Easy Rider icon from the puzzle-piece menu and click it to open the side panel. The store listing comes later, unlisted first. Do not offer this to a customer as a download; if they have no folder to point at, the answer is that the extension is not out yet.
+**It is in the Chrome Web Store**, as **Easy Rider**, and the store keeps it up to date. Chrome and Brave install it from there as they would any extension; Edge installs it too once **Allow extensions from other stores** is on. Then they pin the Easy Rider icon from the puzzle-piece menu and click it to open the side panel. The store's copy has the id `flnabefpklgfgenlnjgkibgiieliholn`, which is the id the approval page shows when they sign in. An unpacked build (**Developer mode** and **Load unpacked** on `chrome://extensions`) is for development; do not offer it to a customer.
 
 The browser's install prompt names the **debugger** permission, and the browser shows "Easy Rider started debugging this browser" for as long as Easy is on a page. That banner is the point: it is how they see when an agent is working in their tab, and cancelling it takes control back.
 
