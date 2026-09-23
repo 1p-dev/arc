@@ -12,8 +12,8 @@
  * It decided wrongly for months. Both sites spelled the test-runner marker
  * `process.env.VITEST === "1"`, and vitest sets `VITEST="true"` (so does
  * `test/setup.ts`, explicitly). The only caller that ever got a minimal boot was
- * the one that spawns its own child process and writes the marker by hand,
- * `test/helpers/gateway-e2e-harness.ts`, which uses `"1"`. Every in-process
+ * the one that spawned its own child process and wrote the marker by hand,
+ * `test/helpers/gateway-e2e-harness.ts` (since deleted), which used `"1"`. Every in-process
  * suite -- 47 files through `installGatewayTestHooks` -- booted the full gateway
  * while asking for the minimal one, and the second site's
  * `process.env.VITEST !== "1"` guard started the model-pricing refresh (a real

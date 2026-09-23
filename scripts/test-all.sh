@@ -36,6 +36,10 @@
 #   a lane's exit code so the verdict branches can be pinned by running this
 #   script. Refused with exit 7 without the allow flag. Never set on a real run.
 #   scripts/test-all.sh --with-e2e   # also run the e2e lane (see E2E below)
+#   scripts/test-all.sh --lanes=<one lane> --shard=<i>/<n>
+#                                    # run only the i-th of n slices of that
+#                                    lane (see SHARDS below). CI uses it; a
+#                                    run without it is exactly what it was.
 #
 # LOCKING: shares one machine with other agents, so it serialises through
 # scripts/lock.sh under the canonical `test-runner` resource. Pass
@@ -93,6 +97,7 @@ GATE=0
 SKIP_LANES=""
 ONLY_LANES=""
 LIST_ONLY=0
+SHARD=""
 
 for arg in "$@"; do
   case "$arg" in
@@ -102,6 +107,7 @@ for arg in "$@"; do
     --lanes=*) ONLY_LANES="${arg#*=}" ;;
     --no-lock) USE_LOCK=0 ;;
     --list) LIST_ONLY=1 ;;
+    --shard=*) SHARD="${arg#*=}" ;;
     -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -130,7 +136,14 @@ LANES=()
 # ui-build and plugin-build, then ui-dev-boot arrived and was reported
 # NO-SUMMARY on a run where it had booted the dev server, requested 1010 modules
 # with 0 failing and exited 0. The fourth kind would have broken it again.
-add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"); }
+#
+# A fifth field says how the lane SHARDS, for --shard=<i>/<n>, and a lane without
+# one cannot be sharded (see SHARDS below): "test-parallel" for a lane run by
+# runtime's scripts/test-parallel.mjs, which reads OPENCLAW_TEST_SHARDS and
+# OPENCLAW_TEST_SHARD_INDEX; "vitest" for a lane whose command ends in a vitest
+# run that takes `--shard=<i>/<n>` straight after it; "npm-vitest" for the same
+# behind `npm run`, which needs a `--` before it.
+add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"$'\t'"${5:-}"); }
 
 # NOT LANES, and deliberately so: two suites are LIVE. They are listed here
 # because their absence is a decision, and an undocumented absence is
@@ -163,7 +176,7 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"); }
 # --reporter=verbose does work, verified: one line per test with its duration,
 # which sorts into the answer. Costs ~12k lines in the unit log; the log is a
 # file, and not being able to name a 10-minute regression cost a whole run.
-add_lane runtime-unit       runtime "pnpm test -- --reporter=verbose"
+add_lane runtime-unit       runtime "pnpm test -- --reporter=verbose" tests test-parallel
 add_lane runtime-gateway    runtime "pnpm test:gateway"
 # THE SAME FILES, booting the REAL gateway. `runtime-gateway` above gets the
 # minimal boot wherever a suite opted in (`installGatewayTestHooks`), which is
@@ -217,7 +230,7 @@ add_lane runtime-concurrency runtime "pnpm vitest run --config vitest.e2e.config
 # answer is `runtime/scripts/check-turn-path-whole-reads.mjs`, in
 # runtime-boundaries.
 add_lane runtime-turn-path  runtime "pnpm vitest run --config vitest.e2e.config.ts src/gateway/turn-path-scan-budget.e2e.test.ts"
-add_lane runtime-channels   runtime "pnpm test:channels"
+add_lane runtime-channels   runtime "pnpm test:channels" tests test-parallel
 add_lane runtime-extensions runtime "pnpm test:extensions"
 # The directories with no owning lane, ONE PATH PER LANE. These four used to
 # share a single `runtime-rest` lane, and that bundle hid the exact failure
@@ -245,7 +258,7 @@ add_lane runtime-commands   runtime "pnpm vitest run --config vitest.config.ts s
 # everyone to stop reading the output.
 add_lane runtime-line       runtime "pnpm vitest run --config vitest.config.ts --passWithNoTests src/line"
 if ! ( cd "$ROOT/runtime" && agents_claimed_by_unit ); then
-  add_lane runtime-agents   runtime "pnpm vitest run --config vitest.config.ts src/agents"
+  add_lane runtime-agents   runtime "pnpm vitest run --config vitest.config.ts src/agents" tests vitest
 fi
 # THE LINTER, which nothing else here ran. `runtime`'s own `pnpm check` runs it,
 # but no lane ran `check`, so `oxlint --type-aware` was outside every gate the
@@ -298,10 +311,95 @@ add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-bo
 # (chunk 23): no bundle, no sources, no tsconfig -- plugin/ holds only the
 # container pre-flight scripts, which tests-unit covers.
 add_lane ui                  ui                   "npm test"
-add_lane tests-unit          platform-tests       "npm run test:unit"
+add_lane tests-unit          platform-tests       "npm run test:unit" tests npm-vitest
 add_lane search-indexer      services/search-indexer "npm test"
+# Every *.e2e.test.ts EXCEPT the two files that own lanes above. runtime-turn-path
+# and runtime-concurrency are timing measurements, each given a lane of its own
+# so nothing else runs beside it; collected here as well they ran a second time
+# among fifty other files, and the turn-path budget failed on the load around it
+# rather than on the code (run 35783009423: `expected 300 to be less than 130`,
+# while its own lane passed). The exclusion lives in THIS command, not in
+# vitest.e2e.config.ts, because the two lanes above run through that config.
 if [ "$WITH_E2E" = "1" ]; then
-  add_lane runtime-e2e      runtime "pnpm test:e2e"
+  add_lane runtime-e2e      runtime "pnpm test:e2e --exclude src/gateway/turn-path-scan-budget.e2e.test.ts --exclude src/gateway/concurrency-readiness.e2e.test.ts" tests vitest
+fi
+
+# A lane whose fixtures install OUTSIDE its own package says so before it runs.
+# This script installs nothing for any lane -- every lane assumes its tree is
+# installed, and in CI scripts/ci/battery-plan.sh is the one place that decides
+# what a lane gets. But the deterministic A2A peer that runtime/test/a2a boots
+# lives in planning/a2a-agent-sharing/sdk-proof with its own lockfile, so an
+# installed runtime tree does not include it, and without it four tests in two
+# files fail with a setup error that reads like a red (run 35783009423). The
+# note is printed on stdout and at the top of the lane log, so neither reader
+# has to work out from a failing test that the fixture was never installed.
+lane_note() {
+  case "$1" in
+    runtime-e2e)
+      if [ ! -d "$ROOT/planning/a2a-agent-sharing/sdk-proof/node_modules/@a2a-js/sdk" ]; then
+        echo "NOTE: the A2A peer fixture is not installed, so the test/a2a files that start a peer will fail. Install it with: npm --prefix planning/a2a-agent-sharing/sdk-proof ci --ignore-scripts --no-audit --no-fund"
+      fi
+      ;;
+  esac
+}
+
+# SHARDS. `--shard=<i>/<n>` runs the i-th of n slices of ONE lane, so the CI
+# battery can spread a long lane over n runners (scripts/ci/battery-matrix.sh
+# owns the counts). Without the flag nothing here changes.
+#
+# The slicing is the runner's own, never a file list drawn up here: vitest's
+# `--shard` for a plain vitest lane, and test-parallel's shard env for the lanes
+# it runs (it shards each sub-lane's files with vitest's `--shard` and gives
+# every single-file sub-lane to exactly one shard). What this script adds is the
+# honesty rule: a slice that collected nothing must not read as a pass. vitest
+# refuses a shard count above the files it resolved, and a test-parallel slice
+# with no sub-lanes prints no summary, so both already arrive as NO-SUMMARY; a
+# slice that reports ZERO-COLLECTION is turned into NO-SUMMARY below as well,
+# because "this path has no tests yet" is not what an empty slice means.
+shard_command() {
+  local cmd="$1" how="$2" i="${SHARD%/*}" n="${SHARD#*/}"
+  case "$how" in
+    test-parallel) printf 'OPENCLAW_TEST_SHARDS=%s OPENCLAW_TEST_SHARD_INDEX=%s %s' "$n" "$i" "$cmd" ;;
+    vitest) printf '%s --shard=%s/%s' "$cmd" "$i" "$n" ;;
+    npm-vitest) printf '%s -- --shard=%s/%s' "$cmd" "$i" "$n" ;;
+    *) return 1 ;;
+  esac
+}
+if [ -n "$SHARD" ]; then
+  if ! printf '%s' "$SHARD" | grep -qE '^[1-9][0-9]*/[1-9][0-9]*$' \
+    || [ "${SHARD%/*}" -gt "${SHARD#*/}" ]; then
+    echo "test-all: --shard wants <i>/<n> with 1 <= i <= n, not '${SHARD}'." >&2
+    exit 2
+  fi
+  # One slice of one is the whole lane, and test-parallel refuses a shard index
+  # without a count above one, so 1/1 is simply no shard at all.
+  [ "$SHARD" = "1/1" ] && SHARD=""
+fi
+if [ -n "$SHARD" ]; then
+  case "$ONLY_LANES" in
+    "" | *,*)
+      echo "test-all: --shard slices ONE lane, so it needs --lanes=<that lane>, not '${ONLY_LANES}'." >&2
+      exit 2
+      ;;
+  esac
+  shard_how=""
+  shard_found=0
+  for entry in "${LANES[@]}"; do
+    IFS=$'\t' read -r n d c k s <<<"$entry"
+    if [ "$n" = "$ONLY_LANES" ]; then
+      shard_found=1
+      shard_how="$s"
+    fi
+  done
+  if [ "$shard_found" = "1" ] && [ -z "$shard_how" ]; then
+    echo "test-all: lane '${ONLY_LANES}' declares no shard mechanism, so it cannot run as ${SHARD}." >&2
+    echo "  Give its add_lane a fifth field (test-parallel, vitest or npm-vitest) only if its runner can slice it." >&2
+    exit 2
+  fi
+  if [ "$shard_found" = "0" ]; then
+    echo "test-all: --shard names no test lane this run declares: '${ONLY_LANES}' (a typecheck cannot be sharded, and runtime-e2e needs --with-e2e)." >&2
+    exit 2
+  fi
 fi
 
 # Typechecks are part of "run them all": vitest transpiles without typechecking,
@@ -309,7 +407,14 @@ fi
 # to execute the broken path. Every package with a tsconfig gets a lane.
 TYPECHECKS=()
 add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
-add_tc tc-runtime     runtime             "pnpm tsgo"
+# tc-runtime's checker pool is a CI dial and nothing else. `pnpm tsgo` is the
+# native compiler, a Go binary, and on a hosted runner it was killed part way
+# through (exit 143 after 4-9 minutes, no log) while the dev box finishes it in
+# under a minute. Each checker keeps its own type caches, so memory scales with
+# the pool; scripts/ci/battery-plan.sh sets EASY_TSGO_CHECKERS for this lane on a
+# runner. UNSET, which is every local run, adds nothing: the command is exactly
+# `pnpm tsgo`. The count of errors does not depend on how many checkers found them.
+add_tc tc-runtime     runtime             'pnpm tsgo ${EASY_TSGO_CHECKERS:+--checkers "$EASY_TSGO_CHECKERS"}'
 add_tc tc-ui           ui                   "npm run typecheck"
 add_tc tc-tests        platform-tests       "npm run typecheck"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"
@@ -349,8 +454,11 @@ baseline_for() {
 if [ "$LIST_ONLY" = "1" ]; then
   printf '%-20s %-22s %s\n' LANE DIR COMMAND
   for entry in "${LANES[@]}"; do
-    IFS=$'\t' read -r n d c k <<<"$entry"
+    IFS=$'\t' read -r n d c k s <<<"$entry"
     lane_selected "$n" || { printf '%-20s %-22s %s\n' "$n" "(SKIPPED)" "$c"; continue; }
+    # With --shard the row is the command the run will EVAL, not the declared
+    # one: a dry run that disagrees with the run is the defect named below.
+    [ -n "$SHARD" ] && c="$(shard_command "$c" "$s")"
     printf '%-20s %-22s %s\n' "$n" "$d" "$c"
   done
   # lane_selected here too. Without it --list printed every typecheck as if it
@@ -396,7 +504,7 @@ run_all() {
   local stopped_early=""
   skipped_lanes=""
   for entry in "${LANES[@]}"; do
-    IFS=$'\t' read -r name dir cmd kind <<<"$entry"
+    IFS=$'\t' read -r name dir cmd kind shard_how <<<"$entry"
     # Graceful stop, checked BETWEEN lanes so a finished lane is never lost.
     # Tonight this had to be done by killing the loop from outside and watching
     # for the lane's exit line, which also threw away the summary table. Anyone
@@ -413,7 +521,14 @@ run_all() {
       continue
     fi
     echo "=== ${name} START ==="
-    ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
+    if [ -n "$SHARD" ]; then
+      cmd="$(shard_command "$cmd" "$shard_how")"
+      echo "=== ${name} SHARD ${SHARD} (${shard_how}): ${cmd} ==="
+    fi
+    local note
+    note=$(lane_note "$name")
+    [ -n "$note" ] && echo "=== ${name} ${note} ==="
+    ( [ -n "$note" ] && printf '%s\n' "$note"; cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$?
     local forced_rc
     if forced_rc=$(fake_rc_for "$name"); then
@@ -582,6 +697,10 @@ else:
           + (f" ZERO-TEST:{zero}" if zero else "") + extra + timeout_flag + must_run_flag)
 PY
 )
+    if [ -n "$SHARD" ] && [ "$summary" = "ZERO-COLLECTION" ]; then
+      echo "=== ${name} SHARD ${SHARD} collected no files: an empty slice is a harness fault, not a lane with no tests ==="
+      summary="NO-SUMMARY"
+    fi
     echo "=== ${name} exit=${rc} ${summary} ==="
     results+=("${name}"$'\t'"${rc}"$'\t'"${summary}")
   done
@@ -793,9 +912,11 @@ if [ "$USE_LOCK" = "1" ]; then
   [ "$GATE" = "1" ] && fwd+=(--gate)
   [ -n "$ONLY_LANES" ] && fwd+=("--lanes=$ONLY_LANES")
   [ -n "$SKIP_LANES" ] && fwd+=("--skip=$SKIP_LANES")
+  [ -n "$SHARD" ] && fwd+=("--shard=$SHARD")
   LOCK_DESC="test-all: full local suite"
   [ -n "$ONLY_LANES" ] && LOCK_DESC="test-all: lanes=$ONLY_LANES"
   [ -n "$SKIP_LANES" ] && LOCK_DESC="$LOCK_DESC skip=$SKIP_LANES"
+  [ -n "$SHARD" ] && LOCK_DESC="$LOCK_DESC shard=$SHARD"
   [ "$GATE" = "1" ] && LOCK_DESC="$LOCK_DESC (gate)"
   exec bash "$LOCK" run test-runner "$LOCK_DESC" -- bash "${BASH_SOURCE[0]}" "${fwd[@]}"
   # Reached only if exec itself failed to replace this process. Never fall

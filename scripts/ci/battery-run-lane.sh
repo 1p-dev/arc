@@ -2,7 +2,12 @@
 #
 # Run ONE battery lane, classify what came back, and record its row.
 #
-#   scripts/ci/battery-run-lane.sh <lane>
+#   scripts/ci/battery-run-lane.sh <lane> [<i>/<n>]
+#
+# With a slice, the lane runs as `test-all.sh --shard=<i>/<n>` and its row is
+# written as <lane>-<i>of<n>.tsv -- the `id` scripts/ci/battery-matrix.sh gives
+# that job -- for battery-summary.sh to fold back into one row per lane. The row
+# itself still names the LANE. 1/1, or no second argument, is the whole lane.
 #
 # The lane is run THROUGH scripts/test-all.sh, never as a copy of its command:
 # the command, the env, the per-lane counts, ZERO-COLLECTION, NO-SUMMARY,
@@ -44,13 +49,21 @@
 #   RUNNER_TEMP      scratch (default the system temp dir)
 #   GITHUB_OUTPUT    when set, gains lane_status, lane_exit and rc
 #   GITHUB_STEP_SUMMARY  appended to when set
+#   BATTERY_MEM_PROBE    1 to measure the lane's memory (battery-plan.sh's mem_probe)
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LANE="${1:-}"
+SHARD="${2:-1/1}"
 if [ -z "$LANE" ]; then
-  echo "usage: battery-run-lane.sh <lane>" >&2
+  echo "usage: battery-run-lane.sh <lane> [<i>/<n>]" >&2
   exit 2
+fi
+ROW_ID="$LANE"
+shard_args=()
+if [ "$SHARD" != "1/1" ]; then
+  ROW_ID="${LANE}-${SHARD%/*}of${SHARD#*/}"
+  shard_args=("--shard=$SHARD")
 fi
 
 OUT_DIR="${TEST_ALL_OUT:-$ROOT/.local/tmp/battery-logs}"
@@ -63,9 +76,68 @@ rc=0
 # runtime-e2e exists only under --with-e2e; any other lane is unaffected by it.
 extra=()
 [ "$LANE" = "runtime-e2e" ] && extra+=(--with-e2e)
-TEST_ALL_OUT="$OUT_DIR" bash "$ROOT/scripts/test-all.sh" --no-lock "--lanes=$LANE" "${extra[@]}" \
+
+# THE MEMORY PROBE (BATTERY_MEM_PROBE=1, tc-runtime today). That lane was killed
+# on hosted runners with exit 143 and an empty log, so nothing said how much it
+# had used. Two readings, because one of them has to survive the kill:
+#
+#   * a sample every 30 s of MemAvailable and the largest process, printed to
+#     the job log as it happens (the job log streams, so a killed job keeps
+#     every line written before the kill) and to <lane>.memory.log beside the
+#     lane log, which the upload carries;
+#   * /usr/bin/time -v around the lane, whose "Maximum resident set size" is the
+#     peak of the LARGEST single process (the kernel does not sum a tree), which
+#     for tc-runtime is the Go compiler. Printed and appended to the lane log
+#     when the lane ends -- so only when it ends.
+runner=()
+sampler=""
+time_file=""
+mem_log="$OUT_DIR/${LANE}.memory.log"
+sample_memory() {
+  local avail top
+  avail="$(awk '$1 == "MemAvailable:" { print int($2 / 1024) }' /proc/meminfo 2>/dev/null)"
+  top="$(ps -eo rss=,comm= --sort=-rss 2>/dev/null | awk 'NR == 1 { printf "%s %d MB", $2, $1 / 1024 }')"
+  printf 'memory %s: MemAvailable %s MB, largest process %s\n' \
+    "$(date -u +%H:%M:%S)" "${avail:-?}" "${top:-?}" | tee -a "$mem_log"
+}
+if [ "${BATTERY_MEM_PROBE:-}" = "1" ]; then
+  : > "$mem_log"
+  # The first sample is taken before the lane starts, so even a lane killed in
+  # its first seconds leaves the baseline it started from.
+  sample_memory
+  # The sleep's output goes nowhere, so a sleep outliving the killed loop cannot
+  # hold the step's stdout open.
+  ( while sleep 30 </dev/null >/dev/null 2>&1; do sample_memory; done ) &
+  sampler=$!
+  if [ -x /usr/bin/time ]; then
+    time_file="$SCRATCH/battery-lane-$LANE.time"
+    runner=(/usr/bin/time -v -o "$time_file")
+  else
+    echo "memory: no /usr/bin/time on this runner, so the 30 s samples are the only reading" | tee -a "$mem_log"
+  fi
+fi
+
+TEST_ALL_OUT="$OUT_DIR" ${runner[@]+"${runner[@]}"} bash "$ROOT/scripts/test-all.sh" --no-lock "--lanes=$LANE" \
+  ${extra[@]+"${extra[@]}"} ${shard_args[@]+"${shard_args[@]}"} \
   > "$transcript" 2>&1 || rc=$?
+if [ -n "$sampler" ]; then
+  { kill "$sampler" && wait "$sampler"; } 2>/dev/null
+  sample_memory
+fi
 cat "$transcript"
+
+if [ -n "$time_file" ] && [ -f "$time_file" ]; then
+  peak_kb="$(sed -nE 's/^[[:space:]]*Maximum resident set size \(kbytes\): ([0-9]+).*/\1/p' "$time_file")"
+  peak="memory: peak resident set of the largest process in ${LANE}: $(( ${peak_kb:-0} / 1024 )) MB (/usr/bin/time -v)"
+  echo "$peak" | tee -a "$mem_log"
+  if [ -f "$OUT_DIR/${LANE}.log" ]; then
+    {
+      echo
+      echo "$peak"
+      cat "$time_file"
+    } >> "$OUT_DIR/${LANE}.log"
+  fi
+fi
 
 # Tabs and quotes are stripped because the row is one tab-separated line.
 line="$(grep -E "^=== ${LANE} exit=" "$transcript" | tail -1 | tr -d '\t"')"
@@ -99,7 +171,7 @@ case "$summary" in
 esac
 
 printf '%s\t%s\t%s\t%s\t%s\n' "$LANE" "$exit_code" "$line" "$verdict" "$status" \
-  > "$ROWS_DIR/${LANE}.tsv"
+  > "$ROWS_DIR/${ROW_ID}.tsv"
 
 lane_log="$OUT_DIR/${LANE}.log"
 
@@ -149,7 +221,7 @@ fi
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
-    echo "### ${LANE} -- ${status} (lane exit ${lane_exit})"
+    echo "### ${ROW_ID} -- ${status} (lane exit ${lane_exit})"
     echo
     echo '```'
     echo "$line"
@@ -159,5 +231,5 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 fi
 
 echo "$line"
-echo "battery-run-lane: ${LANE} status=${status} lane_exit=${lane_exit} test-all_exit=${rc}"
+echo "battery-run-lane: ${ROW_ID} status=${status} lane_exit=${lane_exit} test-all_exit=${rc}"
 exit "$exit_code"

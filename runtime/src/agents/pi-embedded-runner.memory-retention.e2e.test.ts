@@ -7,10 +7,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { countHeapStringNodesByPrefix } from "./test-helpers/heap-snapshot-strings.js";
 import {
   cleanupEmbeddedPiRunnerTestWorkspace,
-  createEmbeddedPiRunnerOpenAiConfig,
   createEmbeddedPiRunnerTestWorkspace,
   type EmbeddedPiRunnerTestWorkspace,
 } from "./test-helpers/pi-embedded-runner-e2e-fixtures.js";
+import { TEST_HARNESS_PROVIDER_ID } from "./test-harness/catalog.js";
 
 // Retention regression for the class behind the runtime heap-OOM restarts
 // (planning/gateway-memory-retention/): a long-running runtime must hold
@@ -42,6 +42,15 @@ const SNAPSHOT_PATH =
   process.env.RETENTION_PROBE_SNAPSHOT ?? path.join(os.tmpdir(), `retention-regression-${process.pid}.heapsnapshot`);
 
 const AGENTS_MARKER = "# AGENTS.md RETENTION-REGRESSION-MARKER";
+
+// The model is the platform's own test provider, never a catalogue row. This
+// file first ran on a config-declared `openai/mock-1`, which no longer resolves,
+// so the guard died on "Unknown model: openai/mock-1" before it measured
+// anything (battery run 35783009423). The harness provider's ids are fixed by
+// the runtime and resolve with its env gate alone. The gate also starts the
+// harness's loopback server, but the provider stream stays mocked below, so no
+// request reaches it.
+const HARNESS_MODEL = "responses-128k";
 
 function createMockUsage(input: number, output: number) {
   return {
@@ -106,8 +115,11 @@ describe("memory retention regression", () => {
   it(
     "one-shot runs do not accumulate prompt document copies",
     async () => {
+      // Stubbed HERE, not in beforeAll: the runtime config sets unstubEnvs, so
+      // a stub made in a hook is gone again before the test body runs.
+      vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "1");
       const { runEmbeddedPiAgent } = await import("./pi-embedded-runner.js");
-      const cfg = createEmbeddedPiRunnerOpenAiConfig(["mock-1"]);
+      const cfg = {};
 
       for (let i = 0; i < RUN_COUNT; i += 1) {
         const sessionFile = path.join(workspace!.agentDir, "sessions", `retention-${i}.jsonl`);
@@ -119,8 +131,8 @@ describe("memory retention regression", () => {
           workspaceDir: workspace!.workspaceDir,
           config: cfg,
           prompt: `hello ${i}`,
-          provider: "openai",
-          model: "mock-1",
+          provider: TEST_HARNESS_PROVIDER_ID,
+          model: HARNESS_MODEL,
           timeoutMs: 15_000,
           agentDir: workspace!.agentDir,
           runId: `run-retention-${i}`,

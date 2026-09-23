@@ -4,9 +4,16 @@
 #
 #   scripts/ci/battery-summary.sh <rows-dir> <matrix-json> <boot-job-result> <sha>
 #
-# Each lane job writes <rows-dir>/<lane>.tsv holding one line:
+# Each lane job writes <rows-dir>/<id>.tsv holding one line:
 #
-#   <lane>\t<verdict-exit>\t<the "=== lane exit=N ... ===" line>\t<the RESULT: line>
+#   <lane>\t<verdict-exit>\t<the "=== lane exit=N ... ===" line>\t<the RESULT: line>\t<status>
+#
+# where <id> is the matrix entry's: the lane itself, or <lane>-<i>of<n> for one
+# slice of a sharded lane. THE TABLE STAYS ONE ROW PER test-all.sh LANE, so the
+# slices are folded back first: counts and flags summed, the worst status wins
+# (harness over fail over pass), and a slice whose job wrote no row makes the
+# lane NO RESULT for that slice by name -- the same rule as a lane with no row,
+# because three green slices say nothing about the fourth.
 #
 # Prints a markdown table on stdout and exits non-zero if the battery is not
 # clean. Two rules carried over from scripts/test-all.sh, because a summariser
@@ -35,11 +42,101 @@ baseline_for() {
   echo "${v:-0}"
 }
 
-expected="$(printf '%s' "$MATRIX" | grep -o '"lane":"[^"]*"' | cut -d'"' -f4)"
+FOLDED="$(mktemp -d)"
+trap 'rm -rf "$FOLDED"' EXIT
+# Prints the lanes in matrix order and writes one <lane>.tsv per lane into
+# $FOLDED: a whole lane's row copied as it is, a sharded lane's slices folded.
+expected="$(python3 - "$MATRIX" "$ROWS" "$FOLDED" <<'PY'
+import json, os, re, shutil, sys
+
+matrix, rows, out = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
+order, slices = [], {}
+for entry in matrix:
+    lane = entry["lane"]
+    n = int(entry.get("shards") or 1)
+    i = int(entry.get("shard") or 1)
+    if lane not in slices:
+        order.append(lane)
+        slices[lane] = []
+    slices[lane].append((i, n, entry.get("id") or lane))
+
+COUNTS = re.compile(r"files (\d+)/(\d+)f(?:/(\d+)s)? tests (\d+)/(\d+)f(?:/(\d+)s)?")
+RANK = {"pass": 0, "fail": 1, "harness": 2}
+
+def body(line):
+    return re.sub(r" ===$", "", re.sub(r"^=== \S+ (exit=\d+ )?", "", line))
+
+for lane in order:
+    parts = sorted(slices[lane])
+    if len(parts) == 1 and parts[0][1] == 1:
+        src = os.path.join(rows, parts[0][2] + ".tsv")
+        if os.path.exists(src):
+            shutil.copy(src, os.path.join(out, lane + ".tsv"))
+        continue
+    present, missing = [], []
+    for i, n, rid in parts:
+        src = os.path.join(rows, rid + ".tsv")
+        if not os.path.exists(src):
+            missing.append(f"{i}/{n}")
+            continue
+        f = (open(src, errors="replace").read().rstrip("\n").split("\t") + [""] * 5)[:5]
+        present.append((i, n, f))
+    if not present:
+        continue  # no row at all: the lane is NO RESULT, exactly as unsharded
+    n = parts[0][1]
+    rc = max(int(f[1]) if f[1].isdigit() else 1 for _, _, f in present)
+    lane_exit = max(
+        int(m.group(1)) if (m := re.search(r" exit=(\d+)", f[2])) else rc for _, _, f in present
+    )
+    worst = max(present, key=lambda p: RANK.get(p[2][4], 1))
+    status, verdict = worst[2][4] or "fail", worst[2][3]
+    summaries = [(i, body(f[2])) for i, _, f in present]
+    counts = [COUNTS.search(s) for _, s in summaries]
+    if all(counts):
+        tot = [sum(int(m.group(k) or 0) for m in counts) for k in range(1, 7)]
+        flags = []
+        for name in ("ZERO-TEST", "SUB-LANES", "TIMEOUTS"):
+            total = sum(int(x) for _, s in summaries for x in re.findall(rf"{name}:(\d+)", s))
+            if total:
+                flags.append(f"{name}:{total}")
+        if any("MAYBE-TRUNCATED" in s for _, s in summaries):
+            flags.append("MAYBE-TRUNCATED")
+        skipped = sorted({x for _, s in summaries for m in re.findall(r"MUST-RUN-SKIPPED:(\S+)", s) for x in m.split(",")})
+        if skipped:
+            flags.append("MUST-RUN-SKIPPED:" + ",".join(skipped))
+        fs = f"/{tot[2]}s" if tot[2] else ""
+        ts = f"/{tot[5]}s" if tot[5] else ""
+        summary = " ".join([f"files {tot[0]}/{tot[1]}f{fs} tests {tot[3]}/{tot[4]}f{ts}"] + flags)
+    else:
+        # A slice that could not be counted makes the lane's total unknowable,
+        # so there is no sum: the uncounted slices are shown as they reported and
+        # the counted ones only named, since a partial count in the files column
+        # would read as the lane's.
+        uncounted = [f"shard {i}/{n}: {s}" for (i, s), m in zip(summaries, counts) if not m]
+        counted = [f"{i}/{n}" for (i, _), m in zip(summaries, counts) if m]
+        summary = "; ".join(uncounted)
+        if counted:
+            summary += f" (counted, see their logs: {','.join(counted)})"
+    summary += f" SHARDS:{n}"
+    if missing:
+        summary += " MISSING-SHARDS:" + ",".join(missing)
+        rc = max(rc, 1)
+        status = status if RANK.get(status, 1) >= 1 else "fail"
+    line = f"=== {lane} exit={lane_exit} {summary} ==="
+    with open(os.path.join(out, lane + ".tsv"), "w") as fh:
+        fh.write("\t".join([lane, str(rc), line, verdict, status]) + "\n")
+print("\n".join(order))
+PY
+)" || {
+  echo "battery-summary: could not read the matrix or fold its rows." >&2
+  exit 1
+}
 if [ -z "$expected" ]; then
   echo "battery-summary: the matrix names no lanes -- nothing to report on." >&2
   exit 1
 fi
+# The boot rehearsal writes its own row and is not in the matrix.
+[ -f "$ROWS/boot-matrix.tsv" ] && cp "$ROWS/boot-matrix.tsv" "$FOLDED/boot-matrix.tsv"
 # The boot rehearsal is not one of test-all.sh's lanes, so it is not in the
 # matrix; it is expected only when its job actually ran.
 if [ "$BOOT_RESULT" != "skipped" ]; then
@@ -57,7 +154,7 @@ harness_faults=""
 must_run_skips=""
 while read -r lane; do
   [ -n "$lane" ] || continue
-  row="$ROWS/${lane}.tsv"
+  row="$FOLDED/${lane}.tsv"
   if [ ! -f "$row" ]; then
     echo "| \`$lane\` | - | - | - | - | **NO RESULT** -- the job wrote no row (cancelled, timed out or crashed) |"
     failed=1
@@ -79,7 +176,7 @@ while read -r lane; do
     # ZERO-TEST, SUB-LANES and MAYBE-TRUNCATED are test-all.sh's own honesty
     # flags. A truncated lane measured less than it looks like it measured, so
     # the flag travels into the table rather than being dropped as noise.
-    note="$(printf '%s' "$summary" | grep -oE '(ZERO-TEST:[0-9]+|SUB-LANES:[0-9]+|MAYBE-TRUNCATED|TRUNCATED|TIMEOUTS:[0-9]+|MUST-RUN-SKIPPED:[^ ]+)' | tr '\n' ' ' || true)"
+    note="$(printf '%s' "$summary" | grep -oE '(ZERO-TEST:[0-9]+|SUB-LANES:[0-9]+|MAYBE-TRUNCATED|TRUNCATED|TIMEOUTS:[0-9]+|MUST-RUN-SKIPPED:[^ ]+|MISSING-SHARDS:[^ ]+|SHARDS:[0-9]+)' | tr '\n' ' ' || true)"
     # TIMEOUT vs a failing suite (#692). A test the runner killed on the clock
     # and a test that asserted and failed send the reader to different places,
     # and the second is the one that gets lost: the auto-reply lane of run
@@ -98,6 +195,15 @@ while read -r lane; do
   fi
   case "$lane" in
     tc-*) note="${note} (baseline $(baseline_for "$lane"))" ;;
+  esac
+  # A slice whose job wrote no row: the lane has NO RESULT for those files, so
+  # the counts beside it are for the slices that did report, and say so.
+  case "$note" in
+    *MISSING-SHARDS:*)
+      missing_names="$(printf '%s' "$note" | sed -nE 's/.*MISSING-SHARDS:([^ ]+).*/\1/p')"
+      note="**NO RESULT** for shard(s) ${missing_names} -- their jobs wrote no row (cancelled, timed out or crashed), so any counts shown are the other slices'. ${note}"
+      failed=1
+      ;;
   esac
   # A must-run file that skipped is NO RESULT, never green and never a red
   # suite: the file did not run. Rendered before the harness case because a
