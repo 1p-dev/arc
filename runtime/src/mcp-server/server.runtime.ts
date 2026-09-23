@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { getContact } from "../flowdown/runtime/contacts.js";
 import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
 import { dispatchGatewayMethodAs } from "../gateway/server-plugins.js";
 import { VERSION } from "../version.js";
@@ -17,8 +18,7 @@ import { MCP_TOOLS } from "./tools/index.js";
  * and no key needs a contacts RPC. A merged contact answers the contact it
  * went into.
  */
-async function readContactHandle(contactId: string): Promise<string | null> {
-  const { getContact } = await import("../flowdown/runtime/contacts.js");
+function readContactHandle(contactId: string): string | null {
   return getContact(contactId)?.handle || null;
 }
 
@@ -50,7 +50,7 @@ export async function serveMcpRequest(params: {
   }
   const connection: McpConnection = {
     origin,
-    contactHandle: async () => await readContactHandle(caller.contactId),
+    contactHandle: async () => readContactHandle(caller.contactId),
   };
   const server = new McpServer(
     { name: "easy", version: VERSION },
