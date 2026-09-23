@@ -817,7 +817,7 @@ describe("receiving a peer's message", () => {
 
       const filed = listContacts({ listId: CONNECTIONS_LIST_ID });
       expect(filed).toHaveLength(1);
-      expect(filed[0]).toMatchObject({ displayName: "Rae (of acme)", kind: "external", isAgent: true });
+      expect(filed[0]).toMatchObject({ displayName: "Rae (acme)", kind: "external", isAgent: true });
       expect(filed[0]?.channels[0]).toMatchObject({
         channel: "a2a",
         address: `${peer.keyId}/${SUBJECT}`,

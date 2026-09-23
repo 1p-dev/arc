@@ -55,6 +55,7 @@ import {
 } from "../../flowdown/runtime/contacts.js";
 import type { Contact, ContactKind } from "../../flowdown/runtime/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { UNNAMED_REMOTE_HUMAN_DISPLAY_NAME } from "../../sessions/remote-author.js";
 import { a2aGranteeLabel } from "../open/types.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
@@ -130,9 +131,15 @@ export function openLinkContactAddress(publicationId: string, visitorId: string)
   return `${publicationId}/${visitorId}`;
 }
 
-/** What a speaker on a connection is called when first filed: the claimed name and the connection. */
+/**
+ * What a speaker on a connection is called when first filed: the claimed name
+ * and the connection, "Easy (easy.example)" (operator, 2026-09-23). A person
+ * who gave no name is the other side's "Operator" here, not "Remote Operator":
+ * the connection in brackets already says they are remote.
+ */
 function a2aAutoContactName(claimedName: string, connection: string): string {
-  return `${claimedName} (of ${connection})`;
+  const name = claimedName === UNNAMED_REMOTE_HUMAN_DISPLAY_NAME ? "Operator" : claimedName;
+  return `${name} (${connection})`;
 }
 
 /**

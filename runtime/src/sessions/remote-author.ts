@@ -253,7 +253,7 @@ export type RemoteSpeakerContact = {
 
 /**
  * The model-facing tag for one remote speaker:
- * `[remote agent "Easy (of example.test)" ✓ c-7kq2]`, `[remote person "Visitor 3f2a9b" c-9a01]`.
+ * `[remote agent "Easy (example.test)" ✓ c-7kq2]`, `[remote person "Visitor 3f2a9b" c-9a01]`.
  *
  * SHORT, AND EXPLAINED ONCE. The operator asked for small prompts, so the tag
  * carries only what differs per speaker and the `remote-agent-writing` skill

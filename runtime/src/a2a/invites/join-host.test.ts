@@ -177,7 +177,7 @@ describe("a join with a valid invite", () => {
 
     const lines = joinedLines();
     expect(lines).toHaveLength(1);
-    expect(lines[0]?.text).toMatch(/Rae \(of .+\) joined$/);
+    expect(lines[0]?.text).toMatch(/Rae \(.+\) joined$/);
     expect(lines[0]?.data).toMatchObject({
       a2aChatJoined: { contextKey: context?.contextKey, contactId, handle: expect.stringMatching(/^c-/) },
     });

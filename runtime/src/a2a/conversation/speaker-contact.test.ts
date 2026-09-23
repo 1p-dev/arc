@@ -12,6 +12,7 @@ import {
   updateChannel,
 } from "../../flowdown/runtime/contacts.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { UNNAMED_REMOTE_HUMAN_DISPLAY_NAME } from "../../sessions/remote-author.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant } from "../store/grants.js";
@@ -105,7 +106,7 @@ describe("a connected instance's speaker", () => {
     const contact = getContact(first!.contactId)!;
     expect(contact).toMatchObject({
       listId: CONNECTIONS_LIST_ID,
-      displayName: "Rae (of acme)",
+      displayName: "Rae (acme)",
       kind: "external",
       isAgent: true,
       metadata: {
@@ -165,7 +166,15 @@ describe("a connected instance's speaker", () => {
       connected({ kind: "human", claimedName: "Dana", subjectId: OTHER_SUBJECT }),
     );
     expect(dana?.isAgent).toBe(false);
-    expect(getContact(dana!.contactId)).toMatchObject({ displayName: "Dana (of acme.example)", isAgent: false });
+    expect(getContact(dana!.contactId)).toMatchObject({ displayName: "Dana (acme.example)", isAgent: false });
+  });
+
+  it("files a person who gave no name as the other side's Operator, with the connection in brackets", async () => {
+    await setUp();
+    const unnamed = await resolveA2aSpeakerContact(
+      connected({ kind: "human", claimedName: UNNAMED_REMOTE_HUMAN_DISPLAY_NAME, subjectId: OTHER_SUBJECT }),
+    );
+    expect(getContact(unnamed!.contactId)).toMatchObject({ displayName: "Operator (acme.example)", isAgent: false });
   });
 
   it("does not verify a subject id it read back on its own request, and upgrades it on a signed one", async () => {

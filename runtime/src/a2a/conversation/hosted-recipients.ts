@@ -72,7 +72,7 @@ function recipientsOf(
   });
 }
 
-/** `c-7kq2 "Easy (of acme)", c-9a01 "Betsy (of Max)"`: every handle in the chat, once. */
+/** `c-7kq2 "Easy (acme)", c-9a01 "Betsy (max.example)"`: every handle in the chat, once. */
 function listHandles(recipients: A2aHostedRecipient[]): string {
   const seen = new Set<string>();
   const named: string[] = [];
