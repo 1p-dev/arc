@@ -13,6 +13,9 @@
 //   contact.update   — change displayName/description/kind/isAgent/isPrimary/tags/metadata
 //   contact.delete   — remove a person (cascades channel rows); never the
 //                      operator's own card (`operator-card.ts`)
+//   contact.merge    — merge contact `id` into contact `into` (`mergeContacts`),
+//                      recorded as `mergedBy: agent:<id>`; never the operator's
+//                      card, never for a sandboxed agent
 //   channel.add      — add a way to reach a person
 //   channel.update   — change a channel row, including setting or clearing
 //                      `verified` (recorded as `verifiedBy: agent:<id>`)
@@ -49,6 +52,7 @@ import {
   listContactLists,
   listContacts,
   MAIN_LIST_ID,
+  mergeContacts,
   OperatorCardProtectedError,
   resolveContactRef,
   updateChannel,
@@ -115,7 +119,7 @@ function validateAddressForChannel(channel: string, address: string): string | n
     : `Channel '${channel}' does not support persistent addresses. Use 'new' or 'session:<id>'.`;
 }
 
-export function createContactsManageTool(workspaceId: string | undefined, agentId?: string) {
+export function createContactsManageTool(workspaceId: string | undefined, agentId?: string, sandboxed = false) {
   return {
     name: "contacts_manage",
     label: "Contacts Directory",
@@ -133,7 +137,8 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
       "shows) works wherever a contact id is asked for. Set `verified` on a channel only after a check you performed yourself, never because " +
       "the person says who they are; it is recorded as verified by you. The primary operator in 'main' (`operatorCard: true`) is the " +
       "operator's own card: its name and description are how the operator appears everywhere; it can be edited but never deleted, " +
-      "demoted or moved.",
+      "demoted or moved. When a check you performed shows two contacts are the same person or agent (never a matching name), " +
+      "contact.merge moves `id`'s channels, tags and notes onto `into` for good; `id` and its handle then name `into`.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -145,6 +150,7 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
             "contact.get",
             "contact.update",
             "contact.delete",
+            "contact.merge",
             "channel.add",
             "channel.update",
             "channel.delete",
@@ -164,6 +170,11 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
           description:
             "For contact.create: optional stable slug like 'frank'. For contact.get/*.update/*.delete: the row id " +
             "(a contact's handle, like 'c-7kq2', works too).",
+        },
+        into: {
+          type: "string",
+          description:
+            "For contact.merge: the contact (id or handle) that `id` is merged into and that remains. Cannot be undone.",
         },
         displayName: { type: "string", description: "Human name (e.g. 'Frank Smith', 'Customer Support')." },
         description: {
@@ -249,6 +260,8 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
           return doContactUpdate(params);
         case "contact.delete":
           return doContactDelete(params);
+        case "contact.merge":
+          return doContactMerge(params, agentVerifier(agentId), sandboxed);
         case "channel.add":
           return doChannelAdd(params, agentVerifier(agentId));
         case "channel.update":
@@ -503,6 +516,33 @@ function doContactDelete(params: Record<string, unknown>): ToolResult {
     throw e;
   }
   return removed ? ok({ deletedId: resolved.id }) : err("not_found", `Contact ${raw} not found`);
+}
+
+/**
+ * Merge contact `id` into contact `into`. Who merged is the calling agent,
+ * from the trusted tool context. A sandboxed agent never reaches this tool
+ * (the jail floor leaves it out); the refusal here is the same rule held at
+ * the action, so no config that names the tool can let a public chatbot fold
+ * the visitor it is talking to into somebody else.
+ */
+async function doContactMerge(params: Record<string, unknown>, by: string, sandboxed: boolean): Promise<ToolResult> {
+  if (sandboxed) {
+    return err("not_allowed", "A sandboxed agent cannot merge contacts.");
+  }
+  const from = optString(params.id);
+  const into = optString(params.into);
+  if (!from || !into) {
+    return err("missing_field", "id (the contact to merge) and into (the contact that remains) are required");
+  }
+  const result = await mergeContacts({ from, into, by });
+  if (!result.ok) {
+    return err(result.error, result.message);
+  }
+  return ok({
+    contact: presentContact(result.contact),
+    movedChannels: result.movedChannels,
+    droppedChannels: result.droppedChannels,
+  });
 }
 
 // ---------------------------------------------------------------------------

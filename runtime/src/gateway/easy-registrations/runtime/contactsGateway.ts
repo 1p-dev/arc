@@ -8,6 +8,7 @@
 // Method namespace:
 //   contacts.lists.{list,get,getByName,create,update,delete}
 //   contacts.{list,get,create,update,delete,findByAddress}
+//   contacts.merge                    (one contact into another; `by: operator`)
 //   contacts.channels.{add,update,delete}
 //   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
 //   contacts.operator.get             (the operator's own card, in every project)
@@ -35,6 +36,7 @@ import {
   listContacts,
   type ListContactsFilter,
   MAIN_LIST_ID,
+  mergeContacts,
   OPERATOR_VERIFIER,
   OperatorCardProtectedError,
   updateChannel,
@@ -303,6 +305,25 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       return fail(respond, "not_found", `Contact '${id}' not found`);
     }
     ok(respond, { deletedId: id });
+  });
+
+  // Merge one contact into another (`mergeContacts`): the same person seen
+  // through two channels. Recorded as the operator's, never from a parameter.
+  register("contacts.merge", async ({ params, respond }) => {
+    const from = stringField(params, "from");
+    const into = stringField(params, "into");
+    if (!from || !into) {
+      return fail(respond, "missing_field", "from and into are required");
+    }
+    const result = await mergeContacts({ from, into, by: OPERATOR_VERIFIER });
+    if (!result.ok) {
+      return fail(respond, result.error, result.message);
+    }
+    ok(respond, {
+      contact: result.contact,
+      movedChannels: result.movedChannels,
+      droppedChannels: result.droppedChannels,
+    });
   });
 
   register("contacts.findByAddress", async ({ params, respond }) => {

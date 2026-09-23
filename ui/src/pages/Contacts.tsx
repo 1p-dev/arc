@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
-import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2 } from "lucide-react";
+import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2, Merge } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import PageHeader from "@/components/PageHeader";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -43,6 +43,7 @@ import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { notifyOperatorCardChanged } from "@/contexts/OperatorIdentityContext";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
+import { ContactMergeDialog } from "@/components/contacts/ContactMergeDialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   A2A_CONTACT_CHANNEL,
@@ -561,7 +562,10 @@ export default function Contacts() {
         <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
           {editingContact && (
             <ContactEditor
+              // A merge opens the kept contact in the same sheet: a fresh editor, not the merged one's drafts.
+              key={editingContact.id}
               contact={editingContact}
+              lists={projectLists}
               gw={gw}
               onClose={() => setEditingContactId(null)}
               onPictureChanged={() => {
@@ -576,6 +580,13 @@ export default function Contacts() {
                 if (editingContact.operatorCard) notifyOperatorCardChanged();
               }}
               onDeleted={() => { setEditingContactId(null); refreshContacts(); }}
+              onMerged={(target) => {
+                // The kept contact may sit in another list than the one shown,
+                // so it is held as the linked contact is, and opened.
+                setLinkedContact(target);
+                setEditingContactId(target.id);
+                refreshContacts();
+              }}
             />
           )}
         </SheetContent>
@@ -740,20 +751,27 @@ function newDraftId() { return `tmp-${++draftCounter}`; }
 
 function ContactEditor({
   contact,
+  lists,
   gw,
   onClose,
   onPictureChanged,
   onSaved,
   onDeleted,
+  onMerged,
 }: {
   contact: Contact;
+  /** The lists the merge picker may search. */
+  lists: ContactList[];
   gw: GwClient;
   onClose: () => void;
   /** The picture was uploaded or removed: applied at once, not on Save, so the rows follow. */
   onPictureChanged: () => void;
   onSaved: () => void;
   onDeleted: () => void;
+  /** This contact was merged into `target`, which the page opens next. */
+  onMerged: (target: Contact) => void;
 }) {
+  const [merging, setMerging] = useState(false);
   const [picture, setPicture] = useState<ContactPicture>(() => ({
     avatarRef: contact.avatarRef ?? null,
     avatarSource: contact.avatarSource,
@@ -1130,21 +1148,41 @@ function ContactEditor({
 
       <SheetFooter className="mt-6 pt-4 border-t border-border gap-2 sm:gap-2">
         {/* The operator's own card is never deleted (the runtime refuses it too). */}
+        {/* Nor merged, in either direction. */}
         {operatorCard ? <span className="sm:mr-auto" /> : (
-          <Button
-            variant="outline"
-            className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
-            onClick={deleteContact}
-          >
-            <Trash2 className="w-4 h-4 mr-1" />
-            Delete contact
-          </Button>
+          <div className="flex flex-wrap gap-2 sm:mr-auto">
+            <Button
+              variant="outline"
+              className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={deleteContact}
+            >
+              <Trash2 className="w-4 h-4 mr-1" />
+              Delete contact
+            </Button>
+            <Button variant="outline" onClick={() => setMerging(true)}>
+              <Merge className="w-4 h-4 mr-1" aria-hidden="true" />
+              Merge into…
+            </Button>
+          </div>
         )}
         <Button variant="outline" onClick={onClose}>Cancel</Button>
         <Button onClick={save} disabled={saving}>
           {saving ? "Saving…" : "Save"}
         </Button>
       </SheetFooter>
+      {operatorCard ? null : (
+        <ContactMergeDialog
+          open={merging}
+          source={contact}
+          lists={lists}
+          gateway={gw}
+          onClose={() => setMerging(false)}
+          onMerged={(target) => {
+            setMerging(false);
+            onMerged(target as Contact);
+          }}
+        />
+      )}
     </>
   );
 }

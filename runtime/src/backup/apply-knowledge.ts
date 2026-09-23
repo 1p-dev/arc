@@ -168,6 +168,11 @@ export const contactListApplier: EntityApplier = {
         id: contactIdMap.get(sourceId) ?? sourceId,
         listId: targetId,
         handle: adoptRestoredContactHandle(contact.handle),
+        // A merged contact lives in its target's list, so its pointer names a
+        // contact of this same bundle and follows that contact's new id.
+        ...(typeof contact.mergedInto === "string"
+          ? { mergedInto: contactIdMap.get(contact.mergedInto) ?? contact.mergedInto }
+          : {}),
       });
     }
     for (const channel of bundle.channels) {

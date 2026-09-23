@@ -45,9 +45,13 @@ export async function setContactAvatarByOperator(params: {
   contactId: string;
   image: string;
 }): Promise<ContactAvatarResult> {
-  if (!getContact(params.contactId)) {
+  // The live contact: a merged contact's id names the one it went into, and
+  // the picture is kept under that contact's own key.
+  const target = getContact(params.contactId);
+  if (!target) {
     return { ok: false, error: "not_found", message: `Contact '${params.contactId}' not found` };
   }
+  const contactId = target.id;
   const decoded = decodeAvatarUploadDataUrl(params.image);
   if (!decoded.ok) {
     return { ok: false, error: "invalid_image", message: decoded.error };
@@ -63,14 +67,14 @@ export async function setContactAvatarByOperator(params: {
           : "The picture could not be read as an image.",
     };
   }
-  const key = contactAvatarKey(params.contactId);
+  const key = contactAvatarKey(contactId);
   const stored = await writeA2aSharedAvatar({ key, bytes: encoded.picture.bytes, type: encoded.picture.type });
   if (!stored) {
     return { ok: false, error: "store_failed", message: "The picture could not be stored." };
   }
   // The path carries the file's mtime (`?v=`), so a new picture is a new URL
   // and never hidden behind a cached old one.
-  const contact = setOperatorContactAvatarRef(params.contactId, a2aSharedAvatarPath(key, stored.modifiedMs));
+  const contact = setOperatorContactAvatarRef(contactId, a2aSharedAvatarPath(key, stored.modifiedMs));
   if (!contact) {
     // Deleted while the picture was being stored: the file is nobody's.
     await removeA2aSharedAvatar(key);
@@ -83,10 +87,11 @@ export async function setContactAvatarByOperator(params: {
  * Remove the operator's picture of the contact: the row is cleared (a peer's
  * picture is left alone) and the stored file deleted.
  */
-export async function removeContactAvatarByOperator(contactId: string): Promise<ContactAvatarResult> {
-  const contact = clearOperatorContactAvatarRef(contactId);
-  if (!contact) {
-    return { ok: false, error: "not_found", message: `Contact '${contactId}' not found` };
+export async function removeContactAvatarByOperator(ref: string): Promise<ContactAvatarResult> {
+  const contactId = getContact(ref)?.id;
+  const contact = contactId ? clearOperatorContactAvatarRef(contactId) : null;
+  if (!contactId || !contact) {
+    return { ok: false, error: "not_found", message: `Contact '${ref}' not found` };
   }
   await removeA2aSharedAvatar(contactAvatarKey(contactId));
   return { ok: true, contact };

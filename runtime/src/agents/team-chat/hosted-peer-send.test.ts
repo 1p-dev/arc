@@ -55,7 +55,7 @@ import { recordA2aTaskState, touchA2aTask } from "../../a2a/store/tasks.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
-import { createContact } from "../../flowdown/runtime/contacts.js";
+import { createContact, mergeContacts } from "../../flowdown/runtime/contacts.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
 import { createRemoteSendTool } from "../tools/remote-send-tool.js";
@@ -548,6 +548,23 @@ describe("a chat with several other sides", () => {
       kind: "refused",
       error: expect.stringContaining("gave no address"),
     });
+  });
+
+  it("reaches a party by the contact they were merged into, and by their own old handle, with no chat rewritten", async () => {
+    // Betsy's conversation row still holds her own contact id; the operator
+    // merges her into the contact they keep for her.
+    const kept = createContact({ displayName: "Betsy Example", kind: "customer" });
+    const merged = await mergeContacts({ from: betsy.handle, into: kept.id, by: "operator" });
+    expect(merged.ok).toBe(true);
+    for (const to of [kept.handle, betsy.handle]) {
+      const answer = send({ to });
+      if (answer.kind !== "answered") {
+        throw new Error(JSON.stringify(answer));
+      }
+      expect(answer.teamChatMessages[0]?.teamChat?.toConversation, to).toBe(a2aConversationRef(otherContextKey));
+      // Named as the contact is now: the kept one's handle and name.
+      expect(answer.recipient.handle, to).toBe(kept.handle);
+    }
   });
 
   it("refuses a send with no `to`, listing whom it could be for", () => {

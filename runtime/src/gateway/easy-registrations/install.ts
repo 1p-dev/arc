@@ -479,7 +479,8 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // real per-tenant id later is a search-and-replace, not a rewrite.
   // The agent id comes from the trusted tool context and is what an agent's
   // change to a channel's `verified` is recorded under (`agent:<id>`).
-  api.registerTool((ctx: any) => createContactsManageToolV4("default", ctx?.agentId));
+  // `sandboxed` refuses a merge even if a jailed agent's config ever named the tool.
+  api.registerTool((ctx: any) => createContactsManageToolV4("default", ctx?.agentId, ctx?.sandboxed === true));
   // contact_lists_manage: top-level CRUD for the named directories
   // (main, guest lists, team rosters, etc.) that own contacts. Lives
   // alongside contacts_manage so the LLM can create a list and then

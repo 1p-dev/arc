@@ -192,3 +192,45 @@ describe("contact handles", () => {
     expect(getContact(contact.id)?.handle).toBe(first);
   });
 });
+
+describe("contacts_manage contact.merge", () => {
+  it("merges by id or handle, recorded as the calling agent, and shows the kept contact", async () => {
+    const { contact: visitor } = seedVisitor();
+    const kept = createContact({ id: "kept", displayName: "Dana Example", kind: "customer" });
+
+    const merged = await tool("bay")({ action: "contact.merge", id: visitor.handle, into: kept.handle });
+
+    expect(merged).toMatchObject({
+      status: "ok",
+      contact: { id: kept.id, metadata: { mergedBy: "agent:bay" } },
+      movedChannels: 1,
+    });
+    // The moved remote channel is shown as every remote channel is: no address.
+    const [channel] = (merged.contact as { channels: Array<Record<string, unknown>> }).channels;
+    expect(channel).toMatchObject({ channel: "open-link" });
+    expect(channel).not.toHaveProperty("address");
+    expect(resolveContactRef(visitor.handle)).toBe(kept.id);
+  });
+
+  it("is refused for a sandboxed agent, writing nothing", async () => {
+    const { contact: visitor } = seedVisitor();
+    const kept = createContact({ id: "kept", displayName: "Dana Example", kind: "customer" });
+    const jailed = createContactsManageTool("default", "public-bot", true);
+    const result = (await jailed.execute("call", { action: "contact.merge", id: visitor.id, into: kept.id })) as Result;
+    expect(result).toMatchObject({ status: "error", error: "not_allowed" });
+    expect(resolveContactRef(visitor.id)).toBe(visitor.id);
+  });
+
+  it("never merges the operator's card, and asks for both sides", async () => {
+    const card = createContact({ id: "me", displayName: "Me", kind: "operator", isPrimary: true });
+    const other = createContact({ id: "other", displayName: "Other", kind: "customer" });
+    expect(await tool("bay")({ action: "contact.merge", id: card.id, into: other.id })).toMatchObject({
+      status: "error",
+      error: "operator_card_protected",
+    });
+    expect(await tool("bay")({ action: "contact.merge", id: other.id })).toMatchObject({
+      status: "error",
+      error: "missing_field",
+    });
+  });
+});

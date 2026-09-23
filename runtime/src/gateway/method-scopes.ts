@@ -761,6 +761,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "contacts.create",
     "contacts.update",
     "contacts.delete",
+    "contacts.merge",
     "contacts.findByAddress",
     "contacts.findProviderForAddress",
     "contacts.channels.add",

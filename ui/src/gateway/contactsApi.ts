@@ -87,3 +87,13 @@ export async function sessionParticipantsGet(gateway: GatewayClient, sessionKey:
   const data = await call<{ participants?: unknown }>(gateway, "session.participants.get", { sessionKey });
   return Array.isArray(data.participants) ? data.participants : [];
 }
+
+/**
+ * Merge contact `from` into contact `into` (`contacts.merge`): `from`'s
+ * channels, tags and notes move onto `into`, and `from`'s id and handle name
+ * `into` from then on. Cannot be undone. Answers the kept contact as it now is.
+ */
+export async function contactsMerge(gateway: GatewayClient, from: string, into: string): Promise<UiContact> {
+  const data = await call<{ contact: UiContact }>(gateway, "contacts.merge", { from, into });
+  return data.contact;
+}

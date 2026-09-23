@@ -20,6 +20,9 @@
  * or a `to` naming nobody here, is refused with the handles the agent can use,
  * because a guess would put words meant for one party in front of another.
  *
+ * A MERGED CONTACT (`mergeContacts`) is the contact it went into: `to` naming
+ * either one reaches a conversation whose row still holds the merged id.
+ *
  * A participant row keeps a conversation's LATEST speaker, so a party that has
  * not spoken since somebody else on the same connection did is reached through
  * the other's handle. Two conversations with the same contact (one party
@@ -134,8 +137,19 @@ export function chooseA2aHostedRecipient(params: {
       error: `This chat has more than one other side, so name who with to: ${listHandles(recipients)}.`,
     };
   }
-  const contactId = resolveSafely(to, params.deps?.resolveContact ?? resolveContactRef);
-  const matching = contactId ? recipients.filter((recipient) => recipient.contactId === contactId) : [];
+  const resolve = params.deps?.resolveContact ?? resolveContactRef;
+  const contactId = resolveSafely(to, resolve);
+  // A participant row keeps the contact id it was filed with, and a merge
+  // never rewrites it: a row naming a contact since merged into another is
+  // that contact, so its id is resolved too (only when it is not already the
+  // one `to` names, and one point read when it is asked).
+  const matching = contactId
+    ? recipients.filter(
+        (recipient) =>
+          recipient.contactId !== undefined &&
+          (recipient.contactId === contactId || resolveSafely(recipient.contactId, resolve) === contactId),
+      )
+    : [];
   const chosen = matching.toSorted((a, b) => b.order - a.order)[0];
   if (!chosen) {
     return {

@@ -1553,6 +1553,16 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // name. The operator's own card uses it as the line under their name in the
   // sidebar (`flowdown/runtime/operator-card.ts`). Null when there is none.
   migrateAddColumn(db, "contacts", "description", "TEXT");
+  // A contact merged into another (`mergeContacts`): the id of the contact it
+  // went into, null for every live contact. The row stays as a tombstone so
+  // its id and handle keep resolving (session participants hold contact ids
+  // and are never rewritten); every list, count and search leaves it out.
+  // Chains are collapsed at merge time, so a pointer always names a live
+  // contact and a reader follows one hop. Indexed for the re-pointing a merge
+  // does and the tombstones a deletion takes with it; partial, because nearly
+  // every row is null.
+  migrateAddColumn(db, "contacts", "mergedInto", "TEXT");
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_contacts_merged_into ON contacts(mergedInto) WHERE mergedInto IS NOT NULL`);
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
