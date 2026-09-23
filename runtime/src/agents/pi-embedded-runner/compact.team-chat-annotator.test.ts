@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { TeamChatRecord } from "../../sessions/team-chat.js";
+import { buildTeamChatOutgoingModelMarker, type TeamChatRecord } from "../../sessions/team-chat.js";
 import {
   compactionSessionRef,
   loadCompactHooksHarness,
@@ -133,7 +133,7 @@ describe("the compaction summariser's provider copy", () => {
     expect((calls[0][1] as unknown as { messages?: unknown }).messages).toBe(context.messages);
   });
 
-  it("attributes an outgoing record's message to nobody -- only incoming turns are marked", async () => {
+  it("marks an outgoing record's message as the agent's own send, so the summary knows who wrote it", async () => {
     const chain = await compact();
     const context = {
       messages: [
@@ -152,7 +152,10 @@ describe("the compaction summariser's provider copy", () => {
       {},
     );
 
+    // Since 2026-09-23 an outgoing row reaches every provider copy labelled as
+    // the agent's own send (c1af7e815); unlabelled, it read as the operator.
     const seen = messagesSeenByTheProvider();
-    expect(textOf(seen[0])).toBe("This is the reply I sent them.");
+    const marker = buildTeamChatOutgoingModelMarker({ toAgentId: incoming.toAgentId, toOtherSide: false });
+    expect(textOf(seen[0])).toBe(`${marker}\n\nThis is the reply I sent them.`);
   });
 });

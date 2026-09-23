@@ -157,6 +157,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "excluded_by_design",
   "unknown_tool",
   "unknown_toolset",
+  // A team-chat chain (local or across instances) that reached its hop bound:
+  // the platform's loop brake, answered the same way by `teammate` and
+  // `remote_send`. A new independent turn continues; retrying this one cannot.
+  "team_chat_causal_hop_limit",
   // `tools_load` answering the same no-op or refusal for the third time in
   // one run (0.3.245): the load is refused so the loop guards can count it,
   // and the sentence names the remedy ("call it directly").
