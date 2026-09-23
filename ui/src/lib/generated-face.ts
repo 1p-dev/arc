@@ -20,7 +20,7 @@
  * across the wire; `test/generated-face.test.ts` reads the runtime file and
  * fails when this drifts.
  */
-export const GENERATED_FACE_VERSION = "notionists-9.4.2-1";
+export const GENERATED_FACE_VERSION = "notionists-9.4.2-2";
 
 /** The route the runtime serves generated faces on. */
 export const GENERATED_FACE_PATH_PREFIX = "/__avatars__/generated";

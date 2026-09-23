@@ -43,7 +43,7 @@ export const GENERATED_AVATAR_STYLE = notionists;
  * backgrounds). The UI copies it into every URL; a parity test there reads it
  * from this file.
  */
-export const GENERATED_AVATAR_VERSION = "notionists-9.4.2-1";
+export const GENERATED_AVATAR_VERSION = "notionists-9.4.2-2";
 
 /**
  * Backgrounds, one per seed. Light tints of the house indigo, violet, blue and
@@ -93,7 +93,7 @@ export function renderGeneratedAvatarSvg(seed: string): string {
     return cached;
   }
   const background = BACKGROUND_POOL[hashSeed(encodeURIComponent(seed)) % BACKGROUND_POOL.length] ?? "e0e7ff";
-  const svg = createAvatar(GENERATED_AVATAR_STYLE, { seed, radius: 50, backgroundColor: [background] }).toString();
+  const svg = createAvatar(GENERATED_AVATAR_STYLE, { seed, radius: 0, backgroundColor: [background] }).toString();
   if (cache.size >= MAX_CACHED_FACES) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) {
