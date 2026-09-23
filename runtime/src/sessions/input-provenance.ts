@@ -1,9 +1,13 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
+  buildFlowModelMarker,
+  FLOW_SOURCE_CHANNEL,
+  type FlowInputSource,
   type HostedChatLocalAuthor,
   HTTP_API_MODEL_MARKER,
   type HttpApiSourceChannel,
   isHttpApiSourceChannel,
+  normalizeFlowInputSource,
   normalizeHostedChatLocalAuthor,
   normalizeTeamChatRemoteAuthor,
   type TeamChatRemoteAuthor,
@@ -67,6 +71,12 @@ export type InputProvenance = {
    * `sessions/remote-author.ts` names; it is attribution and never authority.
    */
   localAuthor?: HostedChatLocalAuthor;
+  /**
+   * The flow that wrote this turn (#770). Only ever set for `internal_system`
+   * with `sourceChannel: "flow"`; `sessions/remote-author.ts` owns what it means
+   * and its tag. Attribution, never authority.
+   */
+  flow?: FlowInputSource;
 };
 
 function normalizeOptionalString(value: unknown): string | undefined {
@@ -101,6 +111,8 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     remoteAuthor: record.kind === "remote_peer" ? normalizeTeamChatRemoteAuthor(record.remoteAuthor) : undefined,
     // And the mirror of it: the owner is a local person or is nobody.
     localAuthor: record.kind === "external_user" ? normalizeHostedChatLocalAuthor(record.localAuthor) : undefined,
+    // A flow is platform input, so its block rides only the platform's kind.
+    flow: record.kind === "internal_system" ? normalizeFlowInputSource(record.flow) : undefined,
   };
 }
 
@@ -183,12 +195,28 @@ export function readHttpApiSourceChannel(value: unknown): HttpApiSourceChannel |
 }
 
 /**
+ * The flow that wrote this turn, or undefined (#770): `internal_system` from
+ * the flow channel with the flow named, which is what
+ * `gateway/easy-registrations/flowRuntimeGateway.ts` writes.
+ */
+export function readFlowInputSource(value: unknown): FlowInputSource | undefined {
+  const provenance = normalizeInputProvenance(value);
+  return provenance?.kind === "internal_system" && provenance.sourceChannel === FLOW_SOURCE_CHANNEL
+    ? provenance.flow
+    : undefined;
+}
+
+/**
  * The tag for a user-role turn a local source wrote that is not a person, or
  * undefined when the provenance names none. One reader for the annotator and
  * the history formatter, so the two cannot disagree about whose words a row is.
  */
 export function localSourceModelMarker(value: unknown): string | undefined {
-  return readHttpApiSourceChannel(value) ? HTTP_API_MODEL_MARKER : undefined;
+  if (readHttpApiSourceChannel(value)) {
+    return HTTP_API_MODEL_MARKER;
+  }
+  const flow = readFlowInputSource(value);
+  return flow ? buildFlowModelMarker(flow) : undefined;
 }
 
 /** True when this is the owner's private message in a chat another instance opened. */

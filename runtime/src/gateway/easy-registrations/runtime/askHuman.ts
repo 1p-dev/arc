@@ -127,6 +127,7 @@ async function askHuman(
     try {
       await injectMessageIntoSession(api, {
         runId: ownerRunId,
+        flowName: run.flowName,
         sessionKey,
         message: renderedQuestion,
         idempotencyKey: `ask_inject_${correlationId}`,

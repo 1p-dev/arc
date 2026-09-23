@@ -1,6 +1,7 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
+import { readFlowInputSource } from "../../../sessions/input-provenance.js";
 import {
   buildSystemEntryMessage,
   normalizeSystemEntryMeta,
@@ -42,6 +43,11 @@ function isActionableTurnInput(message: Record<string, unknown> | undefined): bo
   }
   const provenance = asMessageRecord(message.provenance);
   if (provenance?.kind !== "internal_system") {
+    return true;
+  }
+  // A flow's message is platform input that IS the turn (#770): a replacement
+  // model has it to act on, exactly as it did when the row read as the operator's.
+  if (readFlowInputSource(provenance)) {
     return true;
   }
   // A keyed typed system entry can itself be an intentional turn input

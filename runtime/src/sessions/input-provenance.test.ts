@@ -86,4 +86,16 @@ describe("whose text may be a command (#773)", () => {
     expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openai-http" })).toBe(true);
     expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openresponses-http" })).toBe(true);
   });
+
+  // #770: a flow is platform input, not a peer: named as the flow's, it keeps
+  // the answer it had when it defaulted to the operator's.
+  it("keeps today's answer for a flow's message, which is not a peer", () => {
+    expect(
+      inputProvenanceAllowsCommands({
+        kind: "internal_system",
+        sourceChannel: "flow",
+        flow: { name: "Daily digest", runId: "run-7" },
+      }),
+    ).toBe(true);
+  });
 });

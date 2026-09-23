@@ -274,6 +274,40 @@ export function isHttpApiSourceChannel(value: unknown): value is HttpApiSourceCh
 /** The tag for an app's message on the API. Constant: nothing a caller wrote reaches it. */
 export const HTTP_API_MODEL_MARKER = "[an app via the API, not typed by the operator]";
 
+/**
+ * A SECOND LOCAL SOURCE, A FLOW (#770): a message a flow put into a chat,
+ * through `flow.runtime.injectIntoSession` or an `ask_human` step delivered
+ * into a driver's session. Platform input, so its provenance kind is
+ * `internal_system`, the kind the `agent` method keeps for a platform turn:
+ * the turn's authority is the session's own, exactly as it was when the row
+ * defaulted to the operator's (`agents/session-owner-authority.ts`). `name` is
+ * the flow's own name, which this instance holds, and `runId` the run that
+ * sent it; nothing a flow's input said reaches the tag but the flow's name.
+ */
+export const FLOW_SOURCE_CHANNEL = "flow";
+
+export type FlowInputSource = { name: string; runId: string };
+
+/** A stored or received flow block, or undefined. */
+export function normalizeFlowInputSource(value: unknown): FlowInputSource | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const row = value as Record<string, unknown>;
+  const name = readString(row.name);
+  const runId = readString(row.runId);
+  return name && runId ? { name, runId } : undefined;
+}
+
+/** The tag for a flow's message: `[flow "Daily digest", not the operator]`. The name is quoted, like every name here. */
+export function buildFlowModelMarker(flow: FlowInputSource): string {
+  return `[flow ${JSON.stringify(flow.name)}, not the operator]`;
+}
+
+/** The mid-turn header for a flow's message; its tag follows it and says which flow. */
+export const MID_TURN_FLOW_HEADER =
+  "[Mid-turn message from a flow: it arrived while you were working and was injected into your current run, not a new turn. Address it as you continue.]";
+
 function readString(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
@@ -414,12 +448,14 @@ const NOTICE_MARKER_SHAPE =
 const MCP_HARNESS_MARKER_SHAPE =
   /\[(?:agent|person) "(?:\\.|[^"\\\r\n])*" via MCP(?: ✓)?(?: c-[0-9a-z]{4,6})?, (?:not the operator|acting for the operator)\]/;
 
+const FLOW_MARKER_SHAPE = /\[flow "(?:\\.|[^"\\\r\n])*", not the operator\]/;
+
 function literalPattern(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export const REMOTE_AUTHOR_MARKER_LINE = new RegExp(
-  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)}|${literalPattern(HTTP_API_MODEL_MARKER)})$`,
+  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)}|${literalPattern(HTTP_API_MODEL_MARKER)}|${FLOW_MARKER_SHAPE.source})$`,
 );
 
 /**

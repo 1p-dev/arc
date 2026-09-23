@@ -58,6 +58,17 @@ const RemoteAuthorSchema = Type.Object(
  */
 const HostedChatLocalAuthorSchema = Type.Object({ kind: Type.Literal("owner") }, { additionalProperties: false });
 
+/**
+ * The flow that wrote a turn (#770). Its owner is `sessions/remote-author.ts`;
+ * this is the wire copy, on the schema because a flow's message reaches the
+ * `agent` method through the durable queue's in-process dispatch, which this
+ * schema validates. Attribution only: it grants nothing.
+ */
+const FlowInputSourceSchema = Type.Object(
+  { name: NonEmptyString, runId: NonEmptyString },
+  { additionalProperties: false },
+);
+
 export const InputProvenanceSchema = Type.Object(
   {
     kind: Type.String({ enum: [...INPUT_PROVENANCE_KIND_VALUES] }),
@@ -68,6 +79,7 @@ export const InputProvenanceSchema = Type.Object(
     continuationId: Type.Optional(Type.String()),
     remoteAuthor: Type.Optional(RemoteAuthorSchema),
     localAuthor: Type.Optional(HostedChatLocalAuthorSchema),
+    flow: Type.Optional(FlowInputSourceSchema),
   },
   { additionalProperties: false },
 );

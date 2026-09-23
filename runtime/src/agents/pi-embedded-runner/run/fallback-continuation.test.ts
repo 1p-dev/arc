@@ -537,6 +537,29 @@ describe("fallback continuation", () => {
     expect(harness.continueRun).toHaveBeenCalledOnce();
   });
 
+  // #770: a flow's message is platform input (`internal_system`) that IS the
+  // turn. When it read as the operator's it continued; named as the flow's, it
+  // must still give the replacement model something to act on.
+  it("continues a turn a flow's message opened", async () => {
+    const flowTurn = {
+      role: "user",
+      content: [{ type: "text", text: "Summarise the inbox for the operator." }],
+      provenance: { kind: "internal_system", sourceChannel: "flow", flow: { name: "Daily digest", runId: "run-7" } },
+    };
+    const harness = createHarness([flowTurn as never, failedAssistant]);
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-flow-turn",
+      resumeFailedTurn: true,
+    });
+
+    await continueFailedTurn(harness.session, entry.idempotencyKey);
+
+    expect(harness.continueRun).toHaveBeenCalledOnce();
+  });
+
   it("refuses to continue when the fallback entry is the only turn input", async () => {
     const harness = createHarness([]);
     const entry = appendFallbackTransitionSystemEntry({

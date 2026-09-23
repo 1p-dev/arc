@@ -49,6 +49,8 @@ import {
 } from "../../gateway/loopback/subagent-backend.js";
 import type { EasyPluginApi } from "../../plugins/types.js";
 import { projectMembershipSet } from "../../projects/store.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { FLOW_SOURCE_CHANNEL } from "../../sessions/remote-author.js";
 /**
  * The half of the Flowdown runtime gateway that needs the plugin api:
  * `registerFlowRuntimeGateway` and the handler map it installs,
@@ -872,7 +874,13 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
       typeof params.idempotencyKey === "string" && params.idempotencyKey
         ? params.idempotencyKey
         : `inject_${run.id}_${newId()}`;
-    return injectMessageIntoSession(api, { runId: run.id, sessionKey, message, idempotencyKey });
+    return injectMessageIntoSession(api, {
+      runId: run.id,
+      flowName: run.flowName,
+      sessionKey,
+      message,
+      idempotencyKey,
+    });
   });
 
   handlers.set("flow.runtime.skills.resolve", async (params) => {
@@ -892,10 +900,23 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
  * The durable acknowledgement means the payload is stored, not merely that a
  * run was attempted. The service steers an active turn when safe and otherwise
  * queues a normal turn with deliver:false.
+ *
+ * THE FLOW'S WORDS, NEVER THE OPERATOR'S (#770). The message carries the flow
+ * as its provenance (`flowInputProvenance`), so the model reads it under the
+ * flow's tag and the chat draws it under the flow's name. Without it the
+ * `agent` method classified the row as the operator typing in the chat.
  */
+function flowInputProvenance(args: { runId: string; flowName: string }): InputProvenance {
+  return {
+    kind: "internal_system",
+    sourceChannel: FLOW_SOURCE_CHANNEL,
+    flow: { name: args.flowName, runId: args.runId },
+  };
+}
+
 export async function injectMessageIntoSession(
   api: EasyPluginApi,
-  args: { runId: string; sessionKey: string; message: string; idempotencyKey: string },
+  args: { runId: string; flowName: string; sessionKey: string; message: string; idempotencyKey: string },
 ): Promise<{
   ok: true;
   deliveredRunId: null;
@@ -911,7 +932,7 @@ export async function injectMessageIntoSession(
   const receipt = await api.runtime.sessionInput.deliver({
     sessionKey: args.sessionKey,
     idempotencyKey: args.idempotencyKey,
-    input: { kind: "user", text: args.message },
+    input: { kind: "user", text: args.message, inputProvenance: flowInputProvenance(args) },
   });
   return {
     ok: true,

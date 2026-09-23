@@ -2,7 +2,7 @@
 // text bubbles, and the action row.
 
 import { memo, useContext, useMemo, useState } from "react";
-import { AudioLines, Plug, Reply } from "lucide-react";
+import { AudioLines, Plug, Reply, Workflow } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import {
@@ -75,10 +75,11 @@ import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAtt
  */
 function LocalSourceMessage({ source, createdAt }: { source: UiLocalSource; createdAt?: Date }) {
   const label = localSourceLabel(source);
+  const Icon = source.kind === "flow" ? Workflow : Plug;
   return (
     <MessagePrimitive.Root data-local-source={source.kind}>
       <div className="flex items-center gap-1.5 pt-3 text-xs font-semibold text-muted-foreground">
-        <Plug aria-hidden="true" className="h-3.5 w-3.5" />
+        <Icon aria-hidden="true" className="h-3.5 w-3.5" />
         <span>{label}</span>
       </div>
       <div className="text-foreground py-1 text-base max-w-full">
@@ -450,8 +451,8 @@ export const UserMessage = memo(function UserMessage() {
     );
   }
 
-  // A local source that is not a person wrote this (an app on the API): its
-  // own name, never the operator's bubble.
+  // A local source that is not a person wrote this (an app on the API, a
+  // flow): its own name, never the operator's bubble.
   const localSource = (message.metadata?.custom as Record<string, unknown> | undefined)
     ?.localSource as UiLocalSource | undefined;
   if (localSource) {

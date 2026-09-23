@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 
-// A user-role row a local source wrote that is not a person (#772): an app on
-// the OpenAI-compatible endpoints. The runtime names it on the row's stored
-// provenance, and the chat draws it under that name, never in the operator's
-// bubble. Decided from the provenance, never from the text.
+// A user-role row a local source wrote that is not a person: an app on the
+// OpenAI-compatible endpoints (#772), or a flow (#770). The runtime names it on
+// the row's stored provenance, and the chat draws it under that name, never in
+// the operator's bubble. Decided from the provenance, never from the text.
 
 import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
@@ -55,6 +55,7 @@ vi.mock("@/components/chat/SubagentInline", () => ({
 
 import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
 import {
+  FLOW_SOURCE_CHANNEL,
   OPENAI_HTTP_SOURCE_CHANNEL,
   OPENRESPONSES_HTTP_SOURCE_CHANNEL,
   readLocalSource,
@@ -68,6 +69,11 @@ describe("the runtime's names, copied", () => {
     const author = readFileSync("../runtime/src/sessions/remote-author.ts", "utf8");
     expect(author).toContain(`export const OPENAI_HTTP_SOURCE_CHANNEL = "${OPENAI_HTTP_SOURCE_CHANNEL}";`);
     expect(author).toContain(`export const OPENRESPONSES_HTTP_SOURCE_CHANNEL = "${OPENRESPONSES_HTTP_SOURCE_CHANNEL}";`);
+  });
+
+  it("names the flow channel the way the runtime writes it", () => {
+    const author = readFileSync("../runtime/src/sessions/remote-author.ts", "utf8");
+    expect(author).toContain(`export const FLOW_SOURCE_CHANNEL = "${FLOW_SOURCE_CHANNEL}";`);
   });
 });
 
@@ -118,5 +124,41 @@ describe("an app's message on the API", () => {
     expect(screen.getByText("An app via the API")).toBeInTheDocument();
     expect(screen.queryByText("Operator Olga")).toBeNull();
     expect(document.querySelector('[data-local-source="api"]')).not.toBeNull();
+  });
+});
+
+describe("a flow's message (#770)", () => {
+  const FLOW_PROVENANCE = { kind: "internal_system", sourceChannel: "flow", flow: { name: "Daily digest", runId: "run-7" } };
+
+  it("is lifted off the operator's side, named by its flow", () => {
+    const mapped = mapRawChatMessages([
+      { role: "user", content: "Summarise the inbox", provenance: FLOW_PROVENANCE, __openclaw: { seq: 9 } },
+    ]);
+    expect(mapped[0].localSource).toEqual({ kind: "flow", name: "Daily digest" });
+    const converted = convertToThreadMessages(mapped);
+    expect(converted[0].metadata?.custom).toMatchObject({ localSource: { kind: "flow", name: "Daily digest" } });
+  });
+
+  it("stays the flow's when its name did not arrive", () => {
+    expect(readLocalSource({ kind: "internal_system", sourceChannel: "flow" })).toEqual({ kind: "flow" });
+    // Any other platform row is not a flow's.
+    expect(readLocalSource({ kind: "internal_system", sourceChannel: "webchat" })).toBeUndefined();
+  });
+
+  it("is drawn under the flow's name, never the operator's", () => {
+    testState.message = {
+      role: "user",
+      content: [{ type: "text", text: "Summarise the inbox" }],
+      createdAt: new Date("2026-09-24T10:00:00.000Z"),
+      metadata: { custom: { localSource: { kind: "flow", name: "Daily digest" } } },
+    };
+    render(
+      <MemoryRouter initialEntries={["/chat"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Flow: Daily digest")).toBeInTheDocument();
+    expect(screen.queryByText("Operator Olga")).toBeNull();
+    expect(document.querySelector('[data-local-source="flow"]')).not.toBeNull();
   });
 });

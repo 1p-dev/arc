@@ -7,6 +7,7 @@ import {
 } from "../../sessions/input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
+  FLOW_SOURCE_CHANNEL,
   isHttpApiSourceChannel,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   REMOTE_AUTHOR_MARKER_LINE,
@@ -185,12 +186,15 @@ export function annotateIncomingTeamChatMessagesForModel(
       (!message.teamChat &&
         provenance?.kind !== "remote_peer" &&
         provenance?.localAuthor === undefined &&
-        !isHttpApiSourceChannel(provenance?.sourceChannel))
+        !isHttpApiSourceChannel(provenance?.sourceChannel) &&
+        provenance?.sourceChannel !== FLOW_SOURCE_CHANNEL)
     ) {
       continue;
     }
-    // A local source that is not a person (an app on the API, #772) is named
-    // by its own provenance, like a peer, and is never the operator typing.
+    // A local source that is not a person (an app on the API, #772; a flow,
+    // #770) is named by its own provenance, like a peer, and is never the
+    // operator typing. A flow is platform input, so this comes before the
+    // skip below that keeps every other platform row bare.
     const localSourceMarker = localSourceModelMarker(provenance);
     if (!localSourceMarker && provenance?.kind === "internal_system") {
       continue;
