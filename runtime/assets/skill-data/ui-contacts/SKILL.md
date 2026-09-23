@@ -21,7 +21,7 @@ The operator's own card (their name, description line and picture, as they appea
 
 The page has no search box of its own: the top bar's box filters the open list, and one query covers both names and tags, so searching `ui` finds someone tagged `ui` as well as someone called that. The pill row under your card chooses which list is shown, and **All**, **People** and **Agents** filter it; **Add contact** sits beside the page title. Each card says **Person**, **Agent** or **You**, with the contact's handle beside it (a click copies it; the handle is what to give an agent to name someone).
 
-Somebody who reached an agent here from another installation or a public link is filed in the **Connections** list. Their channel reads **Connected instance** or **Public link** with the connection's name, and its address is never shown or edited. The editor shows "They call themselves: ..." when the name they arrived with differs from the one they are filed under. A verified channel's tick says who verified it and when, and **Verify** / **Unverify** take effect on **Save**.
+Somebody who reached an agent here from another installation or a public link is filed in the **Connections** list. Their channel reads **Connected instance** or **Public link** with the connection's name, and its address is never shown or edited. The editor shows "They call themselves: ..." when the name they arrived with differs from the one they are filed under. A verified channel's tick says who verified it and when, and **Verify** / **Unverify** take effect on **Save**. A coding harness connected over MCP is a contact too, an agent whose channel reads **Harness (MCP)**.
 
 ## Acting on this page
 
