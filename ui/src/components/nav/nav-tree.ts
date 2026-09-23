@@ -153,7 +153,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-channels", to: "/admin/channels", label: "Messaging", description: "Messaging and email connections: connect, disconnect, test and inspect status", icon: MessageCircle },
       { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", icon: Phone },
       { key: "admin-webhooks", to: "/admin/webhooks", label: "Webhooks", description: "Inbound webhook endpoints that trigger flows and agents", icon: Webhook },
-      { key: "admin-agent-connections", to: "/admin/agent-sharing", label: CONNECTIONS_PAGE_LABEL, description: "Agents shared with other installations: publish one, ask for one, approve a request with a code, end access", icon: Link2 },
+      { key: "admin-agent-connections", to: "/admin/agent-sharing", label: CONNECTIONS_PAGE_LABEL, description: "Agents shared with other installations, and your connections to them: publish one, ask for one, approve a request with a code, end access", icon: Link2 },
       { key: "admin-alerts", to: "/admin/alerts", label: "Alerts", description: "Operator alert rules: how and where the platform reaches you", icon: Bell },
     ],
   },
