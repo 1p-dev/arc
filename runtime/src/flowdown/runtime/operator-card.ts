@@ -83,7 +83,9 @@ export function operatorCardName(card: Pick<Contact, "displayName">): string | u
  * never Branding, which held these fields until 2026-09-23.
  *
  * AN OBJECT, NOT A NAME, so it can carry more of the card without its readers
- * changing shape (notes for agents are expected next).
+ * changing shape. The notes for agents are deliberately NOT on it: this shape
+ * travels to readers that show or send who the operator is, and the notes are
+ * for this instance's own non-sandboxed agents only.
  */
 export type OperatorIdentity = {
   /** The card's id: the key of its picture in the shared store, and the Contacts page link. */
@@ -98,6 +100,12 @@ export type OperatorIdentity = {
   description?: string;
   /** The card's picture: a bare path this instance serves, or undefined. */
   avatarRef?: string;
+  /**
+   * The operator's time zone as set on the card (a canonical IANA name), or
+   * undefined. The browser's hint is not here: it is not the card's
+   * (`infra/operator-time-zone.ts` answers the zone agents are told).
+   */
+  timezone?: string;
 };
 
 export function getOperatorIdentity(): OperatorIdentity {
@@ -110,5 +118,14 @@ export function getOperatorIdentity(): OperatorIdentity {
     ...(name ? { name } : {}),
     ...(card.description ? { description: card.description } : {}),
     ...(card.avatarRef ? { avatarRef: card.avatarRef } : {}),
+    ...(card.timezone ? { timezone: card.timezone } : {}),
   };
+}
+
+/**
+ * The card's time zone, read without creating a card: the reader
+ * `infra/operator-time-zone.ts` is given at boot, on every agent turn's path.
+ */
+export function readOperatorCardTimeZone(): string | undefined {
+  return getPrimaryContact({ listId: MAIN_LIST_ID }, "operator")?.timezone;
 }

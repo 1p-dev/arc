@@ -213,6 +213,11 @@ export type Contact = {
    * and can never be deleted (`operator-card.ts`).
    */
   operatorCard?: true;
+  /**
+   * The operator card only: the operator's time zone, a canonical IANA name
+   * (`Europe/Malta`), or absent when not set (`infra/iana-time-zone.ts`).
+   */
+  timezone?: string;
   metadata: Record<string, unknown> | null;
   /** Free-form labels for ad-hoc filtering within a list. */
   tags: string[];

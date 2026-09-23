@@ -12,6 +12,7 @@
 //   contacts.channels.{add,update,delete}
 //   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
 //   contacts.operator.get             (the operator's own card, in every project)
+//   contacts.operator.timezoneHint.set (the browser's zone, a hint, never the card's)
 //
 // Permissions: today these are open to any authenticated UI client
 // (same trust level as other UI-call methods like operator.setConfig).
@@ -37,15 +38,29 @@ import {
   type ListContactsFilter,
   MAIN_LIST_ID,
   mergeContacts,
+  OPERATOR_AGENT_NOTES_MAX_BYTES,
   OPERATOR_VERIFIER,
+  type OperatorCardNotes,
+  OperatorCardFieldRefusal,
   OperatorCardProtectedError,
+  readOperatorCardNotes,
   updateChannel,
   updateContact,
   updateContactList,
 } from "../../../flowdown/runtime/contacts.js";
-import { ensureOperatorCard, getOperatorIdentity } from "../../../flowdown/runtime/operator-card.js";
-import type { ContactKind } from "../../../flowdown/runtime/types.js";
+import {
+  ensureOperatorCard,
+  getOperatorIdentity,
+  readOperatorCardTimeZone,
+} from "../../../flowdown/runtime/operator-card.js";
+import type { Contact, ContactKind } from "../../../flowdown/runtime/types.js";
 import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
+import { checkIanaTimeZone } from "../../../infra/iana-time-zone.js";
+import {
+  readOperatorTimeZoneHint,
+  registerOperatorCardTimeZoneReader,
+  setOperatorTimeZoneHint,
+} from "../../../infra/operator-time-zone.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 
@@ -71,6 +86,10 @@ export function registerContactsGateway(api: EasyPluginApi): void {
   } catch (error) {
     api.logger.warn(`[contacts] operator card could not be ensured at boot: ${(error as Error).message}`);
   }
+  // The zone every agent is told reads the card through this reader
+  // (`infra/operator-time-zone.ts` imports no store). Replacing it on a
+  // second registration pass is harmless.
+  registerOperatorCardTimeZoneReader(readOperatorCardTimeZone);
 
   // --------------------------- LISTS ---------------------------------
 
@@ -206,7 +225,7 @@ export function registerContactsGateway(api: EasyPluginApi): void {
     if (!contact) {
       return fail(respond, "not_found", `Contact '${id}' not found`);
     }
-    ok(respond, { contact });
+    ok(respond, { contact: withOperatorCardNotes(contact) });
   });
 
   register("contacts.create", async ({ params, respond }) => {
@@ -274,14 +293,37 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       if (params?.metadata !== undefined) {
         patch.metadata = isPlainObject(params.metadata) ? params.metadata : null;
       }
+      // The operator card's own fields: refused on any other contact, and
+      // checked strictly before anything is written (`OperatorCardFieldRefusal`).
+      if (typeof params?.agentNotes === "string" || params?.agentNotes === null) {
+        patch.agentNotes = params.agentNotes;
+      }
+      if (typeof params?.agentNotesRevision === "string") {
+        patch.agentNotesRevision = params.agentNotesRevision;
+      }
+      if (params?.timezone === null || typeof params?.timezone === "string") {
+        patch.timezone = params.timezone;
+      } else if (params?.timezone !== undefined) {
+        // Not a name at all (a number, an object): the same refusal a wrong name gets.
+        const check = checkIanaTimeZone(params.timezone);
+        if (!check.ok) {
+          return fail(respond, check.code, check.message, {
+            expected: check.expected,
+            suggestions: check.suggestions,
+          });
+        }
+      }
       const contact = updateContact(id, patch);
       if (!contact) {
         return fail(respond, "not_found", `Contact '${id}' not found`);
       }
-      ok(respond, { contact });
+      ok(respond, { contact: withOperatorCardNotes(contact) });
     } catch (e) {
       if (e instanceof OperatorCardProtectedError) {
         return fail(respond, e.code, e.message);
+      }
+      if (e instanceof OperatorCardFieldRefusal) {
+        return fail(respond, e.code, e.message, e.details);
       }
       fail(respond, "update_failed", (e as Error).message);
     }
@@ -520,8 +562,54 @@ export function registerContactsGateway(api: EasyPluginApi): void {
   register("contacts.operator.get", async ({ respond }) => {
     // `identity` is the shape every reader of "who the operator is" takes
     // (`getOperatorIdentity`); `contact` is the card itself, for its editor.
-    ok(respond, { contact: ensureOperatorCard(), identity: getOperatorIdentity() });
+    // `timezoneHint` is the browser's zone as last reported: shown beside the
+    // card's own, never the card's. `agentNotesMaxBytes` is the notes' cap, so
+    // the editor never restates it.
+    const timezoneHint = readOperatorTimeZoneHint();
+    ok(respond, {
+      contact: withOperatorCardNotes(ensureOperatorCard()),
+      identity: getOperatorIdentity(),
+      ...(timezoneHint ? { timezoneHint } : {}),
+      agentNotesMaxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
+    });
   });
+
+  // The browser's time zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`),
+  // sent once by the UI on connect. A HINT: remembered by the gateway
+  // (`infra/operator-time-zone.ts`) and used for agents only while the card
+  // has no zone of its own; never written to the card. Strict like every
+  // other write, so a refusal stores nothing.
+  register("contacts.operator.timezoneHint.set", async ({ params, respond }) => {
+    const check = setOperatorTimeZoneHint(params?.timezone);
+    if (!check.ok) {
+      return fail(respond, check.code, check.message, {
+        expected: check.expected,
+        suggestions: check.suggestions,
+      });
+    }
+    ok(respond, { timezoneHint: check.timeZone });
+  });
+}
+
+/**
+ * The operator card as its own editor reads it: with the notes for agents and
+ * their revision, which no ordinary contact read carries. Any other contact
+ * is returned as it is. For the card's single reads and its update only; a
+ * list never carries the notes.
+ */
+function withOperatorCardNotes(contact: Contact): Contact & Partial<OperatorCardNotes> {
+  if (!contact.operatorCard) {
+    return contact;
+  }
+  const notes = readOperatorCardNotes(contact.id);
+  if (!notes) {
+    return contact;
+  }
+  return {
+    ...contact,
+    ...(notes.agentNotes ? { agentNotes: notes.agentNotes } : {}),
+    agentNotesRevision: notes.agentNotesRevision,
+  };
 }
 
 function stringField(params: any, key: string): string {

@@ -4,7 +4,9 @@
  * the store, the operator's RPCs and the agent's `contacts_manage` alike,
  * because each is a door the card must hold at.
  */
+import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { easyStatePath } from "../../canon/paths.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb,
@@ -13,13 +15,22 @@ import {
 import { createContactsManageTool } from "../../gateway/easy-registrations/runtime/contactsAgentTools.js";
 import { registerContactsGateway } from "../../gateway/easy-registrations/runtime/contactsGateway.js";
 import {
+  OPERATOR_TIME_ZONE_HINT_FILENAME,
+  resetOperatorTimeZoneForTests,
+  resolveOperatorTimeZone,
+} from "../../infra/operator-time-zone.js";
+import {
+  agentNotesRevision,
   createContact,
   createContactList,
   deleteContact,
   getContact,
   listContacts,
   MAIN_LIST_ID,
+  OPERATOR_AGENT_NOTES_MAX_BYTES,
+  OperatorCardFieldRefusal,
   OperatorCardProtectedError,
+  readOperatorCardNotes,
   setOperatorContactAvatarRef,
   updateContact,
 } from "./contacts.js";
@@ -67,6 +78,8 @@ beforeEach(() => {
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
+  resetOperatorTimeZoneForTests();
+  fs.rmSync(easyStatePath(OPERATOR_TIME_ZONE_HINT_FILENAME), { force: true });
 });
 
 describe("the operator's card always exists, once", () => {
@@ -195,5 +208,152 @@ describe("the operator's card cannot be deleted by any path", () => {
     ensureOperatorCard();
     const other = createContact({ displayName: "Bo Example", kind: "team" });
     expect(deleteContact(other.id)).toBe(true);
+  });
+});
+
+describe("the card's notes for agents and time zone", () => {
+  const NOTES = "# About the operator\n\n- Prefers short answers.\n";
+
+  it("are written through contacts.update on the card and read back by its own reads only", async () => {
+    const handlers = registerAndCapture();
+    const card = ensureOperatorCard();
+    const written = await call(handlers, "contacts.update", {
+      id: card.id,
+      agentNotes: NOTES,
+      timezone: "Europe/Malta",
+    });
+    expect(written).toMatchObject({
+      ok: true,
+      data: {
+        contact: {
+          operatorCard: true,
+          agentNotes: NOTES,
+          agentNotesRevision: agentNotesRevision(NOTES),
+          timezone: "Europe/Malta",
+        },
+      },
+    });
+    const operator = await call(handlers, "contacts.operator.get", {});
+    expect(operator.data.contact).toMatchObject({ agentNotes: NOTES, timezone: "Europe/Malta" });
+    expect(operator.data.agentNotesMaxBytes).toBe(OPERATOR_AGENT_NOTES_MAX_BYTES);
+    expect(operator.data.identity).toMatchObject({ timezone: "Europe/Malta" });
+    const single = await call(handlers, "contacts.get", { id: card.id });
+    expect(single.data.contact).toMatchObject({ agentNotes: NOTES });
+    // No ordinary contact read carries the notes: not a list, not the store's
+    // own read, not the agent's contacts tool.
+    const listed = await call(handlers, "contacts.list", { listId: MAIN_LIST_ID });
+    const row = (listed.data.contacts as Record<string, unknown>[]).find((contact) => contact.id === card.id);
+    expect(row).toMatchObject({ timezone: "Europe/Malta" });
+    expect(row).not.toHaveProperty("agentNotes");
+    expect(getContact(card.id)).not.toHaveProperty("agentNotes");
+    const manage = createContactsManageTool("default", "main");
+    const shown = (await manage.execute("call", { action: "contact.get", id: card.id })) as { contact: object };
+    expect(shown.contact).not.toHaveProperty("agentNotes");
+    expect(shown.contact).not.toHaveProperty("agentNotesRevision");
+  });
+
+  it("leaves the notes alone on a name or description edit, and clears them with null", () => {
+    const card = ensureOperatorCard();
+    updateContact(card.id, { agentNotes: NOTES, timezone: "Asia/Tokyo" });
+    updateContact(card.id, { displayName: "Ada Example" });
+    expect(readOperatorCardNotes(card.id)?.agentNotes).toBe(NOTES);
+    expect(getContact(card.id)?.timezone).toBe("Asia/Tokyo");
+    updateContact(card.id, { agentNotes: null, timezone: null });
+    expect(readOperatorCardNotes(card.id)).toEqual({ agentNotes: null, agentNotesRevision: agentNotesRevision(null) });
+    expect(getContact(card.id)).not.toHaveProperty("timezone");
+  });
+
+  it("refuses them on any other contact, storing nothing", async () => {
+    const handlers = registerAndCapture();
+    ensureOperatorCard();
+    const other = createContact({ displayName: "Bo Example", kind: "team" });
+    for (const params of [{ agentNotes: NOTES }, { timezone: "Europe/Malta" }]) {
+      const refused = await call(handlers, "contacts.update", { id: other.id, displayName: "Changed", ...params });
+      expect(refused).toMatchObject({ ok: false, data: { error: "invalid_params" } });
+    }
+    expect(getContact(other.id)).toMatchObject({ displayName: "Bo Example" });
+    expect(getContact(other.id)).not.toHaveProperty("timezone");
+    expect(readOperatorCardNotes(other.id)).toBeNull();
+  });
+
+  it("refuses a zone that is not a canonical IANA name with the form and suggestions, storing nothing from the update", async () => {
+    const handlers = registerAndCapture();
+    const card = ensureOperatorCard();
+    updateContact(card.id, { timezone: "Europe/Malta" });
+    for (const timezone of ["CET", "GMT+2", "Malta", "+02:00", 2]) {
+      const refused = await call(handlers, "contacts.update", {
+        id: card.id,
+        displayName: "Should Not Land",
+        agentNotes: NOTES,
+        timezone,
+      });
+      expect(refused.ok).toBe(false);
+      expect(refused.data).toMatchObject({ error: "invalid_timezone" });
+      expect(refused.data.expected).toEqual(expect.stringContaining("Region/City"));
+      expect(Array.isArray(refused.data.suggestions)).toBe(true);
+    }
+    expect(getContact(card.id)).toMatchObject({
+      displayName: OPERATOR_CARD_PLACEHOLDER_NAME,
+      timezone: "Europe/Malta",
+    });
+    expect(readOperatorCardNotes(card.id)?.agentNotes).toBeNull();
+  });
+
+  it("refuses notes over the cap, storing nothing", async () => {
+    const handlers = registerAndCapture();
+    const card = ensureOperatorCard();
+    const refused = await call(handlers, "contacts.update", {
+      id: card.id,
+      agentNotes: "x".repeat(OPERATOR_AGENT_NOTES_MAX_BYTES + 1),
+    });
+    expect(refused).toMatchObject({
+      ok: false,
+      data: { error: "notes_too_long", maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES },
+    });
+    expect(readOperatorCardNotes(card.id)?.agentNotes).toBeNull();
+    // Exactly at the cap is accepted.
+    const atCap = "é".repeat(OPERATOR_AGENT_NOTES_MAX_BYTES / 2);
+    expect(updateContact(card.id, { agentNotes: atCap })).not.toBeNull();
+    expect(() => updateContact(card.id, { agentNotes: `${atCap}x` })).toThrow(OperatorCardFieldRefusal);
+  });
+
+  it("refuses a write against a revision that is no longer current", async () => {
+    const handlers = registerAndCapture();
+    const card = ensureOperatorCard();
+    const before = readOperatorCardNotes(card.id)?.agentNotesRevision;
+    updateContact(card.id, { agentNotes: NOTES });
+    const stale = await call(handlers, "contacts.update", {
+      id: card.id,
+      agentNotes: "overwrite",
+      agentNotesRevision: before,
+    });
+    expect(stale).toMatchObject({
+      ok: false,
+      data: { error: "revision_conflict", agentNotesRevision: agentNotesRevision(NOTES) },
+    });
+    expect(readOperatorCardNotes(card.id)?.agentNotes).toBe(NOTES);
+    const fresh = await call(handlers, "contacts.update", {
+      id: card.id,
+      agentNotes: "overwrite",
+      agentNotesRevision: agentNotesRevision(NOTES),
+    });
+    expect(fresh.ok).toBe(true);
+  });
+
+  it("feeds the zone agents are told, and the browser's hint only while the card has none", async () => {
+    const handlers = registerAndCapture();
+    const card = ensureOperatorCard();
+    const hinted = await call(handlers, "contacts.operator.timezoneHint.set", { timezone: "Asia/Tokyo" });
+    expect(hinted).toEqual({ ok: true, data: { timezoneHint: "Asia/Tokyo" } });
+    expect(resolveOperatorTimeZone()).toEqual({ timeZone: "Asia/Tokyo", source: "hint" });
+    // The hint is never written to the card.
+    expect(getContact(card.id)).not.toHaveProperty("timezone");
+    const read = await call(handlers, "contacts.operator.get", {});
+    expect(read.data.timezoneHint).toBe("Asia/Tokyo");
+    await call(handlers, "contacts.update", { id: card.id, timezone: "Europe/Malta" });
+    expect(resolveOperatorTimeZone()).toEqual({ timeZone: "Europe/Malta", source: "card" });
+    const refused = await call(handlers, "contacts.operator.timezoneHint.set", { timezone: "GMT+2" });
+    expect(refused).toMatchObject({ ok: false, data: { error: "invalid_timezone" } });
+    expect((await call(handlers, "contacts.operator.get", {})).data.timezoneHint).toBe("Asia/Tokyo");
   });
 });
