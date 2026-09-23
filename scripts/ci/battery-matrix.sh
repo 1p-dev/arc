@@ -4,7 +4,10 @@
 #
 #   scripts/ci/battery-matrix.sh [lane-filter]
 #
-# Prints one JSON array of {"lane","timeout","scale"} objects on stdout.
+# Prints one JSON array of {"lane","timeout","scale","shard","shards","id","name"}
+# objects on stdout: one per lane, or one per SLICE of a sharded lane (below).
+# `id` names the lane's artifacts and row file and is unique per job; `name` is
+# the job's title, `runtime-unit 2/4` for a slice and the bare lane otherwise.
 #
 # There is no lane table here and there must never be one. The lanes come from
 # `test-all.sh --list`, which prints what the script itself declares -- and the
@@ -43,6 +46,35 @@
 # derivation is in runtime/test/helpers/timeout-scale.ts), so they get 3; the
 # small packages, which measured at or near 1x, stay at 1 rather than being
 # given headroom nothing asked for.
+#
+# `shards` is the THIRD fact about hosted runners: how many runners one lane is
+# spread over (operator, 2026-09-23: "can we not break the ci lanes up into
+# smaller chunks"). The longest lanes set the battery's wall clock and, on one
+# runner each, a red sub-lane in runtime-unit stops every sub-lane after it
+# (run 35783009423: five of twelve ran). Sliced, each runner pays the cold
+# module graph for its own files only, and a red slice truncates only itself.
+#
+#   lane               shards   whole-lane timeout   per-slice timeout
+#   runtime-unit          4          120                  45
+#   tests-unit            4          120                  45
+#   runtime-agents        3           90                  45
+#   runtime-channels      2           90                  60
+#   runtime-e2e           3           90                  45
+#
+# The slicing is test-all.sh's (`--shard=<i>/<n>`), which also says HOW each
+# lane slices and refuses one it cannot -- so a count added here for a lane that
+# cannot shard fails this script, not a job an hour later. A slice's timeout is
+# the lane's divided by the count plus 15 minutes, because what a slice does not
+# divide is the install, the cold transform of the shared module graph and, for
+# tests-unit, the full runtime build: never more than the whole lane had.
+shards_for() {
+  case "$1" in
+    runtime-unit | tests-unit) echo 4 ;;
+    runtime-agents | runtime-e2e) echo 3 ;;
+    runtime-channels) echo 2 ;;
+    *) echo 1 ;;
+  esac
+}
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -128,8 +160,32 @@ while read -r lane; do
     runtime-*) s=3 ;;
     *) s=$DEFAULT_SCALE ;;
   esac
-  json="${json}${sep}{\"lane\":\"${lane}\",\"timeout\":${t},\"scale\":${s}}"
-  sep=","
+  n="$(shards_for "$lane")"
+  if [ "$n" -gt 1 ]; then
+    # Asked of test-all.sh, which owns how a lane slices: a lane it cannot shard
+    # refuses here, by name, rather than as n harness faults in the run.
+    if ! bash "$ROOT/scripts/test-all.sh" "${args[@]}" "--lanes=$lane" "--shard=1/$n" >/dev/null; then
+      echo "battery-matrix: scripts/test-all.sh refused to shard '${lane}' ${n} ways (above)." >&2
+      exit 1
+    fi
+    st=$(( (t + n - 1) / n + 15 ))
+    [ "$st" -gt "$t" ] && st=$t
+  else
+    st=$t
+  fi
+  i=1
+  while [ "$i" -le "$n" ]; do
+    if [ "$n" -gt 1 ]; then
+      id="${lane}-${i}of${n}"
+      title="${lane} ${i}/${n}"
+    else
+      id="$lane"
+      title="$lane"
+    fi
+    json="${json}${sep}{\"lane\":\"${lane}\",\"timeout\":${st},\"scale\":${s},\"shard\":${i},\"shards\":${n},\"id\":\"${id}\",\"name\":\"${title}\"}"
+    sep=","
+    i=$(( i + 1 ))
+  done
 done <<EOF
 $lanes
 EOF

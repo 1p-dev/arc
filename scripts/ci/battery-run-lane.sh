@@ -2,7 +2,12 @@
 #
 # Run ONE battery lane, classify what came back, and record its row.
 #
-#   scripts/ci/battery-run-lane.sh <lane>
+#   scripts/ci/battery-run-lane.sh <lane> [<i>/<n>]
+#
+# With a slice, the lane runs as `test-all.sh --shard=<i>/<n>` and its row is
+# written as <lane>-<i>of<n>.tsv -- the `id` scripts/ci/battery-matrix.sh gives
+# that job -- for battery-summary.sh to fold back into one row per lane. The row
+# itself still names the LANE. 1/1, or no second argument, is the whole lane.
 #
 # The lane is run THROUGH scripts/test-all.sh, never as a copy of its command:
 # the command, the env, the per-lane counts, ZERO-COLLECTION, NO-SUMMARY,
@@ -49,9 +54,16 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LANE="${1:-}"
+SHARD="${2:-1/1}"
 if [ -z "$LANE" ]; then
-  echo "usage: battery-run-lane.sh <lane>" >&2
+  echo "usage: battery-run-lane.sh <lane> [<i>/<n>]" >&2
   exit 2
+fi
+ROW_ID="$LANE"
+shard_args=()
+if [ "$SHARD" != "1/1" ]; then
+  ROW_ID="${LANE}-${SHARD%/*}of${SHARD#*/}"
+  shard_args=("--shard=$SHARD")
 fi
 
 OUT_DIR="${TEST_ALL_OUT:-$ROOT/.local/tmp/battery-logs}"
@@ -105,7 +117,8 @@ if [ "${BATTERY_MEM_PROBE:-}" = "1" ]; then
   fi
 fi
 
-TEST_ALL_OUT="$OUT_DIR" ${runner[@]+"${runner[@]}"} bash "$ROOT/scripts/test-all.sh" --no-lock "--lanes=$LANE" "${extra[@]}" \
+TEST_ALL_OUT="$OUT_DIR" ${runner[@]+"${runner[@]}"} bash "$ROOT/scripts/test-all.sh" --no-lock "--lanes=$LANE" \
+  ${extra[@]+"${extra[@]}"} ${shard_args[@]+"${shard_args[@]}"} \
   > "$transcript" 2>&1 || rc=$?
 if [ -n "$sampler" ]; then
   { kill "$sampler" && wait "$sampler"; } 2>/dev/null
@@ -158,7 +171,7 @@ case "$summary" in
 esac
 
 printf '%s\t%s\t%s\t%s\t%s\n' "$LANE" "$exit_code" "$line" "$verdict" "$status" \
-  > "$ROWS_DIR/${LANE}.tsv"
+  > "$ROWS_DIR/${ROW_ID}.tsv"
 
 lane_log="$OUT_DIR/${LANE}.log"
 
@@ -208,7 +221,7 @@ fi
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
-    echo "### ${LANE} -- ${status} (lane exit ${lane_exit})"
+    echo "### ${ROW_ID} -- ${status} (lane exit ${lane_exit})"
     echo
     echo '```'
     echo "$line"
@@ -218,5 +231,5 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 fi
 
 echo "$line"
-echo "battery-run-lane: ${LANE} status=${status} lane_exit=${lane_exit} test-all_exit=${rc}"
+echo "battery-run-lane: ${ROW_ID} status=${status} lane_exit=${lane_exit} test-all_exit=${rc}"
 exit "$exit_code"

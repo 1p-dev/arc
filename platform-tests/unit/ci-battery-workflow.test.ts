@@ -128,9 +128,19 @@ const declaredLanes = (): string[] =>
     .filter((cols) => cols.length >= 2 && cols[0] !== "" && cols[1] !== "(SKIPPED)")
     .map((cols) => cols[0]!);
 
-type MatrixEntry = { lane: string; timeout: number; scale: number };
-const matrixEntries = (filter?: string): MatrixEntry[] =>
-  JSON.parse(sh(join(ROOT, "scripts/ci/battery-matrix.sh"), filter ? [filter] : [])) as MatrixEntry[];
+type MatrixEntry = {
+  lane: string;
+  timeout: number;
+  scale: number;
+  shard: number;
+  shards: number;
+  id: string;
+  name: string;
+};
+const matrixEntries = (filter?: string, env?: Record<string, string>): MatrixEntry[] =>
+  JSON.parse(sh(join(ROOT, "scripts/ci/battery-matrix.sh"), filter ? [filter] : [], ROOT, env)) as MatrixEntry[];
+/** The matrix's lanes once each, in order: what the summary's rows are. */
+const matrixLanes = (entries: MatrixEntry[]) => [...new Set(entries.map((e) => e.lane))];
 
 describe("the CI battery is scripts/test-all.sh's battery", () => {
   it("the fixtures this suite measures against are where it thinks they are", () => {
@@ -208,10 +218,104 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
   it("the workflow matrix IS that lane list, lane for lane", () => {
     const lanes = declaredLanes();
     const entries = matrixEntries();
-    expect(entries.map((e) => e.lane)).toEqual(lanes);
+    expect(matrixLanes(entries)).toEqual(lanes);
     for (const entry of entries) {
       expect(Number.isInteger(entry.timeout), `${entry.lane} timeout`).toBe(true);
       expect(entry.timeout).toBeGreaterThan(0);
+    }
+    // One job per id, or two slices would upload over each other's evidence.
+    expect(new Set(entries.map((e) => e.id)).size).toBe(entries.length);
+  });
+
+  it("spreads the long lanes over several runners, one entry per slice", () => {
+    // Operator, 2026-09-23: "can we not break the ci lanes up into smaller
+    // chunks". Each slice is `test-all.sh --shard=<i>/<n>` on its own runner.
+    const entries = matrixEntries(undefined, { BATTERY_WITH_E2E: "1" });
+    const slicesOf = (lane: string) => entries.filter((e) => e.lane === lane);
+    const expected: Record<string, number> = {
+      "runtime-unit": 4,
+      "tests-unit": 4,
+      "runtime-agents": 3,
+      "runtime-channels": 2,
+      "runtime-e2e": 3,
+    };
+    for (const [lane, n] of Object.entries(expected)) {
+      const slices = slicesOf(lane);
+      expect(slices.map((e) => [e.shard, e.shards, e.id, e.name]), lane).toEqual(
+        Array.from({ length: n }, (_, k) => [k + 1, n, `${lane}-${k + 1}of${n}`, `${lane} ${k + 1}/${n}`]),
+      );
+    }
+    // Every other lane stays whole, and keeps its bare name as its id, so its
+    // artifacts are called what they always were.
+    for (const entry of entries.filter((e) => !(e.lane in expected))) {
+      expect([entry.shard, entry.shards, entry.id, entry.name], entry.lane).toEqual([1, 1, entry.lane, entry.lane]);
+    }
+    // A slice gets the lane's timeout divided by the count plus fifteen minutes
+    // for what does not divide (install, cold transform, the tests-unit build),
+    // and never more than the whole lane had.
+    const whole = Object.fromEntries(
+      entries.filter((e) => e.shards === 1).map((e) => [e.lane, e.timeout]),
+    );
+    expect(slicesOf("runtime-unit")[0]!.timeout).toBe(45);
+    expect(slicesOf("runtime-channels")[0]!.timeout).toBe(60);
+    expect(whole["runtime-commands"]).toBe(30);
+  });
+
+  it("refuses to shard a lane test-all.sh cannot slice, before any job starts", () => {
+    // A copy of the matrix script whose table names a lane with no shard
+    // mechanism. It must refuse by name at matrix time, not produce n jobs that
+    // each fail an hour later.
+    const dir = tempTree();
+    mkdirSync(join(dir, "scripts/ci"), { recursive: true });
+    writeFileSync(join(dir, "scripts/test-all.sh"), readFileSync(join(ROOT, "scripts/test-all.sh")));
+    const matrixScript = readFileSync(join(ROOT, "scripts/ci/battery-matrix.sh"), "utf8");
+    expect(matrixScript).toContain("    runtime-channels) echo 2 ;;");
+    writeFileSync(
+      join(dir, "scripts/ci/battery-matrix.sh"),
+      matrixScript.replace("    runtime-channels) echo 2 ;;", "    runtime-commands) echo 2 ;;"),
+    );
+    const refused = shFails(join(dir, "scripts/ci/battery-matrix.sh"), ["runtime-commands"], dir);
+    expect(refused.status).toBe(1);
+    expect(refused.out).toContain("declares no shard mechanism");
+    expect(refused.out).toContain("refused to shard 'runtime-commands' 2 ways");
+  });
+
+  it("slices a lane the way its own runner shards, and says so in the dry run", () => {
+    // The dry run prints the command the run will EVAL, so this reads the real
+    // thing rather than a description of it.
+    const listed = (lane: string, shard: string, ...extra: string[]) =>
+      sh(join(ROOT, "scripts/test-all.sh"), ["--list", ...extra, `--lanes=${lane}`, `--shard=${shard}`])
+        .split("\n")
+        .find((line) => line.startsWith(`${lane} `));
+    // test-parallel shards each sub-lane itself, from its env.
+    expect(listed("runtime-unit", "2/4")).toContain(
+      "OPENCLAW_TEST_SHARDS=4 OPENCLAW_TEST_SHARD_INDEX=2 pnpm test -- --reporter=verbose",
+    );
+    expect(listed("runtime-channels", "1/2")).toContain(
+      "OPENCLAW_TEST_SHARDS=2 OPENCLAW_TEST_SHARD_INDEX=1 pnpm test:channels",
+    );
+    // A plain vitest run takes the flag; behind `npm run` it needs a `--`.
+    expect(listed("runtime-agents", "3/3")).toMatch(/src\/agents --shard=3\/3$/);
+    expect(listed("tests-unit", "4/4")).toMatch(/npm run test:unit -- --shard=4\/4$/);
+    expect(listed("runtime-e2e", "1/3", "--with-e2e")).toMatch(/--shard=1\/3$/);
+    // 1/1 is the whole lane, unchanged: a local run is exactly what it was.
+    expect(listed("runtime-unit", "1/1")).toMatch(/runtime\s+pnpm test -- --reporter=verbose$/);
+  });
+
+  it("refuses a shard it cannot honour, by name", () => {
+    const testAll = join(ROOT, "scripts/test-all.sh");
+    const cases: Array<[string[], string]> = [
+      [["--shard=2/4"], "needs --lanes=<that lane>"],
+      [["--lanes=runtime-unit,tests-unit", "--shard=2/4"], "needs --lanes=<that lane>"],
+      [["--lanes=runtime-commands", "--shard=1/2"], "declares no shard mechanism"],
+      [["--lanes=tc-runtime", "--shard=1/2"], "a typecheck cannot be sharded"],
+      [["--lanes=runtime-unit", "--shard=5/4"], "1 <= i <= n"],
+      [["--lanes=runtime-unit", "--shard=0/4"], "1 <= i <= n"],
+    ];
+    for (const [args, message] of cases) {
+      const refused = shFails(testAll, ["--list", ...args]);
+      expect(refused.status, args.join(" ")).toBe(2);
+      expect(refused.out, args.join(" ")).toContain(message);
     }
   });
 
@@ -264,6 +368,18 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // Each job runs the lane THROUGH test-all.sh, so the command, the counts
     // and the verdict are the script's and never restated here.
     expect(yaml).toContain('bash scripts/ci/battery-run-lane.sh "$LANE"');
+  });
+
+  it("names each slice's job and artifacts by its matrix id, and hands it its slice", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toContain("name: ${{ matrix.entry.name }}");
+    expect(yaml).toContain("name: battery-log-${{ matrix.entry.id }}");
+    expect(yaml).toContain("name: battery-row-${{ matrix.entry.id }}");
+    expect(yaml).toContain("SHARD: ${{ matrix.entry.shard }}/${{ matrix.entry.shards }}");
+    expect(yaml).toContain('bash scripts/ci/battery-run-lane.sh "$LANE" "$SHARD"');
+    // Two slices of one lane uploading under the lane's name would collide.
+    expect(yaml).not.toContain("battery-log-${{ matrix.entry.lane }}");
+    expect(yaml).not.toContain("battery-row-${{ matrix.entry.lane }}");
   });
 
   it("uploads the lane log from a path upload-artifact can actually see", () => {
@@ -468,6 +584,26 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
       "RESULT: all lanes clean",
       "pass",
     ]);
+  });
+
+  it("runs one slice as test-all.sh --shard and writes its row under the matrix id", () => {
+    const dir = stubTree("=== runtime-unit exit=0 files 400/0f tests 3500/0f ===\nRESULT: all lanes clean");
+    execFileSync("bash", [join(dir, "scripts/ci/battery-run-lane.sh"), "runtime-unit", "2/4"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: laneEnv(dir),
+    });
+    expect(readFileSync(join(dir, "scripts/argv.txt"), "utf8")).toBe(
+      "--no-lock --lanes=runtime-unit --shard=2/4 ",
+    );
+    // The file is named by the id battery-matrix.sh gives that job, and the row
+    // still names the LANE, which is what the summary folds on.
+    const id = matrixEntries("runtime-unit").find((e) => e.shard === 2)!.id;
+    expect(id).toBe("runtime-unit-2of4");
+    const row = readFileSync(join(dir, "rows", `${id}.tsv`), "utf8").trim().split("\t");
+    expect(row[0]).toBe("runtime-unit");
+    expect(row[4]).toBe("pass");
+    expect(existsSync(join(dir, "rows", "runtime-unit.tsv"))).toBe(false);
   });
 
   it("fails the lane when test-all.sh's verdict is not clean", () => {
@@ -995,6 +1131,86 @@ describe("the summary table cannot report a lane it never heard from", () => {
     expect(failed.out).toContain("**RESULT: HARNESS FAULT -- search-indexer.**");
     // and it must NOT claim the battery is merely "not clean"
     expect(failed.out).not.toContain("**RESULT: NOT CLEAN");
+  });
+
+  describe("folds a sharded lane's slices back into one row", () => {
+    const sliced = (lane: string, n: number) =>
+      JSON.stringify(
+        Array.from({ length: n }, (_, k) => ({
+          lane,
+          timeout: 45,
+          scale: 3,
+          shard: k + 1,
+          shards: n,
+          id: `${lane}-${k + 1}of${n}`,
+          name: `${lane} ${k + 1}/${n}`,
+        })),
+      );
+    const row = (lane: string, rc: number, summary: string, status: string) =>
+      `${lane}\t${rc}\t=== ${lane} exit=${rc} ${summary} ===\tRESULT: x\t${status}\n`;
+
+    it("sums the counts and the flags, and the worst slice sets the exit", () => {
+      const dir = rowsDir({
+        "runtime-unit-1of2": row("runtime-unit", 0, "files 700/0f tests 7000/0f/2s SUB-LANES:12", "pass"),
+        "runtime-unit-2of2": row(
+          "runtime-unit",
+          1,
+          "files 699/1f tests 6990/3f SUB-LANES:5 MAYBE-TRUNCATED TIMEOUTS:2",
+          "fail",
+        ),
+      });
+      const failed = shFails(summary, [dir, sliced("runtime-unit", 2), "skipped", "abc1234"]);
+      expect(failed.status).toBe(1);
+      // ONE row for the lane, with the slices' totals.
+      expect(failed.out.match(/\| `runtime-unit` \|/g)?.length).toBe(1);
+      expect(failed.out).toContain("| `runtime-unit` | 1 | 1399/1f | 13990/3f/2s | files 1, tests 3 |");
+      expect(failed.out).toContain("SUB-LANES:17");
+      expect(failed.out).toContain("MAYBE-TRUNCATED");
+      expect(failed.out).toContain("**TIMEOUT x2 + 1 real**");
+      expect(failed.out).toContain("SHARDS:2");
+    });
+
+    it("is clean only when every slice is", () => {
+      const dir = rowsDir({
+        "runtime-agents-1of2": row("runtime-agents", 0, "files 300/0f tests 3000/0f", "pass"),
+        "runtime-agents-2of2": row("runtime-agents", 0, "files 301/0f tests 3001/0f", "pass"),
+      });
+      const table = sh(summary, [dir, sliced("runtime-agents", 2), "skipped", "abc1234"]);
+      expect(table).toContain("| `runtime-agents` | 0 | 601/0f | 6001/0f |");
+      expect(table).toContain("**RESULT: every lane clean.**");
+    });
+
+    it("names a slice whose job wrote no row as NO RESULT", () => {
+      const dir = rowsDir({
+        "tests-unit-1of4": row("tests-unit", 0, "files 50/0f tests 500/0f", "pass"),
+        "tests-unit-2of4": row("tests-unit", 0, "files 50/0f tests 500/0f", "pass"),
+        "tests-unit-4of4": row("tests-unit", 0, "files 50/0f tests 500/0f", "pass"),
+      });
+      const failed = shFails(summary, [dir, sliced("tests-unit", 4), "skipped", "abc1234"]);
+      // Three green slices say nothing about the fourth.
+      expect(failed.status).toBe(1);
+      expect(failed.out).toContain("**NO RESULT** for shard(s) 3/4");
+      expect(failed.out).toContain("NOT CLEAN");
+      // And with no slice reporting at all, the lane is NO RESULT as a whole.
+      const none = shFails(summary, [rowsDir({}), sliced("tests-unit", 4), "skipped", "abc1234"]);
+      expect(none.out).toContain("| `tests-unit` | - | - | - | - | **NO RESULT**");
+    });
+
+    it("never sums around a slice it could not count", () => {
+      // A NO-SUMMARY slice (an empty slice arrives as exactly that) makes the
+      // lane's total unknowable: a harness fault, with no partial count in the
+      // files column to be read as the lane's.
+      const dir = rowsDir({
+        "runtime-e2e-1of3": row("runtime-e2e", 0, "files 16/0f tests 120/0f", "pass"),
+        "runtime-e2e-2of3": row("runtime-e2e", 1, "NO-SUMMARY", "harness"),
+        "runtime-e2e-3of3": row("runtime-e2e", 0, "files 17/0f tests 130/0f", "pass"),
+      });
+      const failed = shFails(summary, [dir, sliced("runtime-e2e", 3), "skipped", "abc1234"]);
+      expect(failed.status).toBe(1);
+      expect(failed.out).toContain("| `runtime-e2e` | 1 | - | - | - |");
+      expect(failed.out).toContain("shard 2/3: NO-SUMMARY");
+      expect(failed.out).toContain("**RESULT: HARNESS FAULT -- runtime-e2e.**");
+    });
   });
 
   it("refuses a matrix that names no lanes at all", () => {
