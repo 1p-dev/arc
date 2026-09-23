@@ -26,6 +26,14 @@ export type EasyMigrationContext = {
    */
   db: DatabaseSync;
   log: EasyMigrationLogger;
+  /**
+   * What this migration's `prepare` returned on this boot, or undefined when it
+   * has none, it threw, or the caller ran without preparing (a test driving
+   * `runEasyMigrations` alone). A migration with a `prepare` must treat
+   * undefined as "not ready": throw from `run` (rolled back, retried next boot)
+   * and answer false from `verify`.
+   */
+  prepared?: unknown;
 };
 
 export type EasyMigration = {
@@ -51,6 +59,16 @@ export type EasyMigration = {
    * remainder that cannot be converted must not retry on every boot).
    */
   verify: (context: EasyMigrationContext) => boolean;
+  /**
+   * Optional ASYNCHRONOUS work that `run` cannot do inside its synchronous
+   * transaction: an image re-encode, a file read through a promise API.
+   * `prepareEasyMigrations()` awaits it at boot, immediately before
+   * `runEasyMigrations()`, and only for a migration with no marker; its result
+   * reaches `run` and `verify` as `context.prepared`. It runs OUTSIDE the
+   * transaction and before the marker exists, so it must be idempotent on its
+   * own, exactly like `run`: an interrupted boot prepares again.
+   */
+  prepare?: (context: { log: EasyMigrationLogger }) => Promise<unknown>;
 };
 
 export type EasyMigrationOutcome =

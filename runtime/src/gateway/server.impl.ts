@@ -77,7 +77,7 @@ import { startFoldUnindexedSweep } from "../knowledge/fold-unindexed-sweep.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
-import { runEasyMigrations } from "../migrations/index.js";
+import { prepareEasyMigrations, runEasyMigrations } from "../migrations/index.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
@@ -961,8 +961,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // already relied on: the runner finishes while the single JavaScript thread
   // still holds it, so nothing the plugins register can observe half-converted
   // state. Runtime process only and fail-closed; a no-op while the registry is
-  // empty. See src/migrations/README.md.
-  runEasyMigrations();
+  // empty. See src/migrations/README.md. The asynchronous half (a
+  // migration's `prepare`, such as an image re-encode) is awaited first, still
+  // before anything below is registered.
+  runEasyMigrations({ prepared: await prepareEasyMigrations() });
   coreBootMark("migrations");
   // The four vault migration entry points, registered by NAME before anything
   // can ask for them. `oc_vault_manage` reaches them through

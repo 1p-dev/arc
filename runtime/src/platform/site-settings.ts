@@ -3,10 +3,17 @@ import * as path from "path";
 import { materialiseBranding, type BrandingIndex } from "../branding/materialise.js";
 import { brandSourceFromSettings } from "../branding/source.js";
 
+/**
+ * The name Branding gave an operator who never set one. Not a name: the
+ * one-time move onto the operator's card leaves the card's own placeholder in
+ * place of it (`migrations/2026-09-23-operator-card-from-branding.ts`).
+ */
+export const DEFAULT_SITE_USER_NAME = "User";
+
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: "Easy",
   siteDescription: "AI agent orchestration platform",
-  userName: "User",
+  userName: DEFAULT_SITE_USER_NAME,
 };
 
 const MAX_LOGO_DATA_URL_CHARS = 3_000_000;

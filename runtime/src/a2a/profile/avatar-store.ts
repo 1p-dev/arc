@@ -163,6 +163,34 @@ export async function writeA2aSharedAvatar(params: {
   return { filePath, contentType: params.type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
 }
 
+/**
+ * `writeA2aSharedAvatar`, synchronously, for a caller that cannot await: a
+ * one-time migration's `run`, which the runner holds inside a synchronous
+ * transaction (`migrations/2026-09-23-operator-card-from-branding.ts`). The
+ * bytes must already have been through `picture-encode.ts`, like every other
+ * picture this store keeps.
+ */
+export function writeA2aSharedAvatarSync(params: {
+  key: string;
+  bytes: Buffer;
+  type: A2aSharedAvatarType;
+}): A2aSharedAvatarFile | null {
+  const filePath = isA2aSharedAvatarKey(params.key) ? sharedAvatarPath(params.key, params.type.ext) : null;
+  if (!filePath) {
+    return null;
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  for (const type of A2A_SHARED_AVATAR_TYPES) {
+    const other = type.ext === params.type.ext ? null : sharedAvatarPath(params.key, type.ext);
+    if (other) {
+      fs.rmSync(other, { force: true });
+    }
+  }
+  fs.writeFileSync(filePath, params.bytes);
+  const stat = fs.statSync(filePath);
+  return { filePath, contentType: params.type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
+}
+
 /** Forget a key's picture. Safe when there is none. */
 export async function removeA2aSharedAvatar(key: string, options?: { except?: string }): Promise<void> {
   if (!isA2aSharedAvatarKey(key)) {
