@@ -1,6 +1,6 @@
 ---
 name: ui-admin
-description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Messaging, Phone lines, Webhooks, Agent Sharing, Alerts or LLM Endpoints."
+description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Messaging, Phone lines, Webhooks, Agent Sharing, MCP, Alerts or LLM Endpoints."
 parent: ui-assistant
 metadata:
   easy:
@@ -33,12 +33,13 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Voice (`/admin/voice`) | the `ui-voice` skill | voice defaults + health; real per-agent voice lives on the agent page |
 | LLM Endpoints (`/admin/endpoints`) | the `ui-endpoints` skill | the OpenAI- and Anthropic-compatible base URLs for external apps, with quickstarts |
 | Agent Sharing (`/admin/agent-sharing`) | the `ui-agent-sharing` skill | sharing an agent with another Easy installation, and public links, in five tabs: Shared by you, Requests (`/admin/agent-sharing/requests`), Shared with you (`/admin/agent-sharing/shared-with-you`), Public links (`/admin/agent-sharing/public-links`) and People & agents (`/admin/agent-sharing/people`, everybody who talked to an agent here, as contacts) |
+| MCP (`/admin/mcp`) | the `ui-mcp` skill | how a coding harness (Claude Code, Codex, Cursor, VS Code, any MCP client) connects to Easy: the server address, one line of setup per client with `<key>` where the key goes, the setup prompt, and what a harness can do |
 | Messaging (`/admin/channels`) | the `ui-messaging` skill | registered messaging and email connections; status, connect and test |
 | Phone lines (`/admin/phone-lines`) | the `ui-phone-lines` skill | the telephone lines agents answer and call from: numbers, the URLs for the provider, test, edit, remove, and the recent calls with a link into each call's chat |
 | Webhooks (`/admin/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
 | Alerts (`/admin/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
-| API keys (`/admin/api-keys`) | the `ui-endpoints` skill | the keys external apps use to reach this installation through its LLM endpoints, and harness keys for a coding harness connecting over MCP: create with an optional expiry, revoke, and see last use |
+| API keys (`/admin/api-keys`) | the `ui-endpoints` skill | two tabs: **LLM endpoints**, the keys external apps use to reach this installation through its LLM endpoints, and **MCP** (`/admin/api-keys/mcp`), harness keys for a coding harness connecting over MCP: create with an optional expiry, revoke, and see last use |
 | Devices (`/admin/devices`) | the `ui-devices` skill | every paired browser and Easy Rider computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping |
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
@@ -49,7 +50,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |
 | Voice Harness (`/admin/voice-harness`) | -- (Advanced) | standalone voice-chat page for voice-only interaction and diagnostics |
 
-Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Chat Index, Vault, Agent Sharing, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
+Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Chat Index, Vault, Agent Sharing, API keys, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
 
 **Redirects.** `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` redirect permanently into their `/admin/*` home, keeping their sub-path. Use the `/admin/*` form when pointing an operator somewhere.
 

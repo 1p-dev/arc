@@ -1,6 +1,6 @@
 ---
 name: admin-ui-pages
-tags: [admin, pages, routes, settings, providers, vault, alerts, backups, engram, restart, resources, usage, security, navigate, sub-tab, admin-menu, directory]
+tags: [admin, pages, routes, settings, providers, vault, alerts, backups, engram, restart, resources, usage, security, navigate, sub-tab, admin-menu, directory, mcp, harness]
 description: "Directory of every page in the Easy web UI's Admin menu (/admin and its sub-routes): what the operator does on each, and every sub-tab route. Load when sending an operator to an Admin page or when you need a sub-tab route exactly: where do I change this setting, providers page, vault page, backups tab, runtime restart."
 metadata:
   easy:
@@ -57,6 +57,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/agent-sharing/shared-with-you` | Agent Sharing: Shared with you | Paste a link somebody sent, see the card behind it, ask, and send them the code; the agent arrives once they enter it. Then view, refresh, remove or end the access of the agents that arrived, and join a chat another installation invited you to. |
 | `/admin/agent-sharing/public-links` | Agent Sharing: Public links | Open a sandboxed, published agent to anyone with the address, with optional limits; suspend, resume, give it a new address, change limits or close it. |
 | `/admin/agent-sharing/people` | Agent Sharing: People & agents | Everybody who talked to an agent here from another installation or a public link, as contacts: filter by agent or person, connection and verified, rename in place, open one on the Contacts page. |
+| `/admin/mcp` | MCP | How a coding harness (Claude Code, Codex, Cursor, VS Code, any MCP client) connects to this installation: the server address, one line of setup per client with `<key>` where the key goes, the setup prompt to paste into the harness, what a harness can do, and the Easy skill to save by hand. Keys are made on **API keys > MCP**. |
 | `/admin/channels` | Messaging | Messaging and email connections: connect, disconnect, repair, refresh, test and inspect status. Test sends through the operator alert path, the same check `/admin/alerts` runs, so it appears only on the channels that path can reach (not email). |
 | `/admin/phone-lines` | Phone lines | The telephone lines agents answer and call from: each line's numbers, where callers' words go, the model and webhook URLs to copy into the provider, Test, Edit and Remove; below, the recent calls with how each ended, Open chat and Hang up on a live one. A new line is registered by asking the assistant. |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints that trigger flows and agents. |
@@ -68,7 +69,8 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
 | `/admin/vault` | Vault | Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. |
-| `/admin/api-keys` | API keys | The keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
+| `/admin/api-keys` | API keys: LLM endpoints | The keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
+| `/admin/api-keys/mcp` | API keys: MCP | Harness access (MCP): the keys coding harnesses connect with, each with what it may do; create one, revoke one. The dialog that shows a new key once has the setup lines and the setup prompt with the key already in. |
 | `/admin/usage/calls` | Usage > API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. A tab of Usage, not a page of its own. |
 | `/admin/vault/items` | Vault: Items | The searchable inventory of secure items. |
 | `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |

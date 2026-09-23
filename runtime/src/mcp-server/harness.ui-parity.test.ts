@@ -38,14 +38,12 @@ type UiConnect = {
 /**
  * Tools the page already lists whose lanes have not landed on main yet, with
  * the final names and scopes of planning/easy-mcp/README.md ("Scopes"). Each
- * is pinned by the runtime's own list from the moment it arrives; delete its
- * entry here then. A name not in the runtime and not here fails the test.
+ * is pinned by the runtime's own list from the moment it arrives, so its
+ * entry here is then inert and can go; it does not fail the lane that lands
+ * it. A name not in the runtime and not here fails the test.
  */
 const NOT_YET_IN_THE_RUNTIME: Readonly<Record<string, string>> = {
-  chat_start: "mcp.chat",
-  chat_send: "mcp.chat",
-  decision_answer: "mcp.decide",
-  notify_operator: "mcp.notify",
+  // Lane 4, Easy to the harness.
   inbox: "mcp.read",
 };
 

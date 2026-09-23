@@ -73,13 +73,14 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Phone lines** | `/admin/phone-lines` | The telephone lines agents answer and call from: numbers, the model and webhook URLs to copy into the provider, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one. A new line is registered by asking the assistant. |
 | **Webhooks** | `/admin/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
 | **Agent Sharing** | `/admin/agent-sharing` | Share an agent with another Easy installation or open one to the public, approve requests with a code, and see who has access and who has talked to your agents. The `ui-agent-sharing` skill has it tab by tab. |
+| **MCP** | `/admin/mcp` | How a coding harness (Claude Code, Codex, Cursor, VS Code) connects to Easy: the server address, one line of setup per client with `<key>` where the key goes, the setup prompt, and what a harness can do. |
 | **Alerts** | `/admin/alerts` | Operator alert rules — how the platform reaches the operator. Its tabs are routes: `/admin/alerts/channels`, `/admin/alerts/history`. |
 
 **Security**
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **API keys** | `/admin/api-keys` | The keys external apps use to reach this installation's LLM endpoints, and the harness keys a coding harness (Claude Code, Codex, Cursor) uses to connect over MCP. Create with an optional expiry, revoke, and see last use; the full key is shown once, at creation, with one line of setup per harness for a harness key. |
+| **API keys** | `/admin/api-keys` | The keys external apps use to reach this installation's LLM endpoints, and, on its MCP tab (`/admin/api-keys/mcp`), the harness keys a coding harness (Claude Code, Codex, Cursor) uses to connect over MCP. Create with an optional expiry, revoke, and see last use; the full key is shown once, at creation, with the setup steps already filled in for a harness key. |
 | **Vault** | `/admin/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
 | **Devices** | `/admin/devices` | Paired devices — pair a new one or revoke access. |
 

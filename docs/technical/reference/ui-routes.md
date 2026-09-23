@@ -51,7 +51,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 ## Admin routes
 
-28 rows, grouped as the Admin menu groups them. Sorted by route within each group.
+29 rows, grouped as the Admin menu groups them. Sorted by route within each group.
 
 ### Admin landing
 
@@ -87,6 +87,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | `/admin/agent-sharing` | Admin > Communications > Agent Sharing | none | Agents shared between Easy installations: publish one and send its link, approve a request with a code, paste a link somebody sent, manage the agents that arrived, join a chat another installation invited you to, open a sandboxed agent to the public, and see everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
 | `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
+| `/admin/mcp` | Admin > Communications > MCP | none | How a coding harness connects to this installation over MCP: the server address, one line of setup per client with `<key>` where the key goes, the setup prompt that has the harness set itself up, what a harness can do, and the Easy skill to save by hand. |
 | `/admin/phone-lines` | Admin > Communications > Phone lines | none | Telephone lines connected to this installation, and the calls they carried. |
 | `/admin/webhooks` | Admin > Communications > Webhooks | none | Inbound webhook endpoints that trigger flows and agents. |
 
@@ -94,7 +95,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/api-keys` | Admin > Security > API keys | none | The keys external apps authenticate with to reach the LLM endpoints, and, under Harness access (MCP), the harness keys a coding harness uses to reach `/mcp`. |
+| `/admin/api-keys` | Admin > Security > API keys | none | Two tabs: LLM endpoints (this route), the keys external apps authenticate with to reach the LLM endpoints, and MCP, the harness keys a coding harness uses to reach `/mcp`. |
 | `/admin/devices` | Admin > Security > Devices | none | Every browser and Easy Rider computer holding a credential: pairing requests to approve (replacing the old row after a reinstall), rename, Forget (it may pair again) or Revoke (banned for good), stale housekeeping, sign this browser out. |
 | `/admin/vault` | Admin > Security > Vault | none | Encrypted keys, passwords, bundles and secure notes. Stored values are never shown. |
 
@@ -120,13 +121,14 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 ## Routes with no menu row
 
-44 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+45 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
 | `*` | Any path that matches nothing above. | The not-found page. |
 | `/activity` | The operator inbox in the header, and the Dashboard messages card. | Cross-job activity feed: the operator inbox and agent-to-agent traffic. |
 | `/admin/agent-sharing/:tab` | A tab on Admin > Communications > Agent Sharing. | One Agent Sharing tab: `shared-by-you` (also the bare route), `requests`, `shared-with-you`, `public-links` or `people`. A link carrying `?request=` or `?grant=` moves to the tab that holds that row. |
+| `/admin/api-keys/mcp` | A tab on Admin > Security > API keys, and the MCP page's links to make a key. | Harness access (MCP): the keys coding harnesses connect with. |
 | `/admin/alerts/:tab` | A tab on Admin > Communications > Alerts. | One Alerts tab: `routing` (also the bare route), `channels` or `history`. |
 | `/admin/backups/:tab` | A tab on Admin > Installation > Backups. | One Backups tab: `projects` (also the bare route), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `import` or `audit`. |
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |

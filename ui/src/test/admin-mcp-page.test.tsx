@@ -211,3 +211,20 @@ describe("readHarnessSkillVersion", () => {
     expect(readHarnessSkillVersion("# Easy\n\nmetadata:\n  version: 9.9.9\n")).toBeNull();
   });
 });
+
+describe("the MCP page's assist coverage", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+
+  it("has a page skill that the Admin router, the page directory and the sitemap all name", () => {
+    const skill = read("../runtime/assets/skill-data/ui-mcp/SKILL.md");
+    expect(skill).toMatch(/^name: ui-mcp$/m);
+    expect(skill).toMatch(/^parent: ui-admin$/m);
+    expect(skill).toContain("/admin/api-keys/mcp");
+    expect(read("src/pages/Mcp.tsx")).toContain('skills: ["ui-mcp"]');
+    expect(read("../runtime/assets/skill-data/ui-admin/SKILL.md")).toContain("| MCP (`/admin/mcp`) | the `ui-mcp` skill |");
+    expect(read("../runtime/assets/skills/ui-assistant-sitemap/SKILL.md")).toContain("(`/admin/mcp`)");
+    const pages = read("../runtime/assets/skills/admin-ui-pages/SKILL.md");
+    expect(pages).toContain("| `/admin/mcp` | MCP |");
+    expect(pages).toContain("| `/admin/api-keys/mcp` | API keys: MCP |");
+  });
+});
