@@ -137,6 +137,13 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         secure: true,
       },
+      // A coding harness's MCP endpoint (planning/easy-mcp/README.md), so the
+      // setup lines the API keys page shows work against the dev server too.
+      "/mcp": {
+        target: gatewayHttpTarget,
+        changeOrigin: true,
+        secure: true,
+      },
       "/api": {
         target: "http://127.0.0.1:18080",
         changeOrigin: true,
