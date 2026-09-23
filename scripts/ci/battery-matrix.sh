@@ -145,6 +145,9 @@ while read -r lane; do
     # other cheap lanes carry.
     runtime-boundaries) t=20 ;;
     search-indexer) t=15 ;;
+    # One small package: vitest with an injected fetch, and tsc twice. Seconds
+    # on the dev box, so the cheapest ceiling the table has.
+    web-sdk | tc-web-sdk) t=15 ;;
     runtime-e2e) t=90 ;;
     *) t=$DEFAULT_TIMEOUT ;;
   esac

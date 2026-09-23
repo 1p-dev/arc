@@ -88,6 +88,23 @@ describe("the card", () => {
   });
 });
 
+/** The request headers a browser sends without a preflight (the Fetch standard's safelist). */
+const CORS_SAFELISTED = new Set(["accept", "accept-language", "content-language"]);
+
+function isSimpleContentType(value: string | null): boolean {
+  const essence = (value ?? "").split(";")[0]?.trim().toLowerCase();
+  return (
+    essence === "text/plain" || essence === "multipart/form-data" || essence === "application/x-www-form-urlencoded"
+  );
+}
+
+function allowedHeaders(headers: Record<string, unknown>): string[] {
+  return String(headers["access-control-allow-headers"] ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 describe("CORS, because the caller is a browser", () => {
   it("answers a preflight 204 with the headers and no body", async () => {
     const answer = await call({ method: "OPTIONS", url: `${A2A_OPEN_ROUTE_PREFIX}/anything` });
@@ -95,6 +112,62 @@ describe("CORS, because the caller is a browser", () => {
     expect(answer.status).toBe(204);
     expect(answer.body).toBe("");
     expect(answer.headers["access-control-allow-methods"]).toContain("POST");
+  });
+
+  it("allows the A2A headers a stock client sends, beside Content-Type", async () => {
+    const answer = await call({ method: "OPTIONS", url: `${A2A_OPEN_ROUTE_PREFIX}/anything` });
+    expect(answer.status).toBe(204);
+    expect(allowedHeaders(answer.headers)).toEqual(
+      expect.arrayContaining(["content-type", "a2a-version", "a2a-extensions"]),
+    );
+  });
+
+  it("lets a stock @a2a-js/sdk card resolve through a browser's CORS rules", async () => {
+    // A browser, as far as CORS goes: a request with a header outside the
+    // safelist is preflighted first, and refused unless the preflight names
+    // every such header; the answer is refused without allow-origin.
+    const browserFetch: typeof fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const method = (init?.method ?? "GET").toUpperCase();
+      const headers = new Headers(init?.headers);
+      const needsPreflight = [...headers.keys()].filter(
+        (name) => !CORS_SAFELISTED.has(name) && !(name === "content-type" && isSimpleContentType(headers.get(name))),
+      );
+      if (needsPreflight.length > 0) {
+        const preflight = await call({ method: "OPTIONS", url: url.pathname });
+        const allowed = allowedHeaders(preflight.headers);
+        if (preflight.status < 200 || preflight.status > 299) {
+          throw new TypeError(`preflight answered ${preflight.status}`);
+        }
+        for (const name of needsPreflight) {
+          if (!allowed.includes(name)) {
+            throw new TypeError(`CORS: ${name} is not allowed by the preflight`);
+          }
+        }
+      }
+      const answer = await call({ method, url: url.pathname });
+      if (answer.headers["access-control-allow-origin"] !== "*") {
+        throw new TypeError("CORS: no access-control-allow-origin");
+      }
+      return new Response(answer.body, {
+        status: answer.status,
+        headers: { "content-type": String(answer.headers["content-type"] ?? "") },
+      });
+    };
+
+    // THE CONTROL: the simulated browser does refuse a header nobody allowed,
+    // so the pass below is the route's answer and not a lenient double.
+    await expect(
+      browserFetch(`https://acme.example${A2A_OPEN_ROUTE_PREFIX}/anything`, { headers: { "X-Not-Allowed": "1" } }),
+    ).rejects.toThrow(/x-not-allowed is not allowed/);
+
+    const { token } = await openTheLink(harness);
+    const { DefaultAgentCardResolver } = await import("@a2a-js/sdk/client");
+    const card = await new DefaultAgentCardResolver({ fetchImpl: browserFetch }).resolve(
+      `https://acme.example${A2A_OPEN_ROUTE_PREFIX}/${token}`,
+      "",
+    );
+    expect(card.supportedInterfaces[0]?.url).toContain(`${A2A_OPEN_ROUTE_PREFIX}/${token}`);
   });
 
   it("never allows credentials, on any answer", async () => {
