@@ -35,6 +35,16 @@
  *                the honest bound: a contact is kept while anything with its
  *                connection lives.
  *
+ * MERGED CONTACTS (`mergeContacts`). A merge is somebody's decision that two
+ * contacts are one, so a contact anything was merged into is never untouched,
+ * whatever the merged contacts were: it is kept, like one somebody renamed.
+ * A merged contact itself is a tombstone that keeps its id resolving for the
+ * chats that name it, and chats are exactly what reference it, by id, with no
+ * index to ask; so this never deletes one (a participant naming a tombstone
+ * resolves to the contact it went into, which is left alone), and nothing
+ * scans for them. A tombstone goes only with the contact it points at
+ * (`deleteContact`) or with its list.
+ *
  * Never throws: a chat's deletion is never held up by its contacts.
  */
 
@@ -48,10 +58,17 @@ import { A2A_CONTACT_CHANNEL, autoContactDisplayName, OPEN_LINK_CONTACT_CHANNEL 
 
 const log = createSubsystemLogger("a2a-conversation");
 
-/** Filed by the platform and left exactly as filed: nobody named, tagged, verified or moved it. */
+/** Something was merged into this contact: somebody decided it is one party. */
+function isMergeTarget(contact: Contact): boolean {
+  const mergedFrom = contact.metadata?.mergedFrom;
+  return Array.isArray(mergedFrom) && mergedFrom.length > 0;
+}
+
+/** Filed by the platform and left exactly as filed: nobody named, tagged, verified, moved or merged it. */
 export function isUntouchedAutoContact(contact: Contact): boolean {
   return (
     contact.listId === CONNECTIONS_LIST_ID &&
+    !isMergeTarget(contact) &&
     contact.tags.length === 0 &&
     contact.channels.every((channel) => !channel.verified) &&
     autoContactDisplayName(contact) === contact.displayName
@@ -112,7 +129,13 @@ export async function releaseA2aConversationContacts(params: {
   for (const contactId of contactIds) {
     try {
       const contact = getContact(contactId);
-      if (contact && isUntouchedAutoContact(contact) && wasLastConversation(contact, params.sessionKey)) {
+      // `contact.id` differs when the participant names a merged contact: the
+      // read answered the contact it went into, and a tombstone is kept.
+      if (
+        contact?.id === contactId &&
+        isUntouchedAutoContact(contact) &&
+        wasLastConversation(contact, params.sessionKey)
+      ) {
         if (deleteContact(contactId)) {
           deleted.push(contactId);
         }

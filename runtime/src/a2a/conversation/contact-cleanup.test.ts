@@ -8,7 +8,13 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
-import { getContact, updateChannel, updateContact } from "../../flowdown/runtime/contacts.js";
+import {
+  createContact,
+  getContact,
+  mergeContacts,
+  updateChannel,
+  updateContact,
+} from "../../flowdown/runtime/contacts.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { openA2aContext } from "../store/contexts.js";
@@ -132,6 +138,27 @@ describe("releasing a deleted chat's contacts", () => {
       await releaseA2aConversationContacts({ sessionKey: OTHER_CHAT, participants: [participant(contactId)] }),
     ).toEqual([contactId]);
     expect(getContact(contactId)).toBeNull();
+  });
+
+  it("keeps a contact anything was merged into, and the merged contact's tombstone, though the kept one looks untouched", async () => {
+    // The operator's own contact for Betsy merged into the visitor filed
+    // automatically: the visitor keeps its automatic name, no tag and its one
+    // unverified channel, so only the merge says somebody decided to keep it.
+    const merged = createContact({ displayName: "Betsy", kind: "customer" }).id;
+    const kept = await visitorContact("eeeeeeeeeeeeeeee");
+    expect((await mergeContacts({ from: merged, into: kept, by: "operator" })).ok).toBe(true);
+    expect(isUntouchedAutoContact(getContact(kept)!)).toBe(false);
+
+    // One chat names the merged contact's old id, the other the kept one.
+    expect(
+      await releaseA2aConversationContacts({
+        sessionKey: CHAT,
+        participants: [participant(merged), participant(kept)],
+      }),
+    ).toEqual([]);
+    expect(getContact(kept)?.id).toBe(kept);
+    // The tombstone is still there, so the old id still names the kept contact.
+    expect(getContact(merged)?.id).toBe(kept);
   });
 
   it("ignores participants with no contact and contacts that are already gone", async () => {
