@@ -208,11 +208,13 @@ export function answerHostedPeerSend(params: {
     payload: {
       status: "accepted",
       replyId,
-      // The route again, which is how the conversation is continued.
-      sessionKey: requester,
       // The same word the importing side's arm answers with: this message
       // leaves the instance.
       remote: true,
+      // WHOM, as the model knows them: the handle in their tag and their
+      // name. Never this chat's key, the conversation's key, a peer id or a
+      // subject id (operator, 2026-09-23); no route is needed to send again.
+      to: recipient,
       ...(theirsIsOpen ? {} : { delivery: SENT_AFTER_THEIR_REQUEST_ENDED }),
     },
     teamChatMessages: [

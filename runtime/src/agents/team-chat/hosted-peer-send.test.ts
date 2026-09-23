@@ -139,7 +139,8 @@ describe("a send to the other side of a shared chat", () => {
     if (answer.kind !== "answered") {
       return;
     }
-    expect(answer.payload).toMatchObject({ status: "accepted", sessionKey: hostedChat, remote: true });
+    expect(answer.payload).toMatchObject({ status: "accepted", remote: true, to: { name: "the other side" } });
+    expect(answer.payload).not.toHaveProperty("sessionKey");
     expect(answer.teamChatMessages).toHaveLength(1);
     const [descriptor] = answer.teamChatMessages;
     expect(descriptor?.message).toBe("the figures are ready");
@@ -342,7 +343,8 @@ describe("a send after their request has ended", () => {
     if (answer.kind !== "answered") {
       return;
     }
-    expect(answer.payload).toMatchObject({ status: "accepted", sessionKey: hostedChat, remote: true });
+    expect(answer.payload).toMatchObject({ status: "accepted", remote: true, to: { name: "the other side" } });
+    expect(answer.payload).not.toHaveProperty("sessionKey");
     // The same row an ordinary send records: what carries it is not this arm's.
     expect(answer.teamChatMessages).toHaveLength(1);
     // WHAT IS TRUE. Whether it reaches them is decided on THEIR instance, by a
@@ -590,6 +592,34 @@ describe("a chat with several other sides", () => {
     expect(details.status).toBe("accepted");
     const [row] = details.teamChatMessages as Array<{ teamChat: { toConversation?: string } }>;
     expect(row?.teamChat.toConversation).toBe(a2aConversationRef(otherContextKey));
+  });
+
+  it("tells the model whom by handle and name, and no internal id, through both tools", async () => {
+    const teammate = await createTeammateTool({ agentSessionKey: hostedChat }).execute("send-ids", {
+      action: "send",
+      to: rae.handle,
+      message: "the figures",
+    });
+    facts.jailed = true;
+    const remote = await createRemoteSendTool({ sessionKey: hostedChat }).execute("send-ids", {
+      message: "the figures",
+      to: betsy.handle,
+    } as never);
+
+    for (const [result, party, name] of [
+      [teammate, rae, "Rae (of acme)"],
+      [remote, betsy, "Betsy (of beta)"],
+    ] as const) {
+      // What the model reads: the result's text, and its details without the
+      // descriptor the transcript guard takes off before the model sees it.
+      const { teamChatMessages: _descriptor, ...shown } = (result.details ?? {}) as Record<string, unknown>;
+      const text = result.content.map((block) => ("text" in block ? block.text : "")).join("\n");
+      expect(shown, name).toMatchObject({ status: "accepted", to: { handle: party.handle, name } });
+      for (const internal of [hostedChat, contextKey, otherContextKey, grantId, otherGrantId, "ctx-", "peer-"]) {
+        expect(text, `${name}: ${internal}`).not.toContain(internal);
+        expect(JSON.stringify(shown), `${name}: ${internal}`).not.toContain(internal);
+      }
+    }
   });
 
   it("goes the same way through remote_send", async () => {

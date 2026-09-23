@@ -98,7 +98,9 @@ describe("remote_send in a jailed agent's connection chat", () => {
 
     expect(listConversations.mock.calls).toEqual([[HOSTED]]);
     expect(listTasks.mock.calls).toEqual([[CONVERSATION.contextKey]]);
-    expect(result.details).toMatchObject({ status: "accepted", remote: true, sessionKey: HOSTED });
+    expect(result.details).toMatchObject({ status: "accepted", remote: true, to: { name: expect.any(String) } });
+    // No key of this chat or of the conversation reaches the model.
+    expect(result.details).not.toHaveProperty("sessionKey");
   });
 
   it("writes exactly the row a teammate send to that key writes", async () => {

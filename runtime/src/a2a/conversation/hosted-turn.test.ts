@@ -225,18 +225,20 @@ describe("what the model is given in a hosted chat", () => {
     expect(`${own.cachedShared}\n${own.rest}`).not.toContain(A2A_HOSTED_TURN_SKILL);
   });
 
-  it("an ordinary agent's hosted chat is a team chat: the line on every turn carries the reply route, and it is the chat's own key", async () => {
+  it("an ordinary agent's hosted chat is a team chat: the line on every turn names the send, by handle and with no session key", async () => {
     const chat = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
     expect(a2aHostedCrossing(chat)).toBe("send");
     const line = buildA2aHostedTurnContext(chat);
     expect(line).toBe(buildA2aSharedChatReminder(chat));
-    // THE ROUTE, in the tool's own words, so a model can make the call from the
-    // line alone. It ships on every turn; team chat never rations a route.
-    expect(line).toContain(`teammate(action="send", sessionKey=${JSON.stringify(chat)}, message="...")`);
+    // ONE id reaches the model for a remote party, the handle in their tag
+    // (operator, 2026-09-23): the call names `to`, and no key of this chat.
+    expect(line).toContain(`teammate(action="send", to="<handle>", message="...")`);
+    expect(line).not.toContain(chat);
+    expect(line).not.toContain("sessionKey");
     // ONE short sentence (operator, 2026-09-23): what the tags mean, and that
     // the ordinary reply stays here, is the skill's key.
     expect(line).toBe(
-      `[Shared chat: only what you send with teammate(action="send", sessionKey=${JSON.stringify(chat)}, message="...") reaches the other side]`,
+      `[Shared chat: only what you send with teammate(action="send", to="<handle>", message="...") reaches the other side]`,
     );
     expect(buildA2aHostedTurnContext(`agent:${ADVISOR}:main`)).toBeUndefined();
   });
@@ -260,10 +262,11 @@ describe("what the model is given in a hosted chat", () => {
     expect(a2aHostedChatOffersRemoteSend(paired)).toBe(true);
     const line = buildA2aHostedTurnContext(paired);
     expect(line).toBe(buildA2aSharedChatReminder(paired));
-    expect(line).toContain(`${A2A_REMOTE_SEND_TOOL}(message="...")`);
+    expect(line).toContain(`${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...")`);
     expect(line).not.toContain("teammate(");
+    expect(line).not.toContain(paired);
     expect(line).toBe(
-      `[Shared chat: only what you send with ${A2A_REMOTE_SEND_TOOL}(message="...") reaches the other side]`,
+      `[Shared chat: only what you send with ${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...") reaches the other side]`,
     );
 
     // THE CONTROLS. The ordinary agent's connection chat names `teammate` and

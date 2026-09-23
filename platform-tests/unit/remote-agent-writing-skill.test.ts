@@ -108,6 +108,11 @@ describe("the remote-agent-writing skill", () => {
     // The line names the call the agent has, `remote_send` for a sandboxed one
     // (pinned over the real store in `hosted-turn.test.ts`), so the text need not.
     expect(buildA2aSharedChatReminder("agent:advisor:a2a:0123456789abcdef")).toContain("teammate(");
+    // A chat may hold several other sides: the line's call names whom by the
+    // handle in their tag, never by a session key, and the text says when.
+    expect(buildA2aSharedChatReminder("agent:advisor:a2a:0123456789abcdef")).toContain('to="<handle>"');
+    expect(buildA2aSharedChatReminder("agent:advisor:a2a:0123456789abcdef")).not.toContain("sessionKey");
+    expect(skill).toContain("only what you send with that line's call (`to` whom, if several)");
     const explain = read("runtime/assets/skills/agent-sandboxed-explain/SKILL.md");
     expect(explain).toContain(`it answers that side with \`${A2A_REMOTE_SEND_TOOL}\``);
     expect(explain).toContain("its owner can talk to it privately in the same chat");

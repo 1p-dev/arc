@@ -213,6 +213,11 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // It also decides how the conversation is continued: `agentId` for a
         // remote one, the returned `sessionKey` for a local one.
         ...(details.remote === true ? { remote: true, agentId: details.agentId } : {}),
+        // A send to a party of a shared chat: whom it went to, by handle and
+        // name, and when it reaches them if their request had ended. Its
+        // payload carries no session key, so none is shown.
+        ...(details.to !== undefined ? { to: details.to } : {}),
+        ...(details.delivery !== undefined ? { delivery: details.delivery } : {}),
         // action=wait for a remote agent: when the wait ends, or null once closed.
         ...(details.repliesAllowedUntil !== undefined ? { repliesAllowedUntil: details.repliesAllowedUntil } : {}),
       };
