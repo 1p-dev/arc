@@ -442,7 +442,11 @@ export class AcpGatewayAgent implements Agent {
     const meta = parseSessionMeta(params._meta);
     const sessionKey = await this.resolveSessionKeyFromMeta({
       meta,
-      fallbackKey: `acp:${sessionId}`,
+      // The bridge's own key space, filed under the default agent. `acp:` is
+      // taken: it is Easy's coding-harness child chats, which the gateway
+      // refuses to address until its ACP runtime has set them up, so a bridge
+      // key there was refused on its first prompt (#771).
+      fallbackKey: `acp-bridge:${sessionId}`,
     });
 
     const session = this.sessionStore.createSession({

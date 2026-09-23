@@ -36,7 +36,7 @@ Key goals:
 ## Known Limitations
 
 - `loadSession` replays stored user and assistant text history, but it does not reconstruct historic tool calls, system notices, or richer ACP-native event types.
-- If multiple ACP clients share the same Runtime session key, event and cancel routing are best-effort rather than strictly isolated per client. Prefer the default isolated `acp:<uuid>` sessions when you need clean editor-local turns.
+- If multiple ACP clients share the same Runtime session key, event and cancel routing are best-effort rather than strictly isolated per client. Prefer the default isolated `acp-bridge:<uuid>` sessions when you need clean editor-local turns.
 - Runtime stop states are translated into ACP stop reasons, but that mapping is less expressive than a fully ACP-native runtime.
 - Initial session controls currently surface a focused subset of Runtime knobs: thought level, tool verbosity, reasoning, usage detail, and elevated actions. Model selection and exec-host controls are not yet exposed as ACP config options.
 - `session_info_update` and `usage_update` are derived from Runtime session snapshots, not live ACP-native runtime accounting. Usage is approximate, carries no cost data, and is only emitted when the Runtime marks total token data as fresh.
@@ -77,7 +77,7 @@ openclaw acp --session agent:design:main
 openclaw acp --session agent:qa:bug-123
 ```
 
-Each ACP session maps to a single Runtime session key. One agent can have many sessions; ACP defaults to an isolated `acp:<uuid>` session unless you override the key or label.
+Each ACP session maps to a single Runtime session key. One agent can have many sessions; ACP defaults to an isolated `acp-bridge:<uuid>` session of the default agent unless you override the key or label.
 
 ## Zed editor setup
 
@@ -125,7 +125,8 @@ In Zed, open the Agent panel and select “Easy ACP” to start a thread.
 
 By default each ACP session is mapped to a dedicated Runtime session key:
 
-- `acp:<uuid>` unless overridden.
+- `acp-bridge:<uuid>` unless overridden. The Runtime files it under its default agent as `agent:<agentId>:acp-bridge:<uuid>`.
+- The prefix is not `acp:`: keys shaped `agent:<agentId>:acp:<uuid>` belong to Easy's own coding-harness child chats, which the Runtime refuses to address until its ACP runtime has set them up.
 
 You can override or reuse sessions in two ways:
 
