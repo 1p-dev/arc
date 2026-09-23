@@ -29,6 +29,7 @@
  * unstamped chat already resolves through.
  */
 
+import { getProject } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
@@ -114,9 +115,16 @@ export function listA2aHostedConversations(sessionKey: string): A2aContext[] {
  * `A2aPublishedAgent.projectId` is `{01}`'s column, and its own docstring says
  * absent means the default, resolved at READ time so a publication made before
  * a default existed does not carry a stale id. This is that read.
+ *
+ * A PROJECT THAT HAS SINCE BEEN DELETED IS THE DEFAULT TOO. Nothing clears the
+ * column when a project goes, and stamping a chat into a project that does not
+ * exist throws (`project_not_found`), so every new conversation with that agent,
+ * paired or through a public link, failed at admission. Everything else in a
+ * deleted project moves to the default one, and this is the same rule.
  */
 export function resolveA2aHostedProjectId(publication: A2aPublishedAgent | null | undefined): string {
-  return publication?.projectId?.trim() || DEFAULT_PROJECT_ID;
+  const chosen = publication?.projectId?.trim();
+  return chosen && getProject(chosen) ? chosen : DEFAULT_PROJECT_ID;
 }
 
 /**
