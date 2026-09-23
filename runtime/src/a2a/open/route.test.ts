@@ -12,11 +12,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  A2A_OPEN_ROUTE_REFUSALS,
-  parseA2aOpenPath,
-  stripEasyEnvelopeFromOpenBody,
-} from "../http/open-route.js";
+import { A2A_OPEN_ROUTE_REFUSALS, parseA2aOpenPath, stripEasyEnvelopeFromOpenBody } from "../http/open-route.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
 import { call } from "./route.test-helpers.js";
 import { a2aOpenTokenHandle } from "./token.js";
@@ -97,7 +93,9 @@ const CORS_SAFELISTED = new Set(["accept", "accept-language", "content-language"
 
 function isSimpleContentType(value: string | null): boolean {
   const essence = (value ?? "").split(";")[0]?.trim().toLowerCase();
-  return essence === "text/plain" || essence === "multipart/form-data" || essence === "application/x-www-form-urlencoded";
+  return (
+    essence === "text/plain" || essence === "multipart/form-data" || essence === "application/x-www-form-urlencoded"
+  );
 }
 
 function allowedHeaders(headers: Record<string, unknown>): string[] {
@@ -119,7 +117,9 @@ describe("CORS, because the caller is a browser", () => {
   it("allows the A2A headers a stock client sends, beside Content-Type", async () => {
     const answer = await call({ method: "OPTIONS", url: `${A2A_OPEN_ROUTE_PREFIX}/anything` });
     expect(answer.status).toBe(204);
-    expect(allowedHeaders(answer.headers)).toEqual(expect.arrayContaining(["content-type", "a2a-version", "a2a-extensions"]));
+    expect(allowedHeaders(answer.headers)).toEqual(
+      expect.arrayContaining(["content-type", "a2a-version", "a2a-extensions"]),
+    );
   });
 
   it("lets a stock @a2a-js/sdk card resolve through a browser's CORS rules", async () => {
