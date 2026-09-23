@@ -18,6 +18,7 @@ import {
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { UNNAMED_REMOTE_HUMAN_DISPLAY_NAME } from "../../sessions/remote-author.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { a2aOpenDeclaredVisitorKey } from "../open/visitor-declaration.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
@@ -405,6 +406,71 @@ describe("a public link's caller", () => {
     const person = await resolveA2aSpeakerContact(visitor("c".repeat(64), "person"));
     expect(person?.isAgent).toBe(false);
     expect(listContacts({ listId: CONNECTIONS_LIST_ID, isAgent: true }).map((row) => row.id)).toEqual([bot!.contactId]);
+  });
+});
+
+describe("a public link's caller that declared a visitor id", () => {
+  const BROWSER_ID = "browser-id_0123456789AB";
+  const conversationA = "a".repeat(64);
+  const conversationB = "b".repeat(64);
+
+  function declared(visitorId: string, visitorKey: string, onGrant: A2aGrant = grant): A2aSpeaker {
+    return { channel: OPEN_LINK_CONTACT_CHANNEL, grant: onGrant, visitorId, visitorKey };
+  }
+
+  it("is one unverified contact across its conversations, keyed by a digest and never by the id", async () => {
+    await setUp("acme");
+    const key = a2aOpenDeclaredVisitorKey(grant.publicationId, BROWSER_ID)!;
+    expect(key).toMatch(/^v\.[A-Za-z0-9_-]{43}$/);
+
+    const first = await resolveA2aSpeakerContact(declared(conversationA, key));
+    const second = await resolveA2aSpeakerContact(declared(conversationB, key));
+    expect(second).toEqual(first);
+    expect(connections()).toHaveLength(1);
+
+    const contact = getContact(first!.contactId)!;
+    expect(contact).toMatchObject({
+      displayName: `Visitor ${key.slice(2, 8)}`,
+      isAgent: false,
+      metadata: { visitorKey: "declared", connection: { channel: "open-link", publicationId: grant.publicationId } },
+    });
+    expect(contact.channels).toEqual([
+      expect.objectContaining({
+        channel: "open-link",
+        address: openLinkContactAddress(grant.publicationId, key),
+        verified: false,
+        verifiedBy: null,
+      }),
+    ]);
+    expect(JSON.stringify(contact)).not.toContain(BROWSER_ID);
+    // A conversation keyed the old way is its own contact, and says so.
+    const undeclared = await resolveA2aSpeakerContact(visitor(conversationA));
+    expect(undeclared?.contactId).not.toBe(first?.contactId);
+    expect(getContact(undeclared!.contactId)?.metadata).toMatchObject({ visitorKey: "conversation" });
+  });
+
+  it("is a different contact on another publication, whose key for the same id is unrelated", async () => {
+    await setUp("acme");
+    const self = await ensureSelfA2aPeer();
+    const other = await upsertA2aPublishedAgent({
+      hostPeerId: self.ok ? self.peer.peerId : "",
+      hostAgentId: "wendy",
+      displayName: "Returns desk",
+    });
+    const otherGrant = await createA2aGrant({
+      direction: "export",
+      granteePeerId: peer.peerId,
+      publicationId: other.publicationId,
+      state: "active",
+    });
+    const here = a2aOpenDeclaredVisitorKey(grant.publicationId, BROWSER_ID)!;
+    const there = a2aOpenDeclaredVisitorKey(other.publicationId, BROWSER_ID)!;
+    expect(there).not.toBe(here);
+
+    const a = await resolveA2aSpeakerContact(declared(conversationA, here));
+    const b = await resolveA2aSpeakerContact(declared(conversationB, there, otherGrant));
+    expect(b?.contactId).not.toBe(a?.contactId);
+    expect(connections()).toHaveLength(2);
   });
 });
 

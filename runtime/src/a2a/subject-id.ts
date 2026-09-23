@@ -13,24 +13,18 @@
  * turned back into the id or guessed from a list of likely ids, which is what
  * a bare hash of a guessable agent id would allow.
  *
- * THE KEY IS DERIVED FROM THE INSTANCE'S IDENTITY KEY, not kept in a file of
- * its own. HKDF with a label of its own, so the digest reveals nothing about
- * the signing key and the signing key signs nothing with it. Deriving it means
- * no second secret to create, back up, or find damaged, and its lifetime is
- * exactly the identity's: a rotated identity is a new key id on the other
- * side, which already makes every address there new (a peer is its key), so a
- * digest that changed with it loses nothing that was not already lost.
+ * THE KEY IS DERIVED FROM THE INSTANCE'S IDENTITY KEY (`instance-hmac.ts`,
+ * which owns the derivation and its reasons), under a purpose of its own. A
+ * rotated identity is a new key id on the other side, which already makes every
+ * address there new (a peer is its key), so a digest that changed with it loses
+ * nothing that was not already lost.
  *
  * NEVER CREATES AN IDENTITY. An instance with no identity file sends no
  * subject id and the other side keys the speaker by name, exactly as it does
- * for an older peer. Creating one here would make a display fact mint the
- * instance's credential, and would do it from a test that forgot to isolate
- * its state directory.
+ * for an older peer.
  */
 
-import { createHmac, createPrivateKey, hkdfSync } from "node:crypto";
-import fs from "node:fs";
-import { loadA2aInstanceIdentity, resolveA2aIdentityPath } from "./identity.js";
+import { a2aInstanceHmac } from "./instance-hmac.js";
 
 /** Who on this instance is speaking. */
 export type A2aLocalSubject =
@@ -38,30 +32,6 @@ export type A2aLocalSubject =
   | { kind: "agent"; agentId: string }
   /** The person operating this instance. One per instance today. */
   | { kind: "human" };
-
-const SUBJECT_KEY_SALT = "easy.a2a.subject";
-const SUBJECT_KEY_INFO = "v1";
-
-let cached: { privateKeyPem: string; key: Buffer } | null = null;
-
-function subjectKey(): Buffer | null {
-  if (!fs.existsSync(resolveA2aIdentityPath())) {
-    return null;
-  }
-  const loaded = loadA2aInstanceIdentity();
-  if (!loaded.ok) {
-    return null;
-  }
-  const { privateKeyPem } = loaded.identity;
-  if (cached?.privateKeyPem !== privateKeyPem) {
-    const ikm = createPrivateKey(privateKeyPem).export({ format: "der", type: "pkcs8" });
-    cached = {
-      privateKeyPem,
-      key: Buffer.from(hkdfSync("sha256", ikm, SUBJECT_KEY_SALT, SUBJECT_KEY_INFO, 32)),
-    };
-  }
-  return cached.key;
-}
 
 function subjectInput(subject: A2aLocalSubject): string {
   // Namespaced by kind, so an agent whose id happened to be "operator" and the
@@ -80,12 +50,7 @@ export function deriveA2aSubjectId(subject: A2aLocalSubject): string | undefined
   if (subject.kind === "agent" && !subject.agentId.trim()) {
     return undefined;
   }
-  try {
-    const key = subjectKey();
-    return key ? createHmac("sha256", key).update(subjectInput(subject)).digest("base64url") : undefined;
-  } catch {
-    // A display fact: a key that cannot be derived costs the other side a
-    // stable key for this speaker, never the message.
-    return undefined;
-  }
+  // A display fact: a key that cannot be derived costs the other side a
+  // stable key for this speaker, never the message.
+  return a2aInstanceHmac("easy.a2a.subject", subjectInput(subject));
 }

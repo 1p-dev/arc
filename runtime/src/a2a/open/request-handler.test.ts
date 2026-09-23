@@ -27,8 +27,10 @@ import type { SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
-import { CONNECTIONS_LIST_ID, listContacts } from "../../flowdown/runtime/contacts.js";
+import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { CONNECTIONS_LIST_ID, getContact, listContacts, updateContact } from "../../flowdown/runtime/contacts.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
+import { releaseA2aConversationContacts } from "../conversation/contact-cleanup.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
@@ -52,6 +54,7 @@ import {
 import { fieldOf } from "./route.test-helpers.js";
 import { getA2aOpenPublication } from "./store.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
+import { A2A_OPEN_VISITOR_METADATA_KEY, a2aOpenDeclaredVisitorKey } from "./visitor-declaration.js";
 import { mintA2aOpenTaskId, mintA2aOpenVisitorId, storedA2aOpenVisitorId } from "./visitor-ids.js";
 
 let sdk: A2aSdk;
@@ -633,5 +636,147 @@ describe("the caller becomes a contact", () => {
     ]) {
       expect(readA2aOpenCallerDeclaration(bag)).toBeUndefined();
     }
+  });
+});
+
+describe("a declared visitor id is a contact key, never authority", () => {
+  const RETURNING = "returning-visitor_0123456789";
+  const SOMEBODY_ELSE = "somebody-else_0123456789";
+  const as = (id: unknown) => ({ [A2A_OPEN_VISITOR_METADATA_KEY]: { id } });
+
+  const openLinkContacts = () =>
+    listContacts({ listId: CONNECTIONS_LIST_ID }).filter((row) => row.channels[0]?.channel === "open-link");
+  const addressOf = (task: Task) => `${harness.publicationId}/${storedA2aOpenVisitorId(task.contextId)}`;
+  const declaredAddress = (id: string) =>
+    `${harness.publicationId}/${a2aOpenDeclaredVisitorKey(harness.publicationId, id)}`;
+  const chatOf = (task: Task): string => {
+    const row = findA2aContext({ grantId: link.grantId, peerContextId: storedA2aOpenVisitorId(task.contextId) ?? "" });
+    if (!row) {
+      throw new Error("no conversation for that task");
+    }
+    return row.localSessionKey;
+  };
+
+  it("files a returning visitor's conversations under one unverified contact, and each is still its own conversation", async () => {
+    const first = await sendAsTask(send({ metadata: as(RETURNING) }));
+    const second = await sendAsTask(send({ metadata: as(RETURNING) }));
+
+    // TWO CONVERSATIONS: the id opened nothing and joined nothing.
+    expect(second.contextId).not.toBe(first.contextId);
+    expect(chatOf(second)).not.toBe(chatOf(first));
+    expect(countOf("a2a_contexts")).toBe(2);
+    expect(delivered).toHaveLength(2);
+
+    // ONE CONTACT, keyed by the digest.
+    const filed = openLinkContacts();
+    expect(filed).toHaveLength(1);
+    expect(filed[0]).toMatchObject({ isAgent: false, metadata: { visitorKey: "declared" } });
+    expect(filed[0]?.channels).toEqual([
+      expect.objectContaining({ address: declaredAddress(RETURNING), verified: false, verifiedBy: null }),
+    ]);
+  });
+
+  it("opens nothing it names: an unissued conversation or a task alone is refused exactly as without the id", async () => {
+    const alice = await sendAsTask(send({ metadata: as(RETURNING) }));
+    const before = everythingStored();
+    const deliveredBefore = delivered.length;
+    const guessed = mintA2aOpenVisitorId().id;
+
+    const withId = await refusalOf(() => sendAsTask(send({ contextId: guessed, metadata: as(RETURNING) })));
+    const without = await refusalOf(() => sendAsTask(send({ contextId: guessed })));
+    expect(withId).toEqual(without);
+    expect(withId.message).toBe(A2A_OPEN_UNKNOWN_MESSAGE);
+    // Alice's own task, with her visitor id and no conversation id.
+    const taskAlone = await refusalOf(() => sendAsTask(send({ taskId: alice.id, metadata: as(RETURNING) })));
+    expect(taskAlone).toEqual(without);
+    // A graft onto Alice's conversation half, carrying her visitor id.
+    const grafted = await refusalOf(() =>
+      sendAsTask(
+        send({ contextId: alice.contextId, taskId: mintA2aOpenTaskId(alice.contextId).id, metadata: as(RETURNING) }),
+      ),
+    );
+    expect(grafted).toEqual(without);
+    expect(everythingStored()).toBe(before);
+    expect(delivered).toHaveLength(deliveredBefore);
+
+    // And with no ids at all the same visitor id starts a NEW conversation.
+    const bob = await sendAsTask(send({ metadata: as(RETURNING) }));
+    expect(bob.contextId).not.toBe(alice.contextId);
+    expect(chatOf(bob)).not.toBe(chatOf(alice));
+  });
+
+  it("keys by conversation, as before, when the id is absent, malformed or oversized", async () => {
+    const tasks = [
+      await sendAsTask(send({})),
+      await sendAsTask(send({ metadata: as("too-short") })),
+      await sendAsTask(send({ metadata: as("a".repeat(65)) })),
+      await sendAsTask(send({ metadata: as("a".repeat(100_000)) })),
+      await sendAsTask(send({ metadata: as("has spaces in it, sixteen+") })),
+      await sendAsTask(send({ metadata: { [A2A_OPEN_VISITOR_METADATA_KEY]: RETURNING } })),
+    ];
+    const filed = openLinkContacts();
+    expect(filed).toHaveLength(tasks.length);
+    const addresses = new Set(filed.map((row) => row.channels[0]?.address));
+    for (const task of tasks) {
+      expect(addresses.has(addressOf(task))).toBe(true);
+    }
+    for (const row of filed) {
+      expect(row.metadata).toMatchObject({ visitorKey: "conversation" });
+    }
+  });
+
+  it("binds a conversation to the key it began with: a later declaration moves nothing", async () => {
+    const plain = await sendAsTask(send({}));
+    await sendAsTask(send({ contextId: plain.contextId, metadata: as(RETURNING) }));
+    const declared = await sendAsTask(send({ metadata: as(RETURNING) }));
+    await sendAsTask(send({ contextId: declared.contextId, metadata: as(SOMEBODY_ELSE) }));
+    await sendAsTask(send({ contextId: declared.contextId }));
+
+    const addresses = openLinkContacts().map((row) => row.channels[0]?.address);
+    expect(addresses.toSorted()).toEqual([addressOf(plain), declaredAddress(RETURNING)].toSorted());
+    expect(delivered).toHaveLength(5);
+  });
+
+  it("never writes the id down, anywhere", async () => {
+    await sendAsTask(send({ metadata: as(RETURNING) }));
+    const easyDb = JSON.stringify(
+      ["a2a_contexts", "a2a_tasks", "a2a_open_conversations", "a2a_open_publications"].map((table) =>
+        db().prepare(`SELECT * FROM ${table}`).all(),
+      ),
+    );
+    const directory = JSON.stringify(
+      ["contacts", "contact_channels"].map((table) => getOrchestrationDb().prepare(`SELECT * FROM ${table}`).all()),
+    );
+    const key = a2aOpenDeclaredVisitorKey(harness.publicationId, RETURNING) ?? "";
+    // THE POSITIVE CONTROL: the digest is where it belongs, so the searches
+    // below are not searches over nothing.
+    expect(key).toMatch(/^v\./);
+    expect(easyDb).toContain(key);
+    expect(directory).toContain(key);
+    expect(easyDb).not.toContain(RETURNING);
+    expect(directory).not.toContain(RETURNING);
+    expect(JSON.stringify(delivered)).not.toContain(RETURNING);
+  });
+
+  it("keeps the shared contact until the visitor's last conversation is deleted, and a named one for good", async () => {
+    const first = await sendAsTask(send({ metadata: as(RETURNING) }));
+    const second = await sendAsTask(send({ metadata: as(RETURNING) }));
+    const contactId = openLinkContacts()[0]?.id ?? "";
+    const participants = [{ id: "p", kind: "visitor" as const, displayName: "Visitor", peerId: "@open", contactId }];
+
+    expect(await releaseA2aConversationContacts({ sessionKey: chatOf(first), participants })).toEqual([]);
+    expect(getContact(contactId)).not.toBeNull();
+    expect(await releaseA2aConversationContacts({ sessionKey: chatOf(second), participants })).toEqual([contactId]);
+    expect(getContact(contactId)).toBeNull();
+
+    // Somebody named this one, so it outlives its last conversation.
+    const named = await sendAsTask(send({ metadata: as(SOMEBODY_ELSE) }));
+    const namedId = openLinkContacts()[0]?.id ?? "";
+    updateContact(namedId, { displayName: "Betsy" });
+    const namedParticipants = [{ ...participants[0], contactId: namedId }];
+    expect(
+      await releaseA2aConversationContacts({ sessionKey: chatOf(named), participants: namedParticipants }),
+    ).toEqual([]);
+    expect(getContact(namedId)).not.toBeNull();
   });
 });

@@ -27,7 +27,8 @@
  * ## Cost
  *
  * One FULL boot (the harness provider registers during boot and a minimal
- * instance has no real session store), and three scripted turns.
+ * instance has no real session store), three scripted turns, and the two
+ * unscripted first turns of a returning visitor.
  */
 
 import { randomUUID } from "node:crypto";
@@ -49,6 +50,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { A2A_OPEN_VISITOR_REFUSALS } from "../../src/a2a/open/limits.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "../../src/a2a/open/types.js";
 import { OPEN_TURN_TOOLS, OPEN_TURN_WITHHELD_TOOLS } from "../../src/agents/tools/policy/turn-allow-list.js";
+import { CONNECTIONS_LIST_ID } from "../../src/flowdown/runtime/contacts.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
 import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
 import {
@@ -368,6 +370,39 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       expect(await refusal(() => drain(bob.resubscribeTask(subscribe(neverIssued))))).toMatch(/no such task/i);
       // THE CONTROL: the same answers are not what Alice gets for her own task.
       expect((await alice.getTask(get(aliceTask.id))).id).toBe(aliceTask.id);
+    },
+    TURN_TIMEOUT_MS,
+  );
+
+  it(
+    "files a returning visitor's two conversations under one unverified contact, and the id opens neither",
+    async () => {
+      // What the web SDK sends: an id of its own, kept in the browser.
+      const visitorId = randomUUID().replaceAll("-", "");
+      const asVisitor = (text: string): SendMessageRequest =>
+        SendMessageRequest.fromJSON({
+          message: {
+            messageId: randomUUID(),
+            role: "ROLE_USER",
+            parts: [{ text }],
+            metadata: { "easy.visitor": { id: visitorId } },
+          },
+          configuration: { returnImmediately: true },
+        });
+      const monday = asTask(
+        await (await visit(address)).client.sendMessage(asVisitor("Monday: do you ship to Spain?")),
+      );
+      const friday = asTask(await (await visit(address)).client.sendMessage(asVisitor("Friday: and to Portugal?")));
+      // Two conversations: the id is a contact key, never a way back into one.
+      expect(friday.contextId).not.toBe(monday.contextId);
+
+      const { contacts } = await instance.rpc<{ contacts: Array<{ channels: Array<Record<string, unknown>> }> }>(
+        "contacts.list",
+        { listId: CONNECTIONS_LIST_ID, channel: "open-link", channelAddressPrefix: `${publicationId}/v.` },
+      );
+      expect(contacts).toHaveLength(1);
+      expect(contacts[0]?.channels[0]).toMatchObject({ channel: "open-link", verified: false });
+      expect(JSON.stringify(contacts)).not.toContain(visitorId);
     },
     TURN_TIMEOUT_MS,
   );

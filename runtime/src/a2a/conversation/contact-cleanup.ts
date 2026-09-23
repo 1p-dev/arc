@@ -26,8 +26,15 @@
  * one read by primary key and at most one delete by primary key. Whether it was
  * their last conversation:
  *
- *   `open-link`  always: the channel's address is the visitor id of this one
- *                conversation (`speaker-contact.ts`), so nothing else is theirs.
+ *   `open-link`  keyed by its conversation: always, because the channel's
+ *                address is the digest of this one conversation
+ *                (`speaker-contact.ts`), so nothing else is theirs.
+ *                Keyed by a declared visitor id (`v.` in the address): when
+ *                no other live conversation of that visitor remains on the
+ *                publication. One indexed probe
+ *                (`hasOtherLiveA2aOpenVisitorConversation`), the same rule a
+ *                connection gets, bounded by the visitor rather than by the
+ *                link, because one link is shared by every visitor it has.
  *   `a2a`        when no other live conversation remains with that connection:
  *                one indexed probe per grant the connection holds. A chat is
  *                one of several a person or agent there may be in, and the
@@ -42,9 +49,16 @@ import type { SessionParticipant } from "../../config/sessions/types.js";
 import { CONNECTIONS_LIST_ID, deleteContact, getContact } from "../../flowdown/runtime/contacts.js";
 import type { Contact } from "../../flowdown/runtime/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { hasOtherLiveA2aOpenVisitorConversation } from "../open/store.js";
+import { isA2aOpenDeclaredVisitorKey } from "../open/visitor-declaration.js";
 import { hasLiveA2aContextOnGrant, listA2aContextsForSession, markA2aContextDeleted } from "../store/contexts.js";
 import { listA2aGrants } from "../store/grants.js";
-import { A2A_CONTACT_CHANNEL, autoContactDisplayName, OPEN_LINK_CONTACT_CHANNEL } from "./speaker-contact.js";
+import {
+  A2A_CONTACT_CHANNEL,
+  autoContactDisplayName,
+  OPEN_LINK_CONTACT_CHANNEL,
+  parseOpenLinkContactAddress,
+} from "./speaker-contact.js";
 
 const log = createSubsystemLogger("a2a-conversation");
 
@@ -67,11 +81,29 @@ function connectionOf(contact: Contact): { channel: string; peerId?: string } | 
   return typeof channel === "string" ? { channel, ...(typeof peerId === "string" ? { peerId } : {}) } : null;
 }
 
+/**
+ * A public-link visitor keyed by a declared id, with another live conversation
+ * on the publication. A visitor keyed by its conversation has none by
+ * construction, so it costs no read.
+ */
+function hasOtherOpenLinkConversation(contact: Contact, sessionKey: string): boolean {
+  const address = contact.channels.find((row) => row.channel === OPEN_LINK_CONTACT_CHANNEL)?.address;
+  const parsed = address ? parseOpenLinkContactAddress(address) : null;
+  if (!parsed || !isA2aOpenDeclaredVisitorKey(parsed.key)) {
+    return false;
+  }
+  return hasOtherLiveA2aOpenVisitorConversation({
+    publicationId: parsed.publicationId,
+    visitorKey: parsed.key,
+    excludingSessionKey: sessionKey,
+  });
+}
+
 /** Nothing else with this contact's connection is alive, so this was their last conversation. */
 function wasLastConversation(contact: Contact, sessionKey: string): boolean {
   const connection = connectionOf(contact);
   if (connection?.channel === OPEN_LINK_CONTACT_CHANNEL) {
-    return true;
+    return !hasOtherOpenLinkConversation(contact, sessionKey);
   }
   if (connection?.channel !== A2A_CONTACT_CHANNEL || !connection.peerId) {
     return false;

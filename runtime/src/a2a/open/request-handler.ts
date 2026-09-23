@@ -115,6 +115,7 @@ import {
 import { recordA2aOpenRefusal } from "./refusal-tally.js";
 import { acceptA2aOpenTurn } from "./store.js";
 import type { A2aOpenPublication } from "./types.js";
+import { a2aOpenDeclaredVisitorKey, readA2aOpenVisitorDeclaration } from "./visitor-declaration.js";
 import {
   a2aOpenVisitorIdHandle,
   mintA2aOpenTaskId,
@@ -478,10 +479,20 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       throw refuseUnknown("not_sandboxed", exchange.contextStoredId);
     }
 
+    // A CONTACT KEY, NEVER AUTHORITY (`visitor-declaration.ts`). Read only
+    // here, after every refusal, and only for a FIRST message: the ids were
+    // resolved above without it, so it cannot open, join or name anything, and
+    // a conversation that exists is already bound to the key it began with.
+    const declaredVisitorId = exchange.conversation ? undefined : readA2aOpenVisitorDeclaration(message.metadata);
+    const declaredVisitorKey = declaredVisitorId
+      ? a2aOpenDeclaredVisitorKey(call.open.publicationId, declaredVisitorId)
+      : undefined;
+
     // ---- THE ACCEPTANCE POINT --------------------------------------------
     const accepted = await acceptA2aOpenTurn({
       contextKey: a2aContextKey(call.grantId, exchange.contextStoredId),
       publicationId: call.open.publicationId,
+      ...(declaredVisitorKey ? { visitorKey: declaredVisitorKey } : {}),
       now,
     });
     if (!accepted.accepted) {
@@ -528,6 +539,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         // Agent or person, as the caller says, for the contact it becomes and
         // nothing else (`caller-declaration.ts`).
         ...(callerDeclaration ? { callerDeclaration } : {}),
+        // The key the conversation's contact is filed under, when it began
+        // with a declared visitor id. The same: a contact and nothing else.
+        ...(accepted.visitorKey ? { visitorKey: accepted.visitorKey } : {}),
         event: {
           kind: "message",
           peerMessageId: message.messageId,

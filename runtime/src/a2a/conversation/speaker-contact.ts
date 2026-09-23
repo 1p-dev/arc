@@ -22,10 +22,16 @@
  *                a subject id, so the two can never collide and the address
  *                itself says which it is.
  *   `open-link`  a caller on a public link. The address is
+ *                `<publicationId>/v.<digest>` when the conversation began
+ *                with a declared visitor id (`../open/visitor-declaration.ts`:
+ *                a keyed digest, never the id), so a returning visitor is one
+ *                contact across conversations and two publications never
+ *                share one. Without a declaration it is
  *                `<publicationId>/<visitor id>`, where the visitor id is the
  *                stored digest of the conversation id this instance issued
- *                (`../open/visitor-ids.ts`): one contact per conversation
- *                until the web SDK brings a browser key.
+ *                (`../open/visitor-ids.ts`): one contact per conversation.
+ *                Which of the two is in the contact's metadata (`visitorKey`),
+ *                and the `v.` in the address says it too.
  *
  * ONE TRUST BIT. An `a2a` channel is created verified, by the platform, only
  * when it carries a real subject id AND arrived on a request this instance
@@ -67,6 +73,7 @@ import type { Contact, ContactKind } from "../../flowdown/runtime/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { UNNAMED_REMOTE_HUMAN_DISPLAY_NAME } from "../../sessions/remote-author.js";
 import { a2aGranteeLabel } from "../open/types.js";
+import { A2A_OPEN_DECLARED_VISITOR_KEY_MARK, isA2aOpenDeclaredVisitorKey } from "../open/visitor-declaration.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant } from "../store/types.js";
@@ -109,6 +116,12 @@ export type A2aSpeaker =
       grant: A2aGrant;
       /** The stored digest of the conversation id this instance issued. */
       visitorId: string;
+      /**
+       * The conversation's bound key for a declared visitor id, `v.<digest>`
+       * (`../open/visitor-declaration.ts`). Keys the contact in place of the
+       * conversation when present.
+       */
+      visitorKey?: string;
       /** What the caller declared itself (`../open/caller-declaration.ts`). Undeclared is a person. */
       declared?: "agent" | "person";
     };
@@ -138,9 +151,12 @@ export function isA2aFallbackContactAddress(address: string): boolean {
   return address.slice(address.indexOf("/") + 1).startsWith(FALLBACK_KEY_MARK);
 }
 
-/** The address of a caller on a public link. */
-export function openLinkContactAddress(publicationId: string, visitorId: string): string {
-  return `${publicationId}/${visitorId}`;
+/**
+ * The address of a caller on a public link: its conversation's digest, or the
+ * `v.` key of the visitor id it declared.
+ */
+export function openLinkContactAddress(publicationId: string, key: string): string {
+  return `${publicationId}/${key}`;
 }
 
 /**
@@ -158,10 +174,23 @@ function a2aAutoContactName(claimedName: string, connection: string): string {
  * What a public-link caller is called when first filed. A short, stable suffix
  * so two visitors are two names in a list; the first hex of a digest is what
  * the logs already call a conversation by (`open/visitor-ids.ts`), so it
- * reveals nothing the journal does not.
+ * reveals nothing the journal does not. For a declared visitor id it is the
+ * start of the keyed digest, which reveals nothing either.
+ *
+ * Takes the address's key, either kind, so the cleanup can work the name out
+ * again from the address alone.
  */
-function openLinkAutoContactName(visitorId: string): string {
-  return `${OPEN_LINK_CONTACT_NAME} ${visitorId.slice(0, 6)}`;
+function openLinkAutoContactName(key: string): string {
+  const digest = isA2aOpenDeclaredVisitorKey(key) ? key.slice(A2A_OPEN_DECLARED_VISITOR_KEY_MARK.length) : key;
+  return `${OPEN_LINK_CONTACT_NAME} ${digest.slice(0, 6)}`;
+}
+
+/** The publication and the key in an `open-link` address. */
+export function parseOpenLinkContactAddress(address: string): { publicationId: string; key: string } | null {
+  const slash = address.indexOf("/");
+  return slash > 0 && slash < address.length - 1
+    ? { publicationId: address.slice(0, slash), key: address.slice(slash + 1) }
+    : null;
 }
 
 /**
@@ -184,8 +213,8 @@ export function autoContactDisplayName(contact: Contact): string | null {
   }
   if (channel === OPEN_LINK_CONTACT_CHANNEL) {
     const address = contact.channels.find((row) => row.channel === OPEN_LINK_CONTACT_CHANNEL)?.address;
-    const visitorId = address?.slice(address.indexOf("/") + 1);
-    return visitorId ? openLinkAutoContactName(visitorId) : null;
+    const parsed = address ? parseOpenLinkContactAddress(address) : null;
+    return parsed ? openLinkAutoContactName(parsed.key) : null;
   }
   return null;
 }
@@ -270,7 +299,8 @@ async function resolveOpenLinkSpeaker(
   speaker: Extract<A2aSpeaker, { channel: typeof OPEN_LINK_CONTACT_CHANNEL }>,
 ): Promise<A2aSpeakerContact | undefined> {
   const publicationId = speaker.grant.publicationId;
-  const address = openLinkContactAddress(publicationId, speaker.visitorId);
+  const key = speaker.visitorKey ?? speaker.visitorId;
+  const address = openLinkContactAddress(publicationId, key);
   const held = findChannelContactRef({ channel: OPEN_LINK_CONTACT_CHANNEL, address });
   if (held) {
     return toSpeakerContact(held);
@@ -280,12 +310,15 @@ async function resolveOpenLinkSpeaker(
     channel: OPEN_LINK_CONTACT_CHANNEL,
     address,
     create: {
-      displayName: openLinkAutoContactName(speaker.visitorId),
+      displayName: openLinkAutoContactName(key),
       kind: REMOTE_PARTY_CONTACT_KIND,
       isAgent: speaker.declared === "agent",
       metadata: {
         claimedName: OPEN_LINK_CONTACT_NAME,
         declared: speaker.declared ?? null,
+        // Which key the address holds, for the later site-key work: a visitor
+        // id the caller declared, or the conversation. Neither is verified.
+        visitorKey: speaker.visitorKey ? "declared" : "conversation",
         connection: {
           channel: OPEN_LINK_CONTACT_CHANNEL,
           publicationId,
