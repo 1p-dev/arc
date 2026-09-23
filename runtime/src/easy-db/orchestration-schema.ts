@@ -1549,6 +1549,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // columns, so the next peer picture may fill it. Null with no picture, and
   // on a row filed before this column, which reads as the peer's.
   migrateAddColumn(db, "contacts", "avatarSource", "TEXT");
+  // One line about who this is ("Head of design at Acme"), shown under the
+  // name. The operator's own card uses it as the line under their name in the
+  // sidebar (`flowdown/runtime/operator-card.ts`). Null when there is none.
+  migrateAddColumn(db, "contacts", "description", "TEXT");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

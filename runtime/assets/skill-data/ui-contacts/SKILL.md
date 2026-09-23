@@ -14,6 +14,8 @@ The directory of people the assistant can reach -- names, channels (phone, email
 
 Each contact wears a face: the picture it has, else a plain person icon for a person and a generated face for an agent. The operator sets or removes a contact's picture by hand in the contact's editor (click the face). You cannot set a picture; if asked, point them to the face in the editor. A picture the operator chose is kept even when a connected agent later shows a different one.
 
+The operator's own card (their name, description line and picture, as they appear in chats and to connections) is pinned above the lists in every project and has no Delete: point them there when they want to change their name or picture.
+
 The page has no search box of its own: the top bar's box filters the open list, and one query covers both names and tags, so searching `ui` finds someone tagged `ui` as well as someone called that. The pill row under the title chooses which list is shown; **Add contact** sits beside the page title.
 
 ## Acting on this page

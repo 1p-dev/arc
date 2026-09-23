@@ -102,7 +102,15 @@ type Contact = {
   avatarRef?: string | null;
   /** Who filed the picture: a peer, or the operator (whose upload only they remove). */
   avatarSource?: "peer" | "operator";
+  /** One line about who this is, shown under the name. */
+  description?: string | null;
   isPrimary: boolean;
+  /**
+   * The operator's own card (the runtime's rule: the primary operator in the
+   * main list). It holds their name, description and picture, so it can be
+   * edited but never deleted, demoted or re-kinded.
+   */
+  operatorCard?: boolean;
   metadata: Record<string, unknown> | null;
   tags: string[];
   channels: ContactChannel[];
@@ -256,6 +264,20 @@ export default function Contacts() {
   // list longer than one read, or a project scope that hides its list.
   const [linkedContact, setLinkedContact] = useState<Contact | null>(null);
   const linkedContactReadRef = useRef<string | null>(null);
+  // The operator's own card, read by itself: contacts are scoped by their list,
+  // and this card belongs to every project (operator ruling, 2026-09-23), so it
+  // is shown above the lists whatever the scope hides.
+  const [operatorCard, setOperatorCard] = useState<Contact | null>(null);
+  const refreshOperatorCard = useCallback(async () => {
+    try {
+      const data = await gwCall<{ contact?: Contact }>(gw, "contacts.operator.get");
+      setOperatorCard(data.contact ?? null);
+    } catch {
+      // An older runtime without the method: the card still shows in its list.
+      setOperatorCard(null);
+    }
+  }, [gw]);
+  useEffect(() => { void refreshOperatorCard(); }, [refreshOperatorCard]);
   useEffect(() => {
     if (linkedListId) setActiveListId(linkedListId);
     if (linkedContactId) setEditingContactId(linkedContactId);
@@ -353,8 +375,9 @@ export default function Contacts() {
   const editingContact = useMemo(
     () =>
       contacts.find((c) => c.id === editingContactId)
-      ?? (linkedContact && linkedContact.id === editingContactId ? linkedContact : null),
-    [contacts, editingContactId, linkedContact],
+      ?? (linkedContact && linkedContact.id === editingContactId ? linkedContact : null)
+      ?? (operatorCard && operatorCard.id === editingContactId ? operatorCard : null),
+    [contacts, editingContactId, linkedContact, operatorCard],
   );
 
   return (
@@ -406,6 +429,10 @@ export default function Contacts() {
             </div>
           );
         })()}
+
+        {operatorCard ? (
+          <OperatorCardStrip contact={operatorCard} onOpen={() => setEditingContactId(operatorCard.id)} />
+        ) : null}
 
         {/* Lists row: the list tabs and New list share the same rounded-full
             pill geometry so the row reads as one toolbar. Add contact sits in
@@ -536,8 +563,8 @@ export default function Contacts() {
               contact={editingContact}
               gw={gw}
               onClose={() => setEditingContactId(null)}
-              onPictureChanged={() => { void refreshContacts(); }}
-              onSaved={() => { setEditingContactId(null); refreshContacts(); }}
+              onPictureChanged={() => { void refreshContacts(); void refreshOperatorCard(); }}
+              onSaved={() => { setEditingContactId(null); refreshContacts(); void refreshOperatorCard(); }}
               onDeleted={() => { setEditingContactId(null); refreshContacts(); }}
             />
           )}
@@ -583,6 +610,31 @@ export default function Contacts() {
 // Contact card
 // ---------------------------------------------------------------------------
 
+/**
+ * The operator's own card, pinned above the lists in every project scope: the
+ * name, description and picture here are how the operator appears in chats and
+ * to their connections, and Admin > User links here to edit them.
+ */
+function OperatorCardStrip({ contact, onOpen }: { contact: Contact; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      data-operator-card={contact.id}
+      onClick={onOpen}
+      className="flex w-full max-w-md items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left transition-colors hover:border-primary/50"
+    >
+      <ContactFace contact={contact} className="h-9 w-9 shrink-0 rounded-full object-cover" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{contact.displayName}</span>
+        {contact.description ? (
+          <span className="block truncate text-xs text-muted-foreground">{contact.description}</span>
+        ) : null}
+      </span>
+      <span className="shrink-0 text-xs text-muted-foreground">Your card</span>
+    </button>
+  );
+}
+
 function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => void }) {
   const channels = contact.channels ?? [];
   const handle = contactHandle(contact);
@@ -609,8 +661,11 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
           <div className="font-medium text-sm truncate" title={contact.displayName}>
             {contact.displayName}
           </div>
+          {contact.description ? (
+            <div className="text-xs text-muted-foreground truncate" title={contact.description}>{contact.description}</div>
+          ) : null}
           <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <span data-contact-party={contact.id}>{contact.isAgent ? "Agent" : "Person"}</span>
+            <span data-contact-party={contact.id}>{contact.operatorCard ? "You" : contact.isAgent ? "Agent" : "Person"}</span>
             {handle ? <ContactHandle handle={handle} /> : null}
           </div>
         </div>
@@ -694,6 +749,8 @@ function ContactEditor({
     avatarSource: contact.avatarSource,
   }));
   const [displayName, setDisplayName] = useState(contact.displayName);
+  const [description, setDescription] = useState(contact.description ?? "");
+  const operatorCard = contact.operatorCard === true;
   const [kind, setKind] = useState<ContactKind>(contact.kind);
   const [isAgent, setIsAgent] = useState(contact.isAgent === true);
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
@@ -728,6 +785,7 @@ function ContactEditor({
 
   const metaDirty =
     displayName !== contact.displayName ||
+    description !== (contact.description ?? "") ||
     kind !== contact.kind ||
     isAgent !== (contact.isAgent === true) ||
     isPrimary !== contact.isPrimary ||
@@ -795,6 +853,7 @@ function ContactEditor({
         run: () => gwCall(gw, "contacts.update", {
           id: contact.id,
           displayName: displayName.trim(),
+          description: description.trim() || null,
           kind,
           isAgent,
           isPrimary,
@@ -910,7 +969,9 @@ function ContactEditor({
               </div>
             )}
             <SheetDescription>
-              Edit details and channels. Changes are applied when you click <strong>Save</strong>.
+              {operatorCard
+                ? <>This is your own card: its name, description and picture are how you appear in chats and to your connections. Changes are applied when you click <strong>Save</strong>.</>
+                : <>Edit details and channels. Changes are applied when you click <strong>Save</strong>.</>}
             </SheetDescription>
           </div>
         </div>
@@ -929,10 +990,20 @@ function ContactEditor({
                 onChange={(e) => setDisplayName(e.target.value)}
               />
             </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="contact-description">Description</Label>
+              <Input
+                id="contact-description"
+                placeholder={operatorCard ? "e.g. Head of AI" : "One line about who this is"}
+                maxLength={200}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label htmlFor="contact-kind">Kind</Label>
-                <Select value={kind} onValueChange={(v) => setKind(v as ContactKind)}>
+                <Select value={kind} onValueChange={(v) => setKind(v as ContactKind)} disabled={operatorCard}>
                   <SelectTrigger id="contact-kind">
                     <SelectValue />
                   </SelectTrigger>
@@ -950,6 +1021,7 @@ function ContactEditor({
                     id="contact-primary"
                     checked={isPrimary}
                     onCheckedChange={setIsPrimary}
+                    disabled={operatorCard}
                   />
                   <Label htmlFor="contact-primary" className="cursor-pointer text-sm font-normal">
                     Primary {kind} for this list
@@ -1047,14 +1119,17 @@ function ContactEditor({
       </div>
 
       <SheetFooter className="mt-6 pt-4 border-t border-border gap-2 sm:gap-2">
-        <Button
-          variant="outline"
-          className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
-          onClick={deleteContact}
-        >
-          <Trash2 className="w-4 h-4 mr-1" />
-          Delete contact
-        </Button>
+        {/* The operator's own card is never deleted (the runtime refuses it too). */}
+        {operatorCard ? <span className="sm:mr-auto" /> : (
+          <Button
+            variant="outline"
+            className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
+            onClick={deleteContact}
+          >
+            <Trash2 className="w-4 h-4 mr-1" />
+            Delete contact
+          </Button>
+        )}
         <Button variant="outline" onClick={onClose}>Cancel</Button>
         <Button onClick={save} disabled={saving}>
           {saving ? "Saving…" : "Save"}

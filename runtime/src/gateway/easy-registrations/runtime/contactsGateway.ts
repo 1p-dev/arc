@@ -10,6 +10,7 @@
 //   contacts.{list,get,create,update,delete,findByAddress}
 //   contacts.channels.{add,update,delete}
 //   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
+//   contacts.operator.get             (the operator's own card, in every project)
 //
 // Permissions: today these are open to any authenticated UI client
 // (same trust level as other UI-call methods like operator.setConfig).
@@ -35,10 +36,12 @@ import {
   type ListContactsFilter,
   MAIN_LIST_ID,
   OPERATOR_VERIFIER,
+  OperatorCardProtectedError,
   updateChannel,
   updateContact,
   updateContactList,
 } from "../../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../../flowdown/runtime/operator-card.js";
 import type { ContactKind } from "../../../flowdown/runtime/types.js";
 import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
@@ -58,6 +61,14 @@ export function registerContactsGateway(api: EasyPluginApi): void {
   const register = (
     api as unknown as { registerGatewayMethod: (m: string, h: GatewayMethodHandler) => void }
   ).registerGatewayMethod.bind(api);
+
+  // The operator's own card exists from boot (`operator-card.ts`). Every read of
+  // it ensures it again, so a failure here costs nothing but this line.
+  try {
+    ensureOperatorCard();
+  } catch (error) {
+    api.logger.warn(`[contacts] operator card could not be ensured at boot: ${(error as Error).message}`);
+  }
 
   // --------------------------- LISTS ---------------------------------
 
@@ -219,6 +230,7 @@ export function registerContactsGateway(api: EasyPluginApi): void {
         displayName,
         kind,
         isPrimary: params?.isPrimary === true,
+        ...(typeof params?.description === "string" ? { description: params.description } : {}),
         metadata: isPlainObject(params?.metadata) ? params.metadata : null,
         tags,
       });
@@ -251,6 +263,9 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       if (typeof params?.listId === "string") {
         patch.listId = params.listId;
       }
+      if (typeof params?.description === "string" || params?.description === null) {
+        patch.description = params.description;
+      }
       if (Array.isArray(params?.tags)) {
         patch.tags = (params.tags as unknown[]).filter((t): t is string => typeof t === "string");
       }
@@ -263,6 +278,9 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       }
       ok(respond, { contact });
     } catch (e) {
+      if (e instanceof OperatorCardProtectedError) {
+        return fail(respond, e.code, e.message);
+      }
       fail(respond, "update_failed", (e as Error).message);
     }
   });
@@ -272,7 +290,15 @@ export function registerContactsGateway(api: EasyPluginApi): void {
     if (!id) {
       return fail(respond, "missing_field", "id is required");
     }
-    const removed = deleteContact(id);
+    let removed: boolean;
+    try {
+      removed = deleteContact(id);
+    } catch (e) {
+      if (e instanceof OperatorCardProtectedError) {
+        return fail(respond, e.code, e.message);
+      }
+      throw e;
+    }
     if (!removed) {
       return fail(respond, "not_found", `Contact '${id}' not found`);
     }
@@ -464,6 +490,14 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       return fail(respond, result.error, result.message);
     }
     ok(respond, { contact: result.contact });
+  });
+
+  // The operator's own card (`flowdown/runtime/operator-card.ts`), whatever
+  // project the page is scoped to: contacts are scoped by their LIST, and the
+  // card belongs to every project, so it is read by itself rather than through
+  // the main list's scope. Ensured on the read, so it is never absent.
+  register("contacts.operator.get", async ({ respond }) => {
+    ok(respond, { contact: ensureOperatorCard() });
   });
 }
 
