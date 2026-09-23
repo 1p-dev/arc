@@ -87,13 +87,13 @@ async function assignProjectWithOneRetry(
   projectId: string,
 ): Promise<SessionProjectAssignment[]> {
   try {
-    return await sessionIndexSetProjectIdsAsync(sessionKeys, projectId);
+    return await sessionIndexSetProjectIdsAsync(sessionKeys, projectId, { withTeams: true });
   } catch (error) {
     if (!isSqliteBusyError(error)) {
       throw error;
     }
     await new Promise((resolve) => setTimeout(resolve, PROJECT_ASSIGNMENT_RETRY_PAUSE_MS));
-    return await sessionIndexSetProjectIdsAsync(sessionKeys, projectId);
+    return await sessionIndexSetProjectIdsAsync(sessionKeys, projectId, { withTeams: true });
   }
 }
 
@@ -110,6 +110,11 @@ function projectChangeNoticeText(previousProjectName: string | null, projectName
 
 /**
  * Authoritative plugin-side chat reassignment path.
+ *
+ * A chat moves with its team: the lead and every helper chat under the same
+ * root, whichever of them was named (`sessionIndexTeamKeys`). The team is one
+ * assignment, so a failure moves none of it, and every moved chat gets the
+ * notice and the change event a single moved chat gets.
  *
  * The project store and session index move first. Every changed chat then has
  * its project-sensitive skill state cleared and receives a durable transcript
@@ -171,9 +176,11 @@ export async function changeSessionProjects(sessionKeys: string[], projectId: st
   return changed;
 }
 
+/** One chat's move, which carries its team; answers that chat's own change. */
 export async function changeSessionProject(
   sessionKey: string,
   projectId: string,
 ): Promise<SessionProjectChange | null> {
-  return (await changeSessionProjects([sessionKey], projectId))[0] ?? null;
+  const key = sessionKey.trim();
+  return (await changeSessionProjects([key], projectId)).find((change) => change.sessionKey === key) ?? null;
 }

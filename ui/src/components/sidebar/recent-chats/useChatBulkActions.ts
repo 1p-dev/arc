@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { GatewayContext } from "@/gateway/store";
 import { chatTitleOrDefault } from "@/components/session-helpers";
+import { chatProjectMoveMessage, chatsLeavingProject, movedChatKeys } from "@/lib/chat-project-move";
 import {
   moveChatToTrash,
   permanentlyDeleteChat,
@@ -171,18 +172,17 @@ export function useChatBulkActions({
     if (!response.ok) {
       throw new Error(response.error?.message ?? "The project move could not be completed.");
     }
+    return movedChatKeys(response.payload);
   }, [gw]);
 
   const moveSelection = useCallback(async (destinationId: string) => {
     setSelectionBusyAction("move");
     try {
       const chats = await verifiedSelectedChats();
-      await requestChatProjectMove(
-        chats.map((chat) => chat.sessionKey),
-        destinationId,
-      );
-      toast.success(chats.length === 1 ? "Chat moved to project" : `${chats.length} chats moved to project`);
-      const movedKeys = chats.map((chat) => chat.sessionKey);
+      const requestedKeys = chats.map((chat) => chat.sessionKey);
+      const moved = await requestChatProjectMove(requestedKeys, destinationId);
+      toast.success(chatProjectMoveMessage(requestedKeys, moved));
+      const movedKeys = chatsLeavingProject(requestedKeys, moved);
       removeRecentLocal(movedKeys);
       removeFolderLocal(movedKeys);
       clearSelection();
@@ -208,10 +208,11 @@ export function useChatBulkActions({
   ) => {
     setBusyKeys((previous) => new Set(previous).add(sessionKey));
     try {
-      await requestChatProjectMove([sessionKey], destinationId);
-      toast.success("Chat moved to project");
-      removeRecentLocal([sessionKey]);
-      removeFolderLocal([sessionKey]);
+      const moved = await requestChatProjectMove([sessionKey], destinationId);
+      toast.success(chatProjectMoveMessage([sessionKey], moved));
+      const movedKeys = chatsLeavingProject([sessionKey], moved);
+      removeRecentLocal(movedKeys);
+      removeFolderLocal(movedKeys);
       refetch();
     } catch (error) {
       toast.error(errorMessage(error, "The chat could not be moved."));

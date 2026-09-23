@@ -16,6 +16,11 @@ describe("projects skill", () => {
     expect(skill).toContain("does not discover or cascade related work automatically");
   });
 
+  it("says a chat's team moves with it", () => {
+    expect(skill).toContain("A chat's team moves with it");
+    expect(skill).toContain("every helper chat under the same root");
+  });
+
   it("prices the visibility marks so no agent spends the prompt by accident", () => {
     expect(skill).toContain("Visibility is prompt budget");
     expect(skill).toContain("15-30 tokens of every prompt");

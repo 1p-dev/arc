@@ -1,4 +1,4 @@
-import { sessionIndexGet } from "../../chat-catalog/session-index.js";
+import { sessionIndexGet, sessionIndexTeamKeys } from "../../chat-catalog/session-index.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { changeSessionProjects } from "../../sessions/session-project-change.js";
 
@@ -30,7 +30,7 @@ export function createProjectSessionsTool() {
     name: "project_sessions",
     label: "Project Chats",
     description:
-      "Inspect or assign up to 500 existing chats to one project by exact session key. Assignments update the authoritative project store and session index, clear each moved chat's session-loaded skills and skill snapshot, and append a model-visible system notice without starting a turn. Use dry_run to preview a batch; results include each chat's previous project so a move can be reversed. Operator-only.",
+      "Inspect or assign up to 500 existing chats to one project by exact session key. A chat moves with its team: its lead and every helper chat under the same root move too, and are listed with `withTeam: true`. Assignments update the authoritative project store and session index, clear each moved chat's session-loaded skills and skill snapshot, and append a model-visible system notice without starting a turn. Use dry_run to preview a batch; results include each chat's previous project so a move can be reversed. Operator-only.",
     parameters: {
       type: "object",
       properties: {
@@ -98,7 +98,22 @@ export function createProjectSessionsTool() {
         const projectId = resolveProjectIdByIdOrName(projectValue);
         const project = getProject(projectId)!;
         const dryRun = raw.dry_run === true;
-        const changedCount = before.filter((item) => item.previousProjectId !== projectId).length;
+        // The team members the move carries along, so a dry run previews them
+        // and a real move reports them. The write recomputes the team itself.
+        const requested = new Set(keys);
+        const teamOnly = sessionIndexTeamKeys(keys)
+          .filter((sessionKey) => !requested.has(sessionKey))
+          .map((sessionKey) => {
+            const previousProjectId = getSessionProjectId(sessionKey);
+            return {
+              sessionKey,
+              title: sessionIndexGet(sessionKey)?.title ?? null,
+              previousProjectId,
+              previousProjectName: getProject(previousProjectId)?.name ?? null,
+              withTeam: true,
+            };
+          });
+        const changedCount = [...before, ...teamOnly].filter((item) => item.previousProjectId !== projectId).length;
         let changes: Awaited<ReturnType<typeof changeSessionProjects>> = [];
         if (!dryRun) {
           changes = await changeSessionProjects(keys, projectId);
@@ -123,7 +138,7 @@ export function createProjectSessionsTool() {
                           .filter((item) => item.notice?.ok === false)
                           .map((item) => ({ sessionKey: item.sessionKey, error: item.notice.error })),
                       }),
-                  sessions: before.map((item) => ({ ...item, projectId })),
+                  sessions: [...before, ...teamOnly].map((item) => ({ ...item, projectId })),
                 },
                 null,
                 2,
