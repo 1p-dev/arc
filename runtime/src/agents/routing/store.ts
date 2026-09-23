@@ -692,10 +692,7 @@ export async function rewriteStoredModelChains(
   return changed ?? 0;
 }
 
-function rewriteListRef(
-  raw: string,
-  rewrite: (models: readonly string[]) => string[] | undefined,
-): string | undefined {
+function rewriteListRef(raw: string, rewrite: (models: readonly string[]) => string[] | undefined): string | undefined {
   const use = parseJson<RoutingListRef>(raw);
   if (!use || !("models" in use) || !Array.isArray(use.models)) {
     return undefined;

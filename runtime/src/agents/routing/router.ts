@@ -1199,7 +1199,11 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
     if (!isLiveVoiceActivation || liveVoiceRouteHasPriority(ctx)) {
       // Activations are short-lived and never rewritten in the store, so a
       // superseded model in one is replaced in memory only.
-      const chain = resolveListRef({ use: supersedeListRef(activation.use) ?? activation.use, compiled, where: "activation" });
+      const chain = resolveListRef({
+        use: supersedeListRef(activation.use) ?? activation.use,
+        compiled,
+        where: "activation",
+      });
       if (chain && chain.refs.length > 0) {
         return toResolved({
           chain,
