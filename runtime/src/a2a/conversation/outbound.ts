@@ -41,6 +41,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { UNNAMED_REMOTE_HUMAN_WIRE_NAME } from "../../sessions/remote-author.js";
+import { indexTranscriptMessage } from "../../sessions/session-index-message.js";
 import { withoutA2aWorkspaceLinksLeft } from "../files/workspace-links-crossing.js";
 import { a2aOperatorPicturePath, a2aOwnAgentPicturePath } from "../profile/own-picture.js";
 import { projectForPeer } from "../projection/public.js";
@@ -373,9 +374,14 @@ export async function sendA2aConversationMessage(params: {
   // belongs to the agent doing the SENDING, and a user row in an agent's own
   // transcript reads as somebody having prompted it; its outgoing words are a
   // teammate message and the tool that sent them records them as one.
-  const { entry, storePath } = loadSessionEntry(params.sessionKey);
+  //
+  // AND IT IS COUNTED WHERE A LOCAL CHAT'S TURN IS. No run writes this row, so
+  // no `before_message_write` hook sees it; the catalogue hears of it from the
+  // same function that hook calls, or the chat stays at no messages and the
+  // sidebar never lists it (`sessions/session-index-message.ts`).
+  const { entry, storePath, canonicalKey } = loadSessionEntry(params.sessionKey);
   if (chat.kind === "imported_agent" && entry?.sessionId) {
-    appendUserTranscriptMessage({
+    const written = appendUserTranscriptMessage({
       message: params.localText ?? params.text,
       savedImages: [],
       sessionKey: params.sessionKey,
@@ -390,6 +396,17 @@ export async function sendA2aConversationMessage(params: {
       timestamp: now(),
       createIfMissing: true,
     });
+    // A retried send finds its key already in the file and writes nothing, so
+    // it has nothing to count either.
+    if (written.ok && written.messageId && written.message) {
+      indexTranscriptMessage({
+        sessionKey: canonicalKey,
+        agentId: context.localAgentId,
+        message: written.message,
+        logger: log,
+        source: "a2a outbound",
+      });
+    }
   }
 
   // THE FILES, BEFORE A HOP IS SPENT ON A MESSAGE THAT MAY NOT LEAVE. The person's row is already in
