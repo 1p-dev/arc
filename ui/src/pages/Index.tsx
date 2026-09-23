@@ -1393,7 +1393,7 @@ export default function Dashboard() {
                       {/* The asterisk marks this as a footnote to the
                           composer above it: the same box, a different
                           thing on the other end of it. */}
-                      <span aria-hidden="true" className="ml-0.5 align-super text-[9px]">
+                      <span aria-hidden="true" className="ml-0.5 align-super text-[9px] leading-none">
                         *
                       </span>
                     </button>

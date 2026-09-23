@@ -62,7 +62,10 @@ export function BelowComposerRow({
       ) : (
         <SharedChatComposerNotice className="min-w-0 flex-1 basis-64" />
       )}
-      {footnote ? <div className="ml-auto shrink-0">{footnote}</div> : null}
+      {/* The same 16px first line as the notice beside it (text-xs, leading-4),
+          so the two read as one line: a superscript in the footnote must not
+          make its line box taller than the notice's. */}
+      {footnote ? <div className="ml-auto flex h-4 shrink-0 items-center leading-4">{footnote}</div> : null}
     </div>
   );
 }
