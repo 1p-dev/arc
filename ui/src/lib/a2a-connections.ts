@@ -46,6 +46,10 @@ export const A2A_RPC = {
   openResume: "a2a.open.resume",
   openRotate: "a2a.open.rotate",
   openClose: "a2a.open.close",
+  chatInviteCreate: "a2a.chat.invite.create",
+  chatInviteList: "a2a.chat.invite.list",
+  chatInviteRevoke: "a2a.chat.invite.revoke",
+  chatJoin: "a2a.chat.join",
 } as const;
 
 /**
@@ -343,6 +347,24 @@ export type A2aOpenCreateResult = { open: A2aOpenPublicationRow; opened: boolean
 export type A2aOpenConfirmResult = { open: A2aOpenPublicationRow; url: string };
 export type A2aOpenRotateResult = { open: A2aOpenPublicationRow; url: string; endedConversations: number };
 export type A2aOpenCloseResult = { publicationId: string; revokedGrant: boolean };
+
+/** One chat invite, as the runtime lists it. No token: the link is in the create answer only. */
+export type A2aChatInviteRow = {
+  inviteId: string;
+  sessionKey: string;
+  publicationId: string;
+  hostAgentId?: string;
+  state: "live" | "revoked" | "expired" | "used_up";
+  uses: number;
+  maxUses?: number;
+  expiresAtMs: number;
+  revokedAtMs?: number;
+  createdAtMs: number;
+};
+/** The link is here and nowhere else: it is not shown again. */
+export type A2aChatInviteCreateResult = { invite: A2aChatInviteRow; url: string };
+/** The new direct chat that holds the joined conversation. */
+export type A2aChatJoinResult = { sessionKey: string; importedAgentId: string; agentName?: string };
 export type A2aGrantRevokeResult = { grant: A2aGrantRow };
 export type A2aImportedListResult = {
   imported: A2aImportedAgentRow[];
@@ -796,6 +818,9 @@ export const A2A_TRANSFER_ENTRY_TYPE = "a2a-transfer";
  * reason as a token for a surface that wants to say it differently.
  */
 export const A2A_UNDELIVERED_ENTRY_TYPE = "a2a-undelivered";
+
+/** Somebody from another installation joined this hosted chat with an invite (the team room). */
+export const A2A_CHAT_JOINED_ENTRY_TYPE = "a2a-chat-joined";
 
 export type A2aTransferCardNotice = {
   side: "receiver" | "sender";

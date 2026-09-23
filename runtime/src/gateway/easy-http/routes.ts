@@ -35,6 +35,7 @@ import {
   a2aProtocolHttpHandler,
   configureA2aProtocolRoute,
 } from "../../a2a/http/protocol-route.js";
+import { admitA2aChatJoin } from "../../a2a/invites/join-host.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
@@ -232,6 +233,10 @@ export function installEasyHttpRoutes(): void {
   // and a public link's stream therefore carries none by construction.
   configureA2aProtocolRoute({
     admitContext: admitA2aHostedContext,
+    // The team room's door: a first message carrying an invite's token lands in
+    // the invited chat, or is refused. The paired route alone, because only a
+    // grant holder may join; the open route has no grant of its own to bring.
+    joinChat: admitA2aChatJoin,
     stopLocalTurn,
     offeredFiles: a2aOfferedFilesFor,
   });

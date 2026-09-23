@@ -1,5 +1,6 @@
 import { GrantsSection } from "@/components/connections/GrantsSection";
 import { ImportedAgentsSection } from "@/components/connections/ImportedAgentsSection";
+import { JoinChatSection } from "@/components/connections/JoinChatSection";
 import { IncomingRequestsSection } from "@/components/connections/IncomingRequestsSection";
 import { OpenLinksSection } from "@/components/connections/OpenLinksSection";
 import { PeopleSection } from "@/components/connections/PeopleSection";
@@ -54,6 +55,7 @@ export function ConnectionsPanels({
         <RequestAccessSection requests={data.requests} {...lookups} />
         <ImportedAgentsSection imported={data.imported} {...lookups} />
         <GrantsSection direction="import" grants={data.grants} {...lookups} />
+        <JoinChatSection />
       </TabsContent>
       <TabsContent value="publicLinks" className="mt-0 space-y-8">
         <OpenLinksSection open={data.open} publications={data.publications} onChanged={onChanged} />

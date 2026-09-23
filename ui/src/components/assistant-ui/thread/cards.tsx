@@ -28,6 +28,7 @@ import {
   readA2aPairCardProfile,
 } from "@/components/chat/A2aPairCard";
 import {
+  A2A_CHAT_JOINED_ENTRY_TYPE,
   A2A_DELIVERY_ENTRY_TYPE,
   A2A_TRANSFER_ENTRY_TYPE,
   A2A_UNDELIVERED_ENTRY_TYPE,
@@ -2301,6 +2302,11 @@ export function SystemNoticeCard(
   // hurry it along and it arrives on their next check in.
   if (system.type === A2A_UNDELIVERED_ENTRY_TYPE) {
     return <SystemNoticeStrip severity="warn" text={text} role="status" />;
+  }
+  // Somebody from another installation joined this hosted chat with an invite.
+  // One quiet line, the runtime's own words, naming the contact they are here.
+  if (system.type === A2A_CHAT_JOINED_ENTRY_TYPE) {
+    return <SystemNoticeStrip severity="info" text={text} role="status" />;
   }
   if (system.type === "session-input-failed") {
     return (

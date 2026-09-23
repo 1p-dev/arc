@@ -283,7 +283,7 @@ export function installCoreAgentTools(): void {
     api.runtime.sessionInput.deliver(params);
 
   // --- Agent tools ---
-  api.registerTool((_ctx: any) => createA2aConnectionsTool());
+  api.registerTool((ctx: any) => createA2aConnectionsTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((ctx: any) => createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((_ctx: any) => createJobCloseTool());
   api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake, sessionInputForWake));

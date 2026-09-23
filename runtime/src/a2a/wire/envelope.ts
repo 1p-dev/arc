@@ -181,6 +181,13 @@ export type A2aWireEnvelope = {
    * `readEasyWireReceipt` instead, which says why it did not.
    */
   receipt?: A2aWireReceipt;
+  /**
+   * An invitation to join one hosted chat, on the FIRST message of a new
+   * conversation (`a2a/invites/`). The token the host minted, carried here and
+   * never in the text, so it is never a word a person or a model reads and it
+   * rides only the grant's own signed request. Absent on every other message.
+   */
+  join?: string;
 };
 
 export type A2aWireEnvelopeRead =
@@ -195,6 +202,28 @@ export type A2aWireEnvelopeRead =
       reason: "absent" | "malformed" | "unsupported_version";
       observedVersion?: number;
     };
+
+/** The bound on a join token: what the host mints (43 base64url characters) with room to spare. */
+export const A2A_JOIN_TOKEN_MAX_CHARS = 256;
+const JOIN_TOKEN_SHAPE = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * A usable join token, or nothing.
+ *
+ * Refused rather than repaired, like a subject id: a token is a key, and a
+ * repaired one names another invite. Bounded before anything hashes it.
+ */
+export function readA2aWireJoinToken(value: unknown): string | undefined {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > A2A_JOIN_TOKEN_MAX_CHARS ||
+    !JOIN_TOKEN_SHAPE.test(value)
+  ) {
+    return undefined;
+  }
+  return value;
+}
 
 /**
  * How long a peer's label for a person or an agent may be, and what it may
@@ -268,6 +297,9 @@ export function readEasyWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
   // must not lose its author over the second. A caller whose behaviour depends
   // on the receipt asks `readEasyWireReceipt`, which says why it did not read.
   const receipt = readA2aWireReceipt(row.receipt);
+  // The same for a join token: one that cannot be read is no join, and the
+  // host then answers the message as the ordinary one it otherwise is.
+  const join = readA2aWireJoinToken(row.join);
   return {
     ok: true,
     envelope: {
@@ -276,6 +308,7 @@ export function readEasyWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
       ...(contextId ? { contextId } : {}),
       ...(chain ? { chain } : {}),
       ...(receipt.ok ? { receipt: receipt.receipt } : {}),
+      ...(join ? { join } : {}),
     },
   };
 }
@@ -289,6 +322,7 @@ export function writeEasyWireEnvelope(envelope: Omit<A2aWireEnvelope, "version">
       ...(envelope.contextId ? { contextId: envelope.contextId } : {}),
       ...(envelope.chain ? { chain: envelope.chain } : {}),
       ...(envelope.receipt ? { receipt: writeA2aWireReceipt(envelope.receipt) } : {}),
+      ...(envelope.join ? { join: envelope.join } : {}),
     },
   };
 }

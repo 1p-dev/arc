@@ -20,6 +20,7 @@ import {
   PanelRight,
   Pencil,
   Pin,
+  UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
@@ -35,6 +36,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { InviteToChatDialog } from "@/components/chat/InviteToChatDialog";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
 import { RowActionSheet, useSubmenusAsSheets } from "@/components/RowActionsMenu";
@@ -59,6 +61,7 @@ import {
   useSession,
 } from "@/contexts/SessionContext";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -145,6 +148,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [forkBusy, setForkBusy] = useState(false);
   const [projectBusy, setProjectBusy] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const infoTriggerRef = useRef<HTMLButtonElement>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -167,6 +171,10 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const agentId = meta?.agentId || parseAgentIdFromKey(sessionKey) || "main";
   const agent = agents.find((entry) => entry.id === agentId);
   const agentLabel = agent?.name || agent?.identity?.name || agent?.profile?.name || agentId;
+  // A chat another installation started with one of our shared agents: the
+  // key's shape, on an agent that runs HERE (an imported agent's direct chat
+  // never is one). Only such a chat can have another connection invited in.
+  const hostedChat = isA2aHostedSessionKey(sessionKey) && !isRemoteAgent(agent);
   const createdDate = useMemo(() => {
     if (!meta?.createdAt) return null;
     const timestamp = new Date(meta.createdAt);
@@ -538,6 +546,12 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               {pinned ? "Unpin" : "Pin"}
             </DropdownMenuItem>
           )}
+          {hostedChat && (
+            <DropdownMenuItem onSelect={() => setInviteOpen(true)}>
+              <UserPlus className="mr-2 h-4 w-4" />
+              Invite to this chat
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem disabled={archiveBusy} onSelect={() => void handleArchive()}>
             {archiveBusy
               ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -657,6 +671,9 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           </DialogFooter>
         </DialogContent>
         </Dialog>
+      )}
+      {!readOnly && hostedChat && (
+        <InviteToChatDialog sessionKey={sessionKey} open={inviteOpen} onOpenChange={setInviteOpen} />
       )}
       <RowActionSheet
         action={sheet === "folder"

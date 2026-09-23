@@ -182,6 +182,11 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // and nothing for a person to decide, and a turn here could only invite the
   // agent to re-send what is already on its way.
   "a2a-undelivered",
+  // Somebody from another installation joined this hosted chat with an invite
+  // (the team room, `a2a/invites/join-host.ts`). One line in the chat, naming
+  // the contact they are here. PASSIVE: joining is not speaking, so nobody is
+  // woken; the agent reads it with the joiner's first message.
+  "a2a-chat-joined",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

@@ -71,6 +71,27 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
     }
   });
 
+  it("never gives a jailed agent the connections tool, so it cannot invite anybody into its visitors' chats", () => {
+    // The team room's `invite` lives on `a2a_connections`. A public chatbot
+    // opening the chat it holds with a stranger to other parties is what the
+    // jail exists to prevent, whatever its stored config names.
+    const asksForConnections = {
+      agents: {
+        list: [
+          {
+            id: "jailed",
+            workspace: "/tmp/jailed",
+            sandbox: { mode: "all" },
+            tools: { sandbox: { tools: { allow: ["read", "a2a_connections"] } } },
+          },
+        ],
+      },
+    } as never;
+    expect(SANDBOX_BUILTINS as readonly string[]).not.toContain("a2a_connections");
+    expect(isWithinJailFloor("a2a_connections")).toBe(false);
+    expect(isToolReachableBySandboxAgent(asksForConnections, "jailed", "a2a_connections")).toBe(false);
+  });
+
   it("leaves a non-sandboxed agent alone", () => {
     const ordinary = {
       agents: { list: [{ id: "worker", workspace: "/tmp/w", tools: { allow: ["exec"] } }] },

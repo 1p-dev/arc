@@ -251,6 +251,59 @@ function a2aSpeakerFor(
   };
 }
 
+/**
+ * Who said a message: the author the chat and the model are shown, and the
+ * contact behind them. Null only for a broken chain (see the refusal it
+ * feeds in `receiveA2aPeerMessage`).
+ *
+ * ITS OWN FUNCTION because a join names its speaker the same way a message
+ * does (`invites/join-host.ts`), and a second copy of this is how the two
+ * would come to disagree about who somebody is.
+ */
+export async function identifyA2aIngressSpeaker(
+  message: A2aIngressMessage,
+  grant: A2aGrant,
+  context: A2aContext,
+  deps: Partial<Pick<A2aIngressDeps, "peerPicture" | "resolveSpeakerContact">> = {},
+): Promise<{ remoteAuthor: TeamChatRemoteAuthor; contact?: A2aSpeakerContact } | null> {
+  const peerId = resolveA2aGrantPeerId(grant);
+  // An explicit author short-circuits the conversion AND the peer lookup it
+  // needs: the caller that built it already knows which link the visitor is on,
+  // and `toTeamChatRemoteAuthor` is the one call that reads the envelope for a
+  // name.
+  const avatarRef =
+    message.author || !peerId
+      ? undefined
+      : await peerAuthorAvatarRef(grant, peerId, message.event.envelope, deps.peerPicture);
+  const remoteAuthor = message.author
+    ? message.author
+    : peerId
+      ? toTeamChatRemoteAuthor({
+          envelope: message.event.envelope,
+          peerId,
+          publishedAgentName: message.publishedAgentName,
+          ...(avatarRef ? { avatarRef } : {}),
+        })
+      : undefined;
+  if (!remoteAuthor) {
+    return null;
+  }
+  // Who they are in the contacts directory, found in one read and created the
+  // first time they speak. A record of who spoke, never a condition of being
+  // heard: the resolver logs and answers undefined on any failure, and this
+  // guards a resolver that throws anyway.
+  let contact: A2aSpeakerContact | undefined;
+  const speaker = a2aSpeakerFor(message, grant, context, remoteAuthor);
+  if (speaker) {
+    try {
+      contact = await (deps.resolveSpeakerContact ?? resolveA2aSpeakerContact)(speaker);
+    } catch (error) {
+      log.warn(`evt=a2a_speaker_contact_failed context=${context.contextKey} error=${JSON.stringify(String(error))}`);
+    }
+  }
+  return { remoteAuthor, ...(contact ? { contact } : {}) };
+}
+
 export type A2aIngressOutcome = {
   state: A2aExchangeState;
   /** Absent when the message was refused before a conversation could be found. */
@@ -496,26 +549,8 @@ export async function receiveA2aPeerMessage(
   }
 
   const correlation = onReturnPath;
-  const peerId = resolveA2aGrantPeerId(grant);
-  // An explicit author short-circuits the conversion AND the peer lookup it
-  // needs: the caller that built it already knows which link the visitor is on,
-  // and `toTeamChatRemoteAuthor` is the one call that reads the envelope for a
-  // name.
-  const avatarRef =
-    message.author || !peerId
-      ? undefined
-      : await peerAuthorAvatarRef(grant, peerId, message.event.envelope, deps.peerPicture);
-  const remoteAuthor = message.author
-    ? message.author
-    : peerId
-      ? toTeamChatRemoteAuthor({
-          envelope: message.event.envelope,
-          peerId,
-          publishedAgentName: message.publishedAgentName,
-          ...(avatarRef ? { avatarRef } : {}),
-        })
-      : undefined;
-  if (!remoteAuthor) {
+  const identified = await identifyA2aIngressSpeaker(message, grant, context, deps);
+  if (!identified) {
     // A BROKEN CHAIN, REFUSED WITH A TOKEN RATHER THAN DELIVERED UNATTRIBUTED.
     // `resolveA2aGrantPeerId` answers null only when an import grant's
     // publication row cannot be read, which reaches this arm when that import's
@@ -532,19 +567,7 @@ export async function receiveA2aPeerMessage(
       disposition,
     );
   }
-  // Who they are in the contacts directory, found in one read and created the
-  // first time they speak. A record of who spoke, never a condition of being
-  // heard: the resolver logs and answers undefined on any failure, and this
-  // guards a resolver that throws anyway.
-  let contact: A2aSpeakerContact | undefined;
-  const speaker = a2aSpeakerFor(message, grant, context, remoteAuthor);
-  if (speaker) {
-    try {
-      contact = await (deps.resolveSpeakerContact ?? resolveA2aSpeakerContact)(speaker);
-    } catch (error) {
-      log.warn(`evt=a2a_speaker_contact_failed context=${context.contextKey} error=${JSON.stringify(String(error))}`);
-    }
-  }
+  const { remoteAuthor, contact } = identified;
   // Who the other side is, kept on the chat's entry when it changed, so a send
   // back to them names its addressee (`participants.ts`). Before the delivery,
   // so the turn this wakes already sees it. A display fact: a store that cannot

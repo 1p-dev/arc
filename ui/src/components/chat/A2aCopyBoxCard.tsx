@@ -33,12 +33,14 @@ const HEADLINES: Record<A2aToolCopyKind, string> = {
   share_link: "Share link",
   pairing_code: "Pairing code",
   open_address: "Public address",
+  chat_invite: "Invite to this chat",
 };
 
 const COPY_LABELS: Record<A2aToolCopyKind, string> = {
   share_link: "Link",
   pairing_code: "Code",
   open_address: "Address",
+  chat_invite: "Invite link",
 };
 
 export function A2aCopyBoxCard({ box }: { box: A2aToolCopyBox }) {
@@ -80,6 +82,12 @@ export function A2aCopyBoxCard({ box }: { box: A2aToolCopyBox }) {
         {box.kind === "open_address" ? (
           <p className="mt-1.5 text-muted-foreground">
             Anybody with this address can talk to the agent. It is not shown again, so keep it where it is going.
+          </p>
+        ) : null}
+        {box.kind === "chat_invite" ? (
+          <p className="mt-1.5 text-muted-foreground">
+            Only a connection that already has access to this agent can use it, and they land in this chat. It is not
+            shown again.
           </p>
         ) : null}
       </div>
