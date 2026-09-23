@@ -51,6 +51,7 @@ import {
   type ChannelContactRef,
   ensureChannelContact,
   findChannelContactRef,
+  PLATFORM_VERIFIER,
 } from "../../flowdown/runtime/contacts.js";
 import type { ContactKind } from "../../flowdown/runtime/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -66,9 +67,6 @@ export const A2A_CONTACT_CHANNEL = "a2a";
 
 /** The channel a caller on a public link is reached by. */
 export const OPEN_LINK_CONTACT_CHANNEL = "open-link";
-
-/** Who the platform says vouched for a channel it proved itself. */
-export const PLATFORM_VERIFIER = "platform";
 
 /** The relationship a party created on first contact starts with. */
 const REMOTE_PARTY_CONTACT_KIND: ContactKind = "external";

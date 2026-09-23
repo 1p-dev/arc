@@ -47,6 +47,30 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
     expect(isToolReachableBySandboxAgent(widened, "jailed", "todo")).toBe(false);
   });
 
+  it("never gives a jailed agent the contacts tools, so it cannot verify the visitor it talks to", () => {
+    // `planning/a2a-agent-sharing/contacts-for-remote-parties.md` item 2: having
+    // `contacts_manage` is the permission to set a channel's `verified`. A public
+    // chatbot must not be able to upgrade the stranger it is talking to, even
+    // when its stored config names the tool.
+    const asksForContacts = {
+      agents: {
+        list: [
+          {
+            id: "jailed",
+            workspace: "/tmp/jailed",
+            sandbox: { mode: "all" },
+            tools: { sandbox: { tools: { allow: ["read", "contacts_manage", "contact_lists_manage"] } } },
+          },
+        ],
+      },
+    } as never;
+    for (const tool of ["contacts_manage", "contact_lists_manage"]) {
+      expect(SANDBOX_BUILTINS as readonly string[]).not.toContain(tool);
+      expect(isWithinJailFloor(tool)).toBe(false);
+      expect(isToolReachableBySandboxAgent(asksForContacts, "jailed", tool)).toBe(false);
+    }
+  });
+
   it("leaves a non-sandboxed agent alone", () => {
     const ordinary = {
       agents: { list: [{ id: "worker", workspace: "/tmp/w", tools: { allow: ["exec"] } }] },

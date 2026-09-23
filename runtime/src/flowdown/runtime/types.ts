@@ -173,6 +173,12 @@ export type ContactList = {
 
 export type Contact = {
   id: string;
+  /**
+   * The short handle (`c-7kq2`): the one id a model or the Connections page
+   * shows for this contact, accepted wherever a contact id is. The row id
+   * stays the internal key (`contact-handle.ts`).
+   */
+  handle: string;
   /** Owning list. Defaults to 'list_main' when not specified. */
   listId: string;
   /**

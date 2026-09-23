@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import { getContactList } from "../flowdown/runtime/contacts.js";
+import { adoptRestoredContactHandle, getContactList } from "../flowdown/runtime/contacts.js";
 import {
   applySettingsToRow,
   getMemorySystem,
@@ -167,6 +167,7 @@ export const contactListApplier: EntityApplier = {
         ...contact,
         id: contactIdMap.get(sourceId) ?? sourceId,
         listId: targetId,
+        handle: adoptRestoredContactHandle(contact.handle),
       });
     }
     for (const channel of bundle.channels) {

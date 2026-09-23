@@ -473,7 +473,9 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // we anchor everything under a stable "default" workspaceId. The
   // schema and CRUD already index on workspaceId, so swapping to a
   // real per-tenant id later is a search-and-replace, not a rewrite.
-  api.registerTool((_ctx: any) => createContactsManageToolV4("default"));
+  // The agent id comes from the trusted tool context and is what an agent's
+  // change to a channel's `verified` is recorded under (`agent:<id>`).
+  api.registerTool((ctx: any) => createContactsManageToolV4("default", ctx?.agentId));
   // contact_lists_manage: top-level CRUD for the named directories
   // (main, guest lists, team rosters, etc.) that own contacts. Lives
   // alongside contacts_manage so the LLM can create a list and then

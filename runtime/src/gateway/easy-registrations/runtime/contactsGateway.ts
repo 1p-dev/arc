@@ -30,6 +30,7 @@ import {
   listContactLists,
   listContacts,
   MAIN_LIST_ID,
+  OPERATOR_VERIFIER,
   updateChannel,
   updateContact,
   updateContactList,
@@ -334,6 +335,8 @@ export function registerContactsGateway(api: EasyPluginApi): void {
           : [],
         priority: typeof params?.priority === "number" ? params.priority : 0,
         verified: params?.verified === true,
+        // The Contacts page is the operator's own surface.
+        verifiedBy: OPERATOR_VERIFIER,
         notifyVia: stringField(params, "notifyVia") || null,
       });
       ok(respond, { channel: ch });
@@ -372,6 +375,8 @@ export function registerContactsGateway(api: EasyPluginApi): void {
     }
     if (typeof params?.verified === "boolean") {
       patch.verified = params.verified;
+      // Recorded only when the bit actually changes (`updateChannel`).
+      patch.verifiedBy = OPERATOR_VERIFIER;
     }
     if (params?.notifyVia === null) {
       patch.notifyVia = null;
