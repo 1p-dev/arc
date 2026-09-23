@@ -1,46 +1,24 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
+import { createApiKey, MCP_KEY_CONTACT_CHANNEL, resolveLiveApiKeyById, revokeApiKey } from "./api-keys-store.js";
+import { isMcpOwnerDelegationLive } from "./mcp-owner-delegation.js";
 
 /**
  * Whether a harness acts for the operator is read from its key at the moment
  * it matters, never from what it queued: a live key with `mcp.owner` does, a
  * revoked or expired one does not (planning/easy-mcp/README.md, "Owner
- * switch").
- *
- * The id lookup runs against the real store. The scope cases hand the helper a
- * record through the same function, because the store's scope vocabulary
- * learns the `mcp.*` scopes in lane 1 of the same build.
+ * switch"). Against the real key store.
  */
-
-const stored = vi.hoisted(() => ({
-  override: undefined as undefined | ((id: string) => { id: string; scopes: string[] } | null),
-  asked: [] as string[],
-}));
-
-vi.mock("./api-keys-store.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("./api-keys-store.js")>();
-  return {
-    ...original,
-    resolveLiveApiKeyById: (id: string, nowMs?: number) => {
-      stored.asked.push(id);
-      return stored.override ? stored.override(id) : original.resolveLiveApiKeyById(id, nowMs);
-    },
-  };
-});
-
-const { closeEasyDb, setEasyDbPathForTests } = await import("../easy-db/database.js");
-const { createApiKey, resolveLiveApiKeyById, revokeApiKey } = await import("./api-keys-store.js");
-const { isMcpOwnerDelegationLive } = await import("./mcp-owner-delegation.js");
 
 let directory = "";
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "mcp-owner-delegation-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
-  stored.override = undefined;
-  stored.asked = [];
 });
 
 afterEach(() => {
@@ -49,15 +27,32 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+function harnessKey(scopes: Array<"mcp.chat" | "mcp.owner">, expiresAt?: number) {
+  return createApiKey({ name: "Claude Code (laptop)", scopes, contactId: "contact_laptop", expiresAt }).record;
+}
+
+describe("the harness's one channel name", () => {
+  it("is the same word for the key's contact and for the harness's turns and peer ids", () => {
+    // Two spellings of one fact, because importing it would add a module to
+    // every graph the key store is in (`plugin-graph-budget.test.ts`).
+    expect(MCP_KEY_CONTACT_CHANNEL).toBe(MCP_HARNESS_CHANNEL);
+  });
+});
+
 describe("resolveLiveApiKeyById", () => {
-  it("answers a live key, and nothing for a revoked, expired or unknown one", () => {
+  it("answers a live key with its scopes and contact, and nothing for a revoked, expired or unknown one", () => {
     const now = Date.now();
-    const live = createApiKey({ name: "live", scopes: ["completions"] }).record;
-    const expiring = createApiKey({ name: "expiring", scopes: ["completions"], expiresAt: now + 60_000 }).record;
+    const live = harnessKey(["mcp.chat", "mcp.owner"]);
+    const expiring = harnessKey(["mcp.chat"], now + 60_000);
     const revoked = createApiKey({ name: "revoked", scopes: ["completions"] }).record;
     revokeApiKey(revoked.id);
 
-    expect(resolveLiveApiKeyById(live.id)).toMatchObject({ id: live.id, revokedAt: null });
+    expect(resolveLiveApiKeyById(live.id)).toMatchObject({
+      id: live.id,
+      scopes: ["mcp.chat", "mcp.owner"],
+      contactId: "contact_laptop",
+      revokedAt: null,
+    });
     expect(resolveLiveApiKeyById(expiring.id, now)).toMatchObject({ id: expiring.id });
     expect(resolveLiveApiKeyById(expiring.id, now + 60_000)).toBeNull();
     expect(resolveLiveApiKeyById(revoked.id)).toBeNull();
@@ -67,25 +62,26 @@ describe("resolveLiveApiKeyById", () => {
 
 describe("isMcpOwnerDelegationLive", () => {
   it("is true for a live key with the owner switch, and false without it", () => {
-    stored.override = (id) => ({ id, scopes: ["mcp.chat", "mcp.owner"] });
-    expect(isMcpOwnerDelegationLive("mcp:ak_laptop")).toBe(true);
-    expect(stored.asked).toEqual(["ak_laptop"]);
+    const owner = harnessKey(["mcp.chat", "mcp.owner"]);
+    const chatOnly = harnessKey(["mcp.chat"]);
 
-    stored.override = (id) => ({ id, scopes: ["mcp.chat"] });
-    expect(isMcpOwnerDelegationLive("mcp:ak_laptop")).toBe(false);
+    expect(isMcpOwnerDelegationLive(`mcp:${owner.id}`)).toBe(true);
+    expect(isMcpOwnerDelegationLive(`mcp:${chatOnly.id}`)).toBe(false);
   });
 
-  it("is false for a revoked key, read from the real store", () => {
-    const key = createApiKey({ name: "laptop", scopes: ["completions"] }).record;
-    revokeApiKey(key.id);
-    expect(isMcpOwnerDelegationLive(`mcp:${key.id}`)).toBe(false);
+  it("is false once the key is revoked or expired, for whatever the harness had queued", () => {
+    const revoked = harnessKey(["mcp.chat", "mcp.owner"]);
+    revokeApiKey(revoked.id);
+    const expired = harnessKey(["mcp.chat", "mcp.owner"], Date.now() - 1_000);
+
+    expect(isMcpOwnerDelegationLive(`mcp:${revoked.id}`)).toBe(false);
+    expect(isMcpOwnerDelegationLive(`mcp:${expired.id}`)).toBe(false);
   });
 
-  it("never asks the store about a peer outside the harness namespace", () => {
-    stored.override = (id) => ({ id, scopes: ["mcp.owner"] });
-    for (const peerId of ["peer-1", "@open", "mcp:", undefined]) {
+  it("never names a key for a peer outside the harness namespace", () => {
+    const owner = harnessKey(["mcp.chat", "mcp.owner"]);
+    for (const peerId of [owner.id, `peer:${owner.id}`, "@open", "mcp:", undefined]) {
       expect(isMcpOwnerDelegationLive(peerId)).toBe(false);
     }
-    expect(stored.asked).toEqual([]);
   });
 });

@@ -42,7 +42,11 @@ export const HISTORY_READ_SERVICE_KEY_NAME = "search-indexer history reader";
 
 /**
  * The contact channel a harness key's contact is filed under. Its address is
- * the key id, which is also how an Easy agent addresses the harness.
+ * the key id, which is also how an Easy agent addresses the harness. The same
+ * word as the harness's `sourceChannel` and peer id namespace
+ * (`sessions/remote-author.ts` `MCP_HARNESS_CHANNEL`), spelled here so the
+ * store's import graph stays as it is; `mcp-owner-delegation.test.ts` pins the
+ * two together.
  */
 export const MCP_KEY_CONTACT_CHANNEL = "mcp";
 
@@ -365,7 +369,7 @@ export function resolveLiveApiKeyById(id: string, nowMs: number = Date.now()): A
     const row = getEasyDb()
       .prepare(
         `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
-              use_count, store_preview
+              use_count, store_preview, contact_id
            FROM api_keys
           WHERE id = ?`,
       )
