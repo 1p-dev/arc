@@ -1,12 +1,27 @@
 import type React from "react";
 import { acpHarnessAvatarUrl } from "@/lib/acp-harness";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 
 type AgentLike = {
   id?: string;
   name?: string;
   identity?: { avatarUrl?: string; emoji?: string; name?: string } | null;
+  /**
+   * A person from outside rather than an agent: a contact filed as a person,
+   * or a remote author who is a human or a visitor. Without a picture they are
+   * drawn as the anonymous person (`PERSON_AVATAR_URL`), never a generated
+   * face, which would pass for somebody in particular. Never set for this
+   * instance's own operator, whose identity is drawn elsewhere.
+   */
+  person?: boolean;
 };
+
+/**
+ * The anonymous person, for common use: the face of a person nobody has a
+ * picture of. The one fallback for a person, wherever one is drawn.
+ */
+export const PERSON_AVATAR_URL = PERSON_AVATAR_DATA_URI;
 
 const BG_POOL = ["232351", "4338ca", "5b21b6", "1e3a8a", "0c4a6e", "3730a3"];
 
@@ -42,6 +57,7 @@ function hashSeed(seed: string): number {
  * missing file).
  */
 export function getAgentAvatarFallback(agent: AgentLike): string {
+  if (agent.person) return PERSON_AVATAR_URL;
   // The lead agent gets the Easy brand mark, not a generated face. Putting it
   // here (rather than only in getAgentAvatarUrl) means the onError swap lands
   // on the mark too, so a transient load hiccup never reveals a DiceBear face.

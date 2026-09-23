@@ -25,7 +25,7 @@ vi.mock("@/contexts/HeaderSearchContext", () => ({ useHeaderSearch: () => ({ que
 vi.mock("sonner", () => ({ toast: { error: h.toastError, success: vi.fn() } }));
 
 import { PEOPLE_PAGE_SIZE, PeopleSection } from "@/components/connections/PeopleSection";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { PERSON_AVATAR_URL, getAgentAvatarUrl } from "@/lib/agentAvatar";
 import type { A2aPeerRow, A2aPublicationRow } from "@/lib/a2a-connections";
 
 type Row = {
@@ -145,7 +145,7 @@ describe("People & agents", () => {
     expect(within(agent).getByText("Agent · Nordvik")).toBeInTheDocument();
     expect(within(agent).getByRole("img", { name: "Verified" })).toBeInTheDocument();
     expect(within(agent).getByText("c-7kq2")).toBeInTheDocument();
-    // The face is generated from the contact id, never fetched.
+    // An agent with no picture: the face generated from the contact id, never fetched.
     expect(agent.querySelector("img")?.getAttribute("src")).toBe(
       getAgentAvatarUrl({ id: "contact:contact_01", name: "Speaker 01" }),
     );
@@ -156,6 +156,8 @@ describe("People & agents", () => {
 
     const person = contactRow("contact_02");
     expect(within(person).getByText("Person · Nordvik")).toBeInTheDocument();
+    // A person nobody has a picture of is the anonymous person, not a made-up face.
+    expect(person.querySelector("img")?.getAttribute("src")).toBe(PERSON_AVATAR_URL);
     expect(within(person).queryByRole("img", { name: "Verified" })).toBeNull();
     // No handle, nothing in its place.
     expect(person.querySelector("[data-people-handle]")).toBeNull();

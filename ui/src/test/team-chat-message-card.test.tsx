@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { TeamChatMessageCard } from "@/components/chat/TeamChatMessageCard";
+import { PERSON_AVATAR_URL } from "@/lib/agentAvatar";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 
 vi.mock("@assistant-ui/react", () => ({
@@ -210,6 +211,19 @@ describe("TeamChatMessageCard and a sender on another instance", () => {
     expect(screen.getByText("Morning -- can you look at the copy?").parentElement).toHaveClass(
       "bg-muted/60",
     );
+  });
+
+  it("draws a remote person with no picture as the anonymous person, and a visitor too", () => {
+    for (const kind of ["human", "visitor"] as const) {
+      const { unmount } = renderCard(
+        { ...fromRemote, remoteAuthor: { kind, displayName: "Robin", peerId: "peer_1" } },
+        "Hello",
+      );
+      for (const image of screen.getAllByAltText("Robin")) {
+        expect(image.getAttribute("src"), kind).toBe(PERSON_AVATAR_URL);
+      }
+      unmount();
+    }
   });
 
   it("never puts a peer-supplied avatar URL in front of the browser", () => {

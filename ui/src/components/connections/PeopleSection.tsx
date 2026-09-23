@@ -70,8 +70,9 @@ const SELECT_CLASS =
  *
  * ONE CALL PER PAGE. The runtime answers a page and the number of matches in
  * the same call, and each row is drawn from what that call and the page's own
- * connection lists already hold: the face is generated from the contact id, the
- * connection is named from the loaded peers and publications. No per-row read.
+ * connection lists already hold: the face is the anonymous person for a person
+ * and generated from the contact id for an agent, the connection is named from
+ * the loaded peers and publications. No per-row read.
  *
  * LAST CHANGED, NOT LAST SEEN. The directory keeps no last-seen time: a
  * speaker's later messages read it and write nothing. The sort says what it is.
@@ -297,9 +298,10 @@ function PersonRow({
   const [saving, setSaving] = useState(false);
   const verified = hasVerifiedChannel(contact);
   const handle = contactHandle(contact);
-  // Seeded on the contact id: the one id that is this party's alone. A name is
-  // not (two Betsys), and a rename must not change a face.
-  const face = { id: `contact:${contact.id}`, name: contact.displayName };
+  // A person is the anonymous person; an agent a generated face seeded on the
+  // contact id, the one id that is this party's alone. A name is not (two
+  // Betsys), and a rename must not change a face.
+  const face = { id: `contact:${contact.id}`, name: contact.displayName, person: !contact.isAgent };
 
   const startEditing = () => {
     setDraft(contact.displayName);

@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ExternalAudienceNotice } from "@/components/chat/ExternalAudienceNotice";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { PERSON_AVATAR_URL, getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME, externalAudienceNotice } from "@/lib/a2a-connections";
 import {
   readTeamChatRemoteAuthor,
@@ -51,6 +51,7 @@ describe("remoteAuthorAvatarSubject", () => {
       "https://peer.example/avatar.png",
       "http://peer.example/avatar.png",
       "//peer.example/avatar.png",
+      "/\\peer.example/avatar.png",
       "data:image/png;base64,AAAA",
       "blob:https://peer.example/1",
       "javascript:alert(1)",
@@ -68,9 +69,21 @@ describe("remoteAuthorAvatarSubject", () => {
     expect(subject.identity.avatarUrl).toBe("/__avatars__/a2a-robin");
   });
 
-  it("scopes the generated face to the peer, so two people with one name differ", () => {
-    const a = remoteAuthorAvatarSubject({ ...human, peerId: "peer_1" });
-    const b = remoteAuthorAvatarSubject({ ...human, peerId: "peer_2" });
+  it("draws a person with no picture as the anonymous person, not a generated face", () => {
+    for (const kind of ["human", "visitor"] as const) {
+      const subject = remoteAuthorAvatarSubject({ ...human, kind });
+      expect(getAgentAvatarUrl(subject), kind).toBe(PERSON_AVATAR_URL);
+    }
+    // A picture of theirs still wins.
+    const pictured = remoteAuthorAvatarSubject({ ...human, avatarRef: "/__avatars__/shared/peer-robin" });
+    expect(getAgentAvatarUrl(pictured)).toBe("/__avatars__/shared/peer-robin");
+    // An agent keeps its generated face.
+    expect(getAgentAvatarUrl(remoteAuthorAvatarSubject(agent))).not.toBe(PERSON_AVATAR_URL);
+  });
+
+  it("scopes an agent's generated face to the peer, so two agents with one name differ", () => {
+    const a = remoteAuthorAvatarSubject({ ...agent, peerId: "peer_1" });
+    const b = remoteAuthorAvatarSubject({ ...agent, peerId: "peer_2" });
     expect(a.id).not.toBe(b.id);
     expect(getAgentAvatarUrl(a)).not.toBe(getAgentAvatarUrl(b));
   });
@@ -78,9 +91,10 @@ describe("remoteAuthorAvatarSubject", () => {
   it("cannot collide with a local agent's face", () => {
     // The seed carries the a2a prefix and the peer, so a remote author called
     // "main" does not borrow the lead agent's brand mark.
-    const subject = remoteAuthorAvatarSubject({ ...human, displayName: "main" });
+    const subject = remoteAuthorAvatarSubject({ ...agent, displayName: "main" });
     expect(subject.id).not.toBe("main");
     expect(getAgentAvatarUrl(subject)).toBe(getAgentAvatarUrl({ id: subject.id }));
+    expect(getAgentAvatarUrl(remoteAuthorAvatarSubject({ ...human, displayName: "main" }))).toBe(PERSON_AVATAR_URL);
   });
 });
 

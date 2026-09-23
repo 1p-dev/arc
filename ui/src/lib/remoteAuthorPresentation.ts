@@ -19,15 +19,16 @@
  * way an incoming teammate already renders, and the right-hand bubble stays the
  * local human's alone (`planning/a2a-agent-sharing/docs/conversations.md`).
  *
- * A PEER'S AVATAR IS NEVER FETCHED FROM THE PEER. `avatarRef` is whatever this
- * instance resolved for that author, so an absolute URL is dropped here rather
- * than handed to an `<img>`: the exchange and the cache are section 04's, and
- * until they exist the existing deterministic fallback is the truthful answer.
- * The seed is peer-scoped, so two people called "Alex" on two instances do not
- * share a face.
+ * A PEER'S AVATAR IS NEVER FETCHED FROM THE PEER. `avatarRef` is the local
+ * copy this instance made for that author, so anything but a bare path of ours
+ * is dropped here rather than handed to an `<img>`. With no picture, a PERSON
+ * (a human or a visitor) is the anonymous person (`PERSON_AVATAR_URL`), and an
+ * agent the deterministic generated face, whose seed is peer-scoped so two
+ * agents called "Helper" on two instances do not share one.
  */
 
 import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME } from "./a2a-connections";
+import { isLocalAvatarRef } from "./localAvatarRef";
 import type { RemoteSpeakerContact } from "./remoteContacts";
 
 export type UiTeamChatRemoteAuthor = {
@@ -70,23 +71,20 @@ export type RemoteAuthorAvatarSubject = {
   id: string;
   name: string;
   identity: { name: string; avatarUrl?: string };
+  /** A human or a visitor: drawn as the anonymous person when there is no picture. */
+  person?: boolean;
 };
 
 /**
- * Is this reference safe to put in an `<img src>` for a peer-supplied author?
+ * A face for one remote author, bound to the connection that vouched for them.
  *
- * Only a same-origin path is. `getAgentAvatarUrl` passes an absolute `http(s):`,
- * `data:` or `blob:` value straight through, which for a peer-scoped identity
- * would be a request to somebody else's host from the operator's browser, and a
- * tracking pixel with it.
+ * Only a same-origin path becomes the picture (`isLocalAvatarRef`):
+ * `getAgentAvatarUrl` passes an absolute `http(s):`, `data:` or `blob:` value
+ * straight through, which for a peer-scoped identity would be a request to
+ * somebody else's host from the operator's browser, and a tracking pixel with it.
  */
-function isLocallyResolvedAvatarRef(ref: string | undefined): ref is string {
-  return Boolean(ref && ref.startsWith("/") && !ref.startsWith("//"));
-}
-
-/** A face for one remote author, bound to the connection that vouched for them. */
 export function remoteAuthorAvatarSubject(author: UiTeamChatRemoteAuthor): RemoteAuthorAvatarSubject {
-  const avatarUrl = isLocallyResolvedAvatarRef(author.avatarRef) ? author.avatarRef : undefined;
+  const avatarUrl = isLocalAvatarRef(author.avatarRef) ? author.avatarRef : undefined;
   return {
     // Peer-scoped, and never an agent id: the seed decides the generated face,
     // and an id that collided with a local agent's would hand a remote person
@@ -94,6 +92,7 @@ export function remoteAuthorAvatarSubject(author: UiTeamChatRemoteAuthor): Remot
     id: `a2a:${author.peerId}:${author.kind}:${author.displayName}`,
     name: author.displayName,
     identity: { name: author.displayName, ...(avatarUrl ? { avatarUrl } : {}) },
+    ...(author.kind === "human" || author.kind === "visitor" ? { person: true } : {}),
   };
 }
 
