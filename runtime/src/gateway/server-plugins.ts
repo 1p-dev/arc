@@ -12,6 +12,7 @@ import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import type { ApiKeyCaller } from "./api-key-caller.js";
 import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import type { ErrorShape } from "./protocol/index.js";
@@ -305,15 +306,40 @@ async function dispatchGatewayMethod<T>(
         }
       : baseClient;
 
+  return await invokeGatewayMethod<T>({
+    requestIdPrefix: "plugin-subagent",
+    method,
+    params,
+    client: requestClient,
+    context,
+    isWebchatConnect,
+  });
+}
+
+/**
+ * Runs one gateway method in-process as `client` and reads its answer back:
+ * the payload, or a thrown refusal. The one reader for both in-process
+ * dispatchers below.
+ */
+async function invokeGatewayMethod<T>(request: {
+  /** Names the caller in the request id the gateway logs. */
+  requestIdPrefix: string;
+  method: string;
+  params: Record<string, unknown>;
+  client: GatewayRequestOptions["client"];
+  context: GatewayRequestContext;
+  isWebchatConnect: GatewayRequestOptions["isWebchatConnect"];
+}): Promise<T> {
+  const { requestIdPrefix, method, params, client, context, isWebchatConnect } = request;
   let result: { ok: boolean; payload?: unknown; error?: ErrorShape } | undefined;
   await handleGatewayRequest({
     req: {
       type: "req",
-      id: `plugin-subagent-${randomUUID()}`,
+      id: `${requestIdPrefix}-${randomUUID()}`,
       method,
       params,
     },
-    client: requestClient,
+    client,
     isWebchatConnect,
     respond: (ok, payload, error) => {
       if (!result) {
@@ -336,15 +362,69 @@ async function dispatchGatewayMethod<T>(
     // The refusal was in hand and was thrown away.
     const refusal = resolveGatewayErrorShape(result.error, result.payload, `Gateway method "${method}" failed.`);
     const failure = new Error(refusal.message);
-    // Additive: nothing reads it yet, but a caller that wants to branch on the
-    // refusal should not have to parse the sentence back apart. Named as the
-    // WS client names it.
+    // A caller that branches on the refusal reads this rather than parsing
+    // the sentence back apart (the MCP tool context does). Named as the WS
+    // client names it.
     if (refusal.code !== undefined) {
       (failure as Error & { gatewayCode?: string }).gatewayCode = refusal.code;
     }
     throw failure;
   }
   return result.payload as T;
+}
+
+/**
+ * The synthetic client a coding harness's key calls as. Role operator with
+ * `operator.write`, and `connect` always present, because a client without
+ * `connect` bypasses authorization altogether. What the harness may actually
+ * reach is `internal.apiKeyCaller.allowedMethods`, which
+ * `authorizeGatewayMethod` checks before any other rule; the operator scope
+ * only lets the allowed methods past the ordinary checks behind it.
+ */
+function createApiKeyCallerClient(caller: ApiKeyCaller): GatewayRequestOptions["client"] {
+  return {
+    connect: {
+      minProtocol: PROTOCOL_VERSION,
+      maxProtocol: PROTOCOL_VERSION,
+      client: {
+        id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+        displayName: caller.displayName,
+        version: "internal",
+        platform: "node",
+        mode: GATEWAY_CLIENT_MODES.BACKEND,
+      },
+      role: "operator",
+      scopes: [WRITE_SCOPE],
+    },
+    internal: { apiKeyCaller: caller },
+  };
+}
+
+/**
+ * Calls one gateway method as a coding harness (planning/easy-mcp/README.md,
+ * "The caller identity"). Resolves with the payload, throws on refusal.
+ *
+ * Always on the fallback context: `/mcp` is an HTTP route, so there is no
+ * ambient request scope, and an ambient client (a WebSocket operator's, say)
+ * must never stand in for the harness.
+ */
+export async function dispatchGatewayMethodAs<T = unknown>(
+  method: string,
+  params: Record<string, unknown>,
+  caller: ApiKeyCaller,
+): Promise<T> {
+  const context = getFallbackGatewayContext();
+  if (!context) {
+    throw new Error(`Gateway dispatch as an API key needs the runtime context (method: ${method}); none is set.`);
+  }
+  return await invokeGatewayMethod<T>({
+    requestIdPrefix: "mcp",
+    method,
+    params,
+    client: createApiKeyCallerClient(caller),
+    context,
+    isWebchatConnect: () => false,
+  });
 }
 
 function createGatewaySubagentRuntime(options?: {

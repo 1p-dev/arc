@@ -102,6 +102,13 @@ const UNSHADOWABLE_CORE_METHODS = new Set([
   "sessions.messages.open",
 ]);
 function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["client"]) {
+  // A coding harness's key (`/mcp`) reaches exactly the methods its tools
+  // call, before any other rule: its synthetic client holds `operator.write`,
+  // which alone would also open deletes and configuration.
+  const apiKeyCaller = client?.internal?.apiKeyCaller;
+  if (apiKeyCaller && !apiKeyCaller.allowedMethods.has(method)) {
+    return errorShape(ErrorCodes.INVALID_REQUEST, `method not permitted for this API key: ${method}`);
+  }
   const localRuntimeCapability = client?.internal?.localRuntimeCapability;
   if (localRuntimeCapability) {
     if (authorizeLocalRuntimeGatewayCapabilityMethod(localRuntimeCapability.capabilityId, method)) {
