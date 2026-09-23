@@ -1,0 +1,278 @@
+/**
+ * `operator_notes`: what every non-sandboxed agent knows about the operator,
+ * kept once on the operator's own card rather than in a `USER.md` per agent
+ * (operator ruling, 2026-09-23: "it's not per-agent anyway, it's
+ * per-operator").
+ *
+ * READ, REPLACE A SECTION, APPEND, and the operator's time zone. Every write
+ * is revision-checked (the revision a read returned, so two agents cannot
+ * overwrite each other), size-capped (`OPERATOR_AGENT_NOTES_MAX_BYTES`), and
+ * checked by the store before anything is stored (`updateContact`): the same
+ * refusals the operator's own page meets. The time zone takes only a
+ * canonical IANA name (`infra/iana-time-zone.ts`); anything else is refused
+ * with the expected form and the nearest valid zones.
+ *
+ * NEVER A SANDBOXED AGENT'S, AND NEVER IN A CHAT ANOTHER INSTANCE STARTED. The
+ * tool policy keeps it off every jailed agent (it is in `TOOLS_ANY_ACTIVE`,
+ * not the jail floor); the tool refuses one anyway, and refuses in a hosted
+ * chat, where the person typing is not this instance's operator and a read
+ * would carry the notes to them.
+ */
+
+import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
+import {
+  OPERATOR_AGENT_NOTES_MAX_BYTES,
+  OperatorCardFieldRefusal,
+  readOperatorCardNotes,
+  updateContact,
+} from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
+import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
+
+export const OPERATOR_NOTES_TOOL_NAME = "operator_notes";
+
+type ToolResult = Record<string, unknown>;
+
+function refuse(code: string, message: string, details: Record<string, unknown> = {}): ToolResult {
+  return { status: "error", error: code, message, ...details };
+}
+
+// ---------------------------------------------------------------------------
+// Markdown sections, pure.
+// ---------------------------------------------------------------------------
+
+const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
+
+function headingKey(text: string): string {
+  return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** The headings in the notes, in order, as written. */
+export function listNoteSections(notes: string): string[] {
+  const sections: string[] = [];
+  let fenced = false;
+  for (const line of notes.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    const match = fenced ? null : HEADING.exec(line);
+    if (match?.[2]) {
+      sections.push(match[2].trim());
+    }
+  }
+  return sections;
+}
+
+export type SectionReplacement =
+  | { ok: true; notes: string; added: boolean }
+  | { ok: false; code: "not_unique"; message: string };
+
+/**
+ * Replace the body of the section headed `section` (any heading level, matched
+ * case-insensitively) with `content`, up to the next heading of the same or a
+ * higher level. A section that is not there is added at the end as a `##`
+ * heading. The heading line itself is kept.
+ */
+export function replaceNoteSection(notes: string, section: string, content: string): SectionReplacement {
+  const lines = notes.split("\n");
+  const wanted = headingKey(section);
+  const matches: { index: number; level: number }[] = [];
+  let fenced = false;
+  lines.forEach((line, index) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      return;
+    }
+    const match = fenced ? null : HEADING.exec(line);
+    if (match?.[1] && match[2] && headingKey(match[2]) === wanted) {
+      matches.push({ index, level: match[1].length });
+    }
+  });
+  const body = content.replace(/^\n+|\s+$/g, "");
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      code: "not_unique",
+      message: `The notes have ${matches.length} sections headed "${section.trim()}". Rename one with a full replace through the operator's card, or append instead.`,
+    };
+  }
+  const [found] = matches;
+  if (!found) {
+    const base = notes.replace(/\s+$/, "");
+    const added = `## ${section.trim()}\n\n${body}`.replace(/\s+$/, "");
+    return { ok: true, notes: `${base ? `${base}\n\n` : ""}${added}\n`, added: true };
+  }
+  let end = lines.length;
+  fenced = false;
+  for (let index = found.index + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    const match = fenced ? null : HEADING.exec(line);
+    if (match?.[1] && match[1].length <= found.level) {
+      end = index;
+      break;
+    }
+  }
+  const before = lines.slice(0, found.index + 1);
+  const after = lines.slice(end);
+  const replaced = [...before, "", ...(body ? [body, ""] : []), ...after].join("\n");
+  return { ok: true, notes: `${replaced.replace(/\s+$/, "")}\n`, added: false };
+}
+
+/** Add `content` to the end of the notes. */
+export function appendToNotes(notes: string, content: string): string {
+  const base = notes.replace(/\s+$/, "");
+  const addition = content.replace(/^\n+|\s+$/g, "");
+  return `${base ? `${base}\n\n` : ""}${addition}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// The tool.
+// ---------------------------------------------------------------------------
+
+function readState() {
+  const card = ensureOperatorCard();
+  const stored = readOperatorCardNotes(card.id);
+  const notes = stored?.agentNotes ?? "";
+  const hint = readOperatorTimeZoneHint();
+  return {
+    card,
+    notes,
+    view: {
+      notes,
+      revision: stored?.agentNotesRevision ?? "",
+      bytes: Buffer.byteLength(notes, "utf8"),
+      maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
+      sections: listNoteSections(notes),
+      timezone: card.timezone ?? null,
+      // The browser's zone: a hint, never the card's. Offered so an agent can
+      // confirm it with the operator before setting it.
+      ...(hint ? { timezoneHint: hint } : {}),
+    },
+  };
+}
+
+function writeNotes(cardId: string, next: string, revision: string): ToolResult {
+  try {
+    updateContact(cardId, { agentNotes: next, agentNotesRevision: revision });
+  } catch (error) {
+    if (error instanceof OperatorCardFieldRefusal) {
+      const fieldRefusal = error;
+      return refuse(fieldRefusal.code, fieldRefusal.message, fieldRefusal.details);
+    }
+    throw error;
+  }
+  const after = readOperatorCardNotes(cardId);
+  return {
+    status: "ok",
+    revision: after?.agentNotesRevision ?? "",
+    bytes: Buffer.byteLength(after?.agentNotes ?? "", "utf8"),
+    maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
+  };
+}
+
+export function createOperatorNotesTool(registrationCtx?: { agentId?: string; sessionKey?: string }) {
+  return {
+    name: OPERATOR_NOTES_TOOL_NAME,
+    label: "Operator notes",
+    description:
+      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's time zone. action=read returns the notes, their revision and sections. replace_section and append need the revision from your last read and are refused if the notes changed since. set_timezone takes a canonical IANA name such as Europe/Malta only.",
+    parameters: {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: { type: "string", enum: ["read", "replace_section", "append", "set_timezone"] },
+        section: {
+          type: "string",
+          description:
+            "replace_section: the heading text of the section to replace, without the #s. Added as a new ## section when there is none.",
+        },
+        content: {
+          type: "string",
+          description:
+            "replace_section: the section's new body, without its heading. append: the Markdown to add at the end.",
+        },
+        revision: {
+          type: "string",
+          description: "replace_section and append: the revision from your last read.",
+        },
+        timezone: {
+          type: "string",
+          description: "set_timezone: a canonical IANA time zone name, such as Europe/Malta or America/New_York.",
+        },
+      },
+    } as const,
+    async execute(_id: string, params: Record<string, unknown>, ctx?: { agentId?: unknown; sessionKey?: unknown }) {
+      const agentId = (typeof ctx?.agentId === "string" && ctx.agentId) || registrationCtx?.agentId || "";
+      const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationCtx?.sessionKey || "";
+      if (!agentId || isAgentJailed(agentId)) {
+        return refuse("access_denied", "The operator's notes are not available to a sandboxed agent.");
+      }
+      if (sessionKey && resolveA2aHostedTurn(sessionKey)) {
+        return refuse(
+          "access_denied",
+          "The operator's notes are not available in a chat somebody on another instance started. Use them only in the operator's own chats.",
+        );
+      }
+      const action = params.action;
+      if (action === "read") {
+        return { status: "ok", ...readState().view };
+      }
+      if (action === "set_timezone") {
+        const hint = readOperatorTimeZoneHint();
+        const zoneCheck = checkIanaTimeZone(params.timezone, hint ? { hint } : {});
+        if (!zoneCheck.ok) {
+          return refuse(zoneCheck.code, zoneCheck.message, {
+            expected: zoneCheck.expected,
+            suggestions: zoneCheck.suggestions,
+          });
+        }
+        const card = ensureOperatorCard();
+        try {
+          updateContact(card.id, { timezone: zoneCheck.timeZone });
+        } catch (error) {
+          if (error instanceof OperatorCardFieldRefusal) {
+            const fieldRefusal = error;
+            return refuse(fieldRefusal.code, fieldRefusal.message, fieldRefusal.details);
+          }
+          throw error;
+        }
+        return { status: "ok", timezone: zoneCheck.timeZone };
+      }
+      if (action !== "replace_section" && action !== "append") {
+        return refuse("invalid_action", "action must be read, replace_section, append or set_timezone.");
+      }
+      const revision = typeof params.revision === "string" ? params.revision : "";
+      if (!revision) {
+        return refuse(
+          "missing_field",
+          "revision is required: read the notes first and pass the revision it returned, so a newer edit is never overwritten.",
+        );
+      }
+      const content = typeof params.content === "string" ? params.content : "";
+      const { card, notes } = readState();
+      if (action === "append") {
+        if (!content.trim()) {
+          return refuse("missing_field", "content is required: the Markdown to add at the end of the notes.");
+        }
+        return writeNotes(card.id, appendToNotes(notes, content), revision);
+      }
+      const section = typeof params.section === "string" ? params.section.trim() : "";
+      if (!section) {
+        return refuse("missing_field", "section is required: the heading text of the section to replace.");
+      }
+      const replaced = replaceNoteSection(notes, section, content);
+      if (!replaced.ok) {
+        return refuse(replaced.code, replaced.message);
+      }
+      const written = writeNotes(card.id, replaced.notes, revision);
+      return written.status === "ok" ? { ...written, added: replaced.added } : written;
+    },
+  };
+}

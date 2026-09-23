@@ -188,6 +188,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/dynamic/reprovision.ts",
   "agents/tools/dynamic/tool-create.ts",
   "agents/tools/flowdown/flowdown-lint.ts",
+  "agents/tools/operator-notes.ts",
   "agents/tools/policy/allowlist.ts",
   "context-connections/default-service.ts",
   "context-sources/service.ts",

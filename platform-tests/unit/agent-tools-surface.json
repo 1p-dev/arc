@@ -44,6 +44,17 @@
       "name"
     ]
   ],
+  "operator_notes": [
+    "Operator notes",
+    "15f466db42d29d69",
+    [
+      "action",
+      "content",
+      "revision",
+      "section",
+      "timezone"
+    ]
+  ],
   "project_admin": [
     "Manage Projects",
     "464ba547cab493d0",

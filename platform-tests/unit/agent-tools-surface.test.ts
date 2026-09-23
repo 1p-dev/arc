@@ -1,9 +1,10 @@
 /**
  * Plugin-migration chunk 22 series 3: the surface of the 18 tools before they
- * move. A tool's name, label, parameter schema and description are its whole
- * contract with the model -- the description is prompt-visible byte for byte --
- * so each is pinned here (descriptions by sha256: a verbatim move keeps the
- * hash; any edit fails the pin and is a deliberate, flagged change).
+ * move, and `operator_notes` since it shipped. A tool's name, label, parameter
+ * schema and description are its whole contract with the model -- the
+ * description is prompt-visible byte for byte -- so each is pinned here
+ * (descriptions by sha256: a verbatim move keeps the hash; any edit fails the
+ * pin and is a deliberate, flagged change).
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import { createEnvInfoTool } from "../../runtime/src/agents/tools/env-info.js";
 import { createForgePackOpenTool } from "../../runtime/src/agents/tools/forge-pack-open.js";
 import { createFlushModelCachesTool } from "../../runtime/src/agents/tools/model-cache-flush.js";
 import { createOnboardingCompleteTool } from "../../runtime/src/agents/tools/onboarding-complete.js";
+import { createOperatorNotesTool } from "../../runtime/src/agents/tools/operator-notes.js";
 import { createProjectAdminTool } from "../../runtime/src/agents/tools/project-admin.js";
 import { createProjectCurrentTool } from "../../runtime/src/agents/tools/project-current.js";
 import { createProjectGetTool } from "../../runtime/src/agents/tools/project-get.js";
@@ -39,6 +41,7 @@ const FACTORIES: Record<string, () => any> = {
   forge_pack_open: () => createForgePackOpenTool(),
   model_cache_flush: () => createFlushModelCachesTool(),
   onboarding_complete: () => createOnboardingCompleteTool("main", KEY),
+  operator_notes: () => createOperatorNotesTool({ agentId: "main", sessionKey: KEY }),
   project_admin: () => createProjectAdminTool({ repairRequiredAgentResources: async () => ({ ok: true }) } as any),
   project_current: () => createProjectCurrentTool(KEY),
   project_get: () => createProjectGetTool(KEY),
@@ -62,7 +65,7 @@ function sha(text: string): string {
 // keep every byte, so the pin holds across it untouched.
 const PIN_FILE = resolve(import.meta.dirname, "agent-tools-surface.json");
 
-describe("the 18 tools' surface", () => {
+describe("the pinned tools' surface", () => {
   const tools = Object.entries(FACTORIES).map(([key, make]) => {
     const t = make();
     return { key, t };
@@ -85,6 +88,7 @@ describe("the 18 tools' surface", () => {
       "oc_flush_model_caches",
       "oc_subagent_runs",
       "onboarding_complete",
+      "operator_notes",
       "project_admin",
       "project_current",
       "project_get",

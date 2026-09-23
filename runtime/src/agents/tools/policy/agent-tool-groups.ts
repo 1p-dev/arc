@@ -407,6 +407,12 @@ export const TOOLS_ANY_ACTIVE = [
   "hosting",
   "save_memory",
   "todo",
+  // The operator's notes for agents and their time zone, kept on the
+  // operator's card (the ruling of 2026-09-23 that retired USER.md): every
+  // non-sandboxed agent reads and keeps them. NOT in SUPPORT_TOOLS or
+  // SANDBOX_BUILTINS: a customer-facing agent gets the operator's name only,
+  // and the tool refuses a jailed caller and a chat another instance started.
+  "operator_notes",
   // Force-loaded prompt/window + provider-token self-check. Keeping it in
   // the outer role allowlist makes the tiered-tools advertisement callable.
   "oc_context_usage",
