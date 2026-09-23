@@ -9,6 +9,7 @@ import {
   releaseOperatorRequestAction,
   respondToOperatorRequest,
   type OperatorRequestAction,
+  type OperatorRequestCursor,
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
@@ -44,6 +45,18 @@ import { projectIdForOperatorRequest } from "../../projects/notification-project
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+/** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
+function readRequestCursor(value: unknown): OperatorRequestCursor | undefined | null {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const { createdAt, id } = value as Record<string, unknown>;
+  return typeof createdAt === "string" && createdAt && typeof id === "string" && id ? { createdAt, id } : null;
+}
 
 function withProjectId<
   T extends {
@@ -162,10 +175,20 @@ export const operatorHandlers: GatewayRequestHandlers = {
 
   "operator.listRequests": async ({ params: raw, respond }) => {
     const params = readParams(raw);
+    // `after` is the last request the reader saw (`createdAt` and `id`, both
+    // from a row it was given); with it the list reads forward, oldest first.
+    const after = readRequestCursor(params?.after);
+    if (after === null) {
+      return respond(false, {
+        error: "invalid_after",
+        message: "after must be { createdAt, id } from a request this method returned.",
+      });
+    }
     try {
       const requests = listOperatorRequests({
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
+        ...(after ? { after } : {}),
       }).map(withProjectId);
       respond(true, { requests });
     } catch (e: any) {

@@ -451,6 +451,87 @@ describe("operator.listRequests (A7)", () => {
       payload: { error: "list_failed", message: "projects down" },
     });
   });
+
+  // `after` is how a coding harness catches up on the operator's decisions
+  // (planning/easy-mcp/README.md, `decisions_list`): forward from the last one
+  // it saw, each new one once. Without it the order stays newest first, which
+  // the bell and the Activity view rely on.
+  describe("with an after cursor", () => {
+    async function askAt(question: string, createdAt: string): Promise<string> {
+      const { requestId } = await askOperator({ question, source: { kind: "agent", agentId: "a" } });
+      getDb().prepare("UPDATE operator_requests SET createdAt = ? WHERE id = ?").run(createdAt, requestId);
+      return requestId;
+    }
+
+    type Listed = { requests: Array<{ id: string; question: string; createdAt: string }> };
+
+    it("reads forward from the cursor, oldest first, and leaves the newest-first order alone without one", async () => {
+      await askAt("first?", "2026-09-23T10:00:00.000Z");
+      const second = await askAt("second?", "2026-09-23T10:01:00.000Z");
+      await askAt("third?", "2026-09-23T10:02:00.000Z");
+      await askAt("fourth?", "2026-09-23T10:03:00.000Z");
+
+      const newestFirst = await call("operator.listRequests", {});
+      expect((newestFirst.payload as Listed).requests.map((request) => request.question)).toEqual([
+        "fourth?",
+        "third?",
+        "second?",
+        "first?",
+      ]);
+
+      const forward = await call("operator.listRequests", {
+        after: { createdAt: "2026-09-23T10:01:00.000Z", id: second },
+      });
+      expect(forward.ok).toBe(true);
+      expect((forward.payload as Listed).requests.map((request) => request.question)).toEqual(["third?", "fourth?"]);
+
+      const limited = await call("operator.listRequests", {
+        after: { createdAt: "2026-09-23T10:01:00.000Z", id: second },
+        limit: 1,
+      });
+      expect((limited.payload as Listed).requests.map((request) => request.question)).toEqual(["third?"]);
+    });
+
+    it("breaks a tie on createdAt by id, so two requests made in one millisecond are each seen once", async () => {
+      const ids = [await askAt("a?", "2026-09-23T10:00:00.000Z"), await askAt("b?", "2026-09-23T10:00:00.000Z")];
+      const [lower, higher] = ids.toSorted();
+
+      const afterLower = await call("operator.listRequests", {
+        after: { createdAt: "2026-09-23T10:00:00.000Z", id: lower },
+      });
+      expect((afterLower.payload as Listed).requests.map((request) => request.id)).toEqual([higher]);
+
+      const afterHigher = await call("operator.listRequests", {
+        after: { createdAt: "2026-09-23T10:00:00.000Z", id: higher },
+      });
+      expect((afterHigher.payload as Listed).requests).toEqual([]);
+    });
+
+    it("keeps the status filter with the cursor", async () => {
+      const first = await askAt("first?", "2026-09-23T10:00:00.000Z");
+      const cancelled = await askAt("withdrawn?", "2026-09-23T10:01:00.000Z");
+      await askAt("waiting?", "2026-09-23T10:02:00.000Z");
+      await call("operator.cancelRequest", { requestId: cancelled });
+
+      const pending = await call("operator.listRequests", {
+        status: "pending",
+        after: { createdAt: "2026-09-23T10:00:00.000Z", id: first },
+      });
+      expect((pending.payload as Listed).requests.map((request) => request.question)).toEqual(["waiting?"]);
+    });
+
+    it("refuses a cursor that is not one it handed out", async () => {
+      for (const after of [null, "2026-09-23", { createdAt: "2026-09-23T10:00:00.000Z" }, { id: "x" }, []]) {
+        expect(await call("operator.listRequests", { after })).toEqual({
+          ok: false,
+          payload: {
+            error: "invalid_after",
+            message: "after must be { createdAt, id } from a request this method returned.",
+          },
+        });
+      }
+    });
+  });
 });
 
 describe("operator.getRequest (A8)", () => {

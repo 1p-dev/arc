@@ -1223,14 +1223,37 @@ export async function cancelPromptsForFlowRun(runId: string, reason: string): Pr
 // Queries
 // ---------------------------------------------------------------------------
 
+/** Where a reader left off in the request list: the last request it saw. */
+export type OperatorRequestCursor = { createdAt: string; id: string };
+
+/**
+ * The inbox, newest first; or, given `after`, the requests after that one in
+ * the order they were made, so a reader that polls sees each new request once.
+ * The two orders differ on purpose: the bell and the Activity view read the
+ * newest, and a harness catching up reads forward from its cursor
+ * (planning/easy-mcp/README.md, `decisions_list`).
+ */
 export function listOperatorRequests(
   params: {
     status?: OperatorRequestStatus;
     limit?: number;
+    after?: OperatorRequestCursor;
   } = {},
 ): OperatorRequest[] {
   const db = getDb();
   const limit = params.limit ?? 100;
+  if (params.after) {
+    const { createdAt, id } = params.after;
+    const rows = db
+      .prepare(
+        `SELECT * FROM operator_requests
+          WHERE (createdAt > ? OR (createdAt = ? AND id > ?))${params.status ? " AND status = ?" : ""}
+          ORDER BY createdAt ASC, id ASC
+          LIMIT ?`,
+      )
+      .all(...sqlParams(createdAt, createdAt, id, ...(params.status ? [params.status] : []), limit)) as Row[];
+    return rows.map(rowToRequest);
+  }
   const rows = params.status
     ? (db
         .prepare("SELECT * FROM operator_requests WHERE status = ? ORDER BY createdAt DESC LIMIT ?")
