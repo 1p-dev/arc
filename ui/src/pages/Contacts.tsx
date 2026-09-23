@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
-import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical } from "lucide-react";
+import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2 } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import PageHeader from "@/components/PageHeader";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -41,6 +41,16 @@ import {
 } from "@/components/ui/dialog";
 import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/ContactAvatarEditor";
 import { ContactFace } from "@/components/contacts/ContactFace";
+import { ContactHandle } from "@/components/contacts/ContactHandle";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  A2A_CONTACT_CHANNEL,
+  OPEN_LINK_CONTACT_CHANNEL,
+  channelVerifiedLabel,
+  contactClaimedName,
+  contactHandle,
+  remoteChannelLabel,
+} from "@/lib/remoteContacts";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
@@ -72,6 +82,9 @@ type ContactChannel = {
   urgencies: string[];
   priority: number;
   verified: boolean;
+  /** Who set `verified`, as the runtime records it: `operator`, `platform` or `agent:<id>`. */
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
   notifyVia: string | null;
 };
 
@@ -80,6 +93,8 @@ type Contact = {
   listId: string;
   workspaceId: string;
   displayName: string;
+  /** The contact's short stable handle (`c-7kq2`); absent on an older runtime. */
+  handle?: string | null;
   kind: ContactKind;
   /** An agent rather than a person. */
   isAgent: boolean;
@@ -111,7 +126,18 @@ const CHANNEL_ICON: Record<string, typeof Mail> = {
   slack: AtSign,
   sms: Phone,
   web: Globe,
+  [A2A_CONTACT_CHANNEL]: Network,
+  [OPEN_LINK_CONTACT_CHANNEL]: Link2,
 };
+
+/** Agents only, people only, or both: the `isAgent` filter `contacts.list` takes. */
+type PartyFilter = "all" | "people" | "agents";
+
+const PARTY_FILTERS: Array<{ value: PartyFilter; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "people", label: "People" },
+  { value: "agents", label: "Agents" },
+];
 
 // ---------------------------------------------------------------------------
 // Gateway-call helper
@@ -197,6 +223,7 @@ export default function Contacts() {
   const [activeListId, setActiveListId] = useState<string>(linkedListId || "list_main");
   const [contactRows, setContactRows] = useState<Contact[]>([]);
   const { query: search } = useHeaderSearch();
+  const [partyFilter, setPartyFilter] = useState<PartyFilter>("all");
   const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
   const contactsScopeReady = projectScopeReady && (!concreteProjectScope || projectLinksReady);
   const requestListId = contactsScopeReady
@@ -209,7 +236,7 @@ export default function Contacts() {
     : scopeProjectId
       ? `project:${scopeProjectId}`
       : "all-projects";
-  const contactsRequestKey = `${projectScopeKey}\u0000${requestListId}\u0000${search}`;
+  const contactsRequestKey = `${projectScopeKey}\u0000${requestListId}\u0000${search}\u0000${partyFilter}`;
   const [loadedContactsRequestKey, setLoadedContactsRequestKey] = useState("");
   const activeContactsRequestKeyRef = useRef(contactsRequestKey);
   activeContactsRequestKeyRef.current = contactsRequestKey;
@@ -262,6 +289,7 @@ export default function Contacts() {
       const data = await gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
         listId: requestListId,
         query: search || undefined,
+        ...(partyFilter === "all" ? {} : { isAgent: partyFilter === "agents" }),
         limit: 500,
       });
       if (activeContactsRequestKeyRef.current !== requestedKey) return;
@@ -276,7 +304,7 @@ export default function Contacts() {
     } finally {
       if (activeContactsRequestKeyRef.current === requestedKey) setLoading(false);
     }
-  }, [contactsRequestKey, gw, requestListId, search]);
+  }, [contactsRequestKey, gw, partyFilter, requestListId, search]);
 
   useEffect(() => { refreshLists(); }, [refreshLists]);
   useEffect(() => { refreshContacts(); }, [refreshContacts]);
@@ -444,9 +472,24 @@ export default function Contacts() {
         )}
 
         {activeList && (
-          <div className="flex gap-1 border-b border-border pb-2">
+          <div className="flex flex-wrap items-center gap-1 border-b border-border pb-2">
             <Button size="sm" variant={listTab === "contacts" ? "secondary" : "ghost"} onClick={() => setListTab("contacts")}>Contacts</Button>
             <Button size="sm" variant={listTab === "projects" ? "secondary" : "ghost"} onClick={() => setListTab("projects")}>Projects</Button>
+            {listTab === "contacts" && (
+              <div className="ml-auto flex gap-1" role="group" aria-label="Show people or agents">
+                {PARTY_FILTERS.map((option) => (
+                  <Button
+                    key={option.value}
+                    size="sm"
+                    variant={partyFilter === option.value ? "secondary" : "ghost"}
+                    aria-pressed={partyFilter === option.value}
+                    onClick={() => setPartyFilter(option.value)}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -542,6 +585,7 @@ export default function Contacts() {
 
 function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => void }) {
   const channels = contact.channels ?? [];
+  const handle = contactHandle(contact);
   const visible = channels.slice(0, 2);
   const more = channels.length - visible.length;
 
@@ -561,8 +605,14 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
 
       <div className="flex items-center gap-2.5 min-w-0">
         <ContactFace contact={contact} className="h-9 w-9 shrink-0 rounded-full object-cover" />
-        <div className="font-medium text-sm truncate" title={contact.displayName}>
-          {contact.displayName}
+        <div className="min-w-0">
+          <div className="font-medium text-sm truncate" title={contact.displayName}>
+            {contact.displayName}
+          </div>
+          <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <span data-contact-party={contact.id}>{contact.isAgent ? "Agent" : "Person"}</span>
+            {handle ? <ContactHandle handle={handle} /> : null}
+          </div>
         </div>
       </div>
 
@@ -580,11 +630,13 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
         )}
         {visible.map((ch) => {
           const Icon = CHANNEL_ICON[ch.channel] ?? Globe;
+          const remote = remoteChannelLabel(ch, contact.metadata);
+          const shown = remote ? [remote.name, remote.kind].filter(Boolean).join(" · ") : ch.address;
           return (
-            <div key={ch.id} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Icon className="w-3 h-3 shrink-0" />
-              <span className="truncate" title={ch.address}>{ch.address}</span>
-              {ch.verified && <BadgeCheck className="w-3 h-3 text-emerald-600 shrink-0" />}
+            <div key={ch.id} className="flex items-center gap-1.5 text-xs text-muted-foreground" data-channel-row={ch.id}>
+              <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="truncate" title={shown}>{shown}</span>
+              <VerifiedTick channel={ch} className="w-3 h-3" />
             </div>
           );
         })}
@@ -593,6 +645,22 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
         )}
       </div>
     </Card>
+  );
+}
+
+/** The tick on a verified channel, saying who vouched for it and when. Nothing when unverified. */
+function VerifiedTick({ channel, className }: { channel: ContactChannel; className: string }) {
+  const label = channelVerifiedLabel(channel);
+  if (!label) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex shrink-0" role="img" aria-label={label} tabIndex={0}>
+          <BadgeCheck className={`${className} text-emerald-600`} aria-hidden="true" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -627,8 +695,11 @@ function ContactEditor({
   }));
   const [displayName, setDisplayName] = useState(contact.displayName);
   const [kind, setKind] = useState<ContactKind>(contact.kind);
+  const [isAgent, setIsAgent] = useState(contact.isAgent === true);
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
   const [tagsInput, setTagsInput] = useState((contact.tags ?? []).join(", "));
+  const handle = contactHandle(contact);
+  const claimedName = contactClaimedName(contact);
 
   const [channels, setChannels] = useState<DraftChannel[]>(
     () => (contact.channels ?? []).map((c) => ({ ...c })),
@@ -658,6 +729,7 @@ function ContactEditor({
   const metaDirty =
     displayName !== contact.displayName ||
     kind !== contact.kind ||
+    isAgent !== (contact.isAgent === true) ||
     isPrimary !== contact.isPrimary ||
     tagsInput !== (contact.tags ?? []).join(", ");
 
@@ -724,6 +796,7 @@ function ContactEditor({
           id: contact.id,
           displayName: displayName.trim(),
           kind,
+          isAgent,
           isPrimary,
           tags,
         }),
@@ -760,9 +833,12 @@ function ContactEditor({
             account: (ch.account ?? "").trim() || null,
             priority: desiredPriority,
             urgencies: ch.urgencies ?? [],
+            // Recorded as the operator's by the runtime (`verifiedBy`).
+            verified: ch.verified,
           }),
         });
       } else if (ch._state === "dirty" || priorityChanged) {
+        const verifiedChanged = original ? original.verified !== ch.verified : false;
         tasks.push({
           label: `update channel ${ch.channel}`,
           run: () => gwCall(gw, "contacts.channels.update", {
@@ -771,6 +847,8 @@ function ContactEditor({
             account: (ch.account ?? "").trim() || null,
             priority: desiredPriority,
             urgencies: ch.urgencies ?? [],
+            // Only a change: the runtime records who verified, and when, as the operator.
+            ...(verifiedChanged ? { verified: ch.verified } : {}),
           }),
         });
       }
@@ -825,6 +903,12 @@ function ContactEditor({
               <span>{displayName || "Untitled contact"}</span>
               {isPrimary && <Star className="w-4 h-4 text-amber-500 fill-amber-500" />}
             </SheetTitle>
+            {(handle || claimedName) && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {handle ? <ContactHandle handle={handle} /> : null}
+                {claimedName ? <span data-contact-claimed-name="true">They call themselves: {claimedName}</span> : null}
+              </div>
+            )}
             <SheetDescription>
               Edit details and channels. Changes are applied when you click <strong>Save</strong>.
             </SheetDescription>
@@ -872,6 +956,12 @@ function ContactEditor({
                   </Label>
                 </div>
               </div>
+            </div>
+            <div className="flex items-center gap-2 rounded-md border border-input bg-background px-3 py-2">
+              <Switch id="contact-is-agent" checked={isAgent} onCheckedChange={setIsAgent} />
+              <Label htmlFor="contact-is-agent" className="cursor-pointer text-sm font-normal">
+                This contact is an agent, not a person
+              </Label>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="contact-tags">Tags</Label>
@@ -933,6 +1023,7 @@ function ContactEditor({
                             draft={ch}
                             index={index}
                             gw={gw}
+                            metadata={contact.metadata}
                             dragHandleProps={dragProvided.dragHandleProps}
                             onChange={(patch) => markChannelDirty(ch.id, patch)}
                             onRemove={() => removeChannel(ch.id)}
@@ -981,6 +1072,7 @@ function ChannelEditor({
   draft,
   index,
   gw,
+  metadata,
   dragHandleProps,
   onChange,
   onRemove,
@@ -988,12 +1080,16 @@ function ChannelEditor({
   draft: DraftChannel;
   index: number;
   gw: GwClient;
+  /** The contact's metadata, for the connection a remote channel belongs to. */
+  metadata: Record<string, unknown> | null;
   dragHandleProps: DraggableProvidedDragHandleProps | null | undefined;
   onChange: (patch: Partial<DraftChannel>) => void;
   onRemove: () => void;
 }) {
   const isNew = draft._state === "new";
   const Icon = CHANNEL_ICON[draft.channel] ?? Globe;
+  // A connection's channel: its address is an internal key, never shown or edited.
+  const remote = isNew ? undefined : remoteChannelLabel(draft, metadata);
 
   // Provider suggestion (hint when address matches a known provider).
   // Only meaningful when a new channel is being drafted.
@@ -1059,11 +1155,16 @@ function ChannelEditor({
           </span>
         )}
 
-        {draft.verified && !isNew && (
-          <Badge variant="outline" className="text-[10px] gap-1 border-emerald-200 text-emerald-700 bg-emerald-50">
-            <BadgeCheck className="w-3 h-3" /> verified
-          </Badge>
-        )}
+        {draft.verified && !isNew && draft._state !== "dirty" && <VerifiedTick channel={draft} className="w-4 h-4" />}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          onClick={() => onChange({ verified: !draft.verified })}
+        >
+          {draft.verified ? "Unverify" : "Verify"}
+        </Button>
         {isNew && (
           <Badge variant="outline" className="text-[10px] border-primary/30 text-primary bg-primary/5">
             new
@@ -1085,7 +1186,15 @@ function ChannelEditor({
         </button>
       </div>
 
+      {remote ? (
+        <p className="text-sm text-foreground" data-remote-channel={draft.id}>
+          {remote.kind}
+          {remote.name ? <span className="text-muted-foreground"> · {remote.name}</span> : null}
+        </p>
+      ) : null}
+
       <div className="grid gap-2 sm:grid-cols-2">
+        {remote ? null : (<>
         <div className="grid gap-1 sm:col-span-2">
           <Label className="text-xs">Address</Label>
           <Input
@@ -1103,6 +1212,7 @@ function ChannelEditor({
             placeholder="provider account id"
           />
         </div>
+        </>)}
         <div className="grid gap-1 sm:col-span-2">
           <Label className="text-xs">Urgencies</Label>
           <Input

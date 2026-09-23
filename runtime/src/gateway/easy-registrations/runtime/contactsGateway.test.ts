@@ -225,6 +225,26 @@ describe("contacts.list for the People & agents tab", () => {
     expect((got.data.contact as { avatarRef?: string }).avatarRef).toBe(face);
   });
 
+  it("lets the operator refile a contact as an agent or a person, and records their verify as theirs", async () => {
+    seed();
+    const handlers = registerAndCapture();
+    const refiled = await call(handlers, "contacts.update", { id: "person-b", isAgent: true });
+    expect(refiled.data.contact).toMatchObject({ id: "person-b", isAgent: true });
+    expect(await ids(handlers, { isAgent: true })).toEqual({ ids: ["agent-a", "agent-d", "person-b"], total: 3 });
+    // Anything but a boolean leaves it alone.
+    await call(handlers, "contacts.update", { id: "person-b", isAgent: "no" });
+    expect(getContact("person-b")?.isAgent).toBe(true);
+
+    const channelId = getContact("person-b")?.channels[0]?.id ?? "";
+    const verified = await call(handlers, "contacts.channels.update", {
+      id: channelId,
+      verified: true,
+      verifiedBy: "platform",
+    });
+    expect(verified.data.channel).toMatchObject({ verified: true, verifiedBy: "operator" });
+    expect((verified.data.channel as { verifiedAt?: string }).verifiedAt).toEqual(expect.any(String));
+  });
+
   it("sorts the most recently changed first when asked, and by name otherwise", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {

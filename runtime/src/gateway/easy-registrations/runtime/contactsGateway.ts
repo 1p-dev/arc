@@ -244,6 +244,10 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       if (typeof params?.isPrimary === "boolean") {
         patch.isPrimary = params.isPrimary;
       }
+      // Agent or person, as the operator corrects it on the Contacts page.
+      if (typeof params?.isAgent === "boolean") {
+        patch.isAgent = params.isAgent;
+      }
       if (typeof params?.listId === "string") {
         patch.listId = params.listId;
       }

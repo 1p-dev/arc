@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { BadgeCheck, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, Pencil, Users } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, ExternalLink, Loader2, Pencil, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
 import { ContactFace } from "@/components/contacts/ContactFace";
+import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { RowAction } from "@/components/connections/RowAction";
 import { Input } from "@/components/ui/input";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { contactsListPage, contactsRename } from "@/gateway/contactsApi";
 import { useGateway } from "@/gateway/hooks";
 import { peerName, type A2aPeerRow, type A2aPublicationRow } from "@/lib/a2a-connections";
-import { copyText } from "@/lib/copy-text";
 import {
   A2A_CONTACT_CHANNEL,
   CONNECTIONS_CONTACT_LIST_ID,
@@ -372,22 +372,7 @@ function PersonRow({
             {contact.isAgent ? "Agent" : "Person"}
             {connectionName ? ` · ${connectionName}` : ""}
           </span>
-          {handle ? (
-            // The one id of theirs a person is shown, and the one an agent is
-            // given: copied to ask an agent about them by it.
-            <button
-              type="button"
-              onClick={() => copyText(handle, "Handle")}
-              className="flex shrink-0 items-center gap-1 rounded px-1 font-mono text-[11px] hover:bg-muted hover:text-foreground"
-              title={`Copy ${handle}`}
-              data-people-handle={handle}
-              translate="no"
-            >
-              {handle}
-              <Copy className="h-3 w-3" aria-hidden="true" />
-              <span className="sr-only">Copy handle</span>
-            </button>
-          ) : null}
+          {handle ? <ContactHandle handle={handle} /> : null}
         </div>
       </div>
       {editing ? null : (

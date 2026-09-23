@@ -117,6 +117,63 @@ export function readContactConnection(metadata: Record<string, unknown> | null |
 }
 
 /**
+ * How a channel row of a remote party reads: which kind of connection it is
+ * and, when the contact was filed with it, the connection's name. Never the
+ * address, which is an internal key (`<peer key id>/<subject>`,
+ * `<publication id>/<visitor>`) nobody can act on. Undefined for any other
+ * channel, whose address is the thing to show.
+ */
+export function remoteChannelLabel(
+  channel: { channel: string },
+  metadata: Record<string, unknown> | null | undefined,
+): { kind: string; name?: string } | undefined {
+  const kind =
+    channel.channel === A2A_CONTACT_CHANNEL
+      ? "Connected instance"
+      : channel.channel === OPEN_LINK_CONTACT_CHANNEL
+        ? "Public link"
+        : undefined;
+  if (!kind) return undefined;
+  const connection = readContactConnection(metadata);
+  const name = connection && connection.channel === channel.channel ? connection.name : undefined;
+  return { kind, ...(name ? { name } : {}) };
+}
+
+/**
+ * Who vouched for a verified channel, and when, as one line: "Verified by
+ * operator, 23 Sep 2026, 10:00". `verifiedBy` is the runtime's own record
+ * (`operator`, `platform`, `agent:<id>`), shown as recorded. Undefined for a
+ * channel nobody verified.
+ */
+export function channelVerifiedLabel(channel: {
+  verified: boolean;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+}): string | undefined {
+  if (!channel.verified) return undefined;
+  const by = text(channel.verifiedBy);
+  const at = channel.verifiedAt ? new Date(channel.verifiedAt) : undefined;
+  const when =
+    at && !Number.isNaN(at.getTime())
+      ? at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+      : undefined;
+  return [by ? `Verified by ${by}` : "Verified", when].filter(Boolean).join(", ");
+}
+
+/**
+ * What the contact calls themselves, when it differs from the name they are
+ * filed under: the name a remote party arrived with (`metadata.claimedName`),
+ * after the operator or the runtime named them something else.
+ */
+export function contactClaimedName(contact: {
+  displayName: string;
+  metadata: Record<string, unknown> | null | undefined;
+}): string | undefined {
+  const claimed = text(contact.metadata?.claimedName);
+  return claimed && claimed !== contact.displayName.trim() ? claimed : undefined;
+}
+
+/**
  * A filter on the connection a contact arrived over, as the `contacts.list`
  * parameters that express it: every contact with a channel of that type, or
  * only those whose address starts with one connection's id.
