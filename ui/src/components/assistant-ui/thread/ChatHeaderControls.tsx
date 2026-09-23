@@ -67,6 +67,7 @@ import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useGateway } from "@/gateway/hooks";
+import { chatProjectMoveMessage, movedChatKeys } from "@/lib/chat-project-move";
 import {
   patchCachedSessionIndexEntry,
   useSessionIndexEntry,
@@ -283,7 +284,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
         folders.assignChat(sessionKey, null);
       }
       setActionsOpen(false);
-      toast.success("Chat moved to project");
+      toast.success(chatProjectMoveMessage([sessionKey], movedChatKeys(response.payload)));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
