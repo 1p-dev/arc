@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 describe("the turn-end writer records the model's window, capped", () => {
-  it("codex sol under a 1M cap records 372,000, not the cap", () => {
+  it("codex sol under a 1M cap records 872,000, not the cap", () => {
     expect(
       resolveContextTokensForModel({
         provider: "openai-codex",
@@ -25,7 +25,7 @@ describe("the turn-end writer records the model's window, capped", () => {
         contextTokensCap: 1_000_000,
         allowAsyncLoad: false,
       }),
-    ).toBe(372_000);
+    ).toBe(872_000);
   });
 
   it("haiku under a 1M cap records 200,000 -- the case that proved the model was ignored", () => {

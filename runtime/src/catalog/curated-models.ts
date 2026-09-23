@@ -1012,11 +1012,12 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 // `npx -y @agentclientprotocol/codex-acp` (unpinned, so latest: 1.13.1 on
 // 2026-09-23).
 //
-// CODEX_WINDOW_TOKENS is the 372k input window measured live for GPT-5.6 in
-// July, held for the GPT-6 rows. Codex's bundled catalogue now reads 272k by
-// default and 872k at most for this line; only a live
-// /backend-api/codex/models reading can settle which the backend serves.
-const CODEX_WINDOW_TOKENS = 372_000;
+// CODEX_WINDOW_TOKENS is the GPT-6 input window on this surface. The live
+// /backend-api/codex/models reading on mai (2026-09-23, through the vault
+// credential) gives the GPT-6 line 272k by default and 872k at most; the
+// operator ruled for the maximum on 2026-09-24. It replaced the 372k measured
+// for GPT-5.6 in July.
+const CODEX_WINDOW_TOKENS = 872_000;
 
 const CODEX: CuratedModel[] = [
   // GPT-6 Astra on the ChatGPT subscription surface (operator request,
@@ -1039,12 +1040,8 @@ const CODEX: CuratedModel[] = [
       description:
         "GPT-6 Astra (3 Sep 2026) on the ChatGPT subscription surface: OpenAI's first GPT-6 model, a generational step above the GPT-5.6 tiers for the hardest reasoning, coding and agentic work. Plan-gated: confirmed for Pro, Business and Enterprise plans, and OpenAI's own pages disagree on Plus. The rollout is phased over days, so an eligible account may not see it immediately. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
     }),
-    // The served input window on THIS surface is unverified for this model.
-    // The API serves 1.05M (922k input), but ChatGPT reserves differently:
-    // 5.5 gets 272k and 5.6 gets 372k against that same 1.05M API window. Held
-    // at the 5.6 window as the conservative floor, because under-using context
-    // costs capacity while over-stating it fails turns. Raise it only on a
-    // live /backend-api/codex/models reading for an eligible account.
+    // The API serves 1.05M (922k input); ChatGPT serves the GPT-6 line at
+    // most 872k. See CODEX_WINDOW_TOKENS.
     contextWindow: CODEX_WINDOW_TOKENS,
     // Mirrors the API ladder: low through max with no "off", since reasoning
     // cannot be disabled on this model. `native` is OpenAI's conventional

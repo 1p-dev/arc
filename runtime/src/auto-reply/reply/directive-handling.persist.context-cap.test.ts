@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import { _routerInternals } from "../../agents/routing/router.js";
+import { CURATED } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { parseInlineDirectives } from "./directive-handling.js";
@@ -115,9 +116,10 @@ describe("the persisted window is the SERVING provider's, not a bare-id match", 
   /**
    * The exact live shape, using the REAL curated ids rather than fixtures:
    * a cold session with NOTHING primed, the bare context cache holding
-   * openai's 1,050,000 for `gpt-5.6-terra` (as discovery leaves it live), a
-   * 1,000,000 cap, and openai-codex serving. The curated row for
-   * openai-codex/gpt-5.6-terra is 372,000.
+   * openai's 1,050,000 for the id (as discovery leaves it live), a 1,000,000
+   * cap, and openai-codex serving. The expected window is read from the
+   * curated openai-codex row (372,000 for gpt-5.6-terra when this was found),
+   * so a window change moves the catalogue, not this test.
    *
    * This is the case that survived two fixes: the cap was applied correctly,
    * but to openai's window, and 1,050,000 capped at 1,000,000 is exactly the
@@ -133,7 +135,7 @@ describe("the persisted window is the SERVING provider's, not a bare-id match", 
         model: "gpt-6-sol",
         modelWindow: 1_050_000, // the ambiguous bare cache entry, as live
       }),
-    ).toBe(372_000);
+    ).toBe(CURATED.codex.find((row) => row.id === "gpt-6-sol")?.contextWindow);
   });
 
   it("the same id under openai still persists openai's larger window", async () => {
