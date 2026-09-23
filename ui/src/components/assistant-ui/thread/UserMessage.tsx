@@ -94,7 +94,7 @@ export const UserMessage = memo(function UserMessage() {
     return agent?.identity?.name ?? agent?.name ?? "the assistant";
   }, [agentName, agents]);
   // Hosted operator avatar (or the optimistic just-cropped dataURL), falling back
-  // to the generated DiceBear avatar. `handleAvatarError` swaps to DiceBear if the
+  // to the generated face. `handleAvatarError` swaps to it if the
   // hosted asset 404s.
   const operatorAvatarUrl = siteSettings.userAvatarDataUrl
     ?? userAvatarUrl
