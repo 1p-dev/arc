@@ -4,13 +4,13 @@ import path from "node:path";
 import v8 from "node:v8";
 import "./test-helpers/fast-coding-tools.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { TEST_HARNESS_PROVIDER_ID } from "./test-harness/catalog.js";
 import { countHeapStringNodesByPrefix } from "./test-helpers/heap-snapshot-strings.js";
 import {
   cleanupEmbeddedPiRunnerTestWorkspace,
   createEmbeddedPiRunnerTestWorkspace,
   type EmbeddedPiRunnerTestWorkspace,
 } from "./test-helpers/pi-embedded-runner-e2e-fixtures.js";
-import { TEST_HARNESS_PROVIDER_ID } from "./test-harness/catalog.js";
 
 // Retention regression for the class behind the runtime heap-OOM restarts
 // (planning/gateway-memory-retention/): a long-running runtime must hold
