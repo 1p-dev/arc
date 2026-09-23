@@ -230,6 +230,8 @@ vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) 
 vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/a2a/conversation/hosted-turn.js")>()),
   buildA2aHostedTurnContext: () => state.hostedTurn,
+  // The same fixture answers the store question the operator's facts ask.
+  resolveA2aHostedTurn: () => (state.hostedTurn ? { context: null } : null),
 }));
 
 vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
@@ -963,7 +965,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(own.appendTrailingModelContext ?? "").not.toContain("[Hosted chat");
   });
 
-  it("puts the operator's notes after ROLE.md and their zone under the footer, and only the name where the chat is not theirs", async () => {
+  it("puts the operator's notes after ROLE.md and their zone under the footer, and only the name, with no zone, where the chat is not theirs", async () => {
     // The card's facts reach the builder through the reader the contacts
     // registration installs at boot; which agents see what is the builder's.
     const NOTES_BLOCK = [
@@ -995,7 +997,13 @@ describe("custom mode: every section, in order, byte for byte", () => {
       ["## ROLE.md\n\n# ROLE.md\n\nYou are Helper.", NAME_BLOCK, "## MEMORY.md\n\nRemember X."].join(FILE_RULE),
     );
     expect(hosted.appendFinalSystemContext).not.toContain("Prefers short answers");
-    expect(hosted.appendFinalSystemContext).toContain(ZONE_LINE);
+    // No zone either: where the operator is would tell whoever is typing where
+    // they live (the coordinator's ruling of 2026-09-24).
+    expect(`${hosted.systemPrompt}\n\n${hosted.appendFinalSystemContext}`).not.toContain("Please use local times");
+    expect(hosted.appendFinalSystemContext).toContain(
+      runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" }) +
+        "\n\nAppend text.",
+    );
 
     // A sandboxed agent: the name, not the notes, whatever chat it is in.
     state.hostedTurn = undefined;
@@ -1003,7 +1011,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     const jailed = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
     expect(jailed.appendFinalSystemContext).toContain(NAME_BLOCK);
     expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("Prefers short answers");
-    expect(jailed.appendFinalSystemContext).toContain(ZONE_LINE);
+    expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("Please use local times");
   });
 
   it("resolves the injected skills once each, in the documented order, with the session context", async () => {

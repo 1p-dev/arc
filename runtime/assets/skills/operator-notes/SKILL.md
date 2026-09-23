@@ -29,4 +29,4 @@ The notes are the operator's own text. Change them when the operator asks or tel
 
 ## The time zone
 
-Agents are told to use the operator's local time, from the card's `timezone`, else from their browser's zone marked as a hint. Only a canonical IANA name is accepted: `CET`, `GMT+2`, `Malta` or an offset are refused with the nearest valid names. When you are not sure which zone the operator means, ask which city's time they keep; when the card has none and `read` shows a hint, confirm it with the operator before setting it.
+Agents in the operator's own chats are told to use the operator's local time, from the card's `timezone`, else from their browser's zone marked as a hint; a sandboxed agent and a chat another instance started are not told the zone. Only a canonical IANA name is accepted: `CET`, `GMT+2`, `Malta` or an offset are refused with the nearest valid names. When you are not sure which zone the operator means, ask which city's time they keep; when the card has none and `read` shows a hint, confirm it with the operator before setting it.

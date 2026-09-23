@@ -1,10 +1,5 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
-import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../infra/operator-time-zone.js";
-import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../test-helpers/state-dir-env.js";
 import {
   areAgentTimeContextsInSameMinute,
   buildAgentReplyTimeContext,
@@ -80,36 +75,33 @@ describe("agent request time", () => {
   });
 });
 
-describe("agent request time in the operator's zone", () => {
+describe("agent request time in a named zone", () => {
   const minuteStart = Date.UTC(2026, 6, 6, 13, 30, 0, 0);
 
-  afterEach(() => {
-    resetOperatorCardFactsForTests();
-    resetOperatorTimeZoneForTests();
-  });
-
-  it("prints the card's zone, named, instead of UTC", () => {
-    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta" }));
-    expect(formatAgentRequestTime(minuteStart)).toBe("3:30:00pm 6/Jul/2026 Europe/Malta");
-    expect(buildAgentRequestTimeContext(minuteStart)).toBe(
+  it("prints the zone it is given, named, instead of UTC", () => {
+    expect(formatAgentRequestTime(minuteStart, "Europe/Malta")).toBe("3:30:00pm 6/Jul/2026 Europe/Malta");
+    expect(buildAgentRequestTimeContext(minuteStart, "Europe/Malta")).toBe(
       "[system] time: 3:30:00pm 6/Jul/2026 Europe/Malta [/system]",
     );
     expect(
-      buildAgentReplyTimeContext({ previousTimestampMs: minuteStart, replyTimestampMs: minuteStart + 60_000 }),
+      buildAgentReplyTimeContext({
+        previousTimestampMs: minuteStart,
+        replyTimestampMs: minuteStart + 60_000,
+        timeZone: "Europe/Malta",
+      }),
     ).toBe("[system] time: 3:31:00pm 6/Jul/2026 Europe/Malta [/system]");
+    expect(formatAgentRequestTime(Date.UTC(2026, 6, 6, 23, 30, 5), "Asia/Tokyo")).toBe(
+      "8:30:05am 7/Jul/2026 Asia/Tokyo",
+    );
   });
 
-  it("prints the browser's hint while the card has none, across a date line", () => {
-    const snapshot = snapshotStateDirEnv();
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "current-time-"));
-    setStateDirEnv(stateDir);
+  it("stays UTC without a zone, whatever the operator's is: the caller decides who may know it", () => {
+    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta" }));
     try {
-      registerOperatorCardFacts(() => ({}));
-      setOperatorTimeZoneHint("Asia/Tokyo");
-      expect(formatAgentRequestTime(Date.UTC(2026, 6, 6, 23, 30, 5))).toBe("8:30:05am 7/Jul/2026 Asia/Tokyo");
+      expect(formatAgentRequestTime(minuteStart)).toBe("1:30:00pm 6/Jul/2026 UTC");
+      expect(buildAgentRequestTimeContext(minuteStart)).toBe("[system] time: 1:30:00pm 6/Jul/2026 UTC [/system]");
     } finally {
-      restoreStateDirEnv(snapshot);
-      fs.rmSync(stateDir, { recursive: true, force: true });
+      resetOperatorCardFactsForTests();
     }
   });
 
@@ -128,9 +120,7 @@ describe("agent request time in the operator's zone", () => {
     ).toBe(false);
   });
 
-  it("an explicit zone wins, and a zone Intl refuses prints UTC", () => {
-    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta" }));
-    expect(formatAgentRequestTime(minuteStart, "America/New_York")).toBe("9:30:00am 6/Jul/2026 America/New_York");
+  it("prints UTC for a zone Intl refuses", () => {
     expect(formatAgentRequestTime(minuteStart, "Not/AZone")).toBe("1:30:00pm 6/Jul/2026 UTC");
   });
 });

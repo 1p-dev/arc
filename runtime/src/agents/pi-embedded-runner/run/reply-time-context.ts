@@ -86,7 +86,12 @@ function buildReplyTimeMessage(timestamp: number, context: string): AgentMessage
  * provider call, so the current agent sees them and the transcript persists
  * them in the same order. No changing value enters the base prompt.
  */
-export function installAgentReplyTimeContext(params: { agent: ReplyTimeAgent; now?: () => number }): () => void {
+export function installAgentReplyTimeContext(params: {
+  agent: ReplyTimeAgent;
+  now?: () => number;
+  /** The zone reply times are printed in (`operatorTimeZoneForTurn`); UTC when absent. */
+  timeZone?: string;
+}): () => void {
   const now = params.now ?? Date.now;
   const agent = params.agent as ReplyTimeAgentRuntime;
   const steeringQueue = agent.steeringQueue;
@@ -111,7 +116,7 @@ export function installAgentReplyTimeContext(params: { agent: ReplyTimeAgent; no
     }
 
     const timestamp = now();
-    const context = buildAgentRequestTimeContext(timestamp);
+    const context = buildAgentRequestTimeContext(timestamp, params.timeZone);
     const force = forceNextReply;
     forceNextReply = false;
     const latestContext = findLatestTimeContext([...agent.state.messages, ...messages]);

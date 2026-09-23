@@ -58,7 +58,7 @@ import {
   startsWithPromptFileRun,
 } from "./file-blocks.js";
 import { buildJobContext } from "./job-context.js";
-import { buildOperatorPromptBlock, buildOperatorTimeZoneLine } from "./operator-section.js";
+import { buildOperatorPromptBlock, buildOperatorTimeZoneLine, withholdsOperatorFacts } from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
 import { buildSkillSections } from "./skill-injections.js";
 import { buildForceLoadedSection } from "./skills-sections.js";
@@ -285,10 +285,16 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const diskSafeguardSkillPrompt = diskSafeguardSkillEntry ? buildForceLoadedSection([diskSafeguardSkillEntry]) : "";
     const primaryMemoryReadSection = await buildPrimaryMemoryReadSection(agentId);
 
-    // The zone every agent gives the operator local times in: the card's, else
-    // the browser's marked as a hint, never this host's (`operator-section.ts`).
-    // It changes only when the operator's zone does, so it is cached context.
-    const operatorTimeZoneLine = buildOperatorTimeZoneLine();
+    // A sandboxed agent, and any agent in a chat somebody on another instance
+    // started, gets the operator's name only: no notes and no zone
+    // (`operator-section.ts`, the one rule; the coordinator's ruling of
+    // 2026-09-24).
+    const operatorFactsWithheld = withholdsOperatorFacts({ agentId, sessionKey });
+
+    // The zone the agent gives the operator local times in: the card's, else
+    // the browser's marked as a hint, never this host's. It changes only when
+    // the operator's zone does, so it is cached context.
+    const operatorTimeZoneLine = operatorFactsWithheld ? "" : buildOperatorTimeZoneLine();
 
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
@@ -401,9 +407,8 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
 
     // The operator, from their card, straight after ROLE.md: the notes for
     // a non-sandboxed agent in the operator's own chats, the name alone for a
-    // sandboxed agent and in a chat somebody on another instance started
-    // (`hostedTurnContext` is set exactly for those).
-    const operatorBlock = buildOperatorPromptBlock(sandboxed || hostedTurnContext ? "name-only" : "notes");
+    // sandboxed agent and in a chat somebody on another instance started.
+    const operatorBlock = buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes");
 
     const tBootstrap = Date.now();
     const bootstrapBlock = await buildBootstrapBlock({ promptConfig, workspaceDir, rendersHierarchy, operatorBlock });

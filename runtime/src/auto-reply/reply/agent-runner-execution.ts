@@ -34,6 +34,7 @@ import {
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
+import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
 import {
   deleteSessionStoreEntries,
@@ -350,6 +351,10 @@ async function runAgentTurnWithFallbackUnchecked(
               requestTimestampMs: params.followupRun.enqueuedAt,
               replyTimestampMs: startedAt,
               forceReplyTimestamp: params.isOpeningTurn,
+              timeZone: operatorTimeZoneForTurn({
+                agentId: params.followupRun.run.agentId,
+                sessionKey: params.sessionKey,
+              }),
             });
             notifyAgentRunStart();
             emitAgentEvent({

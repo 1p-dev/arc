@@ -6,11 +6,27 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+}));
+vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../a2a/conversation/hosted-turn.js")>()),
+  resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
+    sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
+}));
+
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
-import { buildOperatorPromptBlock, buildOperatorTimeZoneLine } from "./operator-section.js";
+import {
+  buildOperatorPromptBlock,
+  buildOperatorTimeZoneLine,
+  operatorTimeZoneForTurn,
+  withholdsOperatorFacts,
+} from "./operator-section.js";
 
 let snapshot: ReturnType<typeof snapshotStateDirEnv>;
 let stateDir: string;
@@ -77,5 +93,26 @@ describe("buildOperatorTimeZoneLine", () => {
     );
     registerOperatorCardFacts(() => ({ timezone: "Europe/Malta" }));
     expect(buildOperatorTimeZoneLine()).toBe("Please use local times for the operator: Europe/Malta");
+  });
+});
+
+describe("who is told the operator's zone and notes", () => {
+  it("withholds them from a sandboxed agent and in a chat another instance started, by agent or by key", () => {
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:main" })).toBe(false);
+    expect(withholdsOperatorFacts({ agentId: "jailbot" })).toBe(true);
+    expect(withholdsOperatorFacts({ sessionKey: "agent:jailbot:aa:k" })).toBe(true);
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:a2a:abc123" })).toBe(true);
+  });
+
+  it("prints a turn's time in the operator's zone only where it is not withheld", () => {
+    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta" }));
+    expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: "agent:main:main" })).toBe("Europe/Malta");
+    expect(operatorTimeZoneForTurn({ agentId: "jailbot", sessionKey: "agent:jailbot:aa:k" })).toBeUndefined();
+    expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: "agent:main:a2a:abc123" })).toBeUndefined();
+    // The browser's hint is withheld the same way.
+    registerOperatorCardFacts(() => ({}));
+    setOperatorTimeZoneHint("Asia/Tokyo");
+    expect(operatorTimeZoneForTurn({ agentId: "main" })).toBe("Asia/Tokyo");
+    expect(operatorTimeZoneForTurn({ agentId: "jailbot" })).toBeUndefined();
   });
 });

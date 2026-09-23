@@ -1,4 +1,3 @@
-import { resolveOperatorTimeZone } from "../infra/operator-time-zone.js";
 import { type TimeFormatPreference, formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "./date-time.js";
 
 const AGENT_REQUEST_TIME_BUCKET_MS = 60_000;
@@ -65,14 +64,13 @@ function zonedFields(
 }
 
 /**
- * Compact time with second precision, in the operator's zone when there is one
- * (`infra/operator-time-zone.ts`: their card's, else their browser's) and in
- * UTC otherwise, named at the end either way. Never the host's zone.
+ * Compact time with second precision, in `timeZone` when given and in UTC
+ * otherwise, named at the end either way. Never the host's zone. Callers pass
+ * `operatorTimeZoneForTurn` (`prompt/operator-section.ts`), which is the
+ * operator's zone for a turn that may know it and undefined for a sandboxed
+ * agent or a chat another instance started.
  */
-export function formatAgentRequestTime(
-  nowMs: number,
-  timeZone: string | undefined = resolveOperatorTimeZone()?.timeZone,
-): string {
+export function formatAgentRequestTime(nowMs: number, timeZone?: string): string {
   const date = new Date(nowMs);
   if (!Number.isFinite(nowMs) || Number.isNaN(date.getTime())) {
     throw new RangeError(`Invalid agent request time: ${nowMs}`);
@@ -95,10 +93,7 @@ export function formatAgentRequestTime(
   return `${hour12}:${minute}:${second}${meridiem} ${fields.day}/${SHORT_UTC_MONTHS[fields.month - 1]}/${fields.year} ${zoneName}`;
 }
 
-/**
- * Hidden suffix context for a turn. Keep this out of every base/system prompt.
- * `timeZone` defaults to the operator's (see `formatAgentRequestTime`).
- */
+/** Hidden suffix context for a turn. Keep this out of every base/system prompt. */
 export function buildAgentRequestTimeContext(nowMs: number, timeZone?: string): string {
   return `[system] time: ${formatAgentRequestTime(nowMs, timeZone)} [/system]`;
 }
@@ -111,11 +106,12 @@ export function buildAgentReplyTimeContext(params: {
   previousTimestampMs: number;
   replyTimestampMs: number;
   force?: boolean;
+  timeZone?: string;
 }): string | undefined {
   const isSameMinute =
     resolveAgentRequestTimeBucket(params.previousTimestampMs) ===
     resolveAgentRequestTimeBucket(params.replyTimestampMs);
-  const reply = buildAgentRequestTimeContext(params.replyTimestampMs);
+  const reply = buildAgentRequestTimeContext(params.replyTimestampMs, params.timeZone);
   return params.force === true || !isSameMinute ? reply : undefined;
 }
 
@@ -136,11 +132,14 @@ export function buildAgentTurnPromptWithTimeContext(params: {
   requestTimestampMs: number;
   replyTimestampMs: number;
   forceReplyTimestamp?: boolean;
+  /** The zone the reply's time is printed in (`operatorTimeZoneForTurn`); UTC when absent. */
+  timeZone?: string;
 }): string {
   const replySystemContext = buildAgentReplyTimeContext({
     previousTimestampMs: params.requestTimestampMs,
     replyTimestampMs: params.replyTimestampMs,
     force: params.forceReplyTimestamp,
+    timeZone: params.timeZone,
   });
   return [params.requestSystemContext, params.prompt, replySystemContext].filter(Boolean).join("\n\n");
 }

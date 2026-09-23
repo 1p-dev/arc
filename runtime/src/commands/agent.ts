@@ -93,6 +93,7 @@ import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.j
 import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
@@ -505,6 +506,7 @@ function runAgentAttempt(params: {
       requestTimestampMs: params.requestTimestampMs,
       replyTimestampMs: Date.now(),
       forceReplyTimestamp: params.isOpeningTurn,
+      timeZone: operatorTimeZoneForTurn({ agentId: params.sessionAgentId, sessionKey: params.sessionKey }),
     });
     const runCliWithSession = (nextCliSessionId: string | undefined) =>
       runCliAgent({
@@ -755,8 +757,8 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
   }
   // This stays outside the base/system prompt. Reuse it across preparation,
   // retries and fallback candidates so its exact timestamp stays immutable.
+  // The context itself is built once the session is known, in its zone.
   const requestTimestampMs = Date.now();
-  const requestSystemContext = buildAgentRequestTimeContext(requestTimestampMs);
 
   // API ingress (openai-compat) opts out of inline-directive parsing: its
   // payloads are machine-built and can EMBED directive-shaped text (file
@@ -907,6 +909,12 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
       sessionKey: sessionKey ?? opts.sessionKey?.trim(),
       config: cfg,
     });
+  // In the operator's zone, except for a sandboxed agent or a chat another
+  // instance started, which keep UTC (`operatorTimeZoneForTurn`).
+  const requestSystemContext = buildAgentRequestTimeContext(
+    requestTimestampMs,
+    operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
+  );
   const outboundSession = buildOutboundSessionContext({
     cfg,
     agentId: sessionAgentId,
@@ -1252,6 +1260,7 @@ async function agentCommandInternalAdmitted(
           requestTimestampMs,
           replyTimestampMs: Date.now(),
           forceReplyTimestamp: isNewSession,
+          timeZone: operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
         });
         await acpManager.runTurn({
           cfg,

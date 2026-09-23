@@ -1,5 +1,7 @@
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { buildAgentRequestTimeContext } from "../agents/current-time.js";
+import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
+import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { DEFAULT_ROLE_FILENAME, loadWorkspaceBootstrapFiles } from "../agents/workspace.js";
 import { loadConfig } from "../config/config.js";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, type MemorySpaceSnapshot } from "../memory-spaces/provider.js";
@@ -244,7 +246,7 @@ export function buildEngramSessionContextEntry(params: {
       ? "Follow `engram-clean.md`: clean first, then process the admitted work. Call `memory_system_sleep_complete` exactly once after both parts are complete, partial or blocked."
       : "Process the admitted work now. Call `memory_system_sleep_complete` exactly once when the pass is complete, partial or blocked.",
   ].join("\n");
-  text += `\n\n${buildAgentRequestTimeContext(params.requestTimestampMs)}`;
+  text += `\n\n${buildAgentRequestTimeContext(params.requestTimestampMs, operatorTimeZoneForTurn({ agentId: ENGRAM_AGENT_ID }))}`;
 
   return {
     type: "engram-session-context",
