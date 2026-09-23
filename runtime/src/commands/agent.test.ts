@@ -2645,6 +2645,12 @@ describe("agentCommand", () => {
 
   it("applies per-run provider and model overrides without persisting them", async () => {
     await withTempHome(async (home) => {
+      // Both refs must be SERVED: a curated provider's allowlist key alone no
+      // longer admits a model its catalogue does not list.
+      vi.mocked(loadModelCatalog).mockResolvedValue([
+        { provider: "anthropic", id: "claude-test-opus-d", name: "Claude Test Opus" },
+        { provider: "openai", id: "gpt-4.1-mini", name: "GPT-4.1 mini" },
+      ] as never);
       const store = path.join(home, "sessions.json");
       mockConfig(home, store, {
         models: {
@@ -3093,6 +3099,12 @@ describe("agentCommand", () => {
 
   it("keeps stored auth profile overrides during one-off cross-provider runs", async () => {
     await withTempHome(async (home) => {
+      // Both refs must be SERVED: a curated provider's allowlist key alone no
+      // longer admits a model its catalogue does not list.
+      vi.mocked(loadModelCatalog).mockResolvedValue([
+        { provider: "anthropic", id: "claude-test-opus-d", name: "Claude Test Opus" },
+        { provider: "openai", id: "gpt-4.1-mini", name: "GPT-4.1 mini" },
+      ] as never);
       const store = path.join(home, "sessions.json");
       writeSessionStoreSeed(store, {
         "agent:main:subagent:temp-openai-run": {

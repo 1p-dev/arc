@@ -56,6 +56,8 @@ import {
   CURATED_CODEX_MODELS,
   CURATED_OPENAI_MODELS,
   curatedSuccessor,
+  isCuratedModel,
+  isCuratedProvider,
   recommendedModelForProvider,
 } from "./curated-models.js";
 import { isRemovedModel } from "./removed-models.js";
@@ -210,6 +212,62 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
   }
 }
 
+// --- Per-model setting maps -------------------------------------------------
+
+/**
+ * `agents.defaults.models` (and an agent's own `models`) is keyed BY model
+ * ref, and the picker trusts every key it lists, so a key naming a model the
+ * catalogue dropped kept that model visible. The walk above only rewrites
+ * values, so keys get their own pass: a key on a curated provider that is no
+ * longer a row moves to its successor's key (its alias and settings kept,
+ * merged under any the successor already has), and one with no successor is
+ * dropped. Keys on providers the catalogue does not curate are the
+ * operator's own and are never touched.
+ */
+function migrateModelMapKeys(map: Record<string, unknown>, path: string, edits: Edit[]): void {
+  for (const key of Object.keys(map)) {
+    const slash = key.indexOf("/");
+    if (slash <= 0) {
+      continue;
+    }
+    const provider = key.slice(0, slash);
+    const id = key.slice(slash + 1);
+    if (!isCuratedProvider(provider) || isCuratedModel(provider, id)) {
+      continue;
+    }
+    const successor = curatedSuccessor(provider, id);
+    const value = map[key];
+    delete map[key];
+    if (!successor) {
+      edits.push({ path: `${path}[${key}]`, before: key, after: null, action: "drop", reason: "stale" });
+      continue;
+    }
+    const nextKey = `${provider}/${successor}`;
+    const existing = map[nextKey];
+    map[nextKey] =
+      existing && typeof existing === "object" && value && typeof value === "object"
+        ? { ...(value as Record<string, unknown>), ...(existing as Record<string, unknown>) }
+        : (existing ?? value);
+    edits.push({ path: `${path}[${key}]`, before: key, after: nextKey, action: "replace" });
+  }
+}
+
+function migrateModelSettingKeys(config: unknown, edits: Edit[]): void {
+  const agents = (config as { agents?: { defaults?: { models?: unknown }; list?: unknown } } | null)?.agents;
+  const defaults = agents?.defaults?.models;
+  if (defaults && typeof defaults === "object" && !Array.isArray(defaults)) {
+    migrateModelMapKeys(defaults as Record<string, unknown>, "agents.defaults.models", edits);
+  }
+  if (Array.isArray(agents?.list)) {
+    agents.list.forEach((agent, index) => {
+      const models = (agent as { models?: unknown } | null)?.models;
+      if (models && typeof models === "object" && !Array.isArray(models)) {
+        migrateModelMapKeys(models as Record<string, unknown>, `agents.list[${index}].models`, edits);
+      }
+    });
+  }
+}
+
 // --- Public surface ---------------------------------------------------------
 
 export interface ModelRoutingCheckResult {
@@ -239,6 +297,7 @@ export async function checkAndFixModelRouting(params: {
   try {
     const outcome = await mutateConfigFile(
       (config) => {
+        migrateModelSettingKeys(config, edits);
         walk(config, "", edits);
         if (edits.length === 0 || !apply) {
           return SKIP_WRITE;

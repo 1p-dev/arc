@@ -308,23 +308,23 @@ describe("gateway server models + voicewake", () => {
 
   test("models.list is not narrowed by agents.defaults.models entries", async () => {
     const models = await listModelsWithConfig({
-      primary: "openai/gpt-test-z",
+      primary: "custom-proxy/gpt-test-z",
       models: {
-        "openai/gpt-test-z": { params: { thinking: "high" } },
+        "custom-proxy/gpt-test-z": { params: { thinking: "high" } },
       },
     });
 
     const refs = new Set(models.map((entry) => `${entry.provider}/${entry.id}`));
-    expect(refs.has("openai/gpt-test-z")).toBe(true);
-    expect([...refs].some((ref) => ref !== "openai/gpt-test-z")).toBe(true);
+    expect(refs.has("custom-proxy/gpt-test-z")).toBe(true);
+    expect([...refs].some((ref) => ref !== "custom-proxy/gpt-test-z")).toBe(true);
     expect(models.find((entry) => entry.id === "gpt-test-z")?.configuredEffort).toBe("high");
   });
 
   test("models.list adds synthetic entries for configured models absent from catalog", async () => {
     const models = await listModelsWithConfig({
-      primary: "openai/not-in-catalog",
+      primary: "custom-proxy/not-in-catalog",
       models: {
-        "openai/not-in-catalog": {},
+        "custom-proxy/not-in-catalog": {},
       },
     });
 
@@ -333,11 +333,24 @@ describe("gateway server models + voicewake", () => {
         expect.objectContaining({
           id: "not-in-catalog",
           name: "not-in-catalog",
-          provider: "openai",
+          provider: "custom-proxy",
         }),
       ]),
     );
     expect(models.length).toBeGreaterThan(1);
+  });
+
+  // A curated provider's catalogue is its only model source: a configured key
+  // naming a row the catalogue dropped must not come back as a stand-in.
+  test("models.list never lists a dropped row of a curated provider", async () => {
+    const models = await listModelsWithConfig({
+      primary: "openai/not-in-catalog",
+      models: {
+        "openai/not-in-catalog": {},
+      },
+    });
+
+    expect(models.some((entry) => entry.provider === "openai" && entry.id === "not-in-catalog")).toBe(false);
   });
 
   test("models.list rejects unknown params", async () => {

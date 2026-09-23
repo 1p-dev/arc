@@ -250,6 +250,50 @@ describe("checkAndFixModelRouting", () => {
       ]);
     });
 
+    it("moves a per-model setting keyed by a superseded model to its successor's key", async () => {
+      const opus = curatedSuccessor("anthropic", "claude-opus-5")!;
+      writeConfig({
+        agents: {
+          defaults: {
+            models: {
+              "anthropic/claude-opus-5": { alias: "opus" },
+              "anthropic/claude-opus-4-8": { params: { cacheRetention: "long" } },
+              "anthropic/claude-gone-9": { alias: "gone" },
+              "custom-proxy/some-model": { alias: "mine" },
+            },
+          },
+        },
+      });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.written).toBe(true);
+      const models = readConfig().agents.defaults.models;
+      // Both old keys land on the one successor key, settings merged.
+      expect(models[`anthropic/${opus}`]).toEqual({ alias: "opus", params: { cacheRetention: "long" } });
+      expect(models["anthropic/claude-opus-5"]).toBeUndefined();
+      expect(models["anthropic/claude-opus-4-8"]).toBeUndefined();
+      // A dropped curated row with no successor goes; an uncurated provider's key stays.
+      expect(models["anthropic/claude-gone-9"]).toBeUndefined();
+      expect(models["custom-proxy/some-model"]).toEqual({ alias: "mine" });
+    });
+
+    it("keeps the successor's own settings when both keys exist", async () => {
+      const opus = curatedSuccessor("anthropic", "claude-opus-5")!;
+      writeConfig({
+        agents: {
+          defaults: {
+            models: {
+              [`anthropic/${opus}`]: { alias: "current" },
+              "anthropic/claude-opus-5": { alias: "old", params: { fastMode: true } },
+            },
+          },
+        },
+      });
+      await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(readConfig().agents.defaults.models).toEqual({
+        [`anthropic/${opus}`]: { alias: "current", params: { fastMode: true } },
+      });
+    });
+
     it("logs a per-edit warning showing before/after", async () => {
       writeConfig({
         agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },

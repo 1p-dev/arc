@@ -4,7 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
-import { CURATED, type CuratedModel } from "../catalog/curated-models.js";
+import { CURATED, type CuratedModel, isCuratedModel, isCuratedProvider } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
@@ -367,9 +367,16 @@ export function buildAllowedModelSet(params: {
   // only a default, alias, or effort setting for one model.
   const allowedKeys = new Set(catalogKeys);
   const syntheticCatalogEntries = new Map<string, ModelCatalogEntry>();
+  // For a provider the catalogue curates, the catalogue is the only source of
+  // models: a key naming one of its dropped rows must neither list nor admit
+  // it (it is repaired at boot, a superseded key moving to its successor, in
+  // catalog/model-routing-check.ts). Only an uncurated provider's keys extend
+  // the catalogue.
+  const isDroppedCuratedRow = (provider: string, model: string) =>
+    isCuratedProvider(provider) && !isCuratedModel(provider, model);
   for (const raw of rawAllowlist) {
     const parsed = parseModelRef(raw, params.defaultProvider);
-    if (!parsed) {
+    if (!parsed || isDroppedCuratedRow(parsed.provider, parsed.model)) {
       continue;
     }
     const key = modelKey(parsed.provider, parsed.model);
@@ -391,7 +398,7 @@ export function buildAllowedModelSet(params: {
     agentId: params.agentId,
   })) {
     const parsed = parseModelRef(fallback, params.defaultProvider);
-    if (parsed) {
+    if (parsed && !isDroppedCuratedRow(parsed.provider, parsed.model)) {
       const key = modelKey(parsed.provider, parsed.model);
       allowedKeys.add(key);
 

@@ -41,7 +41,8 @@ const EXPLICIT_ALLOWLIST_CONFIG = {
     defaults: {
       model: { primary: "openai/gpt-5.2" },
       models: {
-        "anthropic/claude-sonnet-4-6": { alias: "sonnet" },
+        // An uncurated provider: only those can extend the catalogue.
+        "custom-proxy/claude-sonnet-4-6": { alias: "sonnet" },
       },
     },
   },
@@ -400,11 +401,42 @@ describe("model-selection", () => {
       });
 
       expect(result.allowAny).toBe(false);
-      expect(result.allowedKeys.has("anthropic/claude-sonnet-4-6")).toBe(true);
+      expect(result.allowedKeys.has("custom-proxy/claude-sonnet-4-6")).toBe(true);
       expect(result.allowedCatalog).toEqual([
         ...BUNDLED_ALLOWLIST_CATALOG,
-        { provider: "anthropic", id: "claude-sonnet-4-6", name: "claude-sonnet-4-6" },
+        { provider: "custom-proxy", id: "claude-sonnet-4-6", name: "claude-sonnet-4-6" },
       ]);
+    });
+
+    // The picker bug of 2026-09-23: agents.defaults.models still keyed
+    // anthropic/claude-opus-5 and openai-codex/gpt-5.6-terra after the
+    // catalogue dropped them, and each key came back as a stand-in row.
+    it("never lists or admits a dropped row of a curated provider", () => {
+      const cfg = {
+        agents: {
+          defaults: {
+            models: {
+              "anthropic/claude-opus-5": { alias: "opus" },
+              "openai-codex/gpt-5.6-terra": {},
+              "custom-proxy/some-model": {},
+            },
+          },
+        },
+      } as EasyConfig;
+      const result = buildAllowedModelSet({ cfg, catalog: BUNDLED_ALLOWLIST_CATALOG, defaultProvider: "anthropic" });
+      expect(result.allowedCatalog.map((entry) => `${entry.provider}/${entry.id}`)).toEqual([
+        "anthropic/claude-sonnet-4-5",
+        "openai/gpt-5.2",
+        "custom-proxy/some-model",
+      ]);
+      expect(result.allowedKeys.has("anthropic/claude-opus-5")).toBe(false);
+      expect(result.allowedKeys.has("openai-codex/gpt-5.6-terra")).toBe(false);
+    });
+
+    it("still admits a dated snapshot of a current curated row", () => {
+      const cfg = { agents: { defaults: { models: { "anthropic/claude-sonnet-5-20260630": {} } } } } as EasyConfig;
+      const result = buildAllowedModelSet({ cfg, catalog: BUNDLED_ALLOWLIST_CATALOG, defaultProvider: "anthropic" });
+      expect(result.allowedKeys.has("anthropic/claude-sonnet-5-20260630")).toBe(true);
     });
 
     it("does not let per-model settings narrow the gateway catalogue", () => {
@@ -438,7 +470,7 @@ describe("model-selection", () => {
 
     it("includes fallback models in allowed set", () => {
       const cfg = createAgentFallbackConfig({
-        fallbacks: ["anthropic/claude-sonnet-4-6", "google/gemini-3-pro"],
+        fallbacks: ["custom-proxy/claude-sonnet-4-6", "local-llm/gemini-3-pro", "anthropic/claude-opus-5"],
       });
 
       const result = buildAllowedModelSet({
@@ -449,8 +481,10 @@ describe("model-selection", () => {
       });
 
       expect(result.allowedKeys.has("openai/gpt-4o")).toBe(true);
-      expect(result.allowedKeys.has("anthropic/claude-sonnet-4-6")).toBe(true);
-      expect(result.allowedKeys.has("google/gemini-3-pro-preview")).toBe(true);
+      expect(result.allowedKeys.has("custom-proxy/claude-sonnet-4-6")).toBe(true);
+      expect(result.allowedKeys.has("local-llm/gemini-3-pro")).toBe(true);
+      // A fallback naming a dropped curated row is not admitted.
+      expect(result.allowedKeys.has("anthropic/claude-opus-5")).toBe(false);
       expect(result.allowAny).toBe(false);
     });
 
@@ -471,7 +505,7 @@ describe("model-selection", () => {
     it("prefers per-agent fallback overrides when agentId is provided", () => {
       const cfg = createAgentFallbackConfig({
         fallbacks: ["google/gemini-3-pro"],
-        agentFallbacks: ["anthropic/claude-sonnet-4-6"],
+        agentFallbacks: ["custom-proxy/claude-sonnet-4-6"],
       });
 
       const result = buildAllowedModelSet({
@@ -483,7 +517,7 @@ describe("model-selection", () => {
       });
 
       expect(result.allowedKeys.has("openai/gpt-4o")).toBe(true);
-      expect(result.allowedKeys.has("anthropic/claude-sonnet-4-6")).toBe(true);
+      expect(result.allowedKeys.has("custom-proxy/claude-sonnet-4-6")).toBe(true);
       expect(result.allowedKeys.has("google/gemini-3-pro-preview")).toBe(false);
       expect(result.allowAny).toBe(false);
     });
@@ -494,14 +528,14 @@ describe("model-selection", () => {
       const result = resolveAllowedModelRef({
         cfg: EXPLICIT_ALLOWLIST_CONFIG,
         catalog: BUNDLED_ALLOWLIST_CATALOG,
-        raw: "anthropic/claude-sonnet-4-6",
+        raw: "custom-proxy/claude-sonnet-4-6",
         defaultProvider: "openai",
         defaultModel: "gpt-5.2",
       });
 
       expect(result).toEqual({
-        key: "anthropic/claude-sonnet-4-6",
-        ref: { provider: "anthropic", model: "claude-sonnet-4-6" },
+        key: "custom-proxy/claude-sonnet-4-6",
+        ref: { provider: "custom-proxy", model: "claude-sonnet-4-6" },
       });
     });
 

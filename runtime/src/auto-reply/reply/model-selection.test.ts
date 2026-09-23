@@ -458,7 +458,11 @@ describe("createModelSelectionState respects session model override", () => {
     expect(state.model).toBe("deepseek-v3-4bit-mlx");
   });
 
-  it("normalizes deprecated xai beta session overrides before allowlist checks", async () => {
+  // xai is a curated provider, so its catalogue is its only model source: a
+  // pin on an id it does not list (here a deprecated beta alias, normalised
+  // first) is not admitted through an allowlist key, and the turn runs on the
+  // default. Before 2026-09-23 the allowlist key alone admitted it.
+  it("does not admit a deprecated xai beta pin through the allowlist, even normalised", async () => {
     // The alias target is owned by agents/model-id-normalization.ts; read it
     // from there so a later rename of the xai beta id does not re-break this.
     const { normalizeXaiModelId } = await import("../../agents/model-id-normalization.js");
@@ -499,8 +503,8 @@ describe("createModelSelectionState respects session model override", () => {
     });
 
     expect(state.provider).toBe("xai");
-    expect(state.model).toBe(normalizedXaiModelId);
-    expect(state.resetModelOverride).toBe(false);
+    expect(state.model).toBe("grok-4");
+    expect(state.model).not.toBe(normalizedXaiModelId);
   });
 
   it("clears disallowed model overrides and falls back to the default", async () => {

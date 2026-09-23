@@ -516,13 +516,6 @@ describe("gateway sessions patch", () => {
         { provider: "anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
       ],
     },
-    {
-      name: "accepts explicit allowlisted refs absent from bundled catalog",
-      catalog: [
-        { provider: "anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
-        { provider: "openai", id: "gpt-5.2", name: "GPT-5.2" },
-      ],
-    },
   ])("$name", async ({ catalog }) => {
     const entry = expectPatchOk(
       await runPatch({
@@ -533,6 +526,20 @@ describe("gateway sessions patch", () => {
     );
     expect(entry.providerOverride).toBe("anthropic");
     expect(entry.modelOverride).toBe("claude-sonnet-4-6");
+  });
+
+  test("accepts an uncurated provider's allowlisted ref absent from the bundled catalog", async () => {
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg: { agents: { defaults: { models: { "custom-proxy/some-model": {} } } } } as EasyConfig,
+        patch: { key: MAIN_SESSION_KEY, model: "custom-proxy/some-model" },
+        loadGatewayModelCatalog: async () => [
+          { provider: "anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
+        ],
+      }),
+    );
+    expect(entry.providerOverride).toBe("custom-proxy");
+    expect(entry.modelOverride).toBe("some-model");
   });
 
   test("accepts a catalogue model when another model carries per-model settings", async () => {
