@@ -10,7 +10,7 @@
 # failure and not as a missing setup rule. That is the same class as the two
 # build artefacts below: the honest behaviour is to stop and name the gap.
 #
-# Keys, all 0 or 1:
+# Keys, 0 or 1 unless named otherwise:
 #   runtime         pnpm --dir runtime install --frozen-lockfile
 #   runtime_build   pnpm --dir runtime run build  (produces runtime/dist)
 #   ui              npm --prefix ui ci
@@ -20,6 +20,9 @@
 #   identity        scripts/ci/install-runtime-principal.sh
 #   a2a_peer        npm --prefix planning/a2a-agent-sharing/sdk-proof ci
 #                   (the deterministic A2A peer the runtime-e2e lane boots)
+#   mem_probe       battery-run-lane.sh samples memory and reports the lane's peak
+#   go_mem_limit    GOMEMLIMIT for the lane, a Go size such as 11GiB; empty is unset
+#   tsgo_checkers   EASY_TSGO_CHECKERS, tc-runtime's checker pool; empty is unset
 set -euo pipefail
 
 LANE="${1:-}"
@@ -36,6 +39,9 @@ search_indexer=0
 artefacts=0
 identity=0
 a2a_peer=0
+mem_probe=0
+go_mem_limit=
+tsgo_checkers=
 
 case "$LANE" in
   runtime-unit | runtime-gateway | runtime-gateway-full-boot | runtime-concurrency | runtime-turn-path | runtime-channels | runtime-extensions | runtime-auto-reply | runtime-browser | runtime-commands | runtime-line | runtime-agents | runtime-e2e | tc-runtime | runtime-lint | runtime-boundaries)
@@ -105,6 +111,34 @@ case "$LANE" in
   runtime-e2e) a2a_peer=1 ;;
 esac
 
+# THE NATIVE TYPECHECK'S MEMORY, a third axis and a fact about hosted runners
+# only. tc-runtime (`pnpm tsgo`) was killed part way through on ubuntu-latest,
+# exit 143 after 4-9 minutes with nothing in its log, and it finishes in under a
+# minute on the dev box. The compiler is a Go binary, so NODE_OPTIONS never
+# reaches it; what does:
+#
+#   GOMEMLIMIT   the Go runtime's soft limit. It makes the collector work harder
+#                as the heap nears it rather than letting the heap grow into the
+#                runner's 16 GB, and leaves ~5 GB for the runner, pnpm and node.
+#                Empty means unset (the Go runtime's own rule), so every other
+#                lane's step carries an empty value and is untouched.
+#   --checkers   tsgo's per-project checker pool. Each checker holds its own type
+#                caches, so memory scales with the pool; two trade some wall
+#                clock for headroom. The error count does not depend on it.
+#
+# And the lane measures itself, so the next kill says how much it had used:
+# battery-run-lane.sh prints MemAvailable and the largest process every 30 s
+# (which survives a kill, because the job log streams) and /usr/bin/time's peak
+# at the end. None of this touches a local run: test-all.sh adds --checkers only
+# when EASY_TSGO_CHECKERS is set, and nothing sets it off a runner.
+case "$LANE" in
+  tc-runtime)
+    mem_probe=1
+    go_mem_limit=11GiB
+    tsgo_checkers=2
+    ;;
+esac
+
 echo "runtime=$runtime"
 echo "runtime_build=$runtime_build"
 echo "ui=$ui"
@@ -113,3 +147,6 @@ echo "search_indexer=$search_indexer"
 echo "artefacts=$artefacts"
 echo "identity=$identity"
 echo "a2a_peer=$a2a_peer"
+echo "mem_probe=$mem_probe"
+echo "go_mem_limit=$go_mem_limit"
+echo "tsgo_checkers=$tsgo_checkers"

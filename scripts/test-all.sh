@@ -335,7 +335,14 @@ lane_note() {
 # to execute the broken path. Every package with a tsconfig gets a lane.
 TYPECHECKS=()
 add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
-add_tc tc-runtime     runtime             "pnpm tsgo"
+# tc-runtime's checker pool is a CI dial and nothing else. `pnpm tsgo` is the
+# native compiler, a Go binary, and on a hosted runner it was killed part way
+# through (exit 143 after 4-9 minutes, no log) while the dev box finishes it in
+# under a minute. Each checker keeps its own type caches, so memory scales with
+# the pool; scripts/ci/battery-plan.sh sets EASY_TSGO_CHECKERS for this lane on a
+# runner. UNSET, which is every local run, adds nothing: the command is exactly
+# `pnpm tsgo`. The count of errors does not depend on how many checkers found them.
+add_tc tc-runtime     runtime             'pnpm tsgo ${EASY_TSGO_CHECKERS:+--checkers "$EASY_TSGO_CHECKERS"}'
 add_tc tc-ui           ui                   "npm run typecheck"
 add_tc tc-tests        platform-tests       "npm run typecheck"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"

@@ -527,6 +527,30 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
     expect(failed.out).toContain("lane_exit=0");
   });
 
+  it("measures memory only when the plan asks, and leaves a reading either way the lane ends", () => {
+    const transcript = "=== tc-runtime exit=0 clean ===\nRESULT: all lanes clean";
+    const probed = stubTree(transcript);
+    execFileSync("bash", [join(probed, "scripts/ci/battery-run-lane.sh"), "tc-runtime"], {
+      cwd: probed,
+      encoding: "utf8",
+      env: { ...laneEnv(probed), BATTERY_MEM_PROBE: "1" },
+    });
+    const memLog = readFileSync(join(probed, "logs", "tc-runtime.memory.log"), "utf8");
+    // A sample before the lane starts and one after it ends, so a lane killed in
+    // its first seconds still leaves the baseline it started from.
+    expect(memLog.match(/^memory \S+: MemAvailable \d+ MB, largest process /gm)?.length).toBeGreaterThanOrEqual(2);
+    if (existsSync("/usr/bin/time")) {
+      expect(memLog).toMatch(/peak resident set of the largest process in tc-runtime: \d+ MB/);
+    } else {
+      expect(memLog).toContain("no /usr/bin/time on this runner");
+    }
+
+    // The control: without the flag there is no probe at all.
+    const plain = stubTree(transcript);
+    runLane(plain, "tc-runtime");
+    expect(existsSync(join(plain, "logs", "tc-runtime.memory.log"))).toBe(false);
+  });
+
   it("takes the summary-line reading every run, and says when there is none", () => {
     const dir = stubTree(
       "=== runtime-commands exit=0 files 1/0f tests 2/0f ===\nRESULT: all lanes clean",
@@ -642,17 +666,23 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
       expect(Object.keys(needs).sort(), lane).toEqual([
         "a2a_peer",
         "artefacts",
+        "go_mem_limit",
         "identity",
+        "mem_probe",
         "platform_tests",
         "runtime",
         "runtime_build",
         "search_indexer",
+        "tsgo_checkers",
         "ui",
       ]);
       // A lane that installs nothing would run its command against an empty
       // node_modules and report "cannot find module" as though it were a code
       // failure. Every lane needs at least one tree.
-      expect(Object.values(needs).some((v) => v === "1"), `${lane} installs nothing`).toBe(true);
+      expect(
+        ["runtime", "ui", "platform_tests", "search_indexer"].some((key) => needs[key] === "1"),
+        `${lane} installs nothing`,
+      ).toBe(true);
     }
   });
 
@@ -694,6 +724,48 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     expect(yaml).toContain("steps.plan.outputs.a2a_peer == '1' }}");
     expect(yaml).toContain("'planning/a2a-agent-sharing/sdk-proof/package-lock.json'");
     expect(existsSync(join(ROOT, "planning/a2a-agent-sharing/sdk-proof/package-lock.json"))).toBe(true);
+  });
+
+  it("gives tc-runtime, and only tc-runtime, its memory dials on a runner", () => {
+    // tc-runtime (`pnpm tsgo`, a Go binary) was killed on hosted runners with
+    // exit 143 after 4-9 minutes and nothing in its log. NODE_OPTIONS never
+    // reaches a Go binary; GOMEMLIMIT and tsgo's --checkers do.
+    const tc = plan("tc-runtime");
+    expect(tc.go_mem_limit).toBe("11GiB");
+    expect(tc.tsgo_checkers).toBe("2");
+    expect(tc.mem_probe).toBe("1");
+    for (const lane of declaredLanes().filter((l) => l !== "tc-runtime")) {
+      const needs = plan(lane);
+      // EMPTY, not absent: the workflow passes the output to every lane's step,
+      // and an empty GOMEMLIMIT is unset to the Go runtime.
+      expect(needs.go_mem_limit, lane).toBe("");
+      expect(needs.tsgo_checkers, lane).toBe("");
+      expect(needs.mem_probe, lane).toBe("0");
+    }
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toContain("GOMEMLIMIT: ${{ steps.plan.outputs.go_mem_limit }}");
+    expect(yaml).toContain("EASY_TSGO_CHECKERS: ${{ steps.plan.outputs.tsgo_checkers }}");
+    expect(yaml).toContain("BATTERY_MEM_PROBE: ${{ steps.plan.outputs.mem_probe }}");
+  });
+
+  it("leaves the local tc-runtime command exactly `pnpm tsgo`", () => {
+    // The dial is read from the environment when the lane runs, so the pin
+    // expands the lane's REAL declaration the way test-all.sh's eval does.
+    const row = sh(join(ROOT, "scripts/test-all.sh"), ["--list"])
+      .split("\n")
+      .find((line) => line.startsWith("tc-runtime "));
+    const command = row!.replace(/^tc-runtime\s+runtime\s+/, "").replace(/ \(baseline [0-9]+\)$/, "");
+    const words = (env: Record<string, string>) => {
+      const { EASY_TSGO_CHECKERS: _unset, ...rest } = process.env;
+      return execFileSync("bash", ["-c", 'eval "set -- $1"; printf "%s\\n" "$@"', "_", command], {
+        encoding: "utf8",
+        env: { ...rest, ...env },
+      })
+        .split("\n")
+        .filter(Boolean);
+    };
+    expect(words({})).toEqual(["pnpm", "tsgo"]);
+    expect(words({ EASY_TSGO_CHECKERS: "2" })).toEqual(["pnpm", "tsgo", "--checkers", "2"]);
   });
 
   it("gates the identity step on that flag, and the installer proves itself", () => {
