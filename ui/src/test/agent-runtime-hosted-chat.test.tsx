@@ -262,6 +262,9 @@ describe("a shared chat, as the provider knows it", () => {
   });
 
   it("CONTROL: an ordinary chat is untouched: not told, the same rows, no view, no peer list read", () => {
+    // Only the operator and the agent have spoken, which is every ordinary chat
+    // until something else writes into it.
+    state.messages = [ownersRow, answerToOwner];
     mount("agent:wanda:aa:0d3c1a52-6b1f-4c2d-9e8a-7b3c6b1f0c2d");
     expect(state.chatSyncOptions).toMatchObject({ hostedChat: false, remoteAgent: false });
     expect(screen.getByTestId("hosted-view")).toHaveTextContent("not shared");
@@ -269,5 +272,25 @@ describe("a shared chat, as the provider knows it", () => {
     expect(state.converted?.every((row, index) => row === state.messages[index])).toBe(true);
     expect(state.gateway.request.mock.calls.filter(([method]) => method === "a2a.peer.list")).toHaveLength(0);
     expect(state.gateway.request.mock.calls.filter(([method]) => method === "session.participants.get")).toHaveLength(0);
+  });
+
+  it("reads an ordinary chat's participants once somebody who is not the operator speaks, and nothing else", async () => {
+    // A coding harness over MCP writing into the operator's own chat
+    // (planning/easy-mcp/README.md): its rows arrive as a peer's do, and the
+    // chat reads who it is so the card can draw it by its contact. The chat is
+    // still not a shared one: no view, no peer list.
+    state.messages = [
+      ownersRow,
+      { ...peersRow, remotePeer: { author: { kind: "agent", displayName: "Claude Code", peerId: "mcp:ak_laptop" } } },
+      answerToOwner,
+    ];
+    mount("agent:wanda:aa:0d3c1a52-6b1f-4c2d-9e8a-7b3c6b1f0c2d");
+    await waitFor(() =>
+      expect(
+        state.gateway.request.mock.calls.filter(([method]) => method === "session.participants.get"),
+      ).toHaveLength(1),
+    );
+    expect(screen.getByTestId("hosted-view")).toHaveTextContent("not shared");
+    expect(state.gateway.request.mock.calls.filter(([method]) => method === "a2a.peer.list")).toHaveLength(0);
   });
 });
