@@ -426,3 +426,53 @@ describe("resolveEnableState", () => {
     expect(state).toEqual({ enabled: true });
   });
 });
+
+describe("resolveEffectiveEnableState for a bundled extension every instance runs (mcp)", () => {
+  // mai, 2026-09-23: plugins.allow listed five plugins and not `mcp`, so the
+  // coding-harness channel never loaded and `send` on channel mcp answered
+  // "unsupported channel: mcp".
+  const maiAllowlist = ["acpx", "easy-models", "email", "voice-call", "nostr"];
+  const resolveMcp = (
+    config: Parameters<typeof normalizePluginsConfig>[0],
+    origin: Parameters<typeof resolveEffectiveEnableState>[0]["origin"] = "bundled",
+  ) =>
+    resolveEffectiveEnableState({
+      id: "mcp",
+      origin,
+      config: normalizePluginsConfig(config),
+      rootConfig: {},
+      enabledByDefault: true,
+    });
+
+  it("loads the bundled mcp channel when an allowlist leaves it out", () => {
+    expect(resolveMcp({ enabled: true, allow: maiAllowlist })).toEqual({ enabled: true });
+  });
+
+  it("still lets the denylist and entries.mcp.enabled=false switch it off", () => {
+    expect(resolveMcp({ enabled: true, allow: maiAllowlist, deny: ["mcp"] })).toEqual({
+      enabled: false,
+      reason: "blocked by denylist",
+    });
+    expect(resolveMcp({ enabled: true, allow: maiAllowlist, entries: { mcp: { enabled: false } } })).toEqual({
+      enabled: false,
+      reason: "disabled in config",
+    });
+  });
+
+  it("lets no plugin from outside the image take the id past the allowlist", () => {
+    expect(resolveMcp({ enabled: true, allow: maiAllowlist }, "config")).toEqual({
+      enabled: false,
+      reason: "not in allowlist",
+    });
+  });
+
+  it("leaves every other bundled plugin to the allowlist", () => {
+    const state = resolveEffectiveEnableState({
+      id: "discord",
+      origin: "bundled",
+      config: normalizePluginsConfig({ enabled: true, allow: maiAllowlist }),
+      rootConfig: {},
+    });
+    expect(state).toEqual({ enabled: false, reason: "not in allowlist" });
+  });
+});

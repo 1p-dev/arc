@@ -1,3 +1,4 @@
+import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
 import { normalizeChatChannelId } from "../channels/registry.js";
 import type { EasyConfig } from "../config/config.js";
 import type { PluginRecord } from "./registry.js";
@@ -256,6 +257,28 @@ export function isTestDefaultMemorySlotDisabled(cfg: EasyConfig, env: NodeJS.Pro
   return true;
 }
 
+/**
+ * Bundled extensions every instance runs and nobody configures: today the
+ * coding-harness channel (`mcp`, planning/easy-mcp/README.md), through which an
+ * Easy agent leaves work for a harness.
+ *
+ * An operator's `plugins.allow` lists what they chose to run; an extension that
+ * is part of the product rather than a choice would otherwise never load on an
+ * instance that has an allowlist. mai's config carried one on 2026-09-23, so
+ * `send` on channel `mcp` answered "unsupported channel: mcp" there while the
+ * container path, which completes its allowlist from the image, loaded it.
+ *
+ * The one list: read here for every install and by the container bootstrap's
+ * allowlist completion. It lives in this module rather than its own because a
+ * module of its own lands in the vault seam's import graph through this one.
+ * A denylist entry and `plugins.entries.<id>.enabled: false` still switch it off.
+ */
+export const ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS: readonly string[] = [MCP_CHANNEL_ID];
+
+export function isAlwaysAllowedBundledExtension(id: string): boolean {
+  return ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS.includes(id);
+}
+
 export function resolveEnableState(
   id: string,
   origin: PluginRecord["origin"],
@@ -318,6 +341,24 @@ export function resolveEffectiveEnableState(params: {
   enabledByDefault?: boolean;
 }): { enabled: boolean; reason?: string } {
   const base = resolveEnableState(params.id, params.origin, params.config, params.enabledByDefault);
+  // A bundled extension that is part of the product (`ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS`)
+  // is not the operator's choice to list: an allowlist that leaves it out is
+  // answered as though it were listed. Everything else still applies, the
+  // denylist and `entries.<id>.enabled: false` included, because the decision is
+  // made again with the id allowed rather than forced on.
+  if (
+    !base.enabled &&
+    base.reason === "not in allowlist" &&
+    params.origin === "bundled" &&
+    isAlwaysAllowedBundledExtension(params.id)
+  ) {
+    return resolveEnableState(
+      params.id,
+      params.origin,
+      { ...params.config, allow: [...params.config.allow, params.id] },
+      params.enabledByDefault,
+    );
+  }
   // A bundled channel plugin (telegram, slack, discord, signal, …) gets gated out
   // two ways: the disabled-by-default rule, or -- once plugins.allow is non-empty --
   // the allowlist gate ("not in allowlist"). Either way, an operator who set
