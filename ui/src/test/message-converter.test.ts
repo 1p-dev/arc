@@ -1815,6 +1815,27 @@ describe("message-converter typed team chat", () => {
     });
   });
 
+  it("keeps the contact a peer's row names, so the chat can draw that contact", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "Morning",
+        provenance: {
+          kind: "remote_peer",
+          sourceChannel: "a2a",
+          remoteAuthor: { kind: "human", displayName: "Robin", peerId: "peer_1", contactId: "contact_robin" },
+        },
+        __openclaw: { seq: 46 },
+      },
+    ]);
+    expect(mapped[0].remotePeer?.author).toEqual({
+      kind: "human",
+      displayName: "Robin",
+      peerId: "peer_1",
+      contactId: "contact_robin",
+    });
+  });
+
   it("lifts a peer's row even when its authorship will not read", () => {
     const mapped = mapRawChatMessages([
       {

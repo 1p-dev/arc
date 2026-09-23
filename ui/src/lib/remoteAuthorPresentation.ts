@@ -36,6 +36,8 @@ export type UiTeamChatRemoteAuthor = {
   displayName: string;
   peerId: string;
   avatarRef?: string;
+  /** The contact that wrote the row, when the runtime stored it (`lib/remoteContacts` `lookupSpeakerContact`). */
+  contactId?: string;
 };
 
 function trimmed(value: unknown): string | undefined {
@@ -58,11 +60,13 @@ export function readTeamChatRemoteAuthor(value: unknown): UiTeamChatRemoteAuthor
   const displayName = trimmed(row.displayName);
   const peerId = trimmed(row.peerId);
   if (!displayName || !peerId) return undefined;
+  const contactId = trimmed(row.contactId);
   return {
     kind: row.kind,
     displayName,
     peerId,
     avatarRef: trimmed(row.avatarRef),
+    ...(contactId ? { contactId } : {}),
   };
 }
 

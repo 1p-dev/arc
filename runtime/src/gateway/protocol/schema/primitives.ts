@@ -45,6 +45,9 @@ const RemoteAuthorSchema = Type.Object(
     displayName: NonEmptyString,
     peerId: NonEmptyString,
     avatarRef: Type.Optional(NonEmptyString),
+    // The contact that wrote the row, written by this instance at ingress; a
+    // row from before it existed has none and is matched as it always was.
+    contactId: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

@@ -21,7 +21,7 @@ import {
   type RemoteAuthorPresentation,
   type UiTeamChatRemoteAuthor,
 } from "@/lib/remoteAuthorPresentation";
-import { contactPagePath, remoteSpeakerKey } from "@/lib/remoteContacts";
+import { contactPagePath, lookupSpeakerContact } from "@/lib/remoteContacts";
 import {
   A2A_PEER_SEND_ROUTE_LABEL,
   REMOTE_AUTHOR_FALLBACK_NAME,
@@ -179,7 +179,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // stored with.
   const speakerContacts = useChatSpeakerContacts();
   const speakerContactFor = (author: UiTeamChatRemoteAuthor | undefined) =>
-    author ? speakerContacts.get(remoteSpeakerKey(author)) : undefined;
+    author ? lookupSpeakerContact(speakerContacts, author) : undefined;
   // Who actually spoke, when the speaker is on another instance. The decision
   // is made in `lib/remoteAuthorPresentation`, so this component never reads an
   // A2A shape -- it renders the same name-avatar-tint layout it always has.

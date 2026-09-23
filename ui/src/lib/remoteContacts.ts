@@ -237,6 +237,28 @@ export function remoteSpeakerKey(author: { peerId: string; kind: string; display
   return `${author.peerId}\u0000${author.kind}\u0000${author.displayName}`;
 }
 
+/**
+ * A speaker by the contact itself, for a row that names the contact that wrote
+ * it. Never collides with `remoteSpeakerKey`, which starts with a peer id.
+ */
+export function contactSpeakerKey(contactId: string): string {
+  return `\u0000contact\u0000${contactId}`;
+}
+
+/**
+ * The contact a row's author is drawn by: the contact the row names when the
+ * chat has it, else the author key, as it was before rows named one. Two
+ * people on one connection with the same kind and name share an author key,
+ * which draws neither; the contact on the row draws each of them.
+ */
+export function lookupSpeakerContact<T>(
+  contacts: ReadonlyMap<string, T>,
+  author: { peerId: string; kind: string; displayName: string; contactId?: string },
+): T | undefined {
+  return (author.contactId ? contacts.get(contactSpeakerKey(author.contactId)) : undefined) ??
+    contacts.get(remoteSpeakerKey(author));
+}
+
 function readSpeakerContact(value: unknown): RemoteSpeakerContact | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const row = value as Record<string, unknown>;
@@ -259,7 +281,8 @@ function readSpeakerContact(value: unknown): RemoteSpeakerContact | undefined {
 }
 
 /**
- * The speakers a shared chat can name by contact, by `remoteSpeakerKey`, every
+ * The speakers a shared chat can name by contact, by `remoteSpeakerKey` and by
+ * `contactSpeakerKey` (read both with `lookupSpeakerContact`), every
  * key the chat has a participant for (with a contact or without one), and how
  * many other sides it has. Rows that will not read are dropped, never guessed
  * at.
@@ -299,6 +322,8 @@ export function speakerContactIndex(participants: readonly unknown[]): {
     const held = contacts.get(key);
     if (held && held.id !== contact.id) conflicted.add(key);
     contacts.set(key, contact);
+    // And by the contact itself, which no namesake shares.
+    contacts.set(contactSpeakerKey(contact.id), contact);
   }
   for (const key of conflicted) contacts.delete(key);
   return { contacts, keys, otherSides: conversations.size };

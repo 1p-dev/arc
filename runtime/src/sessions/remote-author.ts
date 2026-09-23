@@ -74,6 +74,17 @@ export type TeamChatRemoteAuthor = {
   peerId: string;
   /** Resolved through the existing avatar handling, never a remote URL. */
   avatarRef?: string;
+  /**
+   * WHICH CONTACT WROTE IT, written by this instance at ingress from the
+   * speaker's resolved contact (`a2a/conversation/ingress.ts`): a soft
+   * reference into the contacts directory, never something a peer sends. Two
+   * people on one connection can arrive with the same kind and name, and the
+   * block's other fields cannot tell them apart; this can, so the tag and the
+   * chat's card resolve a row by it first (`a2a/conversation/speaker-label.ts`)
+   * and fall back to matching kind, name and connection for a row written
+   * before it existed, or while the directory could not answer.
+   */
+  contactId?: string;
 };
 
 /**
@@ -337,11 +348,13 @@ export function normalizeTeamChatRemoteAuthor(value: unknown): TeamChatRemoteAut
   if (!displayName || !peerId) {
     return undefined;
   }
+  const contactId = readString(row.contactId);
   return {
     kind: row.kind,
     displayName,
     peerId,
     avatarRef: readString(row.avatarRef),
+    ...(contactId ? { contactId } : {}),
   };
 }
 

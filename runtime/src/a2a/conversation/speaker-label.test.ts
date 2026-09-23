@@ -158,6 +158,61 @@ describe("a remote speaker's tag", () => {
     expect(resolve(RAE, a2aConversationRef("grant-1:ctx-2"))?.handle).toBe(namesake.handle);
   });
 
+  // Two people on one connection who arrive with the same kind and name: the
+  // author blocks alone cannot tell them apart, so a row that names the contact
+  // that wrote it is resolved by that contact, and each keeps their own handle
+  // and ✓. A row from before rows carried a contact still gets the plain name.
+  it("gives two same-named people on one connection each their own handle and ✓, by the row's own contact", async () => {
+    await seedChat();
+    const SAM = { kind: "human", displayName: "Sam", peerId: "peer-acme" } satisfies TeamChatRemoteAuthor;
+    const first = createContact({ displayName: "Sam Ortiz (of acme)", kind: "external", isAgent: false });
+    const firstChannel = addChannel({
+      contactId: first.id,
+      channel: "a2a",
+      address: "key-1/sam-ortiz",
+      verified: true,
+      verifiedBy: "platform",
+    });
+    const second = createContact({ displayName: "Sam Lee (of acme)", kind: "external", isAgent: false });
+    const secondChannel = addChannel({
+      contactId: second.id,
+      channel: "a2a",
+      address: "key-1/sam-lee",
+      verified: true,
+      verifiedBy: "platform",
+    });
+    // One conversation, two speakers, told apart by their speaker keys.
+    await recordA2aConversationParticipant(
+      CONVERSATION,
+      SAM,
+      { contactId: first.id, channelId: firstChannel.id, isAgent: false },
+      { speakerKey: "s:00000000000000a1" },
+    );
+    await recordA2aConversationParticipant(
+      CONVERSATION,
+      SAM,
+      { contactId: second.id, channelId: secondChannel.id, isAgent: false },
+      { speakerKey: "s:00000000000000b2" },
+    );
+
+    const annotated = annotateIncomingTeamChatMessagesForModel(
+      [
+        peerTurn("from the first", { ...SAM, contactId: first.id }),
+        peerTurn("from the second", { ...SAM, contactId: second.id }),
+        peerTurn("from before rows carried a contact", SAM),
+      ],
+      createRemoteSpeakerResolver(CHAT),
+    );
+    expect(annotated.map(tagOf)).toEqual([
+      `[remote person "Sam Ortiz (of acme)" ✓ ${first.handle}]`,
+      `[remote person "Sam Lee (of acme)" ✓ ${second.handle}]`,
+      '[remote person "Sam"]',
+    ]);
+    // A contact the row names that the chat has no participant for is not
+    // trusted on the row's word: it falls back to today's matching.
+    expect(createRemoteSpeakerResolver(CHAT)({ ...SAM, contactId: "contact_elsewhere" })).toBeUndefined();
+  });
+
   it("falls back to the stored name with no handle for a speaker with no contact", async () => {
     await seedRae();
     // Dana spoke on a row written before contacts, or while the directory

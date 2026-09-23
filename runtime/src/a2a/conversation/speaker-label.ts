@@ -16,9 +16,14 @@
  * so every provider request of the turn shows the same tags, and the next turn
  * makes a new one and sees a rename made in between.
  *
- * A MESSAGE IS MATCHED TO ITS OWN SPEAKER by the author block it was stored
- * with (kind, name, connection), against the participant entries that say
- * which contact each speaker is. The entry keeps every speaker of every
+ * A MESSAGE IS MATCHED TO ITS OWN SPEAKER by the contact its row names, when
+ * it names one: the ingress writes the speaker's contact onto the row's author
+ * block (`contactId`), and a participant entry of that contact on the same
+ * connection is its speaker, whatever anybody else on the connection is called.
+ * A row from before that, or one whose contact the chat has no entry for, is
+ * matched as it always was: by the author block it was stored with (kind, name,
+ * connection), against the participant entries that say which contact each
+ * speaker is. The entry keeps every speaker of every
  * conversation (`participants.ts`), so an earlier speaker in a conversation
  * somebody else has since spoken in keeps their handle and ✓. When the row
  * names the conversation it went to (the agent's own send, below), only that
@@ -102,12 +107,23 @@ export function createRemoteSpeakerResolver(sessionKey: string | undefined): Rem
     }
     try {
       participants ??= readParticipants(sessionKey);
-      const matching = participants.filter(
-        (row) =>
-          row.contactId !== undefined &&
-          speaks(row, author) &&
-          (conversationRef === undefined || a2aConversationRef(row.id) === conversationRef),
-      );
+      const byContact = author.contactId
+        ? participants.filter(
+            (row) =>
+              row.contactId === author.contactId &&
+              row.peerId === author.peerId &&
+              (conversationRef === undefined || a2aConversationRef(row.id) === conversationRef),
+          )
+        : [];
+      const matching =
+        byContact.length > 0
+          ? byContact
+          : participants.filter(
+              (row) =>
+                row.contactId !== undefined &&
+                speaks(row, author) &&
+                (conversationRef === undefined || a2aConversationRef(row.id) === conversationRef),
+            );
       const participant = matching[0];
       if (!participant?.contactId || matching.some((row) => row.contactId !== participant.contactId)) {
         return undefined;
