@@ -1810,7 +1810,10 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
           agent, or who the owner talks to in a chat another instance started,
           beside the page's own footnote to the composer. */}
       <BelowComposerRow
-        externalAudienceAgentName={externalAudienceAgentName}
+        // Only once the chat has started (operator, 2026-09-23): on the new
+        // chat page the hero line already says the agent is shared and where
+        // it runs, so the composer does not repeat it.
+        externalAudienceAgentName={started ? externalAudienceAgentName : null}
         footnote={footnote}
         inBand={!flat && !compact}
       />

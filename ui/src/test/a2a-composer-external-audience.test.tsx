@@ -185,10 +185,23 @@ describe("the composer of a chat with a shared agent", () => {
       { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
     ];
 
-    render(<Composer started={false} keyboardOpen={false} />);
+    render(<Composer started keyboardOpen={false} />);
 
     expect(notice()).not.toBeNull();
     expect(screen.getByText(externalAudienceNotice("Planner"))).toBeInTheDocument();
+  });
+
+  // Operator, 2026-09-23: "remove it from new chat, only keep it on chat stream
+  // pages". Before the first message the hero line already says the agent is
+  // shared and where it runs.
+  it("says nothing before the chat has started, where the hero line says it", () => {
+    state.roster = [
+      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
+    ];
+
+    render(<Composer started={false} keyboardOpen={false} />);
+
+    expect(notice()).toBeNull();
   });
 
   /**
@@ -204,7 +217,7 @@ describe("the composer of a chat with a shared agent", () => {
 
     render(
       <Composer
-        started={false}
+        started
         keyboardOpen={false}
         footnote={<button type="button">LLM only</button>}
       />,
@@ -288,7 +301,7 @@ describe("the composer of a chat with a shared agent", () => {
       { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
     ];
 
-    render(<Composer compact started={false} keyboardOpen={false} />);
+    render(<Composer compact started keyboardOpen={false} />);
 
     const row = notice()?.closest("[data-below-composer-row]");
     expect(row).not.toBeNull();
