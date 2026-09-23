@@ -17,11 +17,11 @@ afterEach(() => {
 });
 
 describe("the turn-end writer records the model's window, capped", () => {
-  it("codex terra under a 1M cap records 372,000, not the cap", () => {
+  it("codex sol under a 1M cap records 372,000, not the cap", () => {
     expect(
       resolveContextTokensForModel({
         provider: "openai-codex",
-        model: "gpt-5.6-terra",
+        model: "gpt-6-sol",
         contextTokensCap: 1_000_000,
         allowAsyncLoad: false,
       }),
@@ -43,7 +43,7 @@ describe("the turn-end writer records the model's window, capped", () => {
     expect(
       resolveContextTokensForModel({
         provider: "openai-codex",
-        model: "gpt-5.6-terra",
+        model: "gpt-6-sol",
         contextTokensCap: 100_000,
         allowAsyncLoad: false,
       }),

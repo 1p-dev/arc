@@ -30,7 +30,7 @@ describe("resolveCompactionCharsPerToken", () => {
     // Codex used to fall through to legacy 3.33 because its rows carried no
     // tokenizer family; the compaction log then printed estimates ~30% high
     // beside provider verdicts (measured ~4.3 on a production session).
-    expect(resolveCompactionCharsPerToken({ provider: "openai-codex", id: "gpt-5.6-terra" } as ModelArg)).toBeCloseTo(
+    expect(resolveCompactionCharsPerToken({ provider: "openai-codex", id: "gpt-6-sol" } as ModelArg)).toBeCloseTo(
       4.0,
       10,
     );

@@ -25,8 +25,8 @@ const OPENAI_CODEX_MODEL = {
 // patterns require a "-codex" suffix.
 const OPENAI_CODEX_DISCOVERED_MODEL = {
   ...OPENAI_CODEX_MODEL,
-  id: "gpt-5.6-sol",
-  name: "GPT-5.6 Sol",
+  id: "gpt-6-luna",
+  name: "GPT-6 Luna",
 };
 
 const mocks = vi.hoisted(() => {

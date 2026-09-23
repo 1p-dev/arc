@@ -943,7 +943,7 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   contextWindow: CODEX_CONTEXT_TOKENS,
   maxTokens: CODEX_MAX_TOKENS,
   // Same gpt-5.4+ tool_search gate as openaiRow above: every codex row is
-  // gpt-5.6+. NOTE the codex transport (chatgpt.com backend) has not yet been
+  // gpt-6+. NOTE the codex transport (chatgpt.com backend) has not yet been
   // live-probed with defer_loading -- if the backend rejects it, drop this
   // here first. Mechanism detail: CuratedModelCompat.supportsToolSearch.
   compat: { supportsToolSearch: true },
@@ -968,30 +968,31 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 // ChatGPT-subscription accounts on this surface (tried 2026-06-12), and
 // gpt-5.3-codex is withdrawn outright (runtime/src/catalog/removed-models.ts).
 //
-// GPT-5.6 (public 9 Jul 2026) ships on both direct OpenAI and this surface as
-// three tiers: gpt-5.6-sol / -terra / -luna (there is no bare "gpt-5.6"
-// slug). The direct API ids above and these per-account Codex ids were both
-// verified live on 2026-07-14. Codex capability details come from:
+// The per-account authority for this surface is
 //   GET https://chatgpt.com/backend-api/codex/models?client_version=<x.y.z>
 //   (Bearer <ChatGPT OAuth access> + chatgpt-account-id; the client_version
 //   query param is REQUIRED -- omitting it is a 400, not an auth failure).
-// Every tier serves low through max. Input window 372k (vs 5.5's 272k), same
-// 128k reserved output. Codex's separate Ultra mode is not a model reasoning
-// effort and must not appear in this catalogue.
-// gpt-5.6-terra is the codex `recommended` default (operator decision
-// 2026-07-12). The coding harness runs `npx -y @agentclientprotocol/codex-acp`
-// (unpinned, so latest: 1.13.1 on 2026-09-23). Older adapters rejected the 5.6
-// ids, which is why live instances were given an operator route
-// `harness:codex -> openai-codex/gpt-5.5`; that model left this catalogue on
-// 2026-09-23 and retires from Codex on 14 Oct 2026, so any such route must move
-// to a curated id (the chat/dispatch path is unaffected: the runtime's
-// openai-codex-responses adapter talks to the backend directly).
-const CODEX_56_CONTEXT_TOKENS = 372_000;
+// Nothing in the runtime queries it yet. Codex's separate Ultra mode is a
+// subagent mode, not a model reasoning effort, and must not appear here.
+//
+// The GPT-6 line replaced GPT-5.6 here on 2026-09-23 (SUPERSEDED: Sol and
+// Terra -> gpt-6-sol, Luna -> gpt-6-luna), once `providers.probe` confirmed
+// gpt-6-sol and gpt-6-luna serve on mai's ChatGPT account; GPT-6 was rolling
+// out per plan. gpt-6-sol is the codex `recommended` default (operator ruling,
+// 2026-09-23), replacing gpt-5.6-terra (2026-07-12). The coding harness runs
+// `npx -y @agentclientprotocol/codex-acp` (unpinned, so latest: 1.13.1 on
+// 2026-09-23).
+//
+// CODEX_WINDOW_TOKENS is the 372k input window measured live for GPT-5.6 in
+// July, held for the GPT-6 rows. Codex's bundled catalogue now reads 272k by
+// default and 872k at most for this line; only a live
+// /backend-api/codex/models reading can settle which the backend serves.
+const CODEX_WINDOW_TOKENS = 372_000;
 
 const CODEX: CuratedModel[] = [
   // GPT-6 Astra on the ChatGPT subscription surface (operator request,
   // 2026-09-04: the subscription is what mai runs on). Deliberately NOT
-  // `recommended`: gpt-5.6-terra keeps the codex default. This tier burns
+  // `recommended`: gpt-6-sol is the codex default. This tier burns
   // subscription credit fastest and its rollout is plan-gated and phased, so
   // it must not become the silent default for every session.
   //
@@ -1015,7 +1016,7 @@ const CODEX: CuratedModel[] = [
     // at the 5.6 window as the conservative floor, because under-using context
     // costs capacity while over-stating it fails turns. Raise it only on a
     // live /backend-api/codex/models reading for an eligible account.
-    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    contextWindow: CODEX_WINDOW_TOKENS,
     // Mirrors the API ladder: low through max with no "off", since reasoning
     // cannot be disabled on this model. `native` is OpenAI's conventional
     // default rather than a documented account default. The Codex changelog
@@ -1032,10 +1033,8 @@ const CODEX: CuratedModel[] = [
   // Codex CLI's bundled catalogue (codex-rs/models-manager/models.json), which
   // lists both at low through max with a medium account default and a Fast
   // tier ("priority", 1.5x speed). Ultra is a subagent mode, not an effort.
-  // The window follows the GPT-5.6 rows: the bundled catalogue now reads
-  // 272k by default and 872k at most for the whole GPT-6 and 5.6 line, which
-  // disagrees with the 372k measured live in July, and only a live
-  // /backend-api/codex/models reading can settle it.
+  // Both confirmed serving on mai's ChatGPT account by providers.probe on
+  // 2026-09-23. Window: see CODEX_WINDOW_TOKENS.
   {
     ...codexRow("gpt-6-sol", "GPT-6 Sol", {
       releasedAt: "2026-09-22",
@@ -1044,7 +1043,8 @@ const CODEX: CuratedModel[] = [
       description:
         "GPT-6 Sol (22 Sep 2026) on the ChatGPT subscription surface: built for complex coding and agentic workflows, with stronger factual reliability and clearer communication than GPT-5.6 Sol. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, rolling out, and Enterprise administrators must enable it. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
     }),
-    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    recommended: true,
+    contextWindow: CODEX_WINDOW_TOKENS,
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
@@ -1060,63 +1060,7 @@ const CODEX: CuratedModel[] = [
       description:
         "GPT-6 Luna (22 Sep 2026) on the ChatGPT subscription surface: OpenAI's most efficient model for focused, high-volume tasks, including summarisation, extraction and focused coding. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, and in the desktop app for Free and Go. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
     }),
-    contextWindow: CODEX_56_CONTEXT_TOKENS,
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max"],
-      native: "medium",
-      default: "high",
-      toggles: { fast: true, verbosity: true },
-    },
-  },
-  {
-    ...codexRow("gpt-5.6-sol", "GPT-5.6 Sol", {
-      releasedAt: "2026-07-09",
-      tokenUsage: "high",
-      tagline: "Frontier GPT-5.6 tier: deepest reasoning and agentic coding",
-      description:
-        "GPT-5.6 Sol (9 Jul 2026): the most capable GPT-5.6 tier -- OpenAI's latest frontier agentic coding model. 372k-token input window on the ChatGPT surface, with reasoning effort from low through max. Account default effort is low.",
-    }),
-    contextWindow: CODEX_56_CONTEXT_TOKENS,
-    // Account default_reasoning_level: low.
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max"],
-      native: "low",
-      default: "high",
-      toggles: { fast: true, verbosity: true },
-    },
-  },
-  {
-    // The codex flagship/default (operator decision 2026-07-12): Terra, the
-    // balanced middle ground for general agentic work. `recommended` drives
-    // the picker badge, flagshipForProvider, and the coding-harness default;
-    // the coding-harness (acpx) path is guarded on live instances by a
-    // harness:codex route while the codex-acp adapter lacked the 5.6 ids.
-    recommended: true,
-    ...codexRow("gpt-5.6-terra", "GPT-5.6 Terra", {
-      releasedAt: "2026-07-09",
-      tokenUsage: "average",
-      tagline: "Balanced GPT-5.6 tier for everyday agentic work",
-      description:
-        "GPT-5.6 Terra (9 Jul 2026): the balanced GPT-5.6 tier for everyday agentic work -- between Sol's depth and Luna's speed. 372k-token input window, with reasoning effort from low through max. Account default effort is medium.",
-    }),
-    contextWindow: CODEX_56_CONTEXT_TOKENS,
-    // Same ladder as Sol; account default_reasoning_level: medium.
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max"],
-      native: "medium",
-      default: "high",
-      toggles: { fast: true, verbosity: true },
-    },
-  },
-  {
-    ...codexRow("gpt-5.6-luna", "GPT-5.6 Luna", {
-      releasedAt: "2026-07-09",
-      tokenUsage: "low",
-      tagline: "Fastest GPT-5.6 tier; speed-first everyday coding",
-      description:
-        "GPT-5.6 Luna (9 Jul 2026): the speed-first GPT-5.6 tier for fast, high-volume agentic work. 372k-token input window, with reasoning effort from low through max. Account default effort is medium.",
-    }),
-    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    contextWindow: CODEX_WINDOW_TOKENS,
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
@@ -3066,9 +3010,8 @@ const SUPERSEDED: Readonly<Record<string, string>> = {
   "openai/gpt-5.4-nano": "gpt-6-luna",
   "openai/gpt-5.4-pro": "gpt-5.5-pro",
   "openai/gpt-5.5": "gpt-6-sol",
-  // GPT-5.6 on the API (dropped 2026-09-23): Sol and Terra -> GPT-6 Sol, Luna ->
-  // GPT-6 Luna. GPT-6 is generally available on the API, unlike the ChatGPT
-  // plans below, where it is still rolling out.
+  // GPT-5.6 (dropped 2026-09-23 on both surfaces): Sol and Terra -> GPT-6 Sol,
+  // Luna -> GPT-6 Luna.
   "openai/gpt-5.6-sol": "gpt-6-sol",
   "openai/gpt-5.6-terra": "gpt-6-sol",
   "openai/gpt-5.6-luna": "gpt-6-luna",
@@ -3076,6 +3019,9 @@ const SUPERSEDED: Readonly<Record<string, string>> = {
   "openai-codex/gpt-5.4": "gpt-6-sol",
   "openai-codex/gpt-5.4-mini": "gpt-6-luna",
   "openai-codex/gpt-5.5": "gpt-6-sol",
+  "openai-codex/gpt-5.6-sol": "gpt-6-sol",
+  "openai-codex/gpt-5.6-terra": "gpt-6-sol",
+  "openai-codex/gpt-5.6-luna": "gpt-6-luna",
 };
 
 /** A provider's dated snapshot suffix: Anthropic `-20260205`, OpenAI `-2026-04-23`. */

@@ -76,18 +76,18 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     }
   });
 
-  it("uses GPT-6 Sol on the API and GPT-5.6 Terra on Codex as the agentic, coding-native flagships", () => {
+  it("uses GPT-6 Sol as the agentic, coding-native OpenAI and Codex flagship", () => {
     expect(recommendedModelForProvider("openai")).toBe("gpt-6-sol");
-    expect(recommendedModelForProvider("codex")).toBe("gpt-5.6-terra");
+    expect(recommendedModelForProvider("codex")).toBe("gpt-6-sol");
     const apiSol = CURATED.openai.find((model) => model.id === "gpt-6-sol");
-    const terra = CURATED.codex.find((model) => model.id === "gpt-5.6-terra");
+    const codexSol = CURATED.codex.find((model) => model.id === "gpt-6-sol");
     expect(apiSol).toBeDefined();
-    expect(terra).toBeDefined();
+    expect(codexSol).toBeDefined();
     expect(toModelEntry(apiSol!).capabilities).toMatchObject({
       agentic: "native",
       coding: "native",
     });
-    expect(toModelEntry(terra!).capabilities).toMatchObject({
+    expect(toModelEntry(codexSol!).capabilities).toMatchObject({
       agentic: "native",
       coding: "native",
     });
@@ -97,7 +97,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       cacheRead: 0.2,
       cacheWrite: 2.5,
     });
-    expect(terra?.reasoning).toBe(true);
+    expect(codexSol?.reasoning).toBe(true);
   });
 
   it("uses Claude Opus 5.5 as the Anthropic flagship and omits deprecated Claude rows", () => {
