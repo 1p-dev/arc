@@ -161,7 +161,7 @@ describe("People & agents", () => {
     expect(person.querySelector("img")?.getAttribute("src")).toBe(PERSON_AVATAR_URL);
     expect(within(person).queryByRole("img", { name: "Verified" })).toBeNull();
     // No handle, nothing in its place.
-    expect(person.querySelector("[data-people-handle]")).toBeNull();
+    expect(person.querySelector("[data-contact-handle]")).toBeNull();
 
     expect(within(contactRow("contact_03")).getByText("Person · Support")).toBeInTheDocument();
     // One read for the page, none per row.

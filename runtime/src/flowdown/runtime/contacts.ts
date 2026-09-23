@@ -22,13 +22,21 @@
 //     the operator/agent sees a clear error; this module only does
 //     structural validation.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
 import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../../easy-db/orchestration-store.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { CONTACT_HANDLE_PATTERN, issueContactHandle } from "./contact-handle.js";
-import { type Contact, type ContactChannel, type ContactKind, type ContactList, type ContactRef } from "./types.js";
+import {
+  type Contact,
+  type ContactAvatarSource,
+  type ContactChannel,
+  type ContactKind,
+  type ContactList,
+  type ContactRef,
+} from "./types.js";
 
 /**
  * v1 single-tenant workspace identifier.
@@ -108,6 +116,25 @@ export function localContactAvatarRef(value: unknown): string | null {
   return value;
 }
 
+/**
+ * Who filed the picture on a row that has one. Only an explicit `operator` is
+ * the operator's: a row filed before the column existed, or by the ingress,
+ * is the peer's, so nothing old is ever protected from a newer peer picture.
+ */
+function readAvatarSource(value: unknown): ContactAvatarSource {
+  return value === "operator" ? "operator" : "peer";
+}
+
+/**
+ * The shared-store key an operator's picture of this contact is kept under
+ * (`a2a/profile/avatar-store.ts`). Hashed, because a contact id may be any
+ * text and a key is a filename held to `[a-z0-9-]`: lowering or replacing
+ * characters would let two ids share one file.
+ */
+export function contactAvatarKey(contactId: string): string {
+  return `contact-${createHash("sha256").update(contactId).digest("hex").slice(0, 40)}`;
+}
+
 function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const parsedMeta = row.metadata == null ? null : safeJson(row.metadata);
   const tagsParsed = safeJson(row.tags);
@@ -121,7 +148,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     displayName: String(row.displayName),
     kind: String(row.kind) as ContactKind,
     isAgent: Number(row.isAgent) === 1,
-    ...(avatarRef ? { avatarRef } : {}),
+    ...(avatarRef ? { avatarRef, avatarSource: readAvatarSource(row.avatarSource) } : {}),
     isPrimary: Number(row.isPrimary) === 1,
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
     tags,
@@ -301,9 +328,16 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
 }
 
 export function deleteContact(id: string): boolean {
+  const held = getDb().prepare("SELECT avatarSource FROM contacts WHERE id = ?").get(id) as Row | undefined;
   // Channel rows cascade via ON DELETE CASCADE.
   const result = getDb().prepare("DELETE FROM contacts WHERE id = ?").run(id);
-  return Number(result.changes) > 0;
+  const removed = Number(result.changes) > 0;
+  if (removed && held?.avatarSource === "operator") {
+    // The operator's upload is this contact's alone, so it goes with the row.
+    // After the delete and never in its way: a file left behind is only disk.
+    void removeA2aSharedAvatar(contactAvatarKey(id)).catch(() => undefined);
+  }
+  return removed;
 }
 
 // ---------------------------------------------------------------------------
@@ -842,6 +876,8 @@ export type ChannelContactRef = {
   verifiedBy: string | null;
   /** The contact's picture (`localContactAvatarRef`), or null. Read so a changed one costs no second read. */
   avatarRef: string | null;
+  /** Who filed that picture, or null with none. An `operator` picture is never replaced by a peer's. */
+  avatarSource: ContactAvatarSource | null;
 };
 
 function readChannelContactRef(channel: string, address: string): ChannelContactRef | null {
@@ -852,7 +888,8 @@ function readChannelContactRef(channel: string, address: string): ChannelContact
   const row = getDb()
     .prepare(
       `SELECT ch.id AS channelId, ch.contactId AS contactId, ch.verified AS verified,
-              ch.verifiedBy AS verifiedBy, c.isAgent AS isAgent, c.avatarRef AS avatarRef
+              ch.verifiedBy AS verifiedBy, c.isAgent AS isAgent, c.avatarRef AS avatarRef,
+              c.avatarSource AS avatarSource
          FROM contact_channels ch JOIN contacts c ON c.id = ch.contactId
         WHERE ch.channel = ? AND ch.address = ?
         ORDER BY (ch.listId = ?) DESC
@@ -862,13 +899,15 @@ function readChannelContactRef(channel: string, address: string): ChannelContact
   if (!row) {
     return null;
   }
+  const avatarRef = localContactAvatarRef(row.avatarRef);
   return {
     contactId: String(row.contactId),
     channelId: String(row.channelId),
     isAgent: Number(row.isAgent) === 1,
     verified: Number(row.verified) === 1,
     verifiedBy: (row.verifiedBy as string | null) ?? null,
-    avatarRef: localContactAvatarRef(row.avatarRef),
+    avatarRef,
+    avatarSource: avatarRef ? readAvatarSource(row.avatarSource) : null,
   };
 }
 
@@ -1022,8 +1061,8 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
         const channelId = `cch_${ulid()}`;
         const avatarRef = localContactAvatarRef(input.create.avatarRef);
         db.prepare(
-          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, avatarRef, isPrimary, metadata, tags, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
+          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, avatarRef, avatarSource, isPrimary, metadata, tags, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
         ).run(
           ...sqlParams(
             contactId,
@@ -1034,6 +1073,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             input.create.kind,
             input.create.isAgent ? 1 : 0,
             avatarRef,
+            avatarRef ? "peer" : null,
             input.create.metadata == null ? null : JSON.stringify(input.create.metadata),
             now,
             now,
@@ -1066,6 +1106,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             verified: input.verified,
             verifiedBy: input.verified ? (input.verifiedBy ?? null) : null,
             avatarRef,
+            avatarSource: avatarRef ? "peer" : null,
             created: true,
             rekeyed: false,
           },
@@ -1097,16 +1138,21 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
 }
 
 /**
- * File a contact's picture, when it differs from the one on the row.
+ * File a peer's picture of a contact, when it differs from the one on the row.
  *
  * For the ingress, which knows the stored picture from its one read
  * (`ChannelContactRef.avatarRef`) and calls this only when the speaker's
  * differs, so a speaker whose picture did not change costs nothing here. The
  * statement compares again under the write lock (`IS NOT`), so a repeat or a
  * race writes nothing. A reference `localContactAvatarRef` refuses is never
- * written. Nobody sets a contact's picture by hand, so there is no operator's
- * choice to protect; `updatedAt` is left alone because the picture is the
- * platform's record, not an edit (the "last changed" sort says so).
+ * written.
+ *
+ * NEVER OVER THE OPERATOR'S. A picture the operator uploaded
+ * (`avatarSource = 'operator'`) is their choice, and a peer showing a
+ * different face does not undo it; the ingress skips the call when its read
+ * says so, and the statement refuses under the lock whatever the caller read.
+ * `updatedAt` is left alone because a peer's picture is the platform's
+ * record, not an edit (the "last changed" sort says so).
  *
  * @returns true when the row changed.
  */
@@ -1117,10 +1163,48 @@ export async function setContactAvatarRef(contactId: string, avatarRef: string):
   }
   return await runOrchestrationWrite(() => {
     const result = getDb()
-      .prepare("UPDATE contacts SET avatarRef = ? WHERE id = ? AND avatarRef IS NOT ?")
+      .prepare(
+        `UPDATE contacts SET avatarRef = ?, avatarSource = 'peer'
+          WHERE id = ? AND avatarRef IS NOT ? AND avatarSource IS NOT 'operator'`,
+      )
       .run(...sqlParams(ref, contactId, ref));
     return Number(result.changes) > 0;
   });
+}
+
+/**
+ * File the operator's own picture of a contact (`contact-avatar.ts` stores
+ * the bytes first). Replaces whatever was there, a peer's included, and marks
+ * it `operator` so the ingress leaves it alone. An edit, so `updatedAt` moves.
+ *
+ * @returns the contact as it now is, or null when there is no such contact
+ * or the reference is not one this instance serves.
+ */
+export function setOperatorContactAvatarRef(contactId: string, avatarRef: string): Contact | null {
+  const ref = localContactAvatarRef(avatarRef);
+  if (!ref) {
+    return null;
+  }
+  const result = getDb()
+    .prepare("UPDATE contacts SET avatarRef = ?, avatarSource = 'operator', updatedAt = ? WHERE id = ?")
+    .run(...sqlParams(ref, nowIso(), contactId));
+  return Number(result.changes) > 0 ? getContact(contactId) : null;
+}
+
+/**
+ * Clear the operator's picture of a contact, leaving the row with none, so
+ * the next picture a peer shows may fill it. A peer's picture is not the
+ * operator's to remove here and is left as it is.
+ *
+ * @returns the contact as it now is, or null when there is no such contact.
+ */
+export function clearOperatorContactAvatarRef(contactId: string): Contact | null {
+  getDb()
+    .prepare(
+      "UPDATE contacts SET avatarRef = NULL, avatarSource = NULL, updatedAt = ? WHERE id = ? AND avatarSource = 'operator'",
+    )
+    .run(...sqlParams(nowIso(), contactId));
+  return getContact(contactId);
 }
 
 // ---------------------------------------------------------------------------

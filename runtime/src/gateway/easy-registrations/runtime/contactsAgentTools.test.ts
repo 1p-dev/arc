@@ -20,6 +20,7 @@ import {
   getContact,
   resolveContactRef,
   setContactAvatarRef,
+  setOperatorContactAvatarRef,
 } from "../../../flowdown/runtime/contacts.js";
 import { createContactsManageTool } from "./contactsAgentTools.js";
 
@@ -103,8 +104,24 @@ describe("contacts_manage for remote parties", () => {
     const listed = await tool("bay")({ action: "list", listId: CONNECTIONS_LIST_ID });
     expect(listed.contacts).toEqual([expect.objectContaining({ avatarRef: face })]);
 
-    await tool("bay")({ action: "contact.update", id: contact.handle, avatarRef: "/__avatars__/other", tags: ["x"] });
-    expect(getContact(contact.id)).toMatchObject({ avatarRef: face, tags: ["x"] });
+    await tool("bay")({
+      action: "contact.update",
+      id: contact.handle,
+      avatarRef: "/__avatars__/other",
+      avatarSource: "operator",
+      tags: ["x"],
+    });
+    expect(getContact(contact.id)).toMatchObject({ avatarRef: face, avatarSource: "peer", tags: ["x"] });
+
+    // Nor to replace or clear the operator's own picture.
+    const chosen = "/__avatars__/shared/contact-0123456789abcdef0123456789abcdef01234567?v=1";
+    setOperatorContactAvatarRef(contact.id, chosen);
+    await tool("bay")({ action: "contact.update", id: contact.handle, avatarRef: null, avatarSource: "peer" });
+    expect(getContact(contact.id)).toMatchObject({ avatarRef: chosen, avatarSource: "operator" });
+    expect(
+      await tool("bay")({ action: "contact.avatar.set", id: contact.handle, image: "data:image/png;base64,AA" }),
+    ).toMatchObject({ status: "error", error: "invalid_action" });
+    expect(getContact(contact.id)).toMatchObject({ avatarRef: chosen, avatarSource: "operator" });
   });
 
   it("records an agent's verify and unverify as that agent, whatever the arguments claim", async () => {

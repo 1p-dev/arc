@@ -45,7 +45,8 @@
  * new contact in the same insert, and on a known one only when it differs from
  * the stored picture: the one read already returns it, so an unchanged face
  * costs nothing and a changed one is one point write (`setContactAvatarRef`).
- * No author picture never clears one.
+ * No author picture never clears one, and a picture the operator uploaded on
+ * the Contacts page is never replaced.
  *
  * NEVER IN THE WAY OF A MESSAGE. One indexed read per message, one write only
  * for somebody new or a changed picture. Any failure is one log line and an undefined answer; the
@@ -209,10 +210,13 @@ function connectionName(grant: A2aGrant, peer: { peerId: string; label?: string;
 /**
  * The speaker's picture onto their contact, when it differs from the stored
  * one. Compared against what the one read returned, so an unchanged picture
- * writes nothing; no picture on the author leaves the stored one alone.
+ * writes nothing; no picture on the author leaves the stored one alone, and
+ * neither does a picture the operator chose (`avatarSource: "operator"`),
+ * which costs no write either (`setContactAvatarRef` refuses it again under
+ * the lock).
  */
 async function fileChangedPicture(ref: ChannelContactRef, avatarRef: string | undefined): Promise<void> {
-  if (avatarRef && avatarRef !== ref.avatarRef) {
+  if (avatarRef && avatarRef !== ref.avatarRef && ref.avatarSource !== "operator") {
     await setContactAvatarRef(ref.contactId, avatarRef);
   }
 }

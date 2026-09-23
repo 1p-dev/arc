@@ -1,10 +1,11 @@
 /**
- * The contacts calls the Connections page and a shared chat make.
+ * The contacts calls the Connections page and a shared chat make, and the
+ * contact picture calls of the Contacts page's editor.
  *
  * Thin, like `a2aApi.ts`: each function is one `gateway.request` with the
  * runtime's method name and shape (`runtime/src/gateway/easy-registrations/
- * runtime/contactsGateway.ts`). The Contacts page keeps its own helper for its
- * larger surface; these are the reads and the one write a page outside it needs.
+ * runtime/contactsGateway.ts`). The Contacts page keeps its own helper for the
+ * rest of its larger surface.
  *
  * A refusal comes back as an Error carrying the runtime's own message, shown as
  * given and never matched on.
@@ -59,6 +60,22 @@ export async function contactsListPage(gateway: GatewayClient, query: ContactsPa
 /** Rename one contact. Answers the row as the runtime now holds it. */
 export async function contactsRename(gateway: GatewayClient, id: string, displayName: string): Promise<UiContact> {
   const data = await call<{ contact: UiContact }>(gateway, "contacts.update", { id, displayName });
+  return data.contact;
+}
+
+/**
+ * Set the operator's own picture of a contact (`contacts.avatar.set`): the
+ * crop dialog's data URL, which the runtime re-encodes and keeps. Answers the
+ * row as the runtime now holds it.
+ */
+export async function contactsAvatarSet(gateway: GatewayClient, id: string, image: string): Promise<UiContact> {
+  const data = await call<{ contact: UiContact }>(gateway, "contacts.avatar.set", { id, image });
+  return data.contact;
+}
+
+/** Remove the operator's picture of a contact (`contacts.avatar.remove`). Answers the row as it now is. */
+export async function contactsAvatarRemove(gateway: GatewayClient, id: string): Promise<UiContact> {
+  const data = await call<{ contact: UiContact }>(gateway, "contacts.avatar.remove", { id });
   return data.contact;
 }
 
