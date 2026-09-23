@@ -412,6 +412,26 @@ export function peerName(peer: A2aPeerRow | undefined, host?: string): string {
 /** What an installation with no name and no known address is called. */
 export const A2A_UNNAMED_INSTALLATION = "Another installation";
 
+/**
+ * What the installation an imported agent runs on is called, from the imported
+ * list alone: the name the Connections page gives the same row.
+ *
+ * For a surface that names one agent's host and has no reason to read the five
+ * lists the Connections page reads. The imported list carries the peers and the
+ * publications behind its rows, and a publication's address is where the host
+ * answers, so the label and the host are both here. An agent the list does not
+ * know gets the plain words for an installation, never an id.
+ */
+export function importedAgentInstallationName(
+  listed: Partial<A2aImportedListResult>,
+  localAgentId: string,
+): string {
+  const row = (listed.imported ?? []).find((imported) => imported.localAgentId === localAgentId);
+  if (!row) return A2A_UNNAMED_INSTALLATION;
+  const peer = (listed.peers ?? []).find((candidate) => candidate.peerId === row.peerId);
+  return peerName(peer, peerHosts(listed.publications ?? [], []).get(row.peerId));
+}
+
 /** Who holds a public link's grant: anybody with the address, and nobody in particular. */
 export const A2A_PUBLIC_LINK_HOLDER = "Public link";
 
@@ -753,6 +773,14 @@ export const REMOTE_AUTHOR_FALLBACK_NAME = "Shared agent";
  */
 export function externalAudienceNotice(agentDisplayName: string): string {
   return `Messages here are sent to the instance that shares ${agentDisplayName}, where its operator can read them.`;
+}
+
+/**
+ * The line under the new-chat greeting for an imported agent: whose it is and
+ * where it runs. The sandboxed agent's line has the same place and job.
+ */
+export function newChatRemoteAgentNote(installationName: string): string {
+  return `Shared with you from ${installationName}: it runs on their instance.`;
 }
 
 // ---------------------------------------------------------------------------

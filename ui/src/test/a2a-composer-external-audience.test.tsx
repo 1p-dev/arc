@@ -8,7 +8,10 @@
  * decision lives in the component -- roster lookup, execution kind, display
  * name -- so it is pinned where it is made.
  *
- * The third case is the one that reads as unnecessary and is not: an empty
+ * The notice sits in the row below the composer (`BelowComposerRow`), on the
+ * left of the page's footnote, and never inside the composer's frame.
+ *
+ * The empty-roster case is the one that reads as unnecessary and is not: an empty
  * roster is the ordinary state of a cold page, before the agents monitor has
  * answered, and the composer must render then with no notice rather than throw.
  * Only `useAgentList` is replaced, and by the real module with one export
@@ -185,6 +188,82 @@ describe("the composer of a chat with a shared agent", () => {
 
     expect(notice()).not.toBeNull();
     expect(screen.getByText(externalAudienceNotice("Planner"))).toBeInTheDocument();
+  });
+
+  /**
+   * Under the input, not in it (operator, 2026-09-23): the line sat inside the
+   * frame, squashed against the text being typed. It now shares the row below
+   * the composer with the page's footnote ("LLM only"), the notice first so it
+   * reads on the left and the footnote pushed to the right.
+   */
+  it("draws the notice below the composer, in the row it shares with the LLM only footnote", () => {
+    state.roster = [
+      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
+    ];
+
+    render(
+      <Composer
+        started={false}
+        keyboardOpen={false}
+        footnote={<button type="button">LLM only</button>}
+      />,
+    );
+
+    const line = notice();
+    const form = document.querySelector("form");
+    expect(line).not.toBeNull();
+    expect(form?.contains(line)).toBe(false);
+    // After the composer in document order: below it, not above.
+    expect(form!.compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const row = line!.closest("[data-below-composer-row]");
+    expect(row).not.toBeNull();
+    const hint = screen.getByRole("button", { name: "LLM only" });
+    expect(row!.contains(hint)).toBe(true);
+    expect(row!.firstElementChild).toBe(line);
+    expect(hint.parentElement?.className).toContain("ml-auto");
+    // The floating composer reserves a band below itself; the row sits in it.
+    expect(row!.className).toContain("top-full");
+  });
+
+  it("keeps the footnote row for a local agent, without the notice", () => {
+    state.roster = [
+      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "embedded" },
+    ];
+
+    render(
+      <Composer
+        started={false}
+        keyboardOpen={false}
+        footnote={<button type="button">LLM only</button>}
+      />,
+    );
+
+    expect(notice()).toBeNull();
+    const hint = screen.getByRole("button", { name: "LLM only" });
+    expect(hint.closest("[data-below-composer-row]")).not.toBeNull();
+  });
+
+  it("draws no row at all with nothing to put in it", () => {
+    state.roster = [
+      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "embedded" },
+    ];
+
+    render(<Composer started={false} keyboardOpen={false} />);
+
+    expect(document.querySelector("[data-below-composer-row]")).toBeNull();
+  });
+
+  it("takes its own space under a compact composer, which reserves no band", () => {
+    state.roster = [
+      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "a2a" },
+    ];
+
+    render(<Composer compact started={false} keyboardOpen={false} />);
+
+    const row = notice()?.closest("[data-below-composer-row]");
+    expect(row).not.toBeNull();
+    expect(row!.className).not.toContain("absolute");
   });
 
   it("says nothing in a chat that stays on this instance", () => {

@@ -6,8 +6,8 @@
 // screen says so at the moment they are typing -- the badge in the transcript
 // is about messages already sent.
 //
-// It is a plain muted line in the composer's own frame, not a tint or an icon
-// alone: `dev-skills/ui-design` is firm that a meaning carried only by colour
+// It is a plain muted line under the composer (`BelowComposerRow`, on the left
+// of the page's "LLM only" footnote), not a tint or an icon alone: `dev-skills/ui-design` is firm that a meaning carried only by colour
 // says nothing to a screen reader and nothing in forced colours. The words come
 // from `lib/a2a-connections`, which owns this feature's copy, so the composer,
 // the roster and the Connections page cannot drift into three descriptions of
