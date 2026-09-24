@@ -2,7 +2,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { buildPublishedCatalogue } from "./catalogue-format.js";
 import {
   buildCatalogueSnapshot,
@@ -703,6 +703,72 @@ describe("checkAndFixModelRouting", () => {
           action: "replace",
         },
       ]);
+    });
+  });
+
+  describe("spellings of a current row", () => {
+    // The fixture's named row carries other ids; the scan runs on the fixture.
+    let restore: (() => void) | undefined;
+    beforeEach(() => {
+      restore = installFixtureCatalogue();
+    });
+    afterEach(() => {
+      restore?.();
+      restore = undefined;
+    });
+    const named = () => fixtureModel("named-flagship");
+    const spelling = () => named().row.otherIds?.[0] ?? "";
+
+    it("rewrites a pin on an other id, and on a dated snapshot of one, to the row id, and says why", async () => {
+      const { provider, id, ref } = named();
+      expect(spelling()).not.toBe("");
+      const logger = makeLogger();
+      writeConfig({
+        agents: {
+          defaults: {
+            model: { primary: `${provider}/${spelling()}`, fallbacks: [`${provider}/${spelling()}-20260201`] },
+            heartbeat: { model: `${provider}/${id.toUpperCase()}` },
+          },
+        },
+      });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
+      const cfg = readConfig();
+      expect(cfg.agents.defaults.model.primary).toBe(ref);
+      expect(cfg.agents.defaults.model.fallbacks).toEqual([ref]);
+      expect(cfg.agents.defaults.heartbeat.model).toBe(ref);
+      expect(result.edits.map((edit) => [edit.path, edit.after])).toEqual([
+        ["agents.defaults.model.primary", ref],
+        ["agents.defaults.model.fallbacks[0]", ref],
+        ["agents.defaults.heartbeat.model", ref],
+      ]);
+      expect(logger.warns).toContain(
+        `[model-routing] pin agents.defaults.model.primary: ${provider}/${spelling()} -> ${ref} (${spelling()} is ${id})`,
+      );
+    });
+
+    it("leaves the row id and a dated snapshot of it alone", async () => {
+      const { ref } = named();
+      writeConfig({ agents: { defaults: { model: { primary: ref, fallbacks: [`${ref}-20260201`] } } } });
+      const before = nodeFs.readFileSync(configPath, "utf-8");
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits).toEqual([]);
+      expect(nodeFs.readFileSync(configPath, "utf-8")).toBe(before);
+    });
+
+    it("drops a spelled fallback whose row is already listed, and moves a spelled setting key onto the row's key", async () => {
+      const { provider, ref } = named();
+      writeConfig({
+        agents: {
+          defaults: {
+            model: { primary: ref, fallbacks: [`${provider}/${spelling()}`, ref] },
+            models: { [`${provider}/${spelling()}`]: { alias: "fixture-spelled", params: { a: 1 } } },
+          },
+        },
+      });
+      await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      const cfg = readConfig();
+      expect(cfg.agents.defaults.model.fallbacks).toEqual([ref]);
+      expect(cfg.agents.defaults.models).toEqual({ [ref]: { alias: "fixture-spelled", params: { a: 1 } } });
     });
   });
 

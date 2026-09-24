@@ -50,10 +50,18 @@
 // OTHER config model refs (heartbeat/channel overrides) plus any
 // legacy pins on installs that have not migrated yet.
 //
+// A pin written as a SPELLING of a current row (one of its otherIds, a case
+// variant, or a dated snapshot of an other id) is rewritten to the row's own
+// id and logged as "<spelling> is <row id>". A spelling may be a name only the
+// catalogue knows, and the provider's API can refuse it, so config holds
+// canonical ids and no dispatch path depends on normalising. A dated snapshot
+// of the row id itself is a real id and stays.
+//
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
+  curatedRowIdForSpelling,
   curatedRowsForProvider,
   curatedSuccessor,
   isCuratedModel,
@@ -83,6 +91,10 @@ function providerInfo(provider: string): ProviderInfo | undefined {
 type ReplacementDecision =
   | { kind: "fresh" }
   | { kind: "not-curated" }
+  // A current row written as one of its spellings (an other id, a case
+  // variant, a dated snapshot of an other id): rewritten to the row id, which
+  // is the id the provider's API accepts.
+  | { kind: "spelling"; canonical: string }
   // `superseded` means the replacement is the catalogue's named successor
   // (curatedSuccessor), not the provider flagship stood in for an unknown id.
   | { kind: "stale"; replacement: string | null; superseded: boolean };
@@ -103,7 +115,8 @@ function classify(modelRef: string): ReplacementDecision {
   // tier the operator never chose. Only a date suffix counts, so a sibling
   // tier that is not a row stays stale.
   if (isCurrentRowOrDatedSnapshot(provider, id)) {
-    return { kind: "fresh" };
+    const rowId = curatedRowIdForSpelling(provider, id);
+    return rowId ? { kind: "spelling", canonical: `${provider}/${rowId}` } : { kind: "fresh" };
   }
   const successor = curatedSuccessor(provider, id);
   if (successor) {
@@ -136,6 +149,17 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
           node.splice(i, 1);
         } else {
           const decision = classify(v);
+          if (decision.kind === "spelling") {
+            // The same model, so it keeps its place, unless its row is already listed.
+            if (node.includes(decision.canonical)) {
+              edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop", reason: "stale" });
+              node.splice(i, 1);
+            } else {
+              edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: decision.canonical, action: "replace" });
+              node[i] = decision.canonical;
+            }
+            continue;
+          }
           if (decision.kind !== "stale") {
             continue;
           }
@@ -186,6 +210,11 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
           continue;
         }
         const decision = classify(v);
+        if (decision.kind === "spelling") {
+          edits.push({ path: childPath, before: v, after: decision.canonical, action: "replace" });
+          obj[key] = decision.canonical;
+          continue;
+        }
         if (decision.kind !== "stale") {
           continue;
         }
@@ -216,7 +245,8 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
  * `agents.defaults.models` (and an agent's own `models`) is keyed BY model
  * ref, and the picker trusts every key it lists, so a key naming a model the
  * catalogue dropped kept that model visible. The walk above only rewrites
- * values, so keys get their own pass: a key on a curated provider that is no
+ * values, so keys get their own pass: a key written as a spelling of a row
+ * moves to the row's own key, and a key on a curated provider that is no
  * longer a row moves to its successor's key (its alias and settings kept,
  * merged under any the successor already has), and one with no successor is
  * dropped. Keys on providers the catalogue does not curate are the
@@ -230,17 +260,22 @@ function migrateModelMapKeys(map: Record<string, unknown>, path: string, edits: 
     }
     const provider = key.slice(0, slash);
     const id = key.slice(slash + 1);
-    if (!isCuratedProvider(provider) || isCuratedModel(provider, id)) {
+    if (!isCuratedProvider(provider)) {
       continue;
     }
-    const successor = curatedSuccessor(provider, id);
+    // A key written as a spelling of a current row moves to the row's own key.
+    const spelled = curatedRowIdForSpelling(provider, id);
+    if (!spelled && isCuratedModel(provider, id)) {
+      continue;
+    }
+    const target = spelled ?? curatedSuccessor(provider, id);
     const value = map[key];
     delete map[key];
-    if (!successor) {
+    if (!target) {
       edits.push({ path: `${path}[${key}]`, before: key, after: null, action: "drop", reason: "stale" });
       continue;
     }
-    const nextKey = `${provider}/${successor}`;
+    const nextKey = `${provider}/${target}`;
     const existing = map[nextKey];
     map[nextKey] =
       existing && typeof existing === "object" && value && typeof value === "object"
@@ -266,12 +301,22 @@ function migrateModelSettingKeys(config: unknown, edits: Edit[]): void {
   }
 }
 
-/** Why a pin was repointed: the catalogue named a successor, or the pin is no longer a row. */
+/** True when `ref` is a spelling of a current row (see curatedRowIdForSpelling). */
+function spellingOf(ref: string): boolean {
+  const slash = ref.indexOf("/");
+  return slash > 0 && curatedRowIdForSpelling(ref.slice(0, slash), ref.slice(slash + 1)) !== undefined;
+}
+
+/** Why a pin was repointed: it is a spelling of a row, the catalogue named a successor, or it is no longer a row. */
 function whyReplaced(before: string): string {
   const slash = before.indexOf("/");
   const provider = before.slice(0, slash);
   const id = before.slice(slash + 1);
   // A per-model setting key is logged by its key; the key and the pin share the ref shape.
+  const rowId = slash > 0 ? curatedRowIdForSpelling(provider, id) : undefined;
+  if (rowId) {
+    return `${id} is ${rowId}`;
+  }
   const successor = slash > 0 ? curatedSuccessor(provider, id) : undefined;
   return successor ? `superseded by ${successor}` : "no longer a row; moved to the provider's recommended row";
 }
@@ -318,8 +363,9 @@ export async function checkAndFixModelRouting(params: {
 
     for (const edit of edits) {
       if (edit.action === "replace") {
+        const kind = spellingOf(edit.before) ? "pin" : "stale pin";
         params.logger.warn(
-          `[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after} (${whyReplaced(edit.before)})`,
+          `[model-routing] ${kind} ${edit.path}: ${edit.before} -> ${edit.after} (${whyReplaced(edit.before)})`,
         );
       } else if (edit.reason === "removed") {
         params.logger.warn(`[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`);

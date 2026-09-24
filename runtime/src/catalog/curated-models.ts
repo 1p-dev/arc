@@ -111,9 +111,11 @@ import {
   type CuratedModelApi,
   type CuratedModelCompat,
   type CuratedModelMeta,
+  type DefaultPurpose,
   EFFORT_LEVEL_ORDER,
   type EffortLevel,
   type EffortSpec,
+  type HarnessNameKey,
   type ModelRole,
   type ProviderAccount,
 } from "./catalogue-format.js";
@@ -126,13 +128,15 @@ export type {
   CuratedModelApi,
   CuratedModelCompat,
   CuratedModelMeta,
+  DefaultPurpose,
   EffortLevel,
   EffortSpec,
+  HarnessNameKey,
   ModelRole,
   ProviderAccount,
   TokenUsageTier,
 } from "./catalogue-format.js";
-export { EFFORT_LEVEL_ORDER } from "./catalogue-format.js";
+export { DEFAULT_PURPOSES, EFFORT_LEVEL_ORDER, HARNESS_NAME_KEYS } from "./catalogue-format.js";
 
 /**
  * Anthropic's two tokenizer generations. The split is at Opus 4.7: 4.7 and
@@ -785,6 +789,142 @@ export function harnessModelIdFor(harness: string, modelRef: string): string {
   return bare;
 }
 
+// ── Names: other ids, aliases, default purposes and harness names ──────────
+// Read at call time from the catalogue in hand, so a hosted revision that moves
+// an alias or adds a spelling reaches every reader at once. Nothing here keeps
+// a table of its own: the rows are the only place a name lives.
+
+/**
+ * The id of the current row that `id` names on `provider`: the row's own id,
+ * or one of its otherIds, ignoring case. Anything else comes back unchanged: a
+ * superseded key (moving it is curatedSuccessor's job), an unknown id, an
+ * uncurated provider. This is how a spelling becomes the row id before the id
+ * is sent anywhere.
+ */
+export function curatedCanonicalModelId(provider: string, id: string): string {
+  return findCuratedRow(provider, id)?.id ?? id;
+}
+
+/** The alias an operator types for the row `provider/id` names (by id or other id), or undefined. */
+export function curatedAliasFor(provider: string, id: string): string | undefined {
+  return findCuratedRow(provider, id)?.alias;
+}
+
+/** The current row an alias names, ignoring case, or undefined. Aliases are unique across the catalogue. */
+export function curatedAliasRef(alias: string): { provider: string; id: string } | undefined {
+  const name = alias.trim().toLowerCase();
+  if (!name) {
+    return undefined;
+  }
+  for (const rows of view().rowGroups) {
+    const row = rows.find((candidate) => candidate.alias === name);
+    if (row) {
+      return { provider: row.provider, id: row.id };
+    }
+  }
+  return undefined;
+}
+
+/** The id of the row that is `provider`'s default for `purpose`, or undefined when it has none. */
+export function curatedDefaultFor(provider: string, purpose: DefaultPurpose): string | undefined {
+  return curatedRowsForProvider(provider).find((row) => row.defaultFor?.includes(purpose))?.id;
+}
+
+/** Every provider's default for `purpose`, in catalogue order (the index's provider order). */
+export function curatedDefaultsFor(purpose: DefaultPurpose): Array<{ provider: string; id: string }> {
+  return currentCatalogue().providers.flatMap((entry) => {
+    const row = entry.models.find((candidate) => candidate.defaultFor?.includes(purpose));
+    return row ? [{ provider: entry.id, id: row.id }] : [];
+  });
+}
+
+/**
+ * Every model a bare name (one with no provider) can mean in the catalogue in
+ * hand. An alias names exactly one row. Otherwise each provider where the name
+ * is a current row's id or other id (answered as that row's id), a dated
+ * snapshot of one, or a superseded key (both answered as given, for the
+ * superseded pass to move) is a candidate, in catalogue order. One candidate is
+ * an unambiguous reading. Several are for the caller to choose between by what
+ * is connected, never by catalogue order.
+ */
+export function curatedBareModelCandidates(name: string): Array<{ provider: string; id: string }> {
+  const bare = name.trim();
+  if (!bare || bare.includes("/")) {
+    return [];
+  }
+  const aliased = curatedAliasRef(bare);
+  if (aliased) {
+    return [aliased];
+  }
+  return currentCatalogue().providers.flatMap((entry) => {
+    const row = findCuratedRow(entry.id, bare);
+    if (row) {
+      return [{ provider: entry.id, id: row.id }];
+    }
+    if (isCurrentRowOrDatedSnapshot(entry.id, bare) || curatedSuccessor(entry.id, bare)) {
+      return [{ provider: entry.id, id: bare }];
+    }
+    return [];
+  });
+}
+
+/** True when `name` is one of `harness`'s own model names in the catalogue in hand, so it passes through untranslated. */
+export function isCuratedHarnessName(harness: HarnessNameKey, name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return view().rowGroups.some((rows) => rows.some((row) => row.harnessNames?.[harness]?.toLowerCase() === lower));
+}
+
+/** What a model reference resolves to for a harness (see resolveCuratedHarnessName). */
+export interface CuratedHarnessResolution {
+  provider: string;
+  /** The current row the reference names, or the row that replaced it. */
+  id: string;
+  /** That row's name in the harness's vocabulary, when it has one. */
+  name?: string;
+  /** True when the reference was a superseded id, so `id` is its successor. */
+  superseded: boolean;
+}
+
+/**
+ * Resolves a model reference for a coding harness: the current row it names
+ * (its id, an other id, or a dated snapshot of it), or for a superseded id the
+ * row that replaced it, with that row's name in the harness's vocabulary when it
+ * has one. A `<provider>/<id>` reference on a curated provider is looked up
+ * there. Anything else is looked up by its last path segment on every provider
+ * whose rows carry names for this harness. Undefined when nothing resolves.
+ * Whether to send the harness name for a CURRENT row is the caller's policy.
+ */
+export function resolveCuratedHarnessName(
+  harness: HarnessNameKey,
+  modelRef: string,
+): CuratedHarnessResolution | undefined {
+  const ref = modelRef.trim();
+  const slash = ref.indexOf("/");
+  const prefix = slash > 0 ? ref.slice(0, slash) : "";
+  const onProvider = prefix !== "" && isCuratedProvider(prefix);
+  const id = onProvider ? ref.slice(slash + 1) : ref.slice(ref.lastIndexOf("/") + 1);
+  if (!id) {
+    return undefined;
+  }
+  const providers = onProvider
+    ? [prefix]
+    : currentCatalogue()
+        .providers.filter((entry) => entry.models.some((row) => row.harnessNames?.[harness] !== undefined))
+        .map((entry) => entry.id);
+  for (const provider of providers) {
+    const row = findCuratedRowFuzzy(provider, id);
+    if (row) {
+      return { provider, id: row.id, name: row.harnessNames?.[harness], superseded: false };
+    }
+    const successor = curatedSuccessor(provider, id);
+    const replacement = successor ? findCuratedRow(provider, successor) : undefined;
+    if (replacement) {
+      return { provider, id: replacement.id, name: replacement.harnessNames?.[harness], superseded: true };
+    }
+  }
+  return undefined;
+}
+
 // ── Disabled models ─────────────────────────────────────────────────────────
 // Rows paused on purpose. Each provider file keeps them in FULL under
 // `disabled`, so they come back cleanly: they are not current rows, so they are
@@ -838,7 +978,11 @@ export function recommendedModelForProvider(provider: CuratedGroupKey): string |
 
 // ── Capability lookups ──────────────────────────────────────────────────────
 
-/** Find a curated row by canonical provider id + model id (exact match). */
+/**
+ * Find a current row by provider id and a name for it: the row's own id, or one
+ * of its otherIds. An exact id wins; after that the match ignores case, as the
+ * schema's uniqueness rules do, so a case variant never needs an entry.
+ */
 function findCuratedRow(provider: string, id: string): CuratedModel | undefined {
   const p = provider.trim();
   const m = id.trim();
@@ -848,7 +992,19 @@ function findCuratedRow(provider: string, id: string): CuratedModel | undefined 
       return found;
     }
   }
+  const lower = m.toLowerCase();
+  for (const rows of view().rowGroups) {
+    const found = rows.find((row) => row.provider === p && namesOf(row).some((name) => name.toLowerCase() === lower));
+    if (found) {
+      return found;
+    }
+  }
   return undefined;
+}
+
+/** Every name a row answers to: its id, then its otherIds. */
+function namesOf(row: CuratedModel): string[] {
+  return [row.id, ...(row.otherIds ?? [])];
 }
 
 /**
@@ -970,15 +1126,42 @@ export function curatedSuccessor(provider: string, id: string): string | undefin
  * id still name a current model", where a sibling tier must not.
  */
 export function isCurrentRowOrDatedSnapshot(provider: string, id: string): boolean {
+  const lower = id.trim().toLowerCase();
+  return curatedRowsForProvider(provider).some((row) =>
+    // An other id names the row exactly as its id does.
+    namesOf(row).some((name) => {
+      const known = name.toLowerCase();
+      return lower === known || (lower.startsWith(known) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(known.length)));
+    }),
+  );
+}
+
+/**
+ * The row id that a SPELLING of a current row stands for, or undefined when
+ * `id` is already canonical or names no current row. A spelling is an other id,
+ * a case variant of the row id or of an other id, or a dated snapshot of an
+ * other id. The row id itself and a dated snapshot of it are canonical: both
+ * are ids the provider serves. Config repair rewrites a spelling to the row id,
+ * because the provider's API may refuse a spelling that only the catalogue
+ * knows.
+ */
+export function curatedRowIdForSpelling(provider: string, id: string): string | undefined {
   const m = id.trim();
   const lower = m.toLowerCase();
-  return curatedRowsForProvider(provider).some((row) => {
-    if (row.id === m) {
-      return true;
-    }
-    const rowId = row.id.toLowerCase();
-    return lower.startsWith(rowId) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(rowId.length));
-  });
+  const rows = curatedRowsForProvider(provider);
+  const datedOf = (name: string): boolean => {
+    const known = name.toLowerCase();
+    return lower.startsWith(known) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(known.length));
+  };
+  if (rows.some((row) => row.id === m || datedOf(row.id))) {
+    return undefined;
+  }
+  const row = rows.find(
+    (candidate) =>
+      candidate.id.toLowerCase() === lower ||
+      (candidate.otherIds ?? []).some((other) => other.toLowerCase() === lower || datedOf(other)),
+  );
+  return row?.id;
 }
 
 /** Every superseded `provider/id` with its successor id, in provider order, for invariant tests and audits. */
