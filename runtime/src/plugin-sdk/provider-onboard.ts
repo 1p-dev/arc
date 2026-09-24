@@ -21,7 +21,6 @@ export { ensureModelAllowlistEntry } from "../plugins/provider-model-allowlist.j
 export {
   applyCloudflareAiGatewayConfig,
   applyCloudflareAiGatewayProviderConfig,
-  CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF,
 } from "../../extensions/cloudflare-ai-gateway/onboard.js";
 export {
   applyVercelAiGatewayConfig,

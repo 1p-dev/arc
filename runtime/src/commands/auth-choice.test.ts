@@ -1361,9 +1361,14 @@ describe("applyAuthChoice", () => {
         provider: "cloudflare-ai-gateway",
         mode: "api_key",
       });
-      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-        "cloudflare-ai-gateway/claude-sonnet-4-5",
-      );
+      // The gateway is not curated: onboarding writes its connection with no
+      // model rows and seeds no default model.
+      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBeUndefined();
+      expect(result.config.models?.providers?.["cloudflare-ai-gateway"]).toMatchObject({
+        baseUrl: `https://gateway.ai.cloudflare.com/v1/${scenario.expectedMetadata.accountId}/${scenario.expectedMetadata.gatewayId}/anthropic`,
+        api: "anthropic-messages",
+        models: [],
+      });
 
       const profile = await readAuthProfile("cloudflare-ai-gateway:default");
       if (scenario.expectedKeyRef) {

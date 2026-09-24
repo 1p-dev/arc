@@ -618,7 +618,8 @@ describe("provider discovery contract", () => {
         baseUrl: "https://gateway.ai.cloudflare.com/v1/acc-123/gw-456/anthropic",
         api: "anthropic-messages",
         apiKey: "CLOUDFLARE_AI_GATEWAY_API_KEY",
-        models: [expect.objectContaining({ id: "claude-sonnet-4-5" })],
+        // Not curated: the connection and its key only; the operator adds the models.
+        models: [],
       },
     });
   });

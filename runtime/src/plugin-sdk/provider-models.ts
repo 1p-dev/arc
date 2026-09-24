@@ -45,11 +45,7 @@ export { OPENCODE_GO_DEFAULT_MODEL_REF } from "../plugins/provider-model-default
 export { OPENCODE_ZEN_DEFAULT_MODEL } from "../plugins/provider-model-defaults.js";
 export { OPENCODE_ZEN_DEFAULT_MODEL_REF } from "../agents/opencode-zen-models.js";
 
-export {
-  buildCloudflareAiGatewayModelDefinition,
-  CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF,
-  resolveCloudflareAiGatewayBaseUrl,
-} from "../agents/cloudflare-ai-gateway.js";
+export { resolveCloudflareAiGatewayBaseUrl } from "../agents/cloudflare-ai-gateway.js";
 export { resolveAnthropicVertexRegion } from "../agents/anthropic-vertex-provider.js";
 export {
   discoverHuggingfaceModels,

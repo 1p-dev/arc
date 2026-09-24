@@ -13,14 +13,11 @@ import {
   upsertAuthProfileVaultBacked,
   validateApiKeyInput,
 } from "easy/plugin-sdk/provider-auth";
-import {
-  buildCloudflareAiGatewayModelDefinition,
-  resolveCloudflareAiGatewayBaseUrl,
-} from "easy/plugin-sdk/provider-models";
+import { resolveCloudflareAiGatewayBaseUrl } from "easy/plugin-sdk/provider-models";
 import {
   applyCloudflareAiGatewayConfig,
   buildCloudflareAiGatewayConfigPatch,
-  CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF,
+  cloudflareAiGatewaySetupNotes,
 } from "./onboard.js";
 
 const PROVIDER_ID = "cloudflare-ai-gateway";
@@ -151,7 +148,9 @@ export default definePluginEntry({
                 },
               ],
               configPatch: buildCloudflareAiGatewayConfigPatch(metadata),
-              defaultModel: CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF,
+              // No default model: the gateway's models are the rows the
+              // operator adds, which the notes explain.
+              notes: cloudflareAiGatewaySetupNotes(),
             };
           },
           runNonInteractive: async (ctx) => {
@@ -228,12 +227,15 @@ export default definePluginEntry({
             if (!baseUrl) {
               continue;
             }
+            // The connection and its key only. The gateway is not curated and
+            // has no model list of its own: its models are the rows the
+            // operator adds under models.providers.cloudflare-ai-gateway.
             return {
               provider: {
                 baseUrl,
                 api: "anthropic-messages",
                 apiKey,
-                models: [buildCloudflareAiGatewayModelDefinition()],
+                models: [],
               },
             };
           }

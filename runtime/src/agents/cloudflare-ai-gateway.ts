@@ -1,36 +1,16 @@
-import type { ModelDefinitionConfig } from "../config/types.js";
+// Cloudflare AI Gateway: a proxy in front of other providers' APIs, not a model
+// source of its own. Easy connects it to the gateway's Anthropic passthrough,
+// so the operator's Anthropic key is forwarded to Anthropic, which serves and
+// bills the request
+// (https://developers.cloudflare.com/ai-gateway/usage/providers/anthropic/).
+// The URL is per account and gateway, and the models are whatever the operator
+// routes there, so the provider is not curated: its models are the rows the
+// operator adds under models.providers.cloudflare-ai-gateway ({f3e} ruling,
+// 2026-09-24).
 
 export const CLOUDFLARE_AI_GATEWAY_PROVIDER_ID = "cloudflare-ai-gateway";
-export const CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_ID = "claude-sonnet-4-5";
-export const CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF = `${CLOUDFLARE_AI_GATEWAY_PROVIDER_ID}/${CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_ID}`;
 
-export const CLOUDFLARE_AI_GATEWAY_DEFAULT_CONTEXT_WINDOW = 200_000;
-export const CLOUDFLARE_AI_GATEWAY_DEFAULT_MAX_TOKENS = 64_000;
-export const CLOUDFLARE_AI_GATEWAY_DEFAULT_COST = {
-  input: 3,
-  output: 15,
-  cacheRead: 0.3,
-  cacheWrite: 3.75,
-};
-
-export function buildCloudflareAiGatewayModelDefinition(params?: {
-  id?: string;
-  name?: string;
-  reasoning?: boolean;
-  input?: Array<"text" | "image">;
-}): ModelDefinitionConfig {
-  const id = params?.id?.trim() || CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_ID;
-  return {
-    id,
-    name: params?.name ?? "Claude Sonnet 4.5",
-    reasoning: params?.reasoning ?? true,
-    input: params?.input ?? ["text", "image"],
-    cost: CLOUDFLARE_AI_GATEWAY_DEFAULT_COST,
-    contextWindow: CLOUDFLARE_AI_GATEWAY_DEFAULT_CONTEXT_WINDOW,
-    maxTokens: CLOUDFLARE_AI_GATEWAY_DEFAULT_MAX_TOKENS,
-  };
-}
-
+/** The gateway's Anthropic passthrough for one account and gateway, or "" when either id is missing. */
 export function resolveCloudflareAiGatewayBaseUrl(params: { accountId: string; gatewayId: string }): string {
   const accountId = params.accountId.trim();
   const gatewayId = params.gatewayId.trim();

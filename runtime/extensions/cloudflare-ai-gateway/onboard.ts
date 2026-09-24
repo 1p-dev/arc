@@ -1,51 +1,49 @@
-import {
-  buildCloudflareAiGatewayModelDefinition,
-  CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF,
-  resolveCloudflareAiGatewayBaseUrl,
-} from "easy/plugin-sdk/provider-models";
-import {
-  applyAgentDefaultModelPrimary,
-  applyProviderConfigWithDefaultModel,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+import { resolveCloudflareAiGatewayBaseUrl } from "easy/plugin-sdk/provider-models";
+import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
 
-export { CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF };
+const PROVIDER_ID = "cloudflare-ai-gateway";
 
+/**
+ * What onboarding tells the operator. The gateway is not a curated provider:
+ * it forwards the operator's Anthropic key to Anthropic, which serves and bills
+ * the request, and its models are the rows the operator adds.
+ *
+ * The data terms sentence follows the connect card's wording
+ * (ui/src/lib/provider-data-terms.ts) until the shared runtime copy lands.
+ */
+export function cloudflareAiGatewaySetupNotes(): string[] {
+  return [
+    "Cloudflare AI Gateway forwards your Anthropic API key to Anthropic, which serves and bills each request.",
+    `Easy adds no models for it. Add the Anthropic models you route through the gateway as rows under models.providers.${PROVIDER_ID}.models in your config, each with its id, price and context window.`,
+    "Cloudflare and Anthropic handle your data under their own terms, not Easy's. Check how they use your data, including whether they train on it.",
+  ];
+}
+
+/** The gateway connection as a config patch: its URL and API, with no model rows. */
 export function buildCloudflareAiGatewayConfigPatch(params: { accountId: string; gatewayId: string }) {
-  const baseUrl = resolveCloudflareAiGatewayBaseUrl(params);
   return {
     models: {
       providers: {
-        "cloudflare-ai-gateway": {
-          baseUrl,
+        [PROVIDER_ID]: {
+          baseUrl: resolveCloudflareAiGatewayBaseUrl(params),
           api: "anthropic-messages" as const,
-          models: [buildCloudflareAiGatewayModelDefinition()],
-        },
-      },
-    },
-    agents: {
-      defaults: {
-        models: {
-          [CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF]: {
-            alias: "Cloudflare AI Gateway",
-          },
+          models: [],
         },
       },
     },
   };
 }
 
+/**
+ * The gateway connection, with no model rows and no default model. Rows the
+ * operator (or an older onboarding) wrote are kept as they are. With no account
+ * and gateway id, and no stored connection to keep, the config is unchanged.
+ */
 export function applyCloudflareAiGatewayProviderConfig(
   cfg: EasyConfig,
   params?: { accountId?: string; gatewayId?: string },
 ): EasyConfig {
-  const models = { ...cfg.agents?.defaults?.models };
-  models[CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF] = {
-    ...models[CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF],
-    alias: models[CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF]?.alias ?? "Cloudflare AI Gateway",
-  };
-
-  const existingProvider = cfg.models?.providers?.["cloudflare-ai-gateway"] as { baseUrl?: unknown } | undefined;
+  const existingProvider = cfg.models?.providers?.[PROVIDER_ID] as { baseUrl?: unknown } | undefined;
   const baseUrl =
     params?.accountId && params?.gatewayId
       ? resolveCloudflareAiGatewayBaseUrl({
@@ -56,33 +54,20 @@ export function applyCloudflareAiGatewayProviderConfig(
         ? existingProvider.baseUrl
         : undefined;
   if (!baseUrl) {
-    return {
-      ...cfg,
-      agents: {
-        ...cfg.agents,
-        defaults: {
-          ...cfg.agents?.defaults,
-          models,
-        },
-      },
-    };
+    return cfg;
   }
-
-  return applyProviderConfigWithDefaultModel(cfg, {
-    agentModels: models,
-    providerId: "cloudflare-ai-gateway",
+  return applyProviderConfigWithModelCatalogPreset(cfg, {
+    providerId: PROVIDER_ID,
     api: "anthropic-messages",
     baseUrl,
-    defaultModel: buildCloudflareAiGatewayModelDefinition(),
+    catalogModels: [],
   });
 }
 
+/** The same connection: the gateway has no default model to seed. */
 export function applyCloudflareAiGatewayConfig(
   cfg: EasyConfig,
   params?: { accountId?: string; gatewayId?: string },
 ): EasyConfig {
-  return applyAgentDefaultModelPrimary(
-    applyCloudflareAiGatewayProviderConfig(cfg, params),
-    CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF,
-  );
+  return applyCloudflareAiGatewayProviderConfig(cfg, params);
 }

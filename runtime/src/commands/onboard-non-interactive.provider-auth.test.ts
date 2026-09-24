@@ -727,7 +727,13 @@ describe("onboard (non-interactive): provider auth", () => {
 
       expect(cfg.auth?.profiles?.["cloudflare-ai-gateway:default"]?.provider).toBe("cloudflare-ai-gateway");
       expect(cfg.auth?.profiles?.["cloudflare-ai-gateway:default"]?.mode).toBe("api_key");
-      expect(cfg.agents?.defaults?.model?.primary).toBe("cloudflare-ai-gateway/claude-sonnet-4-5");
+      // The gateway is not curated: its connection has no model rows and no default model is seeded.
+      expect(cfg.agents?.defaults?.model?.primary).toBeUndefined();
+      expect(cfg.models?.providers?.["cloudflare-ai-gateway"]).toMatchObject({
+        baseUrl: "https://gateway.ai.cloudflare.com/v1/cf-account-id/cf-gateway-id/anthropic",
+        api: "anthropic-messages",
+        models: [],
+      });
       await expectApiKeyProfile({
         profileId: "cloudflare-ai-gateway:default",
         provider: "cloudflare-ai-gateway",
