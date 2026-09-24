@@ -1,4 +1,5 @@
 import { resolveAgentDir } from "../agents/agent-scope.js";
+import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { parseModelRef } from "../agents/model-selection.js";
 import { resolveRoute } from "../agents/routing/router.js";
@@ -43,9 +44,11 @@ export async function getEngramProviderReadinessDecision(
       cfg,
       context: { agentId: "engram", scope: "sleep" },
     });
-    const providers = new Set([route.primary.provider]);
+    // No route (no provider connected): no provider to be ready on, and the
+    // decision below stays not ready, as with no authenticated provider.
+    const providers = new Set(route.primary ? [route.primary.provider] : []);
     for (const fallback of route.fallbacks) {
-      const parsed = parseModelRef(fallback, route.primary.provider);
+      const parsed = parseModelRef(fallback, route.primary?.provider ?? DEFAULT_PROVIDER);
       if (parsed) {
         providers.add(parsed.provider);
       }
@@ -98,12 +101,17 @@ export async function getEngramCapacityDecision(
 ): Promise<EngramCapacityDecision> {
   let provider = "unknown";
   try {
-    provider = (dependencies.resolveRoute ?? resolveRoute)({
+    const primary = (dependencies.resolveRoute ?? resolveRoute)({
       cfg: (dependencies.loadConfig ?? loadConfig)(),
       // Engram sessions use agent:engram:sleep:<slug>:<queue-id>. Capacity
       // admission must evaluate the same agent + scope rule as the real run.
       context: { agentId: "engram", scope: "sleep" },
-    }).primary.provider;
+    }).primary;
+    if (!primary) {
+      // No model at all: no provider's capacity to judge.
+      return { paused: false, provider, reason: null };
+    }
+    provider = primary.provider;
     const summary = await (dependencies.loadProviderUsageSummaryCached ?? loadProviderUsageSummaryCached)();
     return evaluateEngramCapacity({ provider, reservePercent, summary });
   } catch {

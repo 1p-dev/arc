@@ -135,7 +135,13 @@ function resolveImageGenerationModelCandidates(cfg: EasyConfig | undefined): Arr
     providerDefaults.set(providerId, `${providerId}/${modelId}`);
   }
 
-  const orderedProviders = [resolveDefaultModelRef(cfg).provider, "openai", "google", ...providerDefaults.keys()];
+  const defaultProvider = resolveDefaultModelRef(cfg)?.provider;
+  const orderedProviders = [
+    ...(defaultProvider ? [defaultProvider] : []),
+    "openai",
+    "google",
+    ...providerDefaults.keys(),
+  ];
   const orderedRefs: string[] = [];
   const seen = new Set<string>();
   for (const providerId of orderedProviders) {

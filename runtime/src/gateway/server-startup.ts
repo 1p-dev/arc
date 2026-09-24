@@ -6,7 +6,7 @@ import {
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { getModelRefStatus, resolveConfiguredModelRef, resolveHooksGmailModel } from "../agents/model-selection.js";
 import { ensureEasyModelsJson } from "../agents/models-config.js";
@@ -41,8 +41,9 @@ async function prewarmConfiguredPrimaryModel(params: {
 }): Promise<void> {
   // Only prewarm when routing is explicitly configured -- an implicit
   // ("platform") route means no operator-chosen primary to warm.
+  // Nothing to warm either with no model at all (no provider connected).
   const route = resolveRoute({ cfg: params.cfg, context: {} });
-  if (route.source === "platform") {
+  if (route.source === "platform" || route.source === "none") {
     return;
   }
   const { provider, model } = route.primary;
@@ -163,18 +164,14 @@ export async function startGatewaySidecars(params: {
       defaultProvider: DEFAULT_PROVIDER,
     });
     if (hooksModelRef) {
-      const { provider: defaultProvider, model: defaultModel } = resolveConfiguredModelRef({
-        cfg: params.cfg,
-        defaultProvider: DEFAULT_PROVIDER,
-        defaultModel: DEFAULT_MODEL,
-      });
+      const configuredDefault = resolveConfiguredModelRef({ cfg: params.cfg });
       const catalog = await loadModelCatalog({ config: params.cfg });
       const status = getModelRefStatus({
         cfg: params.cfg,
         catalog,
         ref: hooksModelRef,
-        defaultProvider,
-        defaultModel,
+        defaultProvider: configuredDefault?.provider ?? DEFAULT_PROVIDER,
+        defaultModel: configuredDefault?.model,
       });
       if (!status.allowed) {
         params.logHooks.warn(

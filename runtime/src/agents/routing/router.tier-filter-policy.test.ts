@@ -65,14 +65,21 @@ const TIER_POLICY: Record<string, TierPolicy> = {
     filtering: "connection-aware-chain",
     why: "implicitDefaultChain is built FROM the connected ids, so it cannot offer an unconnected provider and needs no separate filter.",
   },
+  none: {
+    filtering: "unfiltered-by-design",
+    why: "No tier resolved and no connected provider has a model: the route names no model, so there is no chain to filter.",
+  },
 };
 
 function declaredSources(): string[] {
+  // A route that names a model declares its tiers as a union; the route with
+  // no model (NoRoute) declares its one source on its own.
   const match = /source:\s*((?:"[a-z]+"\s*\|\s*)+"[a-z]+");/.exec(routerSource);
-  if (!match) {
+  const none = /export type NoRoute = \{[^}]*source:\s*"([a-z]+)";/.exec(routerSource);
+  if (!match || !none) {
     throw new Error("could not read the ResolvedRoute source union; the guard cannot pass vacuously");
   }
-  return [...match[1].matchAll(/"([a-z]+)"/g)].map((entry) => entry[1]).toSorted();
+  return [...[...match[1].matchAll(/"([a-z]+)"/g)].map((entry) => entry[1]), none[1]].toSorted();
 }
 
 /** Every `source: "x"` the resolver actually emits, in file order. */
@@ -117,8 +124,12 @@ describe("route tier credential-filter policy (#345)", () => {
       // The tier's own block: from the previous tier's return to this one.
       const from = position === 0 ? 0 : emitted[position - 1].index;
       const block = routerSource.slice(from, entry.index);
-      const needle = policy.filtering === "restrict-call" ? "restrictToConnectedProviders" : "connected()";
-      expect({ tier: entry.source, mentions: block.includes(needle) }).toEqual({
+      // The quarantine fail-open's route (restored models only) is filtered by
+      // the connected ids it reads through connectedProviderIds.
+      const needle =
+        policy.filtering === "restrict-call" ? /restrictToConnectedProviders/ : /connected\(\)|connectedProviderIds\(/;
+      const mentions = needle.test(block);
+      expect({ tier: entry.source, mentions }).toEqual({
         tier: entry.source,
         mentions: true,
       });

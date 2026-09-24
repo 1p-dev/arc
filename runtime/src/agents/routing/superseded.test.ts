@@ -125,7 +125,7 @@ describe("per-chat routes", () => {
   it("resolve to the successor at once, before anything is persisted", () => {
     freshStore();
     const route = resolveRoute({ cfg: {}, context: { sessionRouting: { models: [OLD_OPUS] } } });
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(NEW_OPUS);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(NEW_OPUS);
   });
 
   it("are persisted for that chat alone when a turn reads them", async () => {
@@ -134,7 +134,7 @@ describe("per-chat routes", () => {
     await setSessionRoute("agent:main:chat-2", { models: [OLD_GPT] });
     const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:chat-1" } });
     expect(route.source).toBe("session");
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(NEW_OPUS);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(NEW_OPUS);
     await vi.waitFor(() => expect(getSessionRoute("agent:main:chat-1")).toEqual({ models: [`${NEW_OPUS}[max]`] }));
     expect(getSessionRoute("agent:main:chat-2")).toEqual({ models: [OLD_GPT] });
   });

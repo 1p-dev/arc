@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.ts";
 import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.ts";
 import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.ts";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
@@ -382,10 +383,13 @@ describe("tts", () => {
     let resolveModelAsyncForTest: typeof import("../agents/pi-embedded-runner/model.js").resolveModelAsync;
     let ensureCustomApiRegisteredForTest: typeof import("../agents/custom-api-registry.js").ensureCustomApiRegistered;
 
+    // The summary model is the router's default (no model is written in code),
+    // so each case routes one; the fresh module graph gets a fresh store.
+    const routed = realCatalogue.recommended("openai");
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
       messages: { tts: {} },
     };
+    let seedRoute: (models: string[]) => void;
 
     beforeEach(async () => {
       vi.resetModules();
@@ -423,6 +427,13 @@ describe("tts", () => {
       ({ resolveModelAsync: resolveModelAsyncForTest } = await import("../agents/pi-embedded-runner/model.js"));
       ({ ensureCustomApiRegistered: ensureCustomApiRegisteredForTest } =
         await import("../agents/custom-api-registry.js"));
+      const { writeRoutingTable } = await import("../agents/routing/store.js");
+      const { flushRouterCaches } = await import("../agents/routing/router.js");
+      seedRoute = (models) => {
+        writeRoutingTable({ default: { models } });
+        flushRouterCaches();
+      };
+      seedRoute([routed.ref]);
       const ttsModule = await import("./tts.js");
       summarizeTextForTest = ttsModule._test.summarizeText;
       resolveTtsConfigForTest = ttsModule.resolveTtsConfig;
@@ -448,6 +459,23 @@ describe("tts", () => {
       expect(result.outputLength).toBe(mockSummary.length);
       expect(result.latencyMs).toBeGreaterThanOrEqual(0);
       expect(completeSimpleForTest).toHaveBeenCalledTimes(1);
+      expect(resolveModelAsyncForTest).toHaveBeenCalledWith(routed.provider, routed.id, undefined, baseCfg);
+    });
+
+    it("does not summarise when nothing is routed", async () => {
+      seedRoute([]);
+      const baseConfig = resolveTtsConfigForTest(baseCfg);
+
+      await expect(
+        summarizeTextForTest({
+          text: "Long text to summarize",
+          targetLength: 500,
+          cfg: baseCfg,
+          config: baseConfig,
+          timeoutMs: 30_000,
+        }),
+      ).rejects.toThrow("No model to summarise with: no model provider is connected");
+      expect(completeSimpleForTest).not.toHaveBeenCalled();
     });
 
     it("calls the summary model with the expected parameters", async () => {
@@ -469,7 +497,6 @@ describe("tts", () => {
 
     it("uses summaryModel override when configured", async () => {
       const cfg: EasyConfig = {
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
         messages: { tts: { summaryModel: "openai/gpt-4.1-mini" } },
       };
       const config = resolveTtsConfigForTest(cfg);

@@ -215,10 +215,18 @@ export async function generateVoiceResponse(params: VoiceResponseParams): Promis
     agentId,
   });
 
-  // Resolve model from config
-  const modelRef = voiceConfig.responseModel || `${agentRuntime.defaults.provider}/${agentRuntime.defaults.model}`;
+  // Resolve model from config, else the instance's default (read now; none
+  // with no provider connected, and then there is nothing to answer with).
+  const defaultRef = agentRuntime.resolveDefaultModelRef(cfg);
+  const modelRef = voiceConfig.responseModel || (defaultRef ? `${defaultRef.provider}/${defaultRef.model}` : "");
+  if (!modelRef) {
+    return { text: null, error: "No model to answer with: no model provider is connected" };
+  }
   const slashIndex = modelRef.indexOf("/");
-  const provider = slashIndex === -1 ? agentRuntime.defaults.provider : modelRef.slice(0, slashIndex);
+  const provider = slashIndex === -1 ? defaultRef?.provider : modelRef.slice(0, slashIndex);
+  if (!provider) {
+    return { text: null, error: "No model to answer with: no model provider is connected" };
+  }
   const model = slashIndex === -1 ? modelRef : modelRef.slice(slashIndex + 1);
 
   // Resolve thinking level

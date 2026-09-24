@@ -1,6 +1,7 @@
 import { rmSync, statSync } from "node:fs";
 import type { TextContent } from "@earendil-works/pi-ai";
 import { EdgeTTS } from "node-edge-tts";
+import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { getApiKeyForModel, requireApiKey } from "../agents/model-auth.js";
 import {
   buildModelAliasIndex,
@@ -416,21 +417,27 @@ type SummaryModelSelection = {
   source: "summaryModel" | "default";
 };
 
-function resolveSummaryModelRef(cfg: EasyConfig, config: ResolvedTtsConfig): SummaryModelSelection {
+/**
+ * The model that summarises long text before speech: the configured
+ * `summaryModel`, else the router's default. Undefined when neither names one
+ * (no provider connected), and the caller then does not summarise.
+ */
+function resolveSummaryModelRef(cfg: EasyConfig, config: ResolvedTtsConfig): SummaryModelSelection | undefined {
   const defaultRef = resolveDefaultModelForAgent({ cfg });
   const override = config.summaryModel?.trim();
   if (!override) {
-    return { ref: defaultRef, source: "default" };
+    return defaultRef ? { ref: defaultRef, source: "default" } : undefined;
   }
 
-  const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider: defaultRef.provider });
+  const defaultProvider = defaultRef?.provider ?? DEFAULT_PROVIDER;
+  const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider });
   const resolved = resolveModelRefFromString({
     raw: override,
-    defaultProvider: defaultRef.provider,
+    defaultProvider,
     aliasIndex,
   });
   if (!resolved) {
-    return { ref: defaultRef, source: "default" };
+    return defaultRef ? { ref: defaultRef, source: "default" } : undefined;
   }
   return { ref: resolved.ref, source: "summaryModel" };
 }
@@ -452,7 +459,11 @@ export async function summarizeText(params: {
   }
 
   const startTime = Date.now();
-  const { ref } = resolveSummaryModelRef(cfg, config);
+  const selection = resolveSummaryModelRef(cfg, config);
+  if (!selection) {
+    throw new Error("No model to summarise with: no model provider is connected");
+  }
+  const { ref } = selection;
   const resolved = await resolveModelAsync(ref.provider, ref.model, undefined, cfg);
   if (!resolved.model) {
     throw new Error(resolved.error ?? `Unknown summary model: ${ref.provider}/${ref.model}`);

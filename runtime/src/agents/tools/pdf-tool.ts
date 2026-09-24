@@ -93,10 +93,12 @@ export function resolvePdfModelConfigForTool(params: { cfg?: EasyConfig; agentDi
   // extraction fallback. buildToolModelConfigFromCandidates dedupes and drops
   // providers without credentials.
   const primary = resolveDefaultModelRef(params.cfg);
-  const providerVision = resolveProviderVisionModelFromConfig({
-    cfg: params.cfg,
-    provider: primary.provider,
-  });
+  const providerVision = primary
+    ? resolveProviderVisionModelFromConfig({
+        cfg: params.cfg,
+        provider: primary.provider,
+      })
+    : undefined;
 
   return buildToolModelConfigFromCandidates({
     explicit: {},

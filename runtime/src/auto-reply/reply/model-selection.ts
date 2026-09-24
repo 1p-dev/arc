@@ -34,7 +34,8 @@ type ModelCatalog = ModelCatalogEntry[];
 
 type ModelSelectionState = {
   provider: string;
-  model: string;
+  /** Undefined when nothing names a model: no route (no provider connected) and no pin. */
+  model: string | undefined;
   allowedModelKeys: Set<string>;
   allowedModelCatalog: ModelCatalog;
   resetModelOverride: boolean;
@@ -130,7 +131,7 @@ function scoreFuzzyMatch(params: {
   fragment: string;
   aliasIndex: ModelAliasIndex;
   defaultProvider: string;
-  defaultModel: string;
+  defaultModel: string | undefined;
 }): {
   score: number;
   isDefault: boolean;
@@ -238,9 +239,10 @@ export async function createModelSelectionState(params: {
   parentSessionKey?: string;
   storePath?: string;
   defaultProvider: string;
-  defaultModel: string;
+  /** The route's model; undefined when the route names none. */
+  defaultModel: string | undefined;
   provider: string;
-  model: string;
+  model: string | undefined;
   hasModelDirective: boolean;
   /** True when heartbeat.model was explicitly resolved for this run.
    *  In that case, skip session-stored overrides so the heartbeat selection wins. */
@@ -327,7 +329,9 @@ export async function createModelSelectionState(params: {
       if (allowedModelKeys.size > 0 && !allowedModelKeys.has(key)) {
         const { updated } = applyModelOverrideToSessionEntry({
           entry: sessionEntry,
-          selection: { provider: defaultProvider, model: defaultModel, isDefault: true },
+          selection: defaultModel
+            ? { provider: defaultProvider, model: defaultModel, isDefault: true }
+            : { isDefault: true },
         });
         if (updated) {
           sessionStore[sessionKey] = sessionEntry;
@@ -393,6 +397,12 @@ export async function createModelSelectionState(params: {
     if (defaultThinkingLevel) {
       return defaultThinkingLevel;
     }
+    if (!model) {
+      // No model to read a ladder from; this turn will not dispatch.
+      defaultThinkingLevel = "off";
+      return defaultThinkingLevel;
+    }
+    const modelForThinking = model;
     let catalogForThinking = modelCatalog ?? allowedModelCatalog;
     if (!catalogForThinking || catalogForThinking.length === 0) {
       modelCatalog = await (await loadModelCatalogRuntime()).loadModelCatalog({ config: cfg });
@@ -406,7 +416,7 @@ export async function createModelSelectionState(params: {
     defaultThinkingLevel = resolveAttemptThinking({
       cfg,
       provider,
-      model,
+      model: modelForThinking,
       catalog: catalogForThinking,
       route: params.route,
       agentId: params.agentId,
@@ -415,6 +425,10 @@ export async function createModelSelectionState(params: {
   };
 
   const resolveDefaultReasoningLevel = async (): Promise<"on" | "off"> => {
+    if (!model) {
+      return "off";
+    }
+    const modelForReasoning = model;
     let catalogForReasoning = modelCatalog ?? allowedModelCatalog;
     if (!catalogForReasoning || catalogForReasoning.length === 0) {
       modelCatalog = await (await loadModelCatalogRuntime()).loadModelCatalog({ config: cfg });
@@ -423,7 +437,7 @@ export async function createModelSelectionState(params: {
     }
     return resolveReasoningDefault({
       provider,
-      model,
+      model: modelForReasoning,
       catalog: catalogForReasoning,
     });
   };
@@ -444,7 +458,8 @@ export async function createModelSelectionState(params: {
 export function resolveModelDirectiveSelection(params: {
   raw: string;
   defaultProvider: string;
-  defaultModel: string;
+  /** The route's model; undefined when the route names none, and then no selection is the default. */
+  defaultModel: string | undefined;
   aliasIndex: ModelAliasIndex;
   allowedModelKeys: Set<string>;
 }): { selection?: ModelDirectiveSelection; error?: string } {
@@ -618,7 +633,8 @@ export function resolveContextTokens(params: {
   cfg?: EasyConfig;
   agentCfg: NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]> | undefined;
   provider?: string;
-  model: string;
+  /** Undefined when nothing names a model; the configured cap or the platform window then answers. */
+  model: string | undefined;
 }): number {
   // One resolver decides a model's window: `resolveContextTokensForModel`, the
   // same one the runner, the persisted session row (directive-handling.persist)

@@ -1,5 +1,5 @@
 import { ensureAuthProfileStore, listProfilesForProvider } from "../agents/auth-profiles.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
@@ -193,12 +193,9 @@ export async function promptDefaultModel(params: PromptDefaultModelParams): Prom
   const preferredProvider = preferredProviderRaw ? normalizeProviderId(preferredProviderRaw) : undefined;
   const configuredRaw = resolveConfiguredModelRaw(cfg);
 
-  const resolved = resolveConfiguredModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
-  const resolvedKey = modelKey(resolved.provider, resolved.model);
+  // No default model (no provider connected): nothing is current.
+  const resolved = resolveConfiguredModelRef({ cfg });
+  const resolvedKey = resolved ? modelKey(resolved.provider, resolved.model) : "";
   const configuredKey = configuredRaw ? resolvedKey : "";
 
   // Pin the runtime config snapshot before the catalogue is built. Curated
@@ -308,7 +305,7 @@ export async function promptDefaultModel(params: PromptDefaultModelParams): Prom
   }
 
   let initialValue: string | undefined = allowKeep ? KEEP_VALUE : configuredKey || undefined;
-  if (allowKeep && hasPreferredProvider && preferredProvider && resolved.provider !== preferredProvider) {
+  if (allowKeep && hasPreferredProvider && preferredProvider && resolved?.provider !== preferredProvider) {
     const firstModel = models[0];
     if (firstModel) {
       initialValue = modelKey(firstModel.provider, firstModel.id);
@@ -422,13 +419,12 @@ export async function promptModelAllowlist(params: {
   const allowedKeySet = allowedKeys.length > 0 ? new Set(allowedKeys) : null;
   const preferredProviderRaw = params.preferredProvider?.trim();
   const preferredProvider = preferredProviderRaw ? normalizeProviderId(preferredProviderRaw) : undefined;
-  const resolved = resolveConfiguredModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
-  const resolvedKey = modelKey(resolved.provider, resolved.model);
-  const initialSeeds = normalizeModelKeys([...existingKeys, resolvedKey, ...(params.initialSelections ?? [])]);
+  const resolved = resolveConfiguredModelRef({ cfg });
+  const initialSeeds = normalizeModelKeys([
+    ...existingKeys,
+    ...(resolved ? [modelKey(resolved.provider, resolved.model)] : []),
+    ...(params.initialSelections ?? []),
+  ]);
   const initialKeys = allowedKeySet ? initialSeeds.filter((key) => allowedKeySet.has(key)) : initialSeeds;
 
   // Pin the runtime config snapshot before the catalogue is built. Curated
@@ -557,11 +553,10 @@ export function applyModelFallbacksFromSelection(cfg: EasyConfig, selection: str
     return cfg;
   }
 
-  const resolved = resolveConfiguredModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
+  const resolved = resolveConfiguredModelRef({ cfg });
+  if (!resolved) {
+    return cfg;
+  }
   const resolvedKey = modelKey(resolved.provider, resolved.model);
   if (!normalized.includes(resolvedKey)) {
     return cfg;

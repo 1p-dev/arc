@@ -79,7 +79,7 @@ describe("operator_ignored survives from the store to the presenter", () => {
 
     const route = resolveRoute({ cfg: CFG, context: {} });
 
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SERVING);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(SERVING);
     const entry = (route.dropped ?? []).find((row) => row.ref === IGNORED);
     expect(entry).toBeDefined();
     expect(entry?.reason).toBe("operator_ignored");
@@ -149,7 +149,7 @@ describe("the drop reason follows the intent ladder", () => {
         expect.objectContaining({ ref: IGNORED, reason: "provider_disabled", wasPrimary: true }),
       ]),
     );
-    expect(`${off.primary.provider}/${off.primary.model}`).toBe(SERVING);
+    expect(`${off.primary?.provider}/${off.primary?.model}`).toBe(SERVING);
 
     upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     flushRouterCaches();

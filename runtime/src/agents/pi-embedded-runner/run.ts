@@ -57,7 +57,7 @@ import {
   resolveContextWindowInfo,
 } from "../context-window-guard.js";
 import { createProviderAccountFailureReporter } from "../cooldown/provider-account-failure.js";
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
+import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { buildDiskSafeguardBlockedRunResult, checkDiskSafeguardAdmission } from "../disk-safeguard.js";
 import {
   coerceToFailoverError,
@@ -76,6 +76,8 @@ import {
   resolveAuthProfileOrder,
   type ResolvedProviderAuth,
 } from "../model-auth.js";
+import { noConnectedProviderFailure } from "../model-fallback-failure.js";
+import { resolveRunModelRef } from "../model-selection.js";
 import { ensureEasyModelsJson } from "../models-config.js";
 import {
   formatBillingErrorMessage,
@@ -496,8 +498,19 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 }),
             });
 
-            let provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
-            let modelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+            // The model this run was handed, a missing half filled from the
+            // router's default. With neither (no provider connected) there is
+            // no model to run on, and the run refuses before any dispatch.
+            const runModelRef = resolveRunModelRef({
+              cfg: params.config,
+              provider: params.provider,
+              model: params.model,
+            });
+            if (!runModelRef) {
+              throw noConnectedProviderFailure();
+            }
+            let provider = runModelRef.provider;
+            let modelId = runModelRef.model;
             const agentDir = params.agentDir ?? resolveEasyCodingAgentDir();
             // An explicit account probe has no outer model-fallback loop, but it must
             // still take the runner's FailoverError path. Otherwise an assistant-side

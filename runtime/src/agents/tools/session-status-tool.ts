@@ -382,8 +382,8 @@ export function createSessionStatusTool(opts?: {
           sessionKey: opts?.agentSessionKey ?? effectiveRequesterKey,
         }) ?? "UTC";
       const agentDir = resolveAgentDir(cfg, agentId);
-      const providerForCard = resolved.entry.providerOverride?.trim() || configured.provider;
-      const usageProvider = resolveUsageProviderId(providerForCard);
+      const providerForCard = resolved.entry.providerOverride?.trim() || configured?.provider;
+      const usageProvider = providerForCard ? resolveUsageProviderId(providerForCard) : undefined;
       let usageLine: string | undefined;
       if (usageProvider) {
         try {
@@ -434,7 +434,9 @@ export function createSessionStatusTool(opts?: {
       const timeLine = userTime ? `🕒 Time: ${userTime} (${timeZone})` : `🕒 Time zone: ${timeZone}`;
 
       const agentDefaults = cfg.agents?.defaults ?? {};
-      const defaultLabel = `${configured.provider}/${configured.model}`;
+      // No default model (no provider connected): the card shows none rather
+      // than one written in code.
+      const defaultLabel = configured ? `${configured.provider}/${configured.model}` : undefined;
       const agentModel =
         typeof agentDefaults.model === "object" && agentDefaults.model
           ? { ...agentDefaults.model, primary: defaultLabel }

@@ -2,6 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
 
 type HomeEnvSnapshot = {
   HOME: string | undefined;
@@ -11,6 +14,7 @@ type HomeEnvSnapshot = {
   EASY_STATE_DIR: string | undefined;
   EASY_AGENT_DIR: string | undefined;
   PI_CODING_AGENT_DIR: string | undefined;
+  EASY_TEST_ROUTING_DB: string | undefined;
 };
 
 function snapshotHomeEnv(): HomeEnvSnapshot {
@@ -22,6 +26,7 @@ function snapshotHomeEnv(): HomeEnvSnapshot {
     EASY_STATE_DIR: process.env.EASY_STATE_DIR,
     EASY_AGENT_DIR: process.env.EASY_AGENT_DIR,
     PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+    EASY_TEST_ROUTING_DB: process.env.EASY_TEST_ROUTING_DB,
   };
 }
 
@@ -59,6 +64,8 @@ export function createTempHomeHarness(options: { prefix: string; beforeEachCase?
     process.env.EASY_STATE_DIR = path.join(home, ".openclaw");
     process.env.EASY_AGENT_DIR = path.join(home, ".openclaw", "agent");
     process.env.PI_CODING_AGENT_DIR = path.join(home, ".openclaw", "agent");
+    // The routing store makeReplyConfig seeds, one per case.
+    process.env.EASY_TEST_ROUTING_DB = path.join(home, "routing.db");
 
     if (process.platform === "win32") {
       const match = home.match(/^([A-Za-z]:)(.*)$/);
@@ -79,11 +86,29 @@ export function createTempHomeHarness(options: { prefix: string; beforeEachCase?
   return { withTempHome };
 }
 
+/** The model the reply fixtures run on: a provider's recommended row, read by role. */
+export const REPLY_TEST_MODEL = realCatalogue.recommended("anthropic");
+
+/**
+ * Point the routing store at a per-case file and seed its default chain (by
+ * default the reply test model). The model a reply runs on comes from the
+ * Model Router: the legacy agents.defaults.model key is migrated only at
+ * gateway boot, and there is no platform default model to fall back on. The
+ * store is reached through EASY_TEST_ROUTING_DB because these suites run
+ * behind mock graphs that instantiate the store module more than once.
+ */
+export function seedReplyRouting(home: string, models: string[] = [REPLY_TEST_MODEL.ref]): void {
+  process.env.EASY_TEST_ROUTING_DB = path.join(home, "routing.db");
+  closeRoutingStore();
+  flushRouterCaches();
+  writeRoutingTable({ default: { models } });
+}
+
 export function makeReplyConfig(home: string) {
+  seedReplyRouting(home);
   return {
     agents: {
       defaults: {
-        model: "anthropic/claude-opus-4-5",
         workspace: path.join(home, "openclaw"),
       },
     },

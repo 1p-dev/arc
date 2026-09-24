@@ -49,7 +49,7 @@ async function resolveStickerVisionSupport(params: { cfg: EasyConfig; agentId?: 
       cfg: params.cfg,
       agentId: params.agentId,
     });
-    const entry = findModelInCatalog(catalog, defaultModel.provider, defaultModel.model);
+    const entry = defaultModel ? findModelInCatalog(catalog, defaultModel.provider, defaultModel.model) : undefined;
     if (!entry) {
       return false;
     }

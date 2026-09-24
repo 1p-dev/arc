@@ -4,14 +4,8 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import {
-  resolveDefaultAgentId,
-  resolveAgentWorkspaceDir,
-  resolveAgentDir,
-  resolveAgentEffectiveModelPrimary,
-} from "../agents/agent-scope.js";
-import { DEFAULT_PROVIDER, DEFAULT_MODEL } from "../agents/defaults.js";
-import { parseModelRef } from "../agents/model-selection.js";
+import { resolveDefaultAgentId, resolveAgentWorkspaceDir, resolveAgentDir } from "../agents/agent-scope.js";
+import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import type { EasyConfig } from "../config/config.js";
 import { createAgentRunLifecycleOwner } from "../infra/agent-events.js";
@@ -30,6 +24,12 @@ export async function generateSlugViaLLM(params: { sessionContent: string; cfg: 
 
   try {
     const agentId = resolveDefaultAgentId(params.cfg);
+    // The model the router gives this agent. With none (no provider
+    // connected) there is nothing to ask, and the caller keeps its own slug.
+    const modelRef = resolveDefaultModelForAgent({ cfg: params.cfg, agentId });
+    if (!modelRef) {
+      return null;
+    }
     const workspaceDir = resolveAgentWorkspaceDir(params.cfg, agentId);
     const agentDir = resolveAgentDir(params.cfg, agentId);
 
@@ -44,11 +44,7 @@ ${params.sessionContent.slice(0, 2000)}
 
 Reply with ONLY the slug, nothing else. Examples: "vendor-pitch", "api-design", "bug-fix"`;
 
-    // Resolve model from agent config instead of using hardcoded defaults
-    const modelRef = resolveAgentEffectiveModelPrimary(params.cfg, agentId);
-    const parsed = modelRef ? parseModelRef(modelRef, DEFAULT_PROVIDER) : null;
-    const provider = parsed?.provider ?? DEFAULT_PROVIDER;
-    const model = parsed?.model ?? DEFAULT_MODEL;
+    const { provider, model } = modelRef;
 
     const result = await runEmbeddedPiAgent({
       sessionId: `slug-generator-${Date.now()}`,

@@ -20,10 +20,14 @@ export type PluginRuntimeCore = {
     writeConfigFile: typeof import("../../config/config.js").writeConfigFile;
   };
   agent: {
-    defaults: {
-      model: typeof import("../../agents/defaults.js").DEFAULT_MODEL;
-      provider: typeof import("../../agents/defaults.js").DEFAULT_PROVIDER;
-    };
+    /**
+     * The instance's default model, read when called: the Model Router's
+     * answer for a run with no context. Undefined with no provider connected;
+     * there is no model written in code to stand in for it.
+     */
+    resolveDefaultModelRef: (
+      cfg: import("../../config/config.js").EasyConfig,
+    ) => import("../../agents/model-selection.js").ModelRef | undefined;
     resolveAgentDir: typeof import("../../agents/agent-scope.js").resolveAgentDir;
     resolveAgentWorkspaceDir: typeof import("../../agents/agent-scope.js").resolveAgentWorkspaceDir;
     resolveAgentIdentity: typeof import("../../agents/identity.js").resolveAgentIdentity;

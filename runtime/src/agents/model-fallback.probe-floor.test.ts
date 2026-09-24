@@ -232,6 +232,12 @@ describe("runWithModelFallback – the provider's Retry-After is a probe floor",
     vi.resetModules();
     const authProfilesModule = await import("./auth-profiles.js");
     const modelFallbackModule = await import("./model-fallback.js");
+    // The routing store is per module instance too: seed the new process's
+    // chain through the new fixture, as boot would. (Without it the walk used
+    // to end on the hardcoded platform default model, which no longer exists.)
+    const fixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
+    makeCfg = fixtureModule.makeModelFallbackCfg;
+    resetFixture = fixtureModule.resetModelFallbackFixture;
     mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
     modelFallbackModule._probeThrottleInternals.lastProbeAttempt.clear();

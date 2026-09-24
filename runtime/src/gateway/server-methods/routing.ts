@@ -224,7 +224,10 @@ export const routingHandlers: GatewayRequestHandlers = {
       // with no chat-level input: a chat's own level would win over each row.
       // Simulation therefore proves effort, not only the chain.
       const catalog = await context?.loadGatewayModelCatalog?.();
-      const effort = [modelKey(route.primary.provider, route.primary.model), ...route.fallbacks].flatMap((raw) => {
+      const effort = [
+        ...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
+        ...route.fallbacks,
+      ].flatMap((raw) => {
         const ref = parseModelRef(raw, DEFAULT_PROVIDER);
         if (!ref) {
           return [];

@@ -213,8 +213,10 @@ export function resolveMattermostModelPickerCurrentModel(params: {
   route: { agentId: string; sessionKey: string };
   data: ModelsProviderData;
   skipCache?: boolean;
-}): string {
-  const fallback = `${params.data.resolvedDefault.provider}/${params.data.resolvedDefault.model}`;
+}): string | undefined {
+  // No default model (no provider connected) and no pin: there is no current model.
+  const resolvedDefault = params.data.resolvedDefault;
+  const fallback = resolvedDefault ? `${resolvedDefault.provider}/${resolvedDefault.model}` : undefined;
   try {
     const storePath = resolveStorePath(params.cfg.session?.store, {
       agentId: params.route.agentId,
@@ -229,7 +231,7 @@ export function resolveMattermostModelPickerCurrentModel(params: {
     if (!override?.model) {
       return fallback;
     }
-    const provider = (override.provider || params.data.resolvedDefault.provider).trim();
+    const provider = (override.provider || resolvedDefault?.provider || "").trim();
     return provider ? `${provider}/${override.model}` : fallback;
   } catch {
     return fallback;

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 
 // A switchable auth store for the provider-connected arm: null means the real
 // store (empty under vitest, which fails the arm open), a value stands in for
@@ -16,8 +17,8 @@ vi.mock("../agents/auth-profiles.js", async (importOriginal) => {
       actual.ensureAuthProfileStore(...args),
   };
 });
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
 import { flagModelUnavailable, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import {
   beginVoiceRoutingSession,
@@ -458,18 +459,30 @@ describe("gateway sessions patch", () => {
     const store: Record<string, SessionEntry> = {
       "agent:main:main": { sessionId: "sess", updatedAt: 1 } as SessionEntry,
     };
-    // EMPTY_CFG resolves the platform default; pick exactly that model.
-    const entry = expectPatchOk(
-      await runPatch({
-        store,
-        patch: { key: MAIN_SESSION_KEY, model: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}` },
-        loadGatewayModelCatalog: async () => [{ provider: DEFAULT_PROVIDER, id: DEFAULT_MODEL, name: DEFAULT_MODEL }],
-      }),
-    );
-    // Stored as a pin, not flattened to "no override": the default is a
-    // derivation that can move; the operator's choice must not.
-    expect(entry.providerOverride).toBe(DEFAULT_PROVIDER);
-    expect(entry.modelOverride).toBe(DEFAULT_MODEL);
+    // The routing default names a provider's recommended row (read by role);
+    // pick exactly that model.
+    const routed = realCatalogue.recommended("anthropic");
+    const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "patch-model-default-"));
+    setRoutingDbPathForTests(path.join(dbDir, "routing.db"));
+    try {
+      flushRouterCaches();
+      writeRoutingTable({ default: { models: [routed.ref] } });
+      const entry = expectPatchOk(
+        await runPatch({
+          store,
+          patch: { key: MAIN_SESSION_KEY, model: routed.ref },
+          loadGatewayModelCatalog: async () => [{ provider: routed.provider, id: routed.id, name: routed.row.name }],
+        }),
+      );
+      // Stored as a pin, not flattened to "no override": the default is a
+      // derivation that can move; the operator's choice must not.
+      expect(entry.providerOverride).toBe(routed.provider);
+      expect(entry.modelOverride).toBe(routed.id);
+    } finally {
+      setRoutingDbPathForTests(null);
+      flushRouterCaches();
+      fs.rmSync(dbDir, { recursive: true, force: true });
+    }
   });
 
   test("an accepted same-model patch takes over a live voice call", async () => {

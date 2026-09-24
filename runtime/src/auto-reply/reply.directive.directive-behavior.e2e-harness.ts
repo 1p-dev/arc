@@ -1,7 +1,7 @@
 import path from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
@@ -15,12 +15,15 @@ export { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e
 
 export const MAIN_SESSION_KEY = "agent:main:main";
 
-// The active model for these e2e configs. Derived from the platform defaults
-// (agents/defaults.ts, bumped alongside the curated flagship) so a catalogue
-// move cannot desync the fixture from the model the router actually resolves.
-export const TEST_MODEL_PROVIDER = DEFAULT_PROVIDER;
-export const TEST_MODEL_ID = DEFAULT_MODEL;
-export const TEST_MODEL_REF = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+// The active model for these e2e configs: a connected provider's recommended
+// row, read from the catalogue by role, so a catalogue move cannot desync the
+// fixture from the model the router resolves. There is no platform default to
+// fall back on; a fixture that names no model routes to this one (see
+// seedLegacyModelRouting), as an instance with that provider connected would.
+const TEST_MODEL = realCatalogue.recommended("anthropic");
+export const TEST_MODEL_PROVIDER = TEST_MODEL.provider;
+export const TEST_MODEL_ID = TEST_MODEL.id;
+export const TEST_MODEL_REF = TEST_MODEL.ref;
 
 export const DEFAULT_TEST_MODEL_CATALOG: Array<{
   id: string;
@@ -77,7 +80,10 @@ export function mockEmbeddedTextResult(text = "done") {
 export function seedLegacyModelRouting<T>(cfg: T): T {
   closeRoutingStore();
   flushRouterCaches();
-  writeRoutingTable(buildMigratedRoutingTable(cfg as EasyConfig));
+  const table = buildMigratedRoutingTable(cfg as EasyConfig);
+  // A fixture that names no model routes to the test model, standing in for
+  // the connected provider's recommended row the implicit chain would pick.
+  writeRoutingTable(table.default ? table : { ...table, default: { models: [TEST_MODEL_REF] } });
   return cfg;
 }
 

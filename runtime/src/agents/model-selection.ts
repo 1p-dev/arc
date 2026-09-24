@@ -16,7 +16,7 @@ import {
 } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
+import { DEFAULT_PROVIDER } from "./defaults.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { modelKey } from "./model-key.js";
 
@@ -243,32 +243,42 @@ export function resolveModelRefFromString(params: {
   return { ref: parsed };
 }
 
-export function resolveConfiguredModelRef(params: {
-  cfg: EasyConfig;
-  defaultProvider: string;
-  defaultModel: string;
-}): ModelRef {
-  // Model choice is owned by the Model Router; this remains the compat
-  // accessor for callers that only need "the configured default". Implicit
-  // defaults (no catch-all configured) are embedded in the router, including
-  // the agency-agent#37 billing safety (subscription providers preferred).
-  const route = resolveRoute({ cfg: params.cfg, context: {} });
-  // When NOTHING is configured (no routing data, no provider flagships) the
-  // router answers with the platform constants; honour the caller's stated
-  // defaults in that case -- that part of the old contract is still real for
-  // callers that pass non-platform defaults.
-  if (
-    route.source === "platform" &&
-    route.primary.provider === DEFAULT_PROVIDER &&
-    route.primary.model === DEFAULT_MODEL &&
-    route.fallbacks.length === 0
-  ) {
-    return normalizeModelRef(params.defaultProvider, params.defaultModel);
-  }
-  return route.primary;
+/**
+ * The instance's default model: the Model Router's answer for a run with no
+ * context. Implicit defaults (no catch-all configured) are embedded in the
+ * router, including the agency-agent#37 billing safety (subscription
+ * providers preferred). Undefined when the router has no model at all, which
+ * is an instance with no provider connected: there is no model to name, and a
+ * caller that needs one to run a turn refuses rather than inventing one.
+ */
+export function resolveConfiguredModelRef(params: { cfg: EasyConfig }): ModelRef | undefined {
+  return resolveRoute({ cfg: params.cfg, context: {} }).primary;
 }
 
-export function resolveDefaultModelForAgent(params: { cfg: EasyConfig; agentId?: string }): ModelRef {
+/**
+ * The model a run was handed, with a half it left empty (provider or model)
+ * filled from the router's default, as the run has always read it. Undefined
+ * when neither the caller nor the router names a model -- no provider is
+ * connected -- so the run refuses instead of dispatching a model written here.
+ */
+export function resolveRunModelRef(params: {
+  cfg: EasyConfig | undefined;
+  provider?: string;
+  model?: string;
+}): ModelRef | undefined {
+  const provider = params.provider?.trim();
+  const model = params.model?.trim();
+  if (provider && model) {
+    return { provider, model };
+  }
+  const fallback = resolveConfiguredModelRef({ cfg: params.cfg ?? {} });
+  const runProvider = provider || fallback?.provider;
+  const runModel = model || fallback?.model;
+  return runProvider && runModel ? { provider: runProvider, model: runModel } : undefined;
+}
+
+/** The default model of one agent, as the router resolves it; undefined with no provider connected. */
+export function resolveDefaultModelForAgent(params: { cfg: EasyConfig; agentId?: string }): ModelRef | undefined {
   return resolveRoute({
     cfg: params.cfg,
     context: { agentId: params.agentId },

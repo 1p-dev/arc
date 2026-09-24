@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { buildModelAliasIndex, type ModelAliasIndex } from "../../agents/model-selection.js";
 import { deriveRoutingContextFromSessionKey } from "../../agents/routing/providers.js";
 import { type ResolvedRoute, resolveRoute } from "../../agents/routing/router.js";
@@ -11,8 +12,14 @@ export function resolveDefaultModel(params: {
   messageChannel?: string;
   surface?: string;
 }): {
+  /** The route's provider, or the bare-id parse default when the route names no model. */
   defaultProvider: string;
-  defaultModel: string;
+  /**
+   * The route's model. Undefined when the route names none (no provider
+   * connected): a chat pin can still supply one, and the reply refuses before
+   * dispatch when nothing does.
+   */
+  defaultModel: string | undefined;
   aliasIndex: ModelAliasIndex;
   /** The whole route, for its per-entry thinking levels (`ResolvedRoute.thinking`). */
   route: ResolvedRoute;
@@ -33,8 +40,8 @@ export function resolveDefaultModel(params: {
     },
   });
   const mainModel = route.primary;
-  const defaultProvider = mainModel.provider;
-  const defaultModel = mainModel.model;
+  const defaultProvider = mainModel?.provider ?? DEFAULT_PROVIDER;
+  const defaultModel = mainModel?.model;
   const aliasIndex = buildModelAliasIndex({
     cfg: params.cfg,
     defaultProvider,

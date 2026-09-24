@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   type ModelPinRefusal,
@@ -414,8 +415,8 @@ export async function applySessionsPatchToStore(params: {
     } else if (raw !== undefined) {
       const normalized = normalizeThinkLevel(raw);
       if (!normalized) {
-        const hintProvider = existing?.providerOverride?.trim() || resolvedDefault.provider;
-        const hintModel = existing?.modelOverride?.trim() || resolvedDefault.model;
+        const hintProvider = existing?.providerOverride?.trim() || resolvedDefault?.provider;
+        const hintModel = existing?.modelOverride?.trim() || resolvedDefault?.model;
         return invalid(`invalid thinkingLevel (use ${formatThinkingLevels(hintProvider, hintModel, "|")})`);
       }
       next.thinkingLevel = normalized;
@@ -547,11 +548,15 @@ export async function applySessionsPatchToStore(params: {
     if (raw === null) {
       applyModelOverrideToSessionEntry({
         entry: next,
-        selection: {
-          provider: resolvedDefault.provider,
-          model: resolvedDefault.model,
-          isDefault: true,
-        },
+        // Back to the route's default; with none (no provider connected) the
+        // pin is cleared all the same.
+        selection: resolvedDefault
+          ? {
+              provider: resolvedDefault.provider,
+              model: resolvedDefault.model,
+              isDefault: true,
+            }
+          : { isDefault: true },
         ...(patch.initiatedBy ? { initiatedBy: patch.initiatedBy } : {}),
       });
       acceptedModelSelection = true;
@@ -571,8 +576,8 @@ export async function applySessionsPatchToStore(params: {
         cfg,
         catalog,
         raw: trimmed,
-        defaultProvider: resolvedDefault.provider,
-        defaultModel: subagentModelHint ?? resolvedDefault.model,
+        defaultProvider: resolvedDefault?.provider ?? DEFAULT_PROVIDER,
+        defaultModel: subagentModelHint ?? resolvedDefault?.model,
       });
       if ("error" in resolved) {
         return invalid(resolved.error);
@@ -643,9 +648,9 @@ export async function applySessionsPatchToStore(params: {
           (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
         );
         const currentProvider =
-          existing.modelProvider?.trim() || existing.providerOverride?.trim() || resolvedDefault.provider;
+          existing.modelProvider?.trim() || existing.providerOverride?.trim() || resolvedDefault?.provider;
         const currentModel =
-          existing.model?.trim() || existing.modelOverride?.trim() || subagentModelHint || resolvedDefault.model;
+          existing.model?.trim() || existing.modelOverride?.trim() || subagentModelHint || resolvedDefault?.model;
         const currentEntry = catalog.find((entry) => entry.provider === currentProvider && entry.id === currentModel);
         const fit = assertSessionFitsCandidateModel({
           entry: existing,
@@ -695,8 +700,8 @@ export async function applySessionsPatchToStore(params: {
   // inherited level out-of-spec.
   const patchTouchesEffort = "thinkingLevel" in patch || "model" in patch;
   if (next.thinkingLevel && patchTouchesEffort) {
-    const effectiveProvider = next.providerOverride ?? resolvedDefault.provider;
-    const effectiveModel = next.modelOverride ?? resolvedDefault.model;
+    const effectiveProvider = next.providerOverride ?? resolvedDefault?.provider;
+    const effectiveModel = next.modelOverride ?? resolvedDefault?.model;
     const reconciled = reconcileThinkLevel({
       level: next.thinkingLevel as ThinkLevel,
       provider: effectiveProvider,
@@ -705,7 +710,7 @@ export async function applySessionsPatchToStore(params: {
     if (reconciled.changed) {
       if (patch.rejectUnsupportedThinkingLevel === true && "thinkingLevel" in patch) {
         return invalid(
-          `thinkingLevel ${String(patch.thinkingLevel)} is not supported by ${effectiveProvider}/${effectiveModel} ` +
+          `thinkingLevel ${String(patch.thinkingLevel)} is not supported by ${effectiveModel ? `${effectiveProvider ?? DEFAULT_PROVIDER}/${effectiveModel}` : "a chat with no model"} ` +
             `(use ${reconciled.allowed.join("|")})`,
         );
       }

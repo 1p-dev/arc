@@ -5,6 +5,7 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import type { EasyConfig } from "../config/config.js";
 import { withTempHome as withTempHomeHarness } from "../config/home-env.test-harness.js";
 import { getReplyFromConfig } from "./reply.js";
+import { seedReplyRouting } from "./reply.test-harness.js";
 
 type RunEmbeddedPiAgent = typeof import("../agents/pi-embedded.js").runEmbeddedPiAgent;
 type RunEmbeddedPiAgentParams = Parameters<RunEmbeddedPiAgent>[0];
@@ -48,10 +49,11 @@ function createTelegramMessage(messageSid: string) {
 }
 
 function createReplyConfig(home: string, streamMode?: "block"): EasyConfig {
+  // The router's default chain names the model (no platform default exists).
+  seedReplyRouting(home);
   return {
     agents: {
       defaults: {
-        model: { primary: "anthropic/claude-opus-4-5" },
         workspace: path.join(home, "openclaw"),
       },
     },

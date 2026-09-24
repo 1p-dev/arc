@@ -6,6 +6,7 @@ import type { EasyConfig } from "../config/config.js";
 import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { getReplyFromConfig } from "./reply.js";
+import { seedReplyRouting } from "./reply.test-harness.js";
 
 function makeResult(text: string) {
   return {
@@ -34,10 +35,11 @@ async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
 }
 
 function makeCfg(home: string) {
+  // The router's default chain names the model (no platform default exists).
+  seedReplyRouting(home);
   return {
     agents: {
       defaults: {
-        model: "anthropic/claude-opus-4-5",
         workspace: path.join(home, "openclaw"),
       },
     },

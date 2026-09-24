@@ -98,7 +98,9 @@ export function buildSystemPrompt(params: {
     cfg: params.config ?? {},
     agentId: params.agentId,
   });
-  const defaultModelLabel = `${defaultModelRef.provider}/${defaultModelRef.model}`;
+  // Absent when the router has no model (no provider connected): the runtime
+  // line then names no default rather than one written in code.
+  const defaultModelLabel = defaultModelRef ? `${defaultModelRef.provider}/${defaultModelRef.model}` : undefined;
   const { runtimeInfo, userTimezone, userTime, userTimeFormat } = buildSystemPromptParams({
     config: params.config,
     agentId: params.agentId,

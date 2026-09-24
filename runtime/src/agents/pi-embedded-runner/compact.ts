@@ -85,9 +85,10 @@ import { resolveCompactionCharsPerToken } from "../compaction.js";
 import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../custom-api-registry.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
+import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { resolveMemorySearchConfig } from "../memory-search.js";
 import { applyLocalNoAuthHeaderOverride, getApiKeyForModel, resolveModelAuthMode } from "../model-auth.js";
+import { noConnectedProviderFailure } from "../model-fallback-failure.js";
 import { supportsModelTools } from "../model-tool-support.js";
 import { ensureEasyModelsJson } from "../models-config.js";
 import { createConfiguredOllamaStreamFn } from "../ollama-stream.js";
@@ -886,7 +887,13 @@ export async function compactEmbeddedPiSessionDirect(
     : null;
   // Compaction uses the active candidate because its cut point and budgets were
   // resolved against this provider, model, and context window.
-  const { provider, modelId, authProfileId } = resolveCompactionRuntimeTarget(params);
+  const runtimeTarget = resolveCompactionRuntimeTarget(params);
+  if (!runtimeTarget) {
+    // Nothing names a model (no provider connected), so there is nothing to
+    // compact with; the reason says so rather than naming a model.
+    return { ok: false, compacted: false, reason: noConnectedProviderFailure().message };
+  }
+  const { provider, modelId, authProfileId } = runtimeTarget;
   const fail = (reason: string): EmbeddedPiCompactResult => {
     log.warn(
       `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
@@ -2019,8 +2026,12 @@ export async function compactEmbeddedPiSession(
         // Resolve token budget from model context window so the context engine
         // knows the compaction target.  The runner's afterTurn path passes this
         // automatically, but the /compact command path needs to compute it here.
-        const ceProvider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
-        const ceModelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+        const ceTarget = resolveCompactionRuntimeTarget(params);
+        if (!ceTarget) {
+          return { ok: false, compacted: false, reason: noConnectedProviderFailure().message };
+        }
+        const ceProvider = ceTarget.provider;
+        const ceModelId = ceTarget.modelId;
         const agentDir = params.agentDir ?? resolveEasyCodingAgentDir();
         const { model: ceModel } = await resolveModelAsync(ceProvider, ceModelId, agentDir, params.config);
         const ceCtxInfo = resolveContextWindowInfo({

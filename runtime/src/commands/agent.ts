@@ -48,7 +48,7 @@ import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
 import { lookupCachedContextTokens } from "../agents/context-cache.js";
 import { buildAgentRequestTimeContext, buildAgentTurnPromptWithTimeContext } from "../agents/current-time.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import {
   resolveAgentElevatedDefault,
   resolveOwnerExecElevation,
@@ -63,6 +63,7 @@ import {
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
+import { noConnectedProviderFailure } from "../agents/model-fallback-failure.js";
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
@@ -125,6 +126,7 @@ import {
   shouldAnnounceDisplacement,
   type TraceStep,
 } from "../canon/displacement.js";
+import { curatedSuccessor } from "../catalog/curated-models.js";
 
 /** Compile drops as explainer trace rows, in chain order (the walk's first leg). */
 function routeDroppedTraceSteps(
@@ -832,12 +834,10 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
     }
   }
   const agentCfg = cfg.agents?.defaults;
-  const configuredModel = resolveConfiguredModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
-  const thinkingLevelsHint = formatThinkingLevels(configuredModel.provider, configuredModel.model);
+  // The hint names the default model's levels; with no default model (no
+  // provider connected) it names the generic ladder.
+  const configuredModel = resolveConfiguredModelRef({ cfg });
+  const thinkingLevelsHint = formatThinkingLevels(configuredModel?.provider, configuredModel?.model);
 
   const thinkOverride = normalizeThinkLevel(opts.thinking);
   const thinkOnce = normalizeThinkLevel(opts.thinkingOnce);
@@ -1558,12 +1558,15 @@ async function agentCommandInternalAdmitted(
     // 2026-09-05). A rule on the telephony scope is how calls get a faster or
     // cheaper model.
     const voiceRouteOverridesSessionModel = route.voiceSpecific === true;
-    const { provider: defaultProvider, model: defaultModel } = normalizeModelRef(
-      route.primary.provider,
-      route.primary.model,
-    );
+    // The route's model. With none (no provider connected) the chat's pin or
+    // an explicit override may still name one; when nothing does, the turn
+    // refuses below, before anything is dispatched. The provider a bare id is
+    // read against falls back to the parse default.
+    const routePrimary = route.primary ? normalizeModelRef(route.primary.provider, route.primary.model) : undefined;
+    const defaultProvider = routePrimary?.provider ?? DEFAULT_PROVIDER;
+    const defaultModel = routePrimary?.model;
     let provider = defaultProvider;
-    let model = defaultModel;
+    let model: string | undefined = defaultModel;
     let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
     // A chat pinned to a superseded model moves to its successor before the pin
@@ -1631,50 +1634,57 @@ async function agentCommandInternalAdmitted(
           // has none.
           const stickyIntent = stickyRefusal === "provider_switched_off" || stickyRefusal === "model_ignored";
           const stickyDetail = formatDisplacementDetail({ reason: stickyRefusal, from: key });
-          // The explainer: the real walk -- the pin passed over, then whatever
-          // the default chain itself dropped at compile, then the one serving.
-          const stickyTrace: TraceStep[] = [
-            { ref: key, outcome: "skipped", reason: stickyRefusal },
-            ...routeDroppedTraceSteps(route.dropped),
-            { ref: modelKey(defaultProvider, defaultModel), outcome: "served" },
-          ];
-          preDispatchFallbackTransition = {
-            fromProvider: normalizedOverride.provider,
-            fromModel: normalizedOverride.model,
-            toProvider: defaultProvider,
-            toModel: defaultModel,
-            reason:
-              stickyRefusal === "provider_switched_off"
-                ? "Its provider is switched off"
-                : stickyRefusal === "model_ignored"
-                  ? "Ignored by you"
-                  : stickyRefusal === "not_allowed"
-                    ? "Not allowed for this agent"
-                    : "Not in the model catalogue",
-            // Operator intent reads as a calm substitution (#496) with the
-            // complete second line canon owns (ruling 25); faults keep the
-            // recovery framing.
-            ...(stickyIntent ? { cause: "operator_intent" as const } : {}),
-            ...(stickyDetail ? { detail: stickyDetail } : {}),
-            trace: stickyTrace,
-            ...(() => {
-              const explained = explainDisplacement({
-                selection: "pinned",
-                chosenRef: key,
-                pinKept: stickyIntent,
-                steps: stickyTrace,
-                now: Date.now(),
-              });
-              return { why: explained.why, errors: explained.errors, remedy: explained.remedy };
-            })(),
-            attempt: 1,
-          };
+          // With no route default (no provider connected) there is nothing to
+          // substitute: the pin is passed over, and with nothing else naming a
+          // model the turn refuses below.
+          if (defaultModel) {
+            // The explainer: the real walk -- the pin passed over, then whatever
+            // the default chain itself dropped at compile, then the one serving.
+            const stickyTrace: TraceStep[] = [
+              { ref: key, outcome: "skipped", reason: stickyRefusal },
+              ...routeDroppedTraceSteps(route.dropped),
+              { ref: modelKey(defaultProvider, defaultModel), outcome: "served" },
+            ];
+            preDispatchFallbackTransition = {
+              fromProvider: normalizedOverride.provider,
+              fromModel: normalizedOverride.model,
+              toProvider: defaultProvider,
+              toModel: defaultModel,
+              reason:
+                stickyRefusal === "provider_switched_off"
+                  ? "Its provider is switched off"
+                  : stickyRefusal === "model_ignored"
+                    ? "Ignored by you"
+                    : stickyRefusal === "not_allowed"
+                      ? "Not allowed for this agent"
+                      : "Not in the model catalogue",
+              // Operator intent reads as a calm substitution (#496) with the
+              // complete second line canon owns (ruling 25); faults keep the
+              // recovery framing.
+              ...(stickyIntent ? { cause: "operator_intent" as const } : {}),
+              ...(stickyDetail ? { detail: stickyDetail } : {}),
+              trace: stickyTrace,
+              ...(() => {
+                const explained = explainDisplacement({
+                  selection: "pinned",
+                  chosenRef: key,
+                  pinKept: stickyIntent,
+                  steps: stickyTrace,
+                  now: Date.now(),
+                });
+                return { why: explained.why, errors: explained.errors, remedy: explained.remedy };
+              })(),
+              attempt: 1,
+            };
+          }
           if (!stickyIntent) {
             // Not allowed / not in the catalogue: the pin cannot ever serve
             // here, so it is cleared (today's behaviour).
             const { updated } = applyModelOverrideToSessionEntry({
               entry,
-              selection: { provider: defaultProvider, model: defaultModel, isDefault: true },
+              selection: defaultModel
+                ? { provider: defaultProvider, model: defaultModel, isDefault: true }
+                : { isDefault: true },
             });
             if (updated) {
               await persistSessionEntry({
@@ -1723,16 +1733,26 @@ async function agentCommandInternalAdmitted(
     // not persist this temporary primary selection into the session.
     const authProfileProvider = provider;
     if (hasExplicitRunOverride) {
-      const explicitRef = explicitModelOverride
+      // A provider-only override keeps the selected model; with none selected
+      // (no route, no pin) there is no model to move to that provider.
+      const parsedExplicitRef = explicitModelOverride
         ? explicitProviderOverride
           ? normalizeModelRef(explicitProviderOverride, explicitModelOverride)
           : parseModelRef(explicitModelOverride, provider)
-        : explicitProviderOverride
+        : explicitProviderOverride && model
           ? normalizeModelRef(explicitProviderOverride, model)
           : null;
-      if (!explicitRef) {
+      if (!parsedExplicitRef) {
         throw new Error("Invalid model override.");
       }
+      // The override arrives raw (the RPC agent/chat.send model, the
+      // OpenAI-compat HTTP `model`), so no pass that moves pins, chains and
+      // config off a superseded model has seen it. Take the same step here:
+      // a superseded model runs on its successor, admitted as the successor.
+      const explicitSuccessor = curatedSuccessor(parsedExplicitRef.provider, parsedExplicitRef.model);
+      const explicitRef = explicitSuccessor
+        ? { provider: parsedExplicitRef.provider, model: explicitSuccessor }
+        : parsedExplicitRef;
       const explicitKey = modelKey(explicitRef.provider, explicitRef.model);
       const isCatalogModel = modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === explicitKey);
       const explicitRefusal = resolveRunPrimaryRefusal({
@@ -1768,6 +1788,13 @@ async function agentCommandInternalAdmitted(
       }
       provider = explicitRef.provider;
       model = explicitRef.model;
+    }
+    // Nothing names a model: no route (no provider connected), no usable pin
+    // and no explicit override. Refuse here, before anything is dispatched,
+    // with the terminal failure's auth arm, naming no provider: the refusal an
+    // unconnected turn already reached, without trying a model first.
+    if (!model) {
+      throw noConnectedProviderFailure();
     }
     if (
       !preDispatchFallbackTransition &&

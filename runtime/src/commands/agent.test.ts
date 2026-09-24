@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import "../cron/isolated-agent.mocks.js";
 import { __testing as acpManagerTesting } from "../acp/control-plane/manager.js";
@@ -12,6 +13,7 @@ import { resolveSession } from "../agents/command/session.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
+import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
@@ -344,6 +346,11 @@ function createTelegramOutboundPlugin() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The model mockConfig names is what the router answers: the legacy
+  // agents.defaults.model key is migrated only at gateway boot, and there is no
+  // platform default model for an empty store to fall back on. A case that
+  // needs another chain seeds its own.
+  seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
   MODEL_CONTEXT_TOKEN_CACHE.clear();
   clearSessionStoreCacheForTest();
   resetAgentEventsForTest();
@@ -433,6 +440,10 @@ describe("agentCommand", () => {
           },
         },
       } as unknown as EasyConfig;
+      // OpenAI is the connected provider here (a key, no models): the chain
+      // names a model on it, since a chain on an unconnected provider is
+      // dropped and there is no platform default model.
+      seedRoutingDefaultChain(["openai/test-model"]);
       const sourceConfig = {
         ...loadedConfig,
         models: {
@@ -2753,23 +2764,26 @@ describe("agentCommand", () => {
           "anthropic/claude-test-opus-d": {},
         },
       });
+      // A current catalogue row, read by role (a superseded id would move to
+      // its successor first: see the explicit-override superseded case).
+      const override = realCatalogue.recommended("openai-codex");
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
-        { provider: "openai-codex", id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+        { provider: override.provider, id: override.id, name: override.row.name },
       ]);
 
       await agentCommand(
         {
           message: "use the endpoint model",
           sessionKey: "agent:passthrough:openai:catalog-override",
-          provider: "openai-codex",
-          model: "gpt-5.6-sol",
+          provider: override.provider,
+          model: override.id,
           allowCatalogModelOverride: true,
           allowPassthroughSession: true,
         },
         runtime,
       );
 
-      expectLastRunProviderModel("openai-codex", "gpt-5.6-sol");
+      expectLastRunProviderModel(override.provider, override.id);
     });
   });
 
@@ -4219,6 +4233,80 @@ describe("agentCommand", () => {
         expect(call?.thinkLevel).toBe(plain?.thinkLevel);
         expect(call?.discardAbortedTurnWithoutReply).toBeFalsy();
       });
+    });
+  });
+});
+
+describe("agentCommand with no model to run on", () => {
+  it("refuses before dispatch when nothing routes and no provider is connected", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      // An empty routing store and nothing connected: the router names no model.
+      seedRoutingDefaultChain([]);
+
+      const error = await agentCommand({ message: "hello", sessionKey: "agent:main:no-provider" }, runtime).then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+
+      // The terminal failure's auth arm, raised before any model is tried: no
+      // attempt, no provider named, and nothing dispatched.
+      expect(error).toBeInstanceOf(ModelFallbackFailureError);
+      const failure = error as ModelFallbackFailureError;
+      expect(failure.attempts).toEqual([]);
+      expect(failure.presentation.reason).toBe("auth");
+      expect(failure.presentation.provider).toBeUndefined();
+      expect(failure.presentation.action.path).toBe("/admin/providers");
+      expect(vi.mocked(runEmbeddedPiAgent)).not.toHaveBeenCalled();
+    });
+  });
+
+  it("runs on the chat's pin when nothing routes", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:pinned-no-route";
+      writeSessionStoreSeed(store, {
+        [sessionKey]: {
+          sessionId: "session-pinned-no-route",
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-test-opus-d",
+        },
+      });
+      mockConfig(home, store);
+      seedRoutingDefaultChain([]);
+
+      await agentCommand({ message: "hello", sessionKey }, runtime);
+
+      expectLastRunProviderModel("anthropic", "claude-test-opus-d");
+    });
+  });
+
+  it("moves an explicit override naming a superseded model to its successor", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      // The override arrives raw (the RPC model, the OpenAI-compat `model`):
+      // a superseded id runs on the row that replaced it, admitted as that row.
+      const superseded = realCatalogue.superseded("openai-codex");
+      vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+        { provider: superseded.successor.provider, id: superseded.successor.id, name: superseded.successor.row.name },
+      ]);
+
+      await agentCommand(
+        {
+          message: "use the retired model",
+          sessionKey: "agent:passthrough:openai:superseded-override",
+          provider: superseded.provider,
+          model: superseded.id,
+          allowCatalogModelOverride: true,
+          allowPassthroughSession: true,
+        },
+        runtime,
+      );
+
+      expectLastRunProviderModel(superseded.successor.provider, superseded.successor.id);
     });
   });
 });

@@ -262,11 +262,12 @@ function resolveDiscordModelPickerCurrentModel(params: {
   cfg: ReturnType<typeof loadConfig>;
   route: ResolvedAgentRoute;
   data: Awaited<ReturnType<typeof loadDiscordModelPickerData>>;
-}): string {
-  const fallback = buildDiscordModelPickerCurrentModel(
-    params.data.resolvedDefault.provider,
-    params.data.resolvedDefault.model,
-  );
+}): string | undefined {
+  // No default model (no provider connected) and no pin: there is no current model.
+  const resolvedDefault = params.data.resolvedDefault;
+  const fallback = resolvedDefault
+    ? buildDiscordModelPickerCurrentModel(resolvedDefault.provider, resolvedDefault.model)
+    : undefined;
   try {
     const storePath = resolveStorePath(params.cfg.session?.store, {
       agentId: params.route.agentId,
@@ -280,7 +281,7 @@ function resolveDiscordModelPickerCurrentModel(params: {
     if (!override?.model) {
       return fallback;
     }
-    const provider = (override.provider || params.data.resolvedDefault.provider).trim();
+    const provider = (override.provider || resolvedDefault?.provider || "").trim();
     if (!provider) {
       return fallback;
     }
@@ -326,7 +327,9 @@ export async function replyWithDiscordModelPickerProviders(params: {
     command: params.command,
     userId: params.userId,
     data,
-    provider: splitDiscordModelRef(currentModel ?? "")?.provider ?? data.resolvedDefault.provider,
+    // With no default (no provider connected) the first listed provider leads.
+    provider:
+      splitDiscordModelRef(currentModel ?? "")?.provider ?? data.resolvedDefault?.provider ?? data.providers[0] ?? "",
     page: 1,
     providerPage: 1,
     currentModel,
@@ -518,7 +521,11 @@ export async function handleDiscordModelPickerInteraction(params: {
 
   if (parsed.action === "back" && parsed.view === "models") {
     const provider =
-      parsed.provider ?? splitDiscordModelRef(currentModelRef ?? "")?.provider ?? pickerData.resolvedDefault.provider;
+      parsed.provider ??
+      splitDiscordModelRef(currentModelRef ?? "")?.provider ??
+      pickerData.resolvedDefault?.provider ??
+      pickerData.providers[0] ??
+      "";
 
     const rendered = renderDiscordModelPickerModelsView({
       command: parsed.command,
@@ -608,17 +615,18 @@ export async function handleDiscordModelPickerInteraction(params: {
   if (parsed.action === "submit" || parsed.action === "reset" || parsed.action === "quick") {
     let modelRef: string | null = null;
 
+    const pickerDefault = pickerData.resolvedDefault;
     if (parsed.action === "reset") {
-      modelRef = `${pickerData.resolvedDefault.provider}/${pickerData.resolvedDefault.model}`;
+      modelRef = pickerDefault ? `${pickerDefault.provider}/${pickerDefault.model}` : null;
     } else if (parsed.action === "quick") {
       const slot = parsed.recentSlot ?? 0;
       modelRef = slot >= 1 ? (quickModels[slot - 1] ?? null) : null;
     } else if (parsed.view === "recents") {
-      const defaultModelRef = `${pickerData.resolvedDefault.provider}/${pickerData.resolvedDefault.model}`;
+      const defaultModelRef = pickerDefault ? `${pickerDefault.provider}/${pickerDefault.model}` : undefined;
       const dedupedRecents = quickModels.filter((ref) => ref !== defaultModelRef);
       const slot = parsed.recentSlot ?? 0;
       if (slot === 1) {
-        modelRef = defaultModelRef;
+        modelRef = defaultModelRef ?? null;
       } else if (slot >= 2) {
         modelRef = dedupedRecents[slot - 2] ?? null;
       }

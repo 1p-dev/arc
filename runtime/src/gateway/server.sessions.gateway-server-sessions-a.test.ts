@@ -1,10 +1,9 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { realCatalogue } from "../../test/helpers/models.js";
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
   resetModelFallbackFixture,
@@ -1106,6 +1105,9 @@ describe("gateway server sessions", () => {
 
   test("lists and patches session store via sessions.* RPC", async () => {
     const { dir, storePath } = await createSessionStoreDir();
+    // The listed default is the router's (no model is written in code): route one.
+    seedRoutingDefaultChain(["openai/gpt-test-a"]);
+    onTestFinished(resetModelFallbackFixture);
     const now = Date.now();
     const recent = now - 30_000;
     const stale = now - 15 * 60_000;
@@ -1198,7 +1200,7 @@ describe("gateway server sessions", () => {
     expect(list1.ok).toBe(true);
     expect(list1.payload?.path).toBe(storePath);
     expect(list1.payload?.sessions.some((s) => s.key === "global")).toBe(false);
-    expect(list1.payload?.defaults?.modelProvider).toBe(DEFAULT_PROVIDER);
+    expect(list1.payload?.defaults?.modelProvider).toBe("openai");
     const main = list1.payload?.sessions.find((s) => s.key === "agent:main:main");
     expect(main?.totalTokens).toBeUndefined();
     expect(main?.totalTokensFresh).toBe(false);

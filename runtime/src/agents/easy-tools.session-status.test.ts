@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 
 const loadSessionStoreMock = vi.fn();
 const updateSessionStoreMock = vi.fn();
@@ -177,6 +178,8 @@ import "./test-helpers/fast-core-tools.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests } from "../infra/operator-time-zone.js";
 import { createEasyTools } from "./easy-tools.js";
+import { flushRouterCaches } from "./routing/router.js";
+import { closeRoutingStore, writeRoutingTable } from "./routing/store.js";
 
 /**
  * What the real `sessions.patch` does to the entry, in the three lines this
@@ -741,6 +744,14 @@ describe("session_status: the time it reports", () => {
   });
 
   it("dates a usage reset in the same zone", async () => {
+    // The usage line belongs to the session's model, here the router's default
+    // (no model is written in code): route one.
+    writeRoutingTable({ default: { models: [realCatalogue.recommended("openai").ref] } });
+    flushRouterCaches();
+    onTestFinished(() => {
+      closeRoutingStore();
+      flushRouterCaches();
+    });
     // 2025-01-12T11:30Z: already the 13th in Auckland, still the 12th in UTC and Chicago.
     usageProviderIdMock.mockReturnValue("openai");
     usageProvidersMock.mockReturnValue([

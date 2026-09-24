@@ -7,6 +7,7 @@ import {
   UNCLASSIFIED_FAILURE_HEADLINE,
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
+  noConnectedProviderFailure,
   serializeTerminalModelFailure,
   presentTerminalModelFailure,
 } from "./model-fallback-failure.js";
@@ -503,5 +504,29 @@ describe("UI parity for the unclassified-failure headline", () => {
     // Prove the instrument can fail: the file must be the one we think it is.
     expect(source).toContain("modelFailure?.title");
     expect(source).toContain(UNCLASSIFIED_FAILURE_HEADLINE);
+  });
+});
+
+describe("noConnectedProviderFailure", () => {
+  it("is the auth arm, with no attempt and no provider named", () => {
+    const failure = noConnectedProviderFailure();
+
+    expect(failure.attempts).toEqual([]);
+    expect(failure.presentation.reason).toBe("auth");
+    expect(failure.presentation.provider).toBeUndefined();
+    expect(failure.presentation.title).toBe("Provider connections need attention");
+    expect(failure.presentation.message).toBe("Reconnect your provider under Settings → Providers.");
+    expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/providers" });
+    expect(formatTerminalModelFailureForUser(failure)).toBe(
+      "⚠️ Provider connections need attention. Reconnect your provider under Settings → Providers.",
+    );
+  });
+
+  it("ignores an explicit reason when there are attempts to derive one from", () => {
+    const presentation = presentTerminalModelFailure({
+      attempts: [{ provider: "p", model: "m", error: "slow", reason: "timeout" }],
+      reason: "auth",
+    });
+    expect(presentation.reason).toBe("timeout");
   });
 });

@@ -10,7 +10,7 @@ import {
 } from "../agents/agent-scope.js";
 import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_CONTEXT_TOKENS, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   inferUniqueProviderFromConfiguredModels,
@@ -681,16 +681,15 @@ export function loadCombinedSessionStoreForGateway(
 }
 
 export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
-  const resolved = resolveConfiguredModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
+  // No default model (no provider connected): the defaults say so with nulls.
+  const resolved = resolveConfiguredModelRef({ cfg });
   const contextTokens =
-    cfg.agents?.defaults?.contextTokens ?? lookupContextTokens(resolved.model) ?? DEFAULT_CONTEXT_TOKENS;
+    cfg.agents?.defaults?.contextTokens ??
+    (resolved ? lookupContextTokens(resolved.model) : undefined) ??
+    DEFAULT_CONTEXT_TOKENS;
   return {
-    modelProvider: resolved.provider ?? null,
-    model: resolved.model ?? null,
+    modelProvider: resolved?.provider ?? null,
+    model: resolved?.model ?? null,
     contextTokens: contextTokens ?? null,
   };
 }
@@ -706,21 +705,16 @@ export function resolveSessionModelRef(
    * whenever a rule or chain routes this session elsewhere (GitHub #721).
    */
   routed?: { provider: string; model: string },
-): { provider: string; model: string } {
+): { provider?: string; model?: string } {
+  // Undefined when nothing routes (no provider connected); the session's own
+  // runtime record or pin may still name the model.
   const resolved =
-    routed ??
-    (agentId
-      ? resolveDefaultModelForAgent({ cfg, agentId })
-      : resolveConfiguredModelRef({
-          cfg,
-          defaultProvider: DEFAULT_PROVIDER,
-          defaultModel: DEFAULT_MODEL,
-        }));
+    routed ?? (agentId ? resolveDefaultModelForAgent({ cfg, agentId }) : resolveConfiguredModelRef({ cfg }));
 
   // Prefer the last runtime model recorded on the session entry.
   // This is the actual model used by the latest run and must win over defaults.
-  let provider = resolved.provider;
-  let model = resolved.model;
+  let provider = resolved?.provider;
+  let model = resolved?.model;
   const runtimeModel = entry?.model?.trim();
   const runtimeProvider = entry?.modelProvider?.trim();
   if (runtimeModel) {
@@ -805,10 +799,15 @@ export function resolveSessionThinkingState(params: {
       ...deriveRoutingContextFromSessionKey(params.sessionKey),
     },
   });
-  const { provider, model } = resolveSessionModelRef(params.cfg, params.entry, params.agentId, {
-    provider: route.primary.provider,
-    model: route.primary.model,
-  });
+  const { provider, model } = resolveSessionModelRef(params.cfg, params.entry, params.agentId, route.primary);
+  if (!provider || !model) {
+    // No model (no provider connected, nothing pinned): no ladder to read.
+    // The chat's own level still shows when it set one.
+    const sessionLevel = params.entry?.thinkingLevel;
+    return sessionLevel
+      ? { level: sessionLevel, isOverride: true, source: "session" }
+      : { level: "off", isOverride: false, source: "catalogue" };
+  }
   const resolved = resolveAttemptThinking({
     cfg: params.cfg,
     provider,
@@ -832,7 +831,7 @@ export function resolveSessionModelIdentityRef(
   entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   agentId?: string,
   fallbackModelRef?: string,
-): { provider?: string; model: string } {
+): { provider?: string; model?: string } {
   const runtimeModel = entry?.model?.trim();
   const runtimeProvider = entry?.modelProvider?.trim();
   if (runtimeModel) {
@@ -928,7 +927,7 @@ export function buildGatewaySessionRow(params: {
   const subagentRuntimeMs = subagentRun ? resolveSessionRuntimeMs(subagentRun, now) : undefined;
   const resolvedModel = resolveSessionModelIdentityRef(cfg, entry, sessionAgentId, subagentRun?.model);
   const modelProvider = resolvedModel.provider;
-  const model = resolvedModel.model ?? DEFAULT_MODEL;
+  const model = resolvedModel.model;
   const transcriptUsage =
     params.includeTranscriptUsageFallback !== false &&
     (resolvePositiveNumber(resolveFreshSessionTotalTokens(entry)) === undefined ||

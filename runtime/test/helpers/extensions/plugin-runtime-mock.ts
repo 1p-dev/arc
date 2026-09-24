@@ -1,4 +1,3 @@
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "easy/plugin-sdk/agent-runtime";
 import type { PluginRuntime } from "easy/plugin-sdk/testing";
 import { removeAckReactionAfterReply, shouldAckReaction } from "easy/plugin-sdk/testing";
 import { vi } from "vitest";
@@ -51,10 +50,8 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       writeConfigFile: vi.fn() as unknown as PluginRuntime["config"]["writeConfigFile"],
     },
     agent: {
-      defaults: {
-        model: DEFAULT_MODEL,
-        provider: DEFAULT_PROVIDER,
-      },
+      // No model routed in the mock: plugins under test get none unless they set one.
+      resolveDefaultModelRef: vi.fn(() => undefined) as unknown as PluginRuntime["agent"]["resolveDefaultModelRef"],
       resolveAgentDir: vi.fn(() => "/tmp/agent") as unknown as PluginRuntime["agent"]["resolveAgentDir"],
       resolveAgentWorkspaceDir: vi.fn(
         () => "/tmp/workspace",

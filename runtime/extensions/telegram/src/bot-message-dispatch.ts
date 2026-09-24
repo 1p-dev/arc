@@ -55,7 +55,7 @@ async function resolveStickerVisionSupport(cfg: EasyConfig, agentId: string) {
   try {
     const catalog = await loadModelCatalog({ config: cfg });
     const defaultModel = resolveDefaultModelForAgent({ cfg, agentId });
-    const entry = findModelInCatalog(catalog, defaultModel.provider, defaultModel.model);
+    const entry = defaultModel ? findModelInCatalog(catalog, defaultModel.provider, defaultModel.model) : undefined;
     if (!entry) {
       return false;
     }

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { resolveContextTokensForModel } from "../agents/context.js";
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_CONTEXT_TOKENS, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { resolveModelAuthMode } from "../agents/model-auth.js";
 import {
   buildModelAliasIndex,
@@ -46,6 +46,9 @@ import type { CommandCategory } from "./commands-registry.types.js";
 import { resolveActiveFallbackState } from "./fallback-state.js";
 import { formatProviderModelRef, resolveSelectedAndActiveModel } from "./model-runtime.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "./thinking.js";
+
+/** What the status card shows as the model when nothing is pinned or routed. */
+const NO_MODEL_LABEL = "none (no provider connected)";
 
 type AgentDefaults = NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]>;
 type AgentConfig = Partial<AgentDefaults> & {
@@ -413,13 +416,13 @@ export function buildStatusMessage(args: StatusArgs): string {
           defaults: args.agent ?? {},
         },
       } as EasyConfig);
-  const resolved = resolveConfiguredModelRef({
-    cfg: selectionConfig,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
-  const selectedProvider = entry?.providerOverride ?? resolved.provider ?? DEFAULT_PROVIDER;
-  const selectedModel = entry?.modelOverride ?? resolved.model ?? DEFAULT_MODEL;
+  const resolved = resolveConfiguredModelRef({ cfg: selectionConfig });
+  // Nothing pinned and nothing routed (no provider connected): the card shows
+  // that there is no model rather than naming one. The empty strings below
+  // are display only; this card dispatches nothing.
+  const hasSelectedModel = Boolean(entry?.modelOverride?.trim() || resolved);
+  const selectedProvider = entry?.providerOverride ?? resolved?.provider ?? "";
+  const selectedModel = entry?.modelOverride ?? resolved?.model ?? "";
   const modelRefs = resolveSelectedAndActiveModel({
     selectedProvider,
     selectedModel,
@@ -654,7 +657,7 @@ export function buildStatusMessage(args: StatusArgs): string {
   const activeAuthMode = normalizeAuthMode(args.activeModelAuth) ?? resolveModelAuthMode(activeProvider, args.config);
   const activeAuthLabelValue =
     args.activeModelAuth ?? (activeAuthMode && activeAuthMode !== "unknown" ? activeAuthMode : undefined);
-  const selectedModelLabel = modelRefs.selected.label || "unknown";
+  const selectedModelLabel = modelRefs.selected.label || (hasSelectedModel ? "unknown" : NO_MODEL_LABEL);
   const fallbackState = resolveActiveFallbackState({
     selectedModelRef: selectedModelLabel,
     activeModelRef: activeModelLabel,

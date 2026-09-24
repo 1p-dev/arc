@@ -119,7 +119,7 @@ describe("the rule-shadowing verdict against the router's actual choice", () => 
     // it is correct here.
     expect(shadowWarningFor(TABLE, "runner-up")).toBeDefined();
     expect(route.source).toBe("rule");
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(FIRST_CHOICE);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(FIRST_CHOICE);
   });
 
   it("DIVERGES once the earlier rule's chain collapses: the 'unreachable' rule is what answers", async () => {
@@ -137,7 +137,7 @@ describe("the rule-shadowing verdict against the router's actual choice", () => 
     expect(shadowWarningFor(TABLE, "runner-up")).toBeDefined();
     // ...and the router routes straight through it.
     expect(route.source).toBe("rule");
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SECOND_CHOICE);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(SECOND_CHOICE);
     // The collapse is reported on the route, so the router's own answer is
     // honest -- the drop is carried down from the bypassed rule.
     expect((route.dropped ?? []).map((entry) => entry.ref)).toContain(FIRST_CHOICE);

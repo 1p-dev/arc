@@ -11,7 +11,8 @@ describe("extension-api compat surface", () => {
   });
 
   it("keeps legacy defaults and session helpers importable", () => {
-    expect(typeof extensionApi.DEFAULT_MODEL).toBe("string");
+    // There is no default model constant: the default is the router's answer.
+    expect("DEFAULT_MODEL" in extensionApi).toBe(false);
     expect(typeof extensionApi.DEFAULT_PROVIDER).toBe("string");
     expect(typeof extensionApi.resolveStorePath).toBe("function");
     expect(typeof extensionApi.loadSessionStore).toBe("function");

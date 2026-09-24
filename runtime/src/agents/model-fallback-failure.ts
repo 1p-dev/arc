@@ -267,6 +267,11 @@ export function presentTerminalModelFailure(params: {
   priorTrace?: ReadonlyArray<TraceStep>;
   /** The model that was supposed to serve (the requested primary), if known. */
   requestedRef?: string;
+  /**
+   * The reason to present when there is no attempt to derive it from: a run
+   * refused before any model was tried. Ignored when there are attempts.
+   */
+  reason?: FailoverReason;
   now?: number;
 }): TerminalModelFailurePresentation {
   // Present every attempt under the reason the card will explain, so the
@@ -275,7 +280,7 @@ export function presentTerminalModelFailure(params: {
     ...attempt,
     ...(attempt.reason ? { reason: attemptReason(attempt) } : {}),
   }));
-  const reason = resolveTerminalModelFailureReason(attempts);
+  const reason = attempts.length === 0 && params.reason ? params.reason : resolveTerminalModelFailureReason(attempts);
   const trace = toFallbackTraceSteps(attempts, undefined, params.priorTrace);
   const explained = explainTerminalWalk({
     steps: trace,
@@ -625,6 +630,8 @@ export function createModelFallbackFailureError(params: {
   priorTrace?: ReadonlyArray<TraceStep>;
   /** The model that was supposed to serve (the requested primary), if known. */
   requestedRef?: string;
+  /** The reason to present for a run refused before any attempt (see presentTerminalModelFailure). */
+  reason?: FailoverReason;
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
@@ -639,6 +646,7 @@ export function createModelFallbackFailureError(params: {
     fallbackConfigured: params.fallbackConfigured,
     priorTrace: params.priorTrace,
     requestedRef: params.requestedRef,
+    reason: params.reason,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   return new ModelFallbackFailureError(params.message, {
@@ -647,6 +655,23 @@ export function createModelFallbackFailureError(params: {
     profileId,
     retryAfterMs: params.retryAfterMs,
     cause: params.lastError,
+  });
+}
+
+/**
+ * The refusal for a turn with no model to run on: nothing pinned, nothing
+ * routed, and no connected provider with a model to lead with, which is an
+ * instance with no provider connected. It is the terminal failure's auth arm,
+ * the card an unconnected headless turn already reached after failing to
+ * dispatch, raised before any model is tried, so nothing is dispatched and no
+ * provider is named. The UI never gets here: with no provider connected it
+ * shows provider setup instead of a chat.
+ */
+export function noConnectedProviderFailure(): ModelFallbackFailureError {
+  return createModelFallbackFailureError({
+    message: "No model to run on: no model provider is connected",
+    attempts: [],
+    reason: "auth",
   });
 }
 

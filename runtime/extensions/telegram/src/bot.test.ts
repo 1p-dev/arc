@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginInteractiveTelegramHandlerContext } from "easy/plugin-sdk/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../../src/agents/defaults.js";
 import { flushRouterCaches } from "../../../src/agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../../../src/agents/routing/store.js";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../src/channels/plugins/contracts/suites.js";
 import { clearPluginInteractiveHandlers, registerPluginInteractiveHandler } from "../../../src/plugins/interactive.js";
 import { escapeRegExp, formatEnvelopeTimestamp } from "../../../test/helpers/envelope-timestamp.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
 const {
   answerCallbackQuerySpy,
   commandSpy,
@@ -672,9 +672,9 @@ describe("createTelegramBot", () => {
     editMessageTextSpy.mockClear();
 
     const storePath = `/tmp/openclaw-telegram-model-default-${process.pid}-${Date.now()}.json`;
-    // Router-owned default (see the compact-callback test above): the id comes
-    // from the platform defaults, never a literal.
-    const defaultRef = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+    // Router-owned default (see the compact-callback test above): a curated
+    // row read by role, never a literal.
+    const defaultRef = realCatalogue.recommended("anthropic").ref;
     const restoreRouting = seedRoutingDefault([defaultRef]);
 
     await rm(storePath, { force: true });

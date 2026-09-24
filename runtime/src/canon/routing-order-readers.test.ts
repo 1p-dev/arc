@@ -20,12 +20,18 @@ import { describe, expect, it } from "vitest";
 // looser grep names them and they are not members.
 const ALLOWED_READERS = [
   "src/agents/agent-scope.ts",
-  "src/agents/defaults.ts",
   "src/agents/model-fallback.ts",
   "src/agents/pi-embedded-runner/model.ts",
   "src/agents/routing/migrate.ts",
   "src/agents/test-helpers/model-fallback-config-fixture.ts",
   "src/auto-reply/reply.directive.directive-behavior.e2e-harness.ts",
+  // --- Joined 2026-09-24 when DEFAULT_MODEL went ({L2} C5): with no model
+  // written in code, a test's model comes from the routing store, and these
+  // two harnesses replay the boot migration of a test config's legacy field
+  // into it, as the directive harness above does. `agents/defaults.ts` left
+  // the list at the same time: it no longer names the field.
+  "src/auto-reply/reply.test-harness.ts",
+  "src/cron/isolated-agent.test-harness.ts",
   // --- Joined 2026-08-29 when plugin-migration chunk 11 moved these into the
   // runtime. Each is a deliberate reader of the LEGACY field, not a new one:
   //

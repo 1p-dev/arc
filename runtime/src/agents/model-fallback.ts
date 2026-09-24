@@ -40,7 +40,7 @@ import {
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
 import { resolveContextTokensForModel } from "./context.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
+import { DEFAULT_PROVIDER } from "./defaults.js";
 import {
   coerceToFailoverError,
   describeFailoverError,
@@ -57,6 +57,7 @@ import type { ModelInputType } from "./model-catalog.js";
 import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
+  noConnectedProviderFailure,
   serializeTerminalModelFailure,
   toFallbackTraceSteps,
 } from "./model-fallback-failure.js";
@@ -742,19 +743,18 @@ function resolveFallbackCandidates(params: {
   /** Optional explicit fallbacks list; when provided (even empty), replaces agents.defaults.model.fallbacks. */
   fallbacksOverride?: string[];
 }): ModelCandidate[] {
-  const primary = params.cfg
-    ? resolveConfiguredModelRef({
-        cfg: params.cfg,
-        defaultProvider: DEFAULT_PROVIDER,
-        defaultModel: DEFAULT_MODEL,
-      })
-    : null;
+  // The router's default fills a half the caller left empty. With no route
+  // either (no provider connected) there is no model to try, and the walk
+  // refuses before any dispatch rather than inventing one.
+  const primary = params.cfg ? resolveConfiguredModelRef({ cfg: params.cfg }) : undefined;
   const defaultProvider = primary?.provider ?? DEFAULT_PROVIDER;
-  const defaultModel = primary?.model ?? DEFAULT_MODEL;
-  const providerRaw = (params.provider ?? "").trim() || defaultProvider;
-  const modelRaw = (params.model ?? "").trim() || defaultModel;
+  const providerRaw = (params.provider ?? "").trim() || primary?.provider;
+  const modelRaw = (params.model ?? "").trim() || primary?.model;
+  if (!providerRaw || !modelRaw) {
+    throw noConnectedProviderFailure();
+  }
   const normalizedPrimary = normalizeModelRef(providerRaw, modelRaw);
-  const configuredPrimary = normalizeModelRef(defaultProvider, defaultModel);
+  const configuredPrimary = primary ? normalizeModelRef(primary.provider, primary.model) : normalizedPrimary;
   const aliasIndex = buildModelAliasIndex({
     cfg: params.cfg ?? {},
     defaultProvider,

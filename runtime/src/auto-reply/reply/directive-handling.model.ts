@@ -54,15 +54,12 @@ function pushUniqueCatalogEntry(params: {
 function buildModelPickerCatalog(params: {
   cfg: EasyConfig;
   defaultProvider: string;
-  defaultModel: string;
   aliasIndex: ModelAliasIndex;
   allowedModelCatalog: Array<{ provider: string; id?: string; name?: string }>;
 }): ModelPickerCatalogEntry[] {
-  const resolvedDefault = resolveConfiguredModelRef({
-    cfg: params.cfg,
-    defaultProvider: params.defaultProvider,
-    defaultModel: params.defaultModel,
-  });
+  // The router's default; absent with no provider connected, and then the
+  // picker lists what is configured and allowed, with no default among it.
+  const resolvedDefault = resolveConfiguredModelRef({ cfg: params.cfg });
 
   const buildConfiguredCatalog = (): ModelPickerCatalogEntry[] => {
     const out: ModelPickerCatalogEntry[] = [];
@@ -95,7 +92,9 @@ function buildModelPickerCatalog(params: {
       pushRef(resolved.ref);
     };
 
-    pushRef(resolvedDefault);
+    if (resolvedDefault) {
+      pushRef(resolvedDefault);
+    }
 
     const modelConfig = params.cfg.agents?.defaults?.model;
     const modelFallbacks = modelConfig && typeof modelConfig === "object" ? (modelConfig.fallbacks ?? []) : [];
@@ -175,7 +174,7 @@ function buildModelPickerCatalog(params: {
   }
 
   // Ensure the configured default is always present (even when no allowlist).
-  if (resolvedDefault.model) {
+  if (resolvedDefault?.model) {
     push({
       provider: resolvedDefault.provider,
       id: resolvedDefault.model,
@@ -194,7 +193,8 @@ export async function maybeHandleModelDirectiveInfo(params: {
   provider: string;
   model: string;
   defaultProvider: string;
-  defaultModel: string;
+  /** The route's model; undefined when the route names none (no provider connected). */
+  defaultModel: string | undefined;
   aliasIndex: ModelAliasIndex;
   allowedModelCatalog: Array<{ provider: string; id?: string; name?: string }>;
   resetModelOverride: boolean;
@@ -221,7 +221,6 @@ export async function maybeHandleModelDirectiveInfo(params: {
   const pickerCatalog = buildModelPickerCatalog({
     cfg: params.cfg,
     defaultProvider: params.defaultProvider,
-    defaultModel: params.defaultModel,
     aliasIndex: params.aliasIndex,
     allowedModelCatalog: params.allowedModelCatalog,
   });
@@ -298,7 +297,7 @@ export async function maybeHandleModelDirectiveInfo(params: {
     sessionEntry: params.sessionEntry,
   });
   const current = modelRefs.selected.label;
-  const defaultLabel = `${params.defaultProvider}/${params.defaultModel}`;
+  const defaultLabel = params.defaultModel ? `${params.defaultProvider}/${params.defaultModel}` : "none";
   const lines = [
     `Current: ${current}${modelRefs.activeDiffers ? " (selected)" : ""}`,
     modelRefs.activeDiffers ? `Active: ${modelRefs.active.label} (runtime)` : null,
@@ -380,7 +379,8 @@ export function resolveModelSelectionFromDirective(params: {
   cfg: EasyConfig;
   agentDir: string;
   defaultProvider: string;
-  defaultModel: string;
+  /** The route's model; undefined when the route names none (no provider connected). */
+  defaultModel: string | undefined;
   aliasIndex: ModelAliasIndex;
   allowedModelKeys: Set<string>;
   allowedModelCatalog: Array<{ provider: string; id?: string; name?: string }>;

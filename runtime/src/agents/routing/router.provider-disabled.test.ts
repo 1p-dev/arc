@@ -53,8 +53,8 @@ function primeCatalog(): void {
   };
 }
 
-function chainOf(route: { primary: { provider: string; model: string }; fallbacks: string[] }) {
-  return [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+function chainOf(route: { primary?: { provider: string; model: string }; fallbacks: string[] }) {
+  return [...(route.primary ? [`${route.primary.provider}/${route.primary.model}`] : []), ...route.fallbacks];
 }
 
 describe("an operator-disabled provider is disabled by every connection signal", () => {

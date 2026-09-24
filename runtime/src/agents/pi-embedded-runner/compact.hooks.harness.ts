@@ -622,9 +622,18 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../defaults.js", () => ({
-    DEFAULT_MODEL: "fake-model",
     DEFAULT_PROVIDER: "openai",
     DEFAULT_CONTEXT_TOKENS: 128_000,
+  }));
+
+  // These suites compact without naming a model, as a caller does that leaves
+  // it to the router: this stands in for the router's default, a fake model.
+  vi.doMock("../model-selection.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../model-selection.js")>()),
+    resolveRunModelRef: (params: { provider?: string; model?: string }) => ({
+      provider: params.provider?.trim() || "openai",
+      model: params.model?.trim() || "fake-model",
+    }),
   }));
 
   vi.doMock("../utils.js", () => ({

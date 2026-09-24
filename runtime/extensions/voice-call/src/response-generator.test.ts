@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { fixtureModel } from "../../../test/helpers/models.js";
 import { VoiceCallConfigSchema } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
 import { generateVoiceResponse } from "./response-generator.js";
@@ -10,9 +11,10 @@ function createAgentRuntime(payloads: Array<Record<string, unknown>>) {
   }));
 
   const runtime = {
-    defaults: {
-      provider: "together",
-      model: "Qwen/Qwen2.5-7B-Instruct-Turbo",
+    // The instance default, read when asked: a fixture model, no real id.
+    resolveDefaultModelRef: () => {
+      const model = fixtureModel("api-flagship");
+      return { provider: model.provider, model: model.id };
     },
     resolveAgentDir: () => "/tmp/openclaw/agents/main",
     resolveAgentWorkspaceDir: () => "/tmp/openclaw/workspace/main",

@@ -45,7 +45,7 @@ import {
   type AuthProbeSummary,
 } from "./list.probe.js";
 import { loadModelsConfig } from "./load-config.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER, ensureFlagCompatibility, resolveKnownAgentId } from "./shared.js";
+import { DEFAULT_PROVIDER, ensureFlagCompatibility, resolveKnownAgentId } from "./shared.js";
 
 export async function modelsStatusCommand(
   opts: {
@@ -72,17 +72,11 @@ export async function modelsStatusCommand(
   const agentDir = agentId ? resolveAgentDir(cfg, agentId) : resolveEasyCodingAgentDir();
   const agentModelPrimary = agentId ? resolveAgentExplicitModelPrimary(cfg, agentId) : undefined;
   const agentFallbacksOverride = agentId ? resolveAgentModelFallbacksOverride(cfg, agentId) : undefined;
-  const resolved = agentId
-    ? resolveDefaultModelForAgent({ cfg, agentId })
-    : resolveConfiguredModelRef({
-        cfg,
-        defaultProvider: DEFAULT_PROVIDER,
-        defaultModel: DEFAULT_MODEL,
-      });
+  const resolved = agentId ? resolveDefaultModelForAgent({ cfg, agentId }) : resolveConfiguredModelRef({ cfg });
 
   const rawDefaultsModel = resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model) ?? "";
   const rawModel = agentModelPrimary ?? rawDefaultsModel;
-  const resolvedLabel = `${resolved.provider}/${resolved.model}`;
+  const resolvedLabel = resolved ? `${resolved.provider}/${resolved.model}` : "none (no provider connected)";
   const defaultLabel = rawModel || resolvedLabel;
   const defaultsFallbacks = resolveAgentModelFallbackValues(cfg.agents?.defaults?.model);
   const fallbacks = agentFallbacksOverride ?? defaultsFallbacks;

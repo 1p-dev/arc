@@ -15,6 +15,11 @@ export async function warnIfModelConfigLooksOff(
     cfg: config,
     agentId: options?.agentId,
   });
+  if (!ref) {
+    // Nothing routes yet (no provider connected): no model to check.
+    await prompter.note("No model provider is connected yet, so no model is selected.", "Model check");
+    return;
+  }
   const warnings: string[] = [];
   // Pin the runtime config snapshot before the catalogue is built. Curated
   // registration reads the operator's cloud-ollama key from the snapshot as its

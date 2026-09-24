@@ -1,4 +1,3 @@
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { resolveConfiguredModelRef } from "../agents/model-selection.js";
 import type { SkillCommandSpec } from "../agents/skills.js";
 import { isCommandFlagEnabled } from "../config/commands.js";
@@ -270,19 +269,13 @@ export function buildCommandTextFromArgs(command: ChatCommandDefinition, args?: 
   return buildCommandText(commandName, serializeCommandArgs(command, args));
 }
 
+/** The router's default model for choice menus; both absent with no provider connected. */
 function resolveDefaultCommandContext(cfg?: EasyConfig): {
-  provider: string;
-  model: string;
+  provider?: string;
+  model?: string;
 } {
-  const resolved = resolveConfiguredModelRef({
-    cfg: cfg ?? ({} as EasyConfig),
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
-  return {
-    provider: resolved.provider ?? DEFAULT_PROVIDER,
-    model: resolved.model ?? DEFAULT_MODEL,
-  };
+  const resolved = resolveConfiguredModelRef({ cfg: cfg ?? ({} as EasyConfig) });
+  return { provider: resolved?.provider, model: resolved?.model };
 }
 
 export type ResolvedCommandArgChoice = { value: string; label: string };

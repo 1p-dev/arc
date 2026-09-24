@@ -1484,7 +1484,7 @@ export const registerTelegramHandlers = ({
               agentId: sessionState.agentId,
             });
             const isDefaultSelection =
-              selection.provider === resolvedDefault.provider && selection.model === resolvedDefault.model;
+              selection.provider === resolvedDefault?.provider && selection.model === resolvedDefault?.model;
 
             // Single-key, so a single-key write (#735). The mutator only ever
             // touched `store[sessionState.sessionKey]`; reading and rewriting

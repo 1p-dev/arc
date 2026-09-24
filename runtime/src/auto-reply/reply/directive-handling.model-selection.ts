@@ -48,7 +48,8 @@ export function resolveModelSelectionFromDirective(params: {
   cfg: EasyConfig;
   agentDir: string;
   defaultProvider: string;
-  defaultModel: string;
+  /** The route's model; undefined when the route names none (no provider connected). */
+  defaultModel: string | undefined;
   aliasIndex: ModelAliasIndex;
   allowedModelKeys: Set<string>;
   allowedModelCatalog: Array<{ provider: string; id?: string; name?: string }>;

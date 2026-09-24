@@ -2,7 +2,6 @@ import type { EasyConfig } from "../../config/config.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
 import type { ModelRoutingConfig, RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import { emitRouteEvent } from "./events.js";
 import { readRoutingTable, writeRoutingTable } from "./store.js";
 
@@ -46,22 +45,25 @@ function hasLegacyFallbackOverride(model: AgentModelConfig | undefined): boolean
 
 const LEGACY_IMPLICIT_SAFE_PROVIDERS = new Set(["anthropic", "openai-codex"]);
 
-/** Reproduce the pre-router primary when legacy config supplied no primary. */
-function legacyImplicitPrimary(cfg: EasyConfig): string {
+/**
+ * The pre-router primary when legacy config supplied fallbacks but no
+ * primary: the first model of a configured subscription provider. Undefined
+ * when there is none; the migration then carries only the fallbacks and
+ * invents no primary, and the router's implicit chain supplies the lead.
+ */
+function legacyImplicitPrimary(cfg: EasyConfig): string | undefined {
   const providers = cfg.models?.providers;
-  if (providers && typeof providers === "object" && !providers[DEFAULT_PROVIDER]) {
-    const safeProvider = Object.entries(providers).find(
-      ([providerId, providerCfg]) =>
-        LEGACY_IMPLICIT_SAFE_PROVIDERS.has(providerId) &&
-        Array.isArray(providerCfg?.models) &&
-        typeof providerCfg.models[0]?.id === "string" &&
-        providerCfg.models[0].id.trim(),
-    );
-    if (safeProvider) {
-      return `${safeProvider[0]}/${safeProvider[1].models[0].id.trim()}`;
-    }
+  if (!providers || typeof providers !== "object") {
+    return undefined;
   }
-  return `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+  const safeProvider = Object.entries(providers).find(
+    ([providerId, providerCfg]) =>
+      LEGACY_IMPLICIT_SAFE_PROVIDERS.has(providerId) &&
+      Array.isArray(providerCfg?.models) &&
+      typeof providerCfg.models[0]?.id === "string" &&
+      providerCfg.models[0].id.trim(),
+  );
+  return safeProvider ? `${safeProvider[0]}/${safeProvider[1].models[0].id.trim()}` : undefined;
 }
 
 /** True when the config still carries any legacy model keys worth migrating. */
@@ -79,7 +81,7 @@ export function buildMigratedRoutingTable(cfg: EasyConfig): ModelRoutingConfig {
     ? (legacyPrimary(defaults) ?? legacyImplicitPrimary(cfg))
     : undefined;
   const defaultFallbacks = legacyFallbacks(defaults);
-  const defaultChain = effectiveDefaultPrimary ? [effectiveDefaultPrimary, ...defaultFallbacks] : [];
+  const defaultChain = effectiveDefaultPrimary ? [effectiveDefaultPrimary, ...defaultFallbacks] : defaultFallbacks;
 
   const rules: RoutingRule[] = [];
   for (const entry of cfg.agents?.list ?? []) {

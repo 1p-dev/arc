@@ -149,7 +149,7 @@ describe("a payload model is strict about PERMISSION", () => {
 
     const result = await expectSelected({ payload: agentTurn({ model: PERMITTED }) }, PERMITTED);
     const chain = [
-      `${result.ok && result.route?.primary.provider}/${result.ok && result.route?.primary.model}`,
+      `${result.ok && result.route?.primary?.provider}/${result.ok && result.route?.primary?.model}`,
       ...((result.ok && result.route?.fallbacks) || []),
     ];
     expect(chain).toContain(ALSO_PERMITTED);

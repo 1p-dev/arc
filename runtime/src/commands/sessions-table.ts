@@ -1,4 +1,3 @@
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { resolveConfiguredModelRef } from "../agents/model-selection.js";
 import type { SessionEntry } from "../config/sessions.js";
 import type { EasyConfig } from "../config/types.easy.js";
@@ -32,7 +31,8 @@ export type SessionDisplayRow = {
 };
 
 export type SessionDisplayDefaults = {
-  model: string;
+  /** The router's default model; absent with no provider connected. */
+  model?: string;
 };
 
 export const SESSION_KEY_PAD = 26;
@@ -82,14 +82,8 @@ export function toSessionDisplayRows(store: Record<string, SessionEntry>): Sessi
 }
 
 export function resolveSessionDisplayDefaults(cfg: EasyConfig): SessionDisplayDefaults {
-  const resolved = resolveConfiguredModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
-  return {
-    model: resolved.model ?? DEFAULT_MODEL,
-  };
+  const resolved = resolveConfiguredModelRef({ cfg });
+  return resolved ? { model: resolved.model } : {};
 }
 
 export function resolveSessionDisplayModel(
@@ -98,7 +92,8 @@ export function resolveSessionDisplayModel(
   defaults: SessionDisplayDefaults,
 ): string {
   const resolved = resolveSessionModelRef(cfg, row, parseAgentSessionKey(row.key)?.agentId);
-  return resolved.model ?? defaults.model;
+  // "-" in the table when nothing names a model (no provider connected).
+  return resolved.model ?? defaults.model ?? "-";
 }
 
 function truncateSessionKey(key: string): string {

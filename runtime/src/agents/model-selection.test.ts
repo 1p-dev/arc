@@ -6,6 +6,7 @@ import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED, curatedSuccessor } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
+import { DEFAULT_PROVIDER } from "./defaults.js";
 import {
   buildAllowedModelSet,
   buildConfiguredModelCatalog,
@@ -18,6 +19,7 @@ import {
   modelKey,
   resolveAllowedModelRef,
   resolveConfiguredModelRef,
+  resolveRunModelRef,
   resolveThinkingDefault,
   resolveModelRefFromString,
 } from "./model-selection.js";
@@ -116,11 +118,7 @@ function createProviderWithModelsConfig(provider: string, models: Array<Record<s
 }
 
 function resolveConfiguredRefForTest(cfg: Partial<EasyConfig>) {
-  return resolveConfiguredModelRef({
-    cfg: cfg as EasyConfig,
-    defaultProvider: "anthropic",
-    defaultModel: "claude-opus-4-6",
-  });
+  return resolveConfiguredModelRef({ cfg: cfg as EasyConfig });
 }
 
 describe("model-selection", () => {
@@ -740,23 +738,16 @@ describe("model-selection", () => {
       // Bare model ids in a routing chain resolve via parseModelRef's default
       // provider (anthropic). The old config-time warning path went away with
       // the legacy keys; the router announces compile problems once instead.
-      seedRoutingStore({ default: { models: ["claude-3-5-sonnet"] } });
-      const result = resolveConfiguredModelRef({
-        cfg: {} as EasyConfig,
-        defaultProvider: "google",
-        defaultModel: "gemini-pro",
-      });
-      expect(result).toEqual({ provider: "anthropic", model: "claude-3-5-sonnet" });
+      seedRoutingStore({ default: { models: ["bare-model-id"] } });
+      const result = resolveConfiguredModelRef({ cfg: {} as EasyConfig });
+      expect(result).toEqual({ provider: DEFAULT_PROVIDER, model: "bare-model-id" });
     });
 
-    it("should use default provider/model if config is empty", () => {
+    it("answers no model when nothing is configured and no provider is connected", () => {
+      // There is no default model written in code: with nothing routed and no
+      // provider connected the router names none, and a turn refuses.
       const cfg: Partial<EasyConfig> = {};
-      const result = resolveConfiguredModelRef({
-        cfg: cfg as EasyConfig,
-        defaultProvider: "openai",
-        defaultModel: "gpt-4",
-      });
-      expect(result).toEqual({ provider: "openai", model: "gpt-4" });
+      expect(resolveConfiguredModelRef({ cfg: cfg as EasyConfig })).toBeUndefined();
     });
 
     it("should prefer a safelisted configured provider when default provider is not in models.providers", () => {
@@ -848,27 +839,53 @@ describe("model-selection", () => {
           maxTokens: 4096,
         },
       ]);
+      // Connected (a key on the row): a keyless curated row alone is not a
+      // connection, and there is no platform default to fall back on.
+      (cfg.models!.providers!.anthropic as { apiKey?: string }).apiKey = "test-key"; // pragma: allowlist secret
       const result = resolveConfiguredRefForTest(cfg);
       expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
     });
 
-    it("should fall back to hardcoded default when no custom providers have models", () => {
+    it("answers no model when no configured provider has a model", () => {
       const cfg = createProviderWithModelsConfig("empty-provider", []);
-      const result = resolveConfiguredRefForTest(cfg);
-      expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+      expect(resolveConfiguredRefForTest(cfg)).toBeUndefined();
     });
 
-    it("skips unparseable chain entries and falls back to the caller default", () => {
+    it("skips unparseable chain entries and, with nothing else routed, names no model", () => {
       // "openai/" cannot resolve to a model ref; the router skips it at
-      // compile time (announced once via route.compile log) and, with nothing
-      // else configured, the caller's stated default answers.
+      // compile time (announced once via route.compile log), and with nothing
+      // else configured and no provider connected there is no model at all.
       seedRoutingStore({ default: { models: ["openai/"] } });
-      const result = resolveConfiguredModelRef({
-        cfg: {} as EasyConfig,
-        defaultProvider: "anthropic",
-        defaultModel: "claude-opus-4-6",
+      expect(resolveConfiguredModelRef({ cfg: {} as EasyConfig })).toBeUndefined();
+    });
+  });
+
+  describe("resolveRunModelRef", () => {
+    // Fixture-shaped fake ids: this is about filling halves, not about a row.
+    it("takes the model a run was handed as it is", () => {
+      seedRoutingStore({ default: { models: ["routed-provider/routed-model"] } });
+      expect(resolveRunModelRef({ cfg: {} as EasyConfig, provider: "given", model: "given-model" })).toEqual({
+        provider: "given",
+        model: "given-model",
       });
-      expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+    });
+
+    it("fills a half the run left empty from the router's default", () => {
+      seedRoutingStore({ default: { models: ["routed-provider/routed-model"] } });
+      expect(resolveRunModelRef({ cfg: {} as EasyConfig, provider: "  " })).toEqual({
+        provider: "routed-provider",
+        model: "routed-model",
+      });
+      expect(resolveRunModelRef({ cfg: {} as EasyConfig, provider: "given" })).toEqual({
+        provider: "given",
+        model: "routed-model",
+      });
+    });
+
+    it("names no model when neither the run nor the router does", () => {
+      seedRoutingStore({});
+      expect(resolveRunModelRef({ cfg: {} as EasyConfig })).toBeUndefined();
+      expect(resolveRunModelRef({ cfg: undefined, provider: "given" })).toBeUndefined();
     });
   });
 

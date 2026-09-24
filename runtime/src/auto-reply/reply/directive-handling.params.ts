@@ -17,7 +17,8 @@ export type HandleDirectiveOnlyCoreParams = {
   elevatedFailures?: Array<{ gate: string; key: string }>;
   messageProviderKey?: string;
   defaultProvider: string;
-  defaultModel: string;
+  /** The route's model; undefined when the route names none (no provider connected). */
+  defaultModel: string | undefined;
   aliasIndex: ModelAliasIndex;
   allowedModelKeys: Set<string>;
   allowedModelCatalog: Awaited<ReturnType<typeof import("../../agents/model-catalog.js").loadModelCatalog>>;

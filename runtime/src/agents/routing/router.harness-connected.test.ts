@@ -56,7 +56,7 @@ describe("connected-provider filter and the test harness", () => {
 
     const route = resolveRoute({ cfg: CFG, context: { agentId: "harness-probe" } });
 
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(HARNESS_PRIMARY);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(HARNESS_PRIMARY);
     expect(route.fallbacks).toContain(HARNESS_FALLBACK);
   });
 
@@ -68,6 +68,6 @@ describe("connected-provider filter and the test harness", () => {
     const route = resolveRoute({ cfg: CFG, context: { agentId: "harness-probe" } });
 
     expect(route.fallbacks).not.toContain(HARNESS_FALLBACK);
-    expect(`${route.primary.provider}/${route.primary.model}`).not.toBe(HARNESS_PRIMARY);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).not.toBe(HARNESS_PRIMARY);
   });
 });

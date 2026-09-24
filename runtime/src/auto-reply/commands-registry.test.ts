@@ -415,8 +415,10 @@ describe("commands registry args", () => {
     } | null;
     expect(seenChoice?.commandKey).toBe("think");
     expect(seenChoice?.argName).toBe("level");
-    expect(seenChoice?.provider).toBeTruthy();
-    expect(seenChoice?.model).toBeTruthy();
+    // Nothing routed and no provider connected: the context names no model,
+    // rather than one written in code.
+    expect(seenChoice?.provider).toBeUndefined();
+    expect(seenChoice?.model).toBeUndefined();
   });
 
   it("does not show menus when args were provided as raw text only", () => {

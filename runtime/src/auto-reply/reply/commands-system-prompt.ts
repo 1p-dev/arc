@@ -90,7 +90,8 @@ export async function resolveCommandsSystemPromptBundle(
     cfg: params.cfg,
     agentId: sessionAgentId,
   });
-  const defaultModelLabel = `${defaultModelRef.provider}/${defaultModelRef.model}`;
+  // Absent when the router has no model (no provider connected).
+  const defaultModelLabel = defaultModelRef ? `${defaultModelRef.provider}/${defaultModelRef.model}` : undefined;
   const { runtimeInfo, userTimezone, userTime, userTimeFormat } = buildSystemPromptParams({
     config: params.cfg,
     agentId: sessionAgentId,

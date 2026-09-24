@@ -2,6 +2,25 @@ import { describe, expect, it, vi } from "vitest";
 import { logGatewayStartup } from "./server-startup-log.js";
 
 describe("gateway startup log", () => {
+  it("names no model, and does not throw, on a boot with no provider connected", () => {
+    const info = vi.fn();
+    const warn = vi.fn();
+
+    // An empty config under test: nothing routes and nothing is connected, so
+    // there is no model to name, and no model written in code stands in.
+    expect(() =>
+      logGatewayStartup({
+        cfg: {},
+        bindHost: "127.0.0.1",
+        port: 18789,
+        log: { info, warn },
+        isNixMode: false,
+      }),
+    ).not.toThrow();
+
+    expect(info).toHaveBeenCalledWith("agent model: none (no provider connected)", expect.anything());
+  });
+
   it("warns when dangerous config flags are enabled", () => {
     const info = vi.fn();
     const warn = vi.fn();

@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
 import { clearRuntimeConfigSnapshot, getRuntimeConfigSnapshot } from "../config/config.js";
 
 // Capture the runtime config snapshot AS THE CATALOGUE IS BUILT. That is the
@@ -45,6 +48,14 @@ describe("CLI paths that build a model catalogue pin the config snapshot first",
   });
 
   it("warnIfModelConfigLooksOff exposes it too", async () => {
+    // The check builds the catalogue only when a model is selected, and the
+    // default model is the router's: route the provider's recommended row.
+    writeRoutingTable({ default: { models: [realCatalogue.recommended("cloud-ollama").ref] } });
+    flushRouterCaches();
+    onTestFinished(() => {
+      closeRoutingStore();
+      flushRouterCaches();
+    });
     const { warnIfModelConfigLooksOff } = await import("./auth-choice.model-check.js");
     await warnIfModelConfigLooksOff(cfg, {
       note: async () => {},

@@ -403,12 +403,24 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
 
   vi.doMock("../defaults.js", () => ({
     DEFAULT_CONTEXT_TOKENS: 200000,
-    DEFAULT_MODEL: "test-model",
     DEFAULT_PROVIDER: "anthropic",
+  }));
+
+  // These suites run without naming a model, as a caller does that leaves it
+  // to the router: this stands in for the router's default, a fake model.
+  vi.doMock("../model-selection.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../model-selection.js")>()),
+    resolveRunModelRef: (params: { provider?: string; model?: string }) => ({
+      provider: params.provider?.trim() || "anthropic",
+      model: params.model?.trim() || "test-model",
+    }),
   }));
 
   vi.doMock("../failover-error.js", () => ({
     FailoverError: class extends Error {},
+    // run.ts raises the no-provider refusal through model-fallback-failure,
+    // which reads this; none of these suites runs without a model.
+    isFailoverError: vi.fn(() => false),
     coerceToFailoverError: mockedCoerceToFailoverError,
     describeFailoverError: mockedDescribeFailoverError,
     resolveFailoverStatus: mockedResolveFailoverStatus,

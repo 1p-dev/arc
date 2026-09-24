@@ -158,9 +158,9 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
   let catalog: ModelCatalogEntry[] = [];
   try {
     catalog = await loadModelCatalog({ config: cfg });
-    const entry = findModelInCatalog(catalog, defaultModel.provider, defaultModel.model);
+    const entry = defaultModel ? findModelInCatalog(catalog, defaultModel.provider, defaultModel.model) : undefined;
     const supportsVision = modelSupportsVision(entry);
-    if (supportsVision) {
+    if (defaultModel && supportsVision) {
       activeModel = { provider: defaultModel.provider, model: defaultModel.model };
     }
   } catch {

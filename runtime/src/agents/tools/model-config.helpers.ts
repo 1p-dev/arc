@@ -1,7 +1,6 @@
 import type { EasyConfig } from "../../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import { hasStaticProviderAuth } from "../model-auth.js";
 import { resolveConfiguredModelRef } from "../model-selection.js";
 
@@ -11,16 +10,13 @@ export function hasToolModelConfig(model: ToolModelConfig | undefined): boolean 
   return Boolean(model?.primary?.trim() || (model?.fallbacks ?? []).some((entry) => entry.trim().length > 0));
 }
 
-export function resolveDefaultModelRef(cfg?: EasyConfig): { provider: string; model: string } {
-  if (cfg) {
-    const resolved = resolveConfiguredModelRef({
-      cfg,
-      defaultProvider: DEFAULT_PROVIDER,
-      defaultModel: DEFAULT_MODEL,
-    });
-    return { provider: resolved.provider, model: resolved.model };
-  }
-  return { provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL };
+/**
+ * The instance's default model, as the router resolves it; undefined without a
+ * config or with no provider connected. A tool that ranks candidates by the
+ * default's provider then ranks them by catalogue order alone.
+ */
+export function resolveDefaultModelRef(cfg?: EasyConfig): { provider: string; model: string } | undefined {
+  return cfg ? resolveConfiguredModelRef({ cfg }) : undefined;
 }
 
 export function hasAuthForProvider(params: { provider: string; agentDir?: string; cfg?: EasyConfig }): boolean {

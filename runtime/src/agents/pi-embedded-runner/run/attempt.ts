@@ -2273,7 +2273,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       cfg: params.config ?? {},
       agentId: sessionAgentId,
     });
-    const defaultModelLabel = `${defaultModelRef.provider}/${defaultModelRef.model}`;
+    // Absent when the router has no model; this run has its own either way.
+    const defaultModelLabel = defaultModelRef ? `${defaultModelRef.provider}/${defaultModelRef.model}` : undefined;
     const { runtimeInfo, userTimezone, userTime, userTimeFormat } = buildSystemPromptParams({
       config: params.config,
       agentId: sessionAgentId,

@@ -433,11 +433,13 @@ function buildModelRows(params: {
     ]),
   );
 
+  // No default (no provider connected): there is nothing to reset to.
   const resolvedDefault = params.data.resolvedDefault;
   const shouldDisableReset =
-    Boolean(parsedCurrentModel) &&
-    parsedCurrentModel?.provider === resolvedDefault.provider &&
-    parsedCurrentModel?.model === resolvedDefault.model;
+    !resolvedDefault ||
+    (Boolean(parsedCurrentModel) &&
+      parsedCurrentModel?.provider === resolvedDefault.provider &&
+      parsedCurrentModel?.model === resolvedDefault.model);
 
   const hasPendingSelection =
     Boolean(parsedPendingModel) &&
@@ -774,7 +776,8 @@ export function renderDiscordModelPickerModelsView(
     quickModels: params.quickModels,
   });
 
-  const defaultModel = `${params.data.resolvedDefault.provider}/${params.data.resolvedDefault.model}`;
+  const resolvedDefault = params.data.resolvedDefault;
+  const defaultModel = resolvedDefault ? `${resolvedDefault.provider}/${resolvedDefault.model}` : "none";
   const pendingLine = params.pendingModel
     ? `Selected: ${params.pendingModel} (press Submit)`
     : "Select a model, then press Submit.";
@@ -816,31 +819,35 @@ function formatRecentsButtonLabel(modelRef: string, suffix?: string): string {
 export function renderDiscordModelPickerRecentsView(
   params: DiscordModelPickerRecentsViewParams,
 ): DiscordModelPickerRenderedView {
-  const defaultModelRef = `${params.data.resolvedDefault.provider}/${params.data.resolvedDefault.model}`;
+  const resolvedDefault = params.data.resolvedDefault;
+  const defaultModelRef = resolvedDefault ? `${resolvedDefault.provider}/${resolvedDefault.model}` : undefined;
   const rows: DiscordModelPickerRow[] = [];
 
   // Dedupe: filter recents that match the default model.
   const dedupedQuickModels = params.quickModels.filter((modelRef) => modelRef !== defaultModelRef);
 
-  // Default model button — slot 1.
-  rows.push(
-    new Row([
-      createModelPickerButton({
-        label: formatRecentsButtonLabel(defaultModelRef, "(default)"),
-        style: ButtonStyle.Secondary,
-        customId: buildDiscordModelPickerCustomId({
-          command: params.command,
-          action: "submit",
-          view: "recents",
-          recentSlot: 1,
-          provider: params.provider,
-          page: params.page,
-          providerPage: params.providerPage,
-          userId: params.userId,
+  // Default model button — slot 1. With no default (no provider connected)
+  // slot 1 is left empty, so the recents keep their slots.
+  if (defaultModelRef) {
+    rows.push(
+      new Row([
+        createModelPickerButton({
+          label: formatRecentsButtonLabel(defaultModelRef, "(default)"),
+          style: ButtonStyle.Secondary,
+          customId: buildDiscordModelPickerCustomId({
+            command: params.command,
+            action: "submit",
+            view: "recents",
+            recentSlot: 1,
+            provider: params.provider,
+            page: params.page,
+            providerPage: params.providerPage,
+            userId: params.userId,
+          }),
         }),
-      }),
-    ]),
-  );
+      ]),
+    );
+  }
 
   // Recent model buttons — slot 2+.
   for (let i = 0; i < dedupedQuickModels.length; i++) {

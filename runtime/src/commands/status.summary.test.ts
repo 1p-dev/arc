@@ -12,6 +12,8 @@ vi.mock("./status.summary.runtime.js", () => ({
       model: "gpt-5.2",
     })),
     resolveContextTokensForModel: vi.fn(() => 200_000),
+    // No routed default in these cases; the configured model answers.
+    resolveRoutedDefaultModelRef: vi.fn(() => undefined),
   },
 }));
 
@@ -61,7 +63,10 @@ vi.mock("../routing/session-key.js", () => ({
   parseAgentSessionKey: vi.fn(() => null),
 }));
 
-vi.mock("../version.js", () => ({
+vi.mock("../version.js", async (importOriginal) => ({
+  // The rest of the module stays real: the router's default model reads the
+  // catalogue, which reads the running version.
+  ...(await importOriginal<typeof import("../version.js")>()),
   resolveRuntimeServiceVersion: vi.fn(() => "2026.3.8"),
 }));
 

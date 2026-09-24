@@ -1,4 +1,5 @@
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_CONTEXT_TOKENS, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { resolveConfiguredModelRef } from "../agents/model-selection.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import type { EasyConfig } from "../config/types.js";
@@ -51,9 +52,8 @@ function resolveStatusModelRefFromRaw(params: {
 function resolveConfiguredStatusModelRef(params: {
   cfg: EasyConfig;
   defaultProvider: string;
-  defaultModel: string;
   agentId?: string;
-}): { provider: string; model: string } {
+}): { provider: string; model: string } | undefined {
   const agentRawModel = params.agentId
     ? resolveAgentModelPrimaryValue(params.cfg.agents?.list?.find((entry) => entry?.id === params.agentId)?.model)
     : undefined;
@@ -98,7 +98,9 @@ function resolveConfiguredStatusModelRef(params: {
     }
   }
 
-  return { provider: params.defaultProvider, model: params.defaultModel };
+  // Nothing configured names a model: the router's default, and none with no
+  // provider connected.
+  return resolveConfiguredModelRef({ cfg: params.cfg });
 }
 
 function resolveConfiguredProviderContextWindow(
@@ -149,16 +151,15 @@ function resolveSessionModelRef(
   cfg: EasyConfig,
   entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   agentId?: string,
-): { provider: string; model: string } {
+): { provider?: string; model?: string } {
   const resolved = resolveConfiguredStatusModelRef({
     cfg,
     defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
     agentId,
   });
 
-  let provider = resolved.provider;
-  let model = resolved.model;
+  let provider = resolved?.provider;
+  let model = resolved?.model;
   const runtimeModel = entry?.model?.trim();
   const runtimeProvider = entry?.modelProvider?.trim();
   if (runtimeModel) {
@@ -216,8 +217,14 @@ function resolveContextTokensForModel(params: {
   return typeof cap === "number" && cap > 0 && cap < window ? cap : window;
 }
 
+/** The router's default model; undefined with no provider connected. */
+function resolveRoutedDefaultModelRef(cfg: EasyConfig): { provider: string; model: string } | undefined {
+  return resolveConfiguredModelRef({ cfg });
+}
+
 export const statusSummaryRuntime = {
   resolveContextTokensForModel,
   classifySessionKey,
+  resolveRoutedDefaultModelRef,
   resolveSessionModelRef,
 };

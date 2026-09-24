@@ -1,5 +1,8 @@
 import type { Mock } from "vitest";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
 import type { PluginCompatibilityNotice } from "../plugins/status.js";
 import { captureEnv } from "../test-utils/env.js";
 
@@ -483,6 +486,14 @@ describe("statusCommand", () => {
     (runtime.error as Mock<(...args: unknown[]) => void>).mockClear();
   });
 
+  it("reports no default model when nothing is routed", async () => {
+    closeRoutingStore();
+    flushRouterCaches();
+    await statusCommand({ json: true }, runtime as never);
+    const payload = JSON.parse(String(runtimeLogMock.mock.calls[0]?.[0]));
+    expect(payload.sessions.defaults.model).toBeNull();
+  });
+
   it("prints JSON when requested", async () => {
     mocks.hasPotentialConfiguredChannels.mockReturnValue(false);
     mocks.buildPluginCompatibilityNotices.mockReturnValue([
@@ -494,7 +505,16 @@ describe("statusCommand", () => {
           "still uses legacy before_agent_start; keep regression coverage on this plugin, and prefer before_model_resolve/before_prompt_build for new work.",
       },
     ]);
-    await statusCommand({ json: true }, runtime as never);
+    // The default model is the router's (no model is written in code): seed a default chain.
+    const routed = realCatalogue.recommended("anthropic");
+    writeRoutingTable({ default: { models: [routed.ref] } });
+    flushRouterCaches();
+    try {
+      await statusCommand({ json: true }, runtime as never);
+    } finally {
+      closeRoutingStore();
+      flushRouterCaches();
+    }
     const payload = JSON.parse(String(runtimeLogMock.mock.calls[0]?.[0]));
     expect(payload.linkChannel).toBeUndefined();
     expect(payload.memory).toBeNull();
@@ -502,7 +522,7 @@ describe("statusCommand", () => {
     expect(payload.memoryPlugin.slot).toBe("memory-core");
     expect(payload.sessions.count).toBe(1);
     expect(payload.sessions.paths).toContain("/tmp/sessions.json");
-    expect(payload.sessions.defaults.model).toBeTruthy();
+    expect(payload.sessions.defaults.model).toBe(routed.id);
     expect(payload.sessions.defaults.contextTokens).toBeGreaterThan(0);
     expect(payload.sessions.recent[0].percentUsed).toBe(50);
     expect(payload.sessions.recent[0].cacheRead).toBe(2_000);

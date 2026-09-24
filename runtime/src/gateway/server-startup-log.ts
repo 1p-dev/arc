@@ -1,5 +1,4 @@
 import chalk from "chalk";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { resolveConfiguredModelRef } from "../agents/model-selection.js";
 import type { loadConfig } from "../config/config.js";
 import { getResolvedLoggerSettings } from "../logging.js";
@@ -14,12 +13,10 @@ export function logGatewayStartup(params: {
   log: { info: (msg: string, meta?: Record<string, unknown>) => void; warn: (msg: string) => void };
   isNixMode: boolean;
 }) {
-  const { provider: agentProvider, model: agentModel } = resolveConfiguredModelRef({
-    cfg: params.cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
-  const modelRef = `${agentProvider}/${agentModel}`;
+  // With no provider connected there is no model to name: the line says so
+  // rather than naming one written in code.
+  const agentModel = resolveConfiguredModelRef({ cfg: params.cfg });
+  const modelRef = agentModel ? `${agentModel.provider}/${agentModel.model}` : "none (no provider connected)";
   params.log.info(`agent model: ${modelRef}`, {
     consoleMessage: `agent model: ${chalk.whiteBright(modelRef)}`,
   });

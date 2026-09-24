@@ -1,7 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { writeRoutingTable } from "../agents/routing/store.js";
 import type { EasyConfig } from "../config/config.js";
 import { type SessionEntry, SessionStore } from "../config/sessions.js";
 import type { CronJob } from "./types.js";
@@ -40,17 +43,29 @@ export async function writeSessionStoreEntries(
   return storePath;
 }
 
+/** The model the cron fixtures run on: a connected provider's recommended row, read by role. */
+export const CRON_TEST_MODEL_REF = realCatalogue.recommended("anthropic").ref;
+
 export function makeCfg(home: string, storePath: string, overrides: Partial<EasyConfig> = {}): EasyConfig {
   const base: EasyConfig = {
     agents: {
       defaults: {
-        model: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`,
+        model: CRON_TEST_MODEL_REF,
         workspace: path.join(home, "openclaw"),
       },
     },
     session: { store: storePath, mainKey: "main" },
   } as EasyConfig;
-  return { ...base, ...overrides };
+  const cfg = { ...base, ...overrides };
+  // The router reads the chain from its store, and the legacy
+  // agents.defaults.model key is migrated only at gateway boot: replay that
+  // migration for the fixture. A fixture that names no model routes to the
+  // test model, as an instance with that provider connected would; there is
+  // no platform default model to fall back on.
+  const table = buildMigratedRoutingTable(cfg);
+  flushRouterCaches();
+  writeRoutingTable(table.default ? table : { ...table, default: { models: [CRON_TEST_MODEL_REF] } });
+  return cfg;
 }
 
 export function makeJob(payload: CronJob["payload"]): CronJob {

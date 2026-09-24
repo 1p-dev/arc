@@ -58,8 +58,8 @@ function catalogueRows() {
   ];
 }
 
-function chainOf(route: { primary: { provider: string; model: string }; fallbacks: string[] }) {
-  return [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+function chainOf(route: { primary?: { provider: string; model: string }; fallbacks: string[] }) {
+  return [...(route.primary ? [`${route.primary.provider}/${route.primary.model}`] : []), ...route.fallbacks];
 }
 
 describe("the three availability facts behind one table", () => {

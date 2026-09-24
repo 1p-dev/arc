@@ -209,7 +209,7 @@ export function resolveAgentExplicitModelPrimary(cfg: EasyConfig, agentId: strin
 
 export function resolveAgentEffectiveModelPrimary(cfg: EasyConfig, agentId: string): string | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
-  return route.source === "platform" ? undefined : `${route.primary.provider}/${route.primary.model}`;
+  return route.source === "platform" || !route.primary ? undefined : `${route.primary.provider}/${route.primary.model}`;
 }
 
 // Backward-compatible alias. Prefer explicit/effective helpers at new call sites.
@@ -291,8 +291,7 @@ export function resolveRunModelChain(params: {
       sessionId: params.sessionKey ?? undefined,
     },
   });
-  const primary =
-    route.primary.provider && route.primary.model ? `${route.primary.provider}/${route.primary.model}` : null;
+  const primary = route.primary ? `${route.primary.provider}/${route.primary.model}` : null;
   const chain = primary ? [primary, ...route.fallbacks] : [...route.fallbacks];
   return [...new Set(chain)];
 }

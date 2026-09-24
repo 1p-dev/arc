@@ -61,6 +61,11 @@ function isTextContentBlock(block: { type: string }): block is TextContent {
 export async function completeSimpleText(params: SimpleCompletionParams): Promise<string | null> {
   const { message, cfg, agentId, agentDir, maxTokens, temperature, timeoutMs, logLabel } = params;
   const modelRef = params.modelRef ?? resolveDefaultModelForAgent({ cfg, agentId });
+  if (!modelRef) {
+    // No model to complete with: nothing routed, no provider connected.
+    logVerbose(`${logLabel}: no model to complete with (no provider connected)`);
+    return null;
+  }
   const resolved = await resolveModelAsync(modelRef.provider, modelRef.model, agentDir, cfg);
   if (!resolved.model) {
     logVerbose(`${logLabel}: failed to resolve model ${modelRef.provider}/${modelRef.model}`);

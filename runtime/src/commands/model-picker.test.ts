@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import type { EasyConfig } from "../config/config.js";
 import {
   applyModelAllowlist,
@@ -281,10 +286,21 @@ describe("applyModelAllowlist", () => {
 
 describe("applyModelFallbacksFromSelection", () => {
   // The resolved primary comes from the Model Router, not from
-  // `agents.defaults.model` (src/agents/model-selection.ts:271-294). With an
-  // empty routing store it answers with the platform defaults, so derive the
-  // key from the exported constants rather than hardcoding a model id.
-  const resolvedPrimary = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+  // `agents.defaults.model`. There is no platform default to fall back on, so
+  // the routing store's default chain names it: a provider's recommended row,
+  // read by role rather than hardcoded.
+  const resolvedPrimary = realCatalogue.recommended("anthropic").ref;
+
+  beforeEach(() => {
+    setRoutingDbPathForTests(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "model-picker-routing-")), "routing.db"));
+    flushRouterCaches();
+    writeRoutingTable({ default: { models: [resolvedPrimary] } });
+  });
+
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    flushRouterCaches();
+  });
 
   it("sets fallbacks from selection when the primary is included", () => {
     const config = {

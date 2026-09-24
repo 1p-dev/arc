@@ -48,7 +48,7 @@ describe("thinking level on chain entries", () => {
     const route = resolveRoute({ cfg: {}, context: { agentId: "main" } });
     expect(route.source).toBe("rule");
     expect(route.matchedRuleId).toBe("tiers");
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(A);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(A);
     expect(route.fallbacks).toEqual([B, C]);
     expect(route.thinking).toEqual({ [A]: "high", [B]: "medium" });
   });
@@ -65,7 +65,7 @@ describe("thinking level on chain entries", () => {
     freshStore();
     writeRoutingTable({ default: { models: [`${A}[loud]`, `${B}[low]`] } });
     const route = resolveRoute({ cfg: {}, context: {} });
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(B);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(B);
     expect(route.dropped).toEqual([{ ref: `${A}[loud]`, reason: "unparseable", wasPrimary: true }]);
     expect(route.thinking).toEqual({ [B]: "low" });
   });

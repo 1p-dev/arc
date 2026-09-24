@@ -1,4 +1,4 @@
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_CONTEXT_TOKENS, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { resolveMainSessionKey } from "../config/sessions/main-session.js";
@@ -55,10 +55,12 @@ function parseStatusModelRef(raw: string, defaultProvider: string): { provider: 
   return { provider, model };
 }
 
-function resolveConfiguredStatusModelRef(params: { cfg: EasyConfig; defaultProvider: string; defaultModel: string }): {
-  provider: string;
-  model: string;
-} {
+function resolveConfiguredStatusModelRef(params: { cfg: EasyConfig; defaultProvider: string }):
+  | {
+      provider: string;
+      model: string;
+    }
+  | undefined {
   const rawModel = resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.model) ?? "";
   if (rawModel) {
     const trimmed = rawModel.trim();
@@ -103,7 +105,8 @@ function resolveConfiguredStatusModelRef(params: { cfg: EasyConfig; defaultProvi
     }
   }
 
-  return { provider: params.defaultProvider, model: params.defaultModel };
+  // Nothing configured names a model: the caller asks the router.
+  return undefined;
 }
 
 const buildFlags = (entry?: SessionEntry): string[] => {
@@ -171,7 +174,7 @@ export async function getStatusSummary(
   } = {},
 ): Promise<StatusSummary> {
   const { includeSensitive = true } = options;
-  const { classifySessionKey, resolveContextTokensForModel, resolveSessionModelRef } =
+  const { classifySessionKey, resolveContextTokensForModel, resolveRoutedDefaultModelRef, resolveSessionModelRef } =
     await loadStatusSummaryRuntimeModule();
   const cfg = options.config ?? (await loadConfigIoModule()).loadConfig();
   const needsChannelPlugins = hasPotentialConfiguredChannels(cfg);
@@ -200,16 +203,18 @@ export async function getStatusSummary(
   const mainSessionKey = resolveMainSessionKey(cfg);
   const queuedSystemEvents = peekSystemEvents(mainSessionKey);
 
-  const resolved = resolveConfiguredStatusModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
-  const configModel = resolved.model ?? DEFAULT_MODEL;
+  // The configured model, else the router's default; none with no provider
+  // connected.
+  const resolved =
+    resolveConfiguredStatusModelRef({
+      cfg,
+      defaultProvider: DEFAULT_PROVIDER,
+    }) ?? resolveRoutedDefaultModelRef(cfg);
+  const configModel = resolved?.model;
   const configContextTokens =
     resolveContextTokensForModel({
       cfg,
-      provider: resolved.provider ?? DEFAULT_PROVIDER,
+      provider: resolved?.provider,
       model: configModel,
       contextTokensCap: cfg.agents?.defaults?.contextTokens,
       fallbackContextTokens: DEFAULT_CONTEXT_TOKENS,
@@ -236,7 +241,7 @@ export async function getStatusSummary(
         const updatedAt = entry?.updatedAt ?? null;
         const age = updatedAt ? now - updatedAt : null;
         const resolvedModel = resolveSessionModelRef(cfg, entry, opts.agentIdOverride);
-        const model = resolvedModel.model ?? configModel ?? null;
+        const model = resolvedModel.model ?? configModel;
         const contextTokens =
           resolveContextTokensForModel({
             cfg,
@@ -278,7 +283,7 @@ export async function getStatusSummary(
           totalTokensFresh,
           remainingTokens: remaining,
           percentUsed: pct,
-          model,
+          model: model ?? null,
           contextTokens,
           flags: buildFlags(entry),
         } satisfies SessionStatus;

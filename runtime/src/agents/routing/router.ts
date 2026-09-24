@@ -5,7 +5,7 @@ import type { EasyConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
+import { DEFAULT_PROVIDER } from "../defaults.js";
 import type { ModelInputType } from "../model-catalog.js";
 import {
   buildModelAliasIndex,
@@ -67,8 +67,12 @@ const log = createSubsystemLogger("model-router");
  *      role's graded, agentic-filtered models with no seeded rule. Below
  *      operator rules (they win), above the default chain.
  *   6. the store's default chain,
- *   7. platform default (DEFAULT_PROVIDER/DEFAULT_MODEL) -- also the
- *      fail-open answer when the store is empty or unavailable.
+ *   7. the implicit chain: the connected providers' recommended rows, in the
+ *      operator's provider order -- also the fail-open answer when the store
+ *      is empty or unavailable,
+ *   8. nothing: with no provider connected the route has NO model
+ *      (`source: "none"`). No model id is written here to fall back on; a
+ *      turn refuses before dispatch, and the UI shows provider setup.
  *
  * Resolution is sync (node:sqlite). The rule table compiles once into
  * `CompiledRoutes`, cached by store revision + catalogue signature. Models
@@ -101,7 +105,8 @@ export type RouteDroppedModel = {
   wasPrimary?: true;
 };
 
-export type ResolvedRoute = {
+/** A route that names a model: every tier that resolved something. */
+export type RoutedRoute = {
   primary: ModelRef;
   /** Raw "provider/model" strings, ready for runWithModelFallback's fallbacksOverride. */
   fallbacks: string[];
@@ -132,6 +137,34 @@ export type ResolvedRoute = {
    */
   restoredQuarantined?: string[];
 };
+
+/**
+ * No tier resolved a model: nothing is pinned or routed and no connected
+ * provider has a recommended row, which is an instance with no provider
+ * connected. There is deliberately no model to fall back on. A caller that
+ * needs one to run a turn refuses (the terminal failure's auth arm); a caller
+ * that only displays the default shows none. `dropped` still reports any
+ * configured chain that collapsed on the way here.
+ */
+export type NoRoute = {
+  primary?: undefined;
+  /** Always empty: there is no chain. */
+  fallbacks: string[];
+  source: "none";
+  role?: undefined;
+  matchedRuleId?: undefined;
+  voiceSpecific?: undefined;
+  dropped?: RouteDroppedModel[];
+  thinking?: undefined;
+  restoredQuarantined?: undefined;
+};
+
+export type ResolvedRoute = RoutedRoute | NoRoute;
+
+/** The route with no model, reporting any configured chain that collapsed on the way. */
+function noRoute(dropped: RouteDroppedModel[]): NoRoute {
+  return { fallbacks: [], source: "none", ...(dropped.length > 0 ? { dropped } : {}) };
+}
 
 type CompiledChain = {
   refs: ModelRef[];
@@ -759,8 +792,9 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * providers' flagships form the implicit fallback chain. Catalogue presence
  * alone does not make a provider eligible: the provider must have a config
  * connection, an enabled providers-store row, or registered auth-profile
- * metadata. Hardcoded platform constants answer only when none of those
- * connected providers has a flagship model.
+ * metadata. When none of the connected providers has a flagship model (in
+ * practice: nothing is connected) the chain is EMPTY and the route has no
+ * model at all. No model id is written in code to fall back on.
  */
 /**
  * Every provider this instance can actually dispatch to, in discovery order:
@@ -913,9 +947,6 @@ function implicitDefaultChain(
       refs.push({ provider: providerId, model: flagship });
     }
   }
-  if (refs.length === 0) {
-    refs.push({ provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL });
-  }
   return { refs, raw: refs.map((ref) => modelKey(ref.provider, ref.model)), dropped: [] };
 }
 
@@ -1014,21 +1045,21 @@ export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
 // ── Resolution ──────────────────────────────────────────────────────────────
 
 function toResolved(params: {
-  /** Guaranteed non-empty by every call site (implicitChain is never empty). */
+  /** Non-empty at every call site: each tier checks before it resolves. */
   chain: CompiledChain;
-  source: ResolvedRoute["source"];
+  source: RoutedRoute["source"];
   role?: string;
   matchedRuleId?: string;
   voiceSpecific?: boolean;
   sessionId?: string;
-}): ResolvedRoute {
+}): RoutedRoute {
   // No cooldown filter here: a cooldown is a per-ACCOUNT fact, and the account
   // is chosen below the router during auth-profile rotation. A cooled account is
   // skipped there (isProfileInCooldown); the provider is only sidelined to the
   // next model when EVERY account is cooled. See agents/cooldown + auth-profiles.
   const chain = params.chain;
   const primary = chain.refs[0];
-  const route: ResolvedRoute = {
+  const route: RoutedRoute = {
     primary,
     fallbacks: chain.raw.slice(1),
     role: params.role,
@@ -1062,7 +1093,9 @@ function toResolved(params: {
 
 /**
  * Resolve the model chain for one run. Sync, cached, never throws: with no
- * usable routing data the platform default chain answers (fail-open).
+ * usable routing data the implicit chain of connected providers answers
+ * (fail-open), and with no provider connected the answer is a route with no
+ * model (`source: "none"`), which the caller must handle.
  */
 export function resolveRoute(params: { cfg: EasyConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
@@ -1109,7 +1142,10 @@ function appendLastResortQuarantined(params: {
   if (params.retryable.size === 0 || !route.dropped?.length) {
     return route;
   }
-  const inChain = new Set([modelKey(route.primary.provider, route.primary.model), ...route.fallbacks]);
+  const inChain = new Set([
+    ...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
+    ...route.fallbacks,
+  ]);
   const candidates: string[] = [];
   for (const entry of route.dropped) {
     if (entry.reason !== "flagged_unavailable" || !params.retryable.has(entry.ref)) {
@@ -1150,6 +1186,20 @@ function appendLastResortQuarantined(params: {
       models: restored,
       where: `route:${route.source}`,
     });
+  }
+  if (!route.primary) {
+    // Nothing healthy answered at all, so the restored models are the whole
+    // chain: the first leads and the rest follow, as they would have trailed a
+    // healthy primary.
+    const [first, ...rest] = restored;
+    const slash = first.indexOf("/");
+    return {
+      primary: { provider: first.slice(0, slash), model: first.slice(slash + 1) },
+      fallbacks: rest,
+      source: "platform",
+      ...(route.dropped ? { dropped: route.dropped } : {}),
+      restoredQuarantined: restored,
+    };
   }
   return {
     ...route,
@@ -1324,6 +1374,10 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.
   const defaultDropped = defaultChain?.dropped ?? [];
+  if (implicit.refs.length === 0) {
+    // No connected provider has a model to lead with: the route names none.
+    return noRoute([...bypassed, ...defaultDropped]);
+  }
   return toResolved({
     chain: withBypassed(
       defaultDropped.length > 0 ? { ...implicit, dropped: [...defaultDropped, ...implicit.dropped] } : implicit,

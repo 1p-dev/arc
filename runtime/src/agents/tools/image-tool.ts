@@ -107,16 +107,21 @@ export function resolveImageModelConfigForTool(params: {
 
   const primary = resolveDefaultModelRef(params.cfg);
 
-  const providerVisionFromConfig = resolveProviderVisionModelFromConfig({
-    cfg: params.cfg,
-    provider: primary.provider,
-  });
+  const providerVisionFromConfig = primary
+    ? resolveProviderVisionModelFromConfig({
+        cfg: params.cfg,
+        provider: primary.provider,
+      })
+    : undefined;
   // Candidates come from the curated catalogue (capability-routed, never
   // pinned): the primary provider's image-capable flagship first, then one
   // flagship per remaining provider. buildToolModelConfigFromCandidates
   // dedupes and drops providers without credentials.
   const curatedCandidates = curatedImageModelCandidates();
   const primaryCandidates = (() => {
+    if (!primary) {
+      return [];
+    }
     if (isMinimaxVlmProvider(primary.provider)) {
       return [`${primary.provider}/${MINIMAX_VLM_MODEL_ID}`];
     }

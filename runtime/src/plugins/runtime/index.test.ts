@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { claimGatewayProcessOwnership } from "../../infra/gateway-process-context.js";
 import { requestSentryNow } from "../../infra/sentry-wake.js";
@@ -105,10 +104,11 @@ describe("plugin runtime command execution", () => {
 
   it("exposes runtime.agent host helpers", () => {
     const runtime = createPluginRuntime();
-    expect(runtime.agent.defaults).toEqual({
-      model: DEFAULT_MODEL,
-      provider: DEFAULT_PROVIDER,
-    });
+    // The default model is read when asked (the router's answer), never a
+    // constant captured at load; with nothing routed and no provider connected
+    // there is none.
+    expect("defaults" in runtime.agent).toBe(false);
+    expect(typeof runtime.agent.resolveDefaultModelRef).toBe("function");
     expect(typeof runtime.agent.runEmbeddedPiAgent).toBe("function");
     expect(typeof runtime.agent.resolveAgentDir).toBe("function");
     expect(typeof runtime.agent.session.resolveSessionFilePath).toBe("function");

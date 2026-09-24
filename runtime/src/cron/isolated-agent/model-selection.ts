@@ -1,5 +1,6 @@
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../agents/defaults.js";
+import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
+import { formatTerminalModelFailureForUser, noConnectedProviderFailure } from "../../agents/model-fallback-failure.js";
 import {
   buildModelAliasIndex,
   getModelRefStatus,
@@ -126,11 +127,13 @@ function supersedeRawModel(params: { cfg: EasyConfig; raw: string; defaultProvid
 export async function resolveCronModelSelection(
   params: ResolveCronModelSelectionParams,
 ): Promise<ResolveCronModelSelectionResult> {
-  const resolvedDefault = resolveConfiguredModelRef({
-    cfg: params.cfgWithAgentDefaults,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
+  // The router's default. Undefined with no provider connected: a job model,
+  // the gmail hook's model or the chat's pin may still name one, and the fire
+  // refuses at the end when none does.
+  const resolvedDefault = resolveConfiguredModelRef({ cfg: params.cfgWithAgentDefaults });
+  // The provider a bare id is read against: the default's, else the parse default.
+  const defaultProvider = resolvedDefault?.provider ?? DEFAULT_PROVIDER;
+  const defaultModel = resolvedDefault?.model;
   // The same resolution `resolveConfiguredModelRef` is a thin wrapper over,
   // asked again for the whole route so the per-entry thinking levels travel
   // with the selection. Cached by the router, so this is a map lookup.
@@ -211,8 +214,8 @@ export async function resolveCronModelSelection(
         cfg: params.cfg,
         catalog: await loadCatalogOnce(),
         ref: hooksGmailModelRef,
-        defaultProvider: resolvedDefault.provider,
-        defaultModel: resolvedDefault.model,
+        defaultProvider,
+        defaultModel,
       });
       if (status.allowed) {
         return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model);
@@ -229,16 +232,16 @@ export async function resolveCronModelSelection(
       cfg: params.cfgWithAgentDefaults,
       raw:
         candidate.source === "session-pin"
-          ? `${candidate.provider ?? resolvedDefault.provider}/${candidate.model}`
+          ? `${candidate.provider ?? defaultProvider}/${candidate.model}`
           : candidate.model,
-      defaultProvider: resolvedDefault.provider,
+      defaultProvider,
     });
     const resolved = resolveAllowedModelRef({
       cfg: params.cfgWithAgentDefaults,
       catalog: await loadCatalogOnce(),
       raw,
-      defaultProvider: resolvedDefault.provider,
-      defaultModel: resolvedDefault.model,
+      defaultProvider,
+      defaultModel,
     });
     if ("error" in resolved) {
       if (candidate.source === "run") {
@@ -276,8 +279,8 @@ export async function resolveCronModelSelection(
         cfg: params.cfgWithAgentDefaults,
         catalog,
         ref: resolved.ref,
-        defaultProvider: resolvedDefault.provider,
-        defaultModel: resolvedDefault.model,
+        defaultProvider,
+        defaultModel,
       });
       if (catalog.length > 0 && !status.inCatalog) {
         return {
@@ -289,5 +292,11 @@ export async function resolveCronModelSelection(
     return selected(resolved.ref.provider, resolved.ref.model);
   }
 
+  if (!resolvedDefault) {
+    // Nothing names a model: no route (no provider connected), no job model,
+    // no pin. The fire refuses before dispatch, with the terminal failure's
+    // auth arm every other turn path gives; it never picks a model.
+    return { ok: false, error: formatTerminalModelFailureForUser(noConnectedProviderFailure()) };
+  }
   return selected(resolvedDefault.provider, resolvedDefault.model);
 }

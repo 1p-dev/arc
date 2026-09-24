@@ -1,6 +1,9 @@
 import "./isolated-agent.mocks.js";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 
 // The operator-zone rule's two inputs: an agent named in `jailedAgents` is
 // sandboxed, and no cron key is a chat another instance started.
@@ -13,9 +16,10 @@ vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../a2a/conversation/hosted-turn.js")>()),
   resolveA2aHostedTurn: () => null,
 }));
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import { CURATED } from "../catalog/curated-models.js";
 import type { CliDeps } from "../cli/deps.js";
 import { SessionStore } from "../config/sessions.js";
@@ -72,9 +76,12 @@ function readSessionEntry(storePath: string, key: string) {
   return SessionStore.get(storePath, key);
 }
 
-// Track the platform default (which the Model Router returns when nothing is
-// routed) rather than pinning a model id that drifts each release.
-const PLATFORM_DEFAULT_REF = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+// The main model: a provider's recommended row, read by role (the harness
+// routes to it), rather than a model id that drifts each release.
+const MAIN_MODEL = realCatalogue.recommended("anthropic");
+const DEFAULT_PROVIDER = MAIN_MODEL.provider;
+const DEFAULT_MODEL = MAIN_MODEL.id;
+const PLATFORM_DEFAULT_REF = MAIN_MODEL.ref;
 // Curated override models for the precedence test: a curated OpenAI model and a
 // curated non-default Anthropic tier (distinct from the platform default so
 // "override applied" stays distinguishable from "fell back to the default").
@@ -178,6 +185,20 @@ async function runStoredOverrideAndExpectModel(params: {
   expect(res.status).toBe("ok");
   expectEmbeddedProviderModel(params.expected);
 }
+
+// The main model is what the router answers: its default chain names it. The
+// legacy agents.defaults.model key is migrated only at gateway boot, and there
+// is no platform default model for an empty store to fall back on.
+beforeEach(() => {
+  setRoutingDbPathForTests(path.join(mkdtempSync(path.join(tmpdir(), "cron-text-routing-")), "routing.db"));
+  flushRouterCaches();
+  writeRoutingTable({ default: { models: [PLATFORM_DEFAULT_REF] } });
+});
+
+afterEach(() => {
+  setRoutingDbPathForTests(null);
+  flushRouterCaches();
+});
 
 describe("runCronIsolatedAgentTurn", () => {
   beforeEach(() => {

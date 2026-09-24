@@ -1,10 +1,20 @@
 import type { SessionEntry } from "../config/sessions.js";
 
-export type ModelOverrideSelection = {
-  provider: string;
-  model: string;
-  isDefault?: boolean;
-};
+export type ModelOverrideSelection =
+  | {
+      provider: string;
+      model: string;
+      isDefault?: boolean;
+    }
+  | {
+      /**
+       * Back to the default, with no default model to name: the route names
+       * none (no provider connected). The pin is cleared all the same.
+       */
+      isDefault: true;
+      provider?: undefined;
+      model?: undefined;
+    };
 
 export function applyModelOverrideToSessionEntry(params: {
   entry: SessionEntry;

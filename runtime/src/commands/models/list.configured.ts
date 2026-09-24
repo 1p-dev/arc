@@ -7,14 +7,11 @@ import {
 import type { EasyConfig } from "../../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { ConfiguredEntry } from "./list.types.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER, modelKey } from "./shared.js";
+import { DEFAULT_PROVIDER, modelKey } from "./shared.js";
 
 export function resolveConfiguredEntries(cfg: EasyConfig) {
-  const resolvedDefault = resolveConfiguredModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
+  // Undefined with no provider connected: the list then has no "default" row.
+  const resolvedDefault = resolveConfiguredModelRef({ cfg });
   const aliasIndex = buildModelAliasIndex({
     cfg,
     defaultProvider: DEFAULT_PROVIDER,
@@ -47,7 +44,9 @@ export function resolveConfiguredEntries(cfg: EasyConfig) {
     }
   };
 
-  addEntry(resolvedDefault, "default");
+  if (resolvedDefault) {
+    addEntry(resolvedDefault, "default");
+  }
 
   const modelFallbacks = resolveAgentModelFallbackValues(cfg.agents?.defaults?.model);
   const imageFallbacks = resolveAgentModelFallbackValues(cfg.agents?.defaults?.imageModel);

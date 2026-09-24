@@ -6,6 +6,7 @@ import {
   type ProviderInfo,
 } from "../../../extensions/telegram/api.js";
 import { resolveAgentDir, resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { resolveModelAuthLabel } from "../../agents/model-auth-label.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
@@ -27,7 +28,8 @@ const PAGE_SIZE_MAX = 100;
 export type ModelsProviderData = {
   byProvider: Map<string, Set<string>>;
   providers: string[];
-  resolvedDefault: { provider: string; model: string };
+  /** The router's default model; absent with no provider connected. */
+  resolvedDefault?: { provider: string; model: string };
 };
 
 /**
@@ -39,19 +41,21 @@ export async function buildModelsProviderData(cfg: EasyConfig, agentId?: string)
     cfg,
     agentId,
   });
+  // The provider a bare id is read against: the default's, else the parse default.
+  const defaultProvider = resolvedDefault?.provider ?? DEFAULT_PROVIDER;
 
   const catalog = await loadModelCatalog({ config: cfg });
   const allowed = buildAllowedModelSet({
     cfg,
     catalog,
-    defaultProvider: resolvedDefault.provider,
-    defaultModel: resolvedDefault.model,
+    defaultProvider,
+    defaultModel: resolvedDefault?.model,
     agentId,
   });
 
   const aliasIndex = buildModelAliasIndex({
     cfg,
-    defaultProvider: resolvedDefault.provider,
+    defaultProvider,
   });
 
   const byProvider = new Map<string, Set<string>>();
@@ -69,7 +73,7 @@ export async function buildModelsProviderData(cfg: EasyConfig, agentId?: string)
     }
     const resolved = resolveModelRefFromString({
       raw: trimmed,
-      defaultProvider: resolvedDefault.provider,
+      defaultProvider,
       aliasIndex,
     });
     if (!resolved) {
@@ -111,7 +115,9 @@ export async function buildModelsProviderData(cfg: EasyConfig, agentId?: string)
 
   // Ensure configured defaults/fallbacks/image models show up even when the
   // curated catalog doesn't know about them (custom providers, dev builds, etc.).
-  add(resolvedDefault.provider, resolvedDefault.model);
+  if (resolvedDefault) {
+    add(resolvedDefault.provider, resolvedDefault.model);
+  }
   addModelConfigEntries();
 
   const providers = [...byProvider.keys()].toSorted();

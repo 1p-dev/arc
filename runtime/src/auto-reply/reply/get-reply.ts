@@ -74,7 +74,7 @@ async function applyMediaUnderstandingIfNeeded(params: {
   ctx: MsgContext;
   cfg: EasyConfig;
   agentDir?: string;
-  activeModel: { provider: string; model: string };
+  activeModel: { provider: string; model?: string };
 }): Promise<boolean> {
   if (!hasInboundMedia(params.ctx)) {
     return false;
@@ -118,7 +118,10 @@ export async function getReplyFromConfig(
     surface: "messaging",
   });
   let provider = defaultProvider;
-  let model = defaultModel;
+  // Undefined while nothing names a model (no route, no pin yet): a channel or
+  // sentry override or the chat's pin may supply one, and the reply refuses
+  // in resolveReplyDirectives when none does.
+  let model: string | undefined = defaultModel;
   let hasResolvedSentryModelOverride = false;
   if (opts?.isSentry) {
     // Prefer the resolved per-agent sentry model passed from the sentry runner,
@@ -383,7 +386,8 @@ export async function getReplyFromConfig(
     perMessageQueueOptions,
     typing,
     opts: resolvedOpts,
-    defaultModel,
+    // The run's own model stands in for the label when the route names none.
+    defaultModel: defaultModel ?? model,
     timeoutMs,
     isNewSession,
     systemSent,

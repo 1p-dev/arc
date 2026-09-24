@@ -1,6 +1,7 @@
 import { listAgentEntries } from "../../agents/agent-scope.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
+import { formatTerminalModelFailureForUser, noConnectedProviderFailure } from "../../agents/model-fallback-failure.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
@@ -117,12 +118,13 @@ export async function resolveReplyDirectives(params: {
   triggerBodyNormalized: string;
   commandAuthorized: boolean;
   defaultProvider: string;
-  defaultModel: string;
+  /** The route's model; undefined when the route names none (no provider connected). */
+  defaultModel: string | undefined;
   aliasIndex: ModelAliasIndex;
   /** The route the defaults came from, for its per-entry thinking levels. */
   route?: ResolvedRoute;
   provider: string;
-  model: string;
+  model: string | undefined;
   hasResolvedSentryModelOverride: boolean;
   typing: TypingController;
   opts?: GetReplyOptions;
@@ -367,13 +369,15 @@ export async function resolveReplyDirectives(params: {
   const resolvedThinkLevel = directives.thinkLevel ?? (sessionEntry?.thinkingLevel as ThinkLevel | undefined);
   const resolvedFastMode =
     directives.fastMode ??
-    resolveFastModeState({
-      cfg,
-      provider,
-      model,
-      agentId,
-      sessionEntry,
-    }).enabled;
+    (model
+      ? resolveFastModeState({
+          cfg,
+          provider,
+          model,
+          agentId,
+          sessionEntry,
+        }).enabled
+      : false);
 
   const resolvedVerboseLevel =
     directives.verboseLevel ??
@@ -422,6 +426,17 @@ export async function resolveReplyDirectives(params: {
     route,
   });
   provider = modelState.provider;
+  // Nothing names a model: no route (no provider connected), no chat pin, no
+  // channel or sentry override. Refuse here, before any directive or command
+  // runs against a model and before anything is dispatched, with the terminal
+  // failure every other turn path gives (the auth arm, naming no provider).
+  if (!modelState.model) {
+    typing.cleanup();
+    return {
+      kind: "reply",
+      reply: { text: formatTerminalModelFailureForUser(noConnectedProviderFailure()), isError: true },
+    };
+  }
   model = modelState.model;
   const resolvedThinkLevelWithDefault =
     resolvedThinkLevel ??

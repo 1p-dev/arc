@@ -1,11 +1,15 @@
 import "./isolated-agent.mocks.js";
+import { mkdtempSync } from "node:fs";
 import fs from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeHelper } from "../../test/helpers/temp-home.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import { CURATED } from "../catalog/curated-models.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { EasyConfig } from "../config/config.js";
@@ -13,11 +17,11 @@ import { type SessionEntry, SessionStore } from "../config/sessions.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
 import type { CronJob } from "./types.js";
 
-// Derive from the platform default / curated catalogue instead of pinning model
-// ids that drift each release -- that drift is what made these tests go stale.
-// (The Model Router owns model choice; with nothing routed it answers with
-// DEFAULT_PROVIDER/DEFAULT_MODEL, so "the main model" here IS that default.)
-const MAIN_MODEL_REF = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+// Derive from the curated catalogue by role instead of pinning model ids that
+// drift each release -- that drift is what made these tests go stale. The main
+// model is a provider's recommended row, which the fixtures route to.
+const MAIN_MODEL = realCatalogue.recommended("anthropic");
+const MAIN_MODEL_REF = MAIN_MODEL.ref;
 const OPENAI_OVERRIDE_REF = `openai/${CURATED.openai[0].id}`;
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
@@ -115,6 +119,17 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
   beforeEach(() => {
     vi.mocked(runEmbeddedPiAgent).mockReset();
     vi.mocked(loadModelCatalog).mockResolvedValue([]);
+    // The main model is what the router answers: its default chain names it.
+    // (The legacy agents.defaults.model key is migrated once and then unread,
+    // and there is no platform default model to fall back on.)
+    setRoutingDbPathForTests(path.join(mkdtempSync(path.join(tmpdir(), "cron-submodel-routing-")), "routing.db"));
+    flushRouterCaches();
+    writeRoutingTable({ default: { models: [MAIN_MODEL_REF] } });
+  });
+
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    flushRouterCaches();
   });
 
   it.each([
@@ -134,8 +149,8 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
     {
       name: "falls back to main model when subagents.model is unset",
       cfgOverrides: undefined,
-      expectedProvider: DEFAULT_PROVIDER,
-      expectedModel: DEFAULT_MODEL,
+      expectedProvider: MAIN_MODEL.provider,
+      expectedModel: MAIN_MODEL.id,
     },
     {
       name: "supports subagents.model with {primary} object format",

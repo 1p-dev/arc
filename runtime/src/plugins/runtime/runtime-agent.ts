@@ -1,7 +1,6 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { resolveAgentIdentity } from "../../agents/identity.js";
-import { resolveThinkingDefault } from "../../agents/model-selection.js";
+import { resolveConfiguredModelRef, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { ensureAgentWorkspace } from "../../agents/workspace.js";
 import { resolveSessionFilePath, resolveStorePath } from "../../config/sessions/paths.js";
@@ -34,10 +33,7 @@ const loadEmbeddedPiRuntime = createLazyRuntimeModule(() => import("./runtime-em
 
 export function createRuntimeAgent(): PluginRuntime["agent"] {
   const agentRuntime = {
-    defaults: {
-      model: DEFAULT_MODEL,
-      provider: DEFAULT_PROVIDER,
-    },
+    resolveDefaultModelRef: (cfg) => resolveConfiguredModelRef({ cfg }),
     resolveAgentDir,
     resolveAgentWorkspaceDir,
     resolveAgentIdentity,

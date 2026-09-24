@@ -55,6 +55,9 @@ async function driveCompiledRoute(cfg: ReturnType<typeof arrange>) {
   // the group-B scenarios exist to catch -- a change the operator made that
   // the next turn cannot see.
   const route = resolveRoute({ cfg, context: {} });
+  if (!route.primary) {
+    throw new Error("the scenario routes no model; every case here configures a chain");
+  }
   const attempted: string[] = [];
   const outcome = await runWithModelFallback<string>({
     cfg,
@@ -106,7 +109,7 @@ describe("combination: fallback flow + the reported story (#496 family)", () => 
 
     // Compile truth: the fallback leads, and the drop names the operator's
     // own decision -- not an outage.
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(FALLBACK);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(FALLBACK);
     const drop = route.dropped?.find((d) => d.ref === PRIMARY);
     expect(drop?.reason).toBe("operator_ignored");
     // The ignored model LED the chain -- wasPrimary is what lets the card say
@@ -150,7 +153,7 @@ describe("combination: fallback flow + the reported story (#496 family)", () => 
     // fires, read that one first -- both red means the seam moved; theirs
     // green and this red means the composition between resolve and walk
     // broke, which is the class neither layer sees alone.
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(FALLBACK);
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(FALLBACK);
     const drop = route.dropped?.find((d) => d.ref === PRIMARY);
     expect(drop?.reason).toBe("flagged_unavailable");
     if (route.fallbacks.length > 0) {
@@ -345,7 +348,7 @@ describe("combination B3: the compiled route and the choosing surface AGREE (rul
 
     // The compile side: intent is a hard block -- not primary, not fallback,
     // not last resort.
-    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
     expect(chain, "compile side diverged from the annotation: ignored model still in chain").not.toContain(PRIMARY);
   });
 
@@ -365,7 +368,7 @@ describe("combination B3: the compiled route and the choosing surface AGREE (rul
     // invariant; an annotation saying unavailable while the compile leads
     // with the model -- or the compile hiding it while the annotation says
     // nothing -- is the D-family divergence this test exists to name.
-    expect(`${route.primary.provider}/${route.primary.model}`, "compile side leads with a flagged model").toBe(
+    expect(`${route.primary?.provider}/${route.primary?.model}`, "compile side leads with a flagged model").toBe(
       FALLBACK,
     );
     if (route.fallbacks.includes(PRIMARY)) {

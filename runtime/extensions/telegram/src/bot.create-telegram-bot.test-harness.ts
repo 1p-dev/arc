@@ -194,7 +194,7 @@ function parseModelRef(raw: string): { provider?: string; model: string } {
 function createModelsProviderDataFromConfig(cfg: EasyConfig): {
   byProvider: Map<string, Set<string>>;
   providers: string[];
-  resolvedDefault: { provider: string; model: string };
+  resolvedDefault?: { provider: string; model: string };
 } {
   const byProvider = new Map<string, Set<string>>();
   const add = (providerRaw: string | undefined, modelRaw: string | undefined) => {
@@ -209,11 +209,16 @@ function createModelsProviderDataFromConfig(cfg: EasyConfig): {
   };
 
   const resolvedDefault = resolveDefaultModelForAgent({ cfg });
-  add(resolvedDefault.provider, resolvedDefault.model);
+  if (resolvedDefault) {
+    add(resolvedDefault.provider, resolvedDefault.model);
+  }
 
   for (const raw of Object.keys(cfg.agents?.defaults?.models ?? {})) {
     const parsed = parseModelRef(raw);
-    add(parsed.provider ?? resolvedDefault.provider, parsed.model);
+    const provider = parsed.provider ?? resolvedDefault?.provider;
+    if (provider) {
+      add(provider, parsed.model);
+    }
   }
 
   const providers = [...byProvider.keys()].toSorted();

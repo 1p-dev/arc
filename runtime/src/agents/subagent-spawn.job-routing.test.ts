@@ -223,11 +223,11 @@ describe("a job-spawned worker routes through the router, not a spawn-time pin",
       cfg: {},
       context: { agentId: AGENT, sessionId: WORKER_KEY, taskKind: "job", scope: "coding" },
     });
-    expect(`${runTime.primary.provider}/${runTime.primary.model}`).toBe(OPUS);
+    expect(`${runTime.primary?.provider}/${runTime.primary?.model}`).toBe(OPUS);
     expect(runTime.fallbacks).toEqual([SOL, TERRA]);
 
     const agentOnly = resolveRoute({ cfg: {}, context: { agentId: AGENT } });
-    expect(`${agentOnly.primary.provider}/${agentOnly.primary.model}`).toBe(TERRA);
+    expect(`${agentOnly.primary?.provider}/${agentOnly.primary?.model}`).toBe(TERRA);
   });
 
   it("pins no model, so the worker's chain is the router's own answer", async () => {
@@ -241,7 +241,7 @@ describe("a job-spawned worker routes through the router, not a spawn-time pin",
     // [terra, sol] -- the spawn's pin plus the rule's fallbacks with the pin
     // deduped -- and the anthropic primary the router chose is never tried.
     const route = routeForWorkerRun(patch);
-    const primary = (patch.model as string | undefined) ?? `${route.primary.provider}/${route.primary.model}`;
+    const primary = (patch.model as string | undefined) ?? `${route.primary?.provider}/${route.primary?.model}`;
     const chain = [primary, ...route.fallbacks.filter((ref) => ref !== primary)];
     expect(chain).toEqual([OPUS, SOL, TERRA]);
 
