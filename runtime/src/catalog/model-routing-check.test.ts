@@ -18,7 +18,7 @@ import {
   replaceCatalogue,
 } from "./catalogue-holder.js";
 import { curatedRowsForProvider, listSupersededModels } from "./curated-models.js";
-import { checkAndFixModelRouting } from "./model-routing-check.js";
+import { checkAndFixModelRouting, removedModelRowsSidecarPath } from "./model-routing-check.js";
 
 // These cases run on the shipped catalogue, naming rows by role through the
 // test helper, never by id. Flagships are each provider's `recommended: true`
@@ -822,7 +822,7 @@ describe("checkAndFixModelRouting", () => {
       };
       writeConfig(input);
       const logger = makeLogger();
-      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger, suppressionCheck: () => true });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
       // Every config write stamps its own `meta`; the rest must be the input, byte for byte, minus the copies.
       const expected = { ...structuredClone(input), meta: readConfig().meta };
       expected.models.providers[provider].models = [];
@@ -833,6 +833,14 @@ describe("checkAndFixModelRouting", () => {
       expect(logger.warns).toContain(
         `[model-routing] ${provider}/${id}: config copy dropped, the catalogue defines it`,
       );
+      // Every removed row, exactly as written, is in the day's sidecar under the state dir.
+      const sidecar = JSON.parse(nodeFs.readFileSync(removedModelRowsSidecarPath(tmpDir), "utf-8")) as {
+        rows: Array<{ provider: string; row: unknown }>;
+      };
+      expect(sidecar.rows).toEqual([
+        ...catalogueEntries.map((row) => ({ provider, row })),
+        { provider: removed.provider, row: entry(removed.id) },
+      ]);
     });
 
     it("never touches a provider the catalogue does not curate", async () => {
@@ -843,44 +851,26 @@ describe("checkAndFixModelRouting", () => {
       };
       writeConfig(input);
       const before = nodeFs.readFileSync(configPath, "utf-8");
-      const result = await checkAndFixModelRouting({
-        stateDir: tmpDir,
-        logger: makeLogger(),
-        suppressionCheck: () => true,
-      });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
       expect(result.edits).toEqual([]);
       expect(nodeFs.readFileSync(configPath, "utf-8")).toBe(before);
     });
 
-    it("drops an uncurated row its provider refuses at dispatch, and keeps one dispatch would use", async () => {
+    it("keeps a row the catalogue does not name as the operator's own, and reports it once", async () => {
       const { provider } = named();
-      writeConfig({
-        models: { providers: { [provider]: { ...connection, models: [entry("refused-row"), entry("own-row")] } } },
-      });
+      writeConfig({ models: { providers: { [provider]: { ...connection, models: [entry("own-row")] } } } });
+      const before = nodeFs.readFileSync(configPath, "utf-8");
       const logger = makeLogger();
-      const result = await checkAndFixModelRouting({
-        stateDir: tmpDir,
-        logger,
-        suppressionCheck: ({ id }) => id === "refused-row",
-      });
-      expect(readConfig().models.providers[provider].models.map((model: { id: string }) => model.id)).toEqual([
-        "own-row",
-      ]);
-      expect(result.edits).toEqual([
-        {
-          path: `models.providers.${provider}.models[0]`,
-          before: `${provider}/refused-row`,
-          after: null,
-          action: "drop",
-          reason: "never-dispatches",
-        },
-      ]);
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
+      expect(result.edits).toEqual([]);
+      expect(nodeFs.readFileSync(configPath, "utf-8")).toBe(before);
+      expect(nodeFs.existsSync(removedModelRowsSidecarPath(tmpDir))).toBe(false);
       expect(logger.infos).toContain(
         `[model-routing] ${provider}/own-row is not in the catalogue; kept as the operator's own row`,
       );
       // Reported once, not on every scan.
       const again = makeLogger();
-      await checkAndFixModelRouting({ stateDir: tmpDir, logger: again, suppressionCheck: () => false });
+      await checkAndFixModelRouting({ stateDir: tmpDir, logger: again });
       expect(again.infos.some((line) => line.includes("own-row"))).toBe(false);
     });
   });

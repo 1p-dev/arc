@@ -7,11 +7,14 @@ import { cleanupLegacyModelKeys } from "../../runtime/src/catalog/cleanup-legacy
 import { reconcileDevFakeProvider } from "../../runtime/src/dev-fake/index.js";
 import { checkAndFixModelRouting } from "../../runtime/src/catalog/model-routing-check.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
+import { removedModelRowsSidecarPath } from "../../runtime/src/catalog/model-routing-check.js";
+import { realCatalogue } from "../../runtime/test/helpers/models.js";
 
 
 
 /**
- * The POSITIVE pin for "the runtime does not rewrite an operator's config".
+ * The POSITIVE pin for "the runtime rewrites an operator's config only through
+ * listed, gated boot writers".
  *
  * Two boot scrubs used to edit `openclaw.json` on every start: the curated-model
  * scrub (which deleted the old injector's `models[]` rows and mirrored the
@@ -19,11 +22,23 @@ import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js
  * with its credential migration, which moved an inline credential into the auth
  * store and then removed the whole block. Both were deleted on 2026-08-29.
  *
- * Their absence was proved only by the boundary test that lists which plugin
- * files may write config, which is a statement about SOURCE. This is the
- * statement about BEHAVIOUR: a config carrying all three shapes those scrubs
- * existed to remove goes through the boot chain and comes out with the same
- * bytes and the same mtime.
+ * ONE narrow part of the first came back on 2026-09-24, by operator ruling, as a
+ * pass in the listed `checkAndFixModelRouting` writer: a curated provider's
+ * `models[]` row that the catalogue itself defines is a frozen copy (an inline
+ * row wins resolution, so it would pin the old price and window against every
+ * refresh), and it is removed. Only such rows: a row the catalogue does not name
+ * is the operator's own and stays. Before the config is written, every removed
+ * row is copied, exactly as written, into
+ * `<state dir>/openclaw.removed-model-rows.<date>.json`. The cloud-ollama key and
+ * an inline credential are never touched, and with nothing to remove nothing is
+ * written at all.
+ *
+ * The boundary test that lists which plugin files may write config is a
+ * statement about SOURCE. This is the statement about BEHAVIOUR: a config
+ * carrying every shape the retired scrubs existed to remove goes through the boot
+ * chain and comes out with exactly the catalogue's row gone, a dated copy of it
+ * beside the config, and every other byte as written; a config with no such row
+ * comes out with the same bytes and the same mtime.
  *
  * The boot chain still has five config writers. Each is named here with the gate
  * that makes it a no-op on this fixture, so this test says "nothing wrote"
@@ -45,10 +60,12 @@ import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js
  *    from the fixture: it is the one boot writer that still removes config keys
  *    and the design says it keeps doing so, so this test must not accidentally
  *    pin it as inert.
- *  - `checkAndFixModelRouting` -- rewrites stale curated pins; the fixture pins
- *    no models at all, so it finds no edits. Runtime-owned since chunk 11
- *    (`runtime/src/catalog/model-routing-check.ts`); the boot chain still
- *    reaches it through the `easy-model-routing-check` seam.
+ *  - `checkAndFixModelRouting` -- rewrites stale curated pins (the fixture pins
+ *    no models at all) and removes a curated provider's config copy of a
+ *    catalogue row (the fixture carries one), keeping a dated copy first. That
+ *    removal is the one write the full fixture below is expected to cause.
+ *    Runtime-owned since chunk 11 (`runtime/src/catalog/model-routing-check.ts`);
+ *    the boot chain still reaches it through the `easy-model-routing-check` seam.
  *  - `ensureCoreAgents` -- the agent provisioning sweep, named here on
  *    2026-08-29. It is the one writer in the chain that is SUPPOSED to write:
  *    it registers the core agents, resolves every agent's tool policy and
@@ -75,24 +92,33 @@ import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js
  *
  * A further writer appearing in the chain does not fail this test by itself,
  * which is what `config-writer-boundary.test.ts` is for. What fails here is any
- * of them touching a key the retired scrubs used to take, or moving the file's
- * mtime with nothing to say.
+ * of them touching a key the retired scrubs used to take beyond that one gated
+ * removal, or moving the file's mtime with nothing to say.
  */
 
-// Shaped like a row the retired injector wrote, and schema-valid (`name` is
-// required on a model entry) so a write would be accepted if one were attempted.
+// Shaped like a row the retired injector wrote, for a model the catalogue
+// defines (found by what it is, never by id), and schema-valid (`name` is
+// required on a model entry) so a write is accepted.
+const CATALOGUE_MODEL = realCatalogue.recommended("anthropic");
 const CURATED_ROW = {
-  id: "claude-opus-4-8",
-  name: "Claude Opus 4.8",
+  id: CATALOGUE_MODEL.id,
+  name: CATALOGUE_MODEL.row.name,
   api: "anthropic-messages",
   contextWindow: 200_000,
+};
+// A row the catalogue does not name: the operator's own, which stays.
+const OPERATOR_ROW = {
+  id: "easy-operator-model",
+  name: "Operator Model",
+  api: "anthropic-messages",
+  contextWindow: 100_000,
 };
 const CLOUD_OLLAMA_KEY = "cloud-ollama-key-fixture-not-a-real-value";
 const INLINE_CREDENTIAL = "acme-key-fixture-not-a-real-value";
 
-/** All three shapes in one file: injector rows, the cloud-ollama key, and an
- *  inline provider credential (a top-level one and an auth header, since the
- *  retired `stripCredentialFields` took both). */
+/** Every shape in one file: an injector row and an operator's own row, the
+ *  cloud-ollama key, and an inline provider credential (a top-level one and an
+ *  auth header, since the retired `stripCredentialFields` took both). */
 const FIXTURE = {
   models: {
     providers: {
@@ -105,7 +131,7 @@ const FIXTURE = {
       anthropic: {
         baseUrl: "https://api.anthropic.com",
         api: "anthropic-messages",
-        models: [CURATED_ROW],
+        models: [CURATED_ROW, OPERATOR_ROW],
       },
       "cloud-ollama": {
         baseUrl: "https://ollama.com",
@@ -124,6 +150,10 @@ const FIXTURE = {
   },
 };
 
+/** The same file with nothing left for the boot chain to remove. */
+const NO_COPIES_FIXTURE = structuredClone(FIXTURE);
+NO_COPIES_FIXTURE.models.providers.anthropic.models = [OPERATOR_ROW];
+
 /** Backdated so a rewrite of byte-identical content still moves the mtime. */
 const FIXED_MTIME = new Date("2026-01-01T00:00:00.000Z");
 
@@ -137,8 +167,8 @@ let stateDir: string;
 let configPath: string;
 const savedEnv = new Map<string, string | undefined>();
 
-function writeFixture(): Snapshot {
-  fs.writeFileSync(configPath, `${JSON.stringify(FIXTURE, null, 2)}\n`, "utf-8");
+function writeFixture(fixture: object = FIXTURE): Snapshot {
+  fs.writeFileSync(configPath, `${JSON.stringify(fixture, null, 2)}\n`, "utf-8");
   fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
   return snapshot();
 }
@@ -210,27 +240,50 @@ afterEach(() => {
 });
 
 describe("the boot chain does not rewrite openclaw.json", () => {
-  it("leaves injector rows, the cloud-ollama key and an inline credential exactly as written", async () => {
-    const before = writeFixture();
+  it("removes only the catalogue's own row, keeps a dated copy, and leaves every other byte as written", async () => {
+    writeFixture();
     const { errors } = await runBootConfigWriters();
 
     // A writer that threw did not write either, and would make the assertions
-    // below pass for a reason that has nothing to do with the retired scrubs.
+    // below pass for a reason that has nothing to do with the gated removal.
     expect(Object.keys(errors)).toEqual([]);
 
+    // Every config write stamps its own `meta`; everything else must be the
+    // fixture, byte for byte, minus the one row the catalogue defines.
     const after = snapshot();
-    expect(after.bytes).toBe(before.bytes);
-    expect(after.mtimeMs).toBe(before.mtimeMs);
+    const written = JSON.parse(after.bytes);
+    expect(after.bytes).toBe(`${JSON.stringify({ ...NO_COPIES_FIXTURE, meta: written.meta }, null, 2)}\n`);
 
     // Named, so a future reader knows which keys this file is protecting and
     // not merely that two strings matched.
-    const config = JSON.parse(after.bytes);
-    expect(config.models.providers.anthropic.models).toEqual([CURATED_ROW]);
-    expect(config.models.providers["cloud-ollama"].apiKey).toBe(CLOUD_OLLAMA_KEY);
-    expect(config.models.providers.acme.apiKey).toBe(INLINE_CREDENTIAL);
-    expect(config.models.providers.acme.headers.Authorization).toBe(
-      `Bearer ${INLINE_CREDENTIAL}`,
-    );
+    expect(written.models.providers.anthropic.models).toEqual([OPERATOR_ROW]);
+    expect(written.models.providers["cloud-ollama"].apiKey).toBe(CLOUD_OLLAMA_KEY);
+    expect(written.models.providers.acme.apiKey).toBe(INLINE_CREDENTIAL);
+    expect(written.models.providers.acme.headers.Authorization).toBe(`Bearer ${INLINE_CREDENTIAL}`);
+
+    // The removed row, exactly as written, in the day's sidecar under the state dir.
+    const sidecar = JSON.parse(fs.readFileSync(removedModelRowsSidecarPath(stateDir), "utf-8"));
+    expect(sidecar.rows).toEqual([{ provider: "anthropic", row: CURATED_ROW }]);
+  });
+
+  it("writes nothing at all when there is nothing to remove, and converges after a removal", async () => {
+    const before = writeFixture(NO_COPIES_FIXTURE);
+    const { errors } = await runBootConfigWriters();
+    expect(Object.keys(errors)).toEqual([]);
+    const after = snapshot();
+    expect(after.bytes).toBe(before.bytes);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(fs.existsSync(removedModelRowsSidecarPath(stateDir))).toBe(false);
+
+    // A second boot over the first boot's output writes nothing either.
+    writeFixture();
+    await runBootConfigWriters();
+    fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
+    const settled = snapshot();
+    await runBootConfigWriters();
+    const again = snapshot();
+    expect(again.bytes).toBe(settled.bytes);
+    expect(again.mtimeMs).toBe(settled.mtimeMs);
   });
 
   it("writes no pre-scrub config snapshot beside the config", async () => {
@@ -245,7 +298,7 @@ describe("the boot chain does not rewrite openclaw.json", () => {
   });
 
   it("each remaining boot writer skipped on its own gate, not on an error", async () => {
-    writeFixture();
+    writeFixture(NO_COPIES_FIXTURE);
     const { results } = await runBootConfigWriters();
     // The reasons are the point: "nothing wrote" is only worth something if
     // each writer reached its own decision to write nothing.
@@ -284,7 +337,7 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     expect(second.lines.join("\n")).not.toContain("failed to write openclaw.json");
 
     const config = JSON.parse(before.bytes);
-    expect(config.models.providers.anthropic.models).toEqual([CURATED_ROW]);
+    expect(config.models.providers.anthropic.models).toEqual([CURATED_ROW, OPERATOR_ROW]);
     expect(config.models.providers["cloud-ollama"].apiKey).toBe(CLOUD_OLLAMA_KEY);
     expect(config.models.providers.acme.apiKey).toBe(INLINE_CREDENTIAL);
   });
