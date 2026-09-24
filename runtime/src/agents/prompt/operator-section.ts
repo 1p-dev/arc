@@ -4,17 +4,21 @@
  * WHO SEES WHAT (the design agreed on 2026-09-23 that retires USER.md, and
  * the coordinator's ruling of 2026-09-24 on the zone):
  *   - a non-sandboxed agent in the operator's own chats gets the card's notes
- *     for agents, under `About the operator`, where USER.md used to sit, and
- *     one line naming the zone to give the operator local times in: the
- *     card's, else the browser's, marked as a hint, never the server's. Its
- *     per-turn time line is printed in that zone too;
+ *     for agents, under `About the operator`, where USER.md used to sit, with
+ *     the language the operator's voice notes are transcribed in (or a nudge
+ *     to set it), and one line naming the zone to give the operator local
+ *     times in: the card's, else the browser's, marked as a hint, never the
+ *     server's. Its per-turn time line is printed in that zone too, and a
+ *     voice note in the chat is transcribed with the card's language;
  *   - a sandboxed agent, and any agent in a chat somebody on another instance
  *     started, gets the operator's name only: no notes, no zone line, and a
  *     per-turn time line in UTC as before. Where the operator is would tell a
- *     customer-facing agent, and whoever is typing to it, where they live.
+ *     customer-facing agent, and whoever is typing to it, where they live. A
+ *     voice note there is somebody else speaking, so its language is detected.
  *
  * `withholdsOperatorFacts` is the one rule for which turns are the second
- * kind; the prompt builder and every per-turn time line read it.
+ * kind; the prompt builder, every per-turn time line and every voice-note
+ * transcription route read it.
  *
  * Both are read through `infra/operator-card-facts.ts` and
  * `infra/operator-time-zone.ts`, which the gateway primes at boot, so a
@@ -26,6 +30,7 @@
 import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import { readOperatorCardFacts } from "../../infra/operator-card-facts.js";
 import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
+import { speechLanguageName } from "../../infra/speech-language.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { renderPromptFileBlock } from "./file-blocks.js";
@@ -50,6 +55,27 @@ export function operatorTimeZoneForTurn(params: { agentId?: string; sessionKey?:
   return withholdsOperatorFacts(params) ? undefined : resolveOperatorTimeZone()?.timeZone;
 }
 
+/**
+ * The language a turn's voice notes are transcribed in: the card's, for a turn
+ * where the operator is the one speaking; else undefined, which leaves the
+ * transcriber to detect it. The one resolver every voice-note route reads.
+ */
+export function operatorLanguageForTurn(params: { agentId?: string; sessionKey?: string }): string | undefined {
+  return withholdsOperatorFacts(params) ? undefined : readOperatorCardFacts()?.language;
+}
+
+/**
+ * What the operator's own chats are told about the language on the card: the
+ * one sentence that lets an agent keep it, since only an agent sets it
+ * (operator, 2026-09-24: "cant the agent set that, based on the language it's
+ * using currently with the operator?").
+ */
+function operatorLanguageSentence(language: string | undefined): string {
+  return language
+    ? `The operator's voice notes are transcribed as ${speechLanguageName(language)} (\`${language}\`); if you and they switch to another language for good, change it with \`operator_notes\` (\`set_language\`).`
+    : "The operator's language is not on their card yet: once you know which language you speak together, set it with `operator_notes` (`set_language`) so their voice notes are transcribed in it.";
+}
+
 /** The heading the card's notes sit under in a non-sandboxed agent's prompt. */
 export const OPERATOR_NOTES_BLOCK_LABEL = "About the operator";
 
@@ -66,15 +92,18 @@ export function buildOperatorPromptBlock(scope: OperatorPromptScope): string {
     return name ? renderPromptFileBlock(OPERATOR_NAME_BLOCK_LABEL, `The operator of this instance is ${name}.`) : "";
   }
   const notes = facts?.agentNotes?.trim();
+  const language = operatorLanguageSentence(facts?.language);
   if (!notes) {
-    return name
-      ? renderPromptFileBlock(
-          OPERATOR_NOTES_BLOCK_LABEL,
-          `The operator is ${name}. Keep what they tell you about themselves with \`operator_notes\`.`,
-        )
-      : "";
+    if (name) {
+      return renderPromptFileBlock(
+        OPERATOR_NOTES_BLOCK_LABEL,
+        `The operator is ${name}. Keep what they tell you about themselves with \`operator_notes\`. ${language}`,
+      );
+    }
+    // An empty card still pays nothing; a language alone is still worth saying.
+    return facts?.language ? renderPromptFileBlock(OPERATOR_NOTES_BLOCK_LABEL, language) : "";
   }
-  const lead = `${name ? `The operator is ${name}. ` : ""}These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`.`;
+  const lead = `${name ? `The operator is ${name}. ` : ""}These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${language}`;
   return renderPromptFileBlock(OPERATOR_NOTES_BLOCK_LABEL, `${lead}\n\n${notes}`);
 }
 
