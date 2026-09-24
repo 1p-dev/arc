@@ -11,6 +11,8 @@
 import { randomUUID } from "node:crypto";
 import { beginVoiceRoutingSession, endVoiceRoutingSession } from "../agents/routing/voice-session.js";
 import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
@@ -26,6 +28,8 @@ import {
   readTelephonyCallMetadata,
   TELEPHONY_TRANSPORT,
 } from "./telephony/entries.js";
+
+const logVoice = createSubsystemLogger("voice");
 
 /** The skill that carries the spoken-reply rules. While a call is live it is
  *  force-loaded into the prompt every turn -- derived from the active-call
@@ -731,8 +735,13 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
  * appends the entry through its live SessionManager and continues from it, so a
  * fresh chat gets a transcript without a synthetic user message and an active
  * turn cannot fork the parent chain. The request key makes retries harmless.
+ *
+ * A remote live voice call (Fast voice) runs no turn, so it has no run id: the
+ * provider's voice model talks with the operator and the agent is not on the
+ * call, so the turn only ever answered `NO_REPLY`, a model call for nothing
+ * (#822). Its start entry is written straight into the chat instead.
  */
-export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ runId: string }> {
+export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ runId?: string }> {
   syncVoiceSurface(session);
   // The instance id is the routing lifecycle boundary. Calling prime again for
   // the same instance is a reconnect and preserves a model selected mid-call;
@@ -742,8 +751,12 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
     instanceId: session.instanceId,
   });
   const startedEntry = buildVoiceCallStartedEntry(session);
-  activateEntrySkills(session, startedEntry.data);
   try {
+    if (remoteLiveVoiceOf(session)) {
+      await openRemoteLiveVoiceCall(session, startedEntry);
+      return {};
+    }
+    activateEntrySkills(session, startedEntry.data);
     return await runVoicePrime({
       sessionKey: session.sessionKey,
       message: "Prepare the live voice call from its typed call-start entry.",
@@ -761,6 +774,28 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
       instanceId: session.instanceId,
     });
     throw error;
+  }
+}
+
+/**
+ * Open a remote live voice call's chat without a turn: make sure the chat
+ * exists, pin the skill its start entry carries, and write that entry.
+ *
+ * The turn this replaces was also what gave a fresh chat its session entry and
+ * transcript, and every line of the call is written into them
+ * (`realtime-transcript.ts` refuses a line for a chat with no entry). So the
+ * chat is made the way `chat.appendMessage` makes one. A start entry that
+ * cannot be written does not stop the call: the call's lines and its ended
+ * entry still land.
+ */
+async function openRemoteLiveVoiceCall(session: VoiceSessionRecord, startedEntry: VoiceCallSystemEntry): Promise<void> {
+  await ensureAppendableSession(session.sessionKey);
+  activateEntrySkills(session, startedEntry.data);
+  const appended = await appendSystemEntryInSessionLane({ sessionKey: session.sessionKey, ...startedEntry });
+  if (!appended.ok) {
+    logVoice.warn(
+      `remote live voice call ${session.callId}: the call-started entry was not written: ${appended.error ?? "unknown error"}`,
+    );
   }
 }
 

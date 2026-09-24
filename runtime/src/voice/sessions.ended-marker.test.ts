@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutingSession } = vi.hoisted(() => ({
+const {
+  appendSystemEntryInSessionLane,
+  beginVoiceRoutingSession,
+  endVoiceRoutingSession,
+  ensureAppendableSession,
+  pinRemoteLiveVoiceSkill,
+} = vi.hoisted(() => ({
   appendSystemEntryInSessionLane: vi.fn(),
   beginVoiceRoutingSession: vi.fn(),
   endVoiceRoutingSession: vi.fn(),
+  ensureAppendableSession: vi.fn(),
+  pinRemoteLiveVoiceSkill: vi.fn(),
 }));
 
 // Doubled at the modules `sessions.ts` imports, not at a seam: chunk 12 moved
@@ -23,6 +31,16 @@ vi.mock("../sessions/surface-presence.js", () => ({
   detachSurface: vi.fn(),
 }));
 
+vi.mock("../sessions/chat-append-session.js", () => ({
+  ensureAppendableSession,
+}));
+
+vi.mock("./remote-live-voice.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./remote-live-voice.js")>()),
+  pinRemoteLiveVoiceSkill,
+}));
+
+import { REMOTE_LIVE_VOICE_SKILL } from "./remote-live-voice.js";
 import {
   acknowledgeVoiceSessionPreparation,
   armVoiceSessionPreparationLease,
@@ -303,5 +321,104 @@ describe("voice call prime", () => {
     expect(entry.text).toContain("follow it now");
     expect(entry.text).not.toContain("skills_load");
     endVoiceSession({ sessionKey: session.sessionKey });
+  });
+});
+
+describe("a remote live voice call's prime (#822)", () => {
+  // Fast voice: the provider's voice model is on the call, not the agent.
+  const remoteCall = (callId: string) =>
+    startVoiceSession({
+      agentId: "main",
+      callId,
+      sessionKey: `agent:main:aa:${callId}`,
+      sttProvider: "fixture-voice",
+      ttsProvider: "fixture-voice",
+      realtimeMode: true,
+      realtimeProvider: "fixture-voice",
+      realtimeModel: "fixture-voice-model",
+    });
+
+  beforeEach(() => {
+    appendSystemEntryInSessionLane.mockReset().mockResolvedValue({ ok: true, messageId: "m1" });
+    ensureAppendableSession.mockReset().mockResolvedValue({
+      agentId: "main",
+      sessionId: "fresh-session",
+      filePath: "/state/agents/main/sessions/fresh-session.jsonl",
+      created: true,
+    });
+    pinRemoteLiveVoiceSkill.mockReset();
+    endVoiceRoutingSession.mockReset();
+  });
+
+  it("runs no turn, and writes its start entry into a chat it makes sure exists", async () => {
+    const run = vi.fn().mockResolvedValue({ runId: "prime-run" });
+    configureVoicePrimeRuntime(run);
+    const session = remoteCall("remote-prime");
+    try {
+      await expect(primeVoiceCall(session)).resolves.toEqual({});
+
+      expect(run).not.toHaveBeenCalled();
+      expect(ensureAppendableSession).toHaveBeenCalledWith(session.sessionKey);
+      const entry = buildVoiceCallStartedEntry(session);
+      expect(entry.data).toMatchObject({ event: "call-started", loadedSkills: [REMOTE_LIVE_VOICE_SKILL] });
+      expect(appendSystemEntryInSessionLane).toHaveBeenCalledOnce();
+      expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith({ sessionKey: session.sessionKey, ...entry });
+      expect(pinRemoteLiveVoiceSkill).toHaveBeenCalledWith("main", session.sessionKey);
+      // A fresh chat has no entry until something makes one: the pin and every
+      // line of the call need it, so it comes first.
+      const made = ensureAppendableSession.mock.invocationCallOrder[0];
+      expect(made).toBeLessThan(pinRemoteLiveVoiceSkill.mock.invocationCallOrder[0]);
+      expect(made).toBeLessThan(appendSystemEntryInSessionLane.mock.invocationCallOrder[0]);
+      expect(endVoiceRoutingSession).not.toHaveBeenCalled();
+    } finally {
+      endVoiceSession({ sessionKey: session.sessionKey });
+    }
+  });
+
+  it("goes on with the call when its start entry cannot be written", async () => {
+    appendSystemEntryInSessionLane.mockResolvedValue({ ok: false, error: "transcript busy" });
+    const session = remoteCall("remote-prime-unwritten");
+    try {
+      await expect(primeVoiceCall(session)).resolves.toEqual({});
+      expect(endVoiceRoutingSession).not.toHaveBeenCalled();
+    } finally {
+      endVoiceSession({ sessionKey: session.sessionKey });
+    }
+  });
+
+  it("does not start a call whose chat cannot be made, and releases its routing", async () => {
+    ensureAppendableSession.mockRejectedValue(new Error("Invalid append session agent id"));
+    const session = remoteCall("remote-prime-no-chat");
+    try {
+      await expect(primeVoiceCall(session)).rejects.toThrow("Invalid append session agent id");
+      expect(appendSystemEntryInSessionLane).not.toHaveBeenCalled();
+      expect(endVoiceRoutingSession).toHaveBeenCalledWith({
+        sessionKey: session.sessionKey,
+        instanceId: session.instanceId,
+      });
+    } finally {
+      endVoiceSession({ sessionKey: session.sessionKey });
+    }
+  });
+
+  it("still primes a call that only could run speech to speech", async () => {
+    // A realtime model alone means "available"; only realtimeMode puts the voice model on the call.
+    const run = vi.fn().mockResolvedValue({ runId: "chained-prime-run" });
+    configureVoicePrimeRuntime(run);
+    const session = startVoiceSession({
+      agentId: "main",
+      callId: "chained-with-realtime-model",
+      sessionKey: "agent:main:aa:chained-with-realtime-model",
+      sttProvider: "fixture-voice",
+      ttsProvider: "fixture-voice",
+      realtimeModel: "fixture-voice-model",
+    });
+    try {
+      await expect(primeVoiceCall(session)).resolves.toEqual({ runId: "chained-prime-run" });
+      expect(run).toHaveBeenCalledOnce();
+      expect(ensureAppendableSession).not.toHaveBeenCalled();
+    } finally {
+      endVoiceSession({ sessionKey: session.sessionKey });
+    }
   });
 });
