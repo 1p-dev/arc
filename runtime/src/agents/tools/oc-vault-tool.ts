@@ -216,7 +216,12 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           description: "Recipient project. Omit for the current project.",
         },
         grantId: { type: "string", maxLength: 200 },
-        reason: { type: "string", maxLength: 1000 },
+        reason: {
+          type: "string",
+          maxLength: 1000,
+          description:
+            "access_request: why this access is needed, in a few words; the operator reads it in the approval notification. share and grant_revoke: recorded with the change.",
+        },
       },
     } as const,
     async execute(_id: string, raw: Record<string, unknown>) {
@@ -567,7 +572,6 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             question: accessRequestQuestion({
               context,
               requesterAgentId,
-              currentProjectId: authorization.projectId,
               item: notificationItem,
               itemId: ref.id,
               target: requested.request.target,
