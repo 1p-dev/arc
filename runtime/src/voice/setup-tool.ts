@@ -568,9 +568,7 @@ export function createVoiceCredentialSaveTool(
             }
             if (action === "get_account") {
               const read = await readElevenLabsAccount({ apiKey: ttsApiKey, baseUrl: ttsBaseUrl });
-              return read.ok
-                ? ok({ provider, account: read.account })
-                : fail(read.reason, read.message);
+              return read.ok ? ok({ provider, account: read.account }) : fail(read.reason, read.message);
             }
             const voiceId =
               (typeof params.ttsVoiceId === "string" && params.ttsVoiceId.trim()) ||

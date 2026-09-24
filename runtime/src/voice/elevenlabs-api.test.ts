@@ -35,7 +35,9 @@ describe("reading a failure", () => {
       ),
     ).toEqual({ status: 403, code: "subscription_required", message: "Pay." });
     expect(
-      await readElevenLabsFailure(new Response(JSON.stringify({ detail: { status: "invalid_api_key" } }), { status: 401 })),
+      await readElevenLabsFailure(
+        new Response(JSON.stringify({ detail: { status: "invalid_api_key" } }), { status: 401 }),
+      ),
     ).toEqual({ status: 401, code: "invalid_api_key", message: undefined });
     expect(await readElevenLabsFailure(new Response("<html>", { status: 502 }))).toEqual({ status: 502 });
   });
