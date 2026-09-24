@@ -308,6 +308,15 @@ describe("models.purposes", () => {
         status: "current",
       });
       expect(payload.purposes["web-search"].active).toBe("fixture-search");
+      expect(payload.purposes["web-search"].configured).toBe("fixture-search");
+    });
+
+    it("reports a configured search provider that runs no model, which no row can show", () => {
+      const cfg = { tools: { web: { search: { provider: "keyless" } } } } as EasyConfig;
+      const answer = modelPurposesPayload(deps({ cfg })).purposes["web-search"];
+      expect(answer.configured).toBe("keyless");
+      expect(answer.providers.every((entry) => entry.current === undefined)).toBe(true);
+      expect(modelPurposesPayload(deps()).purposes["web-search"].configured).toBeUndefined();
     });
   });
 

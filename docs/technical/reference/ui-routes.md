@@ -136,6 +136,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/models/effort` | A tab on Admin > Models > Agent Models. | Thinking effort defaults, global and per model. |
 | `/admin/models/routing` | A tab on Admin > Models > Agent Models. | First-match rules sending particular work to particular models. |
 | `/admin/models/simulate` | A tab on Admin > Models > Agent Models. | Try a request without sending it and see which rule and model would take it. |
+| `/admin/models/web-search` | A tab on Admin > Models > Agent Models. | The model agents search the web with, one per search provider that runs a model. |
 | `/admin/observe/conversations` | A tab on Admin > Developer > Observe. | Conversation-level diagnostics inside Observe. Behind `diagnostics.promptCapture` with the rest of the page; the same raw-transcript viewer is at `/debug/sessions`. |
 | `/admin/search/index` | A tab on Admin > Memory > Chat Index. | What agents can search through, and the rebuild for it. |
 | `/admin/search/runs` | A tab on Admin > Memory > Chat Index. | The last fifty indexing runs with outcome, duration and counts. |

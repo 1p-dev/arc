@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { curatedDefaultFor, curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
 import { readNumberParam, readStringArrayParam, readStringParam } from "easy/plugin-sdk/provider-web-search";
 import {
   buildSearchCacheKey,
@@ -32,7 +33,6 @@ import {
 const DEFAULT_PERPLEXITY_BASE_URL = "https://openrouter.ai/api/v1";
 const PERPLEXITY_DIRECT_BASE_URL = "https://api.perplexity.ai";
 const PERPLEXITY_SEARCH_ENDPOINT = "https://api.perplexity.ai/search";
-const DEFAULT_PERPLEXITY_MODEL = "perplexity/sonar-pro";
 const PERPLEXITY_KEY_PREFIXES = ["pplx-"];
 const OPENROUTER_KEY_PREFIXES = ["sk-or-"];
 
@@ -133,9 +133,16 @@ function resolvePerplexityBaseUrl(
   return DEFAULT_PERPLEXITY_BASE_URL;
 }
 
-function resolvePerplexityModel(perplexity?: PerplexityConfig): string {
+/**
+ * The model a chat-completions search runs on: the configured one (an
+ * OpenRouter id goes as the catalogue's current id for it), else the model
+ * catalogue's OpenRouter row for web search (Perplexity's Sonar, which this
+ * provider reaches through OpenRouter by default), read when asked. Undefined
+ * when there is neither; a Search API search runs no model and never asks.
+ */
+function resolvePerplexityModel(perplexity?: PerplexityConfig): string | undefined {
   const model = typeof perplexity?.model === "string" ? perplexity.model.trim() : "";
-  return model || DEFAULT_PERPLEXITY_MODEL;
+  return model ? curatedDispatchModelId("openrouter", model) : curatedDefaultFor("openrouter", "web-search");
 }
 
 function isDirectPerplexityBaseUrl(baseUrl: string): boolean {
@@ -157,7 +164,7 @@ function resolvePerplexityTransport(perplexity?: PerplexityConfig): {
   apiKey?: string;
   source: "config" | "perplexity_env" | "openrouter_env" | "none";
   baseUrl: string;
-  model: string;
+  model: string | undefined;
   transport: PerplexityTransport;
 } {
   const auth = resolvePerplexityApiKey(perplexity);
@@ -415,6 +422,15 @@ function createPerplexityToolDefinition(
         };
       }
 
+      if (runtime.transport === "chat_completions" && !runtime.model) {
+        return {
+          error: "missing_perplexity_model",
+          message:
+            "web_search (perplexity) has no model to search with: the model catalogue names none. Set tools.web.search.perplexity.model.",
+          docs: "https://docs.openclaw.ai/tools/web",
+        };
+      }
+
       const params = args as Record<string, unknown>;
       const query = readStringParam(params, "query", { required: true });
       const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
@@ -579,7 +595,7 @@ function createPerplexityToolDefinition(
                   query,
                   apiKey: runtime.apiKey!,
                   baseUrl: runtime.baseUrl,
-                  model: runtime.model,
+                  model: runtime.model!,
                   timeoutSeconds,
                   freshness,
                 });

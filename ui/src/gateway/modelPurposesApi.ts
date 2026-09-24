@@ -71,6 +71,8 @@ export type PurposeAnswer = {
   providers: PurposeProvider[];
   /** The setting holds something a list cannot show as one pick. */
   custom?: true;
+  /** Web search: the search provider the config names, when it names one listed. */
+  configured?: string;
   /** Web search: the search provider in effect, configured or auto-detected. */
   active?: string;
 };

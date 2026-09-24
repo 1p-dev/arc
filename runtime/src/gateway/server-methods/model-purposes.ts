@@ -130,6 +130,8 @@ export type PurposeAnswer = {
   providers: PurposeProvider[];
   /** The setting holds something this list cannot show as one pick (a hand-made list, a local model). */
   custom?: true;
+  /** Web search: the search provider the config names (its `settingId` or `provider`), when it names one listed here. */
+  configured?: string;
   /** Web search: the search provider in effect (its `settingId` or `provider`), configured or auto-detected. */
   active?: string;
 };
@@ -460,6 +462,9 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       );
     }),
   };
+  if (webSearch.providers.some((entry) => (entry.settingId ?? entry.provider) === configuredSearch)) {
+    webSearch.configured = configuredSearch;
+  }
   const active = deps.activeWebSearchProvider(cfg);
   if (active) {
     webSearch.active = active;
