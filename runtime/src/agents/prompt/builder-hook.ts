@@ -203,13 +203,23 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // belongs next to what it is about, not because it moves.
     const hostedTurnContext = buildA2aHostedTurnContext(sessionKey);
 
+    // A sandboxed agent, and any agent in a chat somebody on another instance
+    // started, gets the operator's name only: no notes, no zone and no Easy
+    // Rider lines (`operator-section.ts`, the one rule; the coordinator's
+    // ruling of 2026-09-24).
+    const operatorFactsWithheld = withholdsOperatorFacts({ agentId, sessionKey });
+
     // One standing line per reachable Easy Rider computer, so the model knows
     // which machines it may act on and in what mode before it plans, rather
     // than learning it from a refusal. Registry facts, but the registry moves:
     // a computer connecting, disconnecting or changing access mode rewrites
     // this, so it rides the tail with the surfaces.
+    // The lines name the operator's own computers, what each one is and the
+    // access granted on it, so they are withheld wherever the operator's other
+    // facts are. A sandboxed agent could not use them anyway: its tool floor
+    // has no exec, no nodes tool and no browser.
     // See planning/easy-rider/PLAN.md section 6 and infra/rider-node-prompt.ts.
-    const riderNodeContext = buildRiderNodeContext();
+    const riderNodeContext = operatorFactsWithheld ? "" : buildRiderNodeContext();
 
     // Easy identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
@@ -284,12 +294,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     }
     const diskSafeguardSkillPrompt = diskSafeguardSkillEntry ? buildForceLoadedSection([diskSafeguardSkillEntry]) : "";
     const primaryMemoryReadSection = await buildPrimaryMemoryReadSection(agentId);
-
-    // A sandboxed agent, and any agent in a chat somebody on another instance
-    // started, gets the operator's name only: no notes and no zone
-    // (`operator-section.ts`, the one rule; the coordinator's ruling of
-    // 2026-09-24).
-    const operatorFactsWithheld = withholdsOperatorFacts({ agentId, sessionKey });
 
     // The zone the agent gives the operator local times in: the card's, else
     // the browser's marked as a hint, never this host's. It changes only when
