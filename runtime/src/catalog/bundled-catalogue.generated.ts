@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 124,
+  "revision": 125,
   "news": null,
   "newsHistory": [
     {
@@ -61,13 +61,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "moonshot",
-      "sha256": "4c26bfc76276d70d958b834cb21b8a34bfd1a327a63cda6c35b1642c64cf901e",
-      "url": "moonshot.4c26bfc76276d70d.json"
+      "sha256": "1b52f7b16659d3291635246e158698700b1ae65a1d285c423e53eb46f32df01c",
+      "url": "moonshot.1b52f7b16659d329.json"
     },
     {
       "id": "kimi",
-      "sha256": "3ae6f42b56b2817f2a7956f0fb24f99d63912be52de50868d55a73389c5ff035",
-      "url": "kimi.3ae6f42b56b2817f.json"
+      "sha256": "1909ce43683c4af7f8880db7c410ce793f55c961743162dca52307b11c714941",
+      "url": "kimi.1909ce43683c4af7.json"
     },
     {
       "id": "fal",
@@ -2216,13 +2216,25 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "Kimi K2.7 Code HighSpeed (9 Jul 2026): the same K2.7 Code model on a faster serving tier (~180 tok/s, bursts up to 260 tok/s) at double the per-token price. Pick it when wall-clock latency matters more than cost."
     }
   ],
-  "superseded": {},
-  "removed": [
-    {
-      "idPattern": "kimi-k2-0711-preview|kimi-k2-0905-preview|kimi-k2-turbo-preview|kimi-k2-turbo|kimi-k2-thinking|kimi-k2-thinking-turbo|kimi-latest|kimi-thinking-preview",
-      "flags": "i"
-    }
-  ],
+  "superseded": {
+    "kimi-k2.5": "kimi-k3",
+    "moonshot-v1-8k": "kimi-k3",
+    "moonshot-v1-32k": "kimi-k3",
+    "moonshot-v1-128k": "kimi-k3",
+    "moonshot-v1-auto": "kimi-k3",
+    "moonshot-v1-8k-vision-preview": "kimi-k3",
+    "moonshot-v1-32k-vision-preview": "kimi-k3",
+    "moonshot-v1-128k-vision-preview": "kimi-k3",
+    "kimi-k2-0711-preview": "kimi-k3",
+    "kimi-k2-0905-preview": "kimi-k3",
+    "kimi-k2-turbo-preview": "kimi-k3",
+    "kimi-k2-turbo": "kimi-k3",
+    "kimi-k2-thinking": "kimi-k3",
+    "kimi-k2-thinking-turbo": "kimi-k3",
+    "kimi-latest": "kimi-k3",
+    "kimi-thinking-preview": "kimi-k3"
+  },
+  "removed": [],
   "disabled": []
 }
 `,
@@ -2232,6 +2244,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-for-coding",
       "name": "Kimi for Coding",
+      "otherIds": [
+        "kimi-code",
+        "k2p5"
+      ],
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,

@@ -414,15 +414,21 @@ describe("createModelSelectionState respects session model override", () => {
   }
 
   it("applies session modelOverride when set", async () => {
+    // Written with the provider's older alias and one of the row's other ids, as
+    // an old session stored it: both resolve to what the catalogue names now.
+    const spelled = realCatalogue.where(
+      "a kimi row with an other id",
+      (row) => row.provider === "kimi" && (row.otherIds?.length ?? 0) > 0,
+    );
     const state = await resolveState(
       makeEntry({
         providerOverride: "kimi-coding",
-        modelOverride: "kimi-code",
+        modelOverride: spelled.row.otherIds?.[0] ?? "",
       }),
     );
 
-    expect(state.provider).toBe("kimi");
-    expect(state.model).toBe("kimi-code");
+    expect(state.provider).toBe(spelled.provider);
+    expect(state.model).toBe(spelled.id);
   });
 
   it("falls back to default when no modelOverride is set", async () => {

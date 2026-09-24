@@ -4,8 +4,8 @@
 // a cache hit bills input at the discounted cacheRead rate (verified platform.kimi.ai/docs/pricing, 2026-07-18).
 // Sampling params are fixed upstream (temperature 1.0, top_p 0.95); passing other values errors.
 //
-// kimi-k2.5 and the moonshot-v1 series are closed to new users and sunset 2026-08-31, so they are deliberately NOT
-// curated. The retired kimi-k2-* preview ids are in `removed`.
+// kimi-k2.5 and the moonshot-v1 series were discontinued on 2026-08-31, and the retired kimi-k2-* preview ids before
+// them; each is a superseded key that moves to kimi-k3, the replacement Moonshot names.
 //
 // Effort: Moonshot thinking is {type:"enabled"|"disabled"} (see moonshot-stream-wrappers.ts). K2.6 is a plain on/off
 // pair -- it thinks on every turn while enabled, so the pair is off/high, not off/adaptive. K2.7 Code: thinking is
@@ -88,17 +88,32 @@
       "description": "Kimi K2.7 Code HighSpeed (9 Jul 2026): the same K2.7 Code model on a faster serving tier (~180 tok/s, bursts up to 260 tok/s) at double the per-token price. Pick it when wall-clock latency matters more than cost.",
     },
   ],
-  "superseded": {},
-  "removed": [
-    // Moonshot discontinued the kimi-k2-* preview series on 2026-05-25 and kimi-latest / kimi-thinking-preview
-    // earlier; none resolve on the platform any more (replacement: kimi-k3). Scoped to this provider so Kimi-named
-    // models on other surfaces (Ollama Cloud, Venice, ModelStudio, volc) are untouched. NOTE: kimi-k2.5 and the
-    // moonshot-v1 series still resolve for existing users until the 2026-08-31 sunset -- add them here after that
-    // date.
-    {
-      "idPattern": "kimi-k2-0711-preview|kimi-k2-0905-preview|kimi-k2-turbo-preview|kimi-k2-turbo|kimi-k2-thinking|kimi-k2-thinking-turbo|kimi-latest|kimi-thinking-preview",
-      "flags": "i",
-    },
-  ],
+  "superseded": {
+    // "kimi-k2.5 was officially discontinued on August 31, 2026 and is no longer maintained or supported. Please use
+    // the latest Kimi model kimi-k3", and the same of "the moonshot-v1 series models (including moonshot-v1-auto and
+    // the -vision-preview variants)" (https://platform.kimi.ai/docs/models, read 2026-09-24). A withdrawn model goes
+    // to the replacement its provider names, whatever the price.
+    "kimi-k2.5": "kimi-k3",
+    "moonshot-v1-8k": "kimi-k3",
+    "moonshot-v1-32k": "kimi-k3",
+    "moonshot-v1-128k": "kimi-k3",
+    "moonshot-v1-auto": "kimi-k3",
+    "moonshot-v1-8k-vision-preview": "kimi-k3",
+    "moonshot-v1-32k-vision-preview": "kimi-k3",
+    "moonshot-v1-128k-vision-preview": "kimi-k3",
+    // Moonshot discontinued the kimi-k2-* preview series on 2026-05-25, and kimi-latest and kimi-thinking-preview
+    // before it, naming kimi-k3 as the replacement. These were in `removed`; they move instead, so a pin moves rather
+    // than drops ({f3e} ruling, 2026-09-24). A superseded key is scoped to this provider, so Kimi-named models on
+    // other surfaces (Ollama Cloud, Venice, ModelStudio, volc) are untouched.
+    "kimi-k2-0711-preview": "kimi-k3",
+    "kimi-k2-0905-preview": "kimi-k3",
+    "kimi-k2-turbo-preview": "kimi-k3",
+    "kimi-k2-turbo": "kimi-k3",
+    "kimi-k2-thinking": "kimi-k3",
+    "kimi-k2-thinking-turbo": "kimi-k3",
+    "kimi-latest": "kimi-k3",
+    "kimi-thinking-preview": "kimi-k3",
+  },
+  "removed": [],
   "disabled": [],
 }
