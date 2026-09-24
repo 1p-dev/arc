@@ -6,9 +6,9 @@
  */
 
 export type ResponsePrefixContext = {
-  /** Short model name (e.g., "gpt-5.2", "claude-opus-4-6") */
+  /** Short model name: the id without its provider or date suffix (e.g., "example-model") */
   model?: string;
-  /** Full model ID including provider (e.g., "openai-codex/gpt-5.2") */
+  /** Full model ID including provider (e.g., "example-provider/example-model") */
   modelFull?: string;
   /** Provider name (e.g., "openai-codex", "anthropic") */
   provider?: string;
@@ -30,10 +30,10 @@ const TEMPLATE_VAR_PATTERN = /\{([a-zA-Z][a-zA-Z0-9.]*)\}/g;
  *
  * @example
  * resolveResponsePrefixTemplate("[{model} | think:{thinkingLevel}]", {
- *   model: "gpt-5.2",
+ *   model: "example-model",
  *   thinkingLevel: "high"
  * })
- * // Returns: "[gpt-5.2 | think:high]"
+ * // Returns: "[example-model | think:high]"
  */
 export function resolveResponsePrefixTemplate(
   template: string | undefined,
@@ -70,14 +70,14 @@ export function resolveResponsePrefixTemplate(
  * Extract short model name from a full model string.
  *
  * Strips:
- * - Provider prefix (e.g., "openai/" from "openai/gpt-5.2")
- * - Date suffixes (e.g., "-20260205" from "claude-opus-4-6-20260205")
+ * - Provider prefix (e.g., "example-provider/" from "example-provider/example-model")
+ * - Date suffixes (e.g., "-20260205" from "example-model-20260205")
  * - Common version suffixes (e.g., "-latest")
  *
  * @example
- * extractShortModelName("openai-codex/gpt-5.2") // "gpt-5.2"
- * extractShortModelName("claude-opus-4-6-20260205") // "claude-opus-4-6"
- * extractShortModelName("gpt-5.2-latest") // "gpt-5.2"
+ * extractShortModelName("example-provider/example-model") // "example-model"
+ * extractShortModelName("example-model-20260205") // "example-model"
+ * extractShortModelName("example-model-latest") // "example-model"
  */
 export function extractShortModelName(fullModel: string): string {
   // Strip provider prefix

@@ -8,9 +8,9 @@ import { resolveAgentIdFromModel } from "./http-utils.js";
  * `auto-reply/reply/followup-runner.ts`, `agents/command/session-store.ts`,
  * `cron/isolated-agent/run.ts`), all of which answer "which model served
  * this" with `result.meta?.agentMeta?.model`. The HTTP surfaces answered it
- * with the caller's request string instead, so a caller could name
- * `openai-codex/gpt-5.6-luna`, be served by Opus after a fallback, and receive
- * HTTP 200 labeled with the model it asked for (#489).
+ * with the caller's request string instead, so a caller could name one
+ * `provider/model`, be served by another after a fallback, and receive HTTP
+ * 200 labeled with the model it asked for (#489).
  *
  * Three things make this less trivial than swapping one field.
  *
@@ -28,14 +28,14 @@ import { resolveAgentIdFromModel } from "./http-utils.js";
  * an alias, and `proxy` is a
  * mode. Those are a different namespace, not an unqualified model id, so they
  * are echoed unchanged. Everything else is treated as the caller naming a
- * model -- including a BARE id such as `gpt-4` -- and answers with the
+ * model -- including a BARE id, one with no provider -- and answers with the
  * canonical `provider/model` form of whatever served.
  *
  * Bare ids were deliberately excluded when this first landed, and the operator
  * widened it: "we should report the full provider/model format that most
  * systems use". **This is the change with the widest blast radius here**,
  * because a bare id is how most off-the-shelf clients address us: a client that
- * sends `gpt-4` now gets back, say, `anthropic/claude-opus-5`. That is the
+ * sends a bare id now gets back the `provider/model` of whatever served. That is the
  * intent -- a bare id names a model that routing ignores entirely, so echoing
  * it claimed a model that never ran -- but an integrator meeting it for the
  * first time should find this paragraph rather than a diff.
@@ -117,7 +117,7 @@ export function resolveServedModelLabel(params: {
  * Did the caller name a MODEL, rather than address an agent?
  *
  * True for anything that is not an agent alias: `provider/model`, a bare
- * `gpt-4`, or a string routing cannot place at all. False only for
+ * id with no provider, or a string routing cannot place at all. False only for
  * `agent:<id>` and its `easy:<id>` / `easy/<id>` / `openclaw:<id>` /
  * `openclaw/<id>` spellings, which
  * select an agent and never claimed to be a model. Proxy mode is handled by

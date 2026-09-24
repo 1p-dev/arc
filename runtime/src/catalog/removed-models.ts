@@ -16,7 +16,7 @@
 //
 // An entry names an id pattern and matches that provider's `<provider>/<id>`
 // refs. With `anyProvider` it also matches a bare `<id>` and the same id under
-// any provider, so both `openai-codex/gpt-5.3-codex` and `gpt-5.3-codex` match.
+// any provider, so a bare `<id>` and `<any provider>/<id>` both match.
 // Patterns are anchored at both ends when they are compiled, so a pattern for a
 // base id doesn't also catch unrelated suffixed variants.
 

@@ -55,8 +55,9 @@ function buildCommonSystemParams(workspaceDir: string) {
       os: "Darwin 24.0.0",
       arch: "arm64",
       node: process.version,
-      model: "anthropic/claude-sonnet-4-5",
-      defaultModel: "anthropic/claude-sonnet-4-5",
+      // A fixed, fake ref: the scenarios compare prompt shapes, not models.
+      model: "example-provider/example-model",
+      defaultModel: "example-provider/example-model",
       shell: "zsh",
     },
     userTimezone: "America/Los_Angeles",
