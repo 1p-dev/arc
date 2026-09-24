@@ -22,9 +22,10 @@ import {
 } from "../../routing/session-key.js";
 import { resolvePreferredSessionKeyForSessionIdMatches } from "../../sessions/session-id-resolution.js";
 import { resolveAgentDir } from "../agent-scope.js";
-import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
+import { formatUserTime, resolveUserTimeFormat } from "../date-time.js";
 import { resolveModelAuthLabel } from "../model-auth-label.js";
 import { resolveDefaultModelForAgent } from "../model-selection.js";
+import { operatorTimeZoneForTurn } from "../prompt/operator-section.js";
 import type { AnyAgentTool } from "./common.js";
 import { readStringParam } from "./common.js";
 import {
@@ -372,6 +373,14 @@ export function createSessionStatusTool(opts?: {
           resolved.entry.modelOverride !== beforeModel || resolved.entry.providerOverride !== beforeProvider;
       }
 
+      // The zone every time here is printed in: the operator's for the calling
+      // agent's own chats, UTC for a sandboxed agent and a chat another instance
+      // started, never this host's (`operatorTimeZoneForTurn`, the one rule).
+      const timeZone =
+        operatorTimeZoneForTurn({
+          agentId: requesterAgentId,
+          sessionKey: opts?.agentSessionKey ?? effectiveRequesterKey,
+        }) ?? "UTC";
       const agentDir = resolveAgentDir(cfg, agentId);
       const providerForCard = resolved.entry.providerOverride?.trim() || configured.provider;
       const usageProvider = resolveUsageProviderId(providerForCard);
@@ -389,6 +398,7 @@ export function createSessionStatusTool(opts?: {
               now: Date.now(),
               maxWindows: 2,
               includeResets: true,
+              timeZone,
             });
             if (formatted && !formatted.startsWith("error:")) {
               usageLine = `📊 Usage: ${formatted}`;
@@ -419,10 +429,9 @@ export function createSessionStatusTool(opts?: {
         resolved.entry.queueDebounceMs ?? resolved.entry.queueCap ?? resolved.entry.queueDrop,
       );
 
-      const userTimezone = resolveUserTimezone(cfg.agents?.defaults?.userTimezone);
       const userTimeFormat = resolveUserTimeFormat(cfg.agents?.defaults?.timeFormat);
-      const userTime = formatUserTime(new Date(), userTimezone, userTimeFormat);
-      const timeLine = userTime ? `🕒 Time: ${userTime} (${userTimezone})` : `🕒 Time zone: ${userTimezone}`;
+      const userTime = formatUserTime(new Date(), timeZone, userTimeFormat);
+      const timeLine = userTime ? `🕒 Time: ${userTime} (${timeZone})` : `🕒 Time zone: ${timeZone}`;
 
       const agentDefaults = cfg.agents?.defaults ?? {};
       const defaultLabel = `${configured.provider}/${configured.model}`;

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const loadSessionStoreMock = vi.fn();
 const updateSessionStoreMock = vi.fn();
@@ -148,17 +148,34 @@ vi.mock("../agents/model-auth.js", async () => ({
   resolveModelAuthMode: () => "api-key",
 }));
 
+// Steerable per test: no usage provider unless a test names one.
+const usageProviderIdMock = vi.hoisted(() => vi.fn((_provider?: string): string | undefined => undefined));
+const usageProvidersMock = vi.hoisted(() => vi.fn((): unknown[] => []));
 vi.mock("../infra/provider-usage.js", async () => ({
   ...(await vi.importActual("../infra/provider-usage.js")),
-  resolveUsageProviderId: () => undefined,
+  resolveUsageProviderId: (provider?: string) => usageProviderIdMock(provider),
   loadProviderUsageSummary: async () => ({
     updatedAt: Date.now(),
-    providers: [],
+    providers: usageProvidersMock(),
   }),
   formatUsageSummaryLine: () => null,
 }));
 
+// The operator-zone rule's two inputs: `jailbot` is a sandboxed agent, and a
+// key under `agent:main:a2a:` is a chat another instance started.
+vi.mock("./policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+}));
+vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../a2a/conversation/hosted-turn.js")>()),
+  resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
+    sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
+}));
+
 import "./test-helpers/fast-core-tools.js";
+import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
+import { resetOperatorTimeZoneForTests } from "../infra/operator-time-zone.js";
 import { createEasyTools } from "./easy-tools.js";
 
 /**
@@ -665,5 +682,75 @@ describe("session_status tool", () => {
       /claude-imaginary-9/,
     );
     expect(updateSessionStoreMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("session_status: the time it reports", () => {
+  // The card's zone (Pacific/Auckland), the host's (America/Chicago) and UTC
+  // all differ, so no case can pass by printing the wrong one.
+  const previousTz = process.env.TZ;
+  // 2025-01-02T03:04Z: Thu 4:04 PM in Auckland, Wed 9:04 PM in Chicago.
+  const NOW = Date.UTC(2025, 0, 2, 3, 4);
+  const AUCKLAND_LINE = /🕒 Time: Thursday, January 2nd, 2025 \u2014 (?:4:04 PM|16:04) \(Pacific\/Auckland\)/;
+  const UTC_LINE = /🕒 Time: Thursday, January 2nd, 2025 \u2014 (?:3:04 AM|03:04) \(UTC\)/;
+
+  beforeEach(() => {
+    process.env.TZ = "America/Chicago";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    resetOperatorCardFactsForTests();
+    resetOperatorTimeZoneForTests();
+    registerOperatorCardFacts(() => ({ timezone: "Pacific/Auckland" }));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetOperatorCardFactsForTests();
+    resetOperatorTimeZoneForTests();
+    usageProviderIdMock.mockReset();
+    usageProviderIdMock.mockReturnValue(undefined);
+    usageProvidersMock.mockReset();
+    usageProvidersMock.mockReturnValue([]);
+    if (previousTz === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = previousTz;
+    }
+  });
+
+  async function statusTextFor(sessionKey: string): Promise<string> {
+    resetSessionStore({ [sessionKey]: { sessionId: `s-${sessionKey}`, updatedAt: 10 } });
+    const result = await getSessionStatusTool(sessionKey).execute("call-time", {});
+    return (result.details as { statusText?: string }).statusText ?? "";
+  }
+
+  it("is in the operator's zone, named, for the operator's own agent, never the host's", async () => {
+    const text = await statusTextFor("agent:main:main");
+    expect(text).not.toMatch(/Wednesday|America\/Chicago/);
+    expect(text).toMatch(AUCKLAND_LINE);
+  });
+
+  it("stays UTC for a sandboxed agent and in a chat another instance started", async () => {
+    expect(await statusTextFor("agent:jailbot:main")).toMatch(UTC_LINE);
+    expect(await statusTextFor("agent:main:a2a:abc123")).toMatch(UTC_LINE);
+  });
+
+  it("is UTC, not the host's zone, when the operator's zone is not known", async () => {
+    resetOperatorCardFactsForTests();
+    expect(await statusTextFor("agent:main:main")).toMatch(UTC_LINE);
+  });
+
+  it("dates a usage reset in the same zone", async () => {
+    // 2025-01-12T11:30Z: already the 13th in Auckland, still the 12th in UTC and Chicago.
+    usageProviderIdMock.mockReturnValue("openai");
+    usageProvidersMock.mockReturnValue([
+      {
+        provider: "openai",
+        displayName: "OpenAI",
+        windows: [{ label: "Week", usedPercent: 25, resetAt: Date.UTC(2025, 0, 12, 11, 30) }],
+      },
+    ]);
+    expect(await statusTextFor("agent:main:main")).toContain("Week 75% left ⏱Jan 13");
+    expect(await statusTextFor("agent:jailbot:main")).toContain("Week 75% left ⏱Jan 12");
   });
 });
