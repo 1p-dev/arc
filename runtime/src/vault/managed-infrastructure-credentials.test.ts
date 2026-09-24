@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
+import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
 import {
   MANAGED_GROQ_ENV_NAME,
@@ -207,6 +208,18 @@ describe("managed infrastructure credentials", () => {
         provenance: { sourceId: MANAGED_GROQ_SOURCE_ID },
       },
     });
+  });
+
+  it("links a profile every chat surface recognises as managed infrastructure (#764)", async () => {
+    const authStore: AuthProfileStore = { version: 1, profiles: {} };
+    await syncManagedGroqCredential(
+      { env: { [MANAGED_GROQ_ENV_NAME]: "managed-groq-marker" } }, // secret-scan-ok
+      dependencies(authStore),
+    );
+
+    const linked = Object.values(authStore.profiles);
+    expect(linked).toHaveLength(1);
+    expect(isManagedInfrastructureCredential(linked[0])).toBe(true);
   });
 
   it("protects an old config-environment duplicate and relinks its profile", async () => {

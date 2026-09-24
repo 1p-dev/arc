@@ -18,6 +18,16 @@ export function resolveTokenExpiryState(expires: unknown, now = Date.now()): Tok
   return now >= expires ? "expired" : "valid";
 }
 
+/**
+ * A credential the platform stores for its own services (the Groq key behind
+ * voice transcription, synced from GROQ_API_KEY at boot), marked by its
+ * `vaultManaged` value. It is not an account the operator connected, so no
+ * surface should offer it as one.
+ */
+export function isManagedInfrastructureCredential(credential: AuthProfileCredential): boolean {
+  return credential.metadata?.vaultManaged?.startsWith("managed-infrastructure-") === true;
+}
+
 function hasConfiguredSecretRef(value: unknown): boolean {
   return coerceSecretRef(value) !== null;
 }

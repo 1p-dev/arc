@@ -9,6 +9,7 @@ import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js"
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { GatewayDrainingError } from "../process/command-queue.js";
+import { MANAGED_GROQ_PROFILE_ID, MANAGED_GROQ_PROFILE_MARKER } from "../vault/managed-infrastructure-credentials.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
@@ -397,6 +398,78 @@ describe("run-level fallback failure event", () => {
         }
       },
     );
+  });
+
+  // #764: an instance given the platform's Groq key for voice transcription holds
+  // it as a managed infrastructure account. That account is not a chat provider
+  // the operator connected, so the hint must never offer it; an operator's own
+  // Groq account, identical apart from the marker, still is.
+  async function outsideChainHintFor(groqProfile: { profileId: string; metadata?: Record<string, string> }) {
+    return withTempAuthStore(
+      {
+        version: AUTH_STORE_VERSION,
+        profiles: {
+          [groqProfile.profileId]: {
+            type: "api_key",
+            provider: "groq",
+            key: "test-groq-key",
+            ...(groqProfile.metadata ? { metadata: groqProfile.metadata } : {}),
+          },
+        },
+      },
+      async (agentDir) => {
+        const events: AgentEventPayload[] = [];
+        const stop = onAgentEvent((event) => events.push(event));
+        const runId = `run-outside-groq-${groqProfile.profileId}`;
+        try {
+          await expect(
+            runWithModelFallback({
+              cfg: makeCfg({
+                agents: { defaults: { model: { primary: "anthropic/claude-test", fallbacks: [] } } },
+              }),
+              agentDir,
+              provider: "anthropic",
+              model: "claude-test",
+              runId,
+              run: vi
+                .fn()
+                .mockRejectedValue(
+                  new FailoverError("401 invalid oauth token", { reason: "auth", provider: "anthropic", status: 401 }),
+                ),
+            }),
+          ).rejects.toThrow("All models failed (1)");
+          return events.find(
+            (candidate) =>
+              candidate.runId === runId && candidate.stream === "lifecycle" && candidate.data?.phase === "error",
+          )?.data;
+        } finally {
+          stop();
+          resetAgentEventsForTest();
+        }
+      },
+    );
+  }
+
+  it("never names the platform's managed Groq transcription account as a connected provider (#764)", async () => {
+    const data = await outsideChainHintFor({
+      profileId: MANAGED_GROQ_PROFILE_ID,
+      metadata: { vaultManaged: MANAGED_GROQ_PROFILE_MARKER },
+    });
+
+    const failure = data?.modelFailure as { availableProviders?: unknown[] } | undefined;
+    expect(failure).toBeDefined();
+    expect(failure?.availableProviders ?? []).toEqual([]);
+    expect(String(data?.error)).not.toMatch(/groq/i);
+  });
+
+  it("still names an operator's own Groq account outside the chain (#764)", async () => {
+    const data = await outsideChainHintFor({
+      profileId: "groq:default",
+      metadata: { vaultManaged: "provider-link-v2" },
+    });
+
+    expect(String(data?.error)).toMatch(/groq is connected/i);
+    expect(data?.modelFailure).toMatchObject({ availableProviders: [{ provider: "groq" }] });
   });
 });
 

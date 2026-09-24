@@ -35,7 +35,10 @@ import {
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
 } from "./auth-profiles.js";
-import { evaluateStoredCredentialEligibility } from "./auth-profiles/credential-state.js";
+import {
+  evaluateStoredCredentialEligibility,
+  isManagedInfrastructureCredential,
+} from "./auth-profiles/credential-state.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
 import {
@@ -671,6 +674,7 @@ function resolveAvailableProvidersOutsideChain(params: {
     if (
       provider &&
       !configuredProviders.has(provider) &&
+      !isManagedInfrastructureCredential(credential) &&
       evaluateStoredCredentialEligibility({ credential }).eligible &&
       !isProfileInCooldown(params.authStore, profileId)
     ) {
