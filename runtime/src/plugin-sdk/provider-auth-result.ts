@@ -5,7 +5,8 @@ import type { ProviderAuthResult } from "../plugins/types.js";
 /** Build the standard auth result payload for OAuth-style provider login flows. */
 export function buildOauthProviderAuthResult(params: {
   providerId: string;
-  defaultModel: string;
+  /** The model to seed as the default. Absent (a catalogue with no row for the provider) seeds none. */
+  defaultModel?: string;
   access: string;
   refresh?: string | null;
   expires?: number | null;
@@ -33,16 +34,18 @@ export function buildOauthProviderAuthResult(params: {
     profiles: [{ profileId, credential }],
     configPatch:
       params.configPatch ??
-      ({
-        agents: {
-          defaults: {
-            models: {
-              [params.defaultModel]: {},
+      (params.defaultModel
+        ? ({
+            agents: {
+              defaults: {
+                models: {
+                  [params.defaultModel]: {},
+                },
+              },
             },
-          },
-        },
-      } as Partial<EasyConfig>),
-    defaultModel: params.defaultModel,
+          } as Partial<EasyConfig>)
+        : undefined),
+    ...(params.defaultModel ? { defaultModel: params.defaultModel } : {}),
     notes: params.notes,
   };
 }

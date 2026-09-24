@@ -22,7 +22,12 @@ type ProviderApiKeyAuthMethodOptions = {
   profileId?: string;
   profileIds?: string[];
   allowProfile?: boolean;
-  defaultModel?: string;
+  /**
+   * The model the method seeds as the default: a ref, or a function that reads
+   * it when the method runs. Pass the function for a catalogue default, so a
+   * catalogue that changed after the plugin registered is still the one read.
+   */
+  defaultModel?: string | (() => string | undefined);
   expectedProviders?: string[];
   metadata?: Record<string, string>;
   noteMessage?: string;
@@ -34,6 +39,10 @@ const loadProviderApiKeyAuthRuntime = createLazyRuntimeSurface(
   () => import("./provider-api-key-auth.runtime.js"),
   ({ providerApiKeyAuthRuntime }) => providerApiKeyAuthRuntime,
 );
+
+function resolveDefaultModel(defaultModel: ProviderApiKeyAuthMethodOptions["defaultModel"]): string | undefined {
+  return typeof defaultModel === "function" ? defaultModel() : defaultModel;
+}
 
 function resolveStringOption(opts: Record<string, unknown> | undefined, optionKey: string) {
   return normalizeOptionalSecretInput(opts?.[optionKey]);
@@ -116,6 +125,7 @@ export function createProviderApiKeyAuthMethod(params: ProviderApiKeyAuthMethodO
       }
       const credentialInput = capturedSecretInput ?? "";
       const profileIds = resolveProfileIds(params);
+      const defaultModel = resolveDefaultModel(params.defaultModel);
 
       return {
         profiles: profileIds.map((profileId) => ({
@@ -128,7 +138,7 @@ export function createProviderApiKeyAuthMethod(params: ProviderApiKeyAuthMethodO
           ),
         })),
         ...(params.applyConfig ? { configPatch: params.applyConfig(ctx.config) } : {}),
-        ...(params.defaultModel ? { defaultModel: params.defaultModel } : {}),
+        ...(defaultModel ? { defaultModel } : {}),
       };
     },
     runNonInteractive: async (ctx) => {
@@ -167,7 +177,7 @@ export function createProviderApiKeyAuthMethod(params: ProviderApiKeyAuthMethodO
         ctx,
         providerId: params.providerId,
         profileIds,
-        defaultModel: params.defaultModel,
+        defaultModel: resolveDefaultModel(params.defaultModel),
         applyConfig: params.applyConfig,
       });
     },

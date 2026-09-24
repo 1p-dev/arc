@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyDefaultModelChoice } from "./auth-choice.default-model.js";
-import { applyGoogleGeminiModelDefault, GOOGLE_GEMINI_DEFAULT_MODEL } from "./google-gemini-model-default.js";
-import { applyOpenAIConfig, applyOpenAIProviderConfig, OPENAI_DEFAULT_MODEL } from "./openai-model-default.js";
+import { applyGoogleGeminiModelDefault } from "./google-gemini-model-default.js";
+import { applyOpenAIConfig, applyOpenAIProviderConfig } from "./openai-model-default.js";
 import { applyOpencodeZenModelDefault, OPENCODE_ZEN_DEFAULT_MODEL } from "./opencode-zen-model-default.js";
+
+// The providers' defaults are their recommended catalogue rows, read by role.
+const GOOGLE_GEMINI_DEFAULT_MODEL = realCatalogue.recommended("google").ref;
+const OPENAI_DEFAULT_MODEL = realCatalogue.recommended("openai").ref;
 
 function makePrompter(): WizardPrompter {
   return {

@@ -3,8 +3,8 @@ import {
   ZAI_CN_BASE_URL,
   ZAI_CODING_CN_BASE_URL,
   ZAI_CODING_GLOBAL_BASE_URL,
-  ZAI_DEFAULT_MODEL_ID,
   ZAI_GLOBAL_BASE_URL,
+  zaiDefaultModelId,
 } from "./provider-model-definitions.js";
 
 export type ZaiEndpointId = "global" | "cn" | "coding-global" | "coding-cn";
@@ -95,6 +95,13 @@ export async function detectZaiEndpoint(params: {
 }): Promise<ZaiDetectedEndpoint | null> {
   // Never auto-probe in vitest; it would create flaky network behavior.
   if (process.env.VITEST && !params.fetchFn) {
+    return null;
+  }
+
+  // The catalogue's recommended Z.AI row, read now. With none there is
+  // nothing to probe for, so detection answers nothing.
+  const ZAI_DEFAULT_MODEL_ID = zaiDefaultModelId();
+  if (!ZAI_DEFAULT_MODEL_ID) {
     return null;
   }
 

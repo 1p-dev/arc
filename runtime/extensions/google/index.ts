@@ -1,6 +1,6 @@
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import { GOOGLE_GEMINI_DEFAULT_MODEL, applyGoogleGeminiModelDefault } from "easy/plugin-sdk/provider-models";
+import { applyGoogleGeminiModelDefault, googleDefaultModelRef } from "easy/plugin-sdk/provider-models";
 import { createGoogleThinkingPayloadWrapper } from "easy/plugin-sdk/provider-stream";
 import { registerGoogleGeminiCliProvider } from "./gemini-cli-provider.js";
 import { buildGoogleImageGenerationProvider } from "./image-generation-provider.js";
@@ -28,7 +28,7 @@ export default definePluginEntry({
           flagName: "--gemini-api-key",
           envVar: "GEMINI_API_KEY",
           promptMessage: "Enter Gemini API key",
-          defaultModel: GOOGLE_GEMINI_DEFAULT_MODEL,
+          defaultModel: googleDefaultModelRef,
           expectedProviders: ["google"],
           applyConfig: (cfg) => applyGoogleGeminiModelDefault(cfg).next,
           wizard: {

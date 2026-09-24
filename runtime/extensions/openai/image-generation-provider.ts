@@ -1,6 +1,6 @@
 import type { ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
 import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
-import { OPENAI_DEFAULT_IMAGE_MODEL as DEFAULT_OPENAI_IMAGE_MODEL } from "easy/plugin-sdk/provider-models";
+import { openaiDefaultImageModel } from "easy/plugin-sdk/provider-models";
 
 const DEFAULT_OPENAI_IMAGE_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_OUTPUT_MIME = "image/png";
@@ -23,8 +23,13 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
   return {
     id: "openai",
     label: "OpenAI",
-    defaultModel: DEFAULT_OPENAI_IMAGE_MODEL,
-    models: [DEFAULT_OPENAI_IMAGE_MODEL],
+    get defaultModel() {
+      return openaiDefaultImageModel();
+    },
+    get models() {
+      const model = openaiDefaultImageModel();
+      return model ? [model] : [];
+    },
     capabilities: {
       generate: {
         maxCount: 4,
@@ -57,6 +62,10 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
       if (!auth.apiKey) {
         throw new Error("OpenAI API key missing");
       }
+      const model = req.model || openaiDefaultImageModel();
+      if (!model) {
+        throw new Error("The model catalogue has no OpenAI image-generation model");
+      }
 
       const controller = new AbortController();
       const timeoutMs = req.timeoutMs;
@@ -72,7 +81,7 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: req.model || DEFAULT_OPENAI_IMAGE_MODEL,
+          model,
           prompt: req.prompt,
           n: req.count ?? 1,
           size: req.size ?? DEFAULT_SIZE,
@@ -104,7 +113,7 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
 
       return {
         images,
-        model: req.model || DEFAULT_OPENAI_IMAGE_MODEL,
+        model,
       };
     },
   };

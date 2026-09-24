@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { OPENAI_CODEX_DEFAULT_MODEL } from "../plugins/provider-model-defaults.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { ensureAuthProfileStore, markAuthProfileGood } from "./auth-profiles.js";
 import {
@@ -178,10 +178,10 @@ describe("getApiKeyForModel", () => {
           } catch (err) {
             error = err;
           }
-          // The hint names the codex catalogue default; derive it from the
-          // same constant the openai plugin uses so an id refresh cannot
-          // strand a stale literal here.
-          expect(String(error)).toContain(OPENAI_CODEX_DEFAULT_MODEL);
+          // The hint names the codex catalogue default: the recommended
+          // Codex row, read by role so an id refresh cannot strand a stale
+          // literal here.
+          expect(String(error)).toContain(realCatalogue.recommended("openai-codex").ref);
         },
       );
     } finally {

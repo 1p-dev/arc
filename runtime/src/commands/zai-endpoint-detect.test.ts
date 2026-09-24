@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ZAI_DEFAULT_MODEL_ID } from "../plugins/provider-model-definitions.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { detectZaiEndpoint } from "./zai-endpoint-detect.js";
+
+// Detection probes with Z.AI's recommended catalogue row, read by role.
+const ZAI_DEFAULT_MODEL_ID = realCatalogue.recommended("zai").id;
 
 type FetchResponse = { status: number; body?: unknown };
 

@@ -36,16 +36,16 @@ export {
   isMiniMaxModernModelId,
 } from "../plugins/provider-model-minimax.js";
 
-export { applyGoogleGeminiModelDefault, GOOGLE_GEMINI_DEFAULT_MODEL } from "../plugins/provider-model-defaults.js";
+export { applyGoogleGeminiModelDefault, googleDefaultModelRef } from "../plugins/provider-model-defaults.js";
 export {
   applyOpenAIConfig,
-  OPENAI_CODEX_DEFAULT_MODEL,
   OPENAI_DEFAULT_AUDIO_TRANSCRIPTION_MODEL,
   OPENAI_DEFAULT_EMBEDDING_MODEL,
-  OPENAI_DEFAULT_IMAGE_MODEL,
-  OPENAI_DEFAULT_MODEL,
   OPENAI_DEFAULT_TTS_MODEL,
   OPENAI_DEFAULT_TTS_VOICE,
+  openaiCodexDefaultModelRef,
+  openaiDefaultImageModel,
+  openaiDefaultModelRef,
 } from "../plugins/provider-model-defaults.js";
 export { OPENCODE_GO_DEFAULT_MODEL_REF } from "../plugins/provider-model-defaults.js";
 export { OPENCODE_ZEN_DEFAULT_MODEL } from "../plugins/provider-model-defaults.js";

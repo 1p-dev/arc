@@ -25,16 +25,15 @@ import xaiPlugin from "../../extensions/xai/index.js";
 import xiaomiPlugin from "../../extensions/xiaomi/index.js";
 import { setDetectZaiEndpointForTesting } from "../../extensions/zai/detect.js";
 import zaiPlugin from "../../extensions/zai/index.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import {
   MINIMAX_CN_API_BASE_URL,
-  XAI_DEFAULT_MODEL_ID,
   ZAI_CODING_CN_BASE_URL,
   ZAI_CODING_GLOBAL_BASE_URL,
-  ZAI_DEFAULT_MODEL_ID,
 } from "../plugins/provider-model-definitions.js";
 import type { ProviderPlugin } from "../plugins/types.js";
 import { resolveSecretRefString } from "../secrets/resolve.js";
@@ -43,7 +42,6 @@ import { resolveOAuthCredential } from "../vault/oauth-credentials.js";
 import { createVaultSecretRefResolver } from "../vault/runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyAuthChoice, resolvePreferredProviderForAuthChoice } from "./auth-choice.js";
-import { GOOGLE_GEMINI_DEFAULT_MODEL } from "./google-gemini-model-default.js";
 import type { AuthChoice } from "./onboard-types.js";
 import {
   authProfilePathForAgent,
@@ -54,6 +52,11 @@ import {
   requireEasyCodingAgentDir,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
+
+// The providers' defaults are their recommended catalogue rows, read by role.
+const GOOGLE_GEMINI_DEFAULT_MODEL = realCatalogue.recommended("google").ref;
+const XAI_DEFAULT_MODEL_ID = realCatalogue.recommended("xai").id;
+const ZAI_DEFAULT_MODEL_ID = realCatalogue.recommended("zai").id;
 
 type DetectZaiEndpoint = typeof import("./zai-endpoint-detect.js").detectZaiEndpoint;
 
@@ -573,6 +576,7 @@ describe("applyAuthChoice", () => {
       provider: string;
       expectedModel?: string;
       expectedModelPrefix?: string;
+      expectNoDefaultModel?: boolean;
     }> = [
       {
         tokenProvider: "huggingface",
@@ -607,7 +611,8 @@ describe("applyAuthChoice", () => {
         token: "sk-litellm-token-provider-test",
         profileId: "litellm:default",
         provider: "litellm",
-        expectedModelPrefix: "litellm/",
+        // A LiteLLM proxy is the operator's own endpoint: no model is seeded.
+        expectNoDefaultModel: true,
       },
     ];
     for (const scenario of scenarios) {
@@ -644,6 +649,9 @@ describe("applyAuthChoice", () => {
             scenario.expectedModelPrefix,
           ),
         ).toBe(true);
+      }
+      if (scenario.expectNoDefaultModel) {
+        expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBeUndefined();
       }
       expect(text).not.toHaveBeenCalled();
       expect(confirm).not.toHaveBeenCalled();

@@ -5,8 +5,8 @@ import {
   DEFAULT_CONTEXT_TOKENS,
   normalizeModelCompat,
   normalizeProviderId,
-  OPENAI_CODEX_DEFAULT_MODEL,
-  OPENAI_DEFAULT_MODEL,
+  openaiCodexDefaultModelRef,
+  openaiDefaultModelRef,
   type ProviderPlugin,
 } from "easy/plugin-sdk/provider-models";
 import {
@@ -155,7 +155,7 @@ export function buildOpenAIProvider(): ProviderPlugin {
         flagName: "--openai-api-key",
         envVar: "OPENAI_API_KEY",
         promptMessage: "Enter OpenAI API key",
-        defaultModel: OPENAI_DEFAULT_MODEL,
+        defaultModel: openaiDefaultModelRef,
         expectedProviders: ["openai"],
         applyConfig: (cfg) => applyOpenAIConfig(cfg),
         wizard: {
@@ -182,7 +182,7 @@ export function buildOpenAIProvider(): ProviderPlugin {
       if (ctx.provider !== PROVIDER_ID || ctx.listProfileIds("openai-codex").length === 0) {
         return undefined;
       }
-      return `No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth. Use ${OPENAI_CODEX_DEFAULT_MODEL} (OAuth) or set OPENAI_API_KEY to use ${OPENAI_DEFAULT_MODEL}.`;
+      return `No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth. Use ${openaiCodexDefaultModelRef() ?? "an openai-codex model"} (OAuth) or set OPENAI_API_KEY to use ${openaiDefaultModelRef() ?? "an openai model"}.`;
     },
     // Catalog curation and effort metadata are gateway-owned.
   };

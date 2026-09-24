@@ -16,7 +16,7 @@ import {
   DEFAULT_CONTEXT_TOKENS,
   normalizeModelCompat,
   normalizeProviderId,
-  OPENAI_CODEX_DEFAULT_MODEL,
+  openaiCodexDefaultModelRef,
   type ProviderPlugin,
 } from "easy/plugin-sdk/provider-models";
 import { createOpenAIAttributionHeadersWrapper } from "easy/plugin-sdk/provider-stream";
@@ -150,7 +150,7 @@ async function runOpenAICodexOAuth(ctx: ProviderAuthContext) {
 
   return buildOauthProviderAuthResult({
     providerId: PROVIDER_ID,
-    defaultModel: OPENAI_CODEX_DEFAULT_MODEL,
+    defaultModel: openaiCodexDefaultModelRef(),
     access: creds.access,
     refresh: creds.refresh,
     expires: creds.expires,

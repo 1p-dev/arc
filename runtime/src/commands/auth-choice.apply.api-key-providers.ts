@@ -1,10 +1,10 @@
 import { ensureAuthProfileStore, resolveAuthProfileOrder } from "../agents/auth-profiles.js";
 import { applyAuthProfileConfig } from "../plugins/provider-auth-helpers.js";
-import { LITELLM_DEFAULT_MODEL_REF, setLitellmApiKey } from "../plugins/provider-auth-storage.js";
+import { setLitellmApiKey } from "../plugins/provider-auth-storage.js";
 import { normalizeApiKeyInput, validateApiKeyInput } from "./auth-choice.api-key.js";
 import { ensureApiKeyFromOptionEnvOrPrompt } from "./auth-choice.apply-helpers.js";
 import type { ApplyAuthChoiceParams, ApplyAuthChoiceResult } from "./auth-choice.apply.js";
-import { applyLitellmConfig, applyLitellmProviderConfig } from "./onboard-auth.config-litellm.js";
+import { applyLitellmProviderConfig } from "./onboard-auth.config-litellm.js";
 import type { SecretInputMode } from "./onboard-types.js";
 
 type ApiKeyProviderConfigApplier = (config: ApplyAuthChoiceParams["config"]) => ApplyAuthChoiceParams["config"];
@@ -36,7 +36,6 @@ export async function applyLiteLlmApiKeyProvider({
   getConfig,
   normalizedTokenProvider,
   requestedSecretInputMode,
-  applyProviderDefaultModel,
   getAgentModelOverride,
 }: ApplyApiKeyProviderParams): Promise<ApplyAuthChoiceResult | null> {
   if (authChoice !== "litellm-api-key") {
@@ -82,12 +81,8 @@ export async function applyLiteLlmApiKeyProvider({
       mode: "api_key",
     });
   }
-  setConfig(nextConfig);
-  await applyProviderDefaultModel({
-    defaultModel: LITELLM_DEFAULT_MODEL_REF,
-    applyDefaultConfig: applyLitellmConfig,
-    applyProviderConfig: applyLitellmProviderConfig,
-    noteDefault: LITELLM_DEFAULT_MODEL_REF,
-  });
+  // A LiteLLM proxy is the operator's own endpoint: it is registered with no
+  // default model, and the operator names the model to use.
+  setConfig(applyLitellmProviderConfig(nextConfig));
   return { config: getConfig(), agentModelOverride: getAgentModelOverride() };
 }

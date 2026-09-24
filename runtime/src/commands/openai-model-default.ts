@@ -1,5 +1,5 @@
 export {
   applyOpenAIConfig,
   applyOpenAIProviderConfig,
-  OPENAI_DEFAULT_MODEL,
+  openaiDefaultModelRef,
 } from "../plugins/provider-model-defaults.js";

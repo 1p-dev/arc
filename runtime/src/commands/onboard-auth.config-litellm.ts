@@ -1,64 +1,29 @@
 import type { EasyConfig } from "../config/config.js";
-import { LITELLM_DEFAULT_MODEL_REF } from "../plugins/provider-auth-storage.js";
-import {
-  applyAgentDefaultModelPrimary,
-  applyProviderConfigWithDefaultModel,
-} from "../plugins/provider-onboarding-config.js";
+import { applyProviderConfigWithDefaultModels } from "../plugins/provider-onboarding-config.js";
 
 export const LITELLM_BASE_URL = "http://localhost:4000";
-export const LITELLM_DEFAULT_MODEL_ID = "claude-opus-4-6";
-const LITELLM_DEFAULT_CONTEXT_WINDOW = 128_000;
-const LITELLM_DEFAULT_MAX_TOKENS = 8_192;
-const LITELLM_DEFAULT_COST = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-};
 
-function buildLitellmModelDefinition(): {
-  id: string;
-  name: string;
-  reasoning: boolean;
-  input: Array<"text" | "image">;
-  cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  contextWindow: number;
-  maxTokens: number;
-} {
-  return {
-    id: LITELLM_DEFAULT_MODEL_ID,
-    name: "Claude Opus 4.6",
-    reasoning: true,
-    input: ["text", "image"],
-    cost: LITELLM_DEFAULT_COST,
-    contextWindow: LITELLM_DEFAULT_CONTEXT_WINDOW,
-    maxTokens: LITELLM_DEFAULT_MAX_TOKENS,
-  };
-}
-
+/**
+ * Register a LiteLLM proxy. LiteLLM is an endpoint the operator runs, so its
+ * models are the operator's own: onboarding records the endpoint and seeds no
+ * model and no default. The operator names the model to use
+ * (`litellm/<model>`), as for any self-hosted endpoint. Models the config
+ * already lists for the provider are kept.
+ */
 export function applyLitellmProviderConfig(cfg: EasyConfig): EasyConfig {
-  const models = { ...cfg.agents?.defaults?.models };
-  models[LITELLM_DEFAULT_MODEL_REF] = {
-    ...models[LITELLM_DEFAULT_MODEL_REF],
-    alias: models[LITELLM_DEFAULT_MODEL_REF]?.alias ?? "LiteLLM",
-  };
-
-  const defaultModel = buildLitellmModelDefinition();
-
   const existingProvider = cfg.models?.providers?.litellm as { baseUrl?: unknown } | undefined;
   const resolvedBaseUrl = typeof existingProvider?.baseUrl === "string" ? existingProvider.baseUrl.trim() : "";
 
-  return applyProviderConfigWithDefaultModel(cfg, {
-    agentModels: models,
+  return applyProviderConfigWithDefaultModels(cfg, {
+    agentModels: { ...cfg.agents?.defaults?.models },
     providerId: "litellm",
     api: "openai-completions",
     baseUrl: resolvedBaseUrl || LITELLM_BASE_URL,
-    defaultModel,
-    defaultModelId: LITELLM_DEFAULT_MODEL_ID,
+    defaultModels: [],
   });
 }
 
+/** The full LiteLLM onboarding: the same registration, and no default model to set. */
 export function applyLitellmConfig(cfg: EasyConfig): EasyConfig {
-  const next = applyLitellmProviderConfig(cfg);
-  return applyAgentDefaultModelPrimary(next, LITELLM_DEFAULT_MODEL_REF);
+  return applyLitellmProviderConfig(cfg);
 }

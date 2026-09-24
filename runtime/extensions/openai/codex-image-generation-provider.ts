@@ -5,7 +5,7 @@ import type {
   ImageGenerationResult,
 } from "easy/plugin-sdk/image-generation";
 import { deriveCodexAccountId, resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
-import { OPENAI_CODEX_DEFAULT_MODEL } from "easy/plugin-sdk/provider-models";
+import { openaiCodexDefaultModelRef } from "easy/plugin-sdk/provider-models";
 
 // Image generation on the ChatGPT subscription, not the paid Images API.
 //
@@ -32,8 +32,11 @@ const DEFAULT_OUTPUT_MIME = "image/png";
  * than pinning an id that OpenAI can withdraw (gpt-5.3-codex already was).
  */
 function resolveHostModel(): string {
-  const [, model] = OPENAI_CODEX_DEFAULT_MODEL.split("/");
-  return model || OPENAI_CODEX_DEFAULT_MODEL;
+  const ref = openaiCodexDefaultModelRef();
+  if (!ref) {
+    throw new Error("The model catalogue has no OpenAI Codex model to host image generation");
+  }
+  return ref.slice(ref.indexOf("/") + 1);
 }
 
 type CodexImageCall = {

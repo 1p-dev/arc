@@ -2,15 +2,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import {
   MINIMAX_API_BASE_URL,
   MINIMAX_CN_API_BASE_URL,
-  XAI_DEFAULT_MODEL_ID,
   ZAI_CODING_CN_BASE_URL,
   ZAI_CODING_GLOBAL_BASE_URL,
-  ZAI_DEFAULT_MODEL_ID,
   ZAI_GLOBAL_BASE_URL,
 } from "../plugins/provider-model-definitions.js";
 import { resolveSecretRefString } from "../secrets/resolve.js";
@@ -22,7 +21,11 @@ import {
   readJsonFile,
   type NonInteractiveRuntime,
 } from "./onboard-non-interactive.test-helpers.js";
-import { OPENAI_DEFAULT_MODEL } from "./openai-model-default.js";
+
+// The providers' defaults are their recommended catalogue rows, read by role.
+const OPENAI_DEFAULT_MODEL = realCatalogue.recommended("openai").ref;
+const XAI_DEFAULT_MODEL_ID = realCatalogue.recommended("xai").id;
+const ZAI_DEFAULT_MODEL_ID = realCatalogue.recommended("zai").id;
 
 type OnboardEnv = {
   configPath: string;
@@ -678,7 +681,7 @@ describe("onboard (non-interactive): provider auth", () => {
     });
   });
 
-  it("stores LiteLLM API key and sets default model", async () => {
+  it("stores LiteLLM API key and sets no default model", async () => {
     await withOnboardEnv("easy-onboard-litellm-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "litellm-api-key",
@@ -687,7 +690,8 @@ describe("onboard (non-interactive): provider auth", () => {
 
       expect(cfg.auth?.profiles?.["litellm:default"]?.provider).toBe("litellm");
       expect(cfg.auth?.profiles?.["litellm:default"]?.mode).toBe("api_key");
-      expect(cfg.agents?.defaults?.model?.primary).toBe("litellm/claude-opus-4-6");
+      // A LiteLLM proxy is the operator's own endpoint: no model is seeded.
+      expect(cfg.agents?.defaults?.model?.primary).toBeUndefined();
       await expectApiKeyProfile({
         profileId: "litellm:default",
         provider: "litellm",

@@ -309,9 +309,12 @@ function throwImageGenerationFailure(params: { attempts: FallbackAttempt[]; last
 
 function buildNoImageGenerationModelConfiguredMessage(cfg: EasyConfig): string {
   const providers = listImageGenerationProviders(cfg);
-  const sampleModel =
-    providers.find((provider) => provider.defaultModel) ??
-    ({ id: "google", defaultModel: "gemini-3-pro-image" } as const);
+  const registered = providers.find((provider) => provider.defaultModel);
+  // The example is a real ref: a registered provider's own default, else the
+  // catalogue's first image-generation row, else a placeholder.
+  const sampleRef = registered?.defaultModel
+    ? `${registered.id}/${registered.defaultModel}`
+    : (curatedImageGenerationChain()[0] ?? "<provider>/<model>");
   const authHints = providers
     .flatMap((provider) => {
       const envVars = getProviderEnvVars(provider.id);
@@ -322,7 +325,7 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: EasyConfig): string {
     })
     .slice(0, 3);
   return [
-    `No image-generation model configured. Set agents.defaults.imageGenerationModel.primary to a provider/model like "${sampleModel.id}/${sampleModel.defaultModel}".`,
+    `No image-generation model configured. Set agents.defaults.imageGenerationModel.primary to a provider/model like "${sampleRef}".`,
     authHints.length > 0
       ? `If you want a specific provider, also configure that provider's auth/API key first (${authHints.join("; ")}).`
       : "If you want a specific provider, also configure that provider's auth/API key first.",

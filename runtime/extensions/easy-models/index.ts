@@ -20,23 +20,20 @@
 // glm-*-flash/-v rows, any stale pi built-ins). Do NOT reintroduce an augment
 // hook here — curated display data has ONE home: curated-models.ts.
 
-import { CURATED, CURATED_GOOGLE_IDS } from "easy/plugin-sdk/curated-models";
+import { CURATED } from "easy/plugin-sdk/curated-models";
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { providerAuthState, type AuthState } from "./auth-state.js";
 
-// ── Curated allowlists (derived from curated-models.ts; FIRST entry = flagship) ──
+// ── Curated allowlists (read from curated-models.ts on every call) ──────────
 // The single source of truth is the gateway catalogue (curated-models.ts, via
-// the plugin-SDK subpath). These are just its id lists, used to decide which
-// built-in models to KEEP (everything else for that provider is suppressed).
-const CURATED_ANTHROPIC: readonly string[] = CURATED.anthropic.map((m) => m.id);
-const CURATED_OPENAI: readonly string[] = CURATED.openai.map((m) => m.id);
-const CURATED_CODEX: readonly string[] = CURATED.codex.map((m) => m.id);
-const CURATED_XAI: readonly string[] = CURATED.xai.map((m) => m.id);
-const CURATED_GOOGLE: readonly string[] = CURATED_GOOGLE_IDS;
-const CURATED_CLOUD_OLLAMA: readonly string[] = CURATED.cloudOllama.map((m) => m.id);
-const CURATED_ZAI: readonly string[] = CURATED.zai.map((m) => m.id);
-const CURATED_MOONSHOT: readonly string[] = CURATED.moonshot.map((m) => m.id);
-const CURATED_KIMI: readonly string[] = CURATED.kimi.map((m) => m.id);
+// the plugin-SDK subpath). Each hook asks it which ids a provider keeps
+// (everything else for that provider is suppressed) at the moment it runs,
+// never from a list captured at import: a hosted catalogue can add or retire
+// rows while the gateway runs, and the hooks must see the catalogue in hand.
+function isCuratedId(group: keyof typeof CURATED, modelId: string): boolean {
+  const id = modelId.trim();
+  return CURATED[group].some((m) => m.id === id);
+}
 
 // ── Provider auth detection ─────────────────────────────────────────────────
 // xai/zai suppression is GATED on the provider credential: a box without that
@@ -87,7 +84,7 @@ export default definePluginEntry({
       label: "Anthropic (curated)",
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "anthropic") return undefined;
-        if (CURATED_ANTHROPIC.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("anthropic", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -98,7 +95,7 @@ export default definePluginEntry({
       label: "OpenAI (curated)",
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai") return undefined;
-        if (CURATED_OPENAI.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("openai", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -109,14 +106,14 @@ export default definePluginEntry({
       label: "OpenAI Codex (curated)",
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai-codex") return undefined;
-        if (CURATED_CODEX.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("codex", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
 
     // xAI (Grok) — the bundled xai provider exposes the full Grok catalogue;
-    // suppress everything outside CURATED_XAI so the picker shows only the
-    // curated set. Gated on the xAI credential (OAuth subscription profile or
+    // suppress everything outside the curated xai rows so the picker shows
+    // only the curated set. Gated on the xAI credential (OAuth subscription profile or
     // XAI_API_KEY) so a box without xAI auth never advertises Grok rows.
     (api as any).registerProvider({
       id: "easy-curated-xai",
@@ -124,20 +121,20 @@ export default definePluginEntry({
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "xai") return undefined;
         if (xaiAuth() === "absent") return { suppress: true };
-        if (CURATED_XAI.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("xai", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
 
     // Google (Gemini) — Google discovers its models live (/models); suppress
-    // everything outside CURATED_GOOGLE. google-vertex is left untouched
+    // everything outside the curated google rows. google-vertex is left untouched
     // (separate SA-auth provider, not curated here).
     (api as any).registerProvider({
       id: "easy-curated-google",
       label: "Google (curated)",
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "google" && ctx.provider !== "gemini") return undefined;
-        if (CURATED_GOOGLE.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("google", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -150,7 +147,7 @@ export default definePluginEntry({
       label: "Cloud Ollama (curated)",
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "cloud-ollama") return undefined;
-        if (CURATED_CLOUD_OLLAMA.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("cloudOllama", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -160,7 +157,8 @@ export default definePluginEntry({
     // registry registers the CURATED.zai rows (gated on a zai credential, see
     // register-curated-providers.ts). The onboard preset writes the full GLM
     // catalogue (glm-*-flash / -v) into config; suppression drops everything
-    // outside CURATED_ZAI so the BUILT-IN zai shows exactly the curated list.
+    // outside the curated zai rows so the BUILT-IN zai shows exactly the
+    // curated list.
     // Gated on the zai credential so a box without zai auth never advertises GLM.
     // NOTE: a regular OpenAI-compatible custom provider pointed at a z.ai base
     // URL has a DIFFERENT provider id, so this hook never prunes it — it shows
@@ -171,7 +169,7 @@ export default definePluginEntry({
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "zai" && ctx.provider !== "z-ai") return undefined;
         if (zaiAuth() === "absent") return { suppress: true };
-        if (CURATED_ZAI.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("zai", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -181,16 +179,17 @@ export default definePluginEntry({
     // wrapper, auth) and the gateway's per-run registry registers the
     // CURATED.moonshot rows (gated on a moonshot credential, see
     // register-curated-providers.ts). The onboard preset writes the curated
-    // catalogue into config; suppression drops anything outside CURATED_MOONSHOT
-    // (stale preset rows like kimi-k2.5 / kimi-k2-thinking) so the built-in
-    // moonshot shows exactly the curated list. Gated on the moonshot credential.
+    // catalogue into config; suppression drops anything outside the curated
+    // moonshot rows (stale preset rows the catalogue has since retired) so the
+    // built-in moonshot shows exactly the curated list. Gated on the moonshot
+    // credential.
     (api as any).registerProvider({
       id: "easy-curated-moonshot",
       label: "Moonshot (curated)",
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "moonshot") return undefined;
         if (moonshotAuth() === "absent") return { suppress: true };
-        if (CURATED_MOONSHOT.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("moonshot", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -198,7 +197,7 @@ export default definePluginEntry({
     // Kimi Code subscription — curated like moonshot. The bundled kimi-coding
     // extension owns dispatch (api.kimi.com/coding, Anthropic Messages); the
     // legacy kimi-code / k2p5 aliases stay dispatchable for existing pins but
-    // are hidden from the picker (outside CURATED_KIMI). Gated on the kimi
+    // are hidden from the picker (outside the curated kimi rows). Gated on the kimi
     // credential so a box without a Kimi Code key never advertises the rows.
     (api as any).registerProvider({
       id: "easy-curated-kimi",
@@ -208,7 +207,7 @@ export default definePluginEntry({
           return undefined;
         }
         if (kimiAuth() === "absent") return { suppress: true };
-        if (CURATED_KIMI.includes(ctx.modelId.trim())) return undefined;
+        if (isCuratedId("kimi", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });

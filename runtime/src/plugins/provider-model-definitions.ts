@@ -1,8 +1,4 @@
-import {
-  CURATED,
-  recommendedModelForProvider,
-  toModelDefinition as projectCuratedModel,
-} from "../catalog/curated-models.js";
+import { recommendedModelForProvider } from "../catalog/curated-models.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import {
   KILOCODE_DEFAULT_CONTEXT_WINDOW,
@@ -14,8 +10,6 @@ import {
 import { MINIMAX_DEFAULT_MODEL_ID, MINIMAX_TEXT_MODEL_CATALOG } from "./provider-model-minimax.js";
 
 const KIMI_CODING_BASE_URL = "https://api.kimi.com/coding/";
-const KIMI_CODING_MODEL_ID = recommendedModelForProvider("kimi") ?? "kimi-for-coding";
-const KIMI_CODING_MODEL_REF = `kimi/${KIMI_CODING_MODEL_ID}`;
 
 const DEFAULT_MINIMAX_BASE_URL = "https://api.minimax.io/v1";
 const MINIMAX_API_BASE_URL = "https://api.minimax.io/anthropic";
@@ -101,47 +95,22 @@ const MODELSTUDIO_MODEL_CATALOG = {
 
 const MOONSHOT_BASE_URL = "https://api.moonshot.ai/v1";
 const MOONSHOT_CN_BASE_URL = "https://api.moonshot.cn/v1";
-const MOONSHOT_DEFAULT_MODEL_ID = recommendedModelForProvider("moonshot") ?? "kimi-k3";
-const MOONSHOT_DEFAULT_MODEL_REF = `moonshot/${MOONSHOT_DEFAULT_MODEL_ID}`;
-const MOONSHOT_DEFAULT_ROW = CURATED.moonshot.find((model) => model.id === MOONSHOT_DEFAULT_MODEL_ID);
-const MOONSHOT_DEFAULT_CONTEXT_WINDOW = MOONSHOT_DEFAULT_ROW?.contextWindow ?? 262144;
-const MOONSHOT_DEFAULT_MAX_TOKENS = MOONSHOT_DEFAULT_ROW?.maxTokens ?? 32768; // secret-scan-ok: output-token limit
-const MOONSHOT_DEFAULT_COST = MOONSHOT_DEFAULT_ROW?.cost ?? {
-  input: 3,
-  output: 15,
-  cacheRead: 0.3,
-  cacheWrite: 0,
-};
 
 const QIANFAN_BASE_URL = "https://qianfan.baidubce.com/v2";
 const QIANFAN_DEFAULT_MODEL_ID = "deepseek-v3.2";
 const QIANFAN_DEFAULT_MODEL_REF = `qianfan/${QIANFAN_DEFAULT_MODEL_ID}`;
 
 const XAI_BASE_URL = "https://api.x.ai/v1";
-const XAI_DEFAULT_MODEL_ID = recommendedModelForProvider("xai") ?? "grok-4.7";
-const XAI_DEFAULT_MODEL_REF = `xai/${XAI_DEFAULT_MODEL_ID}`;
-const XAI_DEFAULT_ROW = CURATED.xai.find((model) => model.id === XAI_DEFAULT_MODEL_ID);
-const XAI_DEFAULT_CONTEXT_WINDOW = XAI_DEFAULT_ROW?.contextWindow ?? 131072;
-const XAI_DEFAULT_MAX_TOKENS = XAI_DEFAULT_ROW?.maxTokens ?? 8192; // secret-scan-ok: output-token limit
-const XAI_DEFAULT_COST = XAI_DEFAULT_ROW?.cost ?? {
-  input: 1.25,
-  output: 2.5,
-  cacheRead: 0.2,
-  cacheWrite: 0,
-};
 
 const ZAI_CODING_GLOBAL_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 const ZAI_CODING_CN_BASE_URL = "https://open.bigmodel.cn/api/coding/paas/v4";
 const ZAI_GLOBAL_BASE_URL = "https://api.z.ai/api/paas/v4";
 const ZAI_CN_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
-const ZAI_DEFAULT_MODEL_ID = recommendedModelForProvider("zai") ?? "glm-5.3";
-const ZAI_DEFAULT_ROW = CURATED.zai.find((model) => model.id === ZAI_DEFAULT_MODEL_ID);
-const ZAI_DEFAULT_COST = ZAI_DEFAULT_ROW?.cost ?? {
-  input: 1.4,
-  output: 4.4,
-  cacheRead: 0.26,
-  cacheWrite: 0,
-};
+
+/** Z.AI's recommended row, read from the catalogue in hand when it is needed; undefined when it has none. */
+function zaiDefaultModelId(): string | undefined {
+  return recommendedModelForProvider("zai") ?? undefined;
+}
 
 function buildMinimaxModelDefinition(params: {
   id: string;
@@ -209,45 +178,6 @@ function buildModelStudioDefaultModelDefinition(): ModelDefinitionConfig {
   return buildModelStudioModelDefinition({ id: MODELSTUDIO_DEFAULT_MODEL_ID });
 }
 
-function createMoonshotModelDefinition(): ModelDefinitionConfig {
-  const projected = MOONSHOT_DEFAULT_ROW ? projectCuratedModel(MOONSHOT_DEFAULT_ROW) : undefined;
-  return {
-    id: MOONSHOT_DEFAULT_MODEL_ID,
-    name: MOONSHOT_DEFAULT_ROW?.name ?? "Kimi K3",
-    reasoning: MOONSHOT_DEFAULT_ROW?.reasoning ?? true,
-    input: MOONSHOT_DEFAULT_ROW?.input.filter((value): value is "text" | "image" => value !== "document") ?? [
-      "text",
-      "image",
-    ],
-    cost: MOONSHOT_DEFAULT_COST,
-    contextWindow: MOONSHOT_DEFAULT_CONTEXT_WINDOW,
-    maxTokens: MOONSHOT_DEFAULT_MAX_TOKENS,
-    capabilities: projected?.capabilities,
-  };
-}
-
-function buildXaiModelDefinition(): ModelDefinitionConfig {
-  const projected = XAI_DEFAULT_ROW ? projectCuratedModel(XAI_DEFAULT_ROW) : undefined;
-  return {
-    id: XAI_DEFAULT_MODEL_ID,
-    name: XAI_DEFAULT_ROW?.name ?? "Grok 4.3",
-    reasoning: XAI_DEFAULT_ROW?.reasoning ?? true,
-    input: XAI_DEFAULT_ROW?.input.filter((value): value is "text" | "image" => value !== "document") ?? [
-      "text",
-      "image",
-    ],
-    cost: XAI_DEFAULT_COST,
-    contextWindow: XAI_DEFAULT_CONTEXT_WINDOW,
-    maxTokens: XAI_DEFAULT_MAX_TOKENS,
-    capabilities: projected?.capabilities,
-    releasedAt: XAI_DEFAULT_ROW?.releasedAt,
-    tagline: XAI_DEFAULT_ROW?.tagline,
-    description: XAI_DEFAULT_ROW?.description,
-    recommended: XAI_DEFAULT_ROW?.recommended,
-    tokenUsage: XAI_DEFAULT_ROW?.tokenUsage,
-  };
-}
-
 function resolveZaiBaseUrl(endpoint?: string): string {
   switch (endpoint) {
     case "coding-cn":
@@ -261,33 +191,6 @@ function resolveZaiBaseUrl(endpoint?: string): string {
     default:
       return ZAI_GLOBAL_BASE_URL;
   }
-}
-
-function buildZaiModelDefinition(params: {
-  id: string;
-  name?: string;
-  reasoning?: boolean;
-  cost?: ModelDefinitionConfig["cost"];
-  contextWindow?: number;
-  maxTokens?: number;
-}): ModelDefinitionConfig {
-  const curated = CURATED.zai.find((model) => model.id === params.id);
-  const projected = curated ? projectCuratedModel(curated) : undefined;
-  return {
-    id: params.id,
-    name: params.name ?? curated?.name ?? `GLM ${params.id}`,
-    reasoning: params.reasoning ?? curated?.reasoning ?? true,
-    input: curated?.input.filter((value): value is "text" | "image" => value !== "document") ?? ["text"],
-    cost: params.cost ?? curated?.cost ?? ZAI_DEFAULT_COST,
-    contextWindow: params.contextWindow ?? curated?.contextWindow ?? 204800,
-    maxTokens: params.maxTokens ?? curated?.maxTokens ?? 131072, // secret-scan-ok: output-token limit
-    capabilities: projected?.capabilities,
-    releasedAt: curated?.releasedAt,
-    tagline: curated?.tagline,
-    description: curated?.description,
-    recommended: curated?.recommended,
-    tokenUsage: curated?.tokenUsage,
-  };
 }
 
 export {
@@ -310,24 +213,16 @@ export {
   MODELSTUDIO_GLOBAL_BASE_URL,
   MOONSHOT_BASE_URL,
   MOONSHOT_CN_BASE_URL,
-  MOONSHOT_DEFAULT_MODEL_ID,
-  MOONSHOT_DEFAULT_MODEL_REF,
   QIANFAN_BASE_URL,
   QIANFAN_DEFAULT_MODEL_ID,
   QIANFAN_DEFAULT_MODEL_REF,
   XAI_BASE_URL,
-  XAI_DEFAULT_COST,
-  XAI_DEFAULT_MODEL_ID,
-  XAI_DEFAULT_MODEL_REF,
   ZAI_CN_BASE_URL,
   ZAI_CODING_CN_BASE_URL,
   ZAI_CODING_GLOBAL_BASE_URL,
-  ZAI_DEFAULT_COST,
-  ZAI_DEFAULT_MODEL_ID,
   ZAI_GLOBAL_BASE_URL,
+  zaiDefaultModelId,
   KIMI_CODING_BASE_URL,
-  KIMI_CODING_MODEL_ID,
-  KIMI_CODING_MODEL_REF,
   KILOCODE_DEFAULT_CONTEXT_WINDOW,
   KILOCODE_DEFAULT_COST,
   KILOCODE_DEFAULT_MAX_TOKENS,
@@ -337,14 +232,8 @@ export {
   buildMistralModelDefinition,
   buildModelStudioDefaultModelDefinition,
   buildModelStudioModelDefinition,
-  buildXaiModelDefinition,
-  buildZaiModelDefinition,
   resolveZaiBaseUrl,
 };
-
-export function buildMoonshotModelDefinition(): ModelDefinitionConfig {
-  return createMoonshotModelDefinition();
-}
 
 export function buildKilocodeModelDefinition(): ModelDefinitionConfig {
   return {
