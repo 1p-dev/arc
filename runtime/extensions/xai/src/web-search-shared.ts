@@ -1,8 +1,7 @@
-import { normalizeXaiModelId } from "easy/plugin-sdk/provider-models";
+import { curatedDefaultFor, curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
 import { postTrustedWebToolsJson, wrapWebContent } from "easy/plugin-sdk/provider-web-search";
 
 export const XAI_WEB_SEARCH_ENDPOINT = "https://api.x.ai/v1/responses";
-export const XAI_DEFAULT_WEB_SEARCH_MODEL = "grok-4-1-fast";
 
 export type XaiWebSearchResponse = {
   output?: Array<{
@@ -75,11 +74,21 @@ export function resolveXaiSearchConfig(searchConfig?: Record<string, unknown>): 
   return (asRecord(searchConfig?.grok) as XaiWebSearchConfig | undefined) ?? {};
 }
 
+/**
+ * The model a search runs on: the configured one (as the catalogue's current
+ * id, so a superseded id goes as its successor), else the catalogue's xAI row
+ * for web search, read when asked.
+ */
 export function resolveXaiWebSearchModel(searchConfig?: Record<string, unknown>): string {
   const config = resolveXaiSearchConfig(searchConfig);
-  return typeof config.model === "string" && config.model.trim()
-    ? normalizeXaiModelId(config.model.trim())
-    : XAI_DEFAULT_WEB_SEARCH_MODEL;
+  if (typeof config.model === "string" && config.model.trim()) {
+    return curatedDispatchModelId("xai", config.model.trim());
+  }
+  const catalogueDefault = curatedDefaultFor("xai", "web-search");
+  if (!catalogueDefault) {
+    throw new Error("The model catalogue has no xAI model for web search; set tools.web.search.grok.model");
+  }
+  return catalogueDefault;
 }
 
 export function resolveXaiInlineCitations(searchConfig?: Record<string, unknown>): boolean {
@@ -157,5 +166,4 @@ export const __testing = {
   resolveXaiSearchConfig,
   resolveXaiWebSearchModel,
   requestXaiWebSearch,
-  XAI_DEFAULT_WEB_SEARCH_MODEL,
 } as const;

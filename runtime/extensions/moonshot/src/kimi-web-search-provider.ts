@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { curatedDefaultFor, curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
 import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
@@ -26,12 +27,6 @@ import {
 } from "easy/plugin-sdk/provider-web-search";
 
 const DEFAULT_KIMI_BASE_URL = "https://api.moonshot.ai/v1";
-// moonshot-v1-128k (the old default) is closed to new users and sunsets
-// 2026-08-31. K2.7 Code is the cheapest current curated tier that serves the
-// $web_search builtin: it carries K2.6's price and 256k context exactly, and
-// supersedes it (K2.6 was uncurated on 2026-08-16, so leaving the default there
-// would have pinned this to a model the catalogue no longer describes).
-const DEFAULT_KIMI_MODEL = "kimi-k2.7-code";
 const KIMI_WEB_SEARCH_TOOL = {
   type: "builtin_function",
   function: { name: "$web_search" },
@@ -83,9 +78,20 @@ function resolveKimiApiKey(kimi?: KimiConfig): string | undefined {
   );
 }
 
+/**
+ * The model a search runs on: the configured one (as the catalogue's current
+ * id), else the catalogue's Moonshot row for web search, read when asked.
+ */
 function resolveKimiModel(kimi?: KimiConfig): string {
   const model = typeof kimi?.model === "string" ? kimi.model.trim() : "";
-  return model || DEFAULT_KIMI_MODEL;
+  if (model) {
+    return curatedDispatchModelId("moonshot", model);
+  }
+  const catalogueDefault = curatedDefaultFor("moonshot", "web-search");
+  if (!catalogueDefault) {
+    throw new Error("The model catalogue has no Moonshot model for web search; set tools.web.search.kimi.model");
+  }
+  return catalogueDefault;
 }
 
 function resolveKimiBaseUrl(kimi?: KimiConfig): string {

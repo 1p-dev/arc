@@ -17,6 +17,10 @@
       "id": "kimi-k3",
       "name": "Kimi K3",
       "recommended": true,
+      // "$web_search works directly with each model's reasoning behavior: kimi-k3 always reasons", and the guide's
+      // examples send kimi-k3 (https://platform.kimi.ai/docs/guide/use-web-search, read 2026-09-24). The same page says
+      // the $web_search builtin retires on 2026-10-20 in favour of standalone REST search APIs.
+      "defaultFor": ["web-search"],
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

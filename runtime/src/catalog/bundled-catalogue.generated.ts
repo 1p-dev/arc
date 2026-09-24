@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 125,
+  "revision": 126,
   "news": null,
   "newsHistory": [
     {
@@ -41,13 +41,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "6362a7f3417728a8889a17315cd13a94b3e980cd9e562166ed8de82f9841643f",
-      "url": "xai.6362a7f3417728a8.json"
+      "sha256": "8fcb3e21776b126c9b9e3ec80be271b08a82717ebdf4a4df3611b83062fd06c0",
+      "url": "xai.8fcb3e21776b126c.json"
     },
     {
       "id": "google",
-      "sha256": "f04fd436f40513d2620d6efaa17c78ab9ead9aa6a96e4c933067add4f71bd9af",
-      "url": "google.f04fd436f40513d2.json"
+      "sha256": "4ba7f1c6c80c1a2f72e27fc830d7d35724f9b81630d106b79b9c2da99c388f5a",
+      "url": "google.4ba7f1c6c80c1a2f.json"
     },
     {
       "id": "cloud-ollama",
@@ -61,8 +61,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "moonshot",
-      "sha256": "1b52f7b16659d3291635246e158698700b1ae65a1d285c423e53eb46f32df01c",
-      "url": "moonshot.1b52f7b16659d329.json"
+      "sha256": "e44a39374a9d5b07476372ac13938902a651d1f59c0129f5c1068845a9a1151d",
+      "url": "moonshot.e44a39374a9d5b07.json"
     },
     {
       "id": "kimi",
@@ -923,6 +923,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "grok-4.7",
       "name": "Grok 4.7",
       "recommended": true,
+      "defaultFor": [
+        "web-search"
+      ],
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -1176,6 +1179,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
       "recommended": true,
+      "defaultFor": [
+        "web-search"
+      ],
       "api": "google-generative-ai",
       "reasoning": true,
       "input": [
@@ -2110,6 +2116,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "kimi-k3",
       "name": "Kimi K3",
       "recommended": true,
+      "defaultFor": [
+        "web-search"
+      ],
       "api": "openai-completions",
       "reasoning": true,
       "input": [

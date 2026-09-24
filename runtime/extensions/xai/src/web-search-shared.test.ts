@@ -1,10 +1,26 @@
 import { describe, expect, it } from "vitest";
+import { installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
 import { __testing } from "./web-search-shared.js";
 
 describe("xai web search shared helpers", () => {
-  it("uses sane defaults for model and inline citations", () => {
-    expect(__testing.resolveXaiWebSearchModel()).toBe(__testing.XAI_DEFAULT_WEB_SEARCH_MODEL);
+  it("defaults to the catalogue's xAI row for web search, with inline citations off", () => {
+    const tagged = realCatalogue.where(
+      "an xai row that is the web-search default",
+      (row) => row.provider === "xai" && (row.defaultFor ?? []).includes("web-search"),
+    );
+    expect(__testing.resolveXaiWebSearchModel()).toBe(tagged.id);
     expect(__testing.resolveXaiInlineCitations()).toBe(false);
+  });
+
+  it("refuses rather than guessing when no catalogue row is xAI's web-search default", () => {
+    // The fixture catalogue has no xAI rows at all.
+    const restore = installFixtureCatalogue();
+    try {
+      expect(() => __testing.resolveXaiWebSearchModel()).toThrow(/no xAI model for web search/);
+      expect(__testing.resolveXaiWebSearchModel({ grok: { model: "operator-own-grok" } })).toBe("operator-own-grok");
+    } finally {
+      restore();
+    }
   });
 
   it("reads grok-scoped overrides for model and inline citations", () => {

@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { curatedDefaultFor, curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
 import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
@@ -26,7 +27,6 @@ import {
   writeCachedSearchPayload,
 } from "easy/plugin-sdk/provider-web-search";
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 type GeminiConfig = {
@@ -69,9 +69,20 @@ function resolveGeminiApiKey(gemini?: GeminiConfig): string | undefined {
   );
 }
 
+/**
+ * The model a search runs on: the configured one (as the catalogue's current
+ * id), else the catalogue's Google row for web search, read when asked.
+ */
 function resolveGeminiModel(gemini?: GeminiConfig): string {
   const model = typeof gemini?.model === "string" ? gemini.model.trim() : "";
-  return model || DEFAULT_GEMINI_MODEL;
+  if (model) {
+    return curatedDispatchModelId("google", model);
+  }
+  const catalogueDefault = curatedDefaultFor("google", "web-search");
+  if (!catalogueDefault) {
+    throw new Error("The model catalogue has no Google model for web search; set tools.web.search.gemini.model");
+  }
+  return catalogueDefault;
 }
 
 async function runGeminiSearch(params: {

@@ -24,6 +24,9 @@
       "id": "grok-4.7",
       "name": "Grok 4.7",
       "recommended": true,
+      // xAI's web_search tool documentation sends grok-4.7 in every example
+      // (https://docs.x.ai/developers/tools/web-search, read 2026-09-24).
+      "defaultFor": ["web-search"],
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

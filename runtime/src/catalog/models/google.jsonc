@@ -24,6 +24,9 @@
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
       "recommended": true,
+      // Grounding with Google Search lists Gemini 3.8 Flash as supported; Gemini 3 bills each search query the model
+      // runs (https://ai.google.dev/gemini-api/docs/google-search, read 2026-09-24).
+      "defaultFor": ["web-search"],
       "api": "google-generative-ai",
       "reasoning": true,
       "input": ["text", "image", "document"],

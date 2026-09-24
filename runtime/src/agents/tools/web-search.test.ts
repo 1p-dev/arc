@@ -19,6 +19,13 @@ const {
 } = perplexityTesting;
 const { normalizeBraveLanguageParams, normalizeFreshness, resolveBraveMode, mapBraveLlmContextResults } = braveTesting;
 const { resolveGrokApiKey, resolveGrokModel, resolveGrokInlineCitations, extractGrokContent } = xaiTesting;
+
+// A provider's web-search default is its catalogue row tagged for it, found by that fact.
+const webSearchDefault = (provider: string) =>
+  realCatalogue.where(
+    `a ${provider} row that is the web-search default`,
+    (row) => row.provider === provider && (row.defaultFor ?? []).includes("web-search"),
+  );
 const { resolveKimiApiKey, resolveKimiModel, resolveKimiBaseUrl, extractKimiCitations } = moonshotTesting;
 
 const moonshotApiKeyEnv = ["MOONSHOT_API", "KEY"].join("_");
@@ -252,12 +259,15 @@ describe("web_search kimi config resolution", () => {
     });
   });
 
-  it("uses config model when provided", () => {
-    expect(resolveKimiModel({ model: "moonshot-v1-32k" })).toBe("moonshot-v1-32k");
+  it("uses config model when provided, a superseded one as its successor", () => {
+    const current = realCatalogue.recommended("moonshot");
+    expect(resolveKimiModel({ model: current.id })).toBe(current.id);
+    const superseded = realCatalogue.superseded("moonshot");
+    expect(resolveKimiModel({ model: superseded.id })).toBe(superseded.successor.id);
   });
 
-  it("falls back to default model", () => {
-    expect(resolveKimiModel({})).toBe("kimi-k2.7-code");
+  it("falls back to the catalogue's Moonshot row for web search", () => {
+    expect(resolveKimiModel({})).toBe(webSearchDefault("moonshot").id);
   });
 
   it("uses config baseUrl when provided", () => {
@@ -317,17 +327,19 @@ describe("web_search grok config resolution", () => {
   });
 
   it("uses config model when provided", () => {
-    expect(resolveGrokModel({ model: "grok-4-fast" })).toBe("grok-4-fast");
+    const current = realCatalogue.recommended("xai");
+    expect(resolveGrokModel({ model: current.id })).toBe(current.id);
   });
 
-  it("passes a superseded xai id as configured: only a catalogue spelling is rewritten", () => {
-    // The superseded pass moves a pinned id to its successor; parsing leaves it alone.
+  it("sends a superseded xai id as its successor", () => {
+    // The config's search model is a bare id, which the boot pass never
+    // rewrites, so the resolver sends the catalogue's current id for it.
     const superseded = realCatalogue.superseded("xai");
-    expect(resolveGrokModel({ model: superseded.id })).toBe(superseded.id);
+    expect(resolveGrokModel({ model: superseded.id })).toBe(superseded.successor.id);
   });
 
-  it("falls back to default model", () => {
-    expect(resolveGrokModel({})).toBe("grok-4-1-fast");
+  it("falls back to the catalogue's xAI row for web search", () => {
+    expect(resolveGrokModel({})).toBe(webSearchDefault("xai").id);
   });
 
   it("resolves inline citations flag", () => {
