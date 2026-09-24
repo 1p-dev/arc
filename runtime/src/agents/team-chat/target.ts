@@ -12,6 +12,7 @@ import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
+import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
 import {
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
@@ -312,6 +313,12 @@ export type AgentChatRuntimeOptions = {
   workspaceDir?: string;
   /** Trusted causal context supplied by the current run, never by tool arguments. */
   teamChatChain?: TeamChatCausalChain;
+  /**
+   * The sending turn, for whether what it sends may lead a local agent to the
+   * operator's paired devices (`tools/policy/operator-devices.ts`). Absent,
+   * the session, channel and chain above are judged with no owner verdict.
+   */
+  operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;
   config?: EasyConfig;
   loadConfig?: () => EasyConfig;

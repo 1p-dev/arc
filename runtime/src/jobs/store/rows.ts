@@ -47,6 +47,7 @@ function rowToJob(row: Record<string, unknown>): Job {
     runs: JSON.parse((row.runs as string) || "[]"),
     createdByAgent: (row.createdByAgent as string) || undefined,
     createdBySession: (row.createdBySession as string) || undefined,
+    operatorDeviceDenial: (row.operatorDeviceDenial as string) || undefined,
     operatorSession: (row.operatorSession as string) || undefined,
     plan: (row.plan as string) || undefined,
     planUpdatedAt: (row.planUpdatedAt as string) || undefined,

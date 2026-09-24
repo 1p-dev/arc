@@ -1,15 +1,60 @@
 /**
  * OpenAI Realtime STT Provider
  *
- * Uses the OpenAI Realtime API for streaming transcription with:
+ * Uses the OpenAI Realtime API (GA) for streaming transcription with:
  * - Direct mu-law audio support (no conversion needed)
  * - Built-in server-side VAD for turn detection
  * - Low-latency streaming transcription
  * - Partial transcript callbacks for real-time UI updates
+ *
+ * The GA interface, not the beta one: OpenAI removed the beta
+ * (`OpenAI-Beta: realtime=v1`, `transcription_session.update`,
+ * `input_audio_format: "g711_ulaw"`) on 12 May 2026 (#818). A transcription
+ * session connects to `/v1/realtime?intent=transcription` with only the bearer
+ * key, then configures itself with `session.update` of `type: "transcription"`,
+ * its input under `audio.input` and mu-law as `{ type: "audio/pcmu" }`. The
+ * transcript events are unchanged; the session events are `session.created`
+ * and `session.updated`.
+ * https://developers.openai.com/api/docs/guides/realtime#beta-to-ga-migration
  */
 
 import { curatedDefaultFor, curatedKindDispatchId } from "easy/plugin-sdk/curated-models";
 import WebSocket from "ws";
+
+/** Where a GA transcription-only session connects. */
+export const OPENAI_REALTIME_TRANSCRIPTION_URL = "wss://api.openai.com/v1/realtime?intent=transcription";
+
+/** The connection headers: the bearer key and nothing else (no beta header). */
+export function openAIRealtimeHeaders(apiKey: string): Record<string, string> {
+  return { Authorization: `Bearer ${apiKey}` };
+}
+
+/** The GA `session.update` that configures a mu-law transcription session with server VAD. */
+export function buildTranscriptionSessionUpdate(options: {
+  model: string;
+  vadThreshold: number;
+  silenceDurationMs: number;
+}) {
+  return {
+    type: "session.update",
+    session: {
+      type: "transcription",
+      audio: {
+        input: {
+          // Twilio media streams are G.711 mu-law at 8 kHz.
+          format: { type: "audio/pcmu" },
+          transcription: { model: options.model },
+          turn_detection: {
+            type: "server_vad",
+            threshold: options.vadThreshold,
+            prefix_padding_ms: 300,
+            silence_duration_ms: options.silenceDurationMs,
+          },
+        },
+      },
+    },
+  } as const;
+}
 
 /**
  * Configuration for OpenAI Realtime STT.
@@ -115,13 +160,8 @@ class OpenAIRealtimeSTTSession implements RealtimeSTTSession {
 
   private async doConnect(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const url = "wss://api.openai.com/v1/realtime?intent=transcription";
-
-      this.ws = new WebSocket(url, {
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          "OpenAI-Beta": "realtime=v1",
-        },
+      this.ws = new WebSocket(OPENAI_REALTIME_TRANSCRIPTION_URL, {
+        headers: openAIRealtimeHeaders(this.apiKey),
       });
 
       this.ws.on("open", () => {
@@ -130,21 +170,13 @@ class OpenAIRealtimeSTTSession implements RealtimeSTTSession {
         this.reconnectAttempts = 0;
 
         // Configure the transcription session
-        this.sendEvent({
-          type: "transcription_session.update",
-          session: {
-            input_audio_format: "g711_ulaw",
-            input_audio_transcription: {
-              model: this.model,
-            },
-            turn_detection: {
-              type: "server_vad",
-              threshold: this.vadThreshold,
-              prefix_padding_ms: 300,
-              silence_duration_ms: this.silenceDurationMs,
-            },
-          },
-        });
+        this.sendEvent(
+          buildTranscriptionSessionUpdate({
+            model: this.model,
+            vadThreshold: this.vadThreshold,
+            silenceDurationMs: this.silenceDurationMs,
+          }),
+        );
 
         resolve();
       });
@@ -217,8 +249,8 @@ class OpenAIRealtimeSTTSession implements RealtimeSTTSession {
 
   private handleEvent(event: { type: string; delta?: string; transcript?: string; error?: unknown }): void {
     switch (event.type) {
-      case "transcription_session.created":
-      case "transcription_session.updated":
+      case "session.created":
+      case "session.updated":
       case "input_audio_buffer.speech_stopped":
       case "input_audio_buffer.committed":
         console.log(`[RealtimeSTT] ${event.type}`);

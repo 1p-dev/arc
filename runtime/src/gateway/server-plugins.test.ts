@@ -427,6 +427,27 @@ describe("loadGatewayPlugins", () => {
     );
   });
 
+  test("hands the spawning turn's device facts to the spawn, so a denied turn's worker is stamped", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    const requesterDeviceTurn = {
+      sessionKey: "agent:main:whatsapp:group:1",
+      messageChannel: "whatsapp",
+      senderIsOwner: false,
+    };
+    await runtime.spawn({
+      requesterSessionKey: "agent:main:whatsapp:group:1",
+      task: "Do the job",
+      agentId: "worker",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      requesterDeviceTurn,
+    });
+
+    expect(spawnSubagentDirect).toHaveBeenCalledWith(expect.objectContaining({ task: "Do the job" }), {
+      agentSessionKey: "agent:main:whatsapp:group:1",
+      operatorDeviceTurn: requesterDeviceTurn,
+    });
+  });
+
   test("leaves model and effort absent when the spawner named neither", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     await runtime.spawn({

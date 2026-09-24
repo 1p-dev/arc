@@ -20,6 +20,18 @@
  * `voice-speech-models.test.ts`.
  */
 
+/**
+ * OpenAI's speech-to-speech model for the voice-bot's unified realtime path,
+ * until the model catalogue carries realtime rows: then it is OpenAI's
+ * `realtime-voice` default, and this goes. The voice-bot's copy is
+ * `voice_bot/speech_models.py`, pinned by `voice-speech-models.test.ts`, whose
+ * transcription constants are pinned to the catalogue's transcription rows.
+ * OpenAI retires gpt-realtime on 20 January 2027 (#820).
+ */
+export const OPENAI_REALTIME_VOICE_MODELS = {
+  conversation: "gpt-realtime",
+} as const;
+
 /** The `audio_say` `model` value that asks for the agent's narration model. */
 export const NARRATION_MODEL_ALIAS = "narration";
 

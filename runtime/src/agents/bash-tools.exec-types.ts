@@ -2,6 +2,7 @@ import type { ExecAsk, ExecHost, ExecSecurity } from "../infra/exec-approvals.js
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
+import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 
 export type ExecToolDefaults = {
   host?: ExecHost;
@@ -43,6 +44,13 @@ export type ExecToolDefaults = {
    * unattended until it says otherwise, which is the safe direction.
    */
   attended?: boolean;
+  /**
+   * Who this run is, for the one question of whether `host: "node"` may reach
+   * the operator's paired computer (`tools/policy/operator-devices.ts`). Absent,
+   * it is read from this object's own session, agent and channel, with no
+   * owner verdict, so a construction site that says nothing is judged strictly.
+   */
+  operatorDeviceTurn?: OperatorDeviceTurn;
 };
 
 export type ExecElevatedDefaults = {

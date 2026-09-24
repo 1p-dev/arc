@@ -307,6 +307,7 @@ export function installCoreAgentTools(): void {
       (params) => api.runtime.subagent.spawn(params as never),
       ctx.workspaceDir,
       workspaceCallerContext(ctx),
+      ctx.operatorDeviceTurn,
     ),
   );
   api.registerTool((_ctx: any) => createJobListTool());
@@ -348,6 +349,7 @@ export function installCoreAgentTools(): void {
       // registered child without importing api directly. Job workers then
       // participate in the normal subagent control and lifecycle surfaces.
       (params) => api.runtime.subagent.spawn(params as never),
+      ctx.operatorDeviceTurn,
     ),
   );
   api.registerTool((ctx: any) => createWorkerListTool(ctx.sessionKey));

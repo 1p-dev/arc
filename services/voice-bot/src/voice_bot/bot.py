@@ -71,6 +71,7 @@ from voice_bot.turn_admission import (
     AssistantTurnActivity,
     TranscriptAdmissionProcessor,
 )
+from voice_bot.speech_models import openai_realtime_model
 from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_easy_target
 
 
@@ -2033,7 +2034,7 @@ async def _run_realtime_session(
         "starting REALTIME voice session agent=%s session_key=%s model=%s voice=%s",
         session.agent_id,
         session.session_key,
-        session.realtime_model or "gpt-realtime",
+        openai_realtime_model(session.realtime_model),
         session.realtime_voice or session.tts_voice_id or "alloy",
     )
 

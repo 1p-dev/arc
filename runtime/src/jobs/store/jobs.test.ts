@@ -19,6 +19,7 @@ import {
 } from "../../easy-db/orchestration-store.js";
 import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
 import type { DomainEvent } from "../../infra/domain-events/types.js";
+import { readJobDeviceMarkForSession } from "./job-device-mark.js";
 import {
   clearJobs,
   countActiveRuns,
@@ -676,5 +677,37 @@ describe("deleteRun", () => {
     expect(result).toEqual({ deleted: false });
     expect(types()).toEqual([]);
     expect((await getJob("j1"))!.runs).toEqual(["r1", "r2"]);
+  });
+});
+
+/**
+ * A job a turn that may not reach the operator's paired devices created keeps
+ * that mark for good, and its coordinator and workers are judged by it,
+ * whoever runs the job later (`agents/tools/policy/operator-devices.ts`).
+ */
+describe("a job's operator-device mark", () => {
+  it("is saved, survives a later save that does not name it, and is read for the job's sessions", async () => {
+    await saveJob(mkJob("j1", { operatorDeviceDenial: "hosted-chat" }));
+    await insertRun(mkRun("r1", "j1", { coordinatorSessionKey: "agent:coord:subagent:job-j1-r1" }));
+    getOrchestrationDb()
+      .prepare(
+        `INSERT INTO job_worker_runs (id, jobId, runId, taskId, agentId, workerSessionKey, spawnedAt, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run("w1", "j1", "r1", "t1", "worker", "agent:worker:subagent:job-j1-r1-w", T0, "running");
+
+    // A later full save from a snapshot without the field does not clear it.
+    await saveJob(mkJob("j1", { title: "Renamed" }));
+    expect((await getJob("j1"))?.operatorDeviceDenial).toBe("hosted-chat");
+
+    expect(readJobDeviceMarkForSession("agent:coord:subagent:job-j1-r1")).toBe("hosted-chat");
+    expect(readJobDeviceMarkForSession("agent:worker:subagent:job-j1-r1-w")).toBe("hosted-chat");
+  });
+
+  it("is absent for an unmarked job and for a session no job owns", async () => {
+    await saveJob(mkJob("j2"));
+    await insertRun(mkRun("r2", "j2", { coordinatorSessionKey: "agent:coord:subagent:job-j2-r2" }));
+    expect(readJobDeviceMarkForSession("agent:coord:subagent:job-j2-r2")).toBeUndefined();
+    expect(readJobDeviceMarkForSession("agent:main:subagent:nobody")).toBeUndefined();
   });
 });

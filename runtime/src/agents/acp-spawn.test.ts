@@ -490,6 +490,47 @@ describe("spawnAcpDirect", () => {
     });
   });
 
+  it("stamps a coding-harness session a turn that may not reach the operator's paired devices starts", async () => {
+    const lineagePatch = () =>
+      hoisted.callGatewayMock.mock.calls
+        .map((call: unknown[]) => call[0] as { method?: string; params?: Record<string, unknown> })
+        .find((request) => request.method === "sessions.patch" && typeof request.params?.spawnedBy === "string")
+        ?.params;
+    const stranger = await spawnAcpDirect(
+      { task: "Build it", agentId: "codex", mode: "session", thread: true },
+      {
+        agentSessionKey: "agent:main:aa:webchat-parent",
+        agentChannel: "webchat",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:aa:webchat-parent",
+          messageChannel: "whatsapp",
+          senderIsOwner: false,
+        },
+      },
+    );
+    expect(stranger.status).toBe("accepted");
+    expect(lineagePatch()).toMatchObject({
+      spawnedBy: "agent:main:aa:webchat-parent",
+      operatorDeviceDenial: "channel-stranger",
+    });
+
+    hoisted.callGatewayMock.mockClear();
+    const operator = await spawnAcpDirect(
+      { task: "Build it", agentId: "codex", mode: "session", thread: true },
+      {
+        agentSessionKey: "agent:main:aa:webchat-parent",
+        agentChannel: "webchat",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:aa:webchat-parent",
+          messageChannel: "webchat",
+          senderIsOwner: true,
+        },
+      },
+    );
+    expect(operator.status).toBe("accepted");
+    expect(lineagePatch()).not.toHaveProperty("operatorDeviceDenial");
+  });
+
   it("spawns Matrix thread-bound ACP sessions from top-level room targets", async () => {
     enableMatrixAcpThreadBindings();
     hoisted.sessionBindingBindMock.mockImplementationOnce(

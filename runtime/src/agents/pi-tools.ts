@@ -56,6 +56,7 @@ import {
   mergeAlsoAllowPolicy,
   resolveToolProfilePolicy,
 } from "./tool-policy.js";
+import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
 
 function isOpenAIProvider(provider?: string) {
@@ -264,6 +265,12 @@ export function createEasyCodingTools(options?: {
   /** Whether the sender is an owner (required for owner-only tools). */
   senderIsOwner?: boolean;
   /**
+   * A phone call's turn (the telephony routing scope). It reaches the runtime
+   * as `webchat`, so this is how the operator-device rule knows `senderIsOwner`
+   * is the phone line's verdict on the caller.
+   */
+  telephonyTurn?: boolean;
+  /**
    * Which arm of the one owner-authority resolver made this an owner turn
    * (`agents/session-owner-authority.ts`). Carried for the `[tools-load]`
    * refusal line only: `session-stamp` there means the run held owner
@@ -417,6 +424,17 @@ export function createEasyCodingTools(options?: {
     );
   }
   const { cleanupMs: cleanupMsOverride, ...execDefaults } = options?.exec ?? {};
+  // Who this run is, once, for every surface that can reach the operator's
+  // paired devices: exec host=node here, the browser and nodes tools below.
+  const operatorDeviceTurn: OperatorDeviceTurn = {
+    sessionKey: options?.sessionKey,
+    agentId,
+    spawnedBy: options?.spawnedBy,
+    senderIsOwner: options?.senderIsOwner,
+    messageChannel: options?.messageProvider,
+    telephonyTurn: options?.telephonyTurn,
+    teamChatChain: options?.teamChatChain,
+  };
   const execTool = createExecTool({
     ...execDefaults,
     host: options?.exec?.host ?? execConfig.host,
@@ -444,6 +462,7 @@ export function createEasyCodingTools(options?: {
     approvalRunningNoticeMs: options?.exec?.approvalRunningNoticeMs ?? execConfig.approvalRunningNoticeMs,
     notifyOnExit: options?.exec?.notifyOnExit ?? execConfig.notifyOnExit,
     notifyOnExitEmptySuccess: options?.exec?.notifyOnExitEmptySuccess ?? execConfig.notifyOnExitEmptySuccess,
+    operatorDeviceTurn,
     sandbox: sandbox
       ? {
           containerName: sandbox.containerName,
@@ -571,6 +590,7 @@ export function createEasyCodingTools(options?: {
       sessionId: options?.sessionId,
       onYield: options?.onYield,
       allowGatewaySubagentBinding: options?.allowGatewaySubagentBinding,
+      operatorDeviceTurn,
     }),
   ];
   const toolsForMessageProvider = applyMessageProviderToolPolicy(tools, options?.messageProvider);

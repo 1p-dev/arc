@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
-import { isNarrationModelAlias, NARRATION_MODEL_ALIAS } from "./voice-speech-models.js";
+import { isNarrationModelAlias, NARRATION_MODEL_ALIAS, OPENAI_REALTIME_VOICE_MODELS } from "./voice-speech-models.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
@@ -90,11 +90,46 @@ describe("one owner", () => {
     expect(defaults).toContain(`ttsModel: "${reply("elevenlabs").id}",`);
   });
 
-  it("the voice-bot's env defaults name the same ElevenLabs models", () => {
+  it("the voice-bot's env defaults name the same ElevenLabs models, through speech_models", () => {
     const source = read("services", "voice-bot", "src", "voice_bot", "config.py");
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_PROVIDER", "elevenlabs")`);
-    expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_MODEL", "${liveTranscription("elevenlabs").id}")`);
+    expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_MODEL", ELEVENLABS_STT)`);
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_PROVIDER", "elevenlabs")`);
-    expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_MODEL", "${reply("elevenlabs").id}")`);
+    expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_MODEL", ELEVENLABS_REPLY_TTS)`);
+  });
+
+  it("the voice-bot's speech_models holds the catalogue's defaults, by purpose, and is its only home for them", () => {
+    // voice_bot/speech_models.py is the one module in the voice-bot that spells
+    // a model id (its own test_speech_models.py pins that). Here each value is
+    // pinned to the model catalogue by what it is for.
+    const source = read("services", "voice-bot", "src", "voice_bot", "speech_models.py");
+    const constant = (name: string) => source.match(new RegExp(`^${name} = "([^"]+)"$`, "m"))?.[1];
+    expect(constant("ELEVENLABS_STT")).toBe(liveTranscription("elevenlabs").id);
+    expect(constant("ELEVENLABS_REPLY_TTS")).toBe(reply("elevenlabs").id);
+    expect(constant("OPENAI_STT")).toBe(liveTranscription("openai").id);
+    // The unified realtime path transcribes the caller with the live transcription model.
+    expect(constant("OPENAI_REALTIME_INPUT_TRANSCRIPTION")).toBe(liveTranscription("openai").id);
+    expect(constant("OPENAI_REALTIME")).toBe(OPENAI_REALTIME_VOICE_MODELS.conversation);
+    // A chained call's server-VAD session takes exactly OpenAI's transcription
+    // rows that stream.
+    const set = source.match(/^OPENAI_STT_SERVER_VAD = frozenset\(\{([^}]*)\}\)$/m)?.[1];
+    expect(
+      set
+        ?.split(",")
+        .map((item) => item.trim().replace(/^"|"$/g, ""))
+        .filter(Boolean)
+        .toSorted(),
+    ).toEqual(
+      realCatalogue
+        .kindRows("transcription", "openai")
+        .filter((row) => row.row.realtime)
+        .map((row) => row.id)
+        .toSorted(),
+    );
+  });
+
+  it("the Voice settings page falls back to the same OpenAI transcription model", () => {
+    const source = read("ui", "src", "contexts", "VoiceSettingsContext.tsx");
+    expect(source).toContain(`const OPENAI_STT_REALTIME_FALLBACK = "${liveTranscription("openai").id}";`);
   });
 });

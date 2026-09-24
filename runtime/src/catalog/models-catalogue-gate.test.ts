@@ -401,7 +401,8 @@ describe("the gate against a published per-provider catalogue", () => {
       disabled: [],
     });
     fs.writeFileSync(file, JSON.stringify({ ...doc, speech: speech([voice("gate-voice-a"), voice("gate-voice-b")]) }));
-    raiseRevision(dir);
+    // Clear any news into the history first, so the revisions below are about the rows alone.
+    clearNewsIntoHistory(dir);
     const previous = publishedSite(dir);
 
     fs.writeFileSync(file, JSON.stringify({ ...doc, speech: speech([voice("gate-voice-b")]) }));

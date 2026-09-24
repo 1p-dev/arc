@@ -81,6 +81,24 @@ describe("phase hooks merger", () => {
     expect(result?.systemPrompt).toBe("system A");
   });
 
+  it("before_prompt_build keeps every plugin's transcript entries, in hook order, and adds none of its own", async () => {
+    const first = { type: "rider-mode-changed" as const, text: "first", idempotencyKey: "a" };
+    const second = { type: "system-notice" as const, text: "second", idempotencyKey: "b" };
+    addTypedHook(registry, "before_prompt_build", "high", () => ({ transcriptSystemEntries: [first] }), 10);
+    addTypedHook(registry, "before_prompt_build", "quiet", () => ({ prependContext: "x" }), 5);
+    addTypedHook(registry, "before_prompt_build", "low", () => ({ transcriptSystemEntries: [second] }), 1);
+
+    const runner = createHookRunner(registry);
+    const result = await runner.runBeforePromptBuild({ prompt: "test", messages: [] }, {});
+
+    expect(result?.transcriptSystemEntries).toEqual([first, second]);
+
+    const quiet = createEmptyPluginRegistry();
+    addTypedHook(quiet, "before_prompt_build", "quiet", () => ({ prependContext: "x" }), 5);
+    const none = await createHookRunner(quiet).runBeforePromptBuild({ prompt: "test", messages: [] }, {});
+    expect(none).not.toHaveProperty("transcriptSystemEntries");
+  });
+
   it("before_prompt_build concatenates ordered system-context fields", async () => {
     addTypedHook(
       registry,

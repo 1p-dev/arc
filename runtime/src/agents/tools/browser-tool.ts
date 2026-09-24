@@ -87,6 +87,8 @@ import { BrowserToolSchema } from "./browser-tool.schema.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
 import { listNodes, resolveNodeIdFromList, selectDefaultNodeFromList, type NodeListNode } from "./nodes-utils.js";
+import { type OperatorDeviceTurn, resolveOperatorDeviceRefusal } from "./policy/operator-devices.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 
 function listNativeBrowserRuntimes(): NativeBrowserRuntimeInfo[] {
   // An inventory read never starts the browser control service or a browser.
@@ -374,7 +376,25 @@ async function resolveBrowserNodeTarget(params: {
   sandboxBridgeUrl?: string;
   /** Which chat is asking, which is how the rule below knows whose browser. */
   agentSessionKey?: string;
+  /**
+   * Who the turn is, for whether it may work in the operator's own browser.
+   * Absent, it is read from `agentSessionKey` alone.
+   */
+  operatorDeviceTurn?: OperatorDeviceTurn;
 }): Promise<BrowserNodeTarget | null> {
+  // Every node here is a browser on one of the operator's paired devices. A
+  // turn that is not theirs never gets one: naming one is refused, and the
+  // automatic choice stays on this instance's managed browsers.
+  const deviceRefusal = resolveOperatorDeviceRefusal(
+    params.operatorDeviceTurn ?? { sessionKey: params.agentSessionKey },
+    "browser",
+  );
+  if (deviceRefusal) {
+    if (params.target === "node" || params.requestedNode) {
+      throw new PlatformRefusalError(deviceRefusal);
+    }
+    return null;
+  }
   const cfg = browserToolDeps.loadConfig();
   const policy = cfg.gateway?.nodes?.browser;
   const mode = policy?.mode ?? "auto";
@@ -933,7 +953,13 @@ export function createBrowserTool(opts?: {
   sandboxBridgeUrl?: string;
   allowHostControl?: boolean;
   agentSessionKey?: string;
+  /**
+   * Who the run is (`tools/policy/operator-devices.ts`). Absent, it is read
+   * from the session key alone, with no owner verdict.
+   */
+  operatorDeviceTurn?: OperatorDeviceTurn;
 }): AnyAgentTool {
+  const operatorDeviceTurn: OperatorDeviceTurn = opts?.operatorDeviceTurn ?? { sessionKey: opts?.agentSessionKey };
   const targetDefault = opts?.sandboxBridgeUrl ? "sandbox" : "host";
   const hostHint =
     opts?.allowHostControl === false
@@ -1198,6 +1224,7 @@ export function createBrowserTool(opts?: {
         target,
         sandboxBridgeUrl: opts?.sandboxBridgeUrl,
         agentSessionKey: opts?.agentSessionKey,
+        operatorDeviceTurn,
       });
 
       /**

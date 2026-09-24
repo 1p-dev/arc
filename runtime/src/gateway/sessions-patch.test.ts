@@ -685,6 +685,35 @@ describe("gateway sessions patch", () => {
     expectPatchError(result, "spawnDepth is only supported");
   });
 
+  test("stamps a helper that may not reach the operator's paired devices, for good", async () => {
+    const key = "agent:main:subagent:child";
+    const entry = expectPatchOk(
+      await runPatch({ storeKey: key, patch: { key, operatorDeviceDenial: "channel-stranger" } }),
+    );
+    expect(entry.operatorDeviceDenial).toBe("channel-stranger");
+
+    expectPatchError(
+      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, operatorDeviceDenial: null } }),
+      "operatorDeviceDenial cannot be cleared once set",
+    );
+    expectPatchError(
+      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, operatorDeviceDenial: "hosted-chat" } }),
+      "operatorDeviceDenial cannot be changed once set",
+    );
+  });
+
+  test("refuses an operator-device stamp on an ordinary chat, or one naming no known reason", async () => {
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, operatorDeviceDenial: "hosted-chat" } }),
+      "operatorDeviceDenial is only supported",
+    );
+    const key = "agent:main:subagent:child";
+    expectPatchError(
+      await runPatch({ storeKey: key, patch: { key, operatorDeviceDenial: "because" } }),
+      "invalid operatorDeviceDenial",
+    );
+  });
+
   test("rejects spawnedWorkspaceDir on non-subagent sessions", async () => {
     const result = await runPatch({
       patch: { key: MAIN_SESSION_KEY, spawnedWorkspaceDir: "/tmp/nope" },

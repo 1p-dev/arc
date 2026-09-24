@@ -191,6 +191,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/flowdown/flowdown-lint.ts",
   "agents/tools/operator-notes.ts",
   "agents/tools/policy/allowlist.ts",
+  "agents/tools/policy/operator-devices.ts",
   "context-connections/default-service.ts",
   "context-sources/service.ts",
   "flowdown/capability-inventory.ts",

@@ -76,7 +76,11 @@ export interface KnownProviderCard {
   keyHelp: { url: string; linkText: string; hint?: string };
   /** The provider's own docs or pricing page, linked under the form. */
   docsUrl?: string;
-  /** A logo file under ui/public/provider-logos/ (e.g. "example.svg"). Left out, the card shows initials. */
+  /**
+   * A square logo file under ui/public/provider-logos/ (e.g. "example.svg"): the file the UI's
+   * PROVIDER_LOGOS names for this provider, which the UI's provider-logos test holds it to. Left out,
+   * the card shows the UI's own logo for the provider, or initials.
+   */
   logo?: string;
   /**
    * Regional endpoints, for a provider whose keys are bound to a region. The
@@ -208,6 +212,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Token Plan keys (tp-...) are separate and will not work here.",
       },
       docsUrl: "https://mimo.mi.com/docs/en-US/quick-start/summary/first-api-call",
+      logo: "xiaomi.png",
     },
   },
   // Xiaomi MiMo Token Plan: a `tp-` (or team `ttp-`) key, billed from the
@@ -232,6 +237,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Use the Token Plan key and the region shown there. Pay-as-you-go keys (sk-...) will not work here.",
       },
       docsUrl: "https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/quick-access",
+      logo: "xiaomi.png",
       endpoints: [
         { label: "Singapore", baseUrl: "https://token-plan-sgp.xiaomimimo.com/v1" },
         { label: "China", baseUrl: "https://token-plan-cn.xiaomimimo.com/v1" },
@@ -263,6 +269,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Token Plan Subscription Keys (sk-cp-...) will not work here. A Token Plan key connected here before should be reconnected under MiniMax Token Plan.",
       },
       docsUrl: "https://platform.minimax.io/docs/guides/pricing-paygo",
+      logo: "minimax.svg",
     },
   },
   // MiniMax Token Plan: a Subscription Key (`sk-cp-`) on the same hosts,
@@ -290,6 +297,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Use the Subscription Key shown there. Pay-as-you-go API keys will not work here.",
       },
       docsUrl: "https://platform.minimax.io/docs/guides/pricing-token-plan",
+      logo: "minimax.svg",
       endpoints: [
         { label: "Global", baseUrl: "https://api.minimax.io/anthropic" },
         { label: "China", baseUrl: "https://api.minimax.cn/anthropic" },
@@ -319,6 +327,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Use the plan's dedicated key, shown under My subscription (我的订阅). An ordinary Qianfan key will not work here.",
       },
       docsUrl: "https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6",
+      logo: "qianfan.svg",
     },
   },
   // Mistral (La Plateforme), per-token. curated:true: its models are the
@@ -344,6 +353,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Go to API Keys in the left sidebar, then Create new key.",
       },
       docsUrl: "https://mistral.ai/pricing/api/",
+      logo: "mistral.svg",
     },
   },
   // DeepSeek, per-token. curated:true: its models are the catalogue's deepseek
@@ -364,6 +374,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       keyPlaceholder: "sk-...",
       keyHelp: { url: "https://platform.deepseek.com/api_keys", linkText: "Create a DeepSeek API key" },
       docsUrl: "https://api-docs.deepseek.com/quick_start/pricing",
+      logo: "deepseek.svg",
     },
   },
   // Alibaba Cloud Model Studio Coding Plan: an `sk-sp-` key on the plan's own
@@ -388,6 +399,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Use the Coding Plan key (sk-sp-...). Pay-as-you-go Model Studio keys will not work here.",
       },
       docsUrl: "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+      logo: "modelstudio.svg",
       endpoints: [
         { label: "International", baseUrl: "https://coding-intl.dashscope.aliyuncs.com/v1" },
         { label: "China", baseUrl: "https://coding.dashscope.aliyuncs.com/v1" },
@@ -415,6 +427,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "choose the Singapore region. A pay-as-you-go key connected before this provider existed should be reconnected here. Coding Plan keys (sk-sp-...) will not work here.",
       },
       docsUrl: "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      logo: "modelstudio.svg",
     },
   },
   // Volcengine Ark Coding Plan: the account's ordinary Ark API key on the plan's
@@ -440,6 +453,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Use the Ark API key of the account that holds the Coding Plan.",
       },
       docsUrl: "https://www.volcengine.com/docs/82379/1925114",
+      logo: "volcengine.svg",
     },
   },
   // NVIDIA (build.nvidia.com), a free trial API. curated:true: its models are
@@ -465,6 +479,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Open any model page and click Get API Key.",
       },
       docsUrl: "https://docs.api.nvidia.com/",
+      logo: "nvidia.svg",
     },
   },
   // OpenRouter: a router over many model providers. Its models are the curated
@@ -509,6 +524,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Click Create key. Usage is deducted from your team's AI Gateway Credits.",
       },
       docsUrl: "https://vercel.com/docs/ai-gateway/pricing",
+      logo: "vercel-ai-gateway.svg",
     },
   },
   // OpenCode Zen: per token from a prepaid Zen balance, at the makers' list
@@ -536,6 +552,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "The same key serves OpenCode Go.",
       },
       docsUrl: "https://opencode.ai/docs/zen/",
+      logo: "opencode.svg",
     },
   },
   // OpenCode Go: a monthly subscription (https://opencode.ai/docs/go/), so its
@@ -562,6 +579,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "Subscribe to Go first. One OpenCode key serves Zen and Go, but Go's models answer only with a Go subscription.",
       },
       docsUrl: "https://opencode.ai/docs/go/",
+      logo: "opencode.svg",
     },
   },
   // Hugging Face Inference Providers: an OpenAI-compatible router over many
@@ -590,6 +608,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "A fine-grained token with Make calls to Inference Providers.",
       },
       docsUrl: "https://huggingface.co/docs/inference-providers/pricing",
+      logo: "huggingface.svg",
     },
   },
   // fal -- IMAGE GENERATION only (FLUX). fal has no chat models, so it connects
@@ -651,7 +670,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "choose the Inference Only type, and copy the key at once: Venice shows it only once.",
       },
       docsUrl: "https://docs.venice.ai",
-      logo: "venice.png",
+      logo: "venice.svg",
     },
   },
   // Together AI: an OpenAI-compatible host for open-weight models. Its models
@@ -675,6 +694,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "keys belong to a project; create one on your project's API keys page.",
       },
       docsUrl: "https://docs.together.ai/docs/serverless-models",
+      logo: "together.svg",
     },
   },
   // Chutes: an OpenAI-compatible host for open-weight models run in trusted
@@ -699,6 +719,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "sign in and create an API key there; it starts with cpk_.",
       },
       docsUrl: "https://chutes.ai/pricing",
+      logo: "chutes.svg",
     },
   },
 };

@@ -6,6 +6,7 @@ import type { SpawnedToolContext } from "../spawned-context.js";
 import { SUBAGENT_SPAWN_MODES, spawnSubagentDirect } from "../subagent-spawn.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam, ToolInputError } from "./common.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
 const SESSIONS_SPAWN_RUNTIMES = ["subagent", "acp"] as const;
 const SESSIONS_SPAWN_SANDBOX_MODES = ["inherit", "require"] as const;
@@ -125,6 +126,8 @@ export function createSessionsSpawnTool(
     sandboxed?: boolean;
     /** Explicit agent ID override for cron/hook sessions where session key parsing may not work. */
     requesterAgentIdOverride?: string;
+    /** The spawning turn, for whether its helper may reach the operator's paired devices. */
+    operatorDeviceTurn?: OperatorDeviceTurn;
   } & SpawnedToolContext,
 ): AnyAgentTool {
   return {
@@ -227,6 +230,7 @@ export function createSessionsSpawnTool(
             agentTo: opts?.agentTo,
             agentThreadId: opts?.agentThreadId,
             sandboxed: opts?.sandboxed,
+            operatorDeviceTurn: opts?.operatorDeviceTurn,
           },
         );
         return jsonResult(result);
@@ -266,6 +270,7 @@ export function createSessionsSpawnTool(
           agentGroupSpace: opts?.agentGroupSpace,
           requesterAgentIdOverride: opts?.requesterAgentIdOverride,
           workspaceDir: opts?.workspaceDir,
+          operatorDeviceTurn: opts?.operatorDeviceTurn,
         },
       );
 

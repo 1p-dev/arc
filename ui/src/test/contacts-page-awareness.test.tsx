@@ -166,17 +166,15 @@ describe("Contacts page: remote parties", () => {
     expect(await screen.findByRole("heading", { name: "Connections" })).toBeInTheDocument();
   });
 
-  it("shows agent or person and the handle on each row, and copies the handle without opening the contact", async () => {
+  it("shows agent or person on each row, and keeps the handle for the editor", async () => {
     render(<Tree request={gateway()} />);
     await screen.findByText("Rae (Nordvik)");
 
     expect(within(card("Rae (Nordvik)")).getByText("Agent")).toBeInTheDocument();
     expect(within(card("Pat")).getByText("Person")).toBeInTheDocument();
+    // The handle is an id: the card leaves it out, and the editor shows it.
+    expect(card("Rae (Nordvik)").querySelector("[data-contact-handle]")).toBeNull();
     expect(card("Pat").querySelector("[data-contact-handle]")).toBeNull();
-
-    fireEvent.click(within(card("Rae (Nordvik)")).getByRole("button", { name: /Copy handle/ }));
-    expect(h.copyText).toHaveBeenCalledWith("c-7kq2", "Handle");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("filters people from agents through contacts.list", async () => {
