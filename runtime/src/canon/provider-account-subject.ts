@@ -58,6 +58,7 @@ export const PROVIDER_CONSUMER_LABELS: Record<string, string> = {
   typesafe: "TypeSafe",
   xai: "xAI",
   xiaomi: "Xiaomi",
+  "xiaomi-token-plan": "Xiaomi MiMo Token Plan",
   zai: "z.ai",
 };
 

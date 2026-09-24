@@ -6,6 +6,8 @@
 //   - openai-codex only works against a ChatGPT subscription;
 //   - cloud-ollama is Ollama's flat monthly plan (catalogue cost is zero);
 //   - kimi is the Kimi Code coding subscription (plan quota, catalogue cost zero);
+//   - xiaomi-token-plan is the Xiaomi MiMo Token Plan (monthly Credits,
+//     catalogue cost zero);
 //   - anthropic / xai are subscriptions when connected via OAuth (Claude
 //     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
 //   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
@@ -23,7 +25,14 @@
 import * as fs from "node:fs";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 
-const ALWAYS_SUBSCRIPTION = new Set(["openai-codex", "cloud-ollama", "kimi", "kimi-code", "kimi-coding"]);
+const ALWAYS_SUBSCRIPTION = new Set([
+  "openai-codex",
+  "cloud-ollama",
+  "kimi",
+  "kimi-code",
+  "kimi-coding",
+  "xiaomi-token-plan",
+]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 
 type StoredCredentialShape = { type?: unknown; provider?: unknown };

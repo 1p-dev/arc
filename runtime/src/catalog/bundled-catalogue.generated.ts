@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 105,
-  "news": "## Venice is now a curated provider\\n\\nVenice joins the model catalogue with ten models, billed per token by Venice:\\n\\n- Kimi K3 (recommended)\\n- Claude Opus 5.5 and Claude Sonnet 5\\n- GPT-6 Sol and GPT-6 Luna\\n- GLM 5.3 Flash\\n- DeepSeek V4.1 Flash and DeepSeek V4 Pro\\n- Kimi K2.7 Code\\n- Venice Uncensored 1.2\\n\\nConnect it under Settings, Providers, More providers.",
+  "revision": 106,
+  "news": null,
   "providers": [
     {
       "id": "anthropic",
@@ -73,6 +73,16 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "venice",
       "sha256": "3746f4dc43e5b5d3f0cd10db836a23500c9244d408e28e9372114cd819bc7cd5",
       "url": "venice.3746f4dc43e5b5d3.json"
+    },
+    {
+      "id": "xiaomi",
+      "sha256": "8418a41a0db77b120e224daed3dc8f8b73987b16bede945b21cb46cc0bed2920",
+      "url": "xiaomi.8418a41a0db77b12.json"
+    },
+    {
+      "id": "xiaomi-token-plan",
+      "sha256": "eb3ddb5d58262be27fef5f18866aac64a0c72cbb244eb304a360f83067b7504d",
+      "url": "xiaomi-token-plan.eb3ddb5d58262be2.json"
     }
   ]
 }
@@ -2731,6 +2741,225 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "flags": "i"
     }
   ],
+  "disabled": []
+}
+`,
+  xiaomi: `{
+  "provider": "xiaomi",
+  "models": [
+    {
+      "id": "mimo-v2.6-pro",
+      "name": "MiMo V2.6 Pro",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.435,
+        "output": 0.87,
+        "cacheRead": 0.0036,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "xiaomi",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "Xiaomi's 1T flagship: 1M context, omni-modal thinking",
+      "description": "MiMo V2.6 Pro (22 Sep 2026): Xiaomi's flagship reasoning model, a 1.02T-parameter sparse MoE with 42B active, a 1M-token context and native understanding of text, images, video and audio. Built for long-horizon coding and agent work. Thinking is on by default and can be switched off; temperature and top_p are fixed while it thinks."
+    },
+    {
+      "id": "mimo-v2.6-flash",
+      "name": "MiMo V2.6 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.14,
+        "output": 0.28,
+        "cacheRead": 0.0028,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "xiaomi",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "Xiaomi's low-cost omni-modal reasoner, 1M context",
+      "description": "MiMo V2.6 Flash (22 Sep 2026): Xiaomi's low-cost omni-modal reasoning model, a 309B sparse MoE with 15B active and a 1M-token context, tuned for high-frequency calls. Its agent scores sit close to Pro's at about a third of the price."
+    },
+    {
+      "id": "mimo-v2.6-pro-ultraspeed",
+      "name": "MiMo V2.6 Pro UltraSpeed",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 4.35,
+        "output": 8.7,
+        "cacheRead": 0.036,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "xiaomi",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "V2.6 Pro served up to 20x faster, at 10x the price",
+      "description": "MiMo V2.6 Pro UltraSpeed (22 Sep 2026): the same V2.6 Pro model on Xiaomi's fastest serving tier, with up to 20 times faster output at ten times the Pro price. Pick it when latency matters more than cost. Xiaomi publishes no standard rate limit for it."
+    }
+  ],
+  "superseded": {
+    "mimo-v2.5-pro": "mimo-v2.6-pro",
+    "mimo-v2.5": "mimo-v2.6-flash",
+    "mimo-v2-pro": "mimo-v2.6-pro",
+    "mimo-v2-omni": "mimo-v2.6-flash",
+    "mimo-v2-flash": "mimo-v2.6-flash"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "xiaomi-token-plan": `{
+  "provider": "xiaomi-token-plan",
+  "account": {
+    "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance."
+  },
+  "models": [
+    {
+      "id": "mimo-v2.6-pro",
+      "name": "MiMo V2.6 Pro (Token Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "xiaomi",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "Xiaomi's 1T flagship on your Token Plan",
+      "description": "MiMo V2.6 Pro on the MiMo Token Plan: Xiaomi's flagship 1.02T-parameter reasoning model with a 1M-token context and omni-modal input, billed from the plan's monthly Credits at three times Flash's rate."
+    },
+    {
+      "id": "mimo-v2.6-flash",
+      "name": "MiMo V2.6 Flash (Token Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "xiaomi",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "Xiaomi's low-cost reasoner, easy on plan Credits",
+      "description": "MiMo V2.6 Flash on the MiMo Token Plan: Xiaomi's low-cost omni-modal reasoning model with a 1M-token context, using a third of Pro's Credits per token."
+    }
+  ],
+  "superseded": {
+    "mimo-v2.5-pro": "mimo-v2.6-pro",
+    "mimo-v2.5": "mimo-v2.6-flash"
+  },
+  "removed": [],
   "disabled": []
 }
 `,

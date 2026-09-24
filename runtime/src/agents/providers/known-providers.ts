@@ -172,6 +172,58 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: true,
     envVars: ["KIMI_API_KEY", "KIMICODE_API_KEY"],
   },
+  // Xiaomi MiMo, pay as you go: an `sk-` key billed per token. The Token Plan
+  // below is a separate product with its own key, so it is its own provider.
+  xiaomi: {
+    id: "xiaomi",
+    displayName: "Xiaomi MiMo API",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.xiaomimimo.com/v1",
+    curated: true,
+    envVars: ["XIAOMI_API_KEY"],
+    // Key help: https://mimo.mi.com/docs/en-US/quick-start/summary/first-api-call ("Go to API Keys to create an API Key").
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed per token by the Xiaomi MiMo Open Platform",
+      keyPlaceholder: "sk-...",
+      keyHelp: {
+        url: "https://platform.xiaomimimo.com/#/console/api-keys",
+        linkText: "Create a MiMo API key",
+        hint: "Token Plan keys (tp-...) are separate and will not work here.",
+      },
+      docsUrl: "https://mimo.mi.com/docs/en-US/quick-start/summary/first-api-call",
+    },
+  },
+  // Xiaomi MiMo Token Plan: a `tp-` (or team `ttp-`) key, billed from the
+  // plan's monthly Credits. Each key belongs to one regional host (cn, sgp or
+  // ams, shown on the operator's Token Plan page); Singapore is the default.
+  "xiaomi-token-plan": {
+    id: "xiaomi-token-plan",
+    displayName: "Xiaomi MiMo Token Plan",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://token-plan-sgp.xiaomimimo.com/v1",
+    curated: true,
+    envVars: ["XIAOMI_TOKEN_PLAN_API_KEY"],
+    // Hosts and key format: https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/quick-access.
+    card: {
+      auth: "api_key",
+      description: "Subscription, uses your MiMo Token Plan credits",
+      keyPlaceholder: "tp-...",
+      keyHelp: {
+        url: "https://platform.xiaomimimo.com/#/console/plan-manage",
+        linkText: "Open your Token Plan",
+        hint: "Use the Token Plan key and the region shown there. Pay-as-you-go keys (sk-...) will not work here.",
+      },
+      docsUrl: "https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/quick-access",
+      endpoints: [
+        { label: "Singapore", baseUrl: "https://token-plan-sgp.xiaomimimo.com/v1" },
+        { label: "China", baseUrl: "https://token-plan-cn.xiaomimimo.com/v1" },
+        { label: "Europe (Amsterdam)", baseUrl: "https://token-plan-ams.xiaomimimo.com/v1" },
+      ],
+    },
+  },
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",

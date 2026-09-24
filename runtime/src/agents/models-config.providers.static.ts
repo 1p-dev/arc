@@ -24,6 +24,5 @@ export {
   buildTogetherProvider,
   buildDoubaoCodingProvider,
   buildDoubaoProvider,
-  XIAOMI_DEFAULT_MODEL_ID,
   buildXiaomiProvider,
 } from "../plugin-sdk/provider-catalog.js";

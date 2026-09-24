@@ -1,0 +1,153 @@
+// Xiaomi MiMo (pay as you go). The MiMo Open Platform's OpenAI-compatible API at api.xiaomimimo.com/v1, with an
+// `sk-` key from https://platform.xiaomimimo.com/#/console/api-keys. The same host serves overseas accounts in USD
+// and domestic accounts in CNY; these rows carry the overseas USD list. The Token Plan subscription is a separate
+// provider (xiaomi-token-plan.jsonc) with its own `tp-` key and hosts.
+//
+// Pricing, per 1M tokens (https://mimo.mi.com/docs/en-US/price/pay-as-you-go, "Update Time September 22, 2026"):
+// input is the cache-miss price and cacheRead the cache-hit price. Caching is automatic prefix caching. The only
+// published cache-write figure is "Cache Write: Limited-time Free", with no durable rate, so cacheWrite is 0 until
+// Xiaomi publishes one. The Batch API (50% off) is not a dispatch surface here.
+//
+// Windows: every v2.6 model page gives "Context Window 1M tokens" and "Max Output 128K tokens"
+// (https://mimo.mi.com/models/en-US/mimo-v2.6-pro, .../mimo-v2.6-flash, .../mimo-v2.6-pro-ultraspeed). The exact
+// window is Xiaomi's own model config, max_position_embeddings 1048576
+// (https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL and .../MiMo-V2.6-Flash-RL, config.json). The output cap is
+// the API's max_completion_tokens range, [1, 131072], and the v2.6 default is 131072
+// (https://mimo.mi.com/docs/en-US/api/chat/openai-api).
+//
+// Input: every v2.6 model takes "Text, Image, Video, Audio" and answers in text. The catalogue's input kinds stop at
+// text and image, so video and audio are not listed.
+//
+// Tokeniser: Xiaomi's Pro and Flash checkpoints publish a byte-identical tokenizer.json (sha256 prefix
+// ff15eb925890d6b7, both Hugging Face repos, read 2026-09-24), so every row shares the "xiaomi" family. The Token Plan
+// serves the same models and names the same family.
+//
+// Effort: "the thinking.type parameter" takes "enabled" or "disabled", and deep thinking is "Enabled by default" on
+// every v2.6 model; there are no effort levels
+// (https://mimo.mi.com/docs/en-US/quick-start/usage-guide/text-generation/deep-thinking, updated 2026-09-22). Hence a
+// binary off/high pair. The xiaomi extension sets the wire shape for the whole host: thinking as {type}, no
+// reasoning_effort, and reasoning_content replayed on assistant turns, which MiMo requires on tool rounds while
+// thinking ("otherwise the API will return a 400 error"). The API reference adds that the models "do not support
+// customizing the temperature and top_p" in thinking mode.
+//
+// Tool choice: the API reference documents tool_choice as "Available options: auto", so every row refuses a forced
+// or pinned tool choice (forcedToolChoice false), and a caller's forcing degrades to auto.
+{
+  "provider": "xiaomi",
+  "models": [
+    // https://mimo.mi.com/models/en-US/mimo-v2.6-pro: "Context Window 1M tokens", "Max Output 128K tokens", input
+    // "Text, Image, Video, Audio", Deep Thinking, Tool Call, Structured Output, Context Caching, "RPM 100".
+    // Released 2026-09-22 (https://mimo.mi.com/docs/en-US/updates/model): "Our most powerful flagship reasoning
+    // model". 1.02T total and 42B activated parameters (https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL).
+    // Price: $0.435 cache miss, $0.0036 cache hit, $0.87 output.
+    {
+      "id": "mimo-v2.6-pro",
+      "name": "MiMo V2.6 Pro",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0.435, "output": 0.87, "cacheRead": 0.0036, "cacheWrite": 0 },
+      "tokenizerFamily": "xiaomi",
+      // Xiaomi's own card scores it 71.9 on DeepSWE v1.1, 76.9 on Toolathlon-Verified and 82.0 on OSWorld-Verified
+      // (https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL). No live probe on this box yet (no key).
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels.",
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "Xiaomi's 1T flagship: 1M context, omni-modal thinking",
+      "description": "MiMo V2.6 Pro (22 Sep 2026): Xiaomi's flagship reasoning model, a 1.02T-parameter sparse MoE with 42B active, a 1M-token context and native understanding of text, images, video and audio. Built for long-horizon coding and agent work. Thinking is on by default and can be switched off; temperature and top_p are fixed while it thinks.",
+    },
+    // https://mimo.mi.com/models/en-US/mimo-v2.6-flash: "Context Window 1M tokens", "Max Output 128K tokens", input
+    // "Text, Image, Video, Audio", "RPM 100". Released 2026-09-22 (https://mimo.mi.com/docs/en-US/updates/model):
+    // "Full-modality, high-intelligence, low-cost reasoning model -- the best balance for high-frequency calls".
+    // 309B total and 15B activated parameters (https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-RL).
+    // Price: $0.14 cache miss, $0.0028 cache hit, $0.28 output.
+    {
+      "id": "mimo-v2.6-flash",
+      "name": "MiMo V2.6 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0.14, "output": 0.28, "cacheRead": 0.0028, "cacheWrite": 0 },
+      "tokenizerFamily": "xiaomi",
+      // Xiaomi's card puts it close to Pro on agent work: 73.6 on Toolathlon-Verified and 80.8 on OSWorld-Verified
+      // (https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-RL). Left out of the coding route, where Pro leads.
+      "capabilities": { "agentic": "native" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels.",
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "Xiaomi's low-cost omni-modal reasoner, 1M context",
+      "description": "MiMo V2.6 Flash (22 Sep 2026): Xiaomi's low-cost omni-modal reasoning model, a 309B sparse MoE with 15B active and a 1M-token context, tuned for high-frequency calls. Its agent scores sit close to Pro's at about a third of the price.",
+    },
+    // https://mimo.mi.com/models/en-US/mimo-v2.6-pro-ultraspeed: "Context Window 1M tokens", "Max Output 128K
+    // tokens", input "Text, Image, Video, Audio", "up to 20x faster output speed than V2.6-Pro"; rate limits "For
+    // customized services, please contact us". Released 2026-09-22 (https://mimo.mi.com/docs/en-US/updates/model):
+    // "Flagship V2.6-Pro performance, up to 20x faster". Price: $4.35 cache miss, $0.036 cache hit, $8.7 output.
+    //
+    // Its own row, not a fast mode on Pro: a model-id fast swap would bill it at Pro's rate, a tenth of its price.
+    // Same model as Pro, so it stays out of the coding route and never becomes a silent 10x-priced fallback.
+    {
+      "id": "mimo-v2.6-pro-ultraspeed",
+      "name": "MiMo V2.6 Pro UltraSpeed",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 4.35, "output": 8.7, "cacheRead": 0.036, "cacheWrite": 0 },
+      "tokenizerFamily": "xiaomi",
+      "capabilities": { "agentic": "native" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels.",
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "V2.6 Pro served up to 20x faster, at 10x the price",
+      "description": "MiMo V2.6 Pro UltraSpeed (22 Sep 2026): the same V2.6 Pro model on Xiaomi's fastest serving tier, with up to 20 times faster output at ten times the Pro price. Pick it when latency matters more than cost. Xiaomi publishes no standard rate limit for it.",
+    },
+  ],
+  "superseded": {
+    // https://mimo.mi.com/docs/en-US/updates/deprecate (updated 2026-09-22): mimo-v2.5-pro and mimo-v2.5 are
+    // deprecated at "Beijing Time 2026.10.21 10:00", with "No system replacement model". The pay-as-you-go page
+    // prices each pair identically: v2.5-pro with v2.6-pro ($0.435 / $0.87 / $0.0036), and v2.5 with v2.6-flash
+    // ($0.14 / $0.28 / $0.0028). V2.6 matches or improves each one: the same 1M context, the output cap rises from a
+    // 32768 default to 131072, and input grows to text, image, video and audio (v2.5-pro took text only, v2.5 text
+    // and image).
+    "mimo-v2.5-pro": "mimo-v2.6-pro",
+    "mimo-v2.5": "mimo-v2.6-flash",
+    // The same page: the V2 series went fully offline at "Beijing Time 2026.6.30 00:00", after Xiaomi auto-routed
+    // mimo-v2-pro to mimo-v2.5-pro, and mimo-v2-omni and mimo-v2-flash to mimo-v2.5. Those targets are superseded
+    // above, so each points one step on. mimo-v2-flash launched at "input 0.1/M tokens, output 0.3/M tokens"
+    // (https://mimo.mi.com/docs/en-US/updates/model), so its successor's input costs more ($0.14) and its output
+    // less ($0.28). A withdrawn model follows its provider's named replacement even when dearer ({f3e}, 2026-09-24).
+    "mimo-v2-pro": "mimo-v2.6-pro",
+    "mimo-v2-omni": "mimo-v2.6-flash",
+    "mimo-v2-flash": "mimo-v2.6-flash",
+  },
+  "removed": [],
+  "disabled": [],
+}

@@ -1,0 +1,86 @@
+// Xiaomi MiMo Token Plan (subscription). The same MiMo models as the `xiaomi` pay-as-you-go provider, billed from a
+// monthly plan instead of per token, so every row costs 0. The plan has its own `tp-` (personal) or `ttp-` (team)
+// key, which is "independent of" the pay-as-you-go `sk-` key and "cannot be used interchangeably", and is "only valid
+// during the subscription period" (https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/quick-access, updated
+// 2026-09-21).
+//
+// Hosts: one per region, OpenAI-compatible at https://token-plan-{cn,sgp,ams}.xiaomimimo.com/v1 (the same page). The
+// base URL "shall be subject to what is displayed on the Token Plan page", so a key belongs to its region; the
+// connect card offers the three and defaults to Singapore.
+//
+// Plan (https://mimo.mi.com/docs/en-US/price/token-plan, updated 2026-09-21): Lite $6, Standard $16, Pro $50 and Max
+// $100 a month (CNY ¥39 / ¥99 / ¥329 / ¥659), giving 4.1B, 11B, 38B and 82B Credits a month. Language models deduct
+// Credits per token: mimo-v2.6-pro 300 per input token (cache miss) and 600 per output token, mimo-v2.6-flash 100 and
+// 200. Those two are the plan's only current language models; mimo-v2.6-pro-ultraspeed is not on it. When the
+// monthly quota is used up, "the system will suspend the service and will not continue to deduct from your bonus or
+// account balance", so the plan never bills past itself.
+//
+// Row facts (windows, input, tokeniser, effort, tool choice) are the same models' facts, with their evidence in
+// xiaomi.jsonc. The extension sets the same thinking wire shape on this host.
+{
+  "provider": "xiaomi-token-plan",
+  "account": {
+    "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance.",
+  },
+  "models": [
+    {
+      "id": "mimo-v2.6-pro",
+      "name": "MiMo V2.6 Pro (Token Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "xiaomi",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels.",
+      },
+      "releasedAt": "2026-09-22",
+      // 300 Credits per input token and 600 per output token, three times Flash.
+      "tokenUsage": "average",
+      "tagline": "Xiaomi's 1T flagship on your Token Plan",
+      "description": "MiMo V2.6 Pro on the MiMo Token Plan: Xiaomi's flagship 1.02T-parameter reasoning model with a 1M-token context and omni-modal input, billed from the plan's monthly Credits at three times Flash's rate.",
+    },
+    {
+      "id": "mimo-v2.6-flash",
+      "name": "MiMo V2.6 Flash (Token Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "xiaomi",
+      "capabilities": { "agentic": "native" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off; MiMo has no effort levels.",
+      },
+      "releasedAt": "2026-09-22",
+      // 100 Credits per input token and 200 per output token.
+      "tokenUsage": "low",
+      "tagline": "Xiaomi's low-cost reasoner, easy on plan Credits",
+      "description": "MiMo V2.6 Flash on the MiMo Token Plan: Xiaomi's low-cost omni-modal reasoning model with a 1M-token context, using a third of Pro's Credits per token.",
+    },
+  ],
+  "superseded": {
+    // The plan's Credit table lists mimo-v2.5-pro and mimo-v2.5 at the v2.6 rates, "offline October 21, 2026"
+    // (https://mimo.mi.com/docs/en-US/price/token-plan). The reasoning is in xiaomi.jsonc.
+    "mimo-v2.5-pro": "mimo-v2.6-pro",
+    "mimo-v2.5": "mimo-v2.6-flash",
+  },
+  "removed": [],
+  "disabled": [],
+}

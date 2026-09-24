@@ -146,6 +146,8 @@ export async function modelsStatusCommand(
     "kimi",
     "mistral",
     "synthetic",
+    "xiaomi",
+    "xiaomi-token-plan",
   ];
   for (const provider of envProbeProviders) {
     if (resolveEnvApiKey(provider)) {

@@ -42,6 +42,11 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // separate products with non-interchangeable credentials and balances.
   { id: "kimi", label: "Kimi Code", providers: ["kimi", "kimi-code", "kimi-coding"], logo: "/kimi-logo.svg" },
   { id: "moonshot", label: "Kimi API", providers: ["moonshot"], logo: "/kimi-logo.svg" },
+  // Xiaomi MiMo is two families for the same reason: the Token Plan
+  // (`xiaomi-token-plan`, monthly Credits) and the pay-as-you-go API
+  // (`xiaomi`, per token) take separate keys and serve the same model ids.
+  { id: "xiaomi-token-plan", label: "Xiaomi MiMo Token Plan", providers: ["xiaomi-token-plan"] },
+  { id: "xiaomi", label: "Xiaomi MiMo API", providers: ["xiaomi"] },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -125,6 +130,8 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //   - openai-codex only works against a ChatGPT subscription;
 //   - cloud-ollama is Ollama's flat monthly plan (catalogue cost is zero);
 //   - kimi is the Kimi Code coding subscription (plan quota, catalogue cost zero);
+//   - xiaomi-token-plan is the Xiaomi MiMo Token Plan (monthly Credits,
+//     catalogue cost zero);
 //   - anthropic / xai are subscriptions when connected via OAuth
 //     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
 // Routing should STRONGLY prefer subscription-served models -- the same model
@@ -135,6 +142,7 @@ const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set([
   "kimi",
   "kimi-code",
   "kimi-coding",
+  "xiaomi-token-plan",
 ]);
 const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 
