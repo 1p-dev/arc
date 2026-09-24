@@ -27,7 +27,8 @@ export type RunRecord = {
   exitCode?: number | null;
   exitSignal?: NodeJS.Signals | number | null;
   memoryLimitBytes?: number;
-  peakRssBytes?: number;
+  /** The largest proportional (PSS) process-tree sample; see `measureProcessTreeMemory`. */
+  peakMemoryBytes?: number;
 };
 
 export type RunExit = {
@@ -40,7 +41,7 @@ export type RunExit = {
   timedOut: boolean;
   noOutputTimedOut: boolean;
   memoryLimitBytes?: number;
-  peakRssBytes?: number;
+  peakMemoryBytes?: number;
 };
 
 export type ManagedRun = {

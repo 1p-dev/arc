@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { getShellConfig } from "../../agents/shell-utils.js";
 import { maskSecretShapes } from "../../infra/redact-command-text.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { measureProcessTreeMemory, type ProcessTreeMemory } from "../process-tree-memory.js";
+import { createGuardedTreeSampler, type GuardedTreeSample, type TreeMemoryMeasure } from "../process-tree-memory.js";
 import { createChildAdapter } from "./adapters/child.js";
 import { createPtyAdapter } from "./adapters/pty.js";
 import { createRunRegistry } from "./registry.js";
@@ -50,11 +50,11 @@ function commandForLog(commandLabel: string | undefined): string {
 }
 
 export function createProcessSupervisor(options?: {
-  measureTreeMemory?: (pid: number) => ProcessTreeMemory | null;
+  /** Injected in tests; the guard reads the tree through `createGuardedTreeSampler`. */
+  measureTreeMemory?: TreeMemoryMeasure;
 }): ProcessSupervisor {
   const registry = createRunRegistry();
   const active = new Map<string, ActiveRun>();
-  const measureTreeMemory = options?.measureTreeMemory ?? measureProcessTreeMemory;
 
   const cancel = (runId: string, reason: TerminationReason = "manual-cancel") => {
     const current = active.get(runId);
@@ -113,7 +113,7 @@ export function createProcessSupervisor(options?: {
     let timeoutTimer: NodeJS.Timeout | null = null;
     let noOutputTimer: NodeJS.Timeout | null = null;
     let memoryTimer: NodeJS.Timeout | null = null;
-    let peakRssBytes = 0;
+    let peakMemoryBytes = 0;
     const captureOutput = input.captureOutput !== false;
 
     const overallTimeoutMs = clampTimeout(input.timeoutMs);
@@ -150,10 +150,17 @@ export function createProcessSupervisor(options?: {
       }
     };
 
-    const describeLimit = (reason: TerminationReason, rssBytes?: number): string | undefined => {
+    const describeLimit = (reason: TerminationReason, sample?: GuardedTreeSample): string | undefined => {
       const now = Date.now();
-      if (reason === "memory-limit" && memoryLimitBytes && rssBytes !== undefined) {
-        return `measured=${formatMiB(rssBytes)} limit=${formatMiB(memoryLimitBytes)}`;
+      if (reason === "memory-limit" && memoryLimitBytes && sample) {
+        const fallback = sample.proportional?.rssFallbackCount
+          ? ` rssFallback=${sample.proportional.rssFallbackCount}/${sample.processCount}`
+          : "";
+        return (
+          `measured=${formatMiB(sample.bytes)}${sample.proportional ? "(pss)" : "(rss)"} ` +
+          `limit=${formatMiB(memoryLimitBytes)} rss=${formatMiB(sample.rssBytes)} ` +
+          `processes=${sample.processCount}${fallback}`
+        );
       }
       // The elapsed time already on the line is the measured value here.
       if (reason === "overall-timeout" && overallTimeoutMs) {
@@ -165,9 +172,9 @@ export function createProcessSupervisor(options?: {
       return undefined;
     };
 
-    const requestCancel = (reason: TerminationReason, rssBytes?: number) => {
+    const requestCancel = (reason: TerminationReason, sample?: GuardedTreeSample) => {
       if (!settled && !forcedReason) {
-        logForcedStop(reason, describeLimit(reason, rssBytes));
+        logForcedStop(reason, describeLimit(reason, sample));
       }
       setForcedReason(reason);
       cancelAdapter?.(reason);
@@ -254,22 +261,27 @@ export function createProcessSupervisor(options?: {
         }, noOutputTimeoutMs);
       }
       if (memoryLimitBytes && adapter.pid) {
+        const sampleTree = createGuardedTreeSampler({
+          limitBytes: memoryLimitBytes,
+          ...(options?.measureTreeMemory ? { measure: options.measureTreeMemory } : {}),
+        });
         const sampleMemory = () => {
           if (settled || !adapter.pid) {
             return;
           }
           try {
-            const sample = measureTreeMemory(adapter.pid);
+            const sample = sampleTree(adapter.pid);
             if (!sample) {
               return;
             }
-            peakRssBytes = Math.max(peakRssBytes, sample.rssBytes);
-            if (sample.rssBytes > memoryLimitBytes) {
+            const bytes = sample.bytes;
+            peakMemoryBytes = Math.max(peakMemoryBytes, bytes);
+            if (bytes > memoryLimitBytes) {
               if (memoryTimer) {
                 clearInterval(memoryTimer);
                 memoryTimer = null;
               }
-              requestCancel("memory-limit", sample.rssBytes);
+              requestCancel("memory-limit", sample);
             }
           } catch (err) {
             log.debug(`memory sample failed: runId=${runId} reason=${String(err)}`);
@@ -310,7 +322,7 @@ export function createProcessSupervisor(options?: {
             timedOut: isTimeoutReason(forcedReason ?? "exit"),
             noOutputTimedOut: forcedReason === "no-output-timeout",
             memoryLimitBytes,
-            peakRssBytes: peakRssBytes || undefined,
+            peakMemoryBytes: peakMemoryBytes || undefined,
           };
         }
         settled = true;
@@ -332,7 +344,7 @@ export function createProcessSupervisor(options?: {
           timedOut: isTimeoutReason(forcedReason ?? reason),
           noOutputTimedOut: forcedReason === "no-output-timeout",
           memoryLimitBytes,
-          peakRssBytes: peakRssBytes || undefined,
+          peakMemoryBytes: peakMemoryBytes || undefined,
         };
         registry.finalize(runId, {
           reason: exit.reason,

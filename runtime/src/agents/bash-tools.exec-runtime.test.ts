@@ -311,7 +311,7 @@ describe("formatExecFailureReason", () => {
         exitSignal: "SIGKILL",
         timeoutSec: null,
         memoryLimitBytes: 1536 * 1024 ** 2,
-        peakRssBytes: 1600 * 1024 ** 2,
+        peakMemoryBytes: 1600 * 1024 ** 2,
       }),
     ).toBe(
       "Command stopped to protect Easy from running out of memory after its process tree reached 1600 MiB (limit 1536 MiB). Do not immediately repeat the same command; reduce its concurrency or split the work.",
@@ -382,7 +382,7 @@ describe("buildExecExitOutcome", () => {
           timedOut: false,
           noOutputTimedOut: false,
           memoryLimitBytes: 1536 * 1024 ** 2,
-          peakRssBytes: 1600 * 1024 ** 2,
+          peakMemoryBytes: 1600 * 1024 ** 2,
         },
         aggregated: "",
         durationMs: 123,
@@ -407,7 +407,7 @@ describe("buildExecExitOutcome", () => {
       exitSignal: "SIGKILL",
       timeoutSec: null,
       memoryLimitBytes: 128 * 1024 ** 2,
-      peakRssBytes: 152 * 1024 ** 2,
+      peakMemoryBytes: 152 * 1024 ** 2,
       memoryClass: "lightweight",
     });
     expect(reason).toContain("lightweight");
@@ -425,7 +425,7 @@ describe("buildExecExitOutcome", () => {
       exitSignal: "SIGKILL",
       timeoutSec: null,
       memoryLimitBytes: 1536 * 1024 ** 2,
-      peakRssBytes: 1600 * 1024 ** 2,
+      peakMemoryBytes: 1600 * 1024 ** 2,
       memoryClass: "standard",
     });
     expect(reason).toContain("Do not immediately repeat");

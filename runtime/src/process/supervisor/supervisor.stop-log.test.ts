@@ -57,7 +57,12 @@ afterEach(() => {
 describe("the supervisor logs each command it stops", () => {
   it("names the memory guard with the measured tree against the limit", async () => {
     const supervisor = createProcessSupervisor({
-      measureTreeMemory: () => ({ rssBytes: 1735 * 1024 ** 2, processCount: 9 }),
+      measureTreeMemory: () => ({
+        rssBytes: 3900 * 1024 ** 2,
+        processCount: 9,
+        discovery: "children",
+        proportional: { bytes: 1735 * 1024 ** 2, rssFallbackCount: 1 },
+      }),
     });
     const run = await spawnIdle(supervisor, {
       sessionId: "agent:general:subagent:helper",
@@ -74,7 +79,7 @@ describe("the supervisor logs each command it stops", () => {
     expect(message).toContain(`runId=${run.runId}`);
     expect(message).toContain("sessionId=agent:general:subagent:helper");
     expect(message).toContain(`pid=${run.pid}`);
-    expect(message).toContain("measured=1735MiB limit=1638MiB");
+    expect(message).toContain("measured=1735MiB(pss) limit=1638MiB rss=3900MiB processes=9 rssFallback=1/9");
     // The first 60 characters, not the whole command.
     expect(message).toContain('command="npx remotion render src/index.ts Local /tmp/out.mp4 --concur…"');
   });

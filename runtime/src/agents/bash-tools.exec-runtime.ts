@@ -549,7 +549,7 @@ export function formatExecFailureReason(params: {
   exitSignal: NodeJS.Signals | number | null;
   timeoutSec: number | null | undefined;
   memoryLimitBytes?: number;
-  peakRssBytes?: number;
+  peakMemoryBytes?: number;
   memoryClass?: ExecMemoryClass;
 }): string {
   switch (params.failureKind) {
@@ -565,7 +565,7 @@ export function formatExecFailureReason(params: {
       return "Command timed out waiting for output";
     case "memory-limit": {
       const limitMiB = Math.round((params.memoryLimitBytes ?? 0) / 1024 ** 2);
-      const peakMiB = Math.round((params.peakRssBytes ?? 0) / 1024 ** 2);
+      const peakMiB = Math.round((params.peakMemoryBytes ?? 0) / 1024 ** 2);
       const measured = peakMiB > 0 ? ` after its process tree reached ${peakMiB} MiB` : "";
       const limit = limitMiB > 0 ? ` (limit ${limitMiB} MiB)` : "";
       // The two classes need opposite advice. A lightweight cap is an opt-in
@@ -633,7 +633,7 @@ export function buildExecExitOutcome(params: {
     exitSignal: params.exit.exitSignal,
     timeoutSec: params.timeoutSec,
     memoryLimitBytes: params.exit.memoryLimitBytes,
-    peakRssBytes: params.exit.peakRssBytes,
+    peakMemoryBytes: params.exit.peakMemoryBytes,
     ...(params.memoryClass ? { memoryClass: params.memoryClass } : {}),
   });
   return {
