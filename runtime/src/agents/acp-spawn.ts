@@ -50,6 +50,7 @@ import {
 import { resolveAgentConfig, resolveDefaultAgentId } from "./agent-scope.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
+import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
 
 const log = createSubsystemLogger("agents/acp-spawn");
@@ -88,6 +89,12 @@ export type SpawnAcpContext = {
   agentTo?: string;
   agentThreadId?: string | number;
   sandboxed?: boolean;
+  /**
+   * The spawning turn, for whether its coding-harness session may reach the
+   * operator's paired devices (`tools/policy/operator-devices.ts`). Absent,
+   * the requester's session and channel are judged with no owner verdict.
+   */
+  operatorDeviceTurn?: OperatorDeviceTurn;
 };
 
 export type SpawnAcpResult = {
@@ -888,11 +895,18 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   try {
+    // A session a turn that may not reach the operator's paired devices
+    // starts keeps that for good, stamped with its parentage (mirrors
+    // subagent-spawn).
+    const operatorDeviceDenial = resolveOperatorDeviceDenial(
+      ctx.operatorDeviceTurn ?? { sessionKey: requesterInternalKey, messageChannel: ctx.agentChannel },
+    );
     await callGateway({
       method: "sessions.patch",
       params: {
         key: sessionKey,
         spawnedBy: requesterInternalKey,
+        ...(operatorDeviceDenial ? { operatorDeviceDenial } : {}),
         // The team this chat belongs to, stamped at creation so the
         // helper-chat surfaces read a whole team with one indexed query
         // instead of walking the spawn chain (mirrors subagent-spawn).

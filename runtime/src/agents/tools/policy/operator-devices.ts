@@ -29,9 +29,12 @@
  *   `passed-on`        work a denied turn handed on. A team-chat message
  *                      carries the mark on its causal chain
  *                      (`TeamChatCausalChain.deviceDenial`), so the local agent
- *                      it reaches does not act for that turn; a helper chat a
- *                      denied turn started carries it on its session row
- *                      (`sessions/operator-device-stamp.ts`), for good.
+ *                      it reaches does not act for that turn; a helper chat or
+ *                      coding-harness session a denied turn started carries it
+ *                      on its session row (`sessions/operator-device-stamp.ts`),
+ *                      for good; a job a denied turn created carries it on its
+ *                      record, and its coordinator and workers are judged by it
+ *                      whoever runs the job (`jobs/store/job-device-mark.ts`).
  *   `phone-caller`     a phone call whose caller is not the operator. Phone
  *                      turns reach the runtime as `webchat`, so the call says
  *                      so itself (`telephonyTurn`) and its owner flag is the
@@ -46,6 +49,7 @@
  */
 
 import { resolveA2aHostedTurn } from "../../../a2a/conversation/hosted-turn.js";
+import { readJobDeviceMarkForSession } from "../../../jobs/store/job-device-mark.js";
 import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
 import { readOperatorDeviceStamp } from "../../../sessions/operator-device-stamp.js";
 import { resolveRootSessionKey } from "../../../sessions/root-session-key.js";
@@ -101,9 +105,10 @@ function isHelperSessionKey(sessionKey: string | undefined): sessionKey is strin
 
 /**
  * Was this work handed on by a denied turn? The chain says so for a turn a
- * team-chat message started; the row says so for a helper chat. Only a helper
- * row can carry the stamp (`gateway/sessions-patch.ts`), so an ordinary chat
- * costs no read. A row that will not read refuses.
+ * team-chat message started; the row says so for a helper chat; the job says
+ * so for a job's coordinator and workers, whoever runs the job now. Only a
+ * helper can carry a stamp or work for a job, so an ordinary chat costs no
+ * read. A store that will not read refuses.
  */
 function passedOnFromDeniedTurn(turn: OperatorDeviceTurn, sessionKey: string | undefined): boolean {
   if (turn.teamChatChain?.deviceDenial) {
@@ -113,7 +118,7 @@ function passedOnFromDeniedTurn(turn: OperatorDeviceTurn, sessionKey: string | u
     return false;
   }
   try {
-    return readOperatorDeviceStamp(sessionKey) !== undefined;
+    return readOperatorDeviceStamp(sessionKey) !== undefined || readJobDeviceMarkForSession(sessionKey) !== undefined;
   } catch {
     return true;
   }

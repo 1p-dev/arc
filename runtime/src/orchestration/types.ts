@@ -577,6 +577,13 @@ export type Job = {
    */
   createdBySession?: string;
   /**
+   * Set when the turn that created this job may not reach the operator's paired
+   * devices, with that turn's reason. Written once and never cleared: the job's
+   * coordinator and every worker are refused the devices, whoever runs the job
+   * later (`agents/tools/policy/operator-devices.ts`).
+   */
+  operatorDeviceDenial?: string;
+  /**
    * Session key of the chat that most recently took operator action on this
    * job -- resumed it, or answered its pending-review question. The address the
    * platform writes back to, so a job picked up in a newer chat stops asking
