@@ -473,6 +473,17 @@ function deleteMetadataExact(
             SELECT 1 FROM trash_index WHERE entityType = 'chat' AND entityKey = ?
           )`,
     ).run(sessionKey, sessionKey, sessionKey);
+    // The turn-number latch goes with the session. A passthrough run usually
+    // has no catalogue row, so no report prune is seeded for it and the prune
+    // slice's own delete never sees it (#784).
+    db.prepare(
+      `DELETE FROM session_turn_state
+        WHERE sessionKey = ?
+          AND NOT EXISTS (SELECT 1 FROM session_index WHERE sessionKey = ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM trash_index WHERE entityType = 'chat' AND entityKey = ?
+          )`,
+    ).run(sessionKey, sessionKey, sessionKey);
     db.exec("COMMIT");
     return { catalogueDeleted, trashDeleted };
   } catch (error) {
