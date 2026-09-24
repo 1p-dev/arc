@@ -430,7 +430,7 @@ describe("who said it is decided by the server, whatever the body says", () => {
   it("delivers a visitor even when the handler is handed a complete Easy envelope the route failed to strip", async () => {
     // THE ROUTE'S STRIP, MUTATED AWAY AND RUN AS A CASE: this is the body the
     // route deletes, handed to the handler anyway.
-    await sendAsTask(
+    const task = await sendAsTask(
       send({
         metadata: {
           "easy.a2a": {
@@ -444,7 +444,16 @@ describe("who said it is decided by the server, whatever the body says", () => {
     const input = delivered[0]?.input;
     const provenance = input?.kind === "user" ? input.inputProvenance : undefined;
     expect(provenance?.kind).toBe("remote_peer");
-    expect(provenance?.remoteAuthor).toEqual(buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }));
+    // The contact is the server's as well: the one filed under the conversation
+    // id this instance issued, and the stranger's name is not on it.
+    const address = `${harness.publicationId}/${storedA2aOpenVisitorId(task.contextId)}`;
+    const contact = listContacts({ listId: CONNECTIONS_LIST_ID }).find((row) => row.channels[0]?.address === address);
+    expect(contact).toBeDefined();
+    expect(JSON.stringify(contact)).not.toContain("Acme Support");
+    expect(provenance?.remoteAuthor).toEqual({
+      ...buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }),
+      contactId: contact?.id,
+    });
     expect(JSON.stringify(delivered[0])).not.toContain("Acme Support");
     expect(JSON.stringify(delivered[0])).not.toContain("chain-the-stranger-chose");
   });
