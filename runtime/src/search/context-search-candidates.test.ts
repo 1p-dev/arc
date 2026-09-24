@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCandidates,
+  candidateLabel,
   cleanCandidateText,
   fillCandidateBudget,
   formatCandidateDate,
@@ -90,6 +91,23 @@ describe("cleanCandidateText", () => {
   });
 });
 
+describe("labels", () => {
+  it("are one line cut at a word with a bare ellipsis, never a truncation sentence per row", () => {
+    const sentence = `Connect ${"a Telegram bot ".repeat(30)}now.`;
+    const c = one(hit({ provider: "skills", path: "long", rank: { name: "long", description: sentence } }));
+    expect(c.label.length).toBeLessThanOrEqual(100);
+    expect(c.label.endsWith("…")).toBe(true);
+    expect(c.label).not.toContain("truncated");
+    expect(c.label.slice(0, -1).endsWith(" ")).toBe(false);
+    expect(sentence.startsWith(c.label.slice(0, -1))).toBe(true);
+    expect(sentence.charAt(c.label.length - 1)).toBe(" ");
+  });
+
+  it("leaves a short one alone", () => {
+    expect(candidateLabel("Send a message.")).toBe("Send a message.");
+  });
+});
+
 describe("one builder per kind", () => {
   it("skill: name and full description, whitespace collapsed", () => {
     const c = one(
@@ -131,6 +149,28 @@ describe("one builder per kind", () => {
         `telegram_send: ${description.slice(0, 400)}… This description is truncated at 400 characters.`,
       ),
     ).toBe(true);
+  });
+
+  it("tool: context_search is never offered as a result of itself", () => {
+    const built = buildCandidates(
+      [
+        hit({
+          provider: "tools",
+          type: "plugin",
+          path: "context_search",
+          rank: { name: "context_search", description: "Default discovery search." },
+        }),
+        hit({
+          provider: "tools",
+          type: "plugin",
+          path: "telegram_send",
+          rank: { name: "telegram_send", description: "Send a message." },
+        }),
+      ],
+      ROOTS,
+    );
+    expect(built.candidates.map((c) => c.id)).toEqual(["telegram_send"]);
+    expect(built.unjudgeable).toEqual([]);
   });
 
   it("toolset: id, size and description, queued as its own source", () => {
@@ -303,6 +343,19 @@ describe("one builder per kind", () => {
     expect(c.text).toContain("… This summary is truncated at 400 characters. The original is 1000.");
   });
 
+  it("Fold note whose title is its id carries no label, so the row does not say it twice", () => {
+    const c = one(
+      hit({
+        provider: "fold:easy-docs",
+        path: "[98a44f0] runtime-v4: split the gateway",
+        rank: { title: "[98a44f0] runtime-v4: split the gateway", description: "Commit splitting the gateway." },
+      }),
+    );
+    expect(c.kind).toBe("note");
+    expect(c.id).toBe("[98a44f0] runtime-v4: split the gateway");
+    expect(c.label).toBe("");
+  });
+
   it("Fold hit without a file is a note; with neither title nor summary it is dropped", () => {
     expect(
       one(
@@ -362,10 +415,36 @@ describe("one builder per kind", () => {
     const c = one(fts("workspace_file", raw, "ws:ws-1 notes/telegram.md", "telegram.md"));
     expect(c).toMatchObject({
       kind: "file",
-      id: "ws:ws-1 notes/telegram.md",
+      // One read shape with Fold: the absolute path when the workspace root is known.
+      id: "/data/workspaces/docs/notes/telegram.md",
       text: "notes/telegram.md: Team space The bot answers voice notes within a minute.",
       fileKey: "/data/workspaces/docs/notes/telegram.md",
     });
+    // The label is the matched text alone: no path, which the id already is.
+    expect(c.label).toBe("Team space The bot answers voice notes within a minute.");
+  });
+
+  it("workspace file: keeps the workspace-relative id when the workspace root is unknown", () => {
+    const raw = {
+      workspace_id: "ws-9",
+      workspace_path: "a.md",
+      _formatted: { body: "a.md\nthe <mark>voice</mark> file" },
+    };
+    expect(one(fts("workspace_file", raw, "ws:ws-9 a.md", "a.md"))).toMatchObject({ id: "ws:ws-9 a.md" });
+  });
+
+  it("workspace file: the label starts shortly before the first match, not at the document's header", () => {
+    const raw = {
+      workspace_id: "ws-1",
+      workspace_path: "notes/mai.md",
+      _formatted: {
+        body: "notes/mai.md\nMain\nmain\nMai's primary workspace — notes, drafts, receipts and everything else the operator keeps here for later reading. The bot answers <mark>voice</mark> notes within a minute.",
+      },
+    };
+    const label = one(fts("workspace_file", raw, "ws:ws-1 notes/mai.md", "mai.md")).label;
+    expect(label.startsWith("…")).toBe(true);
+    expect(label).not.toContain("Mai's primary workspace");
+    expect(label).toContain("The bot answers voice notes");
   });
 
   it("workspace file: dropped when only its path matched, or nothing is highlighted", () => {
@@ -470,6 +549,30 @@ describe("chats", () => {
     expect(unjudgeable).toEqual([
       { kind: "chat", id: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10", source: "fts5" },
     ]);
+  });
+
+  it("strips an attachment manifest the index snippet cut open or cut short", () => {
+    const { candidates } = buildCandidates(
+      [
+        message(
+          "m-1",
+          "user",
+          'here is the <mark>image</mark> <chat-attachments>[{"path":"inbox/a.png","mimeType":"<mark>image</mark>/png"',
+        ),
+        message(
+          "m-2",
+          "assistant",
+          'png","size":2048}]</chat-attachments> I saved the <mark>image</mark> to your inbox',
+        ),
+      ],
+      ROOTS,
+    );
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].label).not.toContain("chat-attachments");
+    expect(candidates[0].label).not.toContain("{");
+    expect(candidates[0].text).toBe(
+      '"Telegram setup" (30 Aug 2024): user: here is the image / assistant: I saved the image to your inbox',
+    );
   });
 
   it("counts a matched compaction report as a summary line", () => {

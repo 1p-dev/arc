@@ -13,6 +13,7 @@ import {
   buildRankedSearchLog,
   buildRankingPrompt,
   chooseRankerModel,
+  formatRankedRow,
   joinRankerScores,
   KIND_GUIDE,
   parseRankingScores,
@@ -224,6 +225,13 @@ describe("thresholds", () => {
     expect(notShown.map((s) => s.probability)).toEqual([0.5, 0.49, 0.1]);
   });
 
+  it("shows ten rows at most, best first, however many clear the upper threshold", () => {
+    const probabilities = [0.99, 0.98, 0.97, 0.96, 0.95, 0.94, 0.93, 0.92, 0.91, 0.9, 0.89, 0.88, 0.8, 0.75, 0.6];
+    const { shown, notShown } = selectShown(ranked(probabilities), RANKER_THRESHOLDS.judgement);
+    expect(shown.map((s) => s.probability)).toEqual(probabilities.slice(0, 10));
+    expect(notShown.map((s) => s.probability)).toEqual(probabilities.slice(10));
+  });
+
   it("shows nothing below the lower threshold", () => {
     expect(selectShown(ranked([0.3, 0.2]), RANKER_THRESHOLDS.chat).shown).toEqual([]);
   });
@@ -253,6 +261,7 @@ describe("what the agent reads", () => {
         "context_search: 45 candidates ranked by jev-1.13.0 in 0.6 s. 3 shown, 42 dropped.",
         "Each number is the ranker's estimate that you need the item for your brief.",
         "Work down the list and stop when you have what you need.",
+        "Labels are shortened; open an item for its full text.",
         "",
         "0.94  skill                   telegram-connect              Connect a Telegram bot",
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
@@ -263,6 +272,16 @@ describe("what the agent reads", () => {
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
     );
+  });
+
+  it("prints no label that only repeats the identifier", () => {
+    expect(
+      formatRankedRow(
+        { probability: 0.8, kind: "note", id: "[98a44f0] runtime-v4: split", label: "[98a44f0] runtime-v4: split" },
+        4,
+      ),
+    ).toBe("0.80  note  [98a44f0] runtime-v4: split");
+    expect(formatRankedRow({ probability: 0.8, kind: "note", id: "n", label: "" }, 4)).toBe("0.80  note  n");
   });
 
   it("says so when nothing scored high enough", () => {

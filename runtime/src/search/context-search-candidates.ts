@@ -103,24 +103,70 @@ export function cleanCandidateText(text: string | undefined): string {
   if (!text) {
     return "";
   }
-  return text
-    .replace(/<chat-attachments>[\s\S]*?<\/chat-attachments>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(INJECTED_METADATA_BLOCK, " ")
-    .replace(/<\/?mark>/g, "")
-    .replace(LOCATOR_BRACKET, " ")
-    .replace(LOCATOR_FIELD, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    text
+      // Highlights first: the index can mark a word inside a manifest.
+      .replace(/<\/?mark>/g, "")
+      // A manifest, including one the index's snippet cut short (no closing
+      // tag) or cut open (a closing tag with its opening outside the snippet).
+      .replace(/<chat-attachments>[\s\S]*?(?:<\/chat-attachments>|$)/gi, " ")
+      .replace(/^[\s\S]*?<\/chat-attachments>/i, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(INJECTED_METADATA_BLOCK, " ")
+      .replace(LOCATOR_BRACKET, " ")
+      .replace(LOCATOR_FIELD, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 function clip(text: string, limit: number, what: string): string {
   return truncateForModel(text, limit, { what });
 }
 
-/** One line of at most about a hundred characters, for the calling agent. */
+/**
+ * One line of at most a hundred characters, for the calling agent, cut at a
+ * word with a bare "…".
+ *
+ * Deliberately not through truncateForModel: a label is a pointer to an item
+ * the agent opens by its identifier, not text it acts on, and the result's
+ * header says once that labels are shortened (RANKED_LABELS_NOTE). That keeps
+ * the "if you cut it, say you cut it" rule once per result instead of once per
+ * row: truncateForModel's sentence cost about sixty characters on nearly every
+ * row of a live result (mai, 2026-09-24). The ranker's text still goes through
+ * truncateForModel, because the ranker judges what it reads.
+ */
 export function candidateLabel(text: string): string {
-  return clip(text.replace(/\s+/g, " ").trim(), CANDIDATE_TEXT_LIMITS.label, "label");
+  const line = text.replace(/\s+/g, " ").trim();
+  const limit = CANDIDATE_TEXT_LIMITS.label;
+  if (line.length <= limit) {
+    return line;
+  }
+  const cut = line.slice(0, limit - 1);
+  const space = cut.lastIndexOf(" ");
+  const head = space >= limit / 2 ? cut.slice(0, space) : cut;
+  return `${head.replace(/[\s,;:–-]+$/, "")}…`;
+}
+
+/** How much text a label keeps before the first match. */
+const LABEL_LEAD = 40;
+
+/**
+ * The index's snippet from shortly before its first highlighted match, so a
+ * label shows the match rather than the indexed document's header (a
+ * workspace's name, slug and description open every file's body).
+ */
+export function textFromFirstMatch(raw: string): string {
+  const first = raw.indexOf("<mark>");
+  if (first <= LABEL_LEAD) {
+    return cleanCandidateText(raw);
+  }
+  let start = first - LABEL_LEAD;
+  const boundary = raw.slice(start, first).search(/\s/);
+  if (boundary !== -1) {
+    start += boundary + 1;
+  }
+  return `…${cleanCandidateText(raw.slice(start))}`;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -241,8 +287,15 @@ function buildSkill(result: UnifiedResult): Built {
   };
 }
 
+/** The tool the search runs as: never a result of itself (it scored 0.87 as
+ *  a tool for a model-catalogue search on mai, 2026-09-24). */
+const SELF_TOOL_NAME = "context_search";
+
 function buildTool(result: UnifiedResult): Built {
   const name = result.rank?.name ?? result.path;
+  if (name === SELF_TOOL_NAME) {
+    return null;
+  }
   const description = cleanCandidateText(result.rank?.description ?? result.snippet);
   if (!description) {
     return unjudgeable(result, "tool", name);
@@ -411,7 +464,8 @@ function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
     candidate: candidate(result, {
       kind,
       id,
-      label: candidateLabel(title || firstSentence(summary)),
+      // A note's id is its title; a label repeating it would say it twice.
+      label: !filePath && title && id.startsWith(title) ? "" : candidateLabel(title || firstSentence(summary)),
       text,
       ...(foldSlug ? { foldSlug } : {}),
       ...(fileKey ? { fileKey } : {}),
@@ -458,8 +512,11 @@ function buildWorkspaceFile(result: UnifiedResult, roots: CandidateRoots): Built
   return {
     candidate: candidate(result, {
       kind: "file",
-      id,
-      label: candidateLabel(`${workspacePath || id}: ${matched}`),
+      // One read shape with Fold rows: the absolute path when the workspace
+      // root resolves, the same path the duplicate merge keys on.
+      id: fileKey ?? id,
+      // The matched text alone: the id already is the path.
+      label: candidateLabel(textFromFirstMatch(rest)),
       text: `${workspacePath || id}: ${clip(matched, CANDIDATE_TEXT_LIMITS.matchedText, "excerpt")}`,
       ...(fileKey ? { fileKey } : {}),
     }),

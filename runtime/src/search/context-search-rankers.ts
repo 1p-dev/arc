@@ -38,6 +38,10 @@ export const RANKER_THRESHOLDS: Record<RankerKind, { upper: number; lower: numbe
   chat: { upper: 0.7, lower: 0.5 },
 };
 export const MAX_BETWEEN_THRESHOLDS = 3;
+/** However many clear the thresholds, at most this many rows are shown, best
+ *  first; the dropped count covers the rest (fourteen cleared 0.7 on one live
+ *  search, mai 2026-09-24). */
+export const MAX_SHOWN = 10;
 
 /** Each ranker's deadline, inside the call's 12-second budget. The judge
  *  service's own default is 20 seconds, far too long for a search. */
@@ -398,17 +402,20 @@ export function joinRankerScores(
 }
 
 /** Everything at or above the upper threshold, then at most three between the
- *  thresholds. Input is best first. */
+ *  thresholds, and never more than ten in all. Input is best first. */
 export function selectShown(
   ranked: readonly RankedCandidate[],
   thresholds: { upper: number; lower: number },
   maxBetween: number = MAX_BETWEEN_THRESHOLDS,
+  maxShown: number = MAX_SHOWN,
 ): { shown: RankedCandidate[]; notShown: RankedCandidate[] } {
   const shown: RankedCandidate[] = [];
   const notShown: RankedCandidate[] = [];
   let between = 0;
   for (const entry of ranked) {
-    if (entry.probability >= thresholds.upper) {
+    if (shown.length >= maxShown) {
+      notShown.push(entry);
+    } else if (entry.probability >= thresholds.upper) {
       shown.push(entry);
     } else if (entry.probability >= thresholds.lower && between < maxBetween) {
       shown.push(entry);
@@ -425,6 +432,9 @@ export function selectShown(
 // ---------------------------------------------------------------------------
 
 export const RAW_FALLBACK_LINE = "Unranked full list: the same call with raw: true.";
+
+/** Said once per result rather than once per row (see candidateLabel). */
+export const RANKED_LABELS_NOTE = "Labels are shortened; open an item for its full text.";
 
 export type RankedRow = {
   probability: number;
@@ -443,7 +453,9 @@ const ID_COLUMN = 28;
  *  list scans; a long identifier just takes two spaces. */
 export function formatRankedRow(row: RankedRow, kindWidth: number): string {
   const id = row.id.length < ID_COLUMN ? row.id.padEnd(ID_COLUMN) : row.id;
-  return `${row.probability.toFixed(2)}  ${row.kind.padEnd(kindWidth)}  ${id}  ${row.label}`.trimEnd();
+  // A label that only repeats the identifier (a commit memory's title) is left out.
+  const label = row.label === row.id ? "" : row.label;
+  return `${row.probability.toFixed(2)}  ${row.kind.padEnd(kindWidth)}  ${id}  ${label}`.trimEnd();
 }
 
 export function renderRankedResult(params: {
@@ -462,6 +474,7 @@ export function renderRankedResult(params: {
   if (rows.length > 0) {
     lines.push("Each number is the ranker's estimate that you need the item for your brief.");
     lines.push("Work down the list and stop when you have what you need.");
+    lines.push(RANKED_LABELS_NOTE);
     lines.push("");
     const kindWidth = Math.max(...rows.map((row) => row.kind.length));
     for (const row of rows) {

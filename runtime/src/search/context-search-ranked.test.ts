@@ -537,6 +537,7 @@ describe("a ranked search", () => {
         "context_search: 13 candidates ranked by jev-1.13.0 in 0.6 s. 7 shown, 6 dropped.",
         "Each number is the ranker's estimate that you need the item for your brief.",
         "Work down the list and stop when you have what you need.",
+        "Labels are shortened; open an item for its full text.",
         "",
         "0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
