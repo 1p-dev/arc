@@ -87,6 +87,8 @@ export interface ProviderDataTermsCopy {
   label: string;
   /** What leaves Easy, and why the kind of account matters. */
   detail: string;
+  /** The words of the box's two links, to the provider's own terms and data-use pages; none for a custom endpoint. */
+  links?: { terms: string; dataUse: string };
 }
 
 /**
@@ -112,6 +114,7 @@ export function providerDataTermsCopy(providerName: string, kind: ProviderConnec
   const shared = `Everything sent to this provider (messages, files, tool results) leaves your Easy and is processed by ${name}. `;
   return {
     label,
+    links: { terms: `Read ${name}'s terms`, dataUse: `How ${name} uses your data` },
     detail:
       kind === "subscription"
         ? shared +

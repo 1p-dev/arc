@@ -5,6 +5,7 @@ import { subscribeProviderUsageRefresh } from "@/gateway/providerUsage";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
 import { providerDisplayName } from "@/components/settings/ProvidersSection";
+import { parseProviderLinks } from "@/lib/provider-links";
 
 // inject-curated-models writes KEYLESS anthropic/openai/openai-codex provider
 // entries on every boot so the curated default models stay dispatchable. They
@@ -16,8 +17,9 @@ const CURATED_KEYLESS_IDS = new Set(["anthropic", "openai", "openai-codex"]);
  * A horizontal strip of "service status" boxes, one per provider currently in
  * use, shown above the model-routing / providers panels. Each box links to that
  * provider's official status page (new tab) so an operator can check upstream
- * health at a glance. Providers with no published status page (e.g. Ollama
- * Cloud) still get a box, just without the outbound link.
+ * health at a glance. The status page is the one the provider's catalogue file
+ * links (its onboard.status row's `catalogueLinks`); a provider with none
+ * (e.g. Ollama Cloud) gets no box.
  *
  * The provider set is derived the same way as ProvidersSection (onboard.status
  * plus config-only providers), and it refetches whenever a provider is added or
@@ -27,7 +29,9 @@ const CURATED_KEYLESS_IDS = new Set(["anthropic", "openai", "openai-codex"]);
 export function ProviderStatusBar() {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const [providers, setProviders] = useState<string[]>([]);
+  // Each provider in use with its status page, from the catalogue links its
+  // own onboard.status rows carry.
+  const [providers, setProviders] = useState<Array<{ id: string; url: string }>>([]);
 
   const load = useCallback(async () => {
     if (gw.status !== "connected") return;
@@ -36,9 +40,16 @@ export function ProviderStatusBar() {
       gw.request("config.get", {}),
     ]);
     const ids = new Set<string>();
+    const statusPages = new Map<string, string>();
     if (statusRes.ok) {
-      const list = (statusRes.payload as { providers?: { provider: string }[] }).providers ?? [];
-      for (const p of list) if (p.provider) ids.add(p.provider);
+      const list =
+        (statusRes.payload as { providers?: { provider: string; catalogueLinks?: unknown }[] }).providers ?? [];
+      for (const p of list) {
+        if (!p.provider) continue;
+        ids.add(p.provider);
+        const url = providerStatusUrl(p.provider, parseProviderLinks(p.catalogueLinks));
+        if (url) statusPages.set(p.provider, url);
+      }
     }
     if (configRes.ok) {
       const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
@@ -56,8 +67,11 @@ export function ProviderStatusBar() {
     // no status link (e.g. Ollama Cloud) is omitted, not shown as a dead box.
     setProviders(
       [...ids]
-        .filter((id) => providerStatusUrl(id))
-        .sort((a, b) => providerDisplayName(a).localeCompare(providerDisplayName(b))),
+        .flatMap((id) => {
+          const url = statusPages.get(id);
+          return url ? [{ id, url }] : [];
+        })
+        .sort((a, b) => providerDisplayName(a.id).localeCompare(providerDisplayName(b.id))),
     );
   }, [gw]);
 
@@ -79,10 +93,8 @@ export function ProviderStatusBar() {
         Provider status
       </div>
       <div className="flex flex-wrap gap-2">
-        {providers.map((id) => {
+        {providers.map(({ id, url }) => {
           const name = providerDisplayName(id);
-          // Filtered above to providers that have a status URL.
-          const url = providerStatusUrl(id)!;
           return (
             <a
               key={id}

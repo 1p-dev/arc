@@ -94,7 +94,12 @@ export function parseJsonc(text: string): unknown {
 }
 
 type FixtureRow = Omit<ModelChoice, "provider"> & Record<string, unknown>;
-type FixtureFile = { provider: string; models: FixtureRow[]; account?: Record<string, unknown> };
+type FixtureFile = {
+  provider: string;
+  models: FixtureRow[];
+  account?: Record<string, unknown>;
+  links?: Record<string, unknown>;
+};
 
 function readFixtureFile(provider: string): FixtureFile {
   const file = parseJsonc(readFileSync(join(FIXTURE_CATALOGUE_DIR, `${provider}.jsonc`), "utf8")) as FixtureFile;
@@ -189,6 +194,18 @@ export function fixtureModel(name: string): ModelChoice {
 export function fixtureProviderAccount(provider: string): Record<string, unknown> | undefined {
   const account = readFixtureFile(provider).account;
   return account ? { ...account } : undefined;
+}
+
+/**
+ * A fixture provider's page links (its `links` block without the models
+ * endpoint), as the gateway sends them on `providers.available` (`links`) and
+ * `onboard.status` (`catalogueLinks`); undefined when it has none.
+ */
+export function fixtureProviderLinks(provider: string): Record<string, unknown> | undefined {
+  const links = readFixtureFile(provider).links;
+  if (!links) return undefined;
+  const { modelsEndpoint: _endpoint, ...pages } = links;
+  return pages;
 }
 
 /** `provider/id` for a fixture model, the form a model ref takes on the wire. */

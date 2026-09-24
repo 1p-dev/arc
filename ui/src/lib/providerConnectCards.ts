@@ -7,8 +7,10 @@
  * (terms and billing notes, and whether an account can be on a plan). The
  * runtime puts both on the provider's `providers.available` row; this module
  * only reads them, defensively, so a malformed row shows no card rather than a
- * broken one.
+ * broken one. The row's `links` (the provider's own pages, from the same
+ * catalogue file) are read by lib/provider-links.ts.
  */
+import { parseProviderLinks, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 
 /** A provider's account notes and switches, as its catalogue file declares them. */
 export interface ProviderAccountNotes {
@@ -46,6 +48,8 @@ export interface ConnectableProvider {
   baseUrl?: string;
   card?: ConnectCardCopy;
   account?: ProviderAccountNotes;
+  /** The provider's own pages (key, pricing, docs, terms, data use), from its catalogue file. */
+  links?: ProviderPageLinks;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -93,11 +97,12 @@ function parseCard(value: unknown): ConnectCardCopy | undefined {
   const description = text(value.description);
   const keyPlaceholder = text(value.keyPlaceholder);
   const help = isRecord(value.keyHelp) ? value.keyHelp : undefined;
-  const helpUrl = text(help?.url);
+  // The key page is a link the operator follows: an https URL only.
+  const helpUrl = safeExternalUrl(text(help?.url));
   const helpLinkText = text(help?.linkText);
   if (!description || !keyPlaceholder || !helpUrl || !helpLinkText) return undefined;
   const hint = text(help?.hint);
-  const docsUrl = text(value.docsUrl);
+  const docsUrl = safeExternalUrl(text(value.docsUrl));
   const logo = logoFile(value.logo);
   const endpoints = parseEndpoints(value.endpoints);
   return {
@@ -120,6 +125,7 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
     if (!id) return [];
     const card = parseCard(row.card);
     const account = parseAccountNotes(row.account);
+    const links = parseProviderLinks(row.links);
     const baseUrl = text(row.baseUrl);
     return [
       {
@@ -128,6 +134,7 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
         ...(baseUrl ? { baseUrl } : {}),
         ...(card ? { card } : {}),
         ...(account ? { account } : {}),
+        ...(links ? { links } : {}),
       },
     ];
   });
