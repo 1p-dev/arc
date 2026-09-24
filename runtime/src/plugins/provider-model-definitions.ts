@@ -7,17 +7,12 @@ import {
   KILOCODE_DEFAULT_MODEL_ID,
   KILOCODE_DEFAULT_MODEL_NAME,
 } from "./provider-model-kilocode.js";
-import { MINIMAX_DEFAULT_MODEL_ID, MINIMAX_TEXT_MODEL_CATALOG } from "./provider-model-minimax.js";
 
 const KIMI_CODING_BASE_URL = "https://api.kimi.com/coding/";
 
 const DEFAULT_MINIMAX_BASE_URL = "https://api.minimax.io/v1";
 const MINIMAX_API_BASE_URL = "https://api.minimax.io/anthropic";
 const MINIMAX_CN_API_BASE_URL = "https://api.minimaxi.com/anthropic";
-const MINIMAX_HOSTED_MODEL_ID = MINIMAX_DEFAULT_MODEL_ID;
-const MINIMAX_HOSTED_MODEL_REF = `minimax/${MINIMAX_HOSTED_MODEL_ID}`;
-const DEFAULT_MINIMAX_CONTEXT_WINDOW = 200000;
-const DEFAULT_MINIMAX_MAX_TOKENS = 8192;
 const MINIMAX_API_COST = { input: 0.3, output: 1.2, cacheRead: 0.03, cacheWrite: 0.12 };
 const MINIMAX_HOSTED_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const MINIMAX_LM_STUDIO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -105,35 +100,6 @@ function zaiDefaultModelId(): string | undefined {
   return recommendedModelForProvider("zai") ?? undefined;
 }
 
-function buildMinimaxModelDefinition(params: {
-  id: string;
-  name?: string;
-  reasoning?: boolean;
-  cost: ModelDefinitionConfig["cost"];
-  contextWindow: number;
-  maxTokens: number;
-}): ModelDefinitionConfig {
-  const catalog = MINIMAX_TEXT_MODEL_CATALOG[params.id as keyof typeof MINIMAX_TEXT_MODEL_CATALOG];
-  return {
-    id: params.id,
-    name: params.name ?? catalog?.name ?? `MiniMax ${params.id}`,
-    reasoning: params.reasoning ?? catalog?.reasoning ?? false,
-    input: ["text"],
-    cost: params.cost,
-    contextWindow: params.contextWindow,
-    maxTokens: params.maxTokens,
-  };
-}
-
-function buildMinimaxApiModelDefinition(modelId: string): ModelDefinitionConfig {
-  return buildMinimaxModelDefinition({
-    id: modelId,
-    cost: MINIMAX_API_COST,
-    contextWindow: DEFAULT_MINIMAX_CONTEXT_WINDOW,
-    maxTokens: DEFAULT_MINIMAX_MAX_TOKENS,
-  });
-}
-
 function buildModelStudioModelDefinition(params: {
   id: string;
   name?: string;
@@ -180,8 +146,6 @@ export {
   MINIMAX_API_COST,
   MINIMAX_CN_API_BASE_URL,
   MINIMAX_HOSTED_COST,
-  MINIMAX_HOSTED_MODEL_ID,
-  MINIMAX_HOSTED_MODEL_REF,
   MINIMAX_LM_STUDIO_COST,
   MODELSTUDIO_CN_BASE_URL,
   MODELSTUDIO_DEFAULT_COST,
@@ -204,8 +168,6 @@ export {
   KILOCODE_DEFAULT_COST,
   KILOCODE_DEFAULT_MAX_TOKENS,
   KILOCODE_DEFAULT_MODEL_ID,
-  buildMinimaxApiModelDefinition,
-  buildMinimaxModelDefinition,
   buildModelStudioDefaultModelDefinition,
   buildModelStudioModelDefinition,
   resolveZaiBaseUrl,

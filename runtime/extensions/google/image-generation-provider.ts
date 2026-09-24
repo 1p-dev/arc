@@ -3,10 +3,17 @@ import {
   curatedImageGeometry,
   curatedImageModelIdsForProvider,
 } from "easy/plugin-sdk/curated-models";
-import type { ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
+import type { ImageGenerationProvider, ImageGenerationResolution } from "easy/plugin-sdk/image-generation";
 import { assertOkOrThrowHttpError, normalizeBaseUrl, postJsonRequest } from "easy/plugin-sdk/media-understanding";
 import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
 import { parseGeminiAuth } from "easy/plugin-sdk/provider-google";
+
+const IMAGE_GENERATION_RESOLUTIONS: ReadonlySet<string> = new Set<ImageGenerationResolution>(["1K", "2K", "4K"]);
+
+/** A catalogue row's resolution, as the image-generation contract names it. */
+function isImageGenerationResolution(value: string): value is ImageGenerationResolution {
+  return IMAGE_GENERATION_RESOLUTIONS.has(value);
+}
 
 const DEFAULT_GOOGLE_IMAGE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_OUTPUT_MIME = "image/png";
@@ -126,7 +133,9 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
         return Object.fromEntries(
           curatedImageModelIdsForProvider("google").flatMap((id) => {
             const geometry = curatedImageGeometry("google", id);
-            return geometry ? [[id, geometry]] : [];
+            return geometry
+              ? [[id, { ...geometry, resolutions: geometry.resolutions?.filter(isImageGenerationResolution) }]]
+              : [];
           }),
         );
       },
