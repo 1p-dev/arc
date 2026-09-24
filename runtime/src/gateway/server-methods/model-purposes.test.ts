@@ -222,6 +222,38 @@ describe("models.purposes", () => {
       });
     });
 
+    it("reads the installation's voice models as the voice paths do: current, successor, or the default", () => {
+      const cfg = {
+        agents: {
+          defaults: {
+            voiceModels: {
+              speech: { [KINDS]: "speech-classic" },
+              narration: { [KINDS]: "speech-old" },
+              realtimeTranscription: { [KINDS]: "transcribe-old" },
+            },
+          },
+        },
+      } as EasyConfig;
+      const payload = modelPurposesPayload(deps({ cfg }));
+      expect(provider(payload, "speech", KINDS).current).toEqual({
+        saved: "speech-classic",
+        row: "speech-classic",
+        status: "current",
+      });
+      expect(provider(payload, "narration", KINDS).current).toEqual({
+        saved: "speech-old",
+        row: "speech-fast",
+        status: "replaced",
+      });
+      // Its successor only transcribes files, so a live call falls to the default.
+      expect(provider(payload, "realtime-transcription", KINDS).current).toEqual({
+        saved: "transcribe-old",
+        row: "transcribe-live",
+        status: "not-offered",
+      });
+      expect(provider(payload, "realtime-voice", KINDS).current).toBeUndefined();
+    });
+
     it("needs the provider's own voice key: no key when only its chat account is connected", () => {
       const noVoiceKey = deps({ voiceKeyProviders: () => new Set() });
       expect(provider(modelPurposesPayload(noVoiceKey), "speech", KINDS)).toMatchObject({

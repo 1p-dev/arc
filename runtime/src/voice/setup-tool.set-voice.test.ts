@@ -1,0 +1,96 @@
+/**
+ * voice_setup set_voice stores only the models the call names. An agent with
+ * none follows the installation's voice models (Admin > Voice), then the model
+ * catalogue's, read at each call, so set_voice never pins a default that would
+ * hide them. A provider change drops a model stored for the old provider.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+
+const { getAgentVoiceConfig, listVoiceCredentials, setAgentVoiceConfig } = vi.hoisted(() => ({
+  getAgentVoiceConfig: vi.fn(),
+  listVoiceCredentials: vi.fn(),
+  setAgentVoiceConfig: vi.fn((_agentId: string, patch: Record<string, unknown>) => patch),
+}));
+
+vi.mock("./credentials.js", () => ({
+  listProviderVoices: vi.fn(),
+  listVoiceCredentials,
+  resolveVoiceCredentials: vi.fn(),
+  validateVoiceCredential: vi.fn(),
+}));
+vi.mock("./elevenlabs-api.js", () => ({ readElevenLabsAccount: vi.fn(), readElevenLabsVoice: vi.fn() }));
+vi.mock("./config.js", () => ({ getAgentVoiceConfig, setAgentVoiceConfig }));
+
+const { createVoiceCredentialSaveTool } = await import("./setup-tool.js");
+
+type ToolResult = { content: Array<{ type: string; text: string }> };
+
+// A voice OpenAI's calls take: one its realtime model lists, by role.
+const openaiVoice = () => realCatalogue.kindDefault("realtime", "openai", "realtime-voice").row.voices[0];
+
+async function setVoice(params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const result = (await createVoiceCredentialSaveTool().execute("set-voice-test", {
+    action: "set_voice",
+    agentId: "main",
+    ...params,
+  })) as ToolResult;
+  return JSON.parse(result.content[0].text) as Record<string, unknown>;
+}
+
+function stored(): { patch: Record<string, unknown>; remove: string[] } {
+  const [, patch, , options] = setAgentVoiceConfig.mock.calls.at(-1) as unknown as [
+    string,
+    Record<string, unknown>,
+    string | undefined,
+    { remove?: string[] } | undefined,
+  ];
+  return { patch, remove: options?.remove ?? [] };
+}
+
+beforeEach(() => {
+  getAgentVoiceConfig.mockReset().mockReturnValue(null);
+  setAgentVoiceConfig.mockClear();
+  listVoiceCredentials.mockReset().mockReturnValue([
+    { credentialId: "voice:elevenlabs:default", provider: "elevenlabs" },
+    { credentialId: "voice:openai:default", provider: "openai" },
+  ]);
+});
+
+describe("set_voice", () => {
+  it("stores no model when the call names none, and says the agent follows the installation's defaults", async () => {
+    const result = await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc" });
+    const { patch, remove } = stored();
+    expect(patch).toMatchObject({ sttProvider: "elevenlabs", ttsProvider: "elevenlabs", ttsVoiceId: "voice-abc" });
+    expect(patch.sttModel).toBeUndefined();
+    expect(patch.ttsModel).toBeUndefined();
+    expect(remove).toEqual([]);
+    expect(String(result.models)).toContain("installation's voice defaults");
+  });
+
+  it("stores the speech model the call names", async () => {
+    await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc", ttsModel: " operator-speech " });
+    expect(stored().patch.ttsModel).toBe("operator-speech");
+  });
+
+  it("drops models stored for another provider when the provider changes, unless the call names new ones", async () => {
+    getAgentVoiceConfig.mockReturnValue({
+      sttProvider: "elevenlabs",
+      sttModel: "elevenlabs-live",
+      ttsProvider: "elevenlabs",
+      ttsModel: "elevenlabs-speech",
+      narrationModel: "elevenlabs-story",
+    });
+    await setVoice({ provider: "openai", ttsVoiceId: openaiVoice() });
+    expect(stored().remove.toSorted()).toEqual(["narrationModel", "sttModel", "ttsModel"]);
+
+    await setVoice({ provider: "openai", ttsVoiceId: openaiVoice(), ttsModel: "openai-speech" });
+    expect(stored().remove.toSorted()).toEqual(["narrationModel", "sttModel"]);
+  });
+
+  it("keeps the agent's own models when the provider stays the same", async () => {
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsModel: "elevenlabs-speech" });
+    await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc" });
+    expect(stored().remove).toEqual([]);
+  });
+});

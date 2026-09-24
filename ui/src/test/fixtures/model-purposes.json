@@ -154,7 +154,12 @@
             }
           ],
           "default": "speech-fast",
-          "usable": true
+          "usable": true,
+          "current": {
+            "saved": "speech-classic",
+            "row": "speech-classic",
+            "status": "current"
+          }
         }
       ]
     },
@@ -186,7 +191,12 @@
             }
           ],
           "default": "speech-expressive",
-          "usable": true
+          "usable": true,
+          "current": {
+            "saved": "speech-old",
+            "row": "speech-fast",
+            "status": "replaced"
+          }
         }
       ]
     },

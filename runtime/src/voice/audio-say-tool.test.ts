@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 import { realCatalogue } from "../../test/helpers/models.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
 // The models come from the real catalogue by purpose: each voice provider's
 // reply (`speech`) and `narration` defaults, and a current ElevenLabs row that
@@ -29,13 +30,15 @@ const otherElevenLabsModel = () => {
   return row.id;
 };
 
-const { ws, files, manager, events, config, credentials } = vi.hoisted(() => ({
+const { ws, files, manager, events, config, credentials, appConfig } = vi.hoisted(() => ({
   ws: { requireWorkspaceAccess: vi.fn() },
   files: { writeWorkspaceFileFromBuffer: vi.fn() },
   manager: { ensureDefaultWorkspace: vi.fn(), getAgentWorkspaceIdSync: vi.fn() },
   events: { emitWorkspaceFilesUpdated: vi.fn() },
   config: { getAgentVoiceConfig: vi.fn() },
   credentials: { listVoiceCredentials: vi.fn(), resolveVoiceCredentials: vi.fn() },
+  // The installation's config, which holds its voice models.
+  appConfig: { current: {} as Record<string, unknown> },
 }));
 
 vi.mock("../workspaces/access.js", () => ws);
@@ -44,6 +47,10 @@ vi.mock("../workspaces/manager.js", () => manager);
 vi.mock("../infra/domain-events/publishers.js", () => events);
 vi.mock("./config.js", () => config);
 vi.mock("./credentials.js", () => credentials);
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: () => appConfig.current,
+}));
 
 const { createAudioSayTool, isAudioSaySpokenResult } = await import("./audio-say-tool.js");
 
@@ -80,6 +87,7 @@ beforeEach(() => {
   ]);
   credentials.resolveVoiceCredentials.mockResolvedValue({ ttsApiKey: "provider-key" });
   config.getAgentVoiceConfig.mockReturnValue(null);
+  appConfig.current = {};
 });
 
 describe("what audio_say refuses before it spends anything", () => {
@@ -641,5 +649,58 @@ describe("whether a result spoke (#748)", () => {
     expect(isAudioSaySpokenResult(await call(tool, "   "))).toBe(false);
     expect(isAudioSaySpokenResult(undefined)).toBe(false);
     expect(isAudioSaySpokenResult({ content: [{ type: "text", text: "not json" }] })).toBe(false);
+  });
+});
+
+describe("the installation's voice models", () => {
+  // audio_say runs only on a real voice provider, so the fixture's voice
+  // provider is served under ElevenLabs' id: its rows, and its superseded ids,
+  // are fake.
+  let restore: (() => void) | undefined;
+  beforeEach(() => {
+    restore = installFixtureVoiceProviderAs("elevenlabs");
+  });
+  afterEach(() => {
+    restore?.();
+  });
+
+  function withVoiceModels(voiceModels: Record<string, Record<string, string>>) {
+    appConfig.current = { agents: { defaults: { voiceModels } } };
+  }
+
+  it("renders on the installation's speech and narration models when the agent has none", async () => {
+    stubFetch();
+    withVoiceModels({ speech: { elevenlabs: "am-speech-alt" }, narration: { elevenlabs: "am-speech-fast" } });
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ model: "am-speech-alt" });
+    expect(await run({ text: "hi", provider: "elevenlabs", model: "narration" })).toMatchObject({
+      model: "am-speech-fast",
+    });
+  });
+
+  it("renders an installation pick the catalogue superseded on its successor, for speech and narration", async () => {
+    stubFetch();
+    withVoiceModels({ speech: { elevenlabs: "am-speech-old" }, narration: { elevenlabs: "am-speech-old" } });
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ model: "am-speech-alt" });
+    expect(await run({ text: "hi", provider: "elevenlabs", model: "narration" })).toMatchObject({
+      model: "am-speech-alt",
+    });
+  });
+
+  it("renders the agent's own superseded pins on their successors, ahead of the installation's", async () => {
+    stubFetch();
+    withVoiceModels({ speech: { elevenlabs: "am-speech-fast" }, narration: { elevenlabs: "am-speech-story" } });
+    config.getAgentVoiceConfig.mockReturnValue({
+      ttsProvider: "elevenlabs",
+      ttsModel: "am-speech-old",
+      narrationModel: "am-speech-old",
+    });
+    expect(await run({ text: "hi" })).toMatchObject({ model: "am-speech-alt" });
+    expect(await run({ text: "hi", model: "narration" })).toMatchObject({ model: "am-speech-alt" });
+  });
+
+  it("falls to the catalogue's default when the installation's pick is not offered", async () => {
+    stubFetch();
+    withVoiceModels({ speech: { elevenlabs: "am-speech-gone" } });
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ model: "am-speech-fast" });
   });
 });

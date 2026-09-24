@@ -52,6 +52,8 @@ const cfg: EasyConfig = {
     defaults: {
       imageModel: `${IMAGE}/l2-flagship`,
       memorySearch: { provider: KINDS as never },
+      // A saved speech pick, and a narration pick the catalogue superseded.
+      voiceModels: { speech: { [KINDS]: "speech-classic" }, narration: { [KINDS]: "speech-old" } },
     },
   },
 };

@@ -28,6 +28,7 @@ import {
 } from "../../infra/restart-sentinel.js";
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
 import { loadEasyPlugins } from "../../plugins/loader.js";
+import { liveTranscriptionRefusals } from "../../voice/voice-models.js";
 import { buildGatewayReloadPlan } from "../config-reload-plan.js";
 import { diffConfigPaths } from "../config-reload.js";
 import { formatControlPlaneActor, resolveControlPlaneActor, summarizeChangedPaths } from "../control-plane-audit.js";
@@ -150,6 +151,21 @@ function requireReservedEngramUnchanged(currentSource: EasyConfig, next: EasyCon
       "Engram is a reserved system agent. Its agent configuration cannot be changed; configure only its Model Router rule.",
     ),
   );
+  return false;
+}
+
+/**
+ * A live call can only listen with a model that streams, so a write that picks
+ * another for `agents.defaults.voiceModels.realtimeTranscription` is refused.
+ * The check runs at write time, never in the schema: a catalogue change must
+ * never fail a config load.
+ */
+function requireStreamingLiveTranscription(currentSource: EasyConfig, next: EasyConfig, respond: RespondFn): boolean {
+  const refusals = liveTranscriptionRefusals(currentSource, next);
+  if (refusals.length === 0) {
+    return true;
+  }
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, refusals.join("; ")));
   return false;
 }
 
@@ -380,6 +396,9 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireReservedEngramUnchanged(snapshot.config, parsed.config, respond)) {
       return;
     }
+    if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
+      return;
+    }
     if (!(await writeConfigOrRespond(parsed.config, writeOptions, respond))) {
       return;
     }
@@ -453,6 +472,9 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (!requireReservedEngramUnchanged(snapshot.config, validated.config, respond)) {
+      return;
+    }
+    if (!requireStreamingLiveTranscription(snapshot.config, validated.config, respond)) {
       return;
     }
     const changedPaths = diffConfigPaths(snapshot.config, validated.config);
@@ -578,6 +600,9 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (!requireReservedEngramUnchanged(snapshot.config, parsed.config, respond)) {
+      return;
+    }
+    if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
       return;
     }
     const changedPaths = diffConfigPaths(snapshot.config, parsed.config);

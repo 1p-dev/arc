@@ -24,10 +24,10 @@ import {
 import { withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
 import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
 import { OPENAI_REALTIME_DEFAULT_VOICE, realtimeVoicesFor } from "../canon/voice-speech-models.js";
-import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import { readOperatorCardFacts } from "../infra/operator-card-facts.js";
 import type { AgentVoiceConfig } from "./config.js";
+import { defaultVoiceModelFor } from "./voice-models.js";
 
 /** What a fast-voice call's Realtime session is given. */
 export type RealtimeVoiceSession = {
@@ -162,7 +162,8 @@ export async function buildRealtimeVoiceInstructions(params: {
 /**
  * The Realtime session a call on this agent gets, or undefined when the call
  * runs the ordinary way: the switch is off, OpenAI is not connected for voice,
- * or the model catalogue names no OpenAI speech-to-speech model.
+ * or neither the installation's voice models nor the model catalogue name an
+ * OpenAI speech-to-speech model.
  */
 export async function resolveRealtimeVoiceSession(params: {
   agentId: string;
@@ -173,7 +174,7 @@ export async function resolveRealtimeVoiceSession(params: {
   if (!realtimeVoiceEnabled(params.agentVoice, params.credentials)) {
     return undefined;
   }
-  const model = curatedDefaultFor("openai", "realtime-voice");
+  const model = defaultVoiceModelFor(loadConfig(), "realtimeVoice", "openai");
   if (!model) {
     return undefined;
   }

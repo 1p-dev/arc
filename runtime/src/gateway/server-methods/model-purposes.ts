@@ -4,7 +4,7 @@ import { getProvider } from "../../agents/providers/store.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
-import { type KindPurpose, type ModelKind, kindOfPurpose } from "../../catalog/catalogue-format.js";
+import { type ModelKind, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedCanonicalModelId,
   curatedCatalogueRevision,
@@ -21,6 +21,7 @@ import {
 } from "../../catalog/curated-models.js";
 import { type EasyConfig, loadConfig } from "../../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../../config/model-input.js";
+import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
 import { judgementAdapterProviders } from "../../judge/service.js";
 import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
@@ -237,6 +238,17 @@ function kindRow(kind: ModelKind, row: ReturnType<typeof curatedKindModels>[numb
   return base;
 }
 
+/** The purposes a live call and audio_say run on the voice providers. */
+type VoicePurpose = "speech" | "narration" | "realtime-transcription" | "realtime-voice";
+
+/** The `agents.defaults.voiceModels` key each voice purpose's pick is saved under. */
+const VOICE_MODELS_KEY = {
+  speech: "speech",
+  narration: "narration",
+  "realtime-transcription": "realtimeTranscription",
+  "realtime-voice": "realtimeVoice",
+} as const satisfies Record<VoicePurpose, keyof VoiceModelsConfig>;
+
 /** A purpose's rows on one provider. */
 function rowsFor(purpose: ModelPurpose, provider: string): PurposeRow[] {
   if (purpose === "judgement") {
@@ -388,7 +400,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
 
   // Voice: the providers a live call uses, with their own voice key.
   const voiceKeys = deps.voiceKeyProviders();
-  const voiceAnswer = (purpose: KindPurpose<"speech" | "transcription" | "realtime">): PurposeAnswer => ({
+  const voiceAnswer = (purpose: VoicePurpose): PurposeAnswer => ({
     providers: deps
       .voiceProviders()
       .map((provider) =>
@@ -400,7 +412,22 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
             : { usable: false, reason: deps.hasProviderAuth(provider) ? "no-key" : "not-connected" },
         ),
       )
-      .filter((provider) => provider.rows.length > 0),
+      .filter((provider) => provider.rows.length > 0)
+      .map((provider) => {
+        // The installation's pick for this provider (agents.defaults.voiceModels).
+        // One the provider no longer offers falls to the catalogue's default, as
+        // the voice paths read it (voice-models.ts).
+        const saved = cfg.agents?.defaults?.voiceModels?.[VOICE_MODELS_KEY[purpose]]?.[provider.provider]?.trim();
+        if (!saved) {
+          return provider;
+        }
+        const current = currentFor(purpose, provider.provider, provider.rows, saved);
+        return {
+          ...provider,
+          current:
+            current.status === "not-offered" && provider.default ? { ...current, row: provider.default } : current,
+        };
+      }),
   });
 
   // Embedding: memory search's remote providers, named as memory names them.

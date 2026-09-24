@@ -1,4 +1,5 @@
 import { resolveEasyStateDir } from "../../canon/paths.js";
+import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import {
   curatedCatalogueRevision,
   curatedDefaultFor,
@@ -36,6 +37,7 @@ import {
  * guard runs ahead of dispatch in `handleGatewayRequest` for core and plugin
  * methods alike, so it did not move with the handler.
  */
+import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getAgentVoiceConfig,
@@ -65,13 +67,14 @@ import {
 import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
 import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
+import { defaultVoiceModelFor } from "../../voice/voice-models.js";
 import { appendSystemEntry } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const logVoice = createSubsystemLogger("voice");
 
-/** The providers a live call can speak and listen with (voice/credentials.ts supports these). */
-const VOICE_PROVIDERS = ["elevenlabs", "openai"];
+/** The providers a live call can speak and listen with. */
+const VOICE_PROVIDERS = VOICE_CALL_PROVIDERS;
 
 /** The voice providers whose speech rows name `model` (a current row, a spelling or a superseded id). */
 function speechProvidersForModel(model: string): string[] {
@@ -208,11 +211,12 @@ function modelToSend(
 }
 
 /**
- * The model a live call uses when nothing more specific is set: the
- * catalogue's live transcription model, and its reply model for TTS.
+ * The model a live call uses when the request and the agent name none: the
+ * installation's live transcription or speech model for the provider
+ * (`agents.defaults.voiceModels`), else the catalogue's.
  */
 function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | undefined {
-  return curatedDefaultFor(provider, kind === "stt" ? "realtime-transcription" : "speech");
+  return defaultVoiceModelFor(loadConfig(), kind === "stt" ? "realtimeTranscription" : "speech", provider);
 }
 
 /**
@@ -443,7 +447,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const realtimeModel = realtime
         ? realtime.model
         : resolvedSttProvider === resolvedTtsProvider
-          ? curatedDefaultFor(resolvedSttProvider, "realtime-voice")
+          ? defaultVoiceModelFor(loadConfig(), "realtimeVoice", resolvedSttProvider)
           : undefined;
 
       const requestedSttCredentialId = readVoiceParam(params, "sttCredentialId", "stt_credential_id") as
