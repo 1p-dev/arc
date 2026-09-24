@@ -134,6 +134,8 @@ describe("every logo file is square", () => {
  */
 const DARK_MARKS = [
   "chutes",
+  "deepgram",
+  "elevenlabs",
   "github-copilot",
   "openai",
   "openai-codex",
@@ -143,6 +145,7 @@ const DARK_MARKS = [
   "synthetic",
   "venice",
   "vercel-ai-gateway",
+  "voyage",
 ];
 
 describe("a dark mark on a bare row", () => {
