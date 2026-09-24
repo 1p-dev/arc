@@ -3,6 +3,7 @@ import { migration as engramOrphanMemorySettings } from "./2026-08-29-engram-orp
 import { migration as easyNameAliases } from "./2026-09-01-easy-name-aliases.js";
 import { migration as operatorCardFromBranding } from "./2026-09-23-operator-card-from-branding.js";
 import { migration as brandingOperatorFieldsCleanup } from "./2026-09-24-branding-operator-fields-cleanup.js";
+import { migration as execPermissionModes } from "./2026-09-24-exec-permission-modes.js";
 import { migration as operatorNotesFromMainUserMd } from "./2026-09-24-operator-notes-from-main-user-md.js";
 import type { EasyMigration } from "./types.js";
 
@@ -23,4 +24,5 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   operatorCardFromBranding,
   operatorNotesFromMainUserMd,
   brandingOperatorFieldsCleanup,
+  execPermissionModes,
 ];
