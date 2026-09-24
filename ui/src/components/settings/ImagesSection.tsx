@@ -1,20 +1,33 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { useConnectedModels, type ModelChoice } from "@/monitors/hooks";
-import { groupModelsByFamily } from "@/components/modelProviders";
+import { useModelList } from "@/monitors/hooks";
+import { useModelPurposes } from "@/gateway/modelPurposesApi";
+import {
+  ModelChoiceList,
+  type ModelChoiceGroup,
+  type ModelChoicePick,
+} from "@/components/settings/model-lists/ModelChoiceList";
+import {
+  choiceKey,
+  patchConfig,
+  purposeGroups,
+  saveErrorText,
+  savedProvider,
+  selectedChoice,
+} from "@/components/settings/model-lists/purposes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// The image-generation default lives in runtime config at
-// `agents.defaults.imageGenerationModel` (a `provider/model` ref, accepted as a
-// bare string or `{ primary }`). It is the field the image_generate tool and
-// runtime already read, so a selection here flows straight through to
-// generation. We read/write it via the same config.get / config.patch RPCs the
-// other settings sections use.
+// Image Models has two lists, each writing the setting the runtime reads:
+// - generation: `agents.defaults.imageGenerationModel` (a `provider/model`
+//   ref), which the image_generate tool reads;
+// - understanding: `agents.defaults.imageModel`, the model the image tool and
+//   images sent to a chat model that cannot see are described with. Its rows,
+//   default and saved choice are the runtime's (`models.purposes`,
+//   `image-description`).
 interface ConfigPayload {
-  hash?: string;
   config?: {
     agents?: {
       defaults?: {
@@ -30,17 +43,11 @@ function resolveCurrentRef(value: string | { primary?: string } | undefined): st
   return value.primary?.trim() || null;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "2026-02-19" -> "Feb 2026", for the picker card. */
-function formatReleased(iso: string | undefined): string | undefined {
-  if (!iso) return undefined;
-  const [y, m] = iso.split("-");
-  const mi = Number(m) - 1;
-  return y && mi >= 0 && mi < 12 ? `${MONTHS[mi]} ${y}` : iso;
+function splitRef(ref: string | null): { provider: string; id: string } | null {
+  if (!ref) return null;
+  const slash = ref.indexOf("/");
+  return slash > 0 ? { provider: ref.slice(0, slash), id: ref.slice(slash + 1) } : null;
 }
-
-type ImageOption = ModelChoice & { imported: boolean };
 
 const IMAGES_ASSIST_DEF = defineAssist({
   id: "settings-images",
@@ -48,20 +55,21 @@ const IMAGES_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The assistant generates images and can list and recommend image models; choosing the default " +
-      "on this tab is the operator's pick (a single config setting). Generating is a tool, not this page.",
+      "The assistant generates and describes images and can recommend image models; choosing the defaults " +
+      "on this page is the operator's pick (two config settings). Generating and describing are tools, not this page.",
   },
   summary:
-    "Settings → Images (the Image Models tab): pick the default model the image-generation tool uses, " +
-    "from the image-capable models of connected providers (plus an Automatic option). Image generation " +
-    "is billed per image. The assistant generates images and recommends models with its tools; setting " +
-    "the default here is the operator's pick.",
+    "Admin → Image Models: two lists. Image generation picks the default model the image-generation tool uses " +
+    "(plus an Automatic option); image understanding picks the model that describes an image an agent is sent " +
+    "when its chat model cannot see it, and that the image tool uses. Providers not connected are greyed out " +
+    "with the reason. The assistant generates images and recommends models with its tools; setting the " +
+    "defaults here is the operator's pick.",
   skills: ["ui-images"],
   panel: {
     autoOpen: true,
     title: "Image Models",
     placeholder: "Ask about image models…",
-    greeting: "I can generate an image, or help you pick which model draws them by default.",
+    greeting: "I can generate or describe an image, or help you pick which models do it by default.",
   },
   prompts: [
     {
@@ -70,6 +78,13 @@ const IMAGES_ASSIST_DEF = defineAssist({
       prompt:
         "Help me choose a default image-generation model from the ones I have connected -- what each is " +
         "good at, and the cost trade-off.",
+    },
+    {
+      id: "pick-image-understanding-model",
+      label: "Which model should describe images?",
+      prompt:
+        "Help me choose the model that describes images my agents are sent, from the ones I have connected, " +
+        "and explain when my chat model reads an image itself instead.",
     },
     {
       id: "generate-image",
@@ -82,14 +97,46 @@ const IMAGES_ASSIST_DEF = defineAssist({
 
 export function ImagesSection() {
   useAssistDefinition(IMAGES_ASSIST_DEF, "tab");
+  return (
+    <div className="space-y-10">
+      <ImageGenerationList />
+      <ImageUnderstandingList />
+    </div>
+  );
+}
+
+function ListHeader({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <div>
+      <h2 id={id} className="text-lg font-semibold">
+        {title}
+      </h2>
+      <p className="text-sm text-muted-foreground mt-1">{children}</p>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
+    </div>
+  );
+}
+
+/**
+ * Image generation: the catalogue's image-generation rows of every provider,
+ * greyed out where the provider is not connected, plus the rows of a connected
+ * provider the catalogue does not curate (a custom or discovered endpoint, whose
+ * models carry no capabilities), all shown and marked imported so the operator
+ * can pick the one that draws.
+ */
+function ImageGenerationList() {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const { models, loading: modelsLoading } = useConnectedModels();
-
+  const { models, loading: modelsLoading } = useModelList();
   const [currentRef, setCurrentRef] = useState<string | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
-  // The ref currently being saved (or "__clear__" for the Automatic option), so
-  // the row can show a spinner and every row can disable while a write is live.
   const [saving, setSaving] = useState<string | null>(null);
 
   const loadConfig = useCallback(async () => {
@@ -110,64 +157,46 @@ export function ImagesSection() {
     void loadConfig();
   }, [loadConfig]);
 
-  // Providers whose models carry curated capability metadata. For these we trust
-  // the catalogue's `image` capability tag. For everything else (a raw custom /
-  // discovered endpoint, whose models arrive with no capabilities) we cannot
-  // tell which models generate images, so we show them ALL marked "imported" and
-  // let the operator choose -- the agreed rule for non-curated providers.
-  const curatedProviders = useMemo(() => {
-    const set = new Set<string>();
+  const groups = useMemo<ModelChoiceGroup[]>(() => {
+    const curatedProviders = new Set(
+      models.filter((m) => m.capabilities && Object.keys(m.capabilities).length > 0).map((m) => m.provider),
+    );
+    const byProvider = new Map<string, ModelChoiceGroup>();
     for (const m of models) {
-      if (m.capabilities && Object.keys(m.capabilities).length > 0) set.add(m.provider);
+      const curatedImage = m.capabilities?.image === "native";
+      const imported = !curatedProviders.has(m.provider) && m.connected === true;
+      if (!curatedImage && !imported) continue;
+      const group = byProvider.get(m.provider) ?? {
+        provider: m.provider,
+        rows: [],
+        usable: m.connected === true,
+        unusableText: "Not connected.",
+      };
+      group.rows.push({
+        id: m.id,
+        name: m.name,
+        ...(m.releasedAt ? { releasedAt: m.releasedAt } : {}),
+        ...(m.description ? { description: m.description } : m.tagline ? { tagline: m.tagline } : {}),
+        ...(m.recommended ? { recommended: true } : {}),
+        ...(imported ? { warning: "Imported / uncurated. Pick this only if it generates images." } : {}),
+      });
+      byProvider.set(m.provider, group);
     }
-    return set;
+    // Connected providers first, each keeping the catalogue's order.
+    const all = [...byProvider.values()];
+    return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
   }, [models]);
 
-  const options = useMemo<ImageOption[]>(() => {
-    const out: ImageOption[] = [];
-    for (const m of models) {
-      const isCuratedImage = m.capabilities?.image === "native";
-      if (isCuratedImage) {
-        out.push({ ...m, imported: false });
-      } else if (!curatedProviders.has(m.provider)) {
-        out.push({ ...m, imported: true });
-      }
-    }
-    return out;
-  }, [models, curatedProviders]);
-
-  const groups = useMemo(() => groupModelsByFamily(options), [options]);
-
   const apply = useCallback(
-    async (ref: string | null) => {
-      setSaving(ref ?? "__clear__");
+    async (pick: ModelChoicePick | null) => {
+      const ref = pick ? choiceKey(pick.group.provider, pick.row.id) : null;
+      setSaving(ref ?? "automatic");
       try {
-        const getRes = await gw.request("config.get", {});
-        if (!getRes.ok) throw new Error("Failed to read config");
-        const freshHash = (getRes.payload as ConfigPayload).hash;
-
-        const patch = { agents: { defaults: { imageGenerationModel: ref ?? null } } };
-        // [g1-patch] config.patch requires acknowledged_skills_loaded:true; the
-        // UI acknowledges on the operator's behalf (human-supervised).
-        const params: Record<string, unknown> = {
-          raw: JSON.stringify(patch),
-          acknowledged_skills_loaded: true,
-        };
-        if (freshHash) params.baseHash = freshHash;
-
-        const patchRes = await gw.request("config.patch", params);
-        if (!patchRes.ok) {
-          throw new Error((patchRes.error as { message?: string })?.message ?? "Patch failed");
-        }
+        await patchConfig(gw, { agents: { defaults: { imageGenerationModel: ref } } });
         setCurrentRef(ref);
-        toast.success(ref ? `Image model set to ${ref}` : "Image model set to automatic");
+        toast.success(ref ? `Image model set to ${pick?.row.name ?? ref}` : "Image model set to automatic");
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        toast.error(
-          /rate limit/i.test(msg)
-            ? `Too many changes too quickly. ${msg.replace(/^.*?rate limit/i, "Rate limit")}`
-            : `Couldn't save image model: ${msg}`,
-        );
+        toast.error(saveErrorText("the image model", err));
       } finally {
         setSaving(null);
       }
@@ -175,99 +204,111 @@ export function ImagesSection() {
     [gw],
   );
 
-  const busy = modelsLoading || loadingConfig;
+  return (
+    <section className="space-y-4" aria-labelledby="image-generation-heading">
+      <ListHeader id="image-generation-heading" title="Image generation">
+        The default model the image generation tool draws with. Image generation is billed per image and
+        always uses a connected provider's credentials.
+      </ListHeader>
+      {modelsLoading || loadingConfig ? (
+        <Loading />
+      ) : (
+        <ModelChoiceList
+          label="Image generation models"
+          groups={groups}
+          selected={splitRef(currentRef)}
+          automatic={{ title: "Automatic", description: "Let the tool pick a connected image provider for you." }}
+          onPick={(pick) => void apply(pick)}
+          saving={saving}
+          empty={
+            <>
+              No image-capable models are available yet. Connect an image-capable provider under Admin &gt;
+              Providers, then return here.
+            </>
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+/**
+ * Image understanding: the rows `models.purposes` offers for `image-description`
+ * (chat models that take images, from providers the runtime can describe
+ * images with), the catalogue's default per provider, and the saved choice.
+ */
+function ImageUnderstandingList() {
+  const gw = useGateway();
+  const { purposes, loading, error, refresh } = useModelPurposes();
+  const [saving, setSaving] = useState<string | null>(null);
+  const answer = purposes?.purposes["image-description"];
+  const groups = useMemo(() => {
+    const all = purposeGroups(answer);
+    return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
+  }, [answer]);
+  const saved = savedProvider(answer);
+
+  const apply = useCallback(
+    async (pick: ModelChoicePick | null) => {
+      const ref = pick ? choiceKey(pick.group.provider, pick.row.id) : null;
+      setSaving(ref ?? "automatic");
+      try {
+        // The primary only, so any fallbacks set by hand stay; Automatic clears the setting.
+        await patchConfig(gw, { agents: { defaults: { imageModel: ref ? { primary: ref } : null } } });
+        await refresh();
+        toast.success(
+          pick ? `Images will be described with ${pick.row.name}` : "Image understanding set to automatic",
+        );
+      } catch (err) {
+        toast.error(saveErrorText("the image understanding model", err));
+      } finally {
+        setSaving(null);
+      }
+    },
+    [gw, refresh],
+  );
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold">Images</h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          Choose the default model the image generation tool uses. Only providers you have connected
-          appear here, so connecting Gemini or OpenAI lights up their image models automatically.
-          Image generation is billed per image and always uses a connected provider's credentials.
+    <section className="space-y-4" aria-labelledby="image-understanding-heading">
+      <ListHeader id="image-understanding-heading" title="Image understanding">
+        The model that describes an image your agent is sent when its chat model cannot see images, and
+        the model the image tool uses. A chat model that sees images reads them itself.
+      </ListHeader>
+      {answer?.custom ? (
+        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+          This installation lists its own image models in its config (tools.media.image). Those describe images
+          sent in chat first; the choice here still sets the image tool's model.
         </p>
-      </div>
-
-      {busy ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
-        </div>
-      ) : groups.length === 0 ? (
-        <div className="rounded-md border border-border p-4 text-sm text-muted-foreground">
-          No image-capable models are available yet. Connect an image-capable provider (such as
-          OpenAI or Google) on the Providers tab, then return here.
-        </div>
+      ) : null}
+      {saved?.current?.status === "not-offered" ? (
+        <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
+          The saved model {saved.current.saved} is no longer offered for this. Pick another, or choose Automatic.
+        </p>
+      ) : null}
+      {loading && !purposes ? (
+        <Loading />
+      ) : error && !purposes ? (
+        <p className="text-sm text-destructive">{error}</p>
       ) : (
-        <div className="space-y-5">
-          <button
-            type="button"
-            disabled={saving !== null}
-            onClick={() => apply(null)}
-            className={`w-full text-left rounded-md border p-3 text-sm ${
-              currentRef === null ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"
-            }`}
-          >
-            <span className="font-medium">Automatic</span>
-            <span className="block text-xs text-muted-foreground">
-              Let the tool pick a connected image provider for you.
-            </span>
-          </button>
-
-          {groups.map(({ family, models: famModels }) => (
-            <div key={family.id} className="space-y-2">
-              <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                {family.logo ? (
-                  <img src={family.logo} alt="" className="h-4 w-4 rounded-sm" />
-                ) : null}
-                {family.label}
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {famModels.map((m) => {
-                  const ref = `${m.provider}/${m.id}`;
-                  const selected = currentRef === ref;
-                  const released = formatReleased(m.releasedAt);
-                  const description = m.description ?? m.tagline;
-                  return (
-                    <button
-                      key={ref}
-                      type="button"
-                      disabled={saving !== null}
-                      onClick={() => apply(ref)}
-                      className={`flex flex-col gap-1 rounded-md border p-3 text-left text-sm ${
-                        selected ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5">
-                        {selected ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
-                        <span className="font-medium">{m.name}</span>
-                        {m.recommended ? (
-                          <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                            Recommended
-                          </span>
-                        ) : null}
-                        {saving === ref ? <Loader2 className="ml-auto h-4 w-4 animate-spin" /> : null}
-                      </span>
-                      {released ? (
-                        <span className="text-[11px] text-muted-foreground/70">
-                          Released {released}
-                        </span>
-                      ) : null}
-                      {description ? (
-                        <span className="text-xs text-muted-foreground">{description}</span>
-                      ) : null}
-                      {m.imported ? (
-                        <span className="text-xs text-[hsl(var(--status-warn))]">
-                          Imported / uncurated — pick this only if it generates images.
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
+        <ModelChoiceList
+          label="Image understanding models"
+          groups={groups}
+          selected={selectedChoice(answer)}
+          automatic={{
+            title: "Automatic",
+            description:
+              "Use the chat model's own provider when it can describe images, else the first connected provider that can.",
+          }}
+          onPick={(pick) => void apply(pick)}
+          saving={saving}
+          empty={
+            <>
+              No provider that describes images is available yet. Connect one under Admin &gt; Providers, then
+              return here.
+            </>
+          }
+        />
       )}
-    </div>
+    </section>
   );
 }

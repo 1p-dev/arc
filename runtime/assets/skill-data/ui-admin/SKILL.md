@@ -29,7 +29,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
 | Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
 | Agent Models (`/admin/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate |
-| Image Models (`/admin/images`) | the `ui-images` skill | the default image-generation model the image tool uses |
+| Image Models (`/admin/images`) | the `ui-images` skill | the default image-generation model, and the model that describes images agents are sent |
 | Voice (`/admin/voice`) | the `ui-voice` skill | voice defaults + health; real per-agent voice lives on the agent page |
 | LLM Endpoints (`/admin/endpoints`) | the `ui-endpoints` skill | the OpenAI- and Anthropic-compatible base URLs for external apps, with quickstarts |
 | Agent Sharing (`/admin/agent-sharing`) | the `ui-agent-sharing` skill | sharing an agent with another Easy installation, and public links, in five tabs: Shared by you, Requests (`/admin/agent-sharing/requests`), Shared with you (`/admin/agent-sharing/shared-with-you`), Public links (`/admin/agent-sharing/public-links`) and People & agents (`/admin/agent-sharing/people`, everybody who talked to an agent here, as contacts) |

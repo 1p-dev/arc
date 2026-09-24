@@ -75,7 +75,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible endpoint external apps call for raw model access. |
-| `/admin/images` | Admin > Models > Image Models | none | The model used for image generation, separate from the agent chain. |
+| `/admin/images` | Admin > Models > Image Models | none | The models that draw images and describe images agents are sent, separate from the agent chain. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
 | `/admin/voice` | Admin > Models > Voice | none | Voice health and the default voice assignments. |

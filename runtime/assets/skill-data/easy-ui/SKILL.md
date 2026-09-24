@@ -61,7 +61,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 |-------|-------|------------------------|
 | **Providers** | `/admin/providers` | Connect LLM providers (secure key entry / OAuth / CLI / custom endpoint), order them, and turn an individual account off for a while -- or until turned back on -- without signing it out. API keys are stored in the encrypted vault and profiles hold native references. |
 | **Agent Models** | `/admin/models` | The Model Router. Four sub-tabs, each its own route: Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`). |
-| **Image Models** | `/admin/images` | The model used for image generation, separate from the Agent Models chain. |
+| **Image Models** | `/admin/images` | The model that draws images and the model that describes images agents are sent, separate from the Agent Models chain. Providers not connected are greyed out. |
 | **Voice** | `/admin/voice` | ElevenLabs health, default voice assignments per agent, voice config. |
 | **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible and Anthropic-compatible endpoints for external apps. The keys they authenticate with are on **API keys**, under Security. |
 
