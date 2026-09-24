@@ -13,6 +13,7 @@ import {
   OPEN_TURN_NOT_SANDBOXED_ALLOW,
   OPEN_TURN_TOOLS,
   OPEN_TURN_WITHHELD_TOOLS,
+  OPERATOR_ONLY_FLOOR_TOOLS,
   resolveTurnAllowList,
   resolveTurnToolDispatch,
   resolveTurnToolPlan,
@@ -35,12 +36,17 @@ const turn = (over: Partial<ToolVisibilityTurnInputs>): ToolVisibilityTurnInputs
   ...over,
 });
 
-describe("the three lists are the whole floor, so a floor addition is a decision", () => {
+describe("the four lists are the whole floor, so a floor addition is a decision", () => {
   it("names every built-in on the jail floor exactly once, in one list or another", () => {
     // A tool added to `SANDBOX_BUILTINS` reddens this until somebody chooses.
     // At RUNTIME it is already absent from a public link, which is the point
     // of an allow-list: this pin is what makes the absence deliberate.
-    const classified = [...OPEN_TURN_TOOLS, ...OPEN_TURN_WITHHELD_TOOLS, ...CONNECTION_CHAT_ONLY_TOOLS];
+    const classified = [
+      ...OPEN_TURN_TOOLS,
+      ...OPEN_TURN_WITHHELD_TOOLS,
+      ...CONNECTION_CHAT_ONLY_TOOLS,
+      ...OPERATOR_ONLY_FLOOR_TOOLS,
+    ];
     expect(classified.toSorted()).toEqual([...SANDBOX_BUILTINS].toSorted());
     expect(new Set(classified).size).toBe(SANDBOX_BUILTINS.length);
   });
@@ -74,6 +80,20 @@ describe("remote_send, the jailed agent's send to the other side of a connection
       turn({ connectionChat: true, sandboxFloor: { persistedAllow: [...SANDBOX_BUILTINS], deny: ["remote_send"] } }),
     );
     expect(denied).not.toContain("remote_send");
+  });
+});
+
+describe("team_chat_display, the operator's own display setting", () => {
+  it("is on a sandboxed agent's own chat, where the operator can ask it", () => {
+    expect(OPERATOR_ONLY_FLOOR_TOOLS).toEqual(["team_chat_display"]);
+    expect(resolveTurnAllowList(turn({}))).toContain("team_chat_display");
+  });
+
+  it("is never on a public link, whatever the publication restores: a visitor is never the operator", () => {
+    for (const restoreWithheldTools of [false, true]) {
+      const open = resolveTurnAllowList(turn({ openTurn: { restoreWithheldTools } }));
+      expect(open, `restore=${restoreWithheldTools}`).not.toContain("team_chat_display");
+    }
   });
 });
 
@@ -113,7 +133,9 @@ describe("a turn on a public link", () => {
   it("gets the seven back, together, when the publication's switch restores them", () => {
     const restored = resolveTurnAllowList(turn({ openTurn: { restoreWithheldTools: true } }));
     expect(restored.toSorted()).toEqual(
-      FLOOR_AND_DYNAMICS.filter((name) => !CONNECTION_CHAT_ONLY_TOOLS.includes(name)).toSorted(),
+      FLOOR_AND_DYNAMICS.filter(
+        (name) => !CONNECTION_CHAT_ONLY_TOOLS.includes(name) && !OPERATOR_ONLY_FLOOR_TOOLS.includes(name),
+      ).toSorted(),
     );
   });
 

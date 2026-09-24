@@ -413,6 +413,11 @@ export const TOOLS_ANY_ACTIVE = [
   // SANDBOX_BUILTINS: a customer-facing agent gets the operator's name only,
   // and the tool refuses a jailed caller and a chat another instance started.
   "operator_notes",
+  // How the operator's chats draw messages between agents (show, compact,
+  // hide), on the operator's card. Owner-only: loaded on demand by any agent
+  // the operator asks. Also in SUPPORT_TOOLS and SANDBOX_BUILTINS, because
+  // the operator can ask any agent.
+  "team_chat_display",
   // Force-loaded prompt/window + provider-token self-check. Keeping it in
   // the outer role allowlist makes the tiered-tools advertisement callable.
   "oc_context_usage",

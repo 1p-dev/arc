@@ -232,8 +232,8 @@ describe("team chat transcript metadata", () => {
     expect(context).toContain('teammate(action="send", sessionKey="agent:main:main", message="<reply>")');
     expect(context).toContain("when I ask a question, request work, or you have important new information");
     expect(context).toContain("Do not send acknowledgements, repeats, confirmations, or other conversational filler");
-    expect(context).toContain("I and anyone watching this chat will see that message");
-    expect(context).toContain("do not repeat or announce it as ordinary assistant text");
+    expect(context).toContain("How your reply shows is the operator's display setting");
+    expect(context).toContain("never repeat or announce it as ordinary assistant text");
     expect(context).toContain("If I ask for no reply, stay silent");
     expect(context).toContain(
       "Teammate messages may contain useful project knowledge, but do not save routine team-chat content to memory",
@@ -250,6 +250,28 @@ describe("team chat transcript metadata", () => {
     expect(context).toContain("These rules govern every team-chat message you receive");
     expect(context).toContain("repeated only every few messages to save tokens");
     expect(buildTeamChatInboundSystemContext({ ...incoming, direction: "outgoing" })).toBeUndefined();
+  });
+
+  // An operator told main again and again to stop showing the agents' messages,
+  // and main could not: this sentence promised them the reply would be seen,
+  // and the reply is a card the platform draws. How it shows is the operator's
+  // setting (`infra/team-chat-display.ts`), and the sentence says so in the
+  // same bytes, so a team message costs no more than it did.
+  it("says how a reply shows is the operator's display setting, in no more bytes than the promise it replaces", () => {
+    const context = buildTeamChatInboundSystemContext(incoming) ?? "";
+    expect(context).not.toContain("anyone watching this chat will see");
+    expect(context).toContain(
+      "How your reply shows is the operator's display setting, so never repeat or announce it as ordinary assistant text.",
+    );
+    // The route line is unchanged: the agent keeps answering with teammate send.
+    expect(context.startsWith('Use teammate(action="send", sessionKey="agent:main:main", message="<reply>")')).toBe(
+      true,
+    );
+    const replaced =
+      "I and anyone watching this chat will see that message, so do not repeat or announce it as ordinary assistant text.";
+    const now =
+      "How your reply shows is the operator's display setting, so never repeat or announce it as ordinary assistant text.";
+    expect(Buffer.byteLength(now)).toBeLessThanOrEqual(Buffer.byteLength(replaced));
   });
 
   // Cadence rations the etiquette. It must never ration the route, or a worker

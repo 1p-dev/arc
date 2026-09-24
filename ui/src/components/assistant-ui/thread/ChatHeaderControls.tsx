@@ -30,6 +30,9 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -65,7 +68,9 @@ import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
+import { useOperatorIdentity, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
+import { useTeamChatRuns } from "@/components/chat/TeamChatRuns";
+import { readTeamChatDisplayMode } from "@/lib/team-chat-display";
 import { useGateway } from "@/gateway/hooks";
 import { chatProjectMoveMessage, movedChatKeys } from "@/lib/chat-project-move";
 import {
@@ -137,6 +142,14 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   );
   const folders = allProjectOrganisation ? allProjectFolders : concreteFolders;
   const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
+  // How messages between agents show: the operator's one setting for every
+  // chat, offered where it applies and the chat has some.
+  const { offered: teamMessagesOffered } = useTeamChatRuns();
+  const teamDisplay = useOperatorTeamChatDisplay();
+  const chooseTeamDisplay = async (value: string) => {
+    const ok = await teamDisplay.setMode(readTeamChatDisplayMode(value));
+    if (!ok) toast.error("Couldn't change how team messages show. Try again.");
+  };
   const group = useSessionGroup(sessionKey);
   const meta = useSessionIndexEntry(sessionKey);
   const liveCall = useLiveTelephoneCall(sessionKey);
@@ -638,6 +651,23 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
                 </span>
                 <span>Subagent chats: {showInline ? "Shown" : "Hidden"}</span>
               </DropdownMenuCheckboxItem>
+            </>
+          )}
+          {teamMessagesOffered && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                Team messages, all chats
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={teamDisplay.mode}
+                onValueChange={(value) => void chooseTeamDisplay(value)}
+                data-testid="team-messages-display"
+              >
+                <DropdownMenuRadioItem value="show" className="cursor-pointer">Show</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="compact" className="cursor-pointer">Compact</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="hide" className="cursor-pointer">Hide</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
             </>
           )}
         </DropdownMenuContent>

@@ -223,6 +223,9 @@ describe("guard B: the producers are found by reading the tree", () => {
     "fieldRefusal.code": "flowdown/runtime/contacts.ts",
     "zoneCheck.code": "infra/iana-time-zone.ts",
     "languageCheck.code": "infra/speech-language.ts",
+    // `team_chat_display`: the display rule's `invalid_display_mode`, and the
+    // store's `OperatorCardFieldRefusal` (`fieldRefusal.code` above). Registered.
+    "modeCheck.code": "infra/team-chat-display.ts",
     "replaced.code": "agents/tools/operator-notes.ts",
     // The jailed agent's search tool, visible to the census only since its
     // `err` stopped hiding behind its own comment. Both are descriptors built

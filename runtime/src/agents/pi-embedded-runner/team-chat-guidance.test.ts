@@ -64,8 +64,8 @@ describe("trailing team-chat guidance", () => {
     expect(content).toContain('teammate(action="send", sessionKey="agent:main:aa:source"');
     expect(content).toContain("when I ask a question, request work, or you have important new information");
     expect(content).toContain("Do not send acknowledgements, repeats, confirmations, or other conversational filler");
-    expect(content).toContain("I and anyone watching this chat will see that message");
-    expect(content).toContain("do not repeat or announce it as ordinary assistant text");
+    expect(content).toContain("How your reply shows is the operator's display setting");
+    expect(content).toContain("never repeat or announce it as ordinary assistant text");
     expect(content).toContain("If I ask for no reply, stay silent");
     expect(content).toContain(
       "Teammate messages may contain useful project knowledge, but do not save routine team-chat content to memory",

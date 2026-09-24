@@ -230,6 +230,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // path: `operator_notes`, `contacts.update`. The sentence names the expected
   // form and the nearest valid codes.
   "invalid_language",
+  // How the operator's chats draw messages between agents
+  // (`infra/team-chat-display.ts`), on every write path: `team_chat_display`,
+  // `contacts.update`. The sentence names the three modes.
+  "invalid_display_mode",
   // ── Absorbed from `memory/turn-failures.ts`, which kept a SECOND list of the
   // same fact (`EXPLORATORY_ERROR_CODES`) and a sentence regex beside it. Two
   // owners for one distinction is the habitat this defect kept coming back in:

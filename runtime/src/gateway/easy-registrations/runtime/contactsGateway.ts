@@ -55,6 +55,7 @@ import {
   ensureOperatorCard,
   getOperatorIdentity,
   readOperatorCardFactsFromStore,
+  readOperatorTeamChatDisplay,
 } from "../../../flowdown/runtime/operator-card.js";
 import type { Contact, ContactKind } from "../../../flowdown/runtime/types.js";
 import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
@@ -66,6 +67,7 @@ import {
   setOperatorTimeZoneHint,
 } from "../../../infra/operator-time-zone.js";
 import { checkSpeechLanguage } from "../../../infra/speech-language.js";
+import { checkTeamChatDisplayMode } from "../../../infra/team-chat-display.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 
@@ -340,6 +342,15 @@ export function registerContactsGateway(api: EasyPluginApi): void {
           });
         }
       }
+      if (params?.teamChatDisplay === null || typeof params?.teamChatDisplay === "string") {
+        patch.teamChatDisplay = params.teamChatDisplay;
+      } else if (params?.teamChatDisplay !== undefined) {
+        // Not a word at all (a number, an object): the same refusal a wrong word gets.
+        const check = checkTeamChatDisplayMode(params.teamChatDisplay);
+        if (!check.ok) {
+          return fail(respond, check.code, check.message, { expected: check.expected });
+        }
+      }
       const contact = updateContact(id, patch);
       if (!contact) {
         return fail(respond, "not_found", `Contact '${id}' not found`);
@@ -591,11 +602,15 @@ export function registerContactsGateway(api: EasyPluginApi): void {
     // (`getOperatorIdentity`); `contact` is the card itself, for its editor.
     // `timezoneHint` is the browser's zone as last reported: shown beside the
     // card's own, never the card's. `agentNotesMaxBytes` is the notes' cap, so
-    // the editor never restates it.
+    // the editor never restates it. `teamChatDisplay` is how the operator's
+    // chats draw messages between agents, the default filled in: kept out of
+    // `identity`, which other instances are told, because it is a preference
+    // of this operator's screen and no part of who they are.
     const timezoneHint = readOperatorTimeZoneHint();
     ok(respond, {
       contact: withOperatorCardNotes(ensureOperatorCard()),
       identity: getOperatorIdentity(),
+      teamChatDisplay: readOperatorTeamChatDisplay(),
       ...(timezoneHint ? { timezoneHint } : {}),
       agentNotesMaxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
     });

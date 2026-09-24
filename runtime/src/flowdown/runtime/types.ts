@@ -4,6 +4,8 @@
 // canonical TypeScript shape for v4 events, matchers, asks, and
 // pending-state rows. Other v4 modules import from here.
 
+import type { TeamChatDisplayMode } from "../../infra/team-chat-display.js";
+
 // ---------------------------------------------------------------------------
 // Events on the bus
 // ---------------------------------------------------------------------------
@@ -224,6 +226,12 @@ export type Contact = {
    * absent when not set (`infra/speech-language.ts`).
    */
   language?: string;
+  /**
+   * The operator card only: how the operator's chats draw messages between
+   * agents, or absent when not set, which means the default, `show`
+   * (`infra/team-chat-display.ts`).
+   */
+  teamChatDisplay?: TeamChatDisplayMode;
   metadata: Record<string, unknown> | null;
   /** Free-form labels for ad-hoc filtering within a list. */
   tags: string[];

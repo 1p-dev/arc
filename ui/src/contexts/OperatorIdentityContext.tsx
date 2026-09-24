@@ -1,10 +1,15 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { onContactsChanged } from "@/gateway/contactsApi";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { resolveAvatarRef } from "@/lib/agentAvatar";
 import { gravatarUrl, isEmailLike } from "@/lib/gravatar";
 import { isLocalAvatarRef } from "@/lib/localAvatarRef";
+import {
+  DEFAULT_TEAM_CHAT_DISPLAY,
+  readTeamChatDisplayMode,
+  type TeamChatDisplayMode,
+} from "@/lib/team-chat-display";
 
 /**
  * WHO THE OPERATOR IS, for every surface in the UI: the one hook.
@@ -20,6 +25,12 @@ import { isLocalAvatarRef } from "@/lib/localAvatarRef";
  * when the runtime says the card changed (`contacts.changed` naming it: an
  * agent, another tab or the migration wrote it). A change to any other
  * contact costs nothing here.
+ *
+ * The same read carries how the operator's chats draw messages between agents
+ * (`teamChatDisplay`, `lib/team-chat-display.ts`), a preference on the same
+ * card: kept beside the identity rather than in it, and read by
+ * `useOperatorTeamChatDisplay`. An agent that changes it writes the card, so
+ * the `contacts.changed` read above is what redraws an open chat.
  */
 
 /** The runtime's `OperatorIdentity` as it crosses the wire. */
@@ -77,6 +88,18 @@ const EMPTY: OperatorIdentity = {
 
 const OperatorIdentityContext = createContext<OperatorIdentity>(EMPTY);
 
+export type OperatorTeamChatDisplay = {
+  /** The mode in force: the card's, `show` until it is read. */
+  mode: TeamChatDisplayMode;
+  /** Write a mode to the card. Answers false when the write was refused or failed. */
+  setMode: (mode: TeamChatDisplayMode) => Promise<boolean>;
+};
+
+const OperatorTeamChatDisplayContext = createContext<OperatorTeamChatDisplay>({
+  mode: DEFAULT_TEAM_CHAT_DISPLAY,
+  setMode: async () => false,
+});
+
 const CHANGED_EVENT = "easy:operator-card-changed";
 
 /** Tell every mounted reader that the operator's card changed, so it reads it again. */
@@ -89,13 +112,16 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
   const { status } = useGatewayStatus();
   const [wire, setWire] = useState<WireOperatorIdentity | null>(null);
   const [gravatar, setGravatar] = useState<string | undefined>(undefined);
+  const [teamChatDisplay, setTeamChatDisplay] = useState<TeamChatDisplayMode>(DEFAULT_TEAM_CHAT_DISPLAY);
 
   const read = useCallback(async () => {
     try {
       const res = await gateway.request("contacts.operator.get", {});
       if (!res.ok) return;
-      const identity = (res.payload as { identity?: WireOperatorIdentity } | undefined)?.identity;
+      const payload = res.payload as { identity?: WireOperatorIdentity; teamChatDisplay?: unknown } | undefined;
+      const identity = payload?.identity;
       if (identity && typeof identity === "object") setWire(identity);
+      setTeamChatDisplay(readTeamChatDisplayMode(payload?.teamChatDisplay));
     } catch (error) {
       console.error("[operator-identity] failed to read the operator's card", error);
     }
@@ -147,7 +173,35 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
     ready: wire !== null,
   };
 
-  return <OperatorIdentityContext.Provider value={value}>{children}</OperatorIdentityContext.Provider>;
+  // Shown at once and written to the card; the card's own answer (the write's
+  // `contacts.changed`, then the read) settles it, and a refused write puts
+  // the last known mode back.
+  const contactId = wire?.contactId;
+  const displayRef = useRef(teamChatDisplay);
+  displayRef.current = teamChatDisplay;
+  const setMode = useCallback(
+    async (mode: TeamChatDisplayMode) => {
+      if (!contactId) return false;
+      const before = displayRef.current;
+      setTeamChatDisplay(mode);
+      try {
+        const res = await gateway.request("contacts.update", { id: contactId, teamChatDisplay: mode });
+        if (res.ok) return true;
+      } catch (error) {
+        console.error("[operator-identity] failed to set the team message display", error);
+      }
+      setTeamChatDisplay(before);
+      return false;
+    },
+    [contactId, gateway],
+  );
+  const display = useMemo<OperatorTeamChatDisplay>(() => ({ mode: teamChatDisplay, setMode }), [teamChatDisplay, setMode]);
+
+  return (
+    <OperatorIdentityContext.Provider value={value}>
+      <OperatorTeamChatDisplayContext.Provider value={display}>{children}</OperatorTeamChatDisplayContext.Provider>
+    </OperatorIdentityContext.Provider>
+  );
 }
 
 /**
@@ -157,4 +211,12 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
  */
 export function useOperatorIdentity(): OperatorIdentity {
   return useContext(OperatorIdentityContext);
+}
+
+/**
+ * How the operator's chats draw messages between agents, and the way to change
+ * it. Outside the provider it is `show` and a setter that does nothing.
+ */
+export function useOperatorTeamChatDisplay(): OperatorTeamChatDisplay {
+  return useContext(OperatorTeamChatDisplayContext);
 }

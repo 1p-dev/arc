@@ -1,6 +1,7 @@
 /**
  * Plugin-migration chunk 22 series 3: the surface of the 18 tools before they
- * move, and `operator_notes` since it shipped. A tool's name, label, parameter
+ * move, and `operator_notes` and `team_chat_display` since they shipped. A
+ * tool's name, label, parameter
  * schema and description are its whole contract with the model -- the
  * description is prompt-visible byte for byte -- so each is pinned here
  * (descriptions by sha256: a verbatim move keeps the hash; any edit fails the
@@ -28,6 +29,7 @@ import { createProjectSkillsAdminTool } from "../../runtime/src/agents/tools/pro
 import { createProjectSkillsTool } from "../../runtime/src/agents/tools/project-skills.js";
 import { createSubagentRunsTool } from "../../runtime/src/agents/tools/subagent-runs.js";
 import { createSuggestionRecordTool } from "../../runtime/src/agents/tools/suggestion-record.js";
+import { createTeamChatDisplayTool } from "../../runtime/src/agents/tools/team-chat-display.js";
 import { createTodoTool } from "../../runtime/src/agents/tools/todo.js";
 import { createUserPromptTool } from "../../runtime/src/agents/tools/user-prompt.js";
 
@@ -52,6 +54,7 @@ const FACTORIES: Record<string, () => any> = {
   project_skills: () => createProjectSkillsTool(KEY),
   subagent_runs: () => createSubagentRunsTool(),
   suggestion_record: () => createSuggestionRecordTool("main", "/tmp/ws", {} as any),
+  team_chat_display: () => createTeamChatDisplayTool(),
   todo: () => createTodoTool({ sessionKey: KEY, agentId: "main" }),
   user_prompt: () => createUserPromptTool(),
 };
@@ -98,6 +101,7 @@ describe("the pinned tools' surface", () => {
       "project_skills",
       "project_skills_admin",
       "suggestion_record",
+      "team_chat_display",
       "todo",
       "user_prompt",
     ]);
