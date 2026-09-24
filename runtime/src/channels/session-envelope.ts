@@ -8,7 +8,10 @@ export function resolveInboundSessionEnvelopeContext(params: { cfg: EasyConfig; 
   });
   return {
     storePath,
-    envelopeOptions: resolveEnvelopeFormatOptions(params.cfg),
+    envelopeOptions: resolveEnvelopeFormatOptions(params.cfg, {
+      agentId: params.agentId,
+      sessionKey: params.sessionKey,
+    }),
     previousTimestamp: readSessionUpdatedAt({
       storePath,
       sessionKey: params.sessionKey,

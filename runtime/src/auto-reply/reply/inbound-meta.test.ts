@@ -218,22 +218,22 @@ describe("buildInboundUserContextPrefix", () => {
     expect(conversationInfo["timestamp"]).toEqual(expect.any(String));
   });
 
-  it("honors envelope user timezone for conversation timestamps", () => {
+  it("prints conversation timestamps in the envelope's zone, never the host's", () => {
     withEnv({ TZ: "America/Los_Angeles" }, () => {
-      const text = buildInboundUserContextPrefix(
-        {
-          ChatType: "group",
-          MessageSid: "msg-with-user-tz",
-          Timestamp: Date.UTC(2026, 2, 19, 0, 0),
-        } as TemplateContext,
-        {
-          timezone: "user",
-          userTimezone: "Asia/Tokyo",
-        },
-      );
+      const at = (envelope?: { timezone: string }) =>
+        parseConversationInfoPayload(
+          buildInboundUserContextPrefix(
+            {
+              ChatType: "group",
+              MessageSid: "msg-with-user-tz",
+              Timestamp: Date.UTC(2026, 2, 19, 0, 0),
+            } as TemplateContext,
+            envelope,
+          ),
+        )["timestamp"];
 
-      const conversationInfo = parseConversationInfoPayload(text);
-      expect(conversationInfo["timestamp"]).toBe("Thu 2026-03-19 09:00 GMT+9");
+      expect(at({ timezone: "Asia/Tokyo" })).toBe("Thu 2026-03-19 09:00 GMT+9");
+      expect(at()).toBe("Thu 2026-03-19T00:00Z");
     });
   });
 

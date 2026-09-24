@@ -63,7 +63,10 @@ async function processTwitchMessage(params: {
     channel: "Twitch",
     from: message.displayName ?? message.username,
     timestamp: message.timestamp?.getTime(),
-    envelope: core.channel.reply.resolveEnvelopeFormatOptions(cfg),
+    envelope: core.channel.reply.resolveEnvelopeFormatOptions(cfg, {
+      agentId: route.agentId,
+      sessionKey: route.sessionKey,
+    }),
     body: rawBody,
   });
 

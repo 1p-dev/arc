@@ -1203,6 +1203,10 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     });
 
     const textWithId = `${bodyText}\n[mattermost message id: ${post.id ?? "unknown"} channel: ${channelId}]`;
+    const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(cfg, {
+      agentId: route.agentId,
+      sessionKey,
+    });
     const body = core.channel.reply.formatInboundEnvelope({
       channel: "Mattermost",
       from: fromLabel,
@@ -1210,6 +1214,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       body: textWithId,
       chatType,
       sender: { name: senderName, id: senderId },
+      envelope: envelopeOptions,
     });
     let combinedBody = body;
     if (historyKey) {
@@ -1226,6 +1231,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
             body: `${entry.body}${entry.messageId ? ` [id:${entry.messageId} channel:${channelId}]` : ""}`,
             chatType,
             senderLabel: entry.sender,
+            envelope: envelopeOptions,
           }),
       });
     }

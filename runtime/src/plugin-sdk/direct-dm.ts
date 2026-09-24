@@ -194,6 +194,7 @@ type DirectDmRuntime = {
     reply: {
       resolveEnvelopeFormatOptions: (
         cfg: EasyConfig,
+        turn?: import("../auto-reply/envelope.js").EnvelopeTurn,
       ) => ReturnType<typeof import("../auto-reply/envelope.js").resolveEnvelopeFormatOptions>;
       formatAgentEnvelope: typeof import("../auto-reply/envelope.js").formatAgentEnvelope;
       finalizeInboundContext: typeof import("../auto-reply/reply/inbound-context.js").finalizeInboundContext;

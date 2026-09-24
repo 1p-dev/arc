@@ -487,7 +487,10 @@ async function processMessage(
     isGroup,
     senderId,
   });
-  const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(config);
+  const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(config, {
+    agentId: route.agentId,
+    sessionKey: inboundSessionKey,
+  });
   const previousTimestamp = core.channel.session.readSessionUpdatedAt({
     storePath,
     sessionKey: inboundSessionKey,

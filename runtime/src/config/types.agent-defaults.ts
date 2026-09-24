@@ -154,7 +154,9 @@ export type AgentDefaultsConfig = {
   /** Time format in system prompt: auto (OS preference), 12-hour, or 24-hour. */
   timeFormat?: "auto" | "12" | "24";
   /**
-   * Envelope timestamp timezone: "utc" (default), "local", "user", or an IANA timezone string.
+   * Envelope timestamp timezone: "utc" pins UTC; any other value, or none, prints
+   * the operator's zone (their contact card) for their own agents and UTC for the
+   * rest, never the host's (`auto-reply/envelope.ts`).
    */
   envelopeTimezone?: string;
   /**

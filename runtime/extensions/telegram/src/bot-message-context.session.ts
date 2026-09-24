@@ -117,7 +117,7 @@ export async function buildTelegramInboundContextPayload(params: {
   const storePath = resolveStorePath(cfg.session?.store, {
     agentId: route.agentId,
   });
-  const envelopeOptions = resolveEnvelopeFormatOptions(cfg);
+  const envelopeOptions = resolveEnvelopeFormatOptions(cfg, { agentId: route.agentId, sessionKey: route.sessionKey });
   const previousTimestamp = readSessionUpdatedAt({
     storePath,
     sessionKey: route.sessionKey,
