@@ -23,14 +23,21 @@
  */
 
 import { describe, expect, it } from "vitest";
-import {
-  ANTHROPIC_TOKENIZER_4_7_PLUS,
-  ANTHROPIC_TOKENIZER_PRE_4_7,
-  OPENAI_TOKENIZER_O200K,
-} from "../../catalog/curated-models.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { estimateTokensFromChars } from "../../sessions/tokenizer-calibration.js";
 import { annotateIncomingTeamChatMessagesForModel } from "./team-chat-model-context.js";
+
+// The estimator's seeded families, read from the rows that name them, found by
+// role: Anthropic's recommended row (the 4.7+ tokenizer, the densest), an
+// Anthropic row on its other tokenizer, and OpenAI's recommended row.
+const ANTHROPIC_RECOMMENDED_FAMILY = realCatalogue.recommended("anthropic").row.tokenizerFamily ?? "";
+const ANTHROPIC_OTHER_FAMILY =
+  realCatalogue.where(
+    "an anthropic row on its other tokenizer family",
+    (row) => row.provider === "anthropic" && row.tokenizerFamily !== ANTHROPIC_RECOMMENDED_FAMILY,
+  ).row.tokenizerFamily ?? "";
+const OPENAI_FAMILY = realCatalogue.recommended("openai").row.tokenizerFamily ?? "";
 
 type Message = Record<string, unknown>;
 
@@ -127,20 +134,20 @@ describe("the cost of the unconditional team-chat annotator", () => {
     const cost = (turns: number, family: string, fromAgentId = SHORT_ID) =>
       estimateTokensFromChars(charsAddedByAnnotator(turns, fromAgentId), family);
 
-    expect(cost(1, ANTHROPIC_TOKENIZER_4_7_PLUS)).toBe(22);
-    expect(cost(10, ANTHROPIC_TOKENIZER_4_7_PLUS)).toBe(214);
-    expect(cost(50, ANTHROPIC_TOKENIZER_4_7_PLUS)).toBe(1_069);
+    expect(cost(1, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(22);
+    expect(cost(10, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(214);
+    expect(cost(50, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(1_069);
 
-    expect(cost(1, ANTHROPIC_TOKENIZER_PRE_4_7)).toBe(15);
-    expect(cost(10, ANTHROPIC_TOKENIZER_PRE_4_7)).toBe(148);
-    expect(cost(50, ANTHROPIC_TOKENIZER_PRE_4_7)).toBe(739);
+    expect(cost(1, ANTHROPIC_OTHER_FAMILY)).toBe(15);
+    expect(cost(10, ANTHROPIC_OTHER_FAMILY)).toBe(148);
+    expect(cost(50, ANTHROPIC_OTHER_FAMILY)).toBe(739);
 
-    expect(cost(1, OPENAI_TOKENIZER_O200K)).toBe(16);
-    expect(cost(10, OPENAI_TOKENIZER_O200K)).toBe(155);
-    expect(cost(50, OPENAI_TOKENIZER_O200K)).toBe(775);
+    expect(cost(1, OPENAI_FAMILY)).toBe(16);
+    expect(cost(10, OPENAI_FAMILY)).toBe(155);
+    expect(cost(50, OPENAI_FAMILY)).toBe(775);
 
     // The longest realistic sender id, worst family, fifty replayed turns.
-    expect(cost(50, ANTHROPIC_TOKENIZER_4_7_PLUS, LONG_ID)).toBe(1_259);
+    expect(cost(50, ANTHROPIC_RECOMMENDED_FAMILY, LONG_ID)).toBe(1_259);
   });
 
   it("is byte-stable across requests, which is what keeps it a cache read", () => {
@@ -234,7 +241,7 @@ describe("the cost of a shared chat's tags", () => {
     const tags = added - 10 * 2;
     expect(OLD_TAGS).toBe(1_025);
     expect(tags).toBe(344);
-    expect(estimateTokensFromChars(OLD_TAGS, ANTHROPIC_TOKENIZER_4_7_PLUS)).toBe(354);
-    expect(estimateTokensFromChars(tags, ANTHROPIC_TOKENIZER_4_7_PLUS)).toBe(119);
+    expect(estimateTokensFromChars(OLD_TAGS, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(354);
+    expect(estimateTokensFromChars(tags, ANTHROPIC_RECOMMENDED_FAMILY)).toBe(119);
   });
 });

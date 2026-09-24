@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
-import {
-  ANTHROPIC_TOKENIZER_4_7_PLUS,
-  ANTHROPIC_TOKENIZER_PRE_4_7,
-  CURATED,
-  curatedTokenizerFamily,
-  sharesTokenizerFamily,
-} from "./curated-models.js";
+import { CURATED, curatedTokenizerFamily, sharesTokenizerFamily } from "./curated-models.js";
 
 describe("tokenizer family catalogue invariants", () => {
   const allRows = Object.values(CURATED).flat();
@@ -18,15 +12,16 @@ describe("tokenizer family catalogue invariants", () => {
     }
   });
 
-  it("every Anthropic row is on one side of the Opus 4.7 split", () => {
-    // Anthropic is the one provider we KNOW ships two tokenizers, so a row on a
-    // third family would silently stop transferring measurements to and from
-    // every sibling. See dev-skills/models-runbook.
+  it("puts every Anthropic row on one side of the Opus 4.7 split", () => {
+    // Anthropic is the one provider we KNOW ships two tokenizers, so its rows
+    // name at most two families: a row on a third would silently stop
+    // transferring measurements to and from every sibling. See
+    // dev-skills/models-runbook. The families are the rows' own names.
     const anthropicRows = allRows.filter((row) => row.provider === "anthropic");
     expect(anthropicRows.length).toBeGreaterThan(0);
-    for (const row of anthropicRows) {
-      expect([ANTHROPIC_TOKENIZER_PRE_4_7, ANTHROPIC_TOKENIZER_4_7_PLUS]).toContain(row.tokenizerFamily);
-    }
+    const families = new Set(anthropicRows.map((row) => row.tokenizerFamily));
+    expect(families.size).toBeGreaterThan(0);
+    expect(families.size).toBeLessThanOrEqual(2);
   });
 
   it("shares a family between two rows exactly when they name the same one", () => {

@@ -1,43 +1,57 @@
 import { describe, expect, it } from "vitest";
-import {
-  ANTHROPIC_TOKENIZER_4_7_PLUS,
-  ANTHROPIC_TOKENIZER_PRE_4_7,
-  curatedTokenizerFamily,
-} from "../catalog/curated-models.js";
+import { type ModelHandle, realCatalogue } from "../../test/helpers/models.js";
+import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import { admissionTokens, describeThreadSize, type ModelRef, resolveThreadSize } from "./thread-size.js";
 
-const HAIKU_4_5: ModelRef = { provider: "anthropic", model: "claude-haiku-4-5-20251001" };
-const SONNET_5: ModelRef = { provider: "anthropic", model: "claude-sonnet-5" };
-const OPUS_5_5: ModelRef = { provider: "anthropic", model: "claude-opus-5-5" };
+// The rows are found by what these cases need: two Anthropic rows that share a
+// tokenizer family, and one on Anthropic's other family. (Anthropic ships two
+// tokenizers, split at Opus 4.7; a measurement on one side is invalid on the other.)
+const anthropicRows = realCatalogue.all().filter((model) => model.provider === "anthropic");
+const SHARED = realCatalogue.where(
+  "an anthropic row that shares its tokenizer family with another",
+  (row) =>
+    row.provider === "anthropic" &&
+    anthropicRows.some((other) => other.id !== row.id && other.row.tokenizerFamily === row.tokenizerFamily),
+);
+const SHARED_SIBLING = realCatalogue.where(
+  "a second anthropic row in that tokenizer family",
+  (row) => row.provider === "anthropic" && row.id !== SHARED.id && row.tokenizerFamily === SHARED.row.tokenizerFamily,
+);
+const OTHER_FAMILY = realCatalogue.where(
+  "an anthropic row on the other tokenizer family",
+  (row) => row.provider === "anthropic" && row.tokenizerFamily !== SHARED.row.tokenizerFamily,
+);
+const OPENAI = realCatalogue.recommended("openai");
+const ref = (model: ModelHandle): ModelRef => ({ provider: model.provider, model: model.id });
+const MEASURED_ON = ref(SHARED);
+const SAME_FAMILY_TARGET = ref(SHARED_SIBLING);
+const OTHER_FAMILY_TARGET = ref(OTHER_FAMILY);
+const SHARED_FAMILY = SHARED.row.tokenizerFamily ?? "";
+const OTHER_FAMILY_NAME = OTHER_FAMILY.row.tokenizerFamily ?? "";
 
 describe("resolveThreadSize", () => {
-  // These cases only mean what they say while the catalogue keeps Sonnet 5 and
-  // Opus 5.5 in one tokenizer family and Haiku 4.5 in another. Sonnet 4.6 used to
-  // be the second pre-4.7 row and was pulled from the active catalogue on
-  // 2026-08-09, which turned the same-family case below into a mismatch with no
-  // signal about why. Assert the fixture facts so a future catalogue move fails
-  // here first, naming the cause.
   it("pins the tokenizer families the rest of these cases assume", () => {
-    expect(curatedTokenizerFamily(HAIKU_4_5.provider, HAIKU_4_5.model)).toBe(ANTHROPIC_TOKENIZER_PRE_4_7);
-    expect(curatedTokenizerFamily(SONNET_5.provider, SONNET_5.model)).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
-    expect(curatedTokenizerFamily(OPUS_5_5.provider, OPUS_5_5.model)).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
+    expect(curatedTokenizerFamily(MEASURED_ON.provider, MEASURED_ON.model)).toBe(SHARED_FAMILY);
+    expect(curatedTokenizerFamily(SAME_FAMILY_TARGET.provider, SAME_FAMILY_TARGET.model)).toBe(SHARED_FAMILY);
+    expect(curatedTokenizerFamily(OTHER_FAMILY_TARGET.provider, OTHER_FAMILY_TARGET.model)).toBe(OTHER_FAMILY_NAME);
+    expect(OTHER_FAMILY_NAME).not.toBe(SHARED_FAMILY);
   });
 
   it("returns a measured size within one tokenizer family", () => {
     // Two different models, one family: the measurement carries.
     const size = resolveThreadSize({
-      measurement: { tokens: 287_164, measuredOn: SONNET_5 },
-      target: OPUS_5_5,
+      measurement: { tokens: 287_164, measuredOn: MEASURED_ON },
+      target: SAME_FAMILY_TARGET,
     });
     expect(size.kind).toBe("measured");
-    expect(size).toMatchObject({ tokens: 287_164, family: ANTHROPIC_TOKENIZER_4_7_PLUS });
+    expect(size).toMatchObject({ tokens: 287_164, family: SHARED_FAMILY });
     expect(admissionTokens(size)).toBe(287_164);
   });
 
   it("returns a measured size for the very model that produced it", () => {
     const size = resolveThreadSize({
-      measurement: { tokens: 287_164, measuredOn: SONNET_5 },
-      target: SONNET_5,
+      measurement: { tokens: 287_164, measuredOn: MEASURED_ON },
+      target: MEASURED_ON,
     });
     expect(size).toMatchObject({ kind: "measured", tokens: 287_164 });
   });
@@ -47,15 +61,15 @@ describe("resolveThreadSize", () => {
     // reusing it for Haiku 4.5 refused a switch the thread would have fit,
     // because Haiku counts the same conversation at roughly 199k.
     const size = resolveThreadSize({
-      measurement: { tokens: 288_090, measuredOn: SONNET_5 },
-      target: HAIKU_4_5,
+      measurement: { tokens: 288_090, measuredOn: MEASURED_ON },
+      target: OTHER_FAMILY_TARGET,
     });
     expect(size).toMatchObject({
       kind: "unknown",
       reason: "tokenizer_family_mismatch",
       measuredTokens: 288_090,
-      measuredFamily: "anthropic-4.7+",
-      targetFamily: "anthropic-pre-4.7",
+      measuredFamily: SHARED_FAMILY,
+      targetFamily: OTHER_FAMILY_NAME,
     });
     // The whole point: nothing may refuse on this number.
     expect(admissionTokens(size)).toBeUndefined();
@@ -63,16 +77,16 @@ describe("resolveThreadSize", () => {
 
   it("blocks the mismatch in both directions", () => {
     const upgrade = resolveThreadSize({
-      measurement: { tokens: 190_631, measuredOn: HAIKU_4_5 },
-      target: OPUS_5_5,
+      measurement: { tokens: 190_631, measuredOn: OTHER_FAMILY_TARGET },
+      target: SAME_FAMILY_TARGET,
     });
     expect(upgrade).toMatchObject({ kind: "unknown", reason: "tokenizer_family_mismatch" });
   });
 
   it("treats a cross-provider measurement as unknown", () => {
     const size = resolveThreadSize({
-      measurement: { tokens: 120_000, measuredOn: { provider: "openai", model: "gpt-5.4" } },
-      target: SONNET_5,
+      measurement: { tokens: 120_000, measuredOn: ref(OPENAI) },
+      target: MEASURED_ON,
     });
     expect(size).toMatchObject({ kind: "unknown", reason: "tokenizer_family_mismatch" });
   });
@@ -83,7 +97,7 @@ describe("resolveThreadSize", () => {
     // what produced the stored number.
     const size = resolveThreadSize({
       measurement: { tokens: 191_646 },
-      target: HAIKU_4_5,
+      target: OTHER_FAMILY_TARGET,
     });
     expect(size).toMatchObject({
       kind: "unknown",
@@ -97,8 +111,8 @@ describe("resolveThreadSize", () => {
     // Live 2026-08-04: this sentinel reached a capacity message as
     // "~9007199254.7M tokens".
     const size = resolveThreadSize({
-      measurement: { tokens: Number.MAX_SAFE_INTEGER, measuredOn: HAIKU_4_5 }, // secret-scan-ok
-      target: HAIKU_4_5,
+      measurement: { tokens: Number.MAX_SAFE_INTEGER, measuredOn: OTHER_FAMILY_TARGET }, // secret-scan-ok
+      target: OTHER_FAMILY_TARGET,
     });
     expect(size).toMatchObject({ kind: "unknown", reason: "saturated_measurement" });
     expect(admissionTokens(size)).toBeUndefined();
@@ -108,11 +122,11 @@ describe("resolveThreadSize", () => {
     for (const measurement of [
       undefined,
       null,
-      { tokens: Number.NaN, measuredOn: HAIKU_4_5 },
-      { tokens: -1, measuredOn: HAIKU_4_5 },
-      { tokens: Number.POSITIVE_INFINITY, measuredOn: HAIKU_4_5 }, // secret-scan-ok
+      { tokens: Number.NaN, measuredOn: OTHER_FAMILY_TARGET },
+      { tokens: -1, measuredOn: OTHER_FAMILY_TARGET },
+      { tokens: Number.POSITIVE_INFINITY, measuredOn: OTHER_FAMILY_TARGET }, // secret-scan-ok
     ]) {
-      const size = resolveThreadSize({ measurement, target: HAIKU_4_5 });
+      const size = resolveThreadSize({ measurement, target: OTHER_FAMILY_TARGET });
       expect(size, JSON.stringify(measurement)).toMatchObject({
         kind: "unknown",
         reason: "no_measurement",
@@ -124,8 +138,8 @@ describe("resolveThreadSize", () => {
     // A genuine zero is evidence (a fresh thread really is empty) and must not
     // be conflated with "we do not know".
     const size = resolveThreadSize({
-      measurement: { tokens: 0, measuredOn: HAIKU_4_5 },
-      target: HAIKU_4_5,
+      measurement: { tokens: 0, measuredOn: OTHER_FAMILY_TARGET },
+      target: OTHER_FAMILY_TARGET,
     });
     expect(size).toMatchObject({ kind: "measured", tokens: 0 });
     expect(admissionTokens(size)).toBe(0);
@@ -135,18 +149,18 @@ describe("resolveThreadSize", () => {
     expect(
       describeThreadSize(
         resolveThreadSize({
-          measurement: { tokens: 1_000, measuredOn: SONNET_5 },
-          target: OPUS_5_5,
+          measurement: { tokens: 1_000, measuredOn: MEASURED_ON },
+          target: SAME_FAMILY_TARGET,
         }),
       ),
-    ).toContain("measured 1000 tokens on anthropic/claude-sonnet-5");
+    ).toContain(`measured 1000 tokens on ${MEASURED_ON.provider}/${MEASURED_ON.model}`);
     expect(
       describeThreadSize(
         resolveThreadSize({
-          measurement: { tokens: 288_090, measuredOn: SONNET_5 },
-          target: HAIKU_4_5,
+          measurement: { tokens: 288_090, measuredOn: MEASURED_ON },
+          target: OTHER_FAMILY_TARGET,
         }),
       ),
-    ).toBe("unknown: tokenizer_family_mismatch, measured 288090 (anthropic-4.7+ -> anthropic-pre-4.7)");
+    ).toBe(`unknown: tokenizer_family_mismatch, measured 288090 (${SHARED_FAMILY} -> ${OTHER_FAMILY_NAME})`);
   });
 });

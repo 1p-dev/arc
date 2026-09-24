@@ -145,23 +145,6 @@ export type {
 export { DEFAULT_PURPOSES, EFFORT_LEVEL_ORDER, HARNESS_NAME_KEYS } from "./catalogue-format.js";
 
 /**
- * Anthropic's two tokenizer generations. The split is at Opus 4.7: 4.7 and
- * later count the same text materially higher than the 4.6/4.5 line, so a
- * prompt measurement taken on one side is invalid on the other. See the
- * `tokenizerFamily` field doc on CuratedModel. The rows name these families in
- * the catalogue files; the constants remain for code that compares against them.
- */
-export const ANTHROPIC_TOKENIZER_PRE_4_7 = "anthropic-pre-4.7";
-/**
- * OpenAI GPT-5.x direct and Codex transports share the o200k tokenizer, so a
- * measurement taken on one is exact for the other. It makes openai<->openai-codex
- * model switches TRUSTED for compaction source fit (same real tokenizer), and
- * gives the calibration table a family key.
- */
-export const OPENAI_TOKENIZER_O200K = "openai-o200k";
-export const ANTHROPIC_TOKENIZER_4_7_PLUS = "anthropic-4.7+";
-
-/**
  * Compat as PROJECTED to dispatch: the authored overrides plus whatever is
  * derived from the row's capability grades. Deliberately NOT authorable --
  * `supportsTools` has exactly one declared home, `capabilities["tool-use"]`, so
