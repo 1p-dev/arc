@@ -103,3 +103,27 @@ describe("sidebar pin state (#766)", () => {
   });
 });
 
+describe("pinned order across scopes (#761)", () => {
+  // A chat pinned under one project is not in the All projects order, which
+  // is a separate preference. It used to rank after every ordered pin, so with
+  // six or more ordered pins it sat below the "Show" cut and looked missing.
+  it("puts a pin the stored order does not know above the ordered pins", () => {
+    const ordered = ["a", "b", "c", "d", "e", "f"].map(chat);
+    const pinnedElsewhere = chat("pinned-in-a-project");
+    const { result } = renderPinning({
+      serverPinnedSessions: [ordered[3], pinnedElsewhere, ...ordered.slice(0, 3), ...ordered.slice(4)],
+      sessions: [],
+      pinnedOrder: ["a", "b", "c", "d", "e", "f", "unpinned-long-ago"],
+    });
+
+    expect(result.current.pinnedSessions.map((row) => row.key)).toEqual([
+      "pinned-in-a-project",
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+    ]);
+  });
+});
