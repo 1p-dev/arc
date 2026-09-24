@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 111,
+  "revision": 112,
   "news": null,
   "providers": [
     {
@@ -113,6 +113,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "modelstudio-api",
       "sha256": "3e67c3e44f01c5f04786e8f5eb0dbc9616f404894fa844704a417acb7e126732",
       "url": "modelstudio-api.3e67c3e44f01c5f0.json"
+    },
+    {
+      "id": "nvidia",
+      "sha256": "3c380582f39cdf1af8e74db170367e2869d1bd777d4a5e50b8db79652c0a71a0",
+      "url": "nvidia.3c380582f39cdf1a.json"
     }
   ]
 }
@@ -4187,6 +4192,341 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   ],
   "superseded": {
     "qwen3.7-max": "qwen3.8-max"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  nvidia: `{
+  "provider": "nvidia",
+  "account": {
+    "billingNote": "NVIDIA's hosted API is a free trial: for evaluation and prototyping only, not production use, and rate-limited (about 40 requests a minute)."
+  },
+  "models": [
+    {
+      "id": "nvidia/nemotron-3-ultra-550b-a55b",
+      "name": "Nemotron 3 Ultra 550B",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "nvidia/nemotron-3-ultra-550b-a55b",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
+      },
+      "releasedAt": "2026-06-04",
+      "tokenUsage": "high",
+      "tagline": "NVIDIA's flagship open agentic model, 1M context",
+      "description": "Nemotron 3 Ultra (4 Jun 2026): NVIDIA's 550B-parameter (55B active) hybrid Mamba-Transformer mixture-of-experts, with a 1M-token context, tool calling and reasoning on by default, built for complex agentic workflows and coding. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "nvidia/nemotron-3-super-120b-a12b",
+      "name": "Nemotron 3 Super 120B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "nvidia/nemotron-3-super-120b-a12b",
+      "capabilities": {
+        "agentic": "limited",
+        "coding": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
+      },
+      "releasedAt": "2026-03-11",
+      "tokenUsage": "average",
+      "tagline": "NVIDIA's efficient open agentic model",
+      "description": "Nemotron 3 Super (11 Mar 2026): NVIDIA's 120B-parameter (12B active) hybrid Mamba-Transformer mixture-of-experts, with a 1M-token context, tool calling and reasoning on by default. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "name": "Nemotron 3.5 Lightning 30B",
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-08-11",
+      "tokenUsage": "low",
+      "tagline": "NVIDIA's fastest small agentic model",
+      "description": "Nemotron 3.5 Lightning (11 Aug 2026): NVIDIA's fast 30B-parameter (3B active) mixture-of-experts with a 1M-token context and tool calling, for specialised agentic tasks. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "name": "Nemotron 3 Nano Omni 30B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
+      },
+      "releasedAt": "2026-04-28",
+      "tokenUsage": "low",
+      "tagline": "NVIDIA's small omni-modal reasoning model",
+      "description": "Nemotron 3 Nano Omni (28 Apr 2026): NVIDIA's 30B-parameter (3B active) omni-modal reasoning model that reads images, video, speech and text, with a 256K-token context and tool calling. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "moonshotai/kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "moonshotai/kimi-k3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the endpoint's default effort."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 2.8T multimodal flagship, free trial",
+      "description": "Kimi K3 (16 Jul 2026) on NVIDIA: Moonshot AI's 2.8T-parameter multimodal mixture-of-experts for long-horizon coding and agentic tool use, with a 1M-token context and always-on thinking. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "deepseek-ai/deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "deepseek-ai/deepseek-v4.1-flash",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the endpoint's default; this endpoint's thinking switch is not wired yet."
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's multimodal agent model, free trial",
+      "description": "DeepSeek V4.1 Flash (10 Sep 2026) on NVIDIA: DeepSeek's 552B mixture-of-experts with native vision, a 1M-token context and tool calling. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "z-ai/glm-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "z-ai/glm-5.3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Thinks at the endpoint's default effort, max."
+      },
+      "releasedAt": "2026-08-27",
+      "tokenUsage": "high",
+      "tagline": "Z.ai's coding and agent flagship, free trial",
+      "description": "GLM-5.3 (27 Aug 2026) on NVIDIA: Z.ai's 753B-parameter text mixture-of-experts for complex coding and long-horizon agentic work, with a 1M-token context, reasoning and tool calling. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "z-ai/glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "z-ai/glm-5.3-flash",
+      "capabilities": {
+        "agentic": "limited",
+        "coding": "limited"
+      },
+      "effort": {
+        "levels": [
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Thinks at the endpoint's default effort, max."
+      },
+      "releasedAt": "2026-08-25",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's efficient multimodal model, free trial",
+      "description": "GLM-5.3 Flash (25 Aug 2026) on NVIDIA: Z.ai's 320B-parameter (18B active) multimodal mixture-of-experts with a 1M-token context, reasoning and tool calling. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "google/gemma-4-31b-it",
+      "name": "Gemma 4 31B",
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "google/gemma-4-31b-it",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-04-02",
+      "tokenUsage": "low",
+      "tagline": "Google's open 31B multimodal model, free trial",
+      "description": "Gemma 4 31B (2 Apr 2026) on NVIDIA: Google DeepMind's dense 31B open multimodal model for text, image and video understanding, coding and function calling, with a 256K-token context. Free on NVIDIA's trial API."
+    }
+  ],
+  "superseded": {
+    "nvidia/llama-3.1-nemotron-70b-instruct": "nvidia/nemotron-3-super-120b-a12b",
+    "meta/llama-3.3-70b-instruct": "nvidia/nemotron-3-super-120b-a12b",
+    "nvidia/mistral-nemo-minitron-8b-8k-instruct": "nvidia/nemotron-3.5-lightning-30b-a3b"
   },
   "removed": [],
   "disabled": []

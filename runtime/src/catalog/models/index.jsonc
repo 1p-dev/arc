@@ -21,7 +21,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 111,
+  "revision": 112,
   "news": null,
   "providers": [
     "anthropic",
@@ -44,5 +44,6 @@
     "deepseek",
     "modelstudio",
     "modelstudio-api",
+    "nvidia",
   ],
 }

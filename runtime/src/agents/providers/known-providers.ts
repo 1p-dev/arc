@@ -320,6 +320,31 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       docsUrl: "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
     },
   },
+  // NVIDIA (build.nvidia.com), a free trial API. curated:true: its models are
+  // the catalogue's nvidia rows (catalog/models/nvidia.jsonc), registered by the
+  // generic curated gate; the trial caveat is the catalogue's billingNote. A key
+  // comes from any model page's Get API Key button
+  // (https://docs.api.nvidia.com/nim/docs/api-quickstart).
+  nvidia: {
+    id: "nvidia",
+    displayName: "NVIDIA",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    curated: true,
+    envVars: ["NVIDIA_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Hosted open models on NVIDIA's API",
+      keyPlaceholder: "nvapi-...",
+      keyHelp: {
+        url: "https://build.nvidia.com",
+        linkText: "Get an NVIDIA API key",
+        hint: "Open any model page and click Get API Key.",
+      },
+      docsUrl: "https://docs.api.nvidia.com/",
+    },
+  },
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",

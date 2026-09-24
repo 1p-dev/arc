@@ -46,6 +46,7 @@ export type BuiltInAuthChoice =
   | "qwen-portal"
   | "xai-api-key"
   | "mistral-api-key"
+  | "nvidia-api-key"
   | "volcengine-api-key"
   | "byteplus-api-key"
   | "qianfan-api-key"
@@ -76,6 +77,7 @@ export type BuiltInAuthChoiceGroupId =
   | "synthetic"
   | "venice"
   | "mistral"
+  | "nvidia"
   | "qwen"
   | "together"
   | "huggingface"
@@ -121,6 +123,7 @@ export type OnboardOptions = {
   deepseekApiKey?: string;
   openaiApiKey?: string;
   mistralApiKey?: string;
+  nvidiaApiKey?: string;
   openrouterApiKey?: string;
   kilocodeApiKey?: string;
   litellmApiKey?: string;
