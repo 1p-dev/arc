@@ -119,6 +119,12 @@ describe("defaultFor", () => {
     expect(expected.length).toBeGreaterThan(0);
     expect(curatedDefaultsFor("image-description")).toEqual(expected);
   });
+
+  it("keeps each purpose's default apart: a provider's web-search default is its own row", () => {
+    expect(curatedDefaultFor(small().provider, "web-search")).toBe(small().id);
+    expect(curatedDefaultFor(small().provider, "image-description")).toBe(named().id);
+    expect(curatedDefaultFor(fixtureModel("api-flagship").provider, "web-search")).toBeUndefined();
+  });
 });
 
 describe("harness names", () => {

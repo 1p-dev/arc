@@ -84,8 +84,12 @@ const INPUT_KINDS = ["text", "image", "document"] as const;
  * What a row can be the provider's default FOR (`defaultFor`): the model that
  * does that job when the operator has named none. At most one row per provider
  * per purpose.
+ * - `image-description`: describing an image; the row takes image input.
+ * - `web-search`: the provider's own web search tool (Gemini grounding with
+ *   Google Search, xAI's web_search tool, Kimi's $web_search); the row is one
+ *   the provider documents for that tool, and it dispatches (has `api`).
  */
-export const DEFAULT_PURPOSES = ["image-description"] as const;
+export const DEFAULT_PURPOSES = ["image-description", "web-search"] as const;
 export type DefaultPurpose = (typeof DEFAULT_PURPOSES)[number];
 
 /**
@@ -771,6 +775,9 @@ function checkNamingFields(value: Record<string, unknown>, label: string, errors
       }
       if (purposes.includes("image-description") && !(Array.isArray(value.input) && value.input.includes("image"))) {
         errors.push(`${label} is a default for image-description but takes no image input`);
+      }
+      if (purposes.includes("web-search") && value.api === undefined) {
+        errors.push(`${label} is a default for web-search but has no api to be sent on`);
       }
     }
   }

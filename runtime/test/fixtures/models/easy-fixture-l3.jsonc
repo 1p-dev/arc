@@ -39,6 +39,8 @@
       "name": "Fixture Named Small",
       // The two harnesses name the same tier differently, as acpx and the Claude CLI do.
       "harnessNames": { "claude": "fixture-tier-default", "claude-cli": "fixture-tier-small" },
+      // A second purpose, on a different row from the image-description default.
+      "defaultFor": ["web-search"],
       "api": "openai-completions",
       "reasoning": false,
       "input": ["text"],

@@ -204,7 +204,7 @@ describe("the naming fields", () => {
       [{ alias: "Fixture" }, "alias must be one lowercase word"],
       [{ alias: "fixture/top" }, "alias must be one lowercase word"],
       [{ alias: "fixture-top[high]" }, "alias must be one lowercase word"],
-      [{ defaultFor: ["compaction"] }, "defaultFor[0] must be one of image-description"],
+      [{ defaultFor: ["compaction"] }, "defaultFor[0] must be one of image-description, web-search"],
       [{ defaultFor: ["image-description", "image-description"] }, "defaultFor repeats a purpose"],
       [{ harnessNames: {} }, "harnessNames must be a non-empty object"],
       [{ harnessNames: { codex: "x" } }, 'harnessNames: unknown field "codex"'],
@@ -227,6 +227,16 @@ describe("the naming fields", () => {
     expect(errorsOf(providerFile({ models: [textOnly] }))).toEqual([
       "fixture-provider.models[0] (fixture-flagship) is a default for image-description but takes no image input",
     ]);
+  });
+
+  it("takes web-search as a purpose, only on a row that dispatches", () => {
+    const searcher = chatRow("fixture-flagship", { recommended: true, defaultFor: ["web-search"] });
+    const accepted = read(providerFile({ models: [searcher] }));
+    expect(accepted.ok ? [] : accepted.errors).toEqual([]);
+    const { api: _api, ...noApi } = searcher as Record<string, unknown>;
+    expect(errorsOf(providerFile({ models: [noApi] }))).toContain(
+      "fixture-provider.models[0] (fixture-flagship) is a default for web-search but has no api to be sent on",
+    );
   });
 
   it("gives every name on a provider one owner, ignoring case", () => {
