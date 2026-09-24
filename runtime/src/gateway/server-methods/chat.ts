@@ -1670,9 +1670,13 @@ export const chatHandlers: GatewayRequestHandlers = {
         ownerConnId: normalizeOptionalText(client?.connId),
         ownerDeviceId: normalizeOptionalText(client?.connect?.device?.id),
       });
+      // The answer names the chat by the key it is filed under, as the remote
+      // and harness answers do: a client that sent a bare key (`main`,
+      // `acp-bridge:<uuid>`) learns the key this run's events will carry.
       const ackPayload = {
         runId: clientRunId,
         status: "started" as const,
+        sessionKey,
       };
       traceChat("chat.send.acknowledged", {
         sessionKey,

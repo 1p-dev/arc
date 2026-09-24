@@ -467,9 +467,14 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         }),
       );
     });
-    expect(respond).toHaveBeenCalledWith(true, { runId: "idem-steer-rejected", status: "started" }, undefined, {
-      runId: "idem-steer-rejected",
-    });
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      { runId: "idem-steer-rejected", status: "started", sessionKey: "main" },
+      undefined,
+      {
+        runId: "idem-steer-rejected",
+      },
+    );
     await waitForAssertion(() => {
       expect(context.dedupe.has("chat:idem-steer-rejected")).toBe(true);
     });

@@ -8,7 +8,10 @@ import { AcpGatewayAgent } from "../acp/translator.js";
 import { createAcpConnection } from "../acp/translator.test-helpers.js";
 import type { GetReplyOptions } from "../auto-reply/types.js";
 import { resolveSessionEntryByKey } from "../config/sessions.js";
+import { emitAgentEvent, registerAgentRunContext } from "../infra/agent-events.js";
+import { rawDataToString } from "../infra/ws.js";
 import type { GatewayClient } from "./client.js";
+import type { EventFrame } from "./protocol/index.js";
 import { __setMaxChatHistoryMessagesBytesForTest } from "./server-constants.js";
 import {
   connectOk,
@@ -22,7 +25,9 @@ import {
   writeSessionStore,
 } from "./test-helpers.js";
 
-installGatewayTestHooks({ scope: "suite" });
+// Full boot: the ACP bridge cases read a run's reply from the chat events the
+// agent event listener turns it into, and the minimal boot skips that listener.
+installGatewayTestHooks({ scope: "suite", minimalGateway: false });
 const FAST_WAIT_OPTS = { timeout: 250, interval: 2 } as const;
 
 const sendReq = (ws: { send: (payload: string) => void }, id: string, method: string, params: unknown) => {
@@ -466,7 +471,11 @@ describe("the ACP bridge's own session key (#771)", () => {
    * request it makes is a real RPC, and a refusal reaches the bridge as the
    * error the gateway answered.
    */
-  function bridgeOn(ws: Awaited<ReturnType<typeof startServerWithClient>>["ws"], outcomes: RpcOutcome[]) {
+  function bridgeOn(
+    ws: Awaited<ReturnType<typeof startServerWithClient>>["ws"],
+    outcomes: RpcOutcome[],
+    connection = createAcpConnection(),
+  ) {
     const gateway = {
       request: async (method: string, params?: unknown) => {
         const res = await rpcReq(ws, method, params);
@@ -477,8 +486,65 @@ describe("the ACP bridge's own session key (#771)", () => {
         return res.payload;
       },
     } as unknown as GatewayClient;
-    return new AcpGatewayAgent(createAcpConnection(), gateway, { sessionStore: createInMemorySessionStore() });
+    const bridge = new AcpGatewayAgent(connection, gateway, { sessionStore: createInMemorySessionStore() });
+    // The gateway's events reach the bridge as they do from `GatewayClient`:
+    // each frame handed over as it is read, while an answer settles a promise.
+    ws.on("message", (data) => {
+      const frame = JSON.parse(rawDataToString(data)) as EventFrame;
+      if (frame.type === "event") {
+        void bridge.handleGatewayEvent(frame);
+      }
+    });
+    return bridge;
   }
+
+  test("a new session whose client names no key gets its first prompt's reply and stop reason", async () => {
+    await withGatewayChatHarness(async ({ ws, createSessionDir }) => {
+      await connectOk(ws);
+      const sessionDir = await createSessionDir();
+      await writeMainSessionStore();
+      // The run goes the way the embedded runner takes it: under the key the
+      // gateway handed the reply pipeline, streaming its text and ending.
+      const runKeys: string[] = [];
+      mockGetReplyFromConfigOnce(async (ctx, opts) => {
+        const runId = opts?.runId ?? "";
+        const sessionKey = String(ctx.SessionKey);
+        runKeys.push(sessionKey);
+        registerAgentRunContext(runId, { sessionKey });
+        opts?.onAgentRunStart?.(runId);
+        emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "start", startedAt: Date.now() } });
+        emitAgentEvent({ runId, stream: "assistant", data: { text: "pong", delta: "pong" } });
+        emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "end", endedAt: Date.now() } });
+        return undefined;
+      });
+
+      const outcomes: RpcOutcome[] = [];
+      const connection = createAcpConnection();
+      const bridge = bridgeOn(ws, outcomes, connection);
+      // No `_meta.sessionKey` and no `--session`: the bridge picks the key.
+      const { sessionId } = await bridge.newSession({ cwd: sessionDir, mcpServers: [] });
+      const prompted = bridge.prompt({
+        sessionId,
+        prompt: [{ type: "text", text: "Reply with the single word: pong." }],
+      });
+
+      // Before the fix the bridge waited on `acp-bridge:<uuid>` while the run's
+      // events named `agent:main:acp-bridge:<uuid>`, and this never settled.
+      const settled = await Promise.race([
+        prompted,
+        new Promise<"still pending">((resolve) => setTimeout(() => resolve("still pending"), 5_000)),
+      ]);
+      if (settled === "still pending") {
+        await bridge.cancel({ sessionId });
+      }
+      expect(settled).toEqual({ stopReason: "end_turn" });
+      expect(runKeys).toEqual([expect.stringMatching(/^agent:main:acp-bridge:[0-9a-f-]{36}$/)]);
+      expect(connection.__sessionUpdateMock).toHaveBeenCalledWith({
+        sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "pong" } },
+      });
+    });
+  });
 
   test("a new session whose client names no key is accepted by chat.send", async () => {
     await withGatewayChatHarness(async ({ ws, createSessionDir }) => {
@@ -505,8 +571,62 @@ describe("the ACP bridge's own session key (#771)", () => {
         error: undefined,
       });
 
+      // No agent run here, so the final is chat.send's own frame, which names
+      // the key the bridge sent rather than the canonical one.
+      await expect(prompted).resolves.toEqual({ stopReason: "end_turn" });
+    });
+  });
+
+  test("a first prompt stopped by the client stops the run it started", async () => {
+    await withGatewayChatHarness(async ({ ws, createSessionDir }) => {
+      await connectOk(ws);
+      const sessionDir = await createSessionDir();
+      await writeMainSessionStore();
+      let runAborted = false;
+      let runStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        runStarted = resolve;
+      });
+      mockGetReplyFromConfigOnce(async (ctx, opts) => {
+        const runId = opts?.runId ?? "";
+        registerAgentRunContext(runId, { sessionKey: String(ctx.SessionKey) });
+        opts?.onAgentRunStart?.(runId);
+        emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "start", startedAt: Date.now() } });
+        runStarted();
+        await new Promise<void>((resolve) => {
+          opts?.abortSignal?.addEventListener(
+            "abort",
+            () => {
+              runAborted = true;
+              resolve();
+            },
+            { once: true },
+          );
+        });
+        return undefined;
+      });
+
+      const outcomes: RpcOutcome[] = [];
+      const bridge = bridgeOn(ws, outcomes);
+      const { sessionId } = await bridge.newSession({ cwd: sessionDir, mcpServers: [] });
+      const prompted = bridge.prompt({ sessionId, prompt: [{ type: "text", text: "take your time" }] });
+      await started;
+      await vi.waitFor(() => {
+        expect(outcomes.map((outcome) => outcome.method)).toContain("chat.send");
+      }, FAST_WAIT_OPTS);
+
+      // By now the bridge has adopted the canonical key the answer named, but
+      // the gateway holds this run under the key chat.send was given.
       await bridge.cancel({ sessionId });
       await expect(prompted).resolves.toEqual({ stopReason: "cancelled" });
+      expect(outcomes.find((outcome) => outcome.method === "chat.abort")).toEqual({
+        method: "chat.abort",
+        ok: true,
+        error: undefined,
+      });
+      await vi.waitFor(() => {
+        expect(runAborted).toBe(true);
+      }, FAST_WAIT_OPTS);
     });
   });
 

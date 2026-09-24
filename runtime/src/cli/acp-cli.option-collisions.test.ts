@@ -1,5 +1,11 @@
+import type { PromptRequest } from "@agentclientprotocol/sdk";
 import { Command } from "commander";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createInMemorySessionStore } from "../acp/session.js";
+import { AcpGatewayAgent } from "../acp/translator.js";
+import { createAcpConnection, createAcpGateway } from "../acp/translator.test-helpers.js";
+import type { AcpServerOptions } from "../acp/types.js";
+import type { GatewayClient } from "../gateway/client.js";
 import { runRegisteredCli } from "../test-utils/command-runner.js";
 import { withTempSecretFiles } from "../test-utils/secret-file-fixture.js";
 
@@ -135,6 +141,43 @@ describe("acp cli option collisions", () => {
         gatewayToken: "tok_file",
       }),
     );
+  });
+
+  /**
+   * The chat.send message the real bridge builds from the options this command
+   * line hands `serveAcpGateway`.
+   */
+  async function promptSentWith(args: string[]): Promise<string | undefined> {
+    await parseAcp(args);
+    expect(defaultRuntime.exit).not.toHaveBeenCalled();
+    const [opts] = serveAcpGateway.mock.calls[0] as [AcpServerOptions];
+    const sessionStore = createInMemorySessionStore();
+    sessionStore.createSession({ sessionId: "session-1", sessionKey: "agent:main:main", cwd: "/work/project" });
+    const request = vi.fn(async (method: string) => {
+      if (method === "chat.send") {
+        throw new Error("stop-after-send");
+      }
+      return {};
+    });
+    const bridge = new AcpGatewayAgent(
+      createAcpConnection(),
+      createAcpGateway(request as unknown as GatewayClient["request"]),
+      { ...opts, sessionStore },
+    );
+    const prompt = { sessionId: "session-1", prompt: [{ type: "text", text: "hello" }] } as unknown as PromptRequest;
+    await expect(bridge.prompt(prompt)).rejects.toThrow("stop-after-send");
+    const sent = request.mock.calls.find(([method]) => method === "chat.send") as unknown[] | undefined;
+    return (sent?.[1] as { message?: string } | undefined)?.message;
+  }
+
+  it("--no-prefix-cwd turns off the working-directory prefix on the prompt the bridge sends", async () => {
+    // Commander stores the flag as `prefixCwd: false`; reading `noPrefixCwd`
+    // found nothing and left the prefix on.
+    expect(await promptSentWith(["--no-prefix-cwd"])).toBe("hello");
+  });
+
+  it("keeps the working-directory prefix on when the flag is not given", async () => {
+    expect(await promptSentWith([])).toBe("[Working directory: /work/project]\n\nhello");
   });
 
   it("reports missing token-file read errors", async () => {
