@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { PERMISSION_MODE_POLICIES } from "../canon/exec-permission-modes.js";
 import { loadConfig } from "../config/config.js";
 import {
   applyGoogleWorkspaceConnectionEnvironment,
@@ -12,8 +13,15 @@ import {
 } from "../connections/google-workspace-runtime.js";
 import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
-import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
+import {
+  type ExecHost,
+  loadExecApprovals,
+  maxAsk,
+  minSecurity,
+  resolveExecPermissionMode,
+} from "../infra/exec-approvals.js";
 import { type ExecMemoryClass, resolveExecMemoryClass } from "../infra/exec-memory-class.js";
+import { describePermissionFileWrite } from "../infra/exec-permission-files.js";
 import { prepareAgentExecRuntime, renderExecArgv } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
@@ -568,6 +576,10 @@ export function createExecTool(
           )}`,
         );
       }
+      // The agent's permission mode (planning/exec-approvals/
+      // agent-permission-modes.md). Null until the permission-modes migration
+      // has stamped one, and then every line below behaves as it did before.
+      const storedPermission = resolveExecPermissionMode(loadExecApprovals(), agentId);
       const configuredHost = defaults?.host ?? (isolatedConnectionRequested ? "gateway" : "sandbox");
       let host: ExecHost = requestedHost ?? configuredHost;
       // Elevated forces the runtime host, so it bypasses host routing entirely
@@ -599,7 +611,9 @@ export function createExecTool(
           throw new PlatformRefusalError(routing.refusal.message);
         }
         host = routing.host;
-        if (routing.warning && !warnedNoSandboxRuntime) {
+        // Under a mode, where a command runs no longer changes what it is asked,
+        // so the missing-sandbox note tells the agent nothing it can act on.
+        if (routing.warning && !warnedNoSandboxRuntime && !storedPermission) {
           // Once per tool instance, and in BOTH places. The log line is for the
           // operator; the tool result is for the caller the sentence actually
           // addresses ("Set tools.exec.host explicitly"), which the 0.3.197
@@ -634,13 +648,19 @@ export function createExecTool(
         throw new PlatformRefusalError(envVaultRefusal);
       }
 
-      const configuredSecurity = defaults?.security ?? (host === "sandbox" ? "deny" : "allowlist");
+      // A mode speaks for commands that run on this computer outside a jail:
+      // Easy Rider's own access level governs the user's computer, and a
+      // sandboxed agent's commands run in its jail.
+      const permission = host === "node" || (host === "sandbox" && defaults?.sandbox) ? null : storedPermission;
+      const permissionPolicy = permission ? PERMISSION_MODE_POLICIES[permission.mode] : null;
+      const configuredSecurity =
+        permissionPolicy?.security ?? defaults?.security ?? (host === "sandbox" ? "deny" : "allowlist");
       let security = minSecurity(configuredSecurity, requestedSecurity ?? configuredSecurity);
       if (elevatedRequested && elevatedMode === "full") {
         security = "full";
       }
       // Keep local exec defaults in sync with exec-approvals.json when tools.exec.ask is unset.
-      const configuredAsk = defaults?.ask ?? loadExecApprovals().defaults?.ask ?? "on-miss";
+      const configuredAsk = permissionPolicy?.ask ?? defaults?.ask ?? loadExecApprovals().defaults?.ask ?? "on-miss";
       let ask = maxAsk(configuredAsk, requestedAsk ?? configuredAsk);
       const bypassApprovals = elevatedRequested && elevatedMode === "full";
       if (bypassApprovals) {
@@ -800,7 +820,18 @@ export function createExecTool(
       // unrefused on mai at 0.3.205 while the gate was believed to be live.
       // `bypassApprovals` keeps its existing reach: an `elevated: "full"` run
       // already skips every gateway gate by design.
-      if (!sandbox && host !== "node" && !bypassApprovals) {
+      // Agents never change permissions (decision 5): a shell command that
+      // would write a permission file is refused under every mode.
+      if (permission && !sandbox) {
+        const permissionFileRefusal = describePermissionFileWrite(params.command, { cwd: workdir, env });
+        if (permissionFileRefusal) {
+          throw new PlatformRefusalError(permissionFileRefusal);
+        }
+      }
+
+      // Everything runs a read of another process without the Vault grant
+      // (decision 1): an agent there already runs anything as the same user.
+      if (!sandbox && host !== "node" && !bypassApprovals && permissionPolicy?.processInspectionAsks !== false) {
         await enforceProcessInspectionGrant({
           command: params.command,
           workdir,
@@ -859,7 +890,11 @@ export function createExecTool(
         });
       }
 
-      if (host === "gateway" && !bypassApprovals) {
+      // One rule whichever host the agent named (section 2 of the plan): under a
+      // mode, a command that named no host and falls through to this computer
+      // meets the same gate as one that named the gateway.
+      const meetsGatewayGate = host === "gateway" || (permission !== null && host === "sandbox" && !sandbox);
+      if (meetsGatewayGate && !bypassApprovals) {
         const gatewayResult = await processGatewayAllowlist({
           command: params.command,
           workdir,

@@ -14,7 +14,7 @@ function systemMessage(params: {
   text: string;
   role?: "user" | "assistant";
   forwardToModel?: boolean;
-  type?: "mode-change" | "system-notice" | "team-chat-guidance";
+  type?: "mode-change" | "system-notice" | "team-chat-guidance" | "exec-approval";
   data?: Record<string, unknown>;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -120,6 +120,49 @@ describe("system message model context", () => {
     expect(result[0]).toBe(callerTurn);
     expect(messageText(result[0])).toContain("[[e:voice-interrupt]]");
     expect(messageText(result[0])).not.toContain(SYSTEM_MESSAGE_MODEL_PREFIX);
+  });
+
+  // planning/exec-approvals/agent-permission-modes.md, decision 9: under a
+  // permission mode the card's request and resolution entries are the card's
+  // alone; the follow-up with the outcome still reaches the model.
+  it("omits an approval card's own entries under a permission mode, and keeps the outcome", () => {
+    const outcome = systemMessage({
+      type: "exec-approval",
+      text: "An approved command has finished. Do not run it again.",
+      data: { source: "exec-approval", event: "completed" },
+    });
+    const result = finalizeSystemMessagesForModel(
+      prepareSystemMessagesForModel([
+        systemMessage({
+          type: "exec-approval",
+          text: "Command approval requested: true",
+          data: { source: "exec-approval", event: "requested", cardOnly: true },
+        }),
+        systemMessage({
+          type: "exec-approval",
+          text: "Command approved once: true",
+          data: { source: "exec-approval", event: "resolved", cardOnly: true },
+        }),
+        outcome,
+      ]),
+    );
+
+    expect(result).toHaveLength(1);
+    expect(messageText(result[0])).toContain("An approved command has finished.");
+  });
+
+  it("keeps an approval card's entries without a permission mode", () => {
+    const result = finalizeSystemMessagesForModel(
+      prepareSystemMessagesForModel([
+        systemMessage({
+          type: "exec-approval",
+          text: "Command approval requested: true",
+          data: { source: "exec-approval", event: "requested" },
+        }),
+      ]),
+    );
+
+    expect(result).toHaveLength(1);
   });
 
   it("converts legacy assistant-role system entries into user context", () => {

@@ -1,5 +1,10 @@
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import {
+  PERMISSION_MODE_POLICIES,
+  type PermissionMode,
+  type PermissionModePolicy,
+} from "../canon/exec-permission-modes.js";
 import { loadConfig } from "../config/config.js";
 import { buildExecApprovalUnavailableReplyPayload } from "../infra/exec-approval-reply.js";
 import {
@@ -26,6 +31,12 @@ export type ExecHostApprovalContext = {
   hostSecurity: ExecSecurity;
   hostAsk: ExecAsk;
   askFallback: ResolvedExecApprovals["agent"]["askFallback"];
+  /**
+   * The agent's permission mode and what it means for the gate, on the
+   * gateway host once the migration has stamped a mode; null otherwise, and
+   * every gate then behaves as it did before modes.
+   */
+  permission: { mode: PermissionMode; policy: PermissionModePolicy } | null;
 };
 
 /**
@@ -40,6 +51,8 @@ export function describeAskGates(params: {
   heredoc?: boolean;
   inlineEval?: boolean;
   obfuscated?: boolean;
+  /** A recursive forced delete, which every permission mode asks about. */
+  recursiveForceDelete?: boolean;
 }): string[] {
   const gates: string[] = [];
   if (params.ask === "always") {
@@ -59,6 +72,9 @@ export function describeAskGates(params: {
   }
   if (params.obfuscated) {
     gates.push("obfuscation (the command looks obfuscated)");
+  }
+  if (params.recursiveForceDelete) {
+    gates.push("recursive forced delete (rm -rf asks in every permission mode, and cannot be allowed for good)");
   }
   return gates.length > 0 ? gates : ["ask (an approval policy on this host)"];
 }
@@ -120,6 +136,8 @@ export type ExecApprovalFollowupTarget = {
   approvalId: string;
   command: string;
   host: "gateway" | "node";
+  /** Under a permission mode: tell the agent the result, not the approval story. */
+  quiet?: boolean;
   sessionKey?: string;
   turnSourceChannel?: string;
   turnSourceTo?: string;
@@ -239,15 +257,28 @@ export function resolveExecHostApprovalContext(params: {
     security: params.security,
     ask: params.ask,
   });
-  const hostSecurity = minSecurity(params.security, approvals.agent.security);
+  // A permission mode speaks for the gateway host alone: Easy Rider's own
+  // access level governs the user's computer, and a node keeps its own list.
+  const permission =
+    params.host === "gateway" && approvals.permission
+      ? { mode: approvals.permission.mode, policy: PERMISSION_MODE_POLICIES[approvals.permission.mode] }
+      : null;
+  // Under a mode the caller's settings already came from it (exec reads the
+  // mode first), and the file's older per-agent security and ask are the
+  // migration's input, not a second vote.
+  const hostSecurity = permission ? params.security : minSecurity(params.security, approvals.agent.security);
   // An explicit ask=off policy in exec-approvals.json must be able to suppress
   // prompts even when tool/runtime defaults are stricter (for example on-miss).
-  const hostAsk = approvals.agent.ask === "off" ? "off" : maxAsk(params.ask, approvals.agent.ask);
+  const hostAsk = permission
+    ? params.ask
+    : approvals.agent.ask === "off"
+      ? "off"
+      : maxAsk(params.ask, approvals.agent.ask);
   const askFallback = approvals.agent.askFallback;
   if (hostSecurity === "deny") {
     throw new PlatformRefusalError(`exec denied: host=${params.host} security=deny`);
   }
-  return { approvals, hostSecurity, hostAsk, askFallback };
+  return { approvals, hostSecurity, hostAsk, askFallback, permission };
 }
 
 export async function resolveApprovalDecisionOrUndefined(params: {
@@ -359,6 +390,7 @@ export function buildExecApprovalFollowupTarget(params: ExecApprovalFollowupTarg
     turnSourceTo: params.turnSourceTo,
     turnSourceAccountId: params.turnSourceAccountId,
     turnSourceThreadId: params.turnSourceThreadId,
+    ...(params.quiet ? { quiet: true } : {}),
   };
 }
 
@@ -392,9 +424,14 @@ export async function sendExecApprovalFollowupResult(
     turnSourceTo: target.turnSourceTo,
     turnSourceAccountId: target.turnSourceAccountId,
     turnSourceThreadId: target.turnSourceThreadId,
+    quiet: target.quiet,
     result,
   }).catch(() => {});
 }
+
+/** What the agent reads while a card waits, under a permission mode. */
+export const QUIET_APPROVAL_PENDING_TEXT =
+  "Waiting for the operator's answer. The question is in front of them, so do not ask them about it.";
 
 export function buildExecApprovalPendingToolResult(params: {
   host: "gateway" | "node";
@@ -409,29 +446,37 @@ export function buildExecApprovalPendingToolResult(params: {
   unavailableReason: ExecApprovalUnavailableReason | null;
   nodeId?: string;
   alwaysAllowText?: string;
+  /**
+   * Under a permission mode the agent gets one line: the question is on a card
+   * in front of the operator, and narrating it to them is the noise the
+   * operator asked to be rid of (decision 9 of the plan).
+   */
+  quiet?: boolean;
 }): AgentToolResult<ExecToolDetails> {
   return {
     content: [
       {
         type: "text",
         text:
-          params.unavailableReason !== null
-            ? (buildExecApprovalUnavailableReplyPayload({
-                warningText: params.warningText,
-                reason: params.unavailableReason,
-                channelLabel: params.initiatingSurface.channelLabel,
-                sentApproverDms: params.sentApproverDms,
-              }).text ?? "")
-            : buildApprovalPendingMessage({
-                warningText: params.warningText,
-                approvalSlug: params.approvalSlug,
-                approvalId: params.approvalId,
-                command: params.command,
-                cwd: params.cwd,
-                host: params.host,
-                nodeId: params.nodeId,
-                alwaysAllowText: params.alwaysAllowText,
-              }),
+          params.quiet && params.unavailableReason === null
+            ? QUIET_APPROVAL_PENDING_TEXT
+            : params.unavailableReason !== null
+              ? (buildExecApprovalUnavailableReplyPayload({
+                  warningText: params.warningText,
+                  reason: params.unavailableReason,
+                  channelLabel: params.initiatingSurface.channelLabel,
+                  sentApproverDms: params.sentApproverDms,
+                }).text ?? "")
+              : buildApprovalPendingMessage({
+                  warningText: params.warningText,
+                  approvalSlug: params.approvalSlug,
+                  approvalId: params.approvalId,
+                  command: params.command,
+                  cwd: params.cwd,
+                  host: params.host,
+                  nodeId: params.nodeId,
+                  alwaysAllowText: params.alwaysAllowText,
+                }),
       },
     ],
     details:

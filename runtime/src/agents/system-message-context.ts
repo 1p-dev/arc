@@ -144,6 +144,18 @@ function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
   return meta.type === "system-notice" && meta.data?.source === "voice" && meta.data?.event === "interrupted";
 }
 
+/**
+ * An approval card's own request and resolution entries, under a permission
+ * mode: a constant per-entry suppression like the voice duplicate above, not a
+ * history mutation. The agent already reads the one-line pending result and
+ * gets the outcome in the follow-up, and a third telling is the approval
+ * chatter the operator asked to be rid of (planning/exec-approvals/
+ * agent-permission-modes.md, decision 9). The gateway marks them `cardOnly`.
+ */
+function isCardOnlyApprovalEntry(meta: SystemEntryMeta): boolean {
+  return meta.type === "exec-approval" && meta.data?.cardOnly === true;
+}
+
 function applySystemMessageExplanations(messages: AgentMessage[], removeMarkers: boolean): AgentMessage[] {
   let explainNext = true;
   let touched = false;
@@ -221,7 +233,7 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
       continue;
     }
     touched = true;
-    if (isDuplicateVoiceInterruptionEntry(meta)) {
+    if (isDuplicateVoiceInterruptionEntry(meta) || isCardOnlyApprovalEntry(meta)) {
       continue;
     }
     converted.push(convertSystemMessage(message, meta));

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isEverydayProgram } from "../canon/exec-permission-modes.js";
 import {
+  allowAlwaysEntryPattern,
   analyzeShellCommand,
   isWindowsPlatform,
   matchAllowlist,
@@ -756,6 +757,11 @@ export function planAllowAlways(
      * code is gated by the mode instead.
      */
     interpretersAllowed?: boolean;
+    /**
+     * Under a mode an Always answer is stored by program name when PATH finds
+     * the program (`allowAlwaysEntryPattern`), so the plan keeps that form.
+     */
+    storeProgramNames?: boolean;
   } & ExecAllowlistContext,
 ): AllowAlwaysPlan {
   if (params.security !== "allowlist") {
@@ -769,9 +775,13 @@ export function planAllowAlways(
     params.gate === "inline-eval" || params.gate === "recursive-force-delete"
       ? []
       : resolveAllowAlwaysPatterns({ segments, cwd: params.cwd, env: params.env, platform: params.platform });
-  const { persist, interpreters } = params.interpretersAllowed
+  const split = params.interpretersAllowed
     ? { persist: patterns, interpreters: [] }
     : splitAllowAlwaysPatterns(patterns);
+  const interpreters = split.interpreters;
+  const persist = params.storeProgramNames
+    ? [...new Set(split.persist.map((pattern) => allowAlwaysEntryPattern(pattern, params.env)))]
+    : split.persist;
   const planned = (shortfall?: AllowAlwaysShortfall): AllowAlwaysPlan =>
     shortfall ? { keep: persist, interpreters, shortfall } : { keep: persist, interpreters };
   if (params.ask === "always") {

@@ -121,6 +121,8 @@ type ExecApprovalFollowupParams = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
+  /** Under a permission mode: the result and one short sentence, no approval story. */
+  quiet?: boolean;
   result: ExecApprovalFollowupResult;
 };
 
@@ -175,6 +177,25 @@ export function describeExecApprovalGrant(grant: ExecApprovalGrant): string {
   return `The operator chose Always allow, but it could not be kept for this command: ${SHORTFALL_CLAUSES[kept.shortfall]}. It ran once, and the same command will ask again.${added}`;
 }
 
+/**
+ * The same answer in one short sentence, for an agent under a permission mode:
+ * enough to plan the next command, and nothing to repeat to the operator, who
+ * answered it on the card themselves.
+ */
+export function describeQuietExecApprovalGrant(grant: ExecApprovalGrant): string {
+  if (grant.decision === "allow-once") {
+    return "Allowed once.";
+  }
+  const kept = grant.allowAlways;
+  if (!kept) {
+    return "Allowed for good on the computer it ran on.";
+  }
+  if (!kept.shortfall) {
+    return `Allowed for good: ${listPrograms(kept.keep)}.`;
+  }
+  return `Allowed once; Always could not be kept, because ${SHORTFALL_CLAUSES[kept.shortfall]}.`;
+}
+
 function readableReason(reason: string): string {
   return reason
     .trim()
@@ -194,9 +215,13 @@ function readableReason(reason: string): string {
 export function buildExecApprovalFollowupPrompt(params: {
   command: string;
   result: ExecApprovalFollowupResult;
+  quiet?: boolean;
 }): string {
   const { result } = params;
   const command = renderExecApprovalCommandText(params.command);
+  if (params.quiet) {
+    return buildQuietExecApprovalFollowupPrompt(command, result);
+  }
   const lines =
     result.status === "completed"
       ? [
@@ -235,6 +260,46 @@ export function buildExecApprovalFollowupPrompt(params: {
   return lines.join("\n");
 }
 
+/**
+ * Under a permission mode (decision 9 of the plan): what happened and what it
+ * printed, then back to work. No "tell the operator what happened": they
+ * answered the card, and the agent narrating approvals is the noise the
+ * operator asked to be rid of.
+ */
+function buildQuietExecApprovalFollowupPrompt(command: string, result: ExecApprovalFollowupResult): string {
+  const lines =
+    result.status === "completed"
+      ? [
+          "An approved command has finished. Do not run it again.",
+          `Command: ${command}`,
+          `Result: exited with code ${result.exitCode ?? 0}.`,
+        ]
+      : result.status === "denied"
+        ? ["The operator said no, so the command was not run.", `Command: ${command}`]
+        : result.status === "expired"
+          ? ["Nobody answered in time, so the command was not run.", `Command: ${command}`]
+          : [
+              "An approved command could not be completed. Do not retry it automatically.",
+              `Command: ${command}`,
+              result.timedOut
+                ? "Result: timed out."
+                : result.exitCode !== undefined
+                  ? `Result: exited with code ${result.exitCode}.`
+                  : `Reason: ${readableReason(result.reason)}.`,
+            ];
+  if ("grant" in result && result.grant) {
+    lines.push(describeQuietExecApprovalGrant(result.grant));
+  }
+  if ("output" in result && result.output?.trim()) {
+    lines.push("", "Command output:", maskSecretShapes(result.output.trim()));
+  }
+  lines.push(
+    "",
+    result.status === "denied" || result.status === "expired" ? "Continue the task without it." : "Continue the task.",
+  );
+  return lines.join("\n");
+}
+
 export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParams): Promise<boolean> {
   const sessionKey = params.sessionKey?.trim();
   const command = params.command.trim();
@@ -266,7 +331,7 @@ export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParam
     input: {
       kind: "system",
       type: "exec-approval",
-      text: buildExecApprovalFollowupPrompt({ command, result }),
+      text: buildExecApprovalFollowupPrompt({ command, result, quiet: params.quiet }),
       severity: result.status === "completed" ? "info" : "warn",
       rollupKey: `exec-approval:${params.approvalId}`,
       modelContextLimit: 1,

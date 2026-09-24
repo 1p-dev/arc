@@ -1,16 +1,20 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { describeProgram, mentionsRecursiveForceDelete } from "../canon/exec-permission-modes.js";
 import {
   addAllowlistEntry,
   analyzeShellCommand,
+  type ExecAllowlistEntry,
   type ExecAsk,
   type ExecCommandAnalysis,
   type ExecCommandSegment,
   type ExecSecurity,
   buildEnforcedShellCommand,
   evaluateShellAllowlist,
+  matchBlockedProgram,
   planAllowAlways,
   recordAllowlistUse,
   resolveApprovalAuditCandidatePath,
+  resolvePolicyTargetResolution,
   requiresExecApproval,
 } from "../infra/exec-approvals.js";
 import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
@@ -626,15 +630,51 @@ export function describeVaultShapeRefusal(input: {
   };
 }
 
+/**
+ * A program the operator blocked on the agent's Permissions tab never runs, in
+ * any mode (planning/exec-approvals/agent-permission-modes.md). Every part of
+ * the line is checked, by program name, however it was invoked.
+ */
+function refuseBlockedPrograms(params: {
+  command: string;
+  allowlist: ExecAllowlistEntry[];
+  cwd: string;
+  env: Record<string, string>;
+}): void {
+  if (!params.allowlist.some((entry) => entry.blocked === true)) {
+    return;
+  }
+  const analysis = analyzeShellCommand({ command: params.command, cwd: params.cwd, env: params.env });
+  for (const segment of analysis.ok ? analysis.segments : []) {
+    const blocked = matchBlockedProgram(params.allowlist, resolvePolicyTargetResolution(segment.resolution));
+    if (blocked) {
+      throw new PlatformRefusalError(
+        `exec refused: ${describeProgram(blocked.pattern).name} is blocked for this agent. The operator can allow it again on the agent's Permissions tab.`,
+      );
+    }
+  }
+}
+
 export async function processGatewayAllowlist(
   params: ProcessGatewayAllowlistParams,
 ): Promise<ProcessGatewayAllowlistResult> {
   const platform = params.platform ?? process.platform;
-  const { approvals, hostSecurity, hostAsk, askFallback } = resolveExecHostApprovalContext({
+  const { approvals, hostSecurity, hostAsk, askFallback, permission } = resolveExecHostApprovalContext({
     agentId: params.agentId,
     security: params.security,
     ask: params.ask,
     host: "gateway",
+  });
+  // Under a permission mode (planning/exec-approvals/agent-permission-modes.md)
+  // the strict gates -- inline code, heredocs, disguised commands -- ask under
+  // Conservative alone. Without a stored mode they keep asking as before.
+  const strictGates = permission ? permission.policy.strictGates : true;
+  const everydayPrograms = permission?.policy.everydayPrograms === true;
+  refuseBlockedPrograms({
+    command: params.command,
+    allowlist: approvals.allowlist,
+    cwd: params.workdir,
+    env: params.env,
   });
   const allowlistEval = evaluateShellAllowlist({
     command: params.command,
@@ -645,6 +685,7 @@ export async function processGatewayAllowlist(
     env: params.env,
     platform,
     trustedSafeBinDirs: params.trustedSafeBinDirs,
+    everydayPrograms,
   });
   const allowlistMatches = allowlistEval.allowlistMatches;
   const analysisOk = allowlistEval.analysisOk;
@@ -691,12 +732,12 @@ export async function processGatewayAllowlist(
   // heredoc, inline-eval and obfuscation guards below still apply.
   const vaultMediatedCommand =
     vaultReferenceCommand || params.vaultBindingUse === true || params.vaultConnectionUse === true;
-  const inlineEvalHit =
-    params.strictInlineEval === true
-      ? (securitySegments
-          .map((segment) => detectInterpreterInlineEvalArgv(segment.resolution?.effectiveArgv ?? segment.argv))
-          .find((entry) => entry !== null) ?? null)
-      : null;
+  const strictInlineEval = permission ? permission.policy.strictGates : params.strictInlineEval === true;
+  const inlineEvalHit = strictInlineEval
+    ? (securitySegments
+        .map((segment) => detectInterpreterInlineEvalArgv(segment.resolution?.effectiveArgv ?? segment.argv))
+        .find((entry) => entry !== null) ?? null)
+    : null;
   if (inlineEvalHit) {
     params.warnings.push(
       `Warning: strict inline-eval mode requires explicit approval for ${describeInterpreterInlineEval(
@@ -718,11 +759,19 @@ export async function processGatewayAllowlist(
     }
     enforcedCommand = enforced.command;
   }
-  const obfuscation = detectCommandObfuscation(params.command);
+  const detectedObfuscation = detectCommandObfuscation(params.command);
+  if (detectedObfuscation.detected) {
+    logInfo(`exec: obfuscation detected (gateway): ${detectedObfuscation.reasons.join(", ")}`);
+  }
+  // A disguised command asks only where the strict gates do; elsewhere it is
+  // logged and runs, like any other command the mode allows.
+  const obfuscation = { ...detectedObfuscation, detected: detectedObfuscation.detected && strictGates };
   if (obfuscation.detected) {
-    logInfo(`exec: obfuscation detected (gateway): ${obfuscation.reasons.join(", ")}`);
     params.warnings.push(`⚠️ Obfuscated command detected: ${obfuscation.reasons.join("; ")}`);
   }
+  // Every permission mode asks about a recursive forced delete, wherever it
+  // sits in the line, and none may answer it Always (section 4 of the plan).
+  const recursiveForceDelete = permission !== null && mentionsRecursiveForceDelete(params.command);
   // The process-inspection gate is NOT here: `enforceProcessInspectionGrant`
   // above runs at the exec tool's own host branch, which is the only place that
   // knows whether the command gets a jail. This function is reached for
@@ -742,7 +791,10 @@ export async function processGatewayAllowlist(
   };
   const hasHeredocSegment = securitySegments.some((segment) => segment.argv.some((token) => token.startsWith("<<")));
   const requiresHeredocApproval =
-    hostSecurity === "allowlist" && hasHeredocSegment && (vaultMediatedCommand || (analysisOk && allowlistSatisfied));
+    strictGates &&
+    hostSecurity === "allowlist" &&
+    hasHeredocSegment &&
+    (vaultMediatedCommand || (analysisOk && allowlistSatisfied));
   const requiresInlineEvalApproval = inlineEvalHit !== null;
   const requiresAsk =
     (!vaultMediatedCommand &&
@@ -754,7 +806,8 @@ export async function processGatewayAllowlist(
       })) ||
     requiresHeredocApproval ||
     requiresInlineEvalApproval ||
-    obfuscation.detected;
+    obfuscation.detected ||
+    recursiveForceDelete;
   if (requiresHeredocApproval) {
     params.warnings.push("Warning: heredoc execution requires explicit approval in allowlist mode.");
   }
@@ -781,6 +834,7 @@ export async function processGatewayAllowlist(
           heredoc: requiresHeredocApproval,
           inlineEval: requiresInlineEvalApproval,
           obfuscated: obfuscation.detected,
+          recursiveForceDelete,
         }),
       }),
     );
@@ -795,13 +849,20 @@ export async function processGatewayAllowlist(
       command: params.command,
       security: hostSecurity,
       ask: hostAsk,
-      gate: requiresInlineEvalApproval
-        ? "inline-eval"
-        : requiresHeredocApproval
-          ? "heredoc"
-          : obfuscation.detected
-            ? "obfuscation"
-            : undefined,
+      gate: recursiveForceDelete
+        ? "recursive-force-delete"
+        : requiresInlineEvalApproval
+          ? "inline-eval"
+          : requiresHeredocApproval
+            ? "heredoc"
+            : obfuscation.detected
+              ? "obfuscation"
+              : undefined,
+      // Under a mode Always saves the program for good, interpreters included,
+      // stored by name when PATH finds it (the operator's rulings, 2026-09-24).
+      interpretersAllowed: permission !== null,
+      storeProgramNames: permission !== null,
+      everydayPrograms,
       allowlist: approvals.allowlist,
       safeBins: params.safeBins,
       safeBinProfiles: params.safeBinProfiles,
@@ -861,6 +922,7 @@ export async function processGatewayAllowlist(
       turnSourceTo: params.turnSourceTo,
       turnSourceAccountId: params.turnSourceAccountId,
       turnSourceThreadId: params.turnSourceThreadId,
+      quiet: permission !== null,
     });
 
     const resolveApprovalOutcome = async (onFailure: () => void) => {
@@ -1055,6 +1117,7 @@ export async function processGatewayAllowlist(
         cwd: params.workdir,
         warningText,
         alwaysAllowText: describeAllowAlwaysOffer(allowAlwaysPlan),
+        quiet: permission !== null,
         approvalId,
         approvalSlug,
         expiresAtMs,

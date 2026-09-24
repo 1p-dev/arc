@@ -1,7 +1,12 @@
 import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
 import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
-import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecApprovalDecision } from "../../infra/exec-approvals.js";
+import {
+  DEFAULT_EXEC_APPROVAL_TIMEOUT_MS,
+  loadExecApprovals,
+  resolveExecPermissionMode,
+  type ExecApprovalDecision,
+} from "../../infra/exec-approvals.js";
 import { allowAlwaysPersistsFor } from "../../infra/exec-inline-eval.js";
 import {
   buildSystemRunApprovalBinding,
@@ -37,6 +42,24 @@ export const EXEC_APPROVAL_EXPIRED_ERROR = "approval_expired";
 const EXEC_APPROVAL_EXPIRED_MESSAGE =
   "This approval expired and the command was not run. Ask the agent to run it again.";
 const EXEC_APPROVAL_UNKNOWN_MESSAGE = "unknown or expired approval id";
+
+/**
+ * Under a permission mode the request and resolution entries are the card's
+ * alone (planning/exec-approvals/agent-permission-modes.md, decision 9): the
+ * agent already has its one-line pending result and gets the outcome in the
+ * follow-up, and a third telling is the approval chatter the operator asked to
+ * be rid of. A paired computer keeps its own rules, so its entries stay.
+ */
+function approvalEntriesAreCardOnly(request: { host?: string | null; agentId?: string | null }): boolean {
+  if (request.host === "node") {
+    return false;
+  }
+  try {
+    return resolveExecPermissionMode(loadExecApprovals(), request.agentId ?? undefined) !== null;
+  } catch {
+    return false;
+  }
+}
 
 export function createExecApprovalHandlers(
   manager: ExecApprovalManager,
@@ -256,6 +279,7 @@ export function createExecApprovalHandlers(
       );
       if (effectiveSessionKey) {
         const command = request.commandPreview || request.command;
+        const cardOnly = approvalEntriesAreCardOnly(request);
         queueSystemEntry(context, {
           sessionKey: effectiveSessionKey,
           type: "exec-approval",
@@ -282,6 +306,7 @@ export function createExecApprovalHandlers(
             // then declines to keep (#792).
             alwaysAllowPersists: request.alwaysAllowPersists,
             expiresAtMs: record.expiresAtMs,
+            ...(cardOnly ? { cardOnly: true } : {}),
           },
           idempotencyKey: `exec-approval:${record.id}:requested`,
         });
@@ -454,6 +479,7 @@ export function createExecApprovalHandlers(
             cwd: requestSnapshot.cwd,
             agentId: requestSnapshot.agentId,
             host: requestSnapshot.host,
+            ...(approvalEntriesAreCardOnly(requestSnapshot) ? { cardOnly: true } : {}),
           },
           idempotencyKey: `exec-approval:${approvalId}:resolved`,
         });
