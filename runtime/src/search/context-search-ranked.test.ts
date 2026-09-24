@@ -1,0 +1,745 @@
+/**
+ * Ranked context_search through the tool (planning/context-search-ranking):
+ * which calls are ranked, raw, management or errors; the ranked fan-out caps;
+ * and the whole pipeline from stubbed providers to the list the agent reads and
+ * the drop log, with the ranker runtime replaced by fakes. The rendered list
+ * below is the committed row format lane B's guidance matches.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { KeyedCandidate, RankedSearchLog, RankerChoice } from "./context-search-rankers.js";
+
+const stubs = vi.hoisted(() => ({
+  querySearchIndex: vi.fn(),
+  searchSkills: vi.fn(),
+  searchTools: vi.fn(),
+  searchToolsets: vi.fn(),
+  searchFlows: vi.fn(),
+  searchFlowRuntime: vi.fn(),
+  searchForgeTemplates: vi.fn(),
+  getAllAgentProfiles: vi.fn(),
+  getClientForSource: vi.fn(),
+  deps: undefined as unknown,
+  runtimeContexts: [] as unknown[],
+}));
+
+vi.mock("./search-indexer.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./search-indexer.js")>()),
+  querySearchIndex: stubs.querySearchIndex,
+}));
+vi.mock("../agents/skills/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/skills/sync.js")>()),
+  searchSkills: stubs.searchSkills,
+}));
+vi.mock("../agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/tools/registry/catalog.js")>()),
+  searchTools: stubs.searchTools,
+}));
+vi.mock("../agents/tools/registry/toolsets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/tools/registry/toolsets.js")>()),
+  searchToolsets: stubs.searchToolsets,
+}));
+vi.mock("../flowdown/search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../flowdown/search.js")>()),
+  searchFlows: stubs.searchFlows,
+}));
+vi.mock("../flowdown/runtime-search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../flowdown/runtime-search.js")>()),
+  searchFlowRuntime: stubs.searchFlowRuntime,
+}));
+vi.mock("../agents/forge/template-search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/forge/template-search.js")>()),
+  searchForgeTemplates: stubs.searchForgeTemplates,
+}));
+vi.mock("../agents/registry/profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/registry/profiles.js")>()),
+  getAllAgentProfiles: stubs.getAllAgentProfiles,
+}));
+vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/policy/local-resource-principal.js")>()),
+  resolveAgentLocalResourcePrincipal: () => "local",
+}));
+vi.mock("../agents/skills/agent-skill-role.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/skills/agent-skill-role.js")>()),
+  resolveAgentSkillRole: () => null,
+}));
+vi.mock("../agents/prompt-config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/prompt-config/config.js")>()),
+  resolveEffectiveHintedSkills: async () => new Set<string>(),
+}));
+vi.mock("../projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../projects/store.js")>()),
+  getSessionProjectId: () => undefined,
+}));
+vi.mock("../workspaces/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
+  workspaceGetDefault: async () => ({ id: "ws-global", localPath: "/ws/global" }),
+  getAgentWorkspaceIdSync: () => "ws-agent",
+}));
+vi.mock("../context-sources/service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../context-sources/service.js")>()),
+  listSources: () => SOURCES,
+  getSource: (id: string) => SOURCES.find((source) => source.id === id),
+  getContextSourceResourceSnapshot: () => ({
+    memories: [],
+    workspaces: [],
+    memoryProvenanceByFoldSlug: new Map([
+      [
+        "team-notes",
+        {
+          slug: "team-notes",
+          title: "Team notes",
+          summary: null,
+          audience: "shared",
+          owners: ["someone-else"],
+          foldProject: "team-notes",
+          indexedRoot: "/data/memory/team-notes",
+        },
+      ],
+    ]),
+  }),
+  getClientForSource: stubs.getClientForSource,
+}));
+vi.mock("./context-search-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./context-search-scope.js")>()),
+  buildContextSearchResourceScope: () => ({}),
+  resolveContextSearchSources: (_agentId: string, sources: ReadonlyArray<{ id: string }>) => ({
+    allowedSourceIds: sources.map((source) => source.id),
+    rejected: [],
+  }),
+}));
+vi.mock("./context-search-sources.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./context-search-sources.js")>()),
+  handleSources: () => "SOURCES LISTING",
+  handleSync: () => "SYNCED",
+  handleSetDefaults: (_agentId: string, _projectId: string | undefined, ids: string[]) => `SET ${ids.join(",")}`,
+  handleAddDefaults: (_agentId: string, _projectId: string | undefined, ids: string[]) => `ADD ${ids.join(",")}`,
+  handleRemoveDefaults: (_agentId: string, _projectId: string | undefined, ids: string[]) => `REMOVE ${ids.join(",")}`,
+}));
+vi.mock("./context-search-ranker.runtime.js", () => ({
+  createRankedSearchDeps: (ctx: unknown) => {
+    stubs.runtimeContexts.push(ctx);
+    return stubs.deps;
+  },
+}));
+
+import {
+  classifyContextSearchCall,
+  NO_RANKER_REASON,
+  RANKED_CALL_SHAPE,
+  RAW_CALL_SHAPE,
+  rankedFanOutProfile,
+  type RankedSearchDeps,
+  type RankerRun,
+} from "./context-search-ranked.js";
+import { createContextSearchTool } from "./context-search.js";
+
+function foldSource(id: string, slug: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    type: "fold" as const,
+    name: slug,
+    description: null,
+    config: { slug, projectId: `project-${slug}`, ...extra },
+    createdAt: "2026-09-01T00:00:00.000Z",
+    updatedAt: "2026-09-01T00:00:00.000Z",
+  };
+}
+
+const SOURCES = [
+  foldSource("fold:easy-docs", "easy-docs", { rootPath: "/data/workspaces/docs" }),
+  foldSource("fold:team-notes", "team-notes"),
+  foldSource("fold:broken", "broken"),
+];
+
+const CHAT = "agent:main:aa:6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10";
+const TITLE_ONLY_CHAT = "agent:main:aa:0a0a0a0a-1111-2222-3333-444444444444";
+
+function foldHit(overrides: Record<string, unknown>) {
+  return {
+    id: "hit",
+    title: "Untitled",
+    content: "",
+    snippet: "",
+    score: 0.5,
+    strength: 1,
+    combined_score: 0.5,
+    metadata: {},
+    created_at: "2026-09-10T08:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function foldAnswer(project: string) {
+  if (project === "project-broken") {
+    throw new Error("Fold API POST /projects/project-broken/search failed (500)");
+  }
+  if (project === "project-team-notes") {
+    return [
+      foldHit({
+        title: "Telegram decision",
+        content: "One bot per tenant; tokens live in the vault.",
+        combined_score: 0.74,
+        metadata: { file_path: "decisions/telegram.md" },
+        line_start: 1,
+        line_end: 30,
+      }),
+    ];
+  }
+  return [
+    foldHit({
+      title: "Telegram channel start-up",
+      content: "Telegram channel start-up and message handling, including voice notes.",
+      combined_score: 0.81,
+      metadata: { file_path: "runtime/extensions/telegram/src/channel.ts" },
+      line_start: 292,
+      line_end: 677,
+      related_sections: [foldHit({ title: "Voice note download", line_start: 700, line_end: 760 })],
+    }),
+    foldHit({
+      title: "Telegram notes",
+      content: "Team notes on the Telegram bot.",
+      combined_score: 0.7,
+      metadata: { file_path: "notes/telegram.md" },
+      line_start: 1,
+      line_end: 12,
+    }),
+    foldHit({
+      title: "telegram-connect skill",
+      content: "How to connect Telegram.",
+      combined_score: 0.6,
+      metadata: { file_path: "skills/telegram-connect/SKILL.md" },
+      line_start: 1,
+      line_end: 80,
+    }),
+  ];
+}
+
+function ftsHits(): Array<Record<string, unknown>> {
+  return [
+    {
+      type: "job",
+      source_id: "job-17",
+      title: "Telegram onboarding",
+      _formatted: { body: "Walk the operator through BotFather and test a <mark>voice</mark> note." },
+      tags: ["job", "active"],
+    },
+    {
+      type: "workspace_file",
+      workspace_id: "ws-1",
+      workspace_path: "notes/telegram.md",
+      title: "telegram.md",
+      _formatted: { body: "notes/telegram.md\nTeam space\nThe bot answers <mark>voice</mark> notes within a minute." },
+    },
+    {
+      type: "workspace_file",
+      workspace_id: "ws-1",
+      workspace_path: "archive/telegram-old.md",
+      title: "telegram-old.md",
+      _formatted: { body: "archive/<mark>telegram</mark>-old.md\nTeam space" },
+    },
+    {
+      type: "session",
+      session_key: TITLE_ONLY_CHAT,
+      session_title: "Telegram ideas",
+      title: "Telegram ideas",
+      _formatted: { session_title: "<mark>Telegram</mark> ideas" },
+    },
+    {
+      type: "session_message",
+      session_key: CHAT,
+      session_title: "Telegram setup",
+      agent_id: "main",
+      message_role: "user",
+      entry_id: "a-3",
+      entry_ts: 1785060000,
+      body: "can we setup telegram so voice notes get transcribed",
+      _formatted: { body: "can we setup <mark>telegram</mark> so <mark>voice</mark> notes get transcribed" },
+    },
+    {
+      type: "skill",
+      skill_key: "telegram-connect",
+      _formatted: { body: "Connect a <mark>Telegram</mark> bot." },
+    },
+    {
+      type: "agent",
+      source_id: "support-bot",
+      title: "Telegram Support",
+      _formatted: { body: "Answers customer questions on <mark>Telegram</mark>." },
+    },
+  ];
+}
+
+beforeEach(() => {
+  stubs.runtimeContexts = [];
+  stubs.getClientForSource.mockReset().mockImplementation(async () => ({
+    search: async (project: string) => ({ results: foldAnswer(project) }),
+  }));
+  stubs.querySearchIndex.mockReset().mockImplementation(async (params: { q: string }) => ({
+    hits: ftsHits(),
+    query: params.q,
+    processingTimeMs: 1,
+  }));
+  stubs.searchSkills.mockReset().mockResolvedValue([
+    {
+      name: "telegram-connect",
+      description: "Connect a Telegram bot so the agent can send and receive messages. Load when setting up Telegram.",
+      tags: [],
+      tier: "deferred",
+      path: "/skills/telegram-connect/SKILL.md",
+    },
+    {
+      name: "voice-notes",
+      description: "Transcribe inbound voice notes.",
+      tags: [],
+      tier: "deferred",
+      path: "/s/v/SKILL.md",
+    },
+  ]);
+  stubs.searchTools.mockReset().mockReturnValue([
+    { name: "telegram_send", source: "plugin", description: "Send a message through the Telegram bot." },
+    { name: "transcribe", source: "openclaw", description: "Turn an audio file into text." },
+  ]);
+  stubs.searchToolsets.mockReset().mockReturnValue([
+    {
+      id: "channels",
+      tools: ["telegram_send", "telegram_edit", "whatsapp_send"],
+      description: "Messaging channel tools.",
+    },
+  ]);
+  stubs.searchFlows.mockReset().mockReturnValue([]);
+  stubs.searchFlowRuntime.mockReset().mockResolvedValue([]);
+  stubs.searchForgeTemplates.mockReset().mockResolvedValue([
+    {
+      template: {
+        id: "support-desk",
+        name: "Sam",
+        title: "Support Desk",
+        category: "Support",
+        domain: "support",
+        description: "Answers customer messages across channels.",
+        skills: { forceLoaded: [], hinted: [] },
+      },
+      score: 1.8,
+    },
+  ]);
+  stubs.getAllAgentProfiles.mockReset().mockReturnValue([
+    {
+      agentId: "support-bot",
+      name: "Telegram Support",
+      domain: "support",
+      role: "worker",
+      capabilities: [],
+      strengths: "Answers customer questions that arrive on Telegram.",
+      antiPatterns: [],
+    },
+    {
+      agentId: "travel",
+      name: "Travel Agent",
+      domain: "travel",
+      role: "worker",
+      capabilities: [],
+      strengths: "Plans trips.",
+      antiPatterns: [],
+      searchKeywords: ["telegram"],
+    },
+  ]);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** What the fake ranker answers per candidate identifier. */
+const SCORES: Record<string, number> = {
+  "telegram-connect": 0.94,
+  "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677": 0.77,
+  "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3": 0.72,
+  telegram_send: 0.71,
+  "/data/memory/team-notes/decisions/telegram.md:1-30": 0.66,
+  transcribe: 0.6,
+  "job:job-17": 0.55,
+  "voice-notes": 0.52,
+  travel: 0.05,
+};
+
+type Recorded = { choice?: RankerChoice; brief?: string; keyed?: readonly KeyedCandidate[]; logs: RankedSearchLog[] };
+
+function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): { deps: RankedSearchDeps; recorded: Recorded } {
+  const recorded: Recorded = { logs: [] };
+  const deps: RankedSearchDeps = {
+    chooseRanker: () => ({ kind: "judgement", provider: "typesafe", model: "jev-1.13.0" }),
+    runRanker: async (choice, brief, keyed): Promise<RankerRun> => {
+      recorded.choice = choice;
+      recorded.brief = brief;
+      recorded.keyed = keyed;
+      return {
+        ok: true,
+        scores: new Map(keyed.map(({ key, candidate }) => [key, SCORES[candidate.id] ?? 0.1])),
+        model: "jev-1.13.0",
+        latencyMs: 612,
+        inputTokens: 8000,
+        outputTokens: 40,
+      };
+    },
+    attachedToolNames: async () => new Set(["transcribe"]),
+    workspaceFoldRoots: async (ids) =>
+      new Map(ids.filter((id) => id === "ws-1").map((id) => [id, "/data/workspaces/docs"])),
+    log: (entry) => recorded.logs.push(entry),
+    ...overrides,
+  };
+  stubs.deps = deps;
+  return { deps, recorded };
+}
+
+const BRIEF =
+  "Setting up Telegram so voice notes are transcribed. Need the skill or tool to connect the bot, past chats or decisions about it, and the channel code.";
+
+const tool = createContextSearchTool("main", "/ws/agent", "agent:main:aa:ranked", {
+  agentDir: "/agents/main",
+  modelProvider: "anthropic",
+});
+
+async function search(params: Record<string, unknown>): Promise<string> {
+  return (await tool.execute("call-1", params)) as unknown as string;
+}
+
+describe("which kind of call it is", () => {
+  it("brief with query or keywords is ranked", () => {
+    expect(classifyContextSearchCall({ brief: " find the telegram skill ", keywords: "telegram" })).toEqual({
+      mode: "ranked",
+      brief: "find the telegram skill",
+    });
+    expect(
+      classifyContextSearchCall({
+        brief: "b",
+        query: "q",
+        query2: "q2",
+        keywords: "k",
+        after: "2026-01-01",
+        before: "2026-02-01",
+        sources: ["fold:x"],
+        providers: { fold: 0 },
+        raw: false,
+      }),
+    ).toEqual({ mode: "ranked", brief: "b" });
+  });
+
+  it("raw: true is today's search whatever else is sent, brief included", () => {
+    expect(classifyContextSearchCall({ query: "q", raw: true })).toEqual({ mode: "raw" });
+    expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 3, verbose: true, raw: true })).toEqual({
+      mode: "raw",
+    });
+  });
+
+  it("the old shape is an error that shows both correct shapes", () => {
+    expect(classifyContextSearchCall({ query: "telegram voice", keywords: "telegram" })).toEqual({
+      mode: "error",
+      message: [
+        "context_search: error | a search needs a `brief` (ranked, the default) or `raw: true` (unranked).",
+        RANKED_CALL_SHAPE,
+        RAW_CALL_SHAPE,
+      ].join("\n"),
+    });
+    expect(RANKED_CALL_SHAPE).toContain("context_search({ brief:");
+    expect(RAW_CALL_SHAPE).toContain("raw: true })");
+  });
+
+  it("a ranked call with any other parameter names it", () => {
+    expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 5 })).toEqual({
+      mode: "error",
+      message: [
+        "context_search: error | `limit` is not a ranked-search parameter. A ranked search takes `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`. Everything else needs raw: true.",
+        RANKED_CALL_SHAPE,
+        RAW_CALL_SHAPE,
+      ].join("\n"),
+    });
+    const two = classifyContextSearchCall({ brief: "b", query: "q", verbose: false, relaxed: true, bogus: 1 });
+    expect(two.mode).toBe("error");
+    expect((two as { message: string }).message).toContain(
+      "`verbose`, `relaxed` and `bogus` are not ranked-search parameters.",
+    );
+  });
+
+  it("a brief alone has nothing to search with", () => {
+    expect(classifyContextSearchCall({ brief: "find the telegram skill" })).toEqual({
+      mode: "error",
+      message: [
+        "context_search: error | a ranked search needs `query` or `keywords` to search with; `brief` only ranks what they find.",
+        RANKED_CALL_SHAPE,
+      ].join("\n"),
+    });
+    expect(classifyContextSearchCall({ brief: 42, query: "q" }).mode).toBe("error");
+  });
+
+  it("a call with nothing to search with lists the sources, as a bare call always did", () => {
+    expect(classifyContextSearchCall({})).toEqual({ mode: "sources" });
+    expect(classifyContextSearchCall({ raw: true })).toEqual({ mode: "sources" });
+    expect(classifyContextSearchCall({ query2: "only an angle" })).toEqual({ mode: "sources" });
+  });
+});
+
+describe("the ranked fan-out", () => {
+  it("searches every source, agents and Forge templates included, up to 15 each", () => {
+    const profile = rankedFanOutProfile();
+    expect(profile.limits).toEqual({
+      fts5: 15,
+      skills: 15,
+      tools: 15,
+      flows: 15,
+      triggers: 15,
+      fold: 15,
+      forge_templates: 15,
+      agents: 15,
+    });
+    expect(profile.skillsCeiling).toBe(15);
+    expect(profile.foldCeilings).toEqual({ rawFetch: 15, hardCeiling: 15 });
+    expect(profile.verbose).toBe(false);
+    expect(profile.relaxed).toBe(false);
+  });
+
+  it("takes providers as switches and caps, never above 15", () => {
+    expect(rankedFanOutProfile({ fold: 0, skills: 3, tools: 99, agents: Number.NaN, fts5: 2.7 }).limits).toMatchObject({
+      fold: 0,
+      skills: 3,
+      tools: 15,
+      agents: 15,
+      fts5: 2,
+      forge_templates: 15,
+    });
+  });
+});
+
+describe("management actions are untouched by search validation", () => {
+  it("run as before, whatever search parameters ride along", async () => {
+    fakeDeps();
+    expect(await search({ action: "sources", brief: "b", limit: 3 })).toBe("SOURCES LISTING");
+    expect(await search({ action: "sync", query: "old shape" })).toBe("SYNCED");
+    expect(await search({ action: "set_defaults", sourceIds: ["fold:a"] })).toBe("SET fold:a");
+    expect(await search({ action: "add_defaults", sourceIds: ["fold:b"], verbose: true })).toBe("ADD fold:b");
+    expect(await search({ action: "remove_defaults", sourceIds: ["fold:c"] })).toBe("REMOVE fold:c");
+    expect(await search({})).toBe("SOURCES LISTING");
+  });
+
+  it("the old shape through the tool is the error, and nothing is searched", async () => {
+    fakeDeps();
+    const out = await search({ query: "telegram voice", keywords: "telegram" });
+    expect(out.startsWith("context_search: error | a search needs a `brief`")).toBe(true);
+    expect(stubs.querySearchIndex).not.toHaveBeenCalled();
+  });
+});
+
+describe("a ranked search", () => {
+  it("renders one list, best first, with the identifier the next call takes", async () => {
+    const { recorded } = fakeDeps();
+    const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+    expect(out).toBe(
+      [
+        "context_search: 13 candidates ranked by jev-1.13.0 in 0.6 s. 7 shown, 6 dropped.",
+        "Each number is the ranker's estimate that you need the item for your brief.",
+        "Work down the list and stop when you have what you need.",
+        "",
+        "0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
+        "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
+        '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
+        "0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.",
+        "0.66  file                    /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
+        "0.60  tool                    transcribe                    Turn an audio file into text.",
+        "0.55  job                     job:job-17                    Telegram onboarding [active]",
+        "",
+        "Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)",
+        "",
+        "Unranked full list: the same call with raw: true.",
+      ].join("\n"),
+    );
+
+    // Raw mode's "Fold hits are index summaries" line stays out of ranked
+    // output: the rows are pointers the agent opens anyway.
+    expect(out).not.toContain("index summaries");
+
+    // The ranker saw the brief and nothing else. Each thing once: the skill
+    // found by the catalogue, the index and as its SKILL.md in Fold is the
+    // catalogue's row; the file Fold and the index both hold is Fold's row
+    // (#b); the agent the registry and the index both found is the
+    // registry's. A job carries its matched text, not its title alone (#a).
+    // Round-robin across sources, each in its own order.
+    expect(recorded.brief).toBe(BRIEF);
+    expect(recorded.keyed!.map(({ key, candidate }) => `${key} ${candidate.kind} ${candidate.id}`)).toEqual([
+      "c01 job job:job-17",
+      "c02 skill telegram-connect",
+      "c03 tool telegram_send",
+      "c04 toolset channels",
+      "c05 template support-desk",
+      "c06 agent support-bot",
+      "c07 file /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
+      "c08 file /data/memory/team-notes/decisions/telegram.md:1-30",
+      "c09 chat chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3",
+      "c10 skill voice-notes",
+      "c11 tool transcribe",
+      "c12 agent travel",
+      "c13 file /data/workspaces/docs/notes/telegram.md:1-12",
+    ]);
+    expect(recorded.keyed![0].candidate.text).toBe(
+      "Telegram onboarding [active]: Walk the operator through BotFather and test a voice note.",
+    );
+    expect(recorded.keyed![12].candidate.sources).toEqual(["fts5", "fold:easy-docs"]);
+
+    // Ranked caps reached the providers: 15 per source, Forge and agents on.
+    expect(stubs.searchSkills.mock.calls[0]?.[1]).toBe(15);
+    expect(stubs.searchTools.mock.calls[0]?.[1]).toBe(15);
+    expect(stubs.searchForgeTemplates.mock.calls[0]?.[1]).toBe(15);
+    expect(stubs.querySearchIndex.mock.calls[0]?.[0]).toMatchObject({ limit: 60 });
+
+    // The runtime got the turn's context for the ranker's model and the
+    // attached-tools check.
+    expect(stubs.runtimeContexts).toEqual([
+      {
+        agentId: "main",
+        workspaceDir: "/ws/agent",
+        sessionKey: "agent:main:aa:ranked",
+        agentDir: "/agents/main",
+        modelProvider: "anthropic",
+      },
+    ]);
+
+    // One drop-log line: every candidate by kind, id, source, probability
+    // and shown flag, the unjudgeable ones named, and no candidate text.
+    expect(recorded.logs).toEqual([
+      {
+        outcome: "ranked",
+        ranker: "judgement",
+        provider: "typesafe",
+        model: "jev-1.13.0",
+        thresholds: { upper: 0.7, lower: 0.5 },
+        latencyMs: 612,
+        inputTokens: 8000,
+        outputTokens: 40,
+        candidates: [
+          { kind: "skill", id: "telegram-connect", source: "skills", probability: 0.94, shown: true },
+          {
+            kind: "file",
+            id: "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
+            source: "fold:easy-docs",
+            probability: 0.77,
+            shown: true,
+          },
+          {
+            kind: "chat",
+            id: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3",
+            source: "fts5",
+            probability: 0.72,
+            shown: true,
+          },
+          { kind: "tool", id: "telegram_send", source: "tools", probability: 0.71, shown: true },
+          {
+            kind: "file",
+            id: "/data/memory/team-notes/decisions/telegram.md:1-30",
+            source: "fold:team-notes",
+            probability: 0.66,
+            shown: true,
+          },
+          { kind: "tool", id: "transcribe", source: "tools", probability: 0.6, shown: true },
+          { kind: "job", id: "job:job-17", source: "fts5", probability: 0.55, shown: true },
+          { kind: "skill", id: "voice-notes", source: "skills", probability: 0.52, shown: false },
+          { kind: "toolset", id: "channels", source: "tools", probability: 0.1, shown: false },
+          { kind: "template", id: "support-desk", source: "forge_templates", probability: 0.1, shown: false },
+          { kind: "agent", id: "support-bot", source: "agents", probability: 0.1, shown: false },
+          {
+            kind: "file",
+            id: "/data/workspaces/docs/notes/telegram.md:1-12",
+            source: "fold:easy-docs",
+            probability: 0.1,
+            shown: false,
+          },
+          { kind: "agent", id: "travel", source: "agents", probability: 0.05, shown: false },
+          { kind: "file", id: "ws:ws-1 archive/telegram-old.md", source: "fts5", shown: false, dropped: "unjudgeable" },
+          {
+            kind: "chat",
+            id: "chat:main/aa/0a0a0a0a-1111-2222-3333-444444444444",
+            source: "fts5",
+            shown: false,
+            dropped: "unjudgeable",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("says ranking failed and returns nothing ranked when the ranker fails (decision 13)", async () => {
+    const { recorded } = fakeDeps({
+      runRanker: async () => ({ ok: false, reason: "the ranker did not answer within 3 s", latencyMs: 3001 }),
+    });
+    const out = await search({ brief: BRIEF, query: "set up telegram voice notes" });
+    expect(out).toBe(
+      [
+        "context_search: ranking failed (the ranker did not answer within 3 s). Nothing ranked.",
+        "To search without ranking: the same call with raw: true.",
+      ].join("\n"),
+    );
+    expect(recorded.logs).toHaveLength(1);
+    expect(recorded.logs[0]).toMatchObject({
+      outcome: "failed",
+      reason: "the ranker did not answer within 3 s",
+      ranker: "judgement",
+      latencyMs: 3001,
+    });
+    expect(recorded.logs[0].candidates.every((c) => c.shown === false && c.probability === undefined)).toBe(true);
+  });
+
+  it("says so when no ranker is available", async () => {
+    const { recorded } = fakeDeps({ chooseRanker: () => null });
+    expect(await search({ brief: BRIEF, keywords: "telegram" })).toBe(
+      [
+        `context_search: ranking failed (${NO_RANKER_REASON}). Nothing ranked.`,
+        "To search without ranking: the same call with raw: true.",
+      ].join("\n"),
+    );
+    expect(recorded.logs[0]).toMatchObject({ outcome: "failed", reason: NO_RANKER_REASON });
+  });
+
+  it("treats an answer made only of invented keys as a failure", async () => {
+    const { recorded } = fakeDeps({
+      runRanker: async () => ({ ok: true, scores: new Map([["c99", 0.9]]), model: "cheap-model", latencyMs: 900 }),
+    });
+    expect(await search({ brief: BRIEF, keywords: "telegram" })).toBe(
+      [
+        "context_search: ranking failed (the ranker's answer named none of the candidates). Nothing ranked.",
+        "To search without ranking: the same call with raw: true.",
+      ].join("\n"),
+    );
+    expect(recorded.logs[0]).toMatchObject({ outcome: "failed", invented: ["c99"] });
+  });
+
+  it("says there was nothing to rank, and does not call a ranker", async () => {
+    const { recorded } = fakeDeps();
+    stubs.querySearchIndex.mockResolvedValue({ hits: [], query: "x", processingTimeMs: 1 });
+    stubs.searchSkills.mockResolvedValue([]);
+    stubs.searchTools.mockReturnValue([]);
+    stubs.searchToolsets.mockReturnValue([]);
+    stubs.searchForgeTemplates.mockResolvedValue([]);
+    stubs.getAllAgentProfiles.mockReturnValue([]);
+    const out = await search({ brief: BRIEF, keywords: "zzz", providers: { fold: 0 } });
+    expect(out).toBe(
+      [
+        "context_search: no candidates found, so nothing was ranked.",
+        "",
+        "Unranked full list: the same call with raw: true.",
+      ].join("\n"),
+    );
+    expect(recorded.keyed).toBeUndefined();
+    expect(recorded.logs).toEqual([{ outcome: "empty", candidates: [] }]);
+  });
+
+  it("refuses a pinned source list over the limit as raw mode does", async () => {
+    fakeDeps();
+    expect(await search({ brief: BRIEF, query: "q", sources: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] })).toBe(
+      "context_search: error | too many sources: 9 pinned, max 8 -- split into two searches or trim the list",
+    );
+  });
+
+  it("marks no tool when the attached set cannot be told", async () => {
+    fakeDeps({ attachedToolNames: async () => null });
+    const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+    expect(out).toContain("0.71  tool   telegram_send ");
+    expect(out).not.toContain("needs tools_load");
+  });
+});

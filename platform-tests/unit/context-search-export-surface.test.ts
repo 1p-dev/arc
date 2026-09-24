@@ -73,6 +73,16 @@ describe("the context-search entry point", () => {
       "handleRemoveDefaults",
       "withTimeout",
       "truncate",
+      // Ranked search (2026-09-24): the fan-out, the candidate pipeline and
+      // the ranker are reached through the tool, never bound directly.
+      "runContextSearchFanOut",
+      "handleRankedSearch",
+      "classifyContextSearchCall",
+      "buildCandidates",
+      "mergeDuplicateCandidates",
+      "fillCandidateBudget",
+      "buildJudgeRequest",
+      "buildRankingPrompt",
     ]) {
       expect(names, `${internal} escaped into the public surface`).not.toContain(internal);
     }

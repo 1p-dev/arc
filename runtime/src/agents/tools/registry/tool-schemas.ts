@@ -1188,7 +1188,7 @@ export const PanelCommandInput = {
         "there are no 'Forge this' / 'Create agent' buttons and no editable card. To actually create the agent the operator picked, " +
         "call the `agent_forge` TOOL in chat with the selected pack id once they confirm (see the create-agent / forge skills). " +
         "Intent routing in gallery mode: if the operator DESCRIBES what they want ('a blog writer', 'someone for MEDDPICC', 'help with app store'), " +
-        "you MUST match via context_search({ keywords: '<their words>', providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true }) " +
+        "you MUST match via context_search({ keywords: '<their words>', providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true }) " +
         "-- verbose returns the full section per matching template -- then reason over the sections, " +
         "pick 3-6 best-fit ids, and pass them as 'templateIds' to 'forge.gallery.filter'. That search is the ONLY matching surface -- " +
         "do not guess ids, do not pass raw phrases. " +
