@@ -1,5 +1,8 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
+import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { createChannelTestPluginBase } from "../test-utils/channel-plugins.js";
 import { setRegistry } from "./server.agent.gateway-server-agent.mocks.js";
 import { createRegistry } from "./server.e2e-registry-helpers.js";
@@ -346,6 +349,59 @@ describe("gateway server channels", () => {
       expect(channels.whatsapp?.disabledReason).toBeUndefined();
       expect(channels.whatsapp?.available).not.toBe(false);
     } finally {
+      setRegistry(defaultRegistry);
+    }
+  });
+
+  /**
+   * #760 as reported, and as mai showed after the first fix: the gateway loads
+   * only the plugins in its startup scope, so Telegram kept out by the
+   * allowlist before anyone set it up leaves no plugin record at all. Its gate
+   * comes from the plugin manifests, decided by the same enable rule.
+   */
+  test("channels.status names the gate on a channel whose plugin the startup scope never loaded", async () => {
+    const whatsappOnlyRegistry = createRegistry([
+      {
+        pluginId: "whatsapp",
+        source: "test",
+        plugin: createStubChannelPlugin({ id: "whatsapp", label: "WhatsApp" }),
+      },
+    ]);
+    setRegistry(whatsappOnlyRegistry);
+    // The suite boots with an empty bundled-extensions dir; put one bundled
+    // Telegram manifest in it for this case.
+    const bundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR ?? "";
+    const telegramDir = path.join(bundledDir, "telegram");
+    await fs.mkdir(telegramDir, { recursive: true });
+    await fs.writeFile(path.join(telegramDir, "index.js"), "export default {};\n");
+    await fs.writeFile(
+      path.join(telegramDir, "openclaw.plugin.json"),
+      JSON.stringify({ id: "telegram", channels: ["telegram"], configSchema: { type: "object", properties: {} } }),
+    );
+    clearPluginManifestRegistryCache();
+    await writeConfigFile({ plugins: { allow: ["whatsapp", "slack"] } });
+
+    try {
+      const res = await rpcReq<{ channels?: Record<string, Record<string, unknown>> }>(ws, "channels.status", {
+        probe: false,
+        timeoutMs: 2000,
+      });
+
+      expect(res.ok).toBe(true);
+      const channels = res.payload?.channels ?? {};
+      // Bundled, kept out by the allowlist alone: setup can switch it on.
+      expect(channels.telegram).toEqual({
+        configured: false,
+        available: false,
+        disabledReason: "not_in_allowlist",
+        enablePatch: { channels: { telegram: { enabled: true } } },
+      });
+      // A loaded plugin serves WhatsApp; nothing is said about a gate.
+      expect(channels.whatsapp?.disabledReason).toBeUndefined();
+    } finally {
+      await writeConfigFile({});
+      await fs.rm(telegramDir, { recursive: true, force: true });
+      clearPluginManifestRegistryCache();
       setRegistry(defaultRegistry);
     }
   });

@@ -1,7 +1,17 @@
 import { listPotentialConfiguredChannelIds } from "../channels/config-presence.js";
 import type { EasyConfig } from "../config/config.js";
-import { normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
+import {
+  channelIdLiftingPluginGate,
+  normalizePluginsConfig,
+  type PluginGateCode,
+  pluginGateCode,
+  resolveEffectiveEnableState,
+} from "./config-state.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
+
+/** A plugin setting keeping a channel's plugin out, and the config change that
+ *  lets it in when setting the channel up can make it. */
+export type ChannelPluginGate = { code: PluginGateCode; enablePatch?: Record<string, unknown> };
 
 export function resolveChannelPluginIds(params: {
   config: EasyConfig;
@@ -103,4 +113,69 @@ export function resolveGatewayStartupPluginIds(params: {
       );
     })
     .map((plugin) => plugin.id);
+}
+
+/**
+ * The gate on each channel a manifest plugin declares, decided by the same
+ * rule as the startup scope above (#760). The gateway loads only the plugins in
+ * that scope, so a channel nobody has set up leaves no record in the active
+ * registry; this is where `channels.status` learns that a setting keeps it out.
+ *
+ * A channel is gated only when every copy of its plugin is, since a copy that
+ * would load serves it. The patch is offered only when it lifts every copy, so
+ * the card never promises that setup switches on what another copy keeps out.
+ * The code is the config-origin copy's when there is one, as that copy wins.
+ */
+export function resolveChannelPluginGates(params: {
+  config: EasyConfig;
+  workspaceDir?: string;
+  env: NodeJS.ProcessEnv;
+}): Map<string, ChannelPluginGate> {
+  const pluginsConfig = normalizePluginsConfig(params.config.plugins);
+  const copiesByChannel = new Map<
+    string,
+    Array<{ code?: PluginGateCode; liftingChannelId: string | null; config: boolean }>
+  >();
+  for (const plugin of loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  }).plugins) {
+    if (plugin.channels.length === 0) {
+      continue;
+    }
+    const state = resolveEffectiveEnableState({
+      id: plugin.id,
+      origin: plugin.origin,
+      config: pluginsConfig,
+      rootConfig: params.config,
+      enabledByDefault: plugin.enabledByDefault,
+    });
+    const code = state.enabled ? undefined : pluginGateCode(state.reason);
+    const copy = {
+      code,
+      liftingChannelId: code ? channelIdLiftingPluginGate({ id: plugin.id, origin: plugin.origin, code }) : null,
+      config: plugin.origin === "config",
+    };
+    for (const channelId of plugin.channels) {
+      const key = channelId.trim().toLowerCase();
+      if (key) {
+        copiesByChannel.set(key, [...(copiesByChannel.get(key) ?? []), copy]);
+      }
+    }
+  }
+  const gates = new Map<string, ChannelPluginGate>();
+  for (const [channelId, copies] of copiesByChannel) {
+    if (!copies.every((copy) => copy.code)) {
+      continue;
+    }
+    const code = (copies.find((copy) => copy.config) ?? copies[0]).code as PluginGateCode;
+    const lifting = copies[0].liftingChannelId;
+    const liftsEvery = lifting !== null && copies.every((copy) => copy.liftingChannelId === lifting);
+    gates.set(channelId, {
+      code,
+      ...(liftsEvery ? { enablePatch: { channels: { [lifting]: { enabled: true } } } } : {}),
+    });
+  }
+  return gates;
 }

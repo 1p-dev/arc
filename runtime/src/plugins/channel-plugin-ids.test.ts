@@ -12,7 +12,7 @@ vi.mock("./manifest-registry.js", () => ({
   loadPluginManifestRegistry,
 }));
 
-import { resolveGatewayStartupPluginIds } from "./channel-plugin-ids.js";
+import { resolveChannelPluginGates, resolveGatewayStartupPluginIds } from "./channel-plugin-ids.js";
 
 describe("resolveGatewayStartupPluginIds", () => {
   beforeEach(() => {
@@ -231,5 +231,111 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
         env: process.env,
       }),
     ).toEqual([]);
+  });
+});
+
+/**
+ * #760, live on mai: the gateway loads only the plugins in its startup scope,
+ * so a built-in channel nobody has set up, kept out by the allowlist, leaves no
+ * record in the active registry. The card then read as an ordinary "not set up"
+ * one although its Set up could never work -- the reported Telegram case.
+ * These gates are read from the manifest registry with the same enable rule.
+ */
+describe("resolveChannelPluginGates", () => {
+  const plugin = (id: string, origin: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    channels: [id],
+    origin,
+    enabledByDefault: undefined,
+    ...extra,
+  });
+  const gates = (config: EasyConfig) =>
+    Object.fromEntries(resolveChannelPluginGates({ config, workspaceDir: "/tmp", env: process.env }));
+
+  beforeEach(() => {
+    loadPluginManifestRegistry.mockReset();
+  });
+
+  it("names the allowlist, and the channel flag that lifts it, for a bundled channel nobody set up", () => {
+    loadPluginManifestRegistry.mockReturnValue({
+      plugins: [
+        plugin("telegram", "bundled"),
+        plugin("discord", "bundled"),
+        plugin("easy-models", "bundled", { channels: [] }),
+      ],
+      diagnostics: [],
+    });
+
+    expect(gates({ plugins: { allow: ["easy-models", "discord"] } } as EasyConfig)).toEqual({
+      telegram: { code: "not_in_allowlist", enablePatch: { channels: { telegram: { enabled: true } } } },
+    });
+  });
+
+  it("gives a gate setup cannot lift no patch", () => {
+    loadPluginManifestRegistry.mockReturnValue({
+      plugins: [
+        plugin("telegram", "bundled"),
+        plugin("signal", "bundled"),
+        plugin("slack", "bundled"),
+        plugin("mychat", "global"),
+      ],
+      diagnostics: [],
+    });
+
+    expect(
+      gates({
+        plugins: { allow: ["slack"], deny: ["telegram"], entries: { signal: { enabled: false } } },
+      } as EasyConfig),
+    ).toEqual({
+      telegram: { code: "denylist" },
+      signal: { code: "disabled_in_config" },
+      mychat: { code: "not_in_allowlist" },
+    });
+    expect(gates({ plugins: { enabled: false } } as EasyConfig)).toEqual({
+      telegram: { code: "plugins_disabled" },
+      signal: { code: "plugins_disabled" },
+      slack: { code: "plugins_disabled" },
+      mychat: { code: "plugins_disabled" },
+    });
+  });
+
+  it("reports no gate once the channel flag lets the plugin in, or when setup alone switches it on", () => {
+    loadPluginManifestRegistry.mockReturnValue({
+      plugins: [plugin("telegram", "bundled"), plugin("irc", "bundled")],
+      diagnostics: [],
+    });
+
+    // Allowlisted out, but channels.telegram.enabled lets the bundled plugin through.
+    expect(gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as EasyConfig)).toEqual({
+      irc: { code: "not_in_allowlist", enablePatch: { channels: { irc: { enabled: true } } } },
+    });
+    // No allowlist: bundled channels are disabled by default until configured, which is no gate.
+    expect(gates({} as EasyConfig)).toEqual({});
+  });
+
+  it("offers the patch only when it lifts every copy of the channel's plugin", () => {
+    // mai's WhatsApp: a config-origin copy beside the bundled one. The channel
+    // flag lets the bundled copy through, but the config copy takes precedence
+    // and stays out, so the card must not promise that setup switches it on.
+    loadPluginManifestRegistry.mockReturnValue({
+      plugins: [plugin("whatsapp", "bundled"), plugin("whatsapp", "config")],
+      diagnostics: [],
+    });
+
+    expect(gates({ plugins: { allow: ["slack"] } } as EasyConfig)).toEqual({
+      whatsapp: { code: "not_in_allowlist" },
+    });
+  });
+
+  it("reports no gate while any copy of the channel's plugin would load", () => {
+    // The channel flag lets the bundled copy through; a global copy stays out.
+    loadPluginManifestRegistry.mockReturnValue({
+      plugins: [plugin("telegram", "bundled"), plugin("telegram", "global")],
+      diagnostics: [],
+    });
+
+    expect(gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as EasyConfig)).toEqual(
+      {},
+    );
   });
 });
