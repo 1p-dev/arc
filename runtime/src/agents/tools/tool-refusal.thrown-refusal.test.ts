@@ -29,6 +29,7 @@ import {
   describeVaultShapeRefusal,
   enforceProcessInspectionGrant,
   PROCESS_INSPECTION_REFUSAL,
+  PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED,
 } from "../bash-tools.exec-host-gateway.js";
 import {
   elevatedNodeHostRefusal,
@@ -105,12 +106,13 @@ describe("the exec gates throw refusals the boundary recognises", () => {
   it("marks the process-inspection refusal the real gate throws", async () => {
     const thrown = await refusalThrownByTheProcessInspectionGate();
 
-    expect((thrown as Error).message).toBe(PROCESS_INSPECTION_REFUSAL);
+    // No agent to scope a grant to, so no request was raised and the sentence says so.
+    expect((thrown as Error).message).toBe(PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED);
     expect(isThrownPlatformRefusal(thrown)).toBe(true);
 
     const result = await throughBoundary("exec", thrown);
 
-    expect(detailsOf(result).error).toBe(PROCESS_INSPECTION_REFUSAL);
+    expect(detailsOf(result).error).toBe(PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED);
     expect(detailsOf(result).refusal).toBe(true);
     expect(detectToolFailure(bannerInput("exec", result))?.exploratory).toBe(true);
     expect(detectToolFailure(failureStoreInput("exec", result))?.exploratory).toBe(true);

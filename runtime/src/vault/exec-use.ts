@@ -1,3 +1,6 @@
+import { capabilityRequestQuestion, vaultReviewPath } from "../agents/tools/oc-vault-tool.prompts.js";
+import { askOperator } from "../channels/operator/registry.js";
+import { logWarn } from "../logger.js";
 import { getProject } from "../projects/store.js";
 import { createVaultAgentContext } from "./access.js";
 import {
@@ -25,8 +28,8 @@ import { getVaultBrokerControl } from "./broker-control.js";
 import { vaultAgentImportStore, type VaultAgentImportStore } from "./capture.js";
 import { getVaultService } from "./runtime.js";
 import { VaultAccessDeniedError } from "./service.js";
-import { PROCESS_INSPECTION_CAPABILITY } from "./types.js";
-import type { VaultUseBinding } from "./types.js";
+import { PROCESS_INSPECTION_CAPABILITY, VAULT_CAPABILITY_LABELS } from "./types.js";
+import type { VaultCapabilityRequest, VaultUseBinding } from "./types.js";
 import { assertValidUserPromptCredentialName } from "./user-prompt-credentials.js";
 
 type VaultExecUseDependencies = {
@@ -34,6 +37,8 @@ type VaultExecUseDependencies = {
   broker?: Pick<ReturnType<typeof getVaultBrokerControl>, "register" | "revoke">;
   importStore?: Pick<VaultAgentImportStore, "begin">;
   gatewayPort?: number;
+  /** Test seam for the operator's notifications. */
+  notifyOperator?: (input: Parameters<typeof askOperator>[0]) => Promise<unknown>;
 };
 
 const COMMAND_CONSUMER = "exec";
@@ -485,12 +490,45 @@ const PROCESS_INSPECTION_CONSUMER = "exec";
 const PROCESS_INSPECTION_PURPOSE = "read another process's environment or memory on the gateway host";
 
 /**
+ * Put a pending capability request in the operator's notifications, as an item
+ * request is (#753 E): until then the row reached only the Vault page, and
+ * nobody was told to look there. The dedupe key is the one the capability
+ * decision cancels on, so a repeat of the same request adds no second entry and
+ * deciding it takes the entry out of the bell.
+ */
+async function notifyCapabilityRequest(
+  request: VaultCapabilityRequest,
+  input: AgentExecCapabilityCheckInput,
+  dependencies: VaultExecUseDependencies,
+): Promise<void> {
+  await (dependencies.notifyOperator ?? askOperator)({
+    question: capabilityRequestQuestion({
+      requesterAgentId: input.agentId,
+      projectId: request.target.projectId,
+      capabilityLabel: VAULT_CAPABILITY_LABELS[request.capabilityId],
+      reason: request.reason,
+      requestId: request.id,
+    }),
+    context: JSON.stringify({ request }),
+    source: { kind: "agent", agentId: input.agentId, sessionKey: input.sessionKey },
+    urgency: "normal",
+    expectReply: false,
+    action: { kind: "open_path", path: vaultReviewPath(request.id), label: "Review in Vault" },
+    dedupeKey: `vault-capability:${request.id}`,
+  });
+}
+
+/**
  * Answer the gateway's process-inspection guard, and ask the operator when the
  * answer is no.
  *
  * One call raises at most one request: `requestCapabilityAccess` returns the
  * row already pending for this agent and project rather than adding another,
  * so an agent that retries the same command does not fill the operator's queue.
+ *
+ * `requested` is true when a request is pending, which is what the agent is
+ * told. It stays true when the notification cannot be written, because the row
+ * is still on the Vault page's Requests tab; that failure is logged.
  */
 export async function checkVaultExecProcessInspection(
   input: AgentExecCapabilityCheckInput,
@@ -512,6 +550,13 @@ export async function checkVaultExecProcessInspection(
     capabilityId: PROCESS_INSPECTION_CAPABILITY,
     reason: input.reason,
   });
+  if (result.status === "pending" && result.request) {
+    await notifyCapabilityRequest(result.request, input, dependencies).catch((error: unknown) => {
+      logWarn(
+        `vault: capability request ${result.request?.id} for ${input.agentId} has no notification: ${String(error)}`,
+      );
+    });
+  }
   return { granted: result.status === "already-granted", requested: result.status === "pending" };
 }
 

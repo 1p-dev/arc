@@ -99,11 +99,21 @@ export type ProcessGatewayAllowlistParams = {
 };
 
 /**
- * One line, and the whole of it: the agent is told what it needs and that the
- * operator has been asked, and is given nothing to negotiate with.
+ * One line, and the whole of it: the agent is told what it needs and what has
+ * happened about it, and is given nothing to negotiate with.
+ *
+ * Two sentences because there are two truths (#753 E). When the Vault queued a
+ * request, it is in the operator's notifications and on the Vault page; the
+ * decision resumes nothing, so the agent is told to say so and retry, not to
+ * wait for a callback. When no request could be raised -- no agent to scope a
+ * grant to, a Vault that cannot answer -- saying one was sent would be false,
+ * so the agent is told to ask for the grant instead.
  */
 export const PROCESS_INSPECTION_REFUSAL =
-  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request has been sent to the operator";
+  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Easy, and this chat is not resumed when they decide, so tell the person and run the command again once it is granted";
+
+export const PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED =
+  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; no request for it could be raised, so ask the operator to grant this agent Process inspection in the Vault";
 
 /**
  * Reading a sibling process on the gateway host is a Vault-granted capability
@@ -138,22 +148,23 @@ export async function enforceProcessInspectionGrant(params: {
   // the one sentence rather than a second, differently worded error about a
   // subsystem it can do nothing about.
   let granted = false;
+  let requested = false;
   if (params.agentId) {
     try {
-      granted = (
-        await checkAgentExecProcessInspection({
-          agentId: params.agentId,
-          sessionKey: params.sessionKey,
-          workspaceDir: params.workdir,
-          reason: inspection.reasons.join("; "),
-        })
-      ).granted;
+      const check = await checkAgentExecProcessInspection({
+        agentId: params.agentId,
+        sessionKey: params.sessionKey,
+        workspaceDir: params.workdir,
+        reason: inspection.reasons.join("; "),
+      });
+      granted = check.granted;
+      requested = check.requested;
     } catch (error) {
       logInfo(`exec: process inspection grant check failed (gateway): ${String(error)}`);
     }
   }
   if (!granted) {
-    throw new PlatformRefusalError(PROCESS_INSPECTION_REFUSAL);
+    throw new PlatformRefusalError(requested ? PROCESS_INSPECTION_REFUSAL : PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED);
   }
 }
 
