@@ -217,6 +217,32 @@ export function remoteAgentControlPolicy(
   return { remote: false, hiddenTabs: REMOTE_HIDDEN_TABS, reason: UNCLASSIFIED_AGENT_CONTROL_REASON };
 }
 
+/**
+ * What the agent's Permissions tab shows (planning/exec-approvals/
+ * agent-permission-modes.md, section 5).
+ *
+ * - `modes`: the mode control and the programs list; the agent runs commands here.
+ * - `sandboxed`: its commands run in its jail, and its real control is its tool list.
+ * - `remote`: its permissions are set on the installation it runs on.
+ * - `passthrough`: it has no tools and only relays to its model.
+ * - `unclassified`: the roster has not said where it runs, so nothing is offered yet.
+ *
+ * Asked in the same order and on the same facts as the rest of this module:
+ * where it runs first (a remote agent's `sandbox` flag describes nothing here),
+ * then passthrough, then the jail.
+ */
+export type AgentPermissionSurface = "modes" | "sandboxed" | "remote" | "passthrough" | "unclassified";
+
+export function agentPermissionSurface(
+  agent: { id: string; sandbox?: boolean; executionKind?: AgentExecutionKind } | null | undefined,
+): AgentPermissionSurface {
+  if (isRemoteAgent(agent)) return "remote";
+  if (!agent || !agentRunsLocally(agent)) return "unclassified";
+  if (agent.id === PASSTHROUGH_AGENT_ID) return "passthrough";
+  if (agent.sandbox) return "sandboxed";
+  return "modes";
+}
+
 export type AgentDetailAccess = {
   reserved: boolean;
   editableIdentity: boolean;
