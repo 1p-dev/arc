@@ -38,6 +38,7 @@ import { Composer } from "./composer";
 import { LiveTelephoneCallBanner } from "@/components/chat/TelephoneCallCard";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
+import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
 import {
   attachThreadNavigationGestureForwarding,
@@ -81,11 +82,16 @@ const BounceUserMessage = withBounceIn(UserMessage);
 const BounceAssistantMessage = withBounceIn(AssistantMessage);
 
 /** Keep the folded system timeline as a DOM sibling of the message bubble so
- * it occupies the same visual position as the former standalone system row. */
+ * it occupies the same visual position as the former standalone system row.
+ * The bubble goes through `TeamChatFold`, which draws a run of messages
+ * between agents as the operator's display setting says; the timeline is not
+ * team traffic and always shows. */
 function UserMessageRow() {
   return (
     <>
-      <BounceUserMessage />
+      <TeamChatFold>
+        <BounceUserMessage />
+      </TeamChatFold>
       <InlineSystemTimeline />
     </>
   );
@@ -94,7 +100,9 @@ function UserMessageRow() {
 function AssistantMessageRow() {
   return (
     <>
-      <BounceAssistantMessage />
+      <TeamChatFold>
+        <BounceAssistantMessage />
+      </TeamChatFold>
       <InlineSystemTimeline />
     </>
   );
@@ -750,7 +758,7 @@ const Thread = ({
     measure();
     return () => observer.disconnect();
   }, []);
-  const { sessionKey: runtimeSessionKey } = useChatComposer();
+  const { sessionKey: runtimeSessionKey, agentName: composerAgentId } = useChatComposer();
   const contentRef = useRef<HTMLDivElement>(null);
 
   const threadRevealed = useThreadReveal({
@@ -1179,6 +1187,7 @@ const Thread = ({
     <CurrentReplyContext.Provider value={latestAssistantMessageId}>
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
     <NowProvider>
+    <TeamChatRunsProvider sessionKey={runtimeSessionKey} agentId={composerAgentId || agentName}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center">
       {topLeft != null && (
@@ -1439,6 +1448,7 @@ const Thread = ({
       )}
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
+    </TeamChatRunsProvider>
     </NowProvider>
     </HiddenSystemNoticesContext.Provider>
     </CurrentReplyContext.Provider>

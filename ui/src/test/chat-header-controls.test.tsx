@@ -64,6 +64,9 @@ const state = vi.hoisted(() => ({
   setChatTitle: vi.fn(),
   showInline: false,
   toggleSubagentChats: vi.fn(),
+  teamMessagesOffered: false,
+  teamDisplayMode: "show" as "show" | "compact" | "hide",
+  setTeamDisplayMode: vi.fn(async (_mode: string) => true),
 }));
 
 vi.mock("@/contexts/SessionContext", () => ({
@@ -95,6 +98,13 @@ vi.mock("@/contexts/ProjectContext", () => ({
 // The folders' cache is keyed by the operator's name, read from their contact card.
 vi.mock("@/contexts/OperatorIdentityContext", () => ({
   useOperatorIdentity: () => ({ displayName: "tester", initials: "T", cardPath: "/manage/contacts", ready: true }),
+  useOperatorTeamChatDisplay: () => ({ mode: state.teamDisplayMode, setMode: state.setTeamDisplayMode }),
+}));
+
+// Whether this chat offers the team message display (it applies here and the
+// thread holds team messages) is the thread's to say.
+vi.mock("@/components/chat/TeamChatRuns", () => ({
+  useTeamChatRuns: () => ({ offered: state.teamMessagesOffered }),
 }));
 
 vi.mock("@/hooks/useChatFolders", () => ({
@@ -186,6 +196,9 @@ beforeEach(() => {
   state.archived = false;
   state.chatTitle = "Roadmap review";
   state.showInline = false;
+  state.teamMessagesOffered = false;
+  state.teamDisplayMode = "show";
+  state.setTeamDisplayMode.mockImplementation(async () => true);
   state.projectScope = {
     enabled: true,
     ready: true,
@@ -537,6 +550,34 @@ describe("ChatHeaderControls", () => {
     fireEvent.click(toggle);
 
     expect(state.toggleSubagentChats).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no team message display in a chat without team messages", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+
+    expect(screen.queryByText("Team messages, all chats")).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio")).not.toBeInTheDocument();
+  });
+
+  it("offers the team message display in a chat with team messages, ticks the mode in force, and sets another", async () => {
+    state.teamMessagesOffered = true;
+    state.teamDisplayMode = "compact";
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+
+    expect(screen.getByText("Team messages, all chats")).toBeInTheDocument();
+    const show = screen.getByRole("menuitemradio", { name: "Show" });
+    const compact = screen.getByRole("menuitemradio", { name: "Compact" });
+    const hide = screen.getByRole("menuitemradio", { name: "Hide" });
+    expect(show).toHaveAttribute("aria-checked", "false");
+    expect(compact).toHaveAttribute("aria-checked", "true");
+    expect(hide).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(hide);
+    await waitFor(() => expect(state.setTeamDisplayMode).toHaveBeenCalledWith("hide"));
   });
 
   it("renames the chat through the sessions.db title authority", async () => {
