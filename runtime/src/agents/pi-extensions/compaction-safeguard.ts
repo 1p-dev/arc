@@ -9,6 +9,7 @@ import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { extractSections } from "../../auto-reply/reply/post-compaction-context.js";
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
+import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { extractKeywords, isQueryStopWordToken } from "../../memory/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
@@ -26,6 +27,7 @@ import {
 import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
 import { applyForcedCompactionTurnCut, resolveCompactionBranchBoundaryStart } from "../compaction-turn-cut.js";
 import {
+  COMPACTION_PREPARE_SOURCE_LOOP_HOLDER,
   CompactionCheckpointInvalidError,
   type CompactionSummarizationInstructions,
   SAFETY_MARGIN,
@@ -81,6 +83,25 @@ const MAX_RECENT_TURNS_PRESERVE = 12;
 const MAX_QUALITY_GUARD_MAX_RETRIES = 3;
 const MAX_RECENT_TURN_TEXT_CHARS = 600;
 const MAX_EXTRACTED_IDENTIFIERS = 12;
+/** Only the tail of the seed text is searched: identifiers worth keeping are recent. */
+const MAX_IDENTIFIER_SEED_CHARS = 64_000;
+/** A whitespace-free token longer than this is a payload, not an identifier. */
+const MAX_IDENTIFIER_TOKEN_CHARS = 512;
+/**
+ * Hex ids, URLs, absolute paths, Windows paths, host:port (or file:line) and
+ * long numbers.
+ *
+ * Every alternative is linear from any start. The host:port one is the one
+ * that was not (#776): `[A-Za-z0-9._-]+\.[A-Za-z0-9._/-]+:\d{1,5}` let both
+ * greedy classes take a dot, so a long run of dots with no port after it was
+ * retried at every split point from every start position: cubic, 4 s for
+ * 2,000 dots and 38 s for 4,000, all of it blocked event loop. Now it may start only
+ * where a run of name characters starts (the lookbehind), and its segments are
+ * separated by single dots that no segment can contain, so there is one way to
+ * read any input and a failure costs one pass.
+ */
+const OPAQUE_IDENTIFIER_RE =
+  /([A-Fa-f0-9]{8,}|https?:\/\/\S+|\/[\w.-]{2,}(?:\/[\w.-]+)+|[A-Za-z]:\\[\w\\.-]+|(?<![A-Za-z0-9._-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+(?:\/[A-Za-z0-9._-]*)*:\d{1,5}|\b\d{6,}\b)/g;
 const MAX_UNTRUSTED_INSTRUCTION_CHARS = 4000;
 const MAX_RETAINED_TRAIL_HINT_CHARS = 20_000;
 const RETAINED_TRAIL_OMISSION_MARKER = "[Earlier retained trail omitted from this bounded view.]\n";
@@ -876,10 +897,18 @@ function summaryIncludesIdentifier(summary: string, identifier: string): boolean
 }
 
 function extractOpaqueIdentifiers(text: string): string[] {
-  const matches =
-    text.match(
-      /([A-Fa-f0-9]{8,}|https?:\/\/\S+|\/[\w.-]{2,}(?:\/[\w.-]+)+|[A-Za-z]:\\[\w\\.-]+|[A-Za-z0-9._-]+\.[A-Za-z0-9._/-]+:\d{1,5}|\b\d{6,}\b)/g,
-    ) ?? [];
+  // No alternative can match whitespace, so matching token by token finds what
+  // matching the whole text would; the two caps turn "linear" into a bound that
+  // holds for any input, however hostile.
+  const matches: string[] = [];
+  for (const token of text.slice(-MAX_IDENTIFIER_SEED_CHARS).split(/\s+/)) {
+    if (token.length === 0 || token.length > MAX_IDENTIFIER_TOKEN_CHARS) {
+      continue;
+    }
+    for (const match of token.matchAll(OPAQUE_IDENTIFIER_RE)) {
+      matches.push(match[0]);
+    }
+  }
   return Array.from(
     new Set(
       matches
@@ -1141,18 +1170,33 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         return { cancel: true };
       }
       const originalMessages = [...preparation.messagesToSummarize, ...preparation.turnPrefixMessages];
-      const latestUserAsk = extractLatestUserAsk(originalMessages);
-      const identifierSeedText = originalMessages
-        .slice(-10)
-        .map((message) => extractMessageText(message))
-        .filter(Boolean)
-        .join("\n");
-      const identifiers = extractOpaqueIdentifiers(identifierSeedText);
-      const markedSource = buildMarkedCompactionSource({
-        preparation,
-        branchEntries: event.branchEntries,
-        operationId,
-      });
+      const qualityGuardEnabled = runtime?.qualityGuardEnabled ?? false;
+      // Nothing from here to the provider call yields, so each synchronous step
+      // is charged to one name the event-loop monitor can report (#776).
+      const prepareSource = <T>(run: () => T): T =>
+        recordLoopHolderAround(() => COMPACTION_PREPARE_SOURCE_LOOP_HOLDER, run);
+      // Only the quality guard reads the ask and the identifiers, and it is off
+      // by default: computing them anyway is how a regex over the last ten
+      // messages came to cost every compaction its time (#776).
+      const latestUserAsk = qualityGuardEnabled ? extractLatestUserAsk(originalMessages) : null;
+      const identifiers = qualityGuardEnabled
+        ? prepareSource(() =>
+            extractOpaqueIdentifiers(
+              originalMessages
+                .slice(-10)
+                .map((message) => extractMessageText(message))
+                .filter(Boolean)
+                .join("\n"),
+            ),
+          )
+        : [];
+      const markedSource = prepareSource(() =>
+        buildMarkedCompactionSource({
+          preparation,
+          branchEntries: event.branchEntries,
+          operationId,
+        }),
+      );
       if (!markedSource.ok) {
         log.warn(
           `Compaction safeguard: marker preparation failed; retaining history ` +
@@ -1169,8 +1213,9 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       messagesToSummarize = preparation.messagesToSummarize;
       const managedTurnPrefixMessages = preparation.turnPrefixMessages;
       const operationCoveredRange = markedSource.source.coveredRange;
-      const retainedTrailContinuityHint = buildRetainedTrailContinuityHint(markedSource.source.retainedTrailMessages);
-      const qualityGuardEnabled = runtime?.qualityGuardEnabled ?? false;
+      const retainedTrailContinuityHint = prepareSource(() =>
+        buildRetainedTrailContinuityHint(markedSource.source.retainedTrailMessages),
+      );
       const instructionBlocks = buildV2CompactionInstructionBlocks(customInstructions, summarizationInstructions);
       const summaryInstructions = runtime?.reportInstructions
         ? sanitizeOperatorCompactionInstruction(runtime.reportInstructions)

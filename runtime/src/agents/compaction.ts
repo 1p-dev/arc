@@ -5,6 +5,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/exte
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
+import { recordLoopHolderAround } from "../infra/loop-holders.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { charsPerTokenForFamily, describeCalibration } from "../sessions/tokenizer-calibration.js";
 import { isAuthProfileRotationWorthy } from "./auth-profile-rotation.js";
@@ -73,6 +74,14 @@ export function warnIfCompactionArtifactExceedsSoftTarget(params: {
   );
   return true;
 }
+
+/**
+ * The event-loop monitor's name for the synchronous stretch of a compaction
+ * between Easy's turn cut and the compactor's provider call. That stretch never
+ * yields, so when it is slow the `[event-loop] blocked` line has to name it;
+ * #776 was a 56 s block there that the monitor charged to nobody.
+ */
+export const COMPACTION_PREPARE_SOURCE_LOOP_HOLDER = "compaction:prepare-source";
 
 export const BASE_CHUNK_RATIO = 0.4;
 export const MIN_CHUNK_RATIO = 0.15;
@@ -479,19 +488,24 @@ export async function summarizeInStagesV2(params: {
   // pi's serializer iterates assistant blocks, so an appended assistant row
   // (a bare string on disk) takes the block shape first; see
   // canonicalizeAssistantContent.
-  const safeMessages = capToolCallArguments(
-    capThinkingBlocks(
-      stripToolResultDetails(canonicalizeAssistantContent(params.messages)),
-      COMPACTION_THINKING_MAX_CHARS,
-    ),
-    COMPACTION_TOOL_ARGUMENT_MAX_CHARS,
-  );
   // One unit per message, so the summariser can divide at a boundary it never
   // has to understand. The joined units ARE the source of record: validation
   // and the covered range read exactly the string the model was shown, so a
   // chunked run and a single-pass run are checked against the same text.
-  const units = safeMessages.map((message) => serializeConversation(convertToLlm([message])));
-  const serializedConversation = units.join("\n\n");
+  const { units, serializedConversation } = recordLoopHolderAround(
+    () => COMPACTION_PREPARE_SOURCE_LOOP_HOLDER,
+    () => {
+      const safeMessages = capToolCallArguments(
+        capThinkingBlocks(
+          stripToolResultDetails(canonicalizeAssistantContent(params.messages)),
+          COMPACTION_THINKING_MAX_CHARS,
+        ),
+        COMPACTION_TOOL_ARGUMENT_MAX_CHARS,
+      );
+      const serialized = safeMessages.map((message) => serializeConversation(convertToLlm([message])));
+      return { units: serialized, serializedConversation: serialized.join("\n\n") };
+    },
+  );
 
   const charsPerToken = resolveCompactionCharsPerToken(params.model); // secret-scan-ok -- token estimate
   // The caller's resolved window when it has one, because that honours the
