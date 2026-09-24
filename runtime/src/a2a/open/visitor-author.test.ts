@@ -162,11 +162,11 @@ describe("the visitor author", () => {
 });
 
 /** An author without the server-made contact id the ingress files it under. */
-function withoutContact<T extends { contactId?: string }>(author: T | undefined): Omit<T, "contactId"> | undefined {
+function withoutContact(author: object | null | undefined): object | undefined {
   if (!author) {
     return undefined;
   }
-  const { contactId: _contactId, ...rest } = author;
+  const { contactId: _contactId, ...rest } = author as { contactId?: unknown };
   return rest;
 }
 
