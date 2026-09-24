@@ -36,7 +36,8 @@ type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
 // relies on today (it deliberately writes no apiKey either).
 const INERT_REGISTRATION_API_KEY = "easy-curated-registration"; // pragma: allowlist secret
 
-interface CuratedRegistryProvider {
+/** One curated provider's registry connection: its id and how pi reaches it. */
+export interface CuratedRegistryProvider {
   id: string;
   baseUrl: string;
   api: string;
@@ -137,6 +138,25 @@ const KIMI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   api: "anthropic-messages",
 };
 
+// Every provider wired by hand above. The generic path (`gatedProviders`)
+// never registers one of these, so each provider is registered by one rule.
+const HAND_WIRED_PROVIDER_IDS: ReadonlySet<string> = new Set(
+  [
+    ...CURATED_REGISTRY_PROVIDERS,
+    GOOGLE_REGISTRY_PROVIDER,
+    CLOUD_OLLAMA_REGISTRY_PROVIDER,
+    ZAI_REGISTRY_PROVIDER,
+    XAI_REGISTRY_PROVIDER,
+    MOONSHOT_REGISTRY_PROVIDER,
+    KIMI_REGISTRY_PROVIDER,
+  ].map((provider) => provider.id),
+);
+
+/** Whether a provider has its own registration rule here, outside the generic gate. */
+export function isHandWiredCuratedProvider(id: string): boolean {
+  return HAND_WIRED_PROVIDER_IDS.has(id.trim().toLowerCase());
+}
+
 export interface CuratedProviderRegistrationOptions {
   /** Register the curated google models. Gate on a real google credential. */
   registerGoogle?: boolean;
@@ -155,6 +175,15 @@ export interface CuratedProviderRegistrationOptions {
    * registered (behaviour-neutral on instances that never configured it).
    */
   cloudOllamaApiKey?: string;
+  /**
+   * The other curated providers to register: each passed the generic gate
+   * (a catalogue file, a KNOWN_PROVIDERS entry marked curated, and a
+   * credential; see resolveCuratedProviderGates in pi-model-discovery.ts),
+   * which also supplies the connection. Registered with the inert key, like
+   * zai: the provider's extension and its auth profile own real dispatch. A
+   * hand-wired provider in this list is ignored.
+   */
+  gatedProviders?: readonly CuratedRegistryProvider[];
 }
 
 function toRegistryModels(rows: readonly CuratedModel[]): NonNullable<ProviderConfigInput["models"]> {
@@ -212,6 +241,11 @@ export function registerCuratedProviders(
   const cloudOllamaApiKey = options?.cloudOllamaApiKey?.trim();
   if (cloudOllamaApiKey) {
     providers.push({ ...CLOUD_OLLAMA_REGISTRY_PROVIDER, apiKey: cloudOllamaApiKey });
+  }
+  for (const gated of options?.gatedProviders ?? []) {
+    if (!isHandWiredCuratedProvider(gated.id)) {
+      providers.push({ id: gated.id, baseUrl: gated.baseUrl, api: gated.api });
+    }
   }
   for (const provider of providers) {
     try {

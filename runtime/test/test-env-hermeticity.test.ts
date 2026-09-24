@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { genericCuratedGateEnvKeys } from "./test-env.js";
 
 /**
  * Guards the isolation the test harness is supposed to provide.
@@ -36,6 +37,15 @@ describe("test environment isolation", () => {
   it("clears every provider credential the curated gates read", () => {
     const leaked = PROVIDER_API_KEY_ENV_KEYS.filter((key) => (process.env[key] ?? "").trim().length > 0);
     expect(leaked).toEqual([]);
+  });
+
+  it("clears every env var the generic curated gate reads", () => {
+    // The generic gate reads the manifest env vars of each curated
+    // KNOWN_PROVIDERS entry, so a shell exporting one would change which
+    // providers register in a suite.
+    const keys = genericCuratedGateEnvKeys();
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((key) => (process.env[key] ?? "").trim().length > 0)).toEqual([]);
   });
 
   it("keeps the gate list in step with the discovery source", () => {

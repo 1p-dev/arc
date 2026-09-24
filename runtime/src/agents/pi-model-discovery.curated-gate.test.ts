@@ -2,13 +2,32 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
+import { isHandWiredCuratedProvider } from "../catalog/register-curated-providers.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
+import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
 import { resetVaultInstallationProfileCacheForTests } from "../vault/installation-profile.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { resolveCanonicalAuthStorePath } from "./auth-profiles/paths.js";
 import { resolveCuratedProviderGates } from "./pi-model-discovery.js";
+import { KNOWN_PROVIDERS, type KnownProvider } from "./providers/known-providers.js";
+
+// The generic gate reads a provider's env vars from its plugin manifest. The
+// fixture providers have no plugin, so each is given one fake env var here;
+// every real provider keeps its manifest's list.
+const FIXTURE_ENV_SUFFIX = "_FIXTURE_GATE_KEY";
+vi.mock("../secrets/provider-env-vars.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../secrets/provider-env-vars.js")>();
+  return {
+    ...actual,
+    getProviderEnvVars: (providerId: string) =>
+      providerId.startsWith("easy-fixture-")
+        ? [`${providerId.toUpperCase().replace(/-/g, "_")}${FIXTURE_ENV_SUFFIX}`]
+        : actual.getProviderEnvVars(providerId),
+  };
+});
 
 // Fake values throughout: these must never look like a real key.
 const PROFILE_KEY = "test-profile-cloud-ollama"; // secret-scan-ok: fixture
@@ -151,5 +170,103 @@ describe("curated gate: the cloud-ollama key source order", () => {
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     setConfigKey(CONFIG_KEY);
     expect(resolveCuratedProviderGates(native.agentDir).cloudOllamaApiKey).toBeUndefined();
+  });
+});
+
+describe("curated gate: the generic rule for providers not wired by hand", () => {
+  useFixtureCatalogue();
+
+  // The fixture's per-token provider has a catalogue file (the fixture is the
+  // catalogue in hand), so the other two conditions decide: a curated
+  // KNOWN_PROVIDERS entry and a credential.
+  const provider = () => fixtureModel("api-flagship").provider;
+  const envVar = () => `${provider().toUpperCase().replace(/-/g, "_")}${FIXTURE_ENV_SUFFIX}`;
+  const known = (): KnownProvider => ({
+    id: provider(),
+    displayName: "Fixture API",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://fixture.invalid/v1",
+    curated: true,
+  });
+  const gated = (agentDir: string) => resolveCuratedProviderGates(agentDir).gatedProviders.map((entry) => entry.id);
+
+  beforeEach(() => {
+    KNOWN_PROVIDERS[provider()] = known();
+  });
+  afterEach(() => {
+    delete KNOWN_PROVIDERS[provider()];
+    delete process.env[envVar()];
+  });
+
+  it("registers nothing without a credential", () => {
+    const { agentDir } = makeDirs();
+    expect(gated(agentDir)).not.toContain(provider());
+  });
+
+  it("registers the provider from its env var, with its KNOWN_PROVIDERS connection", () => {
+    const { agentDir } = makeDirs();
+    process.env[envVar()] = "fixture-env-key"; // secret-scan-ok: fixture
+    const entry = resolveCuratedProviderGates(agentDir).gatedProviders.find((item) => item.id === provider());
+    expect(entry).toEqual({ id: provider(), baseUrl: known().baseUrl, api: known().api });
+  });
+
+  it("registers the provider from an auth profile for its id", () => {
+    const { agentDir } = makeDirs();
+    saveAuthProfileStore(
+      {
+        version: 1,
+        profiles: { [`${provider()}:default`]: { type: "api_key", provider: provider(), key: "fixture-key" } }, // secret-scan-ok: fixture
+      } as never,
+      agentDir,
+    );
+    expect(gated(agentDir)).toContain(provider());
+  });
+
+  it("skips a KNOWN_PROVIDERS entry that is not marked curated", () => {
+    const { agentDir } = makeDirs();
+    KNOWN_PROVIDERS[provider()] = { ...known(), curated: false };
+    process.env[envVar()] = "fixture-env-key"; // secret-scan-ok: fixture
+    expect(gated(agentDir)).not.toContain(provider());
+  });
+
+  it("skips a curated KNOWN_PROVIDERS entry with no catalogue file", () => {
+    const { agentDir } = makeDirs();
+    const absent = `${provider()}-absent`;
+    KNOWN_PROVIDERS[absent] = { ...known(), id: absent };
+    process.env[`${absent.toUpperCase().replace(/-/g, "_")}${FIXTURE_ENV_SUFFIX}`] = "fixture-env-key"; // secret-scan-ok: fixture
+    try {
+      expect(gated(agentDir)).not.toContain(absent);
+    } finally {
+      delete KNOWN_PROVIDERS[absent];
+      delete process.env[`${absent.toUpperCase().replace(/-/g, "_")}${FIXTURE_ENV_SUFFIX}`];
+    }
+  });
+});
+
+describe("curated gate: a provider wired by hand never takes the generic rule", () => {
+  const handWired = Object.values(KNOWN_PROVIDERS).filter((entry) => isHandWiredCuratedProvider(entry.id));
+  const envVars = handWired.flatMap((entry) => getProviderEnvVars(entry.id));
+  const saved = new Map(envVars.map((name) => [name, process.env[name]]));
+
+  afterEach(() => {
+    for (const [name, value] of saved) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  });
+
+  it("leaves every hand-wired provider out of gatedProviders, even with its env key set", () => {
+    expect(handWired.length).toBeGreaterThan(0);
+    expect(envVars.length).toBeGreaterThan(0);
+    const { agentDir } = makeDirs();
+    for (const name of envVars) {
+      process.env[name] = "fixture-env-key"; // secret-scan-ok: fixture
+    }
+    const ids = resolveCuratedProviderGates(agentDir).gatedProviders.map((entry) => entry.id);
+    expect(ids.filter((id) => isHandWiredCuratedProvider(id))).toEqual([]);
   });
 });

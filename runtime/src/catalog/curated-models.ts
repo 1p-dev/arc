@@ -967,8 +967,11 @@ export const CURATED_KIMI_MODELS: readonly string[] = CURATED.kimi.map((m) => m.
  * one. Mirrors the recommended-row preference of flagshipForProvider,
  * firstModelByProvider and curatedModelsForRole.
  */
-export function recommendedModelForProvider(provider: CuratedGroupKey): string | null {
-  const rows = view().groups[provider];
+export function recommendedModelForProvider(provider: string): string | null {
+  // A group key ("codex") or a provider id ("openai-codex"): any provider in
+  // the catalogue answers, so a new provider needs no edit here.
+  const key = provider.trim();
+  const rows = view().groups[GROUP_KEY_BY_PROVIDER[key] ?? key];
   if (!rows || rows.length === 0) {
     return null;
   }

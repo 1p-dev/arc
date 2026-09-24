@@ -20,8 +20,14 @@
 // glm-*-flash/-v rows, any stale pi built-ins). Do NOT reintroduce an augment
 // hook here — curated display data has ONE home: curated-models.ts.
 
-import { CURATED } from "easy/plugin-sdk/curated-models";
+import {
+  CURATED,
+  curatedRowsForProvider,
+  isCuratedProvider,
+  isCurrentRowOrDatedSnapshot,
+} from "easy/plugin-sdk/curated-models";
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { getProviderEnvVars } from "easy/plugin-sdk/provider-env-vars";
 import { providerAuthState, type AuthState } from "./auth-state.js";
 
 // ── Curated allowlists (read from curated-models.ts on every call) ──────────
@@ -34,6 +40,24 @@ function isCuratedId(group: keyof typeof CURATED, modelId: string): boolean {
   const id = modelId.trim();
   return CURATED[group].some((m) => m.id === id);
 }
+
+// The providers that have a hook of their own below. Every other curated
+// provider takes the generic hook at the end of register().
+const PROVIDERS_WITH_OWN_HOOK: ReadonlySet<string> = new Set([
+  "anthropic",
+  "openai",
+  "openai-codex",
+  "xai",
+  "google",
+  "gemini",
+  "cloud-ollama",
+  "zai",
+  "z-ai",
+  "moonshot",
+  "kimi",
+  "kimi-code",
+  "kimi-coding",
+]);
 
 // ── Provider auth detection ─────────────────────────────────────────────────
 // xai/zai suppression is GATED on the provider credential: a box without that
@@ -212,6 +236,26 @@ export default definePluginEntry({
       },
     });
 
-    api.logger.info("[easy-models] all 9 curated suppression hooks registered");
+    // Every other curated provider: the ones that joined the catalogue without
+    // a hook of their own above. The same rule as theirs, read when the hook
+    // runs: with no credential for the provider (its manifest's env vars or an
+    // auth profile for its id) nothing is advertised, and with one only the
+    // catalogue's models are kept, so rows an older onboarding wrote into
+    // config drop out. A provider with no dispatchable row (fal's image model,
+    // TypeSafe's judgment model) has nothing here to prune and is left alone.
+    (api as any).registerProvider({
+      id: "easy-curated-catalogue",
+      label: "Curated catalogue (other providers)",
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        const provider = ctx.provider.trim().toLowerCase();
+        if (PROVIDERS_WITH_OWN_HOOK.has(provider) || !isCuratedProvider(provider)) return undefined;
+        if (!curatedRowsForProvider(provider).some((row) => row.api !== undefined)) return undefined;
+        if (providerAuthState([provider], getProviderEnvVars(provider)) === "absent") return { suppress: true };
+        if (isCurrentRowOrDatedSnapshot(provider, ctx.modelId)) return undefined;
+        return { suppress: true };
+      },
+    });
+
+    api.logger.info("[easy-models] all 10 curated suppression hooks registered");
   },
 });

@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { KNOWN_PROVIDERS } from "../src/agents/providers/known-providers.js";
+import { getProviderEnvVars } from "../src/secrets/provider-env-vars.js";
 import { easyEnvNamesToClear } from "../src/test-utils/env.js";
 
 type RestoreEntry = { key: string; value: string | undefined };
@@ -20,6 +22,25 @@ const PROVIDER_API_KEY_ENV_KEYS = [
   "KIMI_API_KEY",
   "KIMICODE_API_KEY",
 ] as const;
+
+/**
+ * The env vars the GENERIC curated gate reads (resolveGenericCuratedProviders
+ * in src/agents/pi-model-discovery.ts): the manifest env vars of every
+ * KNOWN_PROVIDERS entry marked curated. Derived, not listed, because a provider
+ * joins that gate by getting a KNOWN_PROVIDERS entry, and a list here would
+ * fall behind the first one added. A superset of what the gate reads (it skips
+ * the hand-wired providers), which is harmless: none of these may leak into a
+ * suite either way.
+ */
+export function genericCuratedGateEnvKeys(): string[] {
+  return [
+    ...new Set(
+      Object.values(KNOWN_PROVIDERS)
+        .filter((provider) => provider.curated)
+        .flatMap((provider) => getProviderEnvVars(provider.id)),
+    ),
+  ];
+}
 
 /**
  * Names the isolation has to remove, expanded to BOTH spellings of a canon
@@ -111,6 +132,7 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
     { key: "GITHUB_TOKEN", value: process.env.GITHUB_TOKEN },
     { key: "NODE_OPTIONS", value: process.env.NODE_OPTIONS },
     ...PROVIDER_API_KEY_ENV_KEYS.map((key) => ({ key, value: process.env[key] })),
+    ...genericCuratedGateEnvKeys().map((key) => ({ key, value: process.env[key] })),
   ];
 
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-test-home-"));
@@ -143,7 +165,7 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   // src/agents/pi-model-discovery.ts reads them straight off process.env), so
   // leaving them set makes the auth-gate suites measure the developer's shell
   // instead of the code.
-  for (const key of PROVIDER_API_KEY_ENV_KEYS) {
+  for (const key of [...PROVIDER_API_KEY_ENV_KEYS, ...genericCuratedGateEnvKeys()]) {
     delete process.env[key];
   }
   // Avoid leaking local dev tooling flags into tests (e.g. --inspect).

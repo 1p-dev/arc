@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Provider } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
 import {
@@ -23,7 +23,7 @@ import {
   toModelDefinition,
   toModelEntry,
 } from "./curated-models.js";
-import { registerCuratedProviders } from "./register-curated-providers.js";
+import { isHandWiredCuratedProvider, registerCuratedProviders } from "./register-curated-providers.js";
 import { isRemovedModel } from "./removed-models.js";
 
 // Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
@@ -196,5 +196,64 @@ describe("registerCuratedProviders auth-gated providers", () => {
     const blank = fakeRegistry();
     registerCuratedProviders(blank, { cloudOllamaApiKey: "  " });
     expect(blank.registered).not.toContain("cloud-ollama");
+  });
+});
+
+describe("registerCuratedProviders generic gated providers", () => {
+  useFixtureCatalogue();
+
+  function capturingRegistry() {
+    const calls: Array<{
+      id: string;
+      config: { baseUrl?: string; api?: string; apiKey?: string; models?: unknown[] };
+    }> = [];
+    return {
+      calls,
+      registerProvider(id: string, config: (typeof calls)[number]["config"]) {
+        calls.push({ id, config });
+      },
+    };
+  }
+
+  it("registers a gated provider's dispatchable rows at the connection it was given, with the inert key", () => {
+    const flagship = fixtureModel("api-flagship");
+    const registry = capturingRegistry();
+    registerCuratedProviders(registry as never, {
+      gatedProviders: [{ id: flagship.provider, baseUrl: "https://fixture.invalid/v1", api: "openai-completions" }],
+    });
+    const call = registry.calls.find((entry) => entry.id === flagship.provider);
+    expect(call?.config.baseUrl).toBe("https://fixture.invalid/v1");
+    expect(call?.config.api).toBe("openai-completions");
+    expect(call?.config.apiKey).toBe("easy-curated-registration"); // pragma: allowlist secret
+    const dispatchable = curatedRowsForProvider(flagship.provider).filter((row) => row.api && row.cost);
+    expect(call?.config.models).toHaveLength(dispatchable.length);
+  });
+
+  it("skips a gated provider with no dispatchable row", () => {
+    const media = fixtureModel("media-image");
+    const registry = capturingRegistry();
+    registerCuratedProviders(registry as never, {
+      gatedProviders: [{ id: media.provider, baseUrl: "https://fixture.invalid", api: "openai-completions" }],
+    });
+    expect(registry.calls.map((entry) => entry.id)).not.toContain(media.provider);
+  });
+});
+
+describe("registerCuratedProviders keeps each hand-wired provider on its own rule", () => {
+  it("never lets a gated entry stand in for a hand-wired provider or override its connection", () => {
+    const calls: Array<{ id: string; baseUrl?: string; apiKey?: string }> = [];
+    const registry = {
+      registerProvider(id: string, config: { baseUrl?: string; apiKey?: string }) {
+        calls.push({ id, baseUrl: config.baseUrl, apiKey: config.apiKey });
+      },
+    };
+    const anthropic = realCatalogue.recommended("anthropic");
+    expect(isHandWiredCuratedProvider(anthropic.provider)).toBe(true);
+    registerCuratedProviders(registry as never, {
+      gatedProviders: [{ id: anthropic.provider, baseUrl: "https://fixture.invalid", api: "openai-completions" }],
+    });
+    const own = calls.filter((entry) => entry.id === anthropic.provider);
+    expect(own).toHaveLength(1);
+    expect(own[0]?.baseUrl).not.toBe("https://fixture.invalid");
   });
 });

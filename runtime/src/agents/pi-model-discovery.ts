@@ -3,10 +3,16 @@ import path from "node:path";
 import type { Api, Credential, CredentialInfo, CredentialStore, Provider } from "@earendil-works/pi-ai";
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
-import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
+import { isCuratedProvider } from "../catalog/curated-models.js";
+import {
+  isHandWiredCuratedProvider,
+  registerCuratedProviders,
+  type CuratedRegistryProvider,
+} from "../catalog/register-curated-providers.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getRuntimeConfigSnapshot } from "../config/io.js";
 import { resolveStateDir } from "../config/paths.js";
+import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
@@ -14,6 +20,7 @@ import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 import { loadPiNativeRuntimeProviders } from "./pi-native-providers.js";
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
+import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { readProviders } from "./providers/store.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
 
@@ -222,6 +229,28 @@ function readCloudOllamaConfigApiKey(agentDir: string): string | undefined {
   }
 }
 
+// The generic gate, for every curated provider not wired by hand in
+// register-curated-providers.ts. A provider registers when it has all three:
+// a catalogue file (isCuratedProvider), a KNOWN_PROVIDERS entry marked
+// curated (which gives its connection), and a credential, meaning one of the
+// env vars its plugin manifest declares or an auth profile for its id. A
+// provider joins by getting those three things; nothing here names it.
+// `credentials` is undefined when the auth store could not be read, and then
+// only the env vars count, the same fail-open shape as the hand-wired gates.
+function resolveGenericCuratedProviders(credentials: PiCredentialMap | undefined): CuratedRegistryProvider[] {
+  const providers: CuratedRegistryProvider[] = [];
+  for (const known of Object.values(KNOWN_PROVIDERS)) {
+    if (!known.curated || isHandWiredCuratedProvider(known.id) || !isCuratedProvider(known.id)) {
+      continue;
+    }
+    const hasEnvKey = getProviderEnvVars(known.id).some((envVar) => (process.env[envVar] ?? "").trim().length > 0);
+    if (hasEnvKey || credentials?.[known.id]) {
+      providers.push({ id: known.id, baseUrl: known.baseUrl, api: known.api });
+    }
+  }
+  return providers;
+}
+
 // Decide which auth-gated curated providers to register (google, cloud-ollama).
 // They are registered only when a real credential exists, so resolution is
 // behaviour-neutral on instances that never configured them (matching the boot
@@ -237,6 +266,7 @@ export function resolveCuratedProviderGates(agentDir: string): {
   registerMoonshot: boolean;
   registerKimi: boolean;
   cloudOllamaApiKey?: string;
+  gatedProviders: CuratedRegistryProvider[];
 } {
   let registerGoogle = false;
   for (const envVar of ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
@@ -300,6 +330,7 @@ export function resolveCuratedProviderGates(agentDir: string): {
       registerMoonshot,
       registerKimi,
       cloudOllamaApiKey: cloudOllamaKey || readCloudOllamaApiKey() || readCloudOllamaConfigApiKey(agentDir), // secret-scan-ok: value is read from auth storage, the credentials file, then config
+      gatedProviders: resolveGenericCuratedProviders(credentials),
     };
   } catch {
     // fail-open: fall back to the env-only gates
@@ -311,6 +342,7 @@ export function resolveCuratedProviderGates(agentDir: string): {
     registerMoonshot,
     registerKimi,
     cloudOllamaApiKey: readCloudOllamaApiKey() || readCloudOllamaConfigApiKey(agentDir),
+    gatedProviders: resolveGenericCuratedProviders(undefined),
   };
 }
 
