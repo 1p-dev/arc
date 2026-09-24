@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Helper for the 0.3.256 platform update that retires USER.md.
+// Helper for the 0.3.257 platform update that retires USER.md.
 //
 // scan (default, read-only): for each agent workspace given, report whether a
 //   USER.md is there, its size and digest, and whether it is an untouched copy
@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATES_DIR = path.join(HERE, "user-md-templates");
-const RECORD_RELATIVE = path.join("update-backups", "0.3.256", "user-md-retired.json");
+const RECORD_RELATIVE = path.join("update-backups", "0.3.257", "user-md-retired.json");
 const OUTCOMES = new Set(["merged", "declined", "nothing-to-merge", "partial"]);
 
 function usage() {
