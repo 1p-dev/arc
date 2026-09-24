@@ -1577,6 +1577,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // nobody has heard from. Indexed with the list for the "last seen" sort.
   migrateAddColumn(db, "contacts", "lastSeenAt", "TEXT");
   db.exec(`CREATE INDEX IF NOT EXISTS idx_contacts_list_last_seen ON contacts(listId, lastSeenAt)`);
+  // The operator card's language, an ISO 639-1 code (`infra/speech-language.ts`):
+  // the hint the operator's voice notes are transcribed with. Null on every
+  // other contact, and read only from the card.
+  migrateAddColumn(db, "contacts", "language", "TEXT");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

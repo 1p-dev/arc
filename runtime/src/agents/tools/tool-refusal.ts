@@ -226,6 +226,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // and retries. `notes_too_long` and `revision_conflict` (listed with their
   // first producers) are the card's notes' other two.
   "invalid_timezone",
+  // The operator card's language (`infra/speech-language.ts`), on every write
+  // path: `operator_notes`, `contacts.update`. The sentence names the expected
+  // form and the nearest valid codes.
+  "invalid_language",
   // ── Absorbed from `memory/turn-failures.ts`, which kept a SECOND list of the
   // same fact (`EXPLORATORY_ERROR_CODES`) and a sentence regex beside it. Two
   // owners for one distinction is the habitat this defect kept coming back in:

@@ -26,6 +26,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
 import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../../easy-db/orchestration-store.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
+import { checkSpeechLanguage } from "../../infra/speech-language.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -181,14 +182,16 @@ export function agentNotesRevision(notes: string | null | undefined): string {
 export type OperatorCardFieldRefusalCode =
   | "invalid_params"
   | "invalid_timezone"
+  | "invalid_language"
   | "notes_too_long"
   | "revision_conflict";
 
 /**
- * Refused: a write of the card's notes for agents or its time zone. Thrown
- * before anything is stored, so a refusal changes nothing. `details` rides the
- * refusal to the caller (`expected` and `suggestions` for a time zone, the
- * limit for notes, the current revision for a conflict).
+ * Refused: a write of the card's notes for agents, its time zone or its
+ * language. Thrown before anything is stored, so a refusal changes nothing.
+ * `details` rides the refusal to the caller (`expected` and `suggestions` for
+ * a time zone or a language, the limit for notes, the current revision for a
+ * conflict).
  */
 export class OperatorCardFieldRefusal extends Error {
   constructor(
@@ -246,7 +249,9 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     ...(avatarRef ? { avatarRef, avatarSource: readAvatarSource(row.avatarSource) } : {}),
     ...(description ? { description } : {}),
     isPrimary,
-    ...(operatorCard ? { operatorCard: true as const, ...operatorCardTimeZone(row) } : {}),
+    ...(operatorCard
+      ? { operatorCard: true as const, ...operatorCardTimeZone(row), ...operatorCardLanguage(row) }
+      : {}),
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
     tags,
     channels,
@@ -264,6 +269,16 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
 function operatorCardTimeZone(row: Row): Pick<Contact, "timezone"> {
   const check = typeof row.timezone === "string" ? checkIanaTimeZone(row.timezone) : undefined;
   return check?.ok ? { timezone: check.timeZone } : {};
+}
+
+/**
+ * The operator card's language, read from its row. A code this runtime no
+ * longer accepts reads as unset, so the transcriber is never handed one it
+ * would refuse.
+ */
+function operatorCardLanguage(row: Row): Pick<Contact, "language"> {
+  const check = typeof row.language === "string" ? checkSpeechLanguage(row.language) : undefined;
+  return check?.ok ? { language: check.language } : {};
 }
 
 /** The operator card's notes for agents and their revision. */
@@ -440,28 +455,36 @@ export interface UpdateContactInput {
    * empty clears it. The operator card only.
    */
   timezone?: string | null;
+  /**
+   * The operator card's language, a code `checkSpeechLanguage` accepts; null
+   * or empty clears it. The operator card only.
+   */
+  language?: string | null;
 }
+
+/** The card's own columns an update writes; a column left out is not touched. */
+type OperatorCardFieldWrite = { agentNotes?: string | null; timezone?: string | null; language?: string | null };
 
 /**
  * Check a write of the card's own fields before anything is stored, and
  * answer the values to store. Throws `OperatorCardFieldRefusal`.
  */
-function resolveOperatorCardFieldWrite(
-  current: Contact,
-  patch: UpdateContactInput,
-): { agentNotes?: string | null; timezone?: string | null } {
+function resolveOperatorCardFieldWrite(current: Contact, patch: UpdateContactInput): OperatorCardFieldWrite {
   const touches =
-    patch.agentNotes !== undefined || patch.timezone !== undefined || patch.agentNotesRevision !== undefined;
+    patch.agentNotes !== undefined ||
+    patch.timezone !== undefined ||
+    patch.language !== undefined ||
+    patch.agentNotesRevision !== undefined;
   if (!touches) {
     return {};
   }
   if (!current.operatorCard) {
     throw new OperatorCardFieldRefusal(
       "invalid_params",
-      "Notes for agents and a time zone belong to the operator's own card only; this contact is not it.",
+      "Notes for agents, a time zone and a language belong to the operator's own card only; this contact is not it.",
     );
   }
-  const write: { agentNotes?: string | null; timezone?: string | null } = {};
+  const write: OperatorCardFieldWrite = {};
   if (patch.timezone !== undefined) {
     if (patch.timezone === null || patch.timezone === "") {
       write.timezone = null;
@@ -474,6 +497,20 @@ function resolveOperatorCardFieldWrite(
         });
       }
       write.timezone = check.timeZone;
+    }
+  }
+  if (patch.language !== undefined) {
+    if (patch.language === null || patch.language === "") {
+      write.language = null;
+    } else {
+      const check = checkSpeechLanguage(patch.language);
+      if (!check.ok) {
+        throw new OperatorCardFieldRefusal(check.code, check.message, {
+          expected: check.expected,
+          suggestions: check.suggestions,
+        });
+      }
+      write.language = check.language;
     }
   }
   if (patch.agentNotes !== undefined) {
@@ -531,6 +568,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
   const cardColumns = [
     ...(cardWrite.agentNotes !== undefined ? [["agentNotes", cardWrite.agentNotes] as const] : []),
     ...(cardWrite.timezone !== undefined ? [["timezone", cardWrite.timezone] as const] : []),
+    ...(cardWrite.language !== undefined ? [["language", cardWrite.language] as const] : []),
   ];
   getDb()
     .prepare(
