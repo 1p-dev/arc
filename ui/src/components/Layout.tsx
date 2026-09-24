@@ -108,6 +108,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/models/simulate": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
   "/admin/models/web-search": { title: "Agent Models", subtitle: "The model agents search the web with" },
   "/admin/images": { title: "Image Models", subtitle: "The models that create and describe images" },
+  "/admin/memory-models": { title: "Memory Models", subtitle: "The model memory search embeds with" },
   "/admin/voice": { title: "Voice", subtitle: "Voice health and per-agent voice assignment" },
   "/admin/search": { title: "Chat Index", subtitle: "Your chat list and what your agents can search" },
   "/admin/development-testing": { title: "Development Testing", subtitle: "Internal test surfaces" },

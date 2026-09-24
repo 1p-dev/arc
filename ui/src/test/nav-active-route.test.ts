@@ -22,6 +22,9 @@ describe("active nav route", () => {
     expect(openGroupForPath(ADMIN_NAV, "/admin/models/effort")).toBe("admin-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/vault")).toBe("admin-security");
     expect(openGroupForPath(ADMIN_NAV, "/admin/fold")).toBe("admin-memory");
+    // Listed in both Models and Memory; the Models group, where it belongs, opens.
+    expect(activeNavRoute(ADMIN_NAV, "/admin/memory-models")).toBe("/admin/memory-models");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/memory-models")).toBe("admin-models");
   });
 
   it("applies the same rule to the main menu", () => {
