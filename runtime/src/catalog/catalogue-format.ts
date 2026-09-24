@@ -1415,14 +1415,16 @@ function relaxRow(row: Json, where: string, ignored: string[]): string | undefin
     return `${unknown} is not a value this runtime knows`;
   }
   if (Array.isArray(row.input)) {
-    row.input = dropUnknownMembers(row.input, INPUT_KINDS, where, "input", ignored);
-    if (row.input.length === 0) {
+    const input = dropUnknownMembers(row.input, INPUT_KINDS, where, "input", ignored);
+    row.input = input;
+    if (input.length === 0) {
       return "it takes no input this runtime knows";
     }
   }
   if (Array.isArray(row.defaultFor)) {
-    row.defaultFor = dropUnknownMembers(row.defaultFor, DEFAULT_PURPOSES, where, "defaultFor", ignored);
-    if (row.defaultFor.length === 0) {
+    const defaultFor = dropUnknownMembers(row.defaultFor, DEFAULT_PURPOSES, where, "defaultFor", ignored);
+    row.defaultFor = defaultFor;
+    if (defaultFor.length === 0) {
       delete row.defaultFor;
     }
   }

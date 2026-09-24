@@ -120,7 +120,7 @@ describe("the lenient read of a provider file", () => {
     }
     const kept = read.value.models.find((candidate) => candidate.id === thinker.id);
     expect(kept?.input).toEqual(thinker.row.input);
-    expect(kept?.effort.levels).toEqual(thinker.row.effort.levels);
+    expect(kept?.effort?.levels).toEqual(thinker.row.effort?.levels);
     // A list left empty is left out, as an author would write it.
     expect(kept && "defaultFor" in kept).toBe(false);
     expect(read.ignored).toEqual([
