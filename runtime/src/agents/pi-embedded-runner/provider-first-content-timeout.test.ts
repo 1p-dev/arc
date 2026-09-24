@@ -245,7 +245,7 @@ describe("provider stream stall (#778)", () => {
     // Easy's fallback reads it as a timeout; Pi's own retry does not, so the
     // silent model is not tried again before the next candidate.
     expect(classifyFailoverReason(message)).toBe("timeout");
-    expect(isRetryableAssistantError(message)).toBe(false);
+    expect(isRetryableAssistantError(last.error)).toBe(false);
   });
 
   it("never ends a slow stream whose events keep arriving, however long it runs", async () => {
