@@ -85,7 +85,16 @@ export type ElevenLabsVoiceDetail = {
   verifiedLanguages: Array<{ language: string; modelId: string; accent?: string; locale?: string }>;
   /** The base models this voice is high quality on. */
   highQualityBaseModelIds: string[];
+  /**
+   * The voice's stored settings, in audio_say's parameter names: what a render
+   * uses for any setting the call leaves unset.
+   */
+  storedSettings: { stability?: number; similarityBoost?: number; style?: number; speed?: number };
 };
+
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
 
 /** GET /v1/voices/{voice_id}: which models and accents a voice is verified on. */
 export async function readElevenLabsVoice(input: {
@@ -110,7 +119,9 @@ export async function readElevenLabsVoice(input: {
     category?: unknown;
     verified_languages?: unknown;
     high_quality_base_model_ids?: unknown;
+    settings?: Record<string, unknown> | null;
   };
+  const stored = body.settings ?? {};
   const verified = Array.isArray(body.verified_languages) ? (body.verified_languages as unknown[]) : [];
   return {
     voiceId: clean(body.voice_id) ?? input.voiceId,
@@ -125,6 +136,12 @@ export async function readElevenLabsVoice(input: {
     highQualityBaseModelIds: Array.isArray(body.high_quality_base_model_ids)
       ? body.high_quality_base_model_ids.flatMap((id) => (clean(id) ? [clean(id) as string] : []))
       : [],
+    storedSettings: {
+      stability: numberOrUndefined(stored.stability),
+      similarityBoost: numberOrUndefined(stored.similarity_boost),
+      style: numberOrUndefined(stored.style),
+      speed: numberOrUndefined(stored.speed),
+    },
   };
 }
 
