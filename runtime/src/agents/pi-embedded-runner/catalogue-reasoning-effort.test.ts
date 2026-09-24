@@ -46,7 +46,7 @@ describe("catalogue reasoning effort on Chat Completions", () => {
 
   it("uses the row's default when the chat names no level", () => {
     const { row } = fixtureModel("effort-completions-ladder");
-    expect(send("effort-completions-ladder", undefined, PI_COMPLETIONS).reasoning_effort).toBe(row.effort.default);
+    expect(send("effort-completions-ladder", undefined, PI_COMPLETIONS).reasoning_effort).toBe(row.effort?.default);
   });
 
   it("sends no effort for a row with no effort control, where pi would send medium", () => {
@@ -67,7 +67,7 @@ describe("catalogue reasoning effort on Responses", () => {
   it("never sends none to a row that always thinks", () => {
     const effort = (send("effort-responses-always-on", "off", PI_RESPONSES).reasoning as { effort?: string }).effort;
     expect(effort).not.toBe("none");
-    expect(fixtureModel("effort-responses-always-on").row.effort.levels).toContain(effort);
+    expect(fixtureModel("effort-responses-always-on").row.effort?.levels).toContain(effort);
   });
 });
 

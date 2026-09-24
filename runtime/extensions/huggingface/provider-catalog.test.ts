@@ -111,7 +111,7 @@ describe("Hugging Face's wire rules", () => {
     for (const { id, row } of rows()) {
       const sent = send(id);
       expect(sent.compat?.supportsDeveloperRole, id).toBe(false);
-      if (row.effort.levels.length === 1 && row.effort.levels[0] === "adaptive") {
+      if (row.effort?.levels.length === 1 && row.effort.levels[0] === "adaptive") {
         expect(sent.payload.reasoning_effort, id).toBeUndefined();
       }
     }

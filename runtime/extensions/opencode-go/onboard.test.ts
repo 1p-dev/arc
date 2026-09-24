@@ -44,8 +44,11 @@ function send(
   payload: Record<string, unknown>,
   sessionId?: string,
 ) {
-  const seen: { model?: Parameters<StreamFn>[0]; headers?: Record<string, string>; payload: Record<string, unknown> } =
-    { payload: structuredClone(payload) };
+  const seen: {
+    model?: Parameters<StreamFn>[0];
+    headers?: NonNullable<Parameters<StreamFn>[2]>["headers"];
+    payload: Record<string, unknown>;
+  } = { payload: structuredClone(payload) };
   const underlying: StreamFn = (model, _context, options) => {
     seen.model = model;
     seen.headers = options?.headers;
