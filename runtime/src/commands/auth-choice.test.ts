@@ -874,7 +874,7 @@ describe("applyAuthChoice", () => {
         expectEnvPrompt: true,
         expectedTextCalls: 0,
         expectedKey: "gateway-test-key",
-        expectedModel: "vercel-ai-gateway/anthropic/claude-opus-4.6",
+        expectedModel: realCatalogue.recommended("vercel-ai-gateway").ref,
       },
       {
         authChoice: "ai-gateway-api-key",
@@ -886,7 +886,7 @@ describe("applyAuthChoice", () => {
         expectEnvPrompt: false,
         expectedTextCalls: 1,
         expectedKeyRef: { source: "env", provider: "default", id: "AI_GATEWAY_API_KEY" },
-        expectedModel: "vercel-ai-gateway/anthropic/claude-opus-4.6",
+        expectedModel: realCatalogue.recommended("vercel-ai-gateway").ref,
       },
     ];
     for (const scenario of scenarios) {

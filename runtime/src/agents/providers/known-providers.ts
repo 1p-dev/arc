@@ -383,6 +383,37 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: true,
     envVars: ["OPENROUTER_API_KEY"],
   },
+  // Vercel AI Gateway: one key for many model makers, billed per token from AI
+  // Gateway Credits at each provider's list price
+  // (https://vercel.com/docs/ai-gateway/pricing). curated:true: its models are
+  // the catalogue's vercel-ai-gateway rows, registered by the generic curated
+  // gate. It serves one catalogue over several APIs
+  // (https://vercel.com/docs/ai-gateway/sdks-and-apis): the Claude rows speak
+  // the Anthropic Messages API at the root, and every other row Chat
+  // Completions under /v1. Key help:
+  // https://vercel.com/docs/ai-gateway/authentication-and-byok ("Go to the AI
+  // Gateway API Keys page ... Click Create key").
+  "vercel-ai-gateway": {
+    id: "vercel-ai-gateway",
+    displayName: "Vercel AI Gateway",
+    type: "anthropic_compat",
+    api: "anthropic-messages",
+    baseUrl: "https://ai-gateway.vercel.sh",
+    baseUrlByApi: { "openai-completions": "https://ai-gateway.vercel.sh/v1" },
+    curated: true,
+    envVars: ["AI_GATEWAY_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed per token by Vercel at each provider's list price",
+      keyPlaceholder: "AI Gateway API key",
+      keyHelp: {
+        url: "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
+        linkText: "Create an AI Gateway API key",
+        hint: "Click Create key. Usage is deducted from your team's AI Gateway Credits.",
+      },
+      docsUrl: "https://vercel.com/docs/ai-gateway/pricing",
+    },
+  },
   // fal -- IMAGE GENERATION only (FLUX). fal has no chat models, so it connects
   // via the centralised store path purely to (a) store a `fal:default`
   // auth-profile -- which is what lights fal up in the Settings -> Images

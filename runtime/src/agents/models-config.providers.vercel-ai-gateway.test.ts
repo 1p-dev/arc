@@ -11,13 +11,14 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { VERCEL_AI_GATEWAY_BASE_URL } from "../../extensions/vercel-ai-gateway/provider-catalog.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { captureEnv } from "../test-utils/env.js";
 import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
-import { VERCEL_AI_GATEWAY_BASE_URL } from "./vercel-ai-gateway.js";
 
 describe("vercel-ai-gateway provider resolution", () => {
-  it("adds the provider with GPT-5.4 models when AI_GATEWAY_API_KEY is present", async () => {
+  it("adds the provider with the catalogue's Vercel rows when AI_GATEWAY_API_KEY is present", async () => {
     const envSnapshot = captureEnv(["AI_GATEWAY_API_KEY"]);
     process.env.AI_GATEWAY_API_KEY = "vercel-gateway-test-key"; // pragma: allowlist secret
     try {
@@ -27,8 +28,9 @@ describe("vercel-ai-gateway provider resolution", () => {
       expect(provider?.apiKey).toBe("AI_GATEWAY_API_KEY");
       expect(provider?.api).toBe("anthropic-messages");
       expect(provider?.baseUrl).toBe(VERCEL_AI_GATEWAY_BASE_URL);
-      expect(provider?.models?.some((model) => model.id === "openai/gpt-5.4")).toBe(true);
-      expect(provider?.models?.some((model) => model.id === "openai/gpt-5.4-pro")).toBe(true);
+      const rows = realCatalogue.all().filter((model) => model.provider === "vercel-ai-gateway");
+      expect(rows.length).toBeGreaterThan(0);
+      expect(provider?.models?.map((model) => model.id)).toEqual(rows.map((model) => model.id));
     } finally {
       envSnapshot.restore();
     }

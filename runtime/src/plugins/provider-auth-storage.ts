@@ -101,7 +101,6 @@ export async function setVeniceApiKey(key: SecretInput, agentDir?: string, optio
 }
 
 export const HUGGINGFACE_DEFAULT_MODEL_REF = "huggingface/deepseek-ai/DeepSeek-R1";
-export const VERCEL_AI_GATEWAY_DEFAULT_MODEL_REF = "vercel-ai-gateway/anthropic/claude-opus-4.6";
 
 export async function setZaiApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({

@@ -93,7 +93,6 @@ export {
   KILOCODE_DEFAULT_MODEL_NAME,
   KILOCODE_MODEL_CATALOG,
 } from "../plugins/provider-model-kilocode.js";
-export { discoverVercelAiGatewayModels, VERCEL_AI_GATEWAY_BASE_URL } from "../agents/vercel-ai-gateway.js";
 
 export function buildKilocodeModelDefinition(): ModelDefinitionConfig {
   return {

@@ -1,11 +1,10 @@
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import { applyVercelAiGatewayConfig, VERCEL_AI_GATEWAY_DEFAULT_MODEL_REF } from "./onboard.js";
-import { buildVercelAiGatewayProvider } from "./provider-catalog.js";
-
-const PROVIDER_ID = "vercel-ai-gateway";
+import { wrapVercelGatewayRouting } from "./gateway-routing.js";
+import { applyVercelAiGatewayConfig, vercelAiGatewayDefaultModelRef } from "./onboard.js";
+import { buildVercelAiGatewayProvider, VERCEL_AI_GATEWAY_PROVIDER_ID } from "./provider-catalog.js";
 
 export default defineSingleProviderPluginEntry({
-  id: PROVIDER_ID,
+  id: VERCEL_AI_GATEWAY_PROVIDER_ID,
   name: "Vercel AI Gateway Provider",
   description: "Bundled Vercel AI Gateway provider plugin",
   provider: {
@@ -20,7 +19,7 @@ export default defineSingleProviderPluginEntry({
         flagName: "--ai-gateway-api-key",
         envVar: "AI_GATEWAY_API_KEY",
         promptMessage: "Enter Vercel AI Gateway API key",
-        defaultModel: VERCEL_AI_GATEWAY_DEFAULT_MODEL_REF,
+        defaultModel: vercelAiGatewayDefaultModelRef,
         applyConfig: (cfg) => applyVercelAiGatewayConfig(cfg),
         wizard: {
           choiceId: "ai-gateway-api-key",
@@ -31,5 +30,7 @@ export default defineSingleProviderPluginEntry({
     catalog: {
       buildProvider: buildVercelAiGatewayProvider,
     },
+    // An open model's row pins its maker's endpoint (vercel-ai-gateway.jsonc).
+    wrapStreamFn: (ctx) => wrapVercelGatewayRouting(ctx.streamFn, ctx.extraParams),
   },
 });

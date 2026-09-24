@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 115,
+  "revision": 116,
   "news": null,
   "providers": [
     {
@@ -133,6 +133,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "volcengine-plan",
       "sha256": "8675318eb8b50eeabb5f2a1242f5dbde615f105972dd7d5ef050faa8a21093c9",
       "url": "volcengine-plan.8675318eb8b50eea.json"
+    },
+    {
+      "id": "vercel-ai-gateway",
+      "sha256": "49e834776377d311eb1a2f6a7a913e0e2a0e872969ab4c4d6e3cea7fc53da8c5",
+      "url": "vercel-ai-gateway.49e834776377d311.json"
     }
   ]
 }
@@ -5838,6 +5843,460 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "glm-4.7": "glm-5.3",
     "kimi-k2.5": "kimi-k2.7-code",
     "kimi-k2-thinking": "kimi-k2.7-code"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "vercel-ai-gateway": `{
+  "provider": "vercel-ai-gateway",
+  "models": [
+    {
+      "id": "anthropic/claude-opus-5.5",
+      "name": "Claude Opus 5.5",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
+      },
+      "tokenizerFamily": "vercel-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "Anthropic's flagship Claude, through Vercel AI Gateway",
+      "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes."
+    },
+    {
+      "id": "anthropic/claude-fable-5.1",
+      "name": "Claude Fable 5.1",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 0.25,
+        "cacheWrite": 12.5
+      },
+      "tokenizerFamily": "vercel-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Effort goes up to xhigh on Vercel."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-01",
+      "tokenUsage": "high",
+      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Vercel",
+      "description": "Claude Fable 5.1 through Vercel AI Gateway: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output and vision, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes."
+    },
+    {
+      "id": "anthropic/claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "tokenizerFamily": "vercel-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is on by default; off is an explicit opt-out. Effort goes up to xhigh on Vercel."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "average",
+      "tagline": "Near-Opus Claude at Sonnet price, through Vercel",
+      "description": "Claude Sonnet 5 through Vercel AI Gateway: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes."
+    },
+    {
+      "id": "openai/gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "tokenizerFamily": "vercel-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is low, medium or high on Vercel."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "OpenAI's GPT-6 coding and agent model, through Vercel",
+      "description": "GPT-6 Sol through Vercel AI Gateway: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.20 cache reads."
+    },
+    {
+      "id": "openai/gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "tokenizerFamily": "vercel-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is low, medium or high on Vercel."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "OpenAI's most efficient GPT-6, through Vercel",
+      "description": "GPT-6 Luna through Vercel AI Gateway: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens."
+    },
+    {
+      "id": "openai/gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5
+      },
+      "tokenizerFamily": "vercel-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on Vercel."
+      },
+      "releasedAt": "2026-09-03",
+      "tokenUsage": "high",
+      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Vercel",
+      "description": "GPT-6 Astra through Vercel AI Gateway: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens, $1 cache reads."
+    },
+    {
+      "id": "google/gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 65535,
+      "cost": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "vercel-google",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low or high on Vercel. Google's own default is medium."
+      },
+      "releasedAt": "2026-09-02",
+      "tokenUsage": "average",
+      "tagline": "Google's current Gemini Flash, through Vercel",
+      "description": "Gemini 3.8 Flash through Vercel AI Gateway: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's standard price; Google's introductory price, half that, runs to 31 Dec 2026."
+    },
+    {
+      "id": "moonshotai/kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "vercel-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is low or high on Vercel. Kimi K3's own default is max."
+      },
+      "params": {
+        "providerOptions": {
+          "gateway": {
+            "order": [
+              "moonshotai"
+            ]
+          }
+        }
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship, from Moonshot via Vercel",
+      "description": "Kimi K3 through Vercel AI Gateway, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price."
+    },
+    {
+      "id": "zai/glm-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "vercel-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low or high on Vercel. GLM-5.3's own default is max."
+      },
+      "params": {
+        "providerOptions": {
+          "gateway": {
+            "order": [
+              "zai"
+            ]
+          }
+        }
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship, from Z.ai via Vercel",
+      "description": "GLM-5.3 through Vercel AI Gateway, routed to Z.ai's own endpoint: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 128K output. Text only. $1.40/$4.40 per 1M tokens, $0.26 cache reads; if Z.ai's endpoint is down another provider serves it at its own price."
+    },
+    {
+      "id": "zai/glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131000,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "vercel-zai",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low or high on Vercel. GLM-5.3 Flash's own default is max."
+      },
+      "params": {
+        "providerOptions": {
+          "gateway": {
+            "order": [
+              "zai"
+            ]
+          }
+        }
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5 at flash price, via Vercel",
+      "description": "GLM-5.3 Flash through Vercel AI Gateway, routed to Z.ai's own endpoint: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads; if Z.ai's endpoint is down another provider serves it at its own price."
+    }
+  ],
+  "superseded": {
+    "anthropic/claude-opus-4.6": "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-4": "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-4.5": "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-4.7": "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-4.8": "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5": "anthropic/claude-opus-5.5",
+    "anthropic/claude-fable-5": "anthropic/claude-fable-5.1",
+    "anthropic/claude-sonnet-4": "anthropic/claude-sonnet-5",
+    "anthropic/claude-sonnet-4.5": "anthropic/claude-sonnet-5",
+    "anthropic/claude-sonnet-4.6": "anthropic/claude-sonnet-5",
+    "openai/gpt-5.4": "openai/gpt-6-sol",
+    "openai/gpt-5.5": "openai/gpt-6-sol",
+    "openai/gpt-5.6-sol": "openai/gpt-6-sol",
+    "openai/gpt-5.6-terra": "openai/gpt-6-sol",
+    "openai/gpt-5.4-mini": "openai/gpt-6-luna",
+    "openai/gpt-5.4-nano": "openai/gpt-6-luna",
+    "openai/gpt-5.6-luna": "openai/gpt-6-luna",
+    "openai/gpt-5.4-pro": "openai/gpt-6-astra",
+    "openai/gpt-5.5-pro": "openai/gpt-6-astra",
+    "google/gemini-3.7-flash": "google/gemini-3.8-flash",
+    "google/gemini-3.6-flash": "google/gemini-3.8-flash",
+    "google/gemini-3.5-flash": "google/gemini-3.8-flash"
   },
   "removed": [],
   "disabled": []
