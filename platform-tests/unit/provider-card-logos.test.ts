@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { KNOWN_PROVIDERS } from "../../runtime/src/agents/providers/known-providers";
-import { PROVIDER_LOGOS } from "../../ui/src/lib/providerLogos";
+import { KNOWN_PROVIDERS } from "../../runtime/src/agents/providers/known-providers.js";
+import { PROVIDER_LOGOS } from "../../ui/src/lib/providerLogos.js";
 
 /**
  * Every real connect card names its provider's logo, and the file is in the UI.
