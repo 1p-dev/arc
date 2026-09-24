@@ -163,9 +163,7 @@ function buildRequestMessage(cfg: EasyConfig, request: ExecApprovalRequest) {
   if (Array.isArray(request.request.envKeys) && request.request.envKeys.length > 0) {
     lines.push(`Env overrides: ${request.request.envKeys.join(", ")}`);
   }
-  lines.push(
-    `Reply ${describeExecApprovalReplyCommand(request.id, execApprovalAllowedDecisions(request.request))}.`,
-  );
+  lines.push(`Reply ${describeExecApprovalReplyCommand(request.id, execApprovalAllowedDecisions(request.request))}.`);
   return lines.join("\n");
 }
 

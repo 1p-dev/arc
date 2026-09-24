@@ -373,7 +373,9 @@ describe("exec approval forwarder", () => {
     await Promise.resolve();
     await forwarder.handleResolved({ id: baseRequest.id, decision: "allow-always", resolvedBy: "web", ts: 2000 });
 
-    const texts = deliver.mock.calls.map((call) => (call[0] as { payloads: Array<{ text?: string }> }).payloads[0]?.text);
+    const texts = deliver.mock.calls.map(
+      (call) => (call[0] as { payloads: Array<{ text?: string }> }).payloads[0]?.text,
+    );
     expect(texts).toContain("✅ Always. Answered by web.");
   });
 

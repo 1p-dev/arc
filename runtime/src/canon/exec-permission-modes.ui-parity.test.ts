@@ -11,6 +11,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
+import { normalizeExecApprovals, resolveExecPermissionMode, type ExecApprovalsFile } from "../infra/exec-approvals.js";
 import {
   DEFAULT_PROGRAM_ICON,
   EVERYDAY_PROGRAMS,
@@ -23,7 +24,6 @@ import {
   isPermissionMode,
   programNameOf,
 } from "./exec-permission-modes.js";
-import { normalizeExecApprovals, resolveExecPermissionMode, type ExecApprovalsFile } from "../infra/exec-approvals.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiModule = path.resolve(here, "..", "..", "..", "ui", "src", "lib", "permissionModes.ts");
@@ -44,10 +44,7 @@ type UiModule = {
 
 type UiStorage = {
   blockableProgramName: (pattern: string) => string | null;
-  readAgentPermissions: (
-    file: unknown,
-    agentId: string,
-  ) => { mode: string | null; source: "agent" | "site" | null };
+  readAgentPermissions: (file: unknown, agentId: string) => { mode: string | null; source: "agent" | "site" | null };
 };
 
 let ui: UiModule;
@@ -130,10 +127,19 @@ describe("the tab reads an agent's mode the way the gate resolves it", () => {
   const files: Array<[string, ExecApprovalsFile]> = [
     ["no modes stored (before the migration)", { version: 1 }],
     ["a site default only", { version: 1, defaults: { mode: "most-things" } }],
-    ["an agent's own over the site default", { version: 1, defaults: { mode: "most-things" }, agents: { nova: { mode: "everything" } } }],
+    [
+      "an agent's own over the site default",
+      { version: 1, defaults: { mode: "most-things" }, agents: { nova: { mode: "everything" } } },
+    ],
     ["an agent's own with no site default", { version: 1, agents: { nova: { mode: "conservative" } } }],
-    ["another agent's own", { version: 1, defaults: { mode: "everything" }, agents: { helper: { mode: "conservative" } } }],
-    ["a mode this build does not know", { version: 1, defaults: { mode: "learn" }, agents: { nova: { mode: "custom" } } } as unknown as ExecApprovalsFile],
+    [
+      "another agent's own",
+      { version: 1, defaults: { mode: "everything" }, agents: { helper: { mode: "conservative" } } },
+    ],
+    [
+      "a mode this build does not know",
+      { version: 1, defaults: { mode: "learn" }, agents: { nova: { mode: "custom" } } } as unknown as ExecApprovalsFile,
+    ],
   ];
 
   it.each(files)("%s", (_name, file) => {

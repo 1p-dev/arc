@@ -210,8 +210,11 @@ describe("requestExecApprovalDecision", () => {
       }),
       { expectFinal: false },
     );
-    const waitTimeout = (vi.mocked(callGatewayTool).mock.calls[1]?.[1] as { timeoutMs: number }).timeoutMs;
+    const [, waitOptions] = vi.mocked(callGatewayTool).mock.calls[1] ?? [];
+    const waitTimeout = (waitOptions as { timeoutMs: number }).timeoutMs;
     expect(waitTimeout).toBeGreaterThan(windowMs);
-    expect(waitTimeout).toBeLessThanOrEqual(windowMs + (DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS - DEFAULT_APPROVAL_TIMEOUT_MS));
+    expect(waitTimeout).toBeLessThanOrEqual(
+      windowMs + (DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS - DEFAULT_APPROVAL_TIMEOUT_MS),
+    );
   });
 });

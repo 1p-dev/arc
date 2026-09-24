@@ -188,7 +188,10 @@ describe("the approval question", () => {
     expect(resolveExecApprovalAgentName(cfg, "helper")).toBe("helper");
     expect(resolveExecApprovalAgentName(cfg, null)).toBeUndefined();
     expect(
-      describeExecApprovalRequestQuestion({ resolvedPath: "/usr/local/bin/node" }, resolveExecApprovalAgentName(cfg, "nova")),
+      describeExecApprovalRequestQuestion(
+        { resolvedPath: "/usr/local/bin/node" },
+        resolveExecApprovalAgentName(cfg, "nova"),
+      ),
     ).toBe("Can Nova use Node.js?");
   });
 

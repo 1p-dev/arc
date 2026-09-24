@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { describePermissionChange } from "../canon/exec-permission-modes.js";
-import { easyStatePath, resolveEasyAgentsDir, resolveEasyConfigPath } from "../canon/paths.js";
+import { easyStatePath, relativeWithin, resolveEasyAgentsDir, resolveEasyConfigPath } from "../canon/paths.js";
 import { analyzeShellCommand } from "./exec-approvals-analysis.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
 import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
@@ -46,11 +46,12 @@ const READ_ONLY_VIEWERS = new Set([
 type PermissionFile = { label: string; forms: string[] };
 
 function homeForms(absolute: string): string[] {
-  const home = os.homedir();
-  if (!absolute.startsWith(`${home}/`)) {
+  // The same file as a shell command might spell it: lexical only, since
+  // these forms are matched as text in the command line.
+  const rest = relativeWithin(os.homedir(), absolute, { realpath: false });
+  if (!rest) {
     return [absolute];
   }
-  const rest = absolute.slice(home.length + 1);
   return [absolute, `~/${rest}`, `$HOME/${rest}`, `\${HOME}/${rest}`];
 }
 

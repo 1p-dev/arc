@@ -42,9 +42,7 @@ beforeAll(async () => {
 
 describe("the runtime's approval question and the UI copy agree", () => {
   it("loads the UI copy (control: the parity check has something to compare)", () => {
-    expect(ui.describeExecApprovalQuestion({ agentName: "Nova", programs: ["python3"] })).toBe(
-      "Can Nova use Python?",
-    );
+    expect(ui.describeExecApprovalQuestion({ agentName: "Nova", programs: ["python3"] })).toBe("Can Nova use Python?");
   });
 
   it.each(CORPUS.map((facts) => [JSON.stringify(facts), facts] as const))("asks the same of %s", (_label, facts) => {
