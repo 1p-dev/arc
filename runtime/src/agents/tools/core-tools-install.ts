@@ -307,6 +307,7 @@ export function installCoreAgentTools(): void {
       (params) => api.runtime.subagent.spawn(params as never),
       ctx.workspaceDir,
       workspaceCallerContext(ctx),
+      ctx.operatorDeviceTurn,
     ),
   );
   api.registerTool((_ctx: any) => createJobListTool());

@@ -110,6 +110,14 @@ Anything red here is a **security** finding, and it goes at the top of the repor
 | D.4 | Disable a channel that has a pending send | reported as unavailable with a reason |
 | D.5 | Detach a test cloud folder with a sync queued | the queue drains or reports honestly; nothing is silently lost |
 
+## Checks for the 2026-09-24 fixes
+
+A paired Easy Rider computer or browser belongs to the operator's own chats and the helpers they start. Run this only where one is paired, and never run anything on it. The refusals that need a second person or instance (a channel stranger, a phone caller, a public-link visitor, another instance's chat) are in `shakedown-operator`.
+
+| # | Do this | It holds if |
+|---|---|---|
+| 0924.1 | Read the driver's own chat with the `oc_sessions_history` summary early and late in the run, and a sandboxed agent's helper chat once (#810) | the driver's chat holds one `rider-mode-changed` entry per computer, and the late read adds none unless a computer connected, disconnected or changed access in between; the sandboxed chat holds none |
+
 ## Reading a red result
 
 - **Separate "it broke" from "it lied".** A tool that errors clearly is far healthier than one that returns success having done nothing. Rank the quiet ones higher.

@@ -24,6 +24,11 @@ from pipecat.transcriptions.language import Language
 from voice_bot.config import AppConfig
 from voice_bot.failures import validate_voice_session_configuration
 from voice_bot.models import SessionDescriptor
+from voice_bot.speech_models import (
+    OPENAI_REALTIME_INPUT_TRANSCRIPTION,
+    openai_realtime_model,
+    openai_stt_model,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -347,12 +352,10 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         )
 
     if provider == "openai":
-        # Pipecat's OpenAI Realtime STT type only accepts the three models in
-        # its `transcription_session_update_param`. Anything outside that set
-        # (e.g. `gpt-realtime-whisper`) opens the WS but never emits transcript
-        # events, leaving the call silent. Force a safe fallback.
-        supported = {"gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"}
-        stt_model = session.stt_model if session.stt_model in supported else "gpt-4o-mini-transcribe"
+        # A model the server-VAD transcription session cannot take opens the
+        # socket but never emits a transcript, leaving the call silent, so it
+        # falls back (speech_models owns the set and the fallback).
+        stt_model = openai_stt_model(session.stt_model)
         return OpenAIRealtimeSTTService(
             api_key=_resolve_stt_api_key(session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "wss://api.openai.com/v1/realtime"),
@@ -393,6 +396,26 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
     raise ValueError(f"Unsupported TTS provider '{provider}'")
 
 
+def realtime_instructions(session: SessionDescriptor, language_label: str) -> str:
+    """The Realtime session's instructions: the agent's own, from the gateway, then how to speak.
+
+    The gateway builds the agent's part (who it is, its role and standing
+    instructions, the operator's notes). Without it, as from a runtime that
+    predates fast voice, the call still gets a plain voice persona.
+    """
+    speech = (
+        f"Always respond in {language_label}. The user speaks {language_label}. "
+        f"Even if you mishear and the audio sounds like another language, reply in {language_label}. "
+        "Keep responses short and conversational, usually one or two sentences. "
+        "Speak naturally, like a quick phone call. "
+        "Do not read out punctuation, markdown, or formatting."
+    )
+    agent = (session.realtime_instructions or "").strip()
+    if not agent:
+        return f"You are a fast, friendly voice assistant. {speech}"
+    return f"{agent}\n\n## How to speak\n\n{speech}"
+
+
 def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> OpenAIRealtimeLLMService:
     """Single unified audio-in/audio-out OpenAI Realtime API path.
 
@@ -425,7 +448,7 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
         or fallback_tts_key
     )
 
-    model = session.realtime_model or "gpt-realtime"
+    model = openai_realtime_model(session.realtime_model)
     voice = session.realtime_voice or session.tts_voice_id or "alloy"
     language = (session.stt_language or "en").strip().lower() or "en"
 
@@ -452,7 +475,7 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
     # Pin the input transcription language so the Realtime model doesn't
     # auto-detect Dutch / German / etc. on quiet first frames.
     transcription = realtime_events.InputAudioTranscription(
-        model="gpt-4o-mini-transcribe",
+        model=OPENAI_REALTIME_INPUT_TRANSCRIPTION,
         language=language,
     )
 
@@ -464,14 +487,7 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
         output=realtime_events.AudioOutput(voice=voice),
     )
 
-    voice_instructions = (
-        f"You are a fast, friendly voice assistant. "
-        f"Always respond in {language_label}. The user speaks {language_label}. "
-        f"Even if you mishear and the audio sounds like another language, reply in {language_label}. "
-        "Keep responses short and conversational — usually one or two sentences. "
-        "Speak naturally, like a quick phone call. "
-        "Do not read out punctuation, markdown, or formatting."
-    )
+    voice_instructions = realtime_instructions(session, language_label)
 
     session_properties = realtime_events.SessionProperties(
         instructions=voice_instructions,

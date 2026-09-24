@@ -12,6 +12,16 @@ const hostedKeys = new Set<string>();
 const rootOf = new Map<string, string>();
 const principalOf = new Map<string, "local" | "sandboxed" | "none">();
 const stampOf = new Map<string, string>();
+const jobMarkOf = new Map<string, string>();
+
+vi.mock("../../../jobs/store/job-device-mark.js", () => ({
+  readJobDeviceMarkForSession: (sessionKey: string) => {
+    if (sessionKey === "agent:coord:subagent:job-unreadable") {
+      throw new Error("orchestration store will not read");
+    }
+    return jobMarkOf.get(sessionKey);
+  },
+}));
 
 vi.mock("../../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -51,6 +61,7 @@ beforeEach(() => {
   rootOf.clear();
   principalOf.clear();
   stampOf.clear();
+  jobMarkOf.clear();
   hostedKeys.add(HOSTED);
 });
 
@@ -110,6 +121,20 @@ describe("work passed on from a turn that may not reach them", () => {
     expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, spawnedBy: "agent:main:whatsapp:group:1" })).toBe(
       "passed-on",
     );
+  });
+
+  it("refuses a job's coordinator and workers when a denied turn created the job, whoever runs it now", () => {
+    jobMarkOf.set("agent:coord:subagent:job-j1-r2", "channel-stranger");
+    jobMarkOf.set("agent:worker:subagent:job-j1-r2-w1", "channel-stranger");
+    expect(
+      resolveOperatorDeviceDenial({
+        sessionKey: "agent:coord:subagent:job-j1-r2",
+        spawnedBy: OWN_CHAT,
+        senderIsOwner: true,
+      }),
+    ).toBe("passed-on");
+    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:worker:subagent:job-j1-r2-w1" })).toBe("passed-on");
+    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:coord:subagent:job-unreadable" })).toBe("passed-on");
   });
 
   it("refuses a helper whose stamp the store will not read", () => {

@@ -576,13 +576,11 @@ export default function VoicePage() {
       return;
     }
 
-    const requestData: VoiceStartRequest & { realtimeMode?: boolean; realtimeVoice?: string } = {
+    // Fast voice (OpenAI Realtime) is the agent's own setting: the runtime
+    // decides it when it prepares the call, and the voice-bot reads it there.
+    const requestData: VoiceStartRequest = {
       ...normaliseForm(form),
       deferPrime: true,
-      // The unified Realtime path owns both speech directions, so it is valid
-      // only when STT and TTS are both configured for OpenAI.
-      realtimeMode: form.sttProvider === "openai" && form.ttsProvider === "openai",
-      realtimeVoice: form.ttsVoiceId || undefined,
     };
 
     const validationError = validateVoiceRequest(requestData);
@@ -631,8 +629,6 @@ export default function VoicePage() {
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
       };
-      if (requestData.realtimeMode) preparedPayload.realtimeMode = true;
-      if (requestData.realtimeVoice) preparedPayload.realtimeVoice = requestData.realtimeVoice;
       if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
       if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
       if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;

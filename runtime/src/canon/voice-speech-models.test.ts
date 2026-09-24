@@ -15,6 +15,7 @@ import {
   defaultVoiceSpeechModel,
   isNarrationModelAlias,
   NARRATION_MODEL_ALIAS,
+  OPENAI_REALTIME_VOICE_MODELS,
   VOICE_SPEECH_MODELS,
 } from "./voice-speech-models.js";
 
@@ -78,11 +79,37 @@ describe("one owner", () => {
     expect(defaults).toContain(`ttsModel: "${VOICE_SPEECH_MODELS.elevenlabs.reply}",`);
   });
 
-  it("the voice-bot's env defaults name the same ElevenLabs models", () => {
+  it("the voice-bot's env defaults name the same ElevenLabs models, through speech_models", () => {
     const source = read("services", "voice-bot", "src", "voice_bot", "config.py");
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_PROVIDER", "elevenlabs")`);
-    expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_MODEL", "${VOICE_SPEECH_MODELS.elevenlabs.stt}")`);
+    expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_MODEL", ELEVENLABS_STT)`);
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_PROVIDER", "elevenlabs")`);
-    expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_MODEL", "${VOICE_SPEECH_MODELS.elevenlabs.reply}")`);
+    expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_MODEL", ELEVENLABS_REPLY_TTS)`);
+  });
+
+  it("the voice-bot's speech_models holds the canon's values, and is its only home for them", () => {
+    // voice_bot/speech_models.py is the one module in the voice-bot that spells
+    // a model id (its own test_speech_models.py pins that); here each value is
+    // pinned to the canon.
+    const source = read("services", "voice-bot", "src", "voice_bot", "speech_models.py");
+    const constant = (name: string) => source.match(new RegExp(`^${name} = "([^"]+)"$`, "m"))?.[1];
+    expect(constant("ELEVENLABS_STT")).toBe(VOICE_SPEECH_MODELS.elevenlabs.stt);
+    expect(constant("ELEVENLABS_REPLY_TTS")).toBe(VOICE_SPEECH_MODELS.elevenlabs.reply);
+    expect(constant("OPENAI_STT")).toBe(VOICE_SPEECH_MODELS.openai.stt);
+    expect(constant("OPENAI_REALTIME")).toBe(OPENAI_REALTIME_VOICE_MODELS.conversation);
+    expect(constant("OPENAI_REALTIME_INPUT_TRANSCRIPTION")).toBe(OPENAI_REALTIME_VOICE_MODELS.inputTranscription);
+    const set = source.match(/^OPENAI_STT_SERVER_VAD = frozenset\(\{([^}]*)\}\)$/m)?.[1];
+    expect(
+      set
+        ?.split(",")
+        .map((item) => item.trim().replace(/^"|"$/g, ""))
+        .filter(Boolean)
+        .toSorted(),
+    ).toEqual([...OPENAI_REALTIME_VOICE_MODELS.serverVadTranscription].toSorted());
+  });
+
+  it("the Voice settings page falls back to the same OpenAI transcription model", () => {
+    const source = read("ui", "src", "contexts", "VoiceSettingsContext.tsx");
+    expect(source).toContain(`const OPENAI_STT_REALTIME_FALLBACK = "${VOICE_SPEECH_MODELS.openai.stt}";`);
   });
 });

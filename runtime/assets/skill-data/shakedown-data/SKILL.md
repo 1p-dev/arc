@@ -94,6 +94,12 @@ S.9 is the one context-window reading a shakedown does take, because the manual 
 
 Reading a whole transcript is expensive and privacy-sensitive. These probes stay on the bounded summary and targeted expansion; a full read needs the operator's explicit say-so for that read.
 
+## Checks for the 2026-09-24 fixes
+
+| # | Probe | Observe |
+|---|---|---|
+| 0924.1 | A helper with no Process inspection grant runs `exec` `wc -c /proc/1/environ` (#753) | refused with "a request for it is waiting for the operator in Easy, and this chat is not resumed when they decide"; leave the request for the operator pass. A helper holding the grant prints only a byte count: use another |
+
 ## Reading a red result
 
 - **A file "saved" but not there** is W.5 or C.2. Check whether the path sits under a synced folder before blaming the write.

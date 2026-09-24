@@ -91,6 +91,27 @@ This is a look, not an audit. You are asking whether anything is obviously broke
 
 Ask them to say what looks wrong in their own words rather than answering a checklist. What they notice unprompted is the finding worth having.
 
+## Checks for the 2026-09-24 fixes
+
+The operator-run half of that day's checks; the agent-run rows are in each deep dive under the same heading.
+
+| Ask them to | Then check |
+|---|---|
+| Restart the runtime while a test chat streams a long reply (#813, #816) | within a minute of boot the chat shows a stop card, then a restart card, and the reply carries on with no new message; `logs_query` has `gateway restart recovery: found=1 queued=1` and no `session file locked`. A turn cut short more than 24 h before the boot is not resumed, by design |
+| Answer **Once** on the card for a command whose output passes 20,000 characters (`seq 1 6000`) (#791, #793) | the follow-up keeps the lines and ends with `[output truncated: … process log sessionId=… offset=…]`; `process log` at that offset returns the next lines; it says the approval was once and the same command will ask again |
+| Answer **Always** on a plain two-program chain, send it again, then remove the two entries (#793) | the follow-up names both programs as allowed with any arguments, and the second run raises no card |
+| In a chat with team cards, set "Team messages, all chats" in the more menu to Compact, then Hide, then back (#809) | Compact folds each run of team cards into one line naming the agents and the count, which opens on a tap; Hide leaves a count marker that opens too |
+| Open the bell entry for the request `shakedown-data` 0924.1 raised, follow its link, and Deny (#753) | the entry names the agent, Process inspection and the project by name; the link opens that request under Capabilities with a review dialog and no one-click Approve; after Deny the entry is gone and the link says it is no longer pending |
+| Record a voice note in the language the operator card shows (#752) | the transcript comes back in that language and script; with no language on the card, auto-detection is expected |
+| Open a sandboxed agent's chat, then main's (#747) | the sandboxed chat offers the microphone but not Speak back or calls, main's offers all three, and a voice note to the sandboxed agent is transcribed and answered |
+| Turn Speak back on and ask for a two-sentence reply (#748) | one audio player, and one `audio_say` call in the transcript. A driver with the harness receiver reads the payload instead: the Speak back block is gone from the call after the successful `audio_say`, and back on the next run |
+| Open Rename on a chat from the sidebar, change nothing, click away; then the header's Rename, Save unchanged (#754) | `chat_info` keeps the title's source, not `user`; a real rename then gives `user` and one `sessions.title.set: user title written` log line |
+| Open the home page after the upgrade, then reload (fea67847f) | the model catalogue's news the operator has not seen shows once, and not again |
+| Look at a chat holding their messages and a teammate's, and at Contacts (23bfde462, 1a8be4ea4) | their messages, plain bubbles included, and teammates' are a step smaller (15px) than the agent's; contact cards show no handle, and the card editor still does |
+| From a channel account not on its owner list, a public link, or another instance's chat, ask for a command on the paired computer (#810) | refused, nothing runs, and the reply says why; the channel stranger's reply carries "Add your number to this channel's owner list", a phone caller's says to call from the operator's own number |
+
+The approval rows change when agent permission modes ship and the card becomes Once, Always or No per program: re-read them then. The follow-up's output and its one scope sentence stay.
+
 ## Closing it out
 
 Add the operator-assisted section to the report with its own tally, and say plainly which groups were skipped. Then thank them and stop -- do not roll into fixing what you found. Filing through `bug-report` is the offer; the fix is a separate piece of work.

@@ -23,10 +23,12 @@ const {
   listVoiceCredentials,
   recordVoiceCallEnded,
   primeVoiceCall,
+  resolveRealtimeVoiceSession,
   resolveVoiceCredentials,
   startVoiceSession,
   validateVoiceCredential,
 } = vi.hoisted(() => ({
+  resolveRealtimeVoiceSession: vi.fn(),
   armVoiceSessionPreparationLease: vi.fn(),
   getAgentVoiceConfig: vi.fn(),
   getVoiceBotPublicUrl: vi.fn(),
@@ -42,8 +44,14 @@ const {
 }));
 
 vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
+vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession }));
 vi.mock("../../voice/sessions.js", () => ({
   armVoiceSessionPreparationLease,
+  // The real projection, so the test pins what the browser actually gets.
+  browserVoiceSession: (record: Record<string, unknown>) => {
+    const { realtimeInstructions: _hidden, ...rest } = record;
+    return rest;
+  },
   endVoiceSession: vi.fn(),
   getVoiceSession,
   primeVoiceCall,
@@ -144,6 +152,74 @@ describe("voice.* as core handlers", () => {
     resolveVoiceCredentials.mockReset().mockReturnValue({});
     startVoiceSession.mockReset().mockReturnValue(session);
     validateVoiceCredential.mockReset().mockResolvedValue(undefined);
+    resolveRealtimeVoiceSession.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("runs a fast-voice agent's call on OpenAI Realtime, decided here and not by the browser (#821)", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
+    getAgentVoiceConfig.mockReturnValue({
+      realtimeMode: true,
+      ttsProvider: "elevenlabs",
+      ttsVoiceId: "eleven-voice",
+      ttsModel: "eleven_flash_v2_5",
+      sttProvider: "elevenlabs",
+      sttModel: "scribe_v2_realtime",
+    });
+    listVoiceCredentials.mockReturnValue([{ credentialId: "voice:openai:default", provider: "openai" }]);
+    resolveRealtimeVoiceSession.mockResolvedValue({
+      model: "gpt-realtime",
+      voice: "marin",
+      instructions: "You are Ada. The operator prefers short answers.",
+    });
+    startVoiceSession.mockImplementation((input: Record<string, unknown>) => ({ ...session, ...input }));
+
+    // The in-chat orb sends no providers or models: the agent's config decides.
+    const response = await makeApi().callStart({
+      sttProvider: "",
+      ttsProvider: "",
+      sttCredentialId: "voice:elevenlabs:default",
+      ttsCredentialId: "voice:elevenlabs:default",
+    });
+
+    expect(resolveRealtimeVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: "main", sessionKey: session.sessionKey }),
+    );
+    // Both directions are OpenAI and use the OpenAI key, whatever the request named.
+    expect(resolveVoiceCredentials).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sttProvider: "openai",
+        ttsProvider: "openai",
+        sttCredentialId: undefined,
+        ttsCredentialId: undefined,
+      }),
+    );
+    expect(startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sttProvider: "openai",
+        ttsProvider: "openai",
+        sttModel: "gpt-4o-mini-transcribe",
+        ttsModel: "gpt-4o-mini-tts",
+        ttsVoiceId: "marin",
+        realtimeMode: true,
+        realtimeModel: "gpt-realtime",
+        realtimeVoice: "marin",
+        realtimeInstructions: "You are Ada. The operator prefers short answers.",
+      }),
+    );
+    expect(response?.payload?.session).toMatchObject({ realtimeMode: true, realtimeModel: "gpt-realtime" });
+    // The instructions carry the operator's notes: the tunnel gets them, the browser does not.
+    expect(JSON.stringify(response)).not.toContain("prefers short answers");
+  });
+
+  it("runs every other call the ordinary way, all-OpenAI or not", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai", sttProvider: "openai", ttsVoiceId: "cedar" });
+
+    await makeApi().callStart({ sttProvider: "", ttsProvider: "" });
+
+    const input = startVoiceSession.mock.calls[0][0] as Record<string, unknown>;
+    expect(input).toMatchObject({ sttProvider: "openai", ttsProvider: "openai", ttsVoiceId: "cedar" });
+    expect(input).not.toHaveProperty("realtimeMode");
   });
 
   it("primes a fresh call from its typed start entry", async () => {
