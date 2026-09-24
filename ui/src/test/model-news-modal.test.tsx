@@ -360,3 +360,55 @@ describe("the model news modal", () => {
     expect(server.writes).toEqual([]);
   });
 });
+
+describe("a lot of news scrolls, and only the news", () => {
+  // Operator, 2026-09-24: "make the new modal scrollable for when a lot of news
+  // is included, make the scroll bars subtle and fade in / out". The fade itself
+  // is ScrollArea's (scroll-area-fade.test.tsx); this pins that the modal uses
+  // it, around the news and nothing else.
+  const LONG = (revision: number) =>
+    `## News of revision ${revision}\n\n${Array.from({ length: 12 }, (_, i) => `Paragraph ${i + 1} of a long item.`).join("\n\n")}`;
+  const history = [119, 118, 117].map((revision) => ({ revision, text: LONG(revision) }));
+
+  async function openLongNews() {
+    const server = fakeServer({ revision: 119, news: history[0].text, newsHistory: history }, 110);
+    renderTab(server.client());
+    await screen.findByRole("dialog", { name: "Model updates" });
+    return server;
+  }
+
+  it("puts every item in one labelled, keyboard-scrollable region, capped to fit the window", async () => {
+    await openLongNews();
+
+    const region = screen.getByRole("region", { name: "Model news" });
+    expect(region).toHaveAttribute("data-radix-scroll-area-viewport");
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region.className).toContain("max-h-[min(70vh,calc(100dvh-16rem))]");
+    const items = [...region.querySelectorAll("[data-model-news-item]")].map((el) => el.getAttribute("data-model-news-item"));
+    expect(items).toEqual(["119", "118", "117"]);
+  });
+
+  it("keeps the title and every footer control outside the scrolling region", async () => {
+    await openLongNews();
+
+    const region = screen.getByRole("region", { name: "Model news" });
+    const outside = [
+      screen.getByRole("heading", { name: "Model updates" }),
+      screen.getByText(/click here/),
+      screen.getByRole("button", { name: /Update routing/ }),
+      screen.getByRole("button", { name: "Got it" }),
+    ];
+    for (const element of outside) expect(region.contains(element)).toBe(false);
+  });
+
+  it("uses the fading scrollbar: scrolling the news marks its area as scrolling", async () => {
+    await openLongNews();
+
+    const region = screen.getByRole("region", { name: "Model news" });
+    const area = region.parentElement!;
+    expect(area.className).toContain("group/scroll");
+    expect(area).not.toHaveAttribute("data-scrolling");
+    fireEvent.scroll(region);
+    expect(area).toHaveAttribute("data-scrolling");
+  });
+});
