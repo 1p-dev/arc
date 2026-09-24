@@ -6,6 +6,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
+import { prepareRemoteLiveVoiceMessagesForModel } from "../../voice/remote-live-voice.js";
 import { resolveImageSanitizationLimits } from "../image-sanitization.js";
 import type { ResolvedProviderAuth } from "../model-auth.js";
 import {
@@ -547,7 +548,11 @@ export async function sanitizeSessionHistory(params: {
   // notices and user-role entries into the same labelled user-context shape;
   // UI visibility remains a separate concern.
   const withSystemMessages = prepareSystemMessagesForModel(withoutAborted);
-  const withoutDisplayMetadata = withSystemMessages.map(stripMessageDisplayMetadata);
+  // A remote live voice call's lines (Fast voice): each headed with its speaker
+  // and time, and the voice model's turned into context rather than replayed
+  // as the agent's own turns. Before turn validation merges adjacent rows.
+  const withRemoteLiveVoice = prepareRemoteLiveVoiceMessagesForModel(withSystemMessages);
+  const withoutDisplayMetadata = withRemoteLiveVoice.map(stripMessageDisplayMetadata);
   const canonicalizedAssistantHistory = canonicalizeAssistantHistoryMessages({
     messages: withoutDisplayMetadata,
     sessionId: params.sessionId,

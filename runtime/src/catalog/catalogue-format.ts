@@ -313,6 +313,23 @@ export interface CuratedModelMeta {
   description?: string;
   /** Relative token cost within this provider (see TokenUsageTier). */
   tokenUsage?: TokenUsageTier;
+  /**
+   * The model's own page on this provider (https), or its maker's page when the
+   * provider has none: the info card's "Learn more".
+   */
+  docs?: string;
+  /**
+   * The date the provider has announced it shuts this model down, ISO
+   * YYYY-MM-DD. Only an announced shutdown date, never an earliest possible one
+   * ("not sooner than"). The info card warns from it, and the publish gate
+   * refuses a current row on or past it (check.mjs --as-of).
+   */
+  retiresOn?: string;
+  /**
+   * The model's knowledge cutoff as the provider publishes it: YYYY-MM, or
+   * YYYY-MM-DD where the provider gives a day. Shown on the info card.
+   */
+  knowledgeCutoff?: string;
 }
 
 export interface CuratedModel extends CuratedModelMeta {
@@ -494,6 +511,67 @@ export interface ProviderAccount {
   accountPlan?: boolean;
 }
 
+/**
+ * How a provider's models endpoint is authorized: `none` (anyone can list it),
+ * `key` (an API key), or `sign-in` (a signed-in account's token: an OAuth
+ * sign-in, cloud credentials or a device login).
+ */
+export const MODELS_ENDPOINT_AUTHS = ["none", "key", "sign-in"] as const;
+export type ModelsEndpointAuth = (typeof MODELS_ENDPOINT_AUTHS)[number];
+
+/**
+ * The provider's own official pages, and the endpoint that lists its models.
+ * Every link is optional and https. The connect card, the provider panel and
+ * the data-terms box read them through `curatedProviderLinks`.
+ */
+export interface ProviderLinks {
+  /** The page listing the provider's models. */
+  models?: string;
+  pricing?: string;
+  /** Model retirements and shutdown dates. */
+  deprecations?: string;
+  /** API release notes. */
+  changelog?: string;
+  /** The API reference. */
+  docs?: string;
+  status?: string;
+  /** Where an operator creates an API key. */
+  keys?: string;
+  /** The terms that govern an account on this surface. */
+  terms?: string;
+  /** How the provider uses the data sent through this surface: whether it trains on it, and how long it keeps it. */
+  dataUse?: string;
+  /**
+   * The terms for a subscription sign-in, where this file is reached by one as
+   * well as by an API key; `terms` is then the key account's. Only beside `terms`.
+   */
+  subscriptionTerms?: string;
+  /** How the provider uses data sent through a subscription sign-in, as `subscriptionTerms`. Only beside `dataUse`. */
+  subscriptionDataUse?: string;
+  /** The API endpoint that lists the provider's models, and what it takes to call it (a drift check's input). */
+  modelsEndpoint?: { url: string; auth: ModelsEndpointAuth };
+}
+
+/** A copy of a links block that shares nothing with it: the models endpoint is copied too. */
+export function copyLinks(links: ProviderLinks): ProviderLinks {
+  return { ...links, ...(links.modelsEndpoint ? { modelsEndpoint: { ...links.modelsEndpoint } } : {}) };
+}
+
+/** The page links of ProviderLinks: every field but `modelsEndpoint`. */
+export const PROVIDER_PAGE_LINKS = [
+  "models",
+  "pricing",
+  "deprecations",
+  "changelog",
+  "docs",
+  "status",
+  "keys",
+  "terms",
+  "dataUse",
+  "subscriptionTerms",
+  "subscriptionDataUse",
+] as const;
+
 /** A kind row's price: USD, in the units PRICE_FIELDS describes. At least one rate. */
 export type KindPrice = Partial<Record<(typeof PRICE_FIELDS)[number], number>>;
 
@@ -511,6 +589,10 @@ interface KindRowBase<K extends ModelKind> {
   releasedAt?: string;
   tagline?: string;
   description?: string;
+  /** The model's own page on this provider, as on a chat row. */
+  docs?: string;
+  /** The provider's announced shutdown date, as on a chat row. */
+  retiresOn?: string;
 }
 
 /** A text-to-speech model (the `speech` block). */
@@ -579,6 +661,7 @@ export type CuratedKindModel<K extends ModelKind = ModelKind> = KindRow<K> & { p
 /** One provider file, as authored. */
 export interface ProviderFile {
   provider: string;
+  links?: ProviderLinks;
   account?: ProviderAccount;
   models: CatalogueRow[];
   /** Dropped id -> the current row that replaces it, on this provider. */
@@ -811,6 +894,52 @@ function checkBoolean(value: unknown, at: string, errors: string[]): void {
   }
 }
 
+const YEAR_MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+
+/** A real calendar date, YYYY-MM-DD. Date.parse alone rolls 2026-02-30 over into March. */
+function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !ISO_DATE.test(value)) {
+    return false;
+  }
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+/** An absolute https URL of at most LINK_MAX_LENGTH characters, with no spaces and no user name or password. */
+function checkLink(value: unknown, at: string, errors: string[]): void {
+  if (typeof value !== "string" || value.length === 0 || value.length > LINK_MAX_LENGTH || /\s/.test(value)) {
+    errors.push(`${at} must be an https URL of at most ${LINK_MAX_LENGTH} characters, with no spaces`);
+    return;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    errors.push(`${at} must be an absolute https URL`);
+    return;
+  }
+  if (url.protocol !== "https:") {
+    errors.push(`${at} must be an https URL`);
+  }
+  if (url.username !== "" || url.password !== "") {
+    errors.push(`${at} must not carry a user name or password`);
+  }
+}
+
+/** What any row (chat or kind) can say about where to read more and when it shuts down. */
+function checkPageAndRetirement(value: Record<string, unknown>, label: string, errors: string[]): void {
+  if (value.docs !== undefined) {
+    checkLink(value.docs, `${label}.docs`, errors);
+  }
+  if (value.retiresOn !== undefined) {
+    if (!isCalendarDate(value.retiresOn)) {
+      errors.push(`${label}.retiresOn must be a calendar date YYYY-MM-DD`);
+    } else if (typeof value.releasedAt === "string" && value.retiresOn <= value.releasedAt) {
+      errors.push(`${label}.retiresOn ${value.retiresOn} must come after its releasedAt ${value.releasedAt}`);
+    }
+  }
+}
+
 const ROW_FIELDS = [
   "id",
   "name",
@@ -839,6 +968,9 @@ const ROW_FIELDS = [
   "tokenUsage",
   "tagline",
   "description",
+  "docs",
+  "retiresOn",
+  "knowledgeCutoff",
 ] as const;
 // Every fact a row carries is explicit: no default is filled in by code.
 const ROW_REQUIRED = ["id", "name", "reasoning", "input", "tokenizerFamily", "capabilities", "effort"] as const;
@@ -850,9 +982,14 @@ const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
 const FAST_KINDS = ["service-tier", "model-id"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
 const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan"] as const;
+const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
+const MODELS_ENDPOINT_FIELDS = ["url", "auth"] as const;
+/** The longest link a provider file may carry. */
+const LINK_MAX_LENGTH = 500;
 const REMOVED_FIELDS = ["idPattern", "flags", "anyProvider"] as const;
 const PROVIDER_FILE_FIELDS = [
   "provider",
+  "links",
   "account",
   "models",
   "superseded",
@@ -871,6 +1008,8 @@ const KIND_ROW_COMMON_FIELDS = [
   "releasedAt",
   "tagline",
   "description",
+  "docs",
+  "retiresOn",
 ] as const;
 const KIND_ROW_FIELDS: Readonly<Record<ModelKind, readonly string[]>> = {
   speech: [...KIND_ROW_COMMON_FIELDS, "voices", "instructions"],
@@ -1150,8 +1289,7 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
     }
   }
   if (value.releasedAt !== undefined) {
-    const date = value.releasedAt;
-    if (typeof date !== "string" || !ISO_DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+    if (!isCalendarDate(value.releasedAt)) {
       errors.push(`${label}.releasedAt must be an ISO date YYYY-MM-DD`);
     }
   }
@@ -1161,6 +1299,13 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
   for (const field of ["tagline", "description"] as const) {
     if (value[field] !== undefined && typeof value[field] !== "string") {
       errors.push(`${label}.${field} must be a string`);
+    }
+  }
+  checkPageAndRetirement(value, label, errors);
+  if (value.knowledgeCutoff !== undefined) {
+    const cutoff = value.knowledgeCutoff;
+    if (!isCalendarDate(cutoff) && !(typeof cutoff === "string" && YEAR_MONTH.test(cutoff))) {
+      errors.push(`${label}.knowledgeCutoff must be a month YYYY-MM or a calendar date YYYY-MM-DD`);
     }
   }
 }
@@ -1218,8 +1363,7 @@ function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: strin
     checkPrice(value.price, `${label}.price`, errors);
   }
   if (value.releasedAt !== undefined) {
-    const date = value.releasedAt;
-    if (typeof date !== "string" || !ISO_DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+    if (!isCalendarDate(value.releasedAt)) {
       errors.push(`${label}.releasedAt must be an ISO date YYYY-MM-DD`);
     }
   }
@@ -1228,6 +1372,7 @@ function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: strin
       errors.push(`${label}.${field} must be a string`);
     }
   }
+  checkPageAndRetirement(value, label, errors);
   switch (kind) {
     case "speech":
       if (value.voices !== undefined) {
@@ -1297,6 +1442,45 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
   }
   if (value.accountPlan !== undefined) {
     checkBoolean(value.accountPlan, `${at}.accountPlan`, errors);
+  }
+}
+
+function checkLinks(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object`);
+    return;
+  }
+  checkKeys(value, LINK_FIELDS, [], at, errors);
+  if (Object.keys(value).length === 0) {
+    errors.push(`${at} is empty; leave it out instead`);
+  }
+  for (const field of PROVIDER_PAGE_LINKS) {
+    if (value[field] !== undefined) {
+      checkLink(value[field], `${at}.${field}`, errors);
+    }
+  }
+  // The subscription pair is the second of two: the plain link is the key account's.
+  for (const [subscription, plain] of [
+    ["subscriptionTerms", "terms"],
+    ["subscriptionDataUse", "dataUse"],
+  ] as const) {
+    if (value[subscription] !== undefined && value[plain] === undefined) {
+      errors.push(`${at}.${subscription} needs ${plain} beside it (the API key account's)`);
+    }
+  }
+  const endpoint = value.modelsEndpoint;
+  if (endpoint !== undefined) {
+    if (!isObject(endpoint)) {
+      errors.push(`${at}.modelsEndpoint must be an object of url and auth`);
+      return;
+    }
+    checkKeys(endpoint, MODELS_ENDPOINT_FIELDS, MODELS_ENDPOINT_FIELDS, `${at}.modelsEndpoint`, errors);
+    if (endpoint.url !== undefined) {
+      checkLink(endpoint.url, `${at}.modelsEndpoint.url`, errors);
+    }
+    if (endpoint.auth !== undefined) {
+      checkOneOf(endpoint.auth, MODELS_ENDPOINT_AUTHS, `${at}.modelsEndpoint.auth`, errors);
+    }
   }
 }
 
@@ -1593,6 +1777,9 @@ export function readProviderFile(
   if (raw.provider !== provider) {
     errors.push(`${provider}: the file says provider ${JSON.stringify(raw.provider)}`);
   }
+  if (raw.links !== undefined) {
+    checkLinks(raw.links, `${provider}.links`, errors);
+  }
   if (raw.account !== undefined) {
     checkAccount(raw.account, `${provider}.account`, errors);
   }
@@ -1636,6 +1823,7 @@ export function readProviderFile(
   }
   const file: ProviderFile = {
     provider,
+    ...(raw.links !== undefined ? { links: copyLinks(raw.links as ProviderLinks) } : {}),
     ...(raw.account !== undefined ? { account: { ...(raw.account as ProviderAccount) } } : {}),
     models: models as CatalogueRow[],
     superseded: { ...(raw.superseded as Record<string, string>) },
@@ -1841,11 +2029,13 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
 // last good one until it is upgraded):
 //
 //   - a field it does not know, anywhere it reads fields (the index and its
-//     provider entries, a provider file's top level and account block, a row,
-//     a row's cost, capabilities, effort, effort toggles, fast and compat, a
-//     row's harness names and image geometry, a removed entry, a kind block, a
-//     kind row and its price): the field is dropped. A kind block this runtime
-//     does not know is such a field, so its rows never reach it;
+//     provider entries, a provider file's top level, its links block and
+//     models endpoint, and its account block, a row, a row's cost,
+//     capabilities, effort, effort toggles, fast and compat, a row's harness
+//     names and image geometry, a removed entry, a kind block, a kind row and
+//     its price): the field is dropped. A kind block this runtime does not know
+//     is such a field, so its rows never reach it. A links or account block
+//     left with nothing it knows is left out;
 //   - a member it does not know in a list it knows (a row's `input`,
 //     `defaultFor` or `effort.levels`, a kind row's `defaultFor`, an embedding
 //     row's `input`): the member is dropped;
@@ -1857,7 +2047,9 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
 //     superseded entry whose successor went with it is dropped too, and a
 //     provider whose recommended row went has none, so every reader takes its
 //     first row. A kind row goes the same way when its price names no rate
-//     this runtime knows, or an embedding row embeds no input it knows.
+//     this runtime knows, or an embedding row embeds no input it knows. A
+//     models endpoint whose `auth` it does not know is dropped whole, and the
+//     provider keeps its rows.
 //
 // Everything left is validated exactly as a strict read validates it. A change
 // an older runtime must understand to stay correct goes through
@@ -2010,8 +2202,30 @@ function relaxProviderFile(
   const ignored: string[] = [];
   let droppedRecommended = false;
   dropUnknownFields(raw, PROVIDER_FILE_FIELDS, provider, "", ignored);
+  if (isObject(raw.links)) {
+    const links = raw.links;
+    dropUnknownFields(links, LINK_FIELDS, provider, "links.", ignored);
+    if (isObject(links.modelsEndpoint)) {
+      dropUnknownFields(links.modelsEndpoint, MODELS_ENDPOINT_FIELDS, provider, "links.modelsEndpoint.", ignored);
+      const auth = links.modelsEndpoint.auth;
+      if (isUnknownValue(auth, MODELS_ENDPOINT_AUTHS)) {
+        delete links.modelsEndpoint;
+        ignored.push(
+          `${provider}: links.modelsEndpoint dropped, because auth ${JSON.stringify(auth)} is not a value this runtime knows`,
+        );
+      }
+    }
+  }
   if (isObject(raw.account)) {
     dropUnknownFields(raw.account, ACCOUNT_FIELDS, provider, "account.", ignored);
+  }
+  // A block that held only what this runtime does not know is left out, as an
+  // author would leave it out, rather than refused as empty.
+  for (const block of ["links", "account"] as const) {
+    const value = raw[block];
+    if (isObject(value) && Object.keys(value).length === 0) {
+      delete raw[block];
+    }
   }
   const dropped = new Set<string>();
   for (const field of ["models", "disabled"] as const) {
@@ -2200,6 +2414,52 @@ export function buildPublishedCatalogue(index: IndexSource, files: ReadonlyMap<s
     providers: providers.map(({ id, sha256, url }) => ({ id, sha256, url })),
   };
   return { index: published, indexBytes: canonicalJson(published), providers };
+}
+
+// ── Retirement dates at publish ─────────────────────────────────────────────
+
+/**
+ * The publish gate's retirement rule, run only when the gate is given a date
+ * (`check.mjs --as-of`): a current row, chat or kind, whose `retiresOn` is on
+ * or before `asOf` is a retired model still listed as current, so it is a
+ * problem; one that retires within `noticeDays` after `asOf` is a notice. It
+ * never runs where no date is given (the unit tests, the build), so nothing
+ * turns red on a calendar day with no change. Throws on an `asOf` that is not
+ * a calendar date.
+ */
+export function checkRetirements(
+  files: Iterable<Pick<ProviderFile, "provider" | "models" | ModelKind>>,
+  asOf: string,
+  noticeDays = 30,
+): { problems: string[]; notices: string[] } {
+  if (!isCalendarDate(asOf)) {
+    throw new Error(`the as-of date must be a calendar date YYYY-MM-DD, not ${JSON.stringify(asOf)}`);
+  }
+  const horizon = new Date(Date.parse(`${asOf}T00:00:00Z`) + noticeDays * 86_400_000).toISOString().slice(0, 10);
+  const problems: string[] = [];
+  const notices: string[] = [];
+  for (const file of files) {
+    const rows: Array<{ at: string; row: { id: string; retiresOn?: string } }> = [
+      ...file.models.map((row) => ({ at: file.provider, row })),
+      ...MODEL_KINDS.flatMap((kind) => {
+        const block: KindBlock | undefined = file[kind];
+        return (block?.models ?? []).map((row) => ({ at: `${file.provider}.${kind}`, row }));
+      }),
+    ];
+    for (const { at, row } of rows) {
+      if (row.retiresOn === undefined) {
+        continue;
+      }
+      if (row.retiresOn <= asOf) {
+        problems.push(
+          `${at}/${row.id} retires on ${row.retiresOn}, on or before ${asOf}, and is still a current row: supersede, remove or disable it`,
+        );
+      } else if (row.retiresOn <= horizon) {
+        notices.push(`${at}/${row.id} retires on ${row.retiresOn}`);
+      }
+    }
+  }
+  return { problems, notices };
 }
 
 // ── News history across publishes ───────────────────────────────────────────

@@ -212,6 +212,91 @@ describe("the models-publish gate (check.mjs)", () => {
 
 type GateDoc = Record<string, unknown> & { models: Array<Record<string, unknown>> };
 
+describe("the gate's retirement rule (--as-of)", () => {
+  type Row = Record<string, unknown> & { id: string };
+  type Doc = Record<string, unknown> & { models: Row[]; disabled: Row[] };
+  const KINDS = ["speech", "transcription", "realtime", "embedding"] as const;
+
+  /**
+   * A copy of the catalogue with every shutdown date taken out, then one set on
+   * the first provider's first row and on the first kind row found, so the
+   * dates this test names are the only ones. The dates are far in the future
+   * and fake, so no real row's release date can come after them.
+   */
+  function withShutdownDates(chatDate: string, kindDate: string): { dir: string; chat: string; kind: string } {
+    const dir = copySources();
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    let chat = "";
+    let kind = "";
+    for (const provider of index.providers) {
+      const file = path.join(dir, `${provider}.jsonc`);
+      const doc = readJsonc(file) as Doc;
+      const blocks = KINDS.flatMap((name) => {
+        const block = doc[name] as { models: Row[]; disabled: Row[] } | undefined;
+        return block ? [{ name, block }] : [];
+      });
+      for (const row of [
+        ...doc.models,
+        ...doc.disabled,
+        ...blocks.flatMap(({ block }) => [...block.models, ...block.disabled]),
+      ]) {
+        delete row.retiresOn;
+      }
+      if (chat === "" && doc.models.length > 0) {
+        doc.models[0].retiresOn = chatDate;
+        chat = `${provider}/${doc.models[0].id}`;
+      }
+      const kindBlock = blocks.find(({ block }) => block.models.length > 0);
+      if (kind === "" && kindBlock) {
+        kindBlock.block.models[0].retiresOn = kindDate;
+        kind = `${provider}.${kindBlock.name}/${kindBlock.block.models[0].id}`;
+      }
+      fs.writeFileSync(file, JSON.stringify(doc));
+    }
+    raiseRevision(dir);
+    return { dir, chat, kind };
+  }
+
+  it("refuses a current row, chat or kind, on or past its shutdown date on the day it is given", () => {
+    const { dir, chat, kind } = withShutdownDates("2099-06-15", "2099-07-01");
+    const onTheDay = runCheck("--as-of", "2099-06-15", dir);
+    expect(onTheDay.status).toBe(1);
+    expect(onTheDay.output).toContain(
+      `${chat} retires on 2099-06-15, on or before 2099-06-15, and is still a current row`,
+    );
+    expect(onTheDay.output).toContain(`::notice::${kind} retires on 2099-07-01`);
+
+    const after = runCheck(`--as-of=2099-07-02`, dir);
+    expect(after.status).toBe(1);
+    expect(after.output).toContain(`${kind} retires on 2099-07-01, on or before 2099-07-02`);
+  });
+
+  it("passes a row retiring later, naming it when it is within 30 days", () => {
+    const { dir, chat, kind } = withShutdownDates("2099-06-15", "2099-12-01");
+    const soon = runCheck("--as-of", "2099-06-01", dir);
+    expect(soon.status).toBe(0);
+    expect(soon.output).toContain(`::notice::${chat} retires on 2099-06-15`);
+    expect(soon.output).not.toContain(kind);
+    const early = runCheck("--as-of", "2099-01-01", dir);
+    expect(early.status).toBe(0);
+    expect(early.output).not.toContain("::notice::");
+  });
+
+  it("checks no date at all without --as-of, so no calendar day turns the gate red", () => {
+    const { dir } = withShutdownDates("2099-06-15", "2099-07-01");
+    expect(runCheck(dir).status).toBe(0);
+  });
+
+  it("refuses an as-of that is not a date, or not on the calendar", () => {
+    const dir = copySources();
+    expect(runCheck("--as-of", "tomorrow", dir).status).toBe(2);
+    expect(runCheck(dir, "--as-of").status).toBe(2);
+    const invalid = runCheck("--as-of", "2099-02-30", dir);
+    expect(invalid.status).toBe(1);
+    expect(invalid.output).toContain("the as-of date must be a calendar date YYYY-MM-DD");
+  });
+});
+
 describe("the gate on the naming fields", () => {
   type Doc = { models: Array<Record<string, unknown> & { id: string; recommended?: boolean }> };
 

@@ -23,11 +23,15 @@
 {
   "schemaVersion": 1,
   "revision": 138,
-  "news": "## Live voice on OpenAI moves to GPT Realtime 2.1\n\nFull Realtime calls on OpenAI now run on GPT Realtime 2.1, OpenAI's replacement for gpt-realtime, which OpenAI retires on 20 January 2027. Audio costs the same, and a call can run about four times as long before its context fills. GPT Realtime 2.1 mini is also available, at about a third of the price. Agents set to the older models move across on their own.",
+  "news": null,
   // The news items published so far, newest first, at most 10, so an instance that jumps several revisions in one
   // update still shows every item it skipped. A revision that clears news moves the published item here, unchanged;
   // the publish gate refuses one that drops or edits a published item.
   "newsHistory": [
+    {
+      "revision": 137,
+      "text": "## Live voice on OpenAI moves to GPT Realtime 2.1\n\nFull Realtime calls on OpenAI now run on GPT Realtime 2.1, OpenAI's replacement for gpt-realtime, which OpenAI retires on 20 January 2027. Audio costs the same, and a call can run about four times as long before its context fills. GPT Realtime 2.1 mini is also available, at about a third of the price. Agents set to the older models move across on their own.",
+    },
     {
       "revision": 136,
       "text": "## Voice and memory models come from the catalogue\n\nSpoken replies, transcription, live calls and memory search now take their models from Easy's catalogue:\n\n- Spoken replies on ElevenLabs use Flash v2.5, at half the price of Multilingual v2. Narration stays on Eleven v3.\n- Voice calls transcribe with gpt-4o-mini-transcribe. Deepgram (Nova-3) and Groq (Whisper Large v3 Turbo) join for transcription.\n- Full Realtime calls on OpenAI run on gpt-realtime. It stays off until you switch it on for an agent.\n- Memory search lists embedding models for OpenAI, Google, Mistral and Voyage. Existing memory indexes are untouched.",
