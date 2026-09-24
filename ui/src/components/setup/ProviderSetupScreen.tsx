@@ -356,6 +356,20 @@ type Phase =
 
 const ALL_PROVIDER_DEFS = [...PROVIDERS, ...API_KEY_PROVIDERS];
 
+/**
+ * The data terms id an API key for `provider` is confirmed under: that of the
+ * API-key card which connects it. A hand-written card confirms under its own
+ * id (`anthropic-api`), a generic card under the provider's, which is its id.
+ * Every path that stores a provider's key (its card, Migrate on the Providers
+ * page) asks under this one id, so one tick answers for all of them.
+ */
+export function apiKeyDataTermsId(provider: string): string {
+  const card = ALL_PROVIDER_DEFS.find(
+    (p) => p.auth === "api-key" && (p.connect?.providerId ?? p.id) === provider,
+  );
+  return providerDataTermsId(card?.id ?? provider, "api_key");
+}
+
 /** Every id a hand-written card connects or signs in as. A generic card never
  *  doubles one; the registry never gives such a provider a card anyway. */
 const HAND_WRITTEN_PROVIDER_IDS = new Set(

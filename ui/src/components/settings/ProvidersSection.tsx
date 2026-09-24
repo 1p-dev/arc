@@ -27,6 +27,7 @@ import {
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
+import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
@@ -214,9 +215,15 @@ const PROVIDER_REFRESH_DEBOUNCE_MS = 150;
  *  `xai` provider key is shared by the OAuth subscription def ("xai") and the
  *  API-key def ("xai-api"), so choose by credential type -- otherwise a
  *  SuperGrok/OAuth xAI provider would re-auth through the API-key flow. */
-function setupIdForProvider(info: ProviderInfo): string | undefined {
+/**
+ * The setup card to reopen for an account. A generic catalogue card's id IS
+ * its provider's id, and so is Z.AI's hand-written one, so a provider the
+ * table does not name reopens under its own id; the setup screen falls back to
+ * the chooser when no card has it.
+ */
+export function setupIdForProvider(info: Pick<ProviderInfo, "provider" | "type">): string {
   if (info.provider === "xai") return info.type === "api_key" ? "xai-api" : "xai";
-  return PROVIDER_TO_SETUP_ID[info.provider];
+  return PROVIDER_TO_SETUP_ID[info.provider] ?? info.provider;
 }
 
 /** Credential-compatible aliases, tried only when the exact provider has no models. */
@@ -414,6 +421,8 @@ export function ProvidersSection({
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   // Per-provider in-flight MIGRATE (legacy env -> secure store), keyed by ProviderInfo.id.
   const [migrating, setMigrating] = useState<string | null>(null);
+  // The env row whose Migrate is asking the data terms question first.
+  const [migrateAsk, setMigrateAsk] = useState<ProviderInfo | null>(null);
   const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
   // Reconnect intent (#485): the profile row the flow was initiated from.
   const [modalProfileId, setModalProfileId] = useState<string | undefined>(undefined);
@@ -1538,7 +1547,7 @@ export function ProvidersSection({
                           Only shown for migratable env rows. */}
                       {p.migratable && (
                         <button
-                          onClick={() => handleMigrate(p)}
+                          onClick={() => setMigrateAsk(p)}
                           disabled={migrating === p.id}
                           className="flex h-7 items-center gap-1 px-2 rounded text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors disabled:opacity-50"
                           title={
@@ -1982,6 +1991,22 @@ export function ProvidersSection({
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Migrate asks the data terms question before a key goes into use. */}
+      {migrateAsk && (
+        <MigrateConsentDialog
+          key={migrateAsk.id}
+          provider={migrateAsk.canonicalProvider ?? migrateAsk.provider}
+          providerName={providerDisplayName(migrateAsk.canonicalProvider ?? migrateAsk.provider)}
+          fromProcessEnv={migrateAsk.envSource === "process"}
+          onCancel={() => setMigrateAsk(null)}
+          onConfirm={() => {
+            const target = migrateAsk;
+            setMigrateAsk(null);
+            handleMigrate(target);
+          }}
+        />
+      )}
 
       {/* Full provider-detail modal -- opened by clicking a provider row. */}
       {detailProvider && (
