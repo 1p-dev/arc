@@ -282,8 +282,65 @@ export function isHttpApiSourceChannel(value: unknown): value is HttpApiSourceCh
   return value === OPENAI_HTTP_SOURCE_CHANNEL || value === OPENRESPONSES_HTTP_SOURCE_CHANNEL;
 }
 
-/** The tag for an app's message on the API. Constant: nothing a caller wrote reaches it. */
+/** The tag for an app's message on the API when the app gave no name. Constant. */
 export const HTTP_API_MODEL_MARKER = "[an app via the API, not typed by the operator]";
+
+/**
+ * THE NAME AN APP GIVES ITSELF on the API, as it says: the `X-Title` header
+ * (the convention OpenAI-compatible routers use for an app's name), else the
+ * request body's `user`, else the first product token of `User-Agent`
+ * (`gateway/http-api-provenance.ts` reads them in that order).
+ *
+ * SELF-DECLARED, SO DISPLAY ONLY. Any caller with the token can send any of the
+ * three, so the name is never a permission, never a contact and never trusted:
+ * the chat shows it in brackets after "An app via the API" and the model's tag
+ * quotes it with "as it says". Nothing decides anything on it.
+ *
+ * Repaired rather than refused, because an app's name is a label and not an
+ * attribution of somebody's words: printable characters only (`\p{C}`, which
+ * holds the controls, the bidirectional and invisible formatters, surrogates,
+ * private use and unassigned code points, is dropped), whitespace collapsed to
+ * one space, at most `HTTP_API_APP_NAME_MAX_CHARS` code points. Nothing left
+ * means no name.
+ */
+export const HTTP_API_APP_NAME_MAX_CHARS = 40;
+
+export type HttpApiApp = { name: string };
+
+const NON_PRINTABLE = /\p{C}/gu;
+const ANY_WHITESPACE = /\s+/gu;
+
+/** A self-declared app name made safe to show and to quote, or undefined. */
+export function sanitizeHttpApiAppName(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const printable = value.replace(ANY_WHITESPACE, " ").replace(NON_PRINTABLE, "").replace(ANY_WHITESPACE, " ").trim();
+  const capped = Array.from(printable).slice(0, HTTP_API_APP_NAME_MAX_CHARS).join("").trim();
+  return capped || undefined;
+}
+
+/** A stored or received app block, re-sanitised, or undefined. */
+export function normalizeHttpApiApp(value: unknown): HttpApiApp | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const name = sanitizeHttpApiAppName((value as { name?: unknown }).name);
+  return name ? { name } : undefined;
+}
+
+/**
+ * The tag for an app's message on the API:
+ * `[an app via the API ("Raycast", as it says), not typed by the operator]`,
+ * or the constant above when the app gave no name. The name is quoted like every
+ * name here, so it cannot read as the end of the tag.
+ */
+export function buildHttpApiModelMarker(app?: HttpApiApp): string {
+  const name = app ? sanitizeHttpApiAppName(app.name) : undefined;
+  return name
+    ? `[an app via the API (${JSON.stringify(name)}, as it says), not typed by the operator]`
+    : HTTP_API_MODEL_MARKER;
+}
 
 /**
  * A SECOND LOCAL SOURCE, A FLOW (#770): a message a flow put into a chat,
@@ -463,12 +520,15 @@ const MCP_HARNESS_MARKER_SHAPE =
 
 const FLOW_MARKER_SHAPE = /\[flow "(?:\\.|[^"\\\r\n])*", not the operator\]/;
 
+const NAMED_HTTP_API_MARKER_SHAPE =
+  /\[an app via the API \("(?:\\.|[^"\\\r\n])*", as it says\), not typed by the operator\]/;
+
 function literalPattern(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export const REMOTE_AUTHOR_MARKER_LINE = new RegExp(
-  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)}|${literalPattern(HTTP_API_MODEL_MARKER)}|${FLOW_MARKER_SHAPE.source})$`,
+  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)}|${literalPattern(HTTP_API_MODEL_MARKER)}|${NAMED_HTTP_API_MARKER_SHAPE.source}|${FLOW_MARKER_SHAPE.source})$`,
 );
 
 /**

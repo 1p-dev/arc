@@ -66,6 +66,12 @@ describe("historyMessageLabel", () => {
       const row = { role: "user", content: "deploy finished", provenance: { kind: "external_user", sourceChannel } };
       expect(historyMessageLabel(row)).toBe("an app via the API, not typed by the operator");
     }
+    const named = {
+      role: "user",
+      content: "deploy finished",
+      provenance: { kind: "external_user", sourceChannel: "openai-http", app: { name: "Raycast" } },
+    };
+    expect(historyMessageLabel(named)).toBe('an app via the API ("Raycast", as it says), not typed by the operator');
   });
 
   it("keeps User, Agent and System for everything else", () => {

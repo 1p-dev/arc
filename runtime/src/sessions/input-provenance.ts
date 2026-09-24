@@ -1,14 +1,16 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   buildFlowModelMarker,
+  buildHttpApiModelMarker,
   FLOW_SOURCE_CHANNEL,
   type FlowInputSource,
   type HostedChatLocalAuthor,
-  HTTP_API_MODEL_MARKER,
+  type HttpApiApp,
   type HttpApiSourceChannel,
   isHttpApiSourceChannel,
   normalizeFlowInputSource,
   normalizeHostedChatLocalAuthor,
+  normalizeHttpApiApp,
   normalizeTeamChatRemoteAuthor,
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
@@ -77,6 +79,14 @@ export type InputProvenance = {
    * and its tag. Attribution, never authority.
    */
   flow?: FlowInputSource;
+  /**
+   * The name an app on the API gives itself, as it says. Only ever set for
+   * `external_user` from one of the two HTTP surfaces; `sessions/remote-author.ts`
+   * owns what it means and how it is cleaned. Display only: never authority,
+   * never a contact, never trusted. Not on the wire schema: only the /v1
+   * handlers write it, in-process.
+   */
+  app?: HttpApiApp;
 };
 
 function normalizeOptionalString(value: unknown): string | undefined {
@@ -113,6 +123,11 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     localAuthor: record.kind === "external_user" ? normalizeHostedChatLocalAuthor(record.localAuthor) : undefined,
     // A flow is platform input, so its block rides only the platform's kind.
     flow: record.kind === "internal_system" ? normalizeFlowInputSource(record.flow) : undefined,
+    // An app's own name rides only an app's turn on the API, re-cleaned on every read.
+    app:
+      record.kind === "external_user" && isHttpApiSourceChannel(record.sourceChannel)
+        ? normalizeHttpApiApp(record.app)
+        : undefined,
   };
 }
 
@@ -194,6 +209,12 @@ export function readHttpApiSourceChannel(value: unknown): HttpApiSourceChannel |
     : undefined;
 }
 
+/** The name an app on the API gave itself, or undefined. Display only. */
+export function readHttpApiApp(value: unknown): HttpApiApp | undefined {
+  const provenance = normalizeInputProvenance(value);
+  return provenance && readHttpApiSourceChannel(provenance) ? provenance.app : undefined;
+}
+
 /**
  * The flow that wrote this turn, or undefined (#770): `internal_system` from
  * the flow channel with the flow named, which is what
@@ -213,7 +234,7 @@ export function readFlowInputSource(value: unknown): FlowInputSource | undefined
  */
 export function localSourceModelMarker(value: unknown): string | undefined {
   if (readHttpApiSourceChannel(value)) {
-    return HTTP_API_MODEL_MARKER;
+    return buildHttpApiModelMarker(readHttpApiApp(value));
   }
   const flow = readFlowInputSource(value);
   return flow ? buildFlowModelMarker(flow) : undefined;
