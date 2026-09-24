@@ -33,42 +33,19 @@ export function listRefModels(
 }
 
 /**
- * The provider the router assumes for a routing entry with no `provider/`.
+ * Spell a routing-list entry for display.
  *
- * Mirrors `DEFAULT_PROVIDER` in `runtime/src/agents/defaults.ts`, consumed by
- * `resolveModelRefFromString` at `routing/router.ts:407`. Same situation as
- * `modelKey` in `@/lib/modelKey`: the UI cannot import the runtime package, so
- * the rule is duplicated, and the duplication is the thing to watch. If the
- * runtime's default provider changes, this changes with it, or the display
- * names a provider the router never dispatches to.
- *
- * What is NOT mirrored, deliberately: the router also consults a model alias
- * index built from config (`buildModelAliasIndex`), which no RPC exposes to the
- * UI, and normalises provider and model ids. An aliased bare entry therefore
- * displays as `anthropic/<alias>` here while the router dispatches the alias's
- * target. That gap is named rather than guessed at; closing it needs the
- * runtime to emit the compiled chain (filed as the follow-up to #573).
- */
-export const ROUTING_DEFAULT_PROVIDER = "anthropic";
-
-/**
- * Spell a routing-list entry the way the router will dispatch it.
- *
- * A bare id is not a key: `models.list` carries the same id under more than
- * one provider with different context windows (#573). The router never runs
- * a bare entry bare -- it supplies the default provider -- but this display
- * path used to hand the raw string on, so the UI then picked a catalogue row
- * by coin-flip for a model the router had already decided the provider of.
+ * A qualified entry (`provider/model`) is shown as written. So is a bare one
+ * (no `provider/`): the runtime no longer reads a bare id against a default
+ * provider written in code. The router resolves it through the model
+ * catalogue, to the one model that answers to it, and drops it when several
+ * do. The UI cannot see that catalogue reading, so it shows the entry as the
+ * operator wrote it rather than guess a provider (#573 was the UI guessing).
+ * Surfaces that write chains refuse a bare id that names no single model, so
+ * new entries arrive qualified.
  */
 export function qualifyRoutingModel(entry: string): string {
-  const trimmed = entry.trim();
-  if (!trimmed) return trimmed;
-  // Anything carrying a slash is either already qualified or malformed
-  // (`openai/`, `/model`), and the router rejects the malformed ones as
-  // unparseable rather than defaulting them. Pass both through untouched; only
-  // a genuinely bare id gets the provider the router would give it.
-  if (trimmed.includes("/")) return trimmed;
-  return `${ROUTING_DEFAULT_PROVIDER}/${trimmed}`;
+  return entry.trim();
 }
 
 /** First explicit model shown for an agent, falling back to the table default,
