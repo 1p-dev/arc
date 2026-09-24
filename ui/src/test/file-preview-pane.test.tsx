@@ -126,4 +126,23 @@ describe("FilePreviewPane", () => {
 
     expect(mocks.signedUrl).toHaveBeenCalledTimes(2);
   });
+
+  it("offers Download on the pill, and it fetches the original file", async () => {
+    await renderDeck();
+    const clicked: string[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        clicked.push(this.href);
+      });
+
+    screen.getByRole("button", { name: "Download deck.pptx" }).click();
+
+    expect(clicked).toHaveLength(1);
+    const url = new URL(clicked[0]);
+    expect(url.searchParams.get("download")).toBe("1");
+    expect(url.searchParams.get("filename")).toBe("deck.pptx");
+    expect(url.searchParams.has("preview")).toBe(false);
+    click.mockRestore();
+  });
 });
