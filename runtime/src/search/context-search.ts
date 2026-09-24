@@ -9,30 +9,10 @@
  * may be narrowed by explicit selection.
  */
 
-import { resolveEffectiveHintedSkills } from "../agents/prompt-config/config.js";
-import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
-import {
-  getContextSourceResourceSnapshot,
-  getSource,
-  listSources,
-  type ContextSource,
-} from "../context-sources/service.js";
-import { memoryBindingOwnedByCaller } from "../knowledge/context-source-resolver.js";
-import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-store.js";
 import { getSessionProjectId } from "../projects/store.js";
+import { runContextSearchFanOut, type ContextSearchCallerPolicy } from "./context-search-fanout.js";
 import { formatError, formatResults } from "./context-search-format.js";
-import {
-  foldSourceProjectRef,
-  foldSourceSlug,
-  searchAgentsProvider,
-  searchFlowsProvider,
-  searchFoldSource,
-  searchForgeTemplatesProvider,
-  searchFts5,
-  searchSkillsProvider,
-  searchToolsProvider,
-  searchTriggersProvider,
-} from "./context-search-providers.js";
+import { foldSourceProjectRef, foldSourceSlug, RAW_FOLD_CEILINGS } from "./context-search-providers.js";
 import {
   aggregateQueryBuckets,
   allocateGroupedSessionResults,
@@ -47,13 +27,12 @@ import {
  * The project scope and source policy live beside this file
  * (`context-search-scope.ts`). They were split out of it so the callers that
  * use context_search as a SERVICE can bind them without this module's provider
- * fan-out. Imported for the fan-out below and re-exported here, so nothing that
- * bound these names through this module had to change.
+ * fan-out. Re-exported here, so nothing that bound these names through this
+ * module had to change.
  */
 import {
   buildContextSearchResourceScope,
   buildProjectContextSearchScope,
-  contextSourceResourceScope,
   filterProjectSkillShadows,
   MAX_SEARCH_SOURCES,
   projectScopeIncludesFlow,
@@ -66,21 +45,15 @@ import {
   DEFAULT_AGENTS_LIMIT,
   DEFAULT_FLOWS_LIMIT,
   DEFAULT_FOLD_LIMIT,
-  DEFAULT_FOLD_TIMEOUT_MS,
   DEFAULT_FORGE_TEMPLATES_LIMIT,
   DEFAULT_FTS5_LIMIT,
-  DEFAULT_FTS5_TIMEOUT_MS,
   DEFAULT_SKILLS_LIMIT,
-  DEFAULT_TIMEOUT_MS,
   DEFAULT_TOOLS_LIMIT,
   DEFAULT_TRIGGERS_LIMIT,
+  MAX_SKILLS_LIMIT,
   UnifiedResult,
-  describeStrandFailure,
-  searchCallBudgetMs,
-  withTimeout,
 } from "./context-search-shared.js";
 import {
-  formatSourceRejections,
   handleAddDefaults,
   handleRemoveDefaults,
   handleSetDefaults,
@@ -312,7 +285,9 @@ export function createContextSearchTool(agentId: string, workspaceDir?: string, 
 // Search
 // ---------------------------------------------------------------------------
 
-export type ContextSearchCallerPolicy = { kind: "agent" } | { kind: "operator_memory"; sourceId: string };
+/** Who is searching: an agent under the source policy, or the operator
+ *  reading one Memory Space. Defined with the fan-out that enforces it. */
+export type { ContextSearchCallerPolicy };
 
 /** One structured hit from a search -- the same facts the text output carries,
  *  without consumers having to parse `path:12-40` strings back apart. Used by
@@ -405,41 +380,6 @@ export async function handleSearchWithHits(
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
 ): Promise<{ text: string; hits: ContextSearchHit[]; unsearchedSourceIds: string[] }> {
-  const startTime = performance.now();
-  if (params.sources && params.sources.length > MAX_SEARCH_SOURCES) {
-    return {
-      text: formatError(
-        `too many sources: ${params.sources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
-      ),
-      hits: [],
-      unsearchedSourceIds: [...params.sources],
-    };
-  }
-  const registeredSources = listSources();
-  const projectScope = projectId ? buildProjectContextSearchScope(projectId, agentId) : undefined;
-  const resourceScope = projectScope
-    ? contextSourceResourceScope(projectScope)
-    : buildContextSearchResourceScope(undefined, agentId);
-  const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
-  // OPERATOR RULING 2026-09-03: the caller's OWN Memory Space is always in the
-  // searched set. Its own memory must never be the strand a cap trims or a pin
-  // of other spaces narrows away. Ownership is read from the bindings the
-  // source policy itself resolved -- canonical primary, or a legacy engram
-  // whose access.json owners name this agent -- so a jailed agent keeps its
-  // own space on exactly the terms the access policy already grants.
-  const ownSourceIds = [
-    ...new Set(
-      resourceSnapshot.memories
-        // search-scope-allow: this list is keyed on OWNERSHIP, through the
-        // resolver's own exported predicate, and it only ever ADDS the caller's
-        // own Spaces to a set the resolver has already decided. The
-        // `searchAccess` read is the fail-closed half: a Space the access
-        // policy will not search is not hoisted past the cap either.
-        .filter((binding) => memoryBindingOwnedByCaller(binding) && binding.searchAccess)
-        .map((binding) => binding.sourceId),
-    ),
-  ];
-
   // Two-query mode: when query2 is set, per-provider defaults halve so total
   // output stays roughly comparable to single-query mode. User-supplied
   // provider caps always win.
@@ -457,7 +397,6 @@ export async function handleSearchWithHits(
         agents: DEFAULT_AGENTS_LIMIT,
       };
 
-  const timeoutMs = params.timeout ?? DEFAULT_TIMEOUT_MS;
   const limits = {
     fts5: params.providers?.fts5 ?? providerDefaults.fts5,
     skills: params.providers?.skills ?? providerDefaults.skills,
@@ -469,358 +408,39 @@ export async function handleSearchWithHits(
     agents: params.providers?.agents ?? providerDefaults.agents,
   };
 
-  // Time filters
-  const after = params.after;
-  const before = params.before;
-  const hasTimeFilter = !!after || !!before;
-
-  // Resolve FTS5 types
-  const types = params.types ?? ALL_FTS5_TYPES;
-
-  // Explicit `sources` only narrows the structurally available set. It never
-  // bypasses project/global policy, primary ownership or legacy direct grants.
-  let dynamicSourceIds: string[];
-  if (callerPolicy.kind === "operator_memory") {
-    const pinned = params.sources ?? [];
-    if (pinned.length !== 1 || pinned[0] !== callerPolicy.sourceId) {
-      return {
-        text: formatError("operator memory search must pin its resolved Memory Space source"),
-        hits: [],
-        unsearchedSourceIds: [callerPolicy.sourceId],
-      };
-    }
-    if (!getSource(callerPolicy.sourceId)) {
-      return {
-        text: formatError(`unknown source: ${callerPolicy.sourceId}`),
-        hits: [],
-        unsearchedSourceIds: [callerPolicy.sourceId],
-      };
-    }
-    dynamicSourceIds = [callerPolicy.sourceId];
-  } else {
-    const resolution = resolveContextSearchSources(
-      agentId,
-      registeredSources,
-      projectScope,
-      params.sources ? { kind: "explicit", sourceIds: params.sources } : { kind: "automatic" },
-      resourceSnapshot,
-    );
-    if (params.sources && resolution.rejected.length > 0) {
-      // Return before any provider promise is constructed. A deliberate mixed
-      // request must never degrade into a misleading partial search.
-      return {
-        text: formatSourceRejections("explicit sources are unavailable", resolution, {
-          projectId,
-          snapshot: resourceSnapshot,
-        }),
-        hits: [],
-        unsearchedSourceIds: [...params.sources],
-      };
-    }
-    dynamicSourceIds = resolution.allowedSourceIds;
-  }
-  if (callerPolicy.kind !== "operator_memory" && ownSourceIds.length > 0) {
-    // First, so the source ceiling below can never reach them. In automatic
-    // mode this is the documented order anyway (own space, global shared,
-    // project-connected shared, retained legacy); in explicit mode the pin
-    // narrows the rest and the own space is appended to it.
-    const own = new Set(ownSourceIds);
-    dynamicSourceIds = [...ownSourceIds, ...dynamicSourceIds.filter((id) => !own.has(id))];
-  }
-  const foldSources: ContextSource[] = [];
-  // Sources the policy allowed but this fan-out cannot run. The policy rejects
-  // an unknown or non-Fold id before it gets here, so this list is normally
-  // empty -- it exists because "allowed, then quietly not searched" is the
-  // exact shape of #676 and must never be reachable without a line saying so.
-  const unusableSourceIds: string[] = [];
-  for (const id of dynamicSourceIds) {
-    const s = registeredSources.find((source) => source.id === id);
-    if (s && s.type === "fold") {
-      foldSources.push(s);
-    } else {
-      unusableSourceIds.push(id);
-    }
-  }
-
-  // Source-count ceiling. An explicitly pinned oversized list is the caller's
-  // specific request -- fail fast before any promise is created. A
-  // automatic project/resource list is trimmed instead: refusing a mid-task
-  // search over state the agent may not control teaches retry-thrash, not hygiene.
-  const ownFoldIds = new Set(ownSourceIds);
-  // The caller's own spaces are free of the ceiling: a caller pinning
-  // MAX_SEARCH_SOURCES other spaces still searches its own. They are bounded by
-  // the same number, so an agent owning many Spaces cannot fan out without end.
-  const sourceCeiling =
-    MAX_SEARCH_SOURCES + Math.min(foldSources.filter((source) => ownFoldIds.has(source.id)).length, MAX_SEARCH_SOURCES);
-  let trimmedSources: string[] = [];
-  if (foldSources.length > sourceCeiling) {
-    trimmedSources = foldSources.splice(sourceCeiling).map((s) => s.id);
-  }
-  const searchedSourceCount = foldSources.length;
-  const foldRootPathBySlug = new Map<string, string>();
-  for (const source of foldSources) {
-    const config = source.config as { rootPath?: string };
-    const slug = foldSourceSlug(source);
-    const rootPath = config.rootPath?.trim();
-    if (slug && rootPath) {
-      foldRootPathBySlug.set(slug, rootPath);
-    }
-  }
-
-  const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
-  const projectSkillNames = projectId
-    ? new Set(
-        (await listProjectSkills(projectId).catch(() => []))
-          .filter((skill) => skill.library === "skills")
-          .map((skill) => skill.name),
-      )
-    : undefined;
-
-  // Resolve the agent's effective hint list once per call -- searchSkills
-  // applies a small nudge to hinted skills so near-tie matches surface the
-  // agent's own toolkit first. Cheap: getPromptConfigCached is cached.
-  const hintedSkills = await resolveEffectiveHintedSkills(agentId, workspaceDir);
-  if (projectId) {
-    const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
-    for (const skillName of projectConfig?.hinted ?? []) {
-      hintedSkills.add(skillName);
-    }
-  }
-
-  // Track skipped providers for time filtering (shared across both queries).
-  //
-  // Every entry here is a strand that will NOT run, with the reason. A strand
-  // the caller switched off (`providers.<name>: 0`) is not listed: that is the
-  // caller's own instruction, visible in their own parameters. Everything else
-  // is a decision this function made on their behalf, and #676 is what those
-  // decisions look like when they are not reported.
-  const skipped: string[] = [];
-  if (hasTimeFilter) {
-    if (limits.skills > 0) {
-      skipped.push("skills (no timestamp support)");
-    }
-    if (limits.tools > 0) {
-      skipped.push("tools (no timestamp support)");
-    }
-    if (limits.flows > 0 && workspaceDir) {
-      skipped.push("flows (no timestamp support)");
-    }
-    if (limits.triggers > 0) {
-      skipped.push("triggers (no timestamp support)");
-    }
-    if (limits.forge_templates > 0) {
-      skipped.push("forge_templates (no timestamp support)");
-    }
-    if (limits.agents > 0) {
-      skipped.push("agents (no timestamp support)");
-    }
-  }
-  if (limits.flows > 0 && !hasTimeFilter && !workspaceDir) {
-    skipped.push("flows (this session has no workspace)");
-  }
-  for (const id of unusableSourceIds) {
-    skipped.push(`${id} (not a registered Fold source)`);
-  }
-  if (foldSources.length > 0 && limits.fold > 0 && !params.query) {
-    // Semantic sources need the natural-language `query`; a keywords-only call
-    // never reaches Fold. The parameter documentation says so, but the ANSWER
-    // did not, so a caller who sent only `keywords` read an empty Fold strand
-    // as an empty Memory Space.
-    for (const source of foldSources) {
-      skipped.push(`${source.id} (no natural-language query -- semantic sources need \`query\`)`);
-    }
-  }
-
-  // Two query buckets: q1 always runs, q2 runs only when params.query2 is set.
-  // Each bucket gets its own result/error set so output can group them under
-  // Each bucket keeps its own dedup, interleave and cap so both framings get a
-  // fair chance to surface. The final display then aggregates the buckets;
-  // queryMatches retains convergence and per-angle scores without duplicate
-  // rows.
-  const buckets: Array<{
-    query?: string;
-    keywords?: string;
-    results: UnifiedResult[];
-    errors: string[];
-  }> = [];
-
-  type TaggedSearch = {
-    bucketIdx: number;
-    label: string;
-    timeoutMs: number;
-    /**
-     * Remote providers (fold, fts5) enforce their own deadline through the
-     * backend gate (post-admission abort) -- they are NOT wrapped in the
-     * wall-clock withTimeout race, which would count queue wait against the
-     * deadline and leak the request it abandons.
-     */
-    gated?: boolean;
-    promise: Promise<UnifiedResult[]>;
-  };
-  const searches: TaggedSearch[] = [];
-  const admitWithinMs = searchCallBudgetMs();
-
-  const queryInputs: Array<{ query?: string; keywords: string }> = [
-    { query: params.query, keywords: params.keywords ?? params.query ?? "" },
-  ];
-  if (hasQuery2) {
-    // query2 is a natural-language angle; reuse it for keyword backends too,
-    // mirroring the query -> keywords fallback for query1.
-    queryInputs.push({ query: params.query2, keywords: params.query2! });
-  }
-
-  for (let idx = 0; idx < queryInputs.length; idx++) {
-    const { query, keywords } = queryInputs[idx];
-    buckets.push({ query, keywords, results: [], errors: [] });
-
-    if (!query && !keywords) {
-      continue;
-    }
-
-    if (limits.fts5 > 0 && keywords) {
-      const fts5TimeoutMs = params.timeout ?? DEFAULT_FTS5_TIMEOUT_MS;
-      searches.push({
-        bucketIdx: idx,
-        label: "fts5",
-        timeoutMs: fts5TimeoutMs,
-        gated: true,
-        promise: searchFts5(
-          keywords,
-          types,
-          limits.fts5,
-          after,
-          before,
-          { timeoutMs: fts5TimeoutMs, admitWithinMs },
-          projectScope,
-          projectSkillNames,
-        ),
-      });
-    }
-
-    if (limits.skills > 0 && keywords && !hasTimeFilter) {
-      searches.push({
-        bucketIdx: idx,
-        label: "skills",
-        timeoutMs,
-        promise: searchSkillsProvider(
-          keywords,
-          limits.skills,
-          workspaceDir,
-          agentRole,
-          hintedSkills,
-          projectId,
-          agentId,
-        ),
-      });
-    }
-
-    if (limits.tools > 0 && keywords && !hasTimeFilter) {
-      searches.push({
-        bucketIdx: idx,
-        label: "tools",
-        timeoutMs,
-        // Tools are named by verbs the keywords rarely keep ("make a new haiku
-        // job" keeps "haiku job", which every job tool matches alike), so the
-        // tool search reads the question as well as the keywords.
-        promise: searchToolsProvider(
-          query && keywords && query !== keywords ? `${query} ${keywords}` : query || keywords,
-          limits.tools,
-        ),
-      });
-    }
-
-    if (limits.flows > 0 && keywords && workspaceDir && !hasTimeFilter) {
-      searches.push({
-        bucketIdx: idx,
-        label: "flows",
-        timeoutMs,
-        promise: searchFlowsProvider(keywords, limits.flows, workspaceDir, agentId, projectScope),
-      });
-    }
-
-    if (limits.triggers > 0 && keywords && !hasTimeFilter) {
-      searches.push({
-        bucketIdx: idx,
-        label: "triggers",
-        timeoutMs,
-        promise: searchTriggersProvider(keywords, limits.triggers, projectScope),
-      });
-    }
-
-    if (limits.forge_templates > 0 && keywords && !hasTimeFilter) {
-      searches.push({
-        bucketIdx: idx,
-        label: "forge_templates",
-        timeoutMs,
-        promise: searchForgeTemplatesProvider(keywords, limits.forge_templates, {
-          verbose: params.verbose === true,
-          relaxed: params.relaxed === true,
-        }),
-      });
-    }
-
-    if (limits.agents > 0 && keywords && !hasTimeFilter) {
-      searches.push({
-        bucketIdx: idx,
-        label: "agents",
-        timeoutMs,
-        promise: searchAgentsProvider(keywords, limits.agents, projectScope),
-      });
-    }
-
-    if (query && limits.fold > 0) {
-      const foldTimeoutMs = params.timeout ?? DEFAULT_FOLD_TIMEOUT_MS;
-      for (const source of foldSources) {
-        searches.push({
-          bucketIdx: idx,
-          label: source.id,
-          timeoutMs: foldTimeoutMs,
-          gated: true,
-          promise: searchFoldSource(source, query, limits.fold, after, before, {
-            timeoutMs: foldTimeoutMs,
-            admitWithinMs,
-          }),
-        });
-      }
-    }
-  }
-
-  // Single fan-out across all buckets' searches. Gated (remote) providers
-  // enforce their own post-admission deadline; only in-process providers get
-  // the wall-clock race.
-  const settled = await Promise.allSettled(
-    searches.map(({ promise, timeoutMs: providerTimeoutMs, gated }) =>
-      gated ? promise : withTimeout(promise, providerTimeoutMs),
-    ),
+  const fan = await runContextSearchFanOut(
+    agentId,
+    params,
+    {
+      limits,
+      skillsCeiling: MAX_SKILLS_LIMIT,
+      foldCeilings: RAW_FOLD_CEILINGS,
+      types: params.types ?? ALL_FTS5_TYPES,
+      verbose: params.verbose === true,
+      relaxed: params.relaxed === true,
+      timeout: params.timeout,
+    },
+    workspaceDir,
+    projectId,
+    callerPolicy,
   );
-
-  let backpressureSkips = 0;
-  /**
-   * Per strand label: did it run, and did it return anything? A label appears
-   * once per query bucket, so "ran empty" means every bucket that ran it came
-   * back with nothing. This is what separates the three honest answers -- ran
-   * and matched nothing, never ran, failed -- which #676 had collapsed into
-   * one silent absence.
-   */
-  const strandRan = new Set<string>();
-  const strandReturnedRows = new Set<string>();
-  for (let i = 0; i < settled.length; i++) {
-    const outcome = settled[i];
-    const { bucketIdx, label } = searches[i];
-    if (outcome.status === "fulfilled") {
-      strandRan.add(label);
-      if (outcome.value.length > 0) {
-        strandReturnedRows.add(label);
-      }
-      buckets[bucketIdx].results.push(...outcome.value);
-    } else {
-      const reason = outcome.reason;
-      if ((reason as { name?: unknown } | null | undefined)?.name === "GateSkippedError") {
-        backpressureSkips++;
-      }
-      buckets[bucketIdx].errors.push(describeStrandFailure(label, reason, searches[i].timeoutMs));
-    }
+  if (fan.kind === "refused") {
+    return { text: fan.text, hits: [], unsearchedSourceIds: fan.unsearchedSourceIds };
   }
+  const {
+    buckets,
+    skipped,
+    strandRan,
+    strandReturnedRows,
+    backpressureSkips,
+    foldSources,
+    trimmedSources,
+    unusableSourceIds,
+    searchedSourceCount,
+    foldRootPathBySlug,
+    resourceSnapshot,
+    startTime,
+  } = fan;
 
   // Per-bucket dedup + interleave + cap. Default total limit scales with
   // fold source count. When the caller PINS explicit provider caps (the Forge
@@ -907,10 +527,7 @@ export async function handleSearchWithHits(
     detail: params.detail === true,
   });
   const foldSourceIds = new Set(foldSources.map((source) => source.id));
-  const failedFoldSourceIds = searches
-    .filter(({ label }, index) => foldSourceIds.has(label) && settled[index]?.status === "rejected")
-    .map(({ label }) => label)
-    .filter((label) => !strandRan.has(label));
+  const failedFoldSourceIds = fan.rejectedLabels.filter((label) => foldSourceIds.has(label) && !strandRan.has(label));
   // Keywords-only: the Fold strands were skipped above for want of a query.
   const unasked = !params.query && limits.fold > 0 ? [...foldSourceIds] : [];
   const unsearchedSourceIds = [
