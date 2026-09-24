@@ -742,16 +742,17 @@ export function curatedImageGenerationChain(): string[] {
 // which may differ from the catalogue ids. The Model Router + curated rows
 // still CHOOSE the model (recommendation lives only in the rows); this layer
 // only TRANSLATES that choice into the id the harness CLI actually accepts. It is
-// the single source for that mapping — keep it out of the acpx runtime.
+// the single source for that mapping; keep it out of the acpx runtime.
 //
-//   harness  | namespace                                   | translation
-//   ---------|---------------------------------------------|------------------------------
-//   codex    | catalogue-aligned ids (gpt-5.5, …)          | pass the bare advertised id;
-//            |                                             | effort is a separate config option.
-//   claude   | SYMBOLIC tiers: default | opus | sonnet[1m] | map by tier (version-agnostic),
-//            | | haiku — NOT API ids                       | so a catalogue bump still resolves.
-//   gemini / | the harness's own ids                       | pass the bare catalogue id
-//   future   |                                             | through (best-effort).
+//   harness  | namespace                          | translation
+//   ---------|------------------------------------|--------------------------------------
+//   codex    | catalogue-aligned ids              | pass the bare advertised id; effort
+//            |                                    | is a separate config option.
+//   claude   | the adapter's own tier names       | the row's `harnessNames.claude`: the
+//            | (catalogue data, never code)       | row the ref names, or the row that
+//            |                                    | superseded it; else the bare id.
+//   gemini / | the harness's own ids              | pass the bare catalogue id through
+//   future   |                                    | (best-effort).
 //
 // Translation is idempotent (re-translating an already-harness-native id is a no-op),
 // so it is safe to apply at every model-set chokepoint.
@@ -759,9 +760,10 @@ export const CODING_HARNESSES = ["claude", "codex", "gemini"] as const;
 
 /**
  * Translate a model reference (a catalogue `<provider>/<id>` ref, or a bare/native id)
- * into the id the given coding harness's CLI accepts. Version-agnostic + idempotent;
- * unknown harnesses get the bare id (best-effort — the control plane falls back to the
- * harness default if the id is rejected).
+ * into the id the given coding harness's CLI accepts. Idempotent; a harness
+ * whose names the catalogue carries (`harnessNames`) gets the row's name, and
+ * anything else gets the bare id (best-effort: the control plane falls back to
+ * the harness default if the id is rejected).
  */
 export function harnessModelIdFor(harness: string, modelRef: string): string {
   const ref = modelRef.trim();
@@ -773,18 +775,10 @@ export function harnessModelIdFor(harness: string, modelRef: string): string {
     return bare.replace(/\[[^\]]+\]\s*$/, "");
   }
   if (harness === "claude") {
-    if (/^(default|opus|sonnet|haiku)/i.test(bare)) {
-      return bare; // already an acpx claude tier id
+    if (isCuratedHarnessName(harness, bare)) {
+      return bare; // already one of the adapter's own names
     }
-    if (/opus/i.test(bare)) {
-      return "opus";
-    }
-    if (/haiku/i.test(bare)) {
-      return "haiku";
-    }
-    if (/sonnet/i.test(bare)) {
-      return "default"; // acpx's plain-sonnet tier is exposed as "default"
-    }
+    return resolveCuratedHarnessName(harness, ref)?.name ?? bare;
   }
   return bare;
 }

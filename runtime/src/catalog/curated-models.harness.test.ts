@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fixtureCatalogue, fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { harnessModelIdFor } from "./curated-models.js";
 
 describe("harnessModelIdFor", () => {
@@ -12,25 +13,49 @@ describe("harnessModelIdFor", () => {
     expect(harnessModelIdFor("codex", "some-model[high]")).toBe("some-model");
   });
 
-  // These cases name model FAMILIES, not catalogue rows: harnessModelIdFor maps
-  // an id onto the acpx claude tier by the words opus / haiku / sonnet in it.
-  // That mapping is logic keyed on id text, which the no-ids-in-code stage
-  // ({L3}) owns; the ids here go with it.
-  it("claude: maps catalogue API ids to acpx symbolic tiers, version-agnostically", () => {
-    expect(harnessModelIdFor("claude", "anthropic/claude-opus-4-8")).toBe("opus");
-    expect(harnessModelIdFor("claude", "anthropic/claude-opus-9-2")).toBe("opus");
-    expect(harnessModelIdFor("claude", "anthropic/claude-haiku-4-5-20251001")).toBe("haiku");
-    expect(harnessModelIdFor("claude", "anthropic/claude-sonnet-4-6")).toBe("default");
-  });
-
-  it("claude: passes an already-symbolic tier through (idempotent)", () => {
-    expect(harnessModelIdFor("claude", "opus")).toBe("opus");
-    expect(harnessModelIdFor("claude", "default")).toBe("default");
-    expect(harnessModelIdFor("claude", "sonnet[1m]")).toBe("sonnet[1m]");
-  });
-
   it("unknown/future harness: passes the bare catalogue id through (best-effort)", () => {
     expect(harnessModelIdFor("kimi", "some-provider/some-model")).toBe("some-model");
     expect(harnessModelIdFor("gemini", "another-provider/another-model")).toBe("another-model");
+  });
+
+  describe("claude: the adapter's names are catalogue data (harnessNames)", () => {
+    // On the fixture: easy-fixture-l3's rows carry claude harness names, and two
+    // superseded keys (a dropped id and its old spelling) point at one of them.
+    useFixtureCatalogue();
+    const named = () => fixtureModel("named-flagship");
+    const claudeName = (name: string) => fixtureModel(name).row.harnessNames?.claude ?? "";
+
+    it("maps a row, its other id and a dated snapshot of it to the row's name", () => {
+      const { ref, id, row } = named();
+      for (const input of [ref, id, row.otherIds?.[0] ?? "", `${ref}-20260201`]) {
+        expect(harnessModelIdFor("claude", input), input).toBe(claudeName("named-flagship"));
+      }
+      expect(harnessModelIdFor("claude", fixtureModel("named-small").ref)).toBe(claudeName("named-small"));
+    });
+
+    it("maps a superseded id, and its old spelling, to its successor's name", () => {
+      const keys = Object.entries(
+        fixtureCatalogue().providers.find((entry) => entry.id === named().provider)?.superseded ?? {},
+      )
+        .filter(([, successor]) => successor === named().id)
+        .map(([key]) => key);
+      expect(keys.length).toBe(2);
+      for (const key of keys) {
+        expect(harnessModelIdFor("claude", `${named().provider}/${key}`)).toBe(claudeName("named-flagship"));
+        expect(harnessModelIdFor("claude", key)).toBe(claudeName("named-flagship"));
+      }
+    });
+
+    it("passes one of the adapter's own names through (idempotent)", () => {
+      const name = claudeName("named-small");
+      expect(harnessModelIdFor("claude", name)).toBe(name);
+      expect(harnessModelIdFor("claude", harnessModelIdFor("claude", named().ref))).toBe(claudeName("named-flagship"));
+    });
+
+    it("passes a row with no name, or an id the catalogue cannot resolve, through bare", () => {
+      const plain = fixtureModel("api-flagship");
+      expect(harnessModelIdFor("claude", plain.ref)).toBe(plain.id);
+      expect(harnessModelIdFor("claude", "some-provider/easy-unresolvable-model")).toBe("easy-unresolvable-model");
+    });
   });
 });
