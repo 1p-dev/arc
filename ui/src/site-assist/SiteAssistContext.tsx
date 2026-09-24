@@ -35,6 +35,15 @@ import { isAdminPath } from "@/lib/admin-routes";
 export type AssistSurface = "page" | "tab" | "modal";
 export type ResolvedPresentation = "push" | "squeeze" | "overlay";
 export type AssistPromptMode = "send" | "draft";
+
+/**
+ * What an `openWithPrompt` call did: `queued` hands the prompt to the panel
+ * (sent once it is connected, or prefilled for a draft); `already-sent` only
+ * opened the panel, because the same prompt from the same surface went last
+ * time; `none` did nothing (an empty or unknown prompt). A caller uses it to
+ * say so rather than leave a click looking inert.
+ */
+export type AssistPromptOutcome = "queued" | "already-sent" | "none";
 /** "chat" is the full assistant; "greeter" is the lightweight auto-opened
  *  info state -- no session minted, no chat runtime mounted -- until the
  *  operator engages. */
@@ -197,7 +206,7 @@ interface SiteAssistContextValue {
   openWithPrompt: (
     input: string | { promptId: string },
     opts?: { mode?: AssistPromptMode; forceSend?: boolean },
-  ) => void;
+  ) => AssistPromptOutcome;
   pendingPrompt: PendingPrompt | null;
   consumePendingPrompt: () => PendingPrompt | null;
 
@@ -435,7 +444,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     (
       input: string | { promptId: string },
       opts?: { mode?: AssistPromptMode; forceSend?: boolean },
-    ) => {
+    ): AssistPromptOutcome => {
       let text: string;
       let mode = opts?.mode;
       if (typeof input === "string") {
@@ -446,12 +455,12 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
           console.warn(
             `[site-assist] Unknown promptId "${input.promptId}" on definition "${activeDefinitionRef.current.id}"`,
           );
-          return;
+          return "none";
         }
         text = prompt.prompt;
         mode = mode ?? prompt.mode;
       }
-      if (!text.trim()) return;
+      if (!text.trim()) return "none";
       const resolvedMode = mode ?? "send";
       if (resolvedMode === "send") {
         // Same prompt from the same surface as the previous auto-send: just
@@ -469,7 +478,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
           autoOpenedRef.current = false;
           setPanelMode("chat");
           setIsOpen(true);
-          return;
+          return "already-sent";
         }
         lastAutoPrompt = { text, defId, path };
       }
@@ -481,6 +490,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       autoOpenedRef.current = false;
       setPanelMode("chat");
       setIsOpen(true);
+      return "queued";
     },
     [],
   );

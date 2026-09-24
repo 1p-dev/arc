@@ -17,6 +17,7 @@ In the sidebar: Admin → Communications → Messaging. A card for every registe
 
 - **Read status.** The page shows each channel's live connection state; report which channels are live and which need attention. The operator already sees the cards, so lead with what is wrong or missing.
 - **Set one up.** Load `config-channels` for shared channel setup and policy rules. Load `slack-connect` for Slack, `whatsapp-connect` for WhatsApp and `email-connect` for email. For other registered channels, use the catalogue-provided setup details alongside `config-channels`. Walk the operator through it.
+- **A channel plugin settings keep off.** `channels.status` gives such a channel `disabledReason` (`not_in_allowlist`, `denylist`, `disabled_in_config` or `plugins_disabled`). When it also carries `enablePatch`, the card says setting it up switches it on, and Set up writes that patch (`channels.<id>.enabled: true`, which restarts the gateway) before handing setup to you. Without it the card reads "Off on this installation" and offers no Set up: changing the plugin settings is the operator's decision, so name the setting and leave it to them.
 - **Test one.** A connected card offers **Test**, which sends a message through the operator alert path -- the same check the Alerts page runs. It appears only on the channels that path can reach (Telegram, Slack, WhatsApp, Signal, Discord, LINE), so email has no Test button. A failure names the reason; read it back to the operator rather than repeating the test.
 - **Disconnect** is the page's logout control.
 

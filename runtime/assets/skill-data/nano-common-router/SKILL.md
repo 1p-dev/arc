@@ -15,6 +15,8 @@ When a request matches one of these, load the named router with `skills_load` an
 
 REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic systems are COMPLICATED. DO NOT IGNORE, The routers are there TO HELP.
 
+**Team first.** In a team? Work a teammate may own goes through the Team section (`team-skill`, then the owner it names) before any router below.
+
 Ordinary questions and focused one-off work go straight to the matching domain router below, then proceed. Do not load `work-router` solely because the operator asked you to produce, change, fix, plan, configure, or deploy something.
 
 Apply this execution-shape gate before the domain bullets. When it matches, load `work-router` first even if the request also mentions scheduling, email, coding, research, or another domain.
