@@ -8,6 +8,7 @@
  * - Partial transcript callbacks for real-time UI updates
  */
 
+import { curatedDefaultFor, curatedKindDispatchId } from "easy/plugin-sdk/curated-models";
 import WebSocket from "ws";
 
 /**
@@ -16,7 +17,7 @@ import WebSocket from "ws";
 export interface RealtimeSTTConfig {
   /** OpenAI API key */
   apiKey: string;
-  /** Model to use (default: gpt-4o-transcribe) */
+  /** Model to use. Default: the model catalogue's OpenAI live transcription model. */
   model?: string;
   /** Silence duration in ms before considering speech ended (default: 800) */
   silenceDurationMs?: number;
@@ -61,7 +62,16 @@ export class OpenAIRealtimeSTTProvider {
       throw new Error("OpenAI API key required for Realtime STT");
     }
     this.apiKey = config.apiKey;
-    this.model = config.model || "gpt-4o-transcribe";
+    // A configured model goes as the catalogue's current id for it; with none,
+    // the catalogue's OpenAI live transcription default.
+    const configured = config.model?.trim();
+    const model = configured
+      ? curatedKindDispatchId("transcription", "openai", configured)
+      : curatedDefaultFor("openai", "realtime-transcription");
+    if (!model) {
+      throw new Error("The model catalogue has no OpenAI live transcription model; set streaming.sttModel");
+    }
+    this.model = model;
     this.silenceDurationMs = config.silenceDurationMs ?? 800;
     this.vadThreshold = config.vadThreshold ?? 0.5;
   }

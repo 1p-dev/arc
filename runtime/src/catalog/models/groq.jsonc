@@ -1,0 +1,29 @@
+// Groq: speech to text for media understanding and voice notes. Its chat models are not curated (they come from
+// Groq's live model list), so `models` is empty and Groq stays uncurated for chat; its transcription model lives in
+// the transcription block (catalogue-format.ts MODEL_KINDS). Read 2026-09-24 from console.groq.com/docs/speech-to-text
+// and console.groq.com/docs/models.
+{
+  "provider": "groq",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      // "whisper-large-v3-turbo $0.04 Multilingual" per hour (speech-to-text page); a Production model (models page),
+      // with no deprecation listed. "Minimum Billed Length 10 seconds". Files up to 25 MB on the free tier, 100 MB on
+      // the dev tier. No release date on Groq's pages.
+      {
+        "id": "whisper-large-v3-turbo",
+        "name": "Whisper Large v3 Turbo",
+        "defaultFor": ["transcription"],
+        "realtime": false,
+        "price": { "perHour": 0.04 },
+        "tagline": "Fast multilingual Whisper on Groq",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

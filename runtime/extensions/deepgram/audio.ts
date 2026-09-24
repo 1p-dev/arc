@@ -1,3 +1,4 @@
+import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
 import type { AudioTranscriptionRequest, AudioTranscriptionResult } from "easy/plugin-sdk/media-understanding";
 import {
   assertOkOrThrowHttpError,
@@ -7,11 +8,15 @@ import {
 } from "easy/plugin-sdk/media-understanding";
 
 export const DEFAULT_DEEPGRAM_AUDIO_BASE_URL = "https://api.deepgram.com/v1";
-export const DEFAULT_DEEPGRAM_AUDIO_MODEL = "nova-3";
-
+/** The configured model, else the model catalogue's Deepgram transcription default, read when a request runs. */
 function resolveModel(model?: string): string {
-  const trimmed = model?.trim();
-  return trimmed || DEFAULT_DEEPGRAM_AUDIO_MODEL;
+  const resolved = model?.trim() || curatedDefaultFor("deepgram", "transcription");
+  if (!resolved) {
+    throw new Error(
+      "No Deepgram transcription model: none is configured and the model catalogue names none; set one in tools.media.audio",
+    );
+  }
+  return resolved;
 }
 
 type DeepgramTranscriptResponse = {

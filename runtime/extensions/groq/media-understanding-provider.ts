@@ -1,7 +1,7 @@
+import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
 import { transcribeOpenAiCompatibleAudio, type MediaUnderstandingProvider } from "easy/plugin-sdk/media-understanding";
 
 const DEFAULT_GROQ_AUDIO_BASE_URL = "https://api.groq.com/openai/v1";
-const DEFAULT_GROQ_AUDIO_MODEL = "whisper-large-v3-turbo";
 
 export const groqMediaUnderstandingProvider: MediaUnderstandingProvider = {
   id: "groq",
@@ -11,6 +11,6 @@ export const groqMediaUnderstandingProvider: MediaUnderstandingProvider = {
       ...req,
       baseUrl: req.baseUrl ?? DEFAULT_GROQ_AUDIO_BASE_URL,
       defaultBaseUrl: DEFAULT_GROQ_AUDIO_BASE_URL,
-      defaultModel: DEFAULT_GROQ_AUDIO_MODEL,
+      defaultModel: curatedDefaultFor("groq", "transcription"),
     }),
 };

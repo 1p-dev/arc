@@ -2,10 +2,25 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { buildProviderRegistry, runCapability } from "./runner.js";
 import { withAudioFixture } from "./runner.test-utils.js";
+
+// The models come from the real catalogue by purpose: each provider's
+// transcription default, and an OpenAI transcription row that is not it.
+const transcriptionDefault = (provider: string) =>
+  realCatalogue.kindDefault("transcription", provider, "transcription").id;
+const otherOpenAiTranscriptionModel = () => {
+  const row = realCatalogue
+    .kindRows("transcription", "openai")
+    .find((candidate) => candidate.id !== transcriptionDefault("openai"));
+  if (!row) {
+    throw new Error("the real catalogue has only one OpenAI transcription row");
+  }
+  return row.id;
+};
 
 function createOpenAiAudioProvider(
   transcribeAudio: (req: { model?: string }) => Promise<{ text: string; model: string }>,
@@ -66,7 +81,7 @@ describe("runCapability auto audio entries", () => {
       },
     });
     expect(result.outputs[0]?.text).toBe("ok");
-    expect(seenModel).toBe("gpt-4o-mini-transcribe");
+    expect(seenModel).toBe(transcriptionDefault("openai"));
     expect(result.decision.outcome).toBe("success");
   });
 
@@ -74,7 +89,7 @@ describe("runCapability auto audio entries", () => {
     const result = await runAutoAudioCase({
       transcribeAudio: async () => ({
         text: "ok",
-        model: "whisper-1",
+        model: transcriptionDefault("openai"),
       }),
       cfgExtra: {
         tools: {
@@ -101,7 +116,7 @@ describe("runCapability auto audio entries", () => {
         tools: {
           media: {
             audio: {
-              models: [{ provider: "openai", model: "whisper-1" }],
+              models: [{ provider: "openai", model: otherOpenAiTranscriptionModel() }],
             },
           },
         },
@@ -109,7 +124,7 @@ describe("runCapability auto audio entries", () => {
     });
 
     expect(result.outputs[0]?.text).toBe("ok");
-    expect(seenModel).toBe("whisper-1");
+    expect(seenModel).toBe(otherOpenAiTranscriptionModel());
   });
 
   it("uses mistral when only mistral key is configured", async () => {
@@ -135,7 +150,7 @@ describe("runCapability auto audio entries", () => {
                 capabilities: ["audio"],
                 transcribeAudio: async () => ({
                   text: "openai",
-                  model: "gpt-4o-mini-transcribe",
+                  model: transcriptionDefault("openai"),
                 }),
               },
               mistral: {
@@ -184,7 +199,7 @@ describe("runCapability auto audio entries", () => {
     }
     expect(runResult.decision.outcome).toBe("success");
     expect(runResult.outputs[0]?.provider).toBe("mistral");
-    expect(runResult.outputs[0]?.model).toBe("voxtral-mini-latest");
+    expect(runResult.outputs[0]?.model).toBe(transcriptionDefault("mistral"));
     expect(runResult.outputs[0]?.text).toBe("mistral");
   });
 });

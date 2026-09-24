@@ -104,7 +104,6 @@ describe("transcribeAudioAttachments", () => {
         agentDir: "C:/state/agents/main/agent",
         mime: "audio/webm",
         provider: "groq",
-        model: "whisper-large-v3-turbo",
       }),
     );
     expect(transcribeFile).toHaveBeenNthCalledWith(
@@ -114,9 +113,12 @@ describe("transcribeAudioAttachments", () => {
         agentDir: "C:/state/agents/main/agent",
         mime: "audio/mp4",
         provider: "groq",
-        model: "whisper-large-v3-turbo",
       }),
     );
+    // No model is named here: the media runner reads the catalogue's Groq transcription default.
+    for (const [call] of transcribeFile.mock.calls) {
+      expect(call).not.toHaveProperty("model");
+    }
     expect(result.message).toBe("First words.\n\nSecond words.\n\n<chat-attachments>[]</chat-attachments>");
     expect(result.nonAudioAttachments).toEqual([
       expect.objectContaining({ mimeType: "image/png", fileName: "image.png" }),

@@ -1,5 +1,4 @@
 import { resolveEasyStateDir } from "../../canon/paths.js";
-import { defaultVoiceSpeechModel } from "../../canon/voice-speech-models.js";
 import {
   curatedDefaultFor,
   curatedKindDispatchId,
@@ -120,14 +119,24 @@ function inferConfiguredVoiceProvider(
   return providers.length === 1 ? providers[0] : undefined;
 }
 
-/** A speech model as the catalogue's current id for it, so a stored superseded id speaks on its successor. */
-function speechModelToSend(provider: string, model: string | undefined): string | undefined {
-  return model ? curatedKindDispatchId("speech", provider, model) : undefined;
+/**
+ * A speech or transcription model as the catalogue's current id for it, so a
+ * stored superseded id runs on its successor.
+ */
+function modelToSend(
+  kind: "speech" | "transcription",
+  provider: string,
+  model: string | undefined,
+): string | undefined {
+  return model ? curatedKindDispatchId(kind, provider, model) : undefined;
 }
 
-/** The model a live call uses when nothing more specific is set: the catalogue's reply model for TTS. */
+/**
+ * The model a live call uses when nothing more specific is set: the
+ * catalogue's live transcription model, and its reply model for TTS.
+ */
 function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | undefined {
-  return kind === "stt" ? defaultVoiceSpeechModel(provider, "stt") : curatedDefaultFor(provider, "speech");
+  return curatedDefaultFor(provider, kind === "stt" ? "realtime-transcription" : "speech");
 }
 
 /**
@@ -313,10 +322,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
         sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
         transport: readVoiceParam(params, "transport") as string | undefined,
         sttProvider: resolvedSttProvider,
-        sttModel: withDefault(
-          readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
-          (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
-            defaultVoiceModel(resolvedSttProvider, "stt"),
+        sttModel: modelToSend(
+          "transcription",
+          resolvedSttProvider,
+          withDefault(
+            readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+            (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
+              defaultVoiceModel(resolvedSttProvider, "stt"),
+          ),
         ),
         sttLanguage: withDefault(
           readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
@@ -324,7 +337,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         ),
         sttCredentialId: runtime.sttCredentialId,
         ttsProvider: resolvedTtsProvider,
-        ttsModel: speechModelToSend(
+        ttsModel: modelToSend(
+          "speech",
           resolvedTtsProvider,
           withDefault(
             readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,

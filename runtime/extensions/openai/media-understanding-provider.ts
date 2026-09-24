@@ -1,3 +1,4 @@
+import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
 import {
   describeImageWithModel,
   describeImagesWithModel,
@@ -5,7 +6,6 @@ import {
   type AudioTranscriptionRequest,
   type MediaUnderstandingProvider,
 } from "easy/plugin-sdk/media-understanding";
-import { OPENAI_DEFAULT_AUDIO_TRANSCRIPTION_MODEL } from "easy/plugin-sdk/provider-models";
 
 export const DEFAULT_OPENAI_AUDIO_BASE_URL = "https://api.openai.com/v1";
 
@@ -13,7 +13,7 @@ export async function transcribeOpenAiAudio(params: AudioTranscriptionRequest) {
   return await transcribeOpenAiCompatibleAudio({
     ...params,
     defaultBaseUrl: DEFAULT_OPENAI_AUDIO_BASE_URL,
-    defaultModel: OPENAI_DEFAULT_AUDIO_TRANSCRIPTION_MODEL,
+    defaultModel: curatedDefaultFor("openai", "transcription"),
   });
 }
 

@@ -41,7 +41,6 @@ vi.mock("../../runtime/src/voice/config.js", () => ({
   setAgentVoiceConfig,
 }));
 
-import { VOICE_SPEECH_MODELS } from "../../runtime/src/canon/voice-speech-models.js";
 import { realCatalogue } from "../../runtime/test/helpers/models.js";
 import { createVoiceCredentialSaveTool } from "../../runtime/src/voice/setup-tool.js";
 
@@ -149,7 +148,8 @@ describe("voice_setup", () => {
 
     expect(setAgentVoiceConfig).toHaveBeenCalledWith("main", expect.objectContaining({
       sttProvider: "openai",
-      sttModel: VOICE_SPEECH_MODELS.openai.stt,
+      // The catalogue's OpenAI live transcription model.
+      sttModel: realCatalogue.kindDefault("transcription", "openai", "realtime-transcription").id,
       ttsProvider: "openai",
       // The catalogue's OpenAI reply model.
       ttsModel: realCatalogue.kindDefault("speech", "openai", "speech").id,

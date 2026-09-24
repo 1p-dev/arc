@@ -33,7 +33,6 @@ export { isMiniMaxModernModelId } from "../plugins/provider-model-minimax.js";
 export { applyGoogleGeminiModelDefault, googleDefaultModelRef } from "../plugins/provider-model-defaults.js";
 export {
   applyOpenAIConfig,
-  OPENAI_DEFAULT_AUDIO_TRANSCRIPTION_MODEL,
   OPENAI_DEFAULT_EMBEDDING_MODEL,
   OPENAI_DEFAULT_TTS_VOICE,
   openaiCodexDefaultModelRef,

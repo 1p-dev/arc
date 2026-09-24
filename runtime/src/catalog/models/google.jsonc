@@ -133,6 +133,14 @@
       // Short names older Easy configs used. `gemini-3.1-flash` and its preview name come from earlier Easy docs, not
       // from Google's model list, and have always resolved to this row.
       "otherIds": ["gemini-3-flash", "gemini-3.1-flash", "gemini-3.1-flash-preview"],
+      // Media understanding's audio and video jobs on Google run on this row, sent to generateContent with the media
+      // inline. Its model page lists "Inputs: Text, Image, Video, Audio, and PDF". Google's audio guide
+      // (ai.google.dev/gemini-api/docs/audio) and video guide ("All Gemini models can process video data") document
+      // both, read 2026-09-24. It is a PREVIEW model, still served: the deprecations page says "No shutdown date
+      // announced" and names gemini-3.6-flash as the replacement. Kept here because it is today's model for both
+      // jobs and the cheapest Flash that takes audio ($1.00 per 1M audio tokens); a move to a stable Flash is its own
+      // change.
+      "defaultFor": ["audio-description", "video-description"],
       "api": "google-generative-ai",
       "reasoning": true,
       "input": ["text", "image", "document"],

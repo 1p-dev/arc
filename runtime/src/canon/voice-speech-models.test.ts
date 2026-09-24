@@ -1,7 +1,6 @@
-// The per-provider speech defaults have one owner each. The speech models
-// (spoken replies and narration) are the model catalogue's `speech` and
-// `narration` defaults; live-call transcription is voice-speech-models.ts's.
-// Three readers in the runtime: voice_setup (what it stores as an agent's
+// The per-provider speech defaults have one owner: the model catalogue, whose
+// `speech`, `narration` and `realtime-transcription` defaults are the reply,
+// narration and live-call transcription models. Three readers in the runtime: voice_setup (what it stores as an agent's
 // ttsModel), the live-call start (what a call speaks with when nothing is
 // stored) and audio_say (what it renders with). Two copies cannot import
 // either: the Voice settings page's defaults in the UI and the voice-bot's env
@@ -14,13 +13,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
-import {
-  defaultVoiceSpeechModel,
-  isNarrationModelAlias,
-  NARRATION_MODEL_ALIAS,
-  VOICE_SPEECH_MODELS,
-} from "./voice-speech-models.js";
+import { isNarrationModelAlias, NARRATION_MODEL_ALIAS } from "./voice-speech-models.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
@@ -28,6 +23,8 @@ const read = (...parts: string[]) => fs.readFileSync(path.join(repoRoot, ...part
 
 const reply = (provider: string) => realCatalogue.kindDefault("speech", provider, "speech");
 const narration = (provider: string) => realCatalogue.kindDefault("speech", provider, "narration");
+const liveTranscription = (provider: string) =>
+  realCatalogue.kindDefault("transcription", provider, "realtime-transcription");
 
 describe("the speech defaults", () => {
   it("gives each voice provider a reply model and a narration model in the catalogue", () => {
@@ -41,17 +38,10 @@ describe("the speech defaults", () => {
     expect(narration("elevenlabs").id).not.toBe(reply("elevenlabs").id);
   });
 
-  it("keeps live-call transcription here, for each voice provider", () => {
-    expect(Object.keys(VOICE_SPEECH_MODELS).toSorted()).toEqual(["elevenlabs", "openai"]);
-    for (const models of Object.values(VOICE_SPEECH_MODELS)) {
-      expect(Object.keys(models)).toEqual(["stt"]);
+  it("gives each voice provider a live transcription model that streams", () => {
+    for (const provider of ["elevenlabs", "openai"]) {
+      expect(liveTranscription(provider).row.realtime, provider).toBe(true);
     }
-  });
-
-  it("answers a provider in any case, and nothing for one it does not know", () => {
-    expect(defaultVoiceSpeechModel(" ElevenLabs ", "stt")).toBe(VOICE_SPEECH_MODELS.elevenlabs.stt);
-    expect(defaultVoiceSpeechModel("openai", "stt")).toBe(VOICE_SPEECH_MODELS.openai.stt);
-    expect(defaultVoiceSpeechModel("deepgram", "stt")).toBeUndefined();
   });
 
   it("reads the narration alias whatever its case or padding, and nothing else", () => {
@@ -64,18 +54,17 @@ describe("the speech defaults", () => {
 });
 
 describe("one owner", () => {
-  // Every speech id the catalogue gives the voice providers, their dropped ids,
-  // and the canon's own transcription ids.
-  const spelled = [
-    ...["elevenlabs", "openai"].flatMap((provider) => {
-      const block = bundledCatalogue().providers.find((entry) => entry.id === provider)?.kinds?.speech;
-      return [
-        ...realCatalogue.kindRows("speech", provider).map((row) => row.id),
-        ...Object.keys(block?.superseded ?? {}),
-      ];
-    }),
-    ...Object.values(VOICE_SPEECH_MODELS).map((models) => models.stt),
-  ];
+  // Every speech and transcription id the catalogue gives the voice
+  // providers, and their dropped ids.
+  const kinds: ModelKind[] = ["speech", "transcription"];
+  const spelled = ["elevenlabs", "openai"].flatMap((provider) =>
+    kinds.flatMap((kind) => [
+      ...realCatalogue.kindRows(kind, provider).map((row) => row.id),
+      ...Object.keys(
+        bundledCatalogue().providers.find((entry) => entry.id === provider)?.kinds?.[kind]?.superseded ?? {},
+      ),
+    ]),
+  );
 
   it("names the ids it guards", () => {
     expect(spelled.length).toBeGreaterThan(4);
@@ -87,7 +76,6 @@ describe("one owner", () => {
     ["runtime/src/gateway/server-methods/voice.ts"],
   ])("%s reads the defaults instead of spelling them", (file) => {
     const source = read(...file.split("/"));
-    expect(source).toContain("canon/voice-speech-models.js");
     expect(source).toContain("catalog/curated-models.js");
     for (const id of spelled) {
       expect(source, `${file} spells ${id}`).not.toContain(`"${id}"`);
@@ -98,14 +86,14 @@ describe("one owner", () => {
     const source = read("ui", "src", "contexts", "VoiceSettingsContext.tsx");
     const defaults = source.slice(source.indexOf("export const defaultVoiceSettings"));
     expect(defaults).toMatch(/ttsProvider: "elevenlabs",/);
-    expect(defaults).toContain(`sttModel: "${VOICE_SPEECH_MODELS.elevenlabs.stt}",`);
+    expect(defaults).toContain(`sttModel: "${liveTranscription("elevenlabs").id}",`);
     expect(defaults).toContain(`ttsModel: "${reply("elevenlabs").id}",`);
   });
 
   it("the voice-bot's env defaults name the same ElevenLabs models", () => {
     const source = read("services", "voice-bot", "src", "voice_bot", "config.py");
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_PROVIDER", "elevenlabs")`);
-    expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_MODEL", "${VOICE_SPEECH_MODELS.elevenlabs.stt}")`);
+    expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_MODEL", "${liveTranscription("elevenlabs").id}")`);
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_PROVIDER", "elevenlabs")`);
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_MODEL", "${reply("elevenlabs").id}")`);
   });

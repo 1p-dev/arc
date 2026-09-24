@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 131,
+  "revision": 132,
   "news": null,
   "newsHistory": [
     {
@@ -31,8 +31,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "f98ed65cc6e2a0c9fcd2e000c43b945da143418768dbd75821e3d1dbe7cb5bce",
-      "url": "openai.f98ed65cc6e2a0c9.json"
+      "sha256": "0310cfd71c6e051b97202c97fdc50658ebf318b52f89bdaaa801d48618570515",
+      "url": "openai.0310cfd71c6e051b.json"
     },
     {
       "id": "openai-codex",
@@ -46,8 +46,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "d067b15d057a6a7400530c5ba1ab4b9b95b7bfce96749f5d72b4f244f08e2e4d",
-      "url": "google.d067b15d057a6a74.json"
+      "sha256": "b91d60fde1be828c78a9a50ecb7ce9b2e5100b9fc0ca4838819469593bc412de",
+      "url": "google.b91d60fde1be828c.json"
     },
     {
       "id": "cloud-ollama",
@@ -106,8 +106,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "mistral",
-      "sha256": "1e7dc0fa9059157bca369a71d056cf484a1b5e935fd0b86e3bc18713d3282521",
-      "url": "mistral.1e7dc0fa9059157b.json"
+      "sha256": "aa46d4c6778ca07696c280256360f3e9b9225ed635979b721333740ad09be68d",
+      "url": "mistral.aa46d4c6778ca076.json"
     },
     {
       "id": "deepseek",
@@ -186,8 +186,18 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "elevenlabs",
-      "sha256": "629b2eb161e1e080acde4128b2c3dc8d806c7761c0a6dcbe8ff7a4e29a17d173",
-      "url": "elevenlabs.629b2eb161e1e080.json"
+      "sha256": "0b86a8af56cea70dad666c5f0289e9b514e40eab58a11f7dd4478ec54413a096",
+      "url": "elevenlabs.0b86a8af56cea70d.json"
+    },
+    {
+      "id": "deepgram",
+      "sha256": "512bd7064a937827321a077bc3b6b60cfb7d803a6cae1bb09c57d7cb124c3533",
+      "url": "deepgram.512bd7064a937827.json"
+    },
+    {
+      "id": "groq",
+      "sha256": "2c53482f332aa9449ed8238093d726d867051e64bc17be1698140ff0c242d0b4",
+      "url": "groq.2c53482f332aa944.json"
     }
   ]
 }
@@ -806,6 +816,48 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         },
         "releasedAt": "2023-11-06",
         "tagline": "Classic higher-fidelity speech"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  },
+  "transcription": {
+    "models": [
+      {
+        "id": "gpt-4o-mini-transcribe",
+        "name": "GPT-4o mini Transcribe",
+        "defaultFor": [
+          "transcription",
+          "realtime-transcription"
+        ],
+        "realtime": true,
+        "price": {
+          "audioInput": 1.25,
+          "textOutput": 5
+        },
+        "releasedAt": "2025-03-20",
+        "tagline": "Low-latency transcription, live or from a file"
+      },
+      {
+        "id": "gpt-4o-transcribe",
+        "name": "GPT-4o Transcribe",
+        "realtime": true,
+        "price": {
+          "audioInput": 2.5,
+          "textOutput": 10
+        },
+        "releasedAt": "2025-03-20",
+        "tagline": "Most accurate GPT-4o transcription"
+      },
+      {
+        "id": "whisper-1",
+        "name": "Whisper",
+        "realtime": true,
+        "price": {
+          "perMinute": 0.006
+        },
+        "tagline": "The original Whisper model"
       }
     ],
     "superseded": {},
@@ -1444,6 +1496,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "gemini-3-flash",
         "gemini-3.1-flash",
         "gemini-3.1-flash-preview"
+      ],
+      "defaultFor": [
+        "audio-description",
+        "video-description"
       ],
       "api": "google-generative-ai",
       "reasoning": true,
@@ -4016,7 +4072,32 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "open-codestral-mamba": "codestral-2508"
   },
   "removed": [],
-  "disabled": []
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "voxtral-mini-2602",
+        "name": "Voxtral Mini Transcribe 2",
+        "otherIds": [
+          "voxtral-mini-latest"
+        ],
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": false,
+        "price": {
+          "perMinute": 0.003
+        },
+        "releasedAt": "2026-02-04",
+        "tagline": "Mistral's transcription model, recordings up to 3 hours"
+      }
+    ],
+    "superseded": {
+      "voxtral-mini-2507": "voxtral-mini-2602"
+    },
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
   deepseek: `{
@@ -8353,6 +8434,99 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "eleven_turbo_v2_5": "eleven_flash_v2_5",
       "eleven_monolingual_v1": "eleven_multilingual_v2"
     },
+    "removed": [],
+    "disabled": []
+  },
+  "transcription": {
+    "models": [
+      {
+        "id": "scribe_v2_realtime",
+        "name": "Scribe v2 Realtime",
+        "defaultFor": [
+          "realtime-transcription"
+        ],
+        "realtime": true,
+        "price": {
+          "perHour": 0.39
+        },
+        "releasedAt": "2025-11-11",
+        "tagline": "Live transcription, about 150 ms latency"
+      },
+      {
+        "id": "scribe_v2",
+        "name": "Scribe v2",
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": false,
+        "price": {
+          "perHour": 0.22
+        },
+        "releasedAt": "2026-01-09",
+        "tagline": "Accurate transcription of files, 90+ languages"
+      }
+    ],
+    "superseded": {
+      "scribe_v1": "scribe_v2"
+    },
+    "removed": [],
+    "disabled": []
+  }
+}
+`,
+  deepgram: `{
+  "provider": "deepgram",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "nova-3",
+        "name": "Nova-3",
+        "otherIds": [
+          "nova-3-general"
+        ],
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": true,
+        "price": {
+          "perMinute": 0.0043
+        },
+        "releasedAt": "2025-02-12",
+        "tagline": "Deepgram's most accurate general-purpose speech recognition"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
+}
+`,
+  groq: `{
+  "provider": "groq",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "whisper-large-v3-turbo",
+        "name": "Whisper Large v3 Turbo",
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": false,
+        "price": {
+          "perHour": 0.04
+        },
+        "tagline": "Fast multilingual Whisper on Groq"
+      }
+    ],
+    "superseded": {},
     "removed": [],
     "disabled": []
   }

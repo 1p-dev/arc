@@ -1,3 +1,4 @@
+import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
 import {
   assertOkOrThrowHttpError,
   describeImageWithModel,
@@ -14,8 +15,6 @@ import { normalizeGoogleModelId, parseGeminiAuth } from "./runtime-api.js";
 
 export const DEFAULT_GOOGLE_AUDIO_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 export const DEFAULT_GOOGLE_VIDEO_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_GOOGLE_AUDIO_MODEL = "gemini-3-flash-preview";
-const DEFAULT_GOOGLE_VIDEO_MODEL = "gemini-3-flash-preview";
 const DEFAULT_GOOGLE_AUDIO_PROMPT = "Transcribe the audio.";
 const DEFAULT_GOOGLE_VIDEO_PROMPT = "Describe the video.";
 
@@ -30,7 +29,8 @@ async function generateGeminiInlineDataText(params: {
   timeoutMs: number;
   fetchFn?: typeof fetch;
   defaultBaseUrl: string;
-  defaultModel: string;
+  /** The model catalogue's Google default for the job, read by the caller when it runs. */
+  defaultModel: string | undefined;
   defaultPrompt: string;
   defaultMime: string;
   httpErrorLabel: string;
@@ -41,10 +41,15 @@ async function generateGeminiInlineDataText(params: {
   const allowPrivate = Boolean(params.baseUrl?.trim());
   const model = (() => {
     const trimmed = params.model?.trim();
-    if (!trimmed) {
-      return params.defaultModel;
+    if (trimmed) {
+      return normalizeGoogleModelId(trimmed);
     }
-    return normalizeGoogleModelId(trimmed);
+    if (!params.defaultModel) {
+      throw new Error(
+        `${params.httpErrorLabel}: no model is configured and the model catalogue names no Google model for it; set one in tools.media`,
+      );
+    }
+    return params.defaultModel;
   })();
   const url = `${baseUrl}/models/${model}:generateContent`;
 
@@ -113,7 +118,7 @@ export async function transcribeGeminiAudio(params: AudioTranscriptionRequest): 
   const { text, model } = await generateGeminiInlineDataText({
     ...params,
     defaultBaseUrl: DEFAULT_GOOGLE_AUDIO_BASE_URL,
-    defaultModel: DEFAULT_GOOGLE_AUDIO_MODEL,
+    defaultModel: curatedDefaultFor("google", "audio-description"),
     defaultPrompt: DEFAULT_GOOGLE_AUDIO_PROMPT,
     defaultMime: "audio/wav",
     httpErrorLabel: "Audio transcription failed",
@@ -126,7 +131,7 @@ export async function describeGeminiVideo(params: VideoDescriptionRequest): Prom
   const { text, model } = await generateGeminiInlineDataText({
     ...params,
     defaultBaseUrl: DEFAULT_GOOGLE_VIDEO_BASE_URL,
-    defaultModel: DEFAULT_GOOGLE_VIDEO_MODEL,
+    defaultModel: curatedDefaultFor("google", "video-description"),
     defaultPrompt: DEFAULT_GOOGLE_VIDEO_PROMPT,
     defaultMime: "video/mp4",
     httpErrorLabel: "Video description failed",

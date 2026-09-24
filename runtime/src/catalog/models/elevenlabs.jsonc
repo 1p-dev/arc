@@ -1,12 +1,12 @@
-// ElevenLabs: text to speech. It serves no chat models, so `models` is empty and ElevenLabs stays uncurated for chat;
-// its models live in the kind blocks (catalogue-format.ts MODEL_KINDS). Read 2026-09-24 from ElevenLabs' own pages:
-// the models page (elevenlabs.io/docs/overview/models), API pricing (elevenlabs.io/pricing/api), the changelog and
-// the blog.
+// ElevenLabs: text to speech and speech to text. It serves no chat models, so `models` is empty and ElevenLabs stays
+// uncurated for chat; its models live in the kind blocks (catalogue-format.ts MODEL_KINDS). Read 2026-09-24 from
+// ElevenLabs' own pages: the models page (elevenlabs.io/docs/overview/models), API pricing (elevenlabs.io/pricing/api),
+// the changelog and the blog.
 //
 // Billing: "API usage is billed in US dollars, not credits" (/pricing/api FAQ). The model pricing table gives each rate
 // the same in every plan column (Free / Pay as you go, Starter, Creator, Pro, Scale, Business); a plan changes only how
 // much is included. So these rows carry the per-unit API rate: $0.05 per 1K characters for Flash / Turbo, $0.10 for v2
-// Multilingual and v3, stored per 1M characters.
+// Multilingual and v3, stored per 1M characters, and per hour of audio for Scribe.
 //
 // Voices come from the account's own voice library, so no speech row lists fixed voices.
 {
@@ -58,6 +58,41 @@
       "eleven_turbo_v2_5": "eleven_flash_v2_5",
       // Deprecated: "will be removed on July 9, 2026. Migrate to eleven_multilingual_v2" (changelog, 8 Jun 2026).
       "eleven_monolingual_v1": "eleven_multilingual_v2",
+    },
+    "removed": [],
+    "disabled": [],
+  },
+  "transcription": {
+    "models": [
+      // "Scribe v2 Realtime, our fastest and most accurate live speech recognition model ... over 90 languages with an
+      // ultra-low 150ms of latency" (models page); the realtime WebSocket's only model_id (API reference). "Scribe v2
+      // Realtime ... $0.39 Price per hour" (/pricing/api). Released 11 Nov 2025 (blog). The default for live calls.
+      {
+        "id": "scribe_v2_realtime",
+        "name": "Scribe v2 Realtime",
+        "defaultFor": ["realtime-transcription"],
+        "realtime": true,
+        "price": { "perHour": 0.39 },
+        "releasedAt": "2025-11-11",
+        "tagline": "Live transcription, about 150 ms latency",
+      },
+      // "Use scribe_v2 for batch transcription" (model guide); 90+ languages. "Scribe v2 ... $0.22 Price per hour"
+      // (/pricing/api; entity detection and keyterm prompting cost extra). Released 9 Jan 2026 (blog).
+      {
+        "id": "scribe_v2",
+        "name": "Scribe v2",
+        "defaultFor": ["transcription"],
+        "realtime": false,
+        "price": { "perHour": 0.22 },
+        "releasedAt": "2026-01-09",
+        "tagline": "Accurate transcription of files, 90+ languages",
+      },
+    ],
+    "superseded": {
+      // Deprecated, "outclassed by v2 models" (models page): "The scribe_v1 model is deprecated and will be removed on
+      // July 9, 2026. Migrate to scribe_v2 or scribe_v2_realtime" (changelog, 8 Jun 2026). It was the batch model, so
+      // it moves to scribe_v2.
+      "scribe_v1": "scribe_v2",
     },
     "removed": [],
     "disabled": [],

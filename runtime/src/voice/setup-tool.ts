@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
-import { isNarrationModelAlias, VOICE_SPEECH_MODELS } from "../canon/voice-speech-models.js";
+import { isNarrationModelAlias } from "../canon/voice-speech-models.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
@@ -30,21 +30,25 @@ import {
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
 
 type VoiceProviderDefaults = {
-  sttModel: string;
+  /** The model catalogue's live transcription model for the provider, when it has one. */
+  sttModel?: string;
   /** The model catalogue's reply model for the provider, when it has one. */
   ttsModel?: string;
   ttsVoiceId?: string;
   ttsVoiceName?: string;
 };
 
-/** What set_voice stores when the call leaves a field out, read when it runs (the reply model is the catalogue's). */
+/** What set_voice stores when the call leaves a field out, read when it runs (the models are the catalogue's). */
 function providerDefaults(provider: string): VoiceProviderDefaults | undefined {
   switch (provider) {
     case "elevenlabs":
-      return { sttModel: VOICE_SPEECH_MODELS.elevenlabs.stt, ttsModel: curatedDefaultFor("elevenlabs", "speech") };
+      return {
+        sttModel: curatedDefaultFor("elevenlabs", "realtime-transcription"),
+        ttsModel: curatedDefaultFor("elevenlabs", "speech"),
+      };
     case "openai":
       return {
-        sttModel: VOICE_SPEECH_MODELS.openai.stt,
+        sttModel: curatedDefaultFor("openai", "realtime-transcription"),
         ttsModel: curatedDefaultFor("openai", "speech"),
         ttsVoiceId: "alloy",
         ttsVoiceName: "Alloy",

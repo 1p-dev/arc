@@ -1,13 +1,16 @@
 /**
- * The speech-to-text model each voice provider transcribes a live call with
- * when nothing more specific is set (`stt`).
+ * The voice words that are not model ids: the `"narration"` model alias
+ * `audio_say` takes, and ElevenLabs' stability presets.
  *
- * The speech models are the model catalogue's, read when asked:
- * `curatedDefaultFor(provider, "speech")` for spoken replies (live calls, and
- * what `audio_say` renders with when the agent has no stored `ttsModel`;
- * `voice_setup set_voice` stores it as the agent's `ttsModel`), and
- * `curatedDefaultFor(provider, "narration")` for `audio_say`'s expressive route
- * (`model: "narration"`) when the agent has no stored `narrationModel`.
+ * The models themselves are the model catalogue's, each provider's default for
+ * a purpose, read when asked (`curatedDefaultFor`):
+ * - `speech`: spoken replies (live calls, and what `audio_say` renders with
+ *   when the agent has no stored `ttsModel`; `voice_setup set_voice` stores it
+ *   as the agent's `ttsModel`);
+ * - `narration`: `audio_say`'s expressive route (`model: "narration"`) when the
+ *   agent has no stored `narrationModel`;
+ * - `realtime-transcription`: live-call transcription (`voice_setup` stores it
+ *   as the agent's `sttModel`).
  *
  * The reply default used to be spelled in three places that disagreed:
  * `voice_setup` and the live-call start wrote Flash, while `audio_say` fell
@@ -16,15 +19,6 @@
  * the voice-bot's env defaults) are pinned to the catalogue by
  * `voice-speech-models.test.ts`.
  */
-
-export type VoiceSpeechProvider = "elevenlabs" | "openai";
-export type VoiceSpeechPurpose = "stt";
-
-export const VOICE_SPEECH_MODELS: Readonly<Record<VoiceSpeechProvider, Readonly<Record<VoiceSpeechPurpose, string>>>> =
-  {
-    elevenlabs: { stt: "scribe_v2_realtime" },
-    openai: { stt: "gpt-4o-mini-transcribe" },
-  };
 
 /** The `audio_say` `model` value that asks for the agent's narration model. */
 export const NARRATION_MODEL_ALIAS = "narration";
@@ -45,9 +39,3 @@ export function isNarrationModelAlias(value: unknown): boolean {
  * applies, and which preset suits a voice is found by listening.
  */
 export const ELEVENLABS_STABILITY_PRESETS = { creative: 0, natural: 0.5, robust: 1 } as const;
-
-/** The default model for a provider and purpose, or undefined for a provider this table does not know. */
-export function defaultVoiceSpeechModel(provider: string, purpose: VoiceSpeechPurpose): string | undefined {
-  const key = provider.trim().toLowerCase();
-  return key === "elevenlabs" || key === "openai" ? VOICE_SPEECH_MODELS[key][purpose] : undefined;
-}

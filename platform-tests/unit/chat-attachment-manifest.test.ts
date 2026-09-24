@@ -211,8 +211,8 @@ describe("transcribeAudioAttachmentRefs", () => {
       cfg: {},
       agentDir: "/agents/ada",
       mime: "audio/webm",
+      // No model: the media runner reads the catalogue's Groq transcription default.
       provider: "groq",
-      model: "whisper-large-v3-turbo",
     });
     expect(logger.info).toHaveBeenCalledWith(
       "chat.appendMessage: transcribed audio attachment note.webm -> 11 chars",
