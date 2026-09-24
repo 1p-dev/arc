@@ -30,6 +30,7 @@ import { createMessageTool } from "./tools/message-tool.js";
 import { createNodesTool } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
+import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
 import { createRemoteSendTool } from "./tools/remote-send-tool.js";
 import { createResourceStatusTool } from "./tools/resource-status-tool.js";
 import { createSessionReportsTool } from "./tools/session-reports-tool.js";
@@ -126,6 +127,12 @@ export function createEasyTools(
     onYield?: (message: string) => Promise<void> | void;
     /** Allow plugin tools for this tool set to late-bind the runtime subagent. */
     allowGatewaySubagentBinding?: boolean;
+    /**
+     * Who this run is, for whether it may reach the operator's paired devices
+     * (`tools/policy/operator-devices.ts`). Absent, it is read from this tool
+     * set's own session, agent, owner flag and channel.
+     */
+    operatorDeviceTurn?: OperatorDeviceTurn;
   } & SpawnedToolContext,
 ): AnyAgentTool[] {
   const resolvedConfig = options?.config ?? easyToolsDeps.config;
@@ -277,6 +284,26 @@ export function createEasyTools(
   // Same gate as channel_pairing: it reads and writes the operator's own
   // channel account config, so it belongs to the default agent's session.
   const channelInboundTool = isDefaultSessionAgent ? createChannelInboundTool() : null;
+  const operatorDeviceTurn: OperatorDeviceTurn = options?.operatorDeviceTurn ?? {
+    sessionKey: options?.agentSessionKey,
+    agentId: options?.requesterAgentIdOverride,
+    senderIsOwner: options?.senderIsOwner,
+    messageChannel: options?.agentChannel,
+  };
+  // Every action of `nodes` is on one of the operator's paired devices, so a
+  // turn that may not reach them is not given the tool at all.
+  const nodesTool = resolveOperatorDeviceDenial(operatorDeviceTurn)
+    ? null
+    : createNodesTool({
+        agentSessionKey: options?.agentSessionKey,
+        agentChannel: options?.agentChannel,
+        agentAccountId: options?.agentAccountId,
+        currentChannelId: options?.currentChannelId,
+        currentThreadTs: options?.currentThreadTs,
+        config: options?.config,
+        modelHasVision: options?.modelHasVision,
+        allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
+      });
   const tools: AnyAgentTool[] = [
     ...(chatFoldersTool ? [chatFoldersTool] : []),
     ...(phoneLineTool ? [phoneLineTool] : []),
@@ -286,17 +313,9 @@ export function createEasyTools(
       sandboxBridgeUrl: options?.sandboxBrowserBridgeUrl,
       allowHostControl: options?.allowHostBrowserControl,
       agentSessionKey: options?.agentSessionKey,
+      operatorDeviceTurn,
     }),
-    createNodesTool({
-      agentSessionKey: options?.agentSessionKey,
-      agentChannel: options?.agentChannel,
-      agentAccountId: options?.agentAccountId,
-      currentChannelId: options?.currentChannelId,
-      currentThreadTs: options?.currentThreadTs,
-      config: options?.config,
-      modelHasVision: options?.modelHasVision,
-      allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
-    }),
+    ...(nodesTool ? [nodesTool] : []),
     ...(channelPairingTool ? [channelPairingTool] : []),
     ...(channelInboundTool ? [channelInboundTool] : []),
     createCronTool({
