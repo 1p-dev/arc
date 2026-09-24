@@ -218,6 +218,14 @@ export function useChatIsCompacting() { return useContext(ChatCompactionContext)
 const ChatRemoteReplyWaitingContext = createContext<string | null>(null);
 export function useChatRemoteReplyWaiting() { return useContext(ChatRemoteReplyWaitingContext); }
 
+/**
+ * True while the runtime says this chat's turn has made no progress for its
+ * stuck threshold (#778; `useChatSync`'s `replyStuck`). The thread draws one
+ * quiet line from it pointing at Stop; nothing else changes and nothing stops.
+ */
+const ChatReplyStuckContext = createContext<boolean>(false);
+export function useChatReplyStuck() { return useContext(ChatReplyStuckContext); }
+
 /** Whether this chat's agent runs on another installation, as the provider asked `isRemoteAgent`. */
 const ChatAgentIsRemoteContext = createContext<boolean>(false);
 export function useChatAgentIsRemote() { return useContext(ChatAgentIsRemoteContext); }
@@ -567,6 +575,7 @@ export function AgentRuntimeProvider({
     queuedCount,
     isRunning,
     isCompacting,
+    replyStuck,
     isLoadingHistory,
     initialHistoryReady,
     seededFromRevisitCache,
@@ -1607,6 +1616,7 @@ export function AgentRuntimeProvider({
       <ChatCompactionContext.Provider value={isCompacting}>
       <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
       <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
+      <ChatReplyStuckContext.Provider value={replyStuck && isRunning}>
       <HostedChatContext.Provider value={hostedChatView}>
       <ChatSpeakerContactsContext.Provider value={chatSpeakers.contacts}>
       <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
@@ -1622,6 +1632,7 @@ export function AgentRuntimeProvider({
       </ChatCompactionBannerContext.Provider>
       </ChatSpeakerContactsContext.Provider>
       </HostedChatContext.Provider>
+      </ChatReplyStuckContext.Provider>
       </ChatRemoteReplyWaitingContext.Provider>
       </ChatAgentIsRemoteContext.Provider>
       </ChatCompactionContext.Provider>

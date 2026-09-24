@@ -228,6 +228,33 @@ export function emitChatCompactionEnd(sessionKey: string, payload?: Record<strin
   });
 }
 
+/**
+ * A turn in this chat has made no progress for the stuck threshold (#778).
+ * Written once per stall by the diagnostic heartbeat (`logging/diagnostic.ts`),
+ * which never stops the turn. The row in the outbox is what survives a restart;
+ * the chat reads the notice itself from `chat.activity`.
+ */
+export function emitChatReplyStuck(sessionKey: string, payload?: Record<string, unknown>): void {
+  dispatch({
+    type: "chat.reply.stuck",
+    scopeKey: `chat_reply:${sessionKey}`,
+    entityType: "chat_reply",
+    entityId: sessionKey,
+    payload,
+  });
+}
+
+/** Pair to {@link emitChatReplyStuck}: the turn moved again, or the run ended. */
+export function emitChatReplyStuckCleared(sessionKey: string, payload?: Record<string, unknown>): void {
+  dispatch({
+    type: "chat.reply.stuck.cleared",
+    scopeKey: `chat_reply:${sessionKey}`,
+    entityType: "chat_reply",
+    entityId: sessionKey,
+    payload,
+  });
+}
+
 export function emitMemorySystemsUpdated(slug: string, payload?: Record<string, unknown>): void {
   dispatch({
     type: "memory_systems.updated",

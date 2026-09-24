@@ -18,6 +18,11 @@ export type SessionActivitySource =
   | "session_status"
   | "idle";
 
+export interface SessionActivityStuck {
+  noticeAt: number;
+  lastProgressAt: number;
+}
+
 export interface SessionActivityPrompt {
   toolName: "user_prompt";
   toolCallId?: string;
@@ -40,6 +45,14 @@ export interface SessionActivity {
    * frozen. This lets a fresh page adopt the in-flight state from history.
    */
   compacting: boolean;
+  /**
+   * The running turn has made no progress for the stuck threshold (#778):
+   * `noticeAt` is when the heartbeat said so, `lastProgressAt` the last event
+   * the run produced. Carried alongside `state`, like `compacting`, and only on
+   * a running turn. The chat shows a "looks stuck" line pointing at Stop; the
+   * turn itself is left alone.
+   */
+  stuck?: SessionActivityStuck;
   awaitingUser: boolean;
   source: SessionActivitySource;
   activeRunId?: string;
@@ -194,6 +207,8 @@ export interface ResolveSessionActivityParams {
   status?: string | null;
   messages?: readonly unknown[];
   now?: number;
+  /** The stuck-turn notice standing for this chat (`getStuckTurnNotice`), if any. */
+  stuck?: SessionActivityStuck | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -319,6 +334,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       state: "running",
       active: true,
       compacting,
+      ...(params.stuck ? { stuck: params.stuck } : {}),
       awaitingUser: false,
       source: "active_run",
       activeRunId,

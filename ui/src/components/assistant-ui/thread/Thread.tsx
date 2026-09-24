@@ -24,6 +24,7 @@ import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { ThreadRibbonBand } from "./RibbonBand";
 import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
+import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
@@ -1300,6 +1301,7 @@ const Thread = ({
           }}
         />
         <RemoteReplyWaitingLine />
+        <StuckReplyLine />
         {/* The free-floating compaction banner lived here until 2026-09-16.
             It was the last of the three loose chips: it owned the "a compaction
             is running" moment on its own, could not say who asked or what came

@@ -6,6 +6,12 @@ export type SessionState = {
   lastActivity: number;
   state: SessionStateValue;
   queueDepth: number;
+  /**
+   * When the stuck-turn notice went out for the current stall (#778). Set once
+   * per stall by the heartbeat, cleared by progress or by the run ending, so
+   * the notice appears once and goes away when the turn moves again.
+   */
+  stuckNoticeAt?: number;
   toolCallHistory?: ToolCallRecord[];
   toolLoopWarningBuckets?: Map<string, number>;
   commandPollCounts?: Map<string, { count: number; lastPollAt: number }>;
@@ -74,6 +80,16 @@ function findStateBySessionId(sessionId: string): SessionState | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * The tracked state for a session, or undefined; never creates one. Cheap
+ * enough for a per-event path: one map lookup under the key the run registered
+ * with (`setActiveEmbeddedRun` passes the session key, else the session id).
+ */
+export function findDiagnosticSessionState(ref: SessionRef): SessionState | undefined {
+  const key = ref.sessionKey ?? ref.sessionId;
+  return key ? diagnosticSessionStates.get(key) : undefined;
 }
 
 export function getDiagnosticSessionState(ref: SessionRef): SessionState {

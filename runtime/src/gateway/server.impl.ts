@@ -51,7 +51,6 @@ import { startBootCpuProfiler } from "../infra/boot-cpu-profiler.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import { resolveControlUiRootOverrideSync } from "../infra/control-ui-assets.js";
-import { isDiagnosticsEnabled } from "../infra/diagnostic-events.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
@@ -217,6 +216,7 @@ import { attachEasyTranscriptMeta, loadGatewaySessionRow } from "./session-utils
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
 import { installStoreFailureNotices } from "./store-failure-notices.js";
+import { startStuckReplyEvents } from "./stuck-reply-events.js";
 import { appendSystemEntryInSessionLane } from "./system-entry.js";
 import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
@@ -843,10 +843,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       );
     }
   }
-  const diagnosticsEnabled = isDiagnosticsEnabled(cfgAtStart);
-  if (diagnosticsEnabled) {
-    startDiagnosticHeartbeat();
-  }
+  // Always on, whatever `diagnostics.enabled` says (#778): the heartbeat is
+  // what notices a turn that has stopped making progress and tells its chat,
+  // and a hung chat that leaves no trace is the failure it exists to prevent.
+  // It never stops a turn. `diagnostics.enabled` still gates telemetry.
+  const stopStuckReplyEvents = startStuckReplyEvents();
+  startDiagnosticHeartbeat();
   setGatewaySigusr1RestartPolicy({ allowExternal: isRestartEnabled(cfgAtStart) });
   setPreRestartDeferralCheck(() => getTotalQueueSize() + getTotalPendingReplies() + getActiveEmbeddedRunCount());
   // Unconditional startup migration: seed gateway.controlUi.allowedOrigins for existing
@@ -2388,9 +2390,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         ctx: { port },
         onError: (err) => log.warn(`gateway_stop hook failed: ${String(err)}`),
       });
-      if (diagnosticsEnabled) {
-        stopDiagnosticHeartbeat();
-      }
+      stopDiagnosticHeartbeat();
+      stopStuckReplyEvents();
       if (skillsRefreshTimer) {
         clearTimeout(skillsRefreshTimer);
         skillsRefreshTimer = null;

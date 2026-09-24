@@ -30,6 +30,7 @@ import {
   ensureGlobalUndiciEnvProxyDispatcher,
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
+import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
@@ -3180,6 +3181,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
           );
         },
+        onStall: ({ provider, model, timeoutMs }) => {
+          log.warn(
+            `provider mid-stream stall: runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
+          );
+        },
+        // Every provider event is progress for the stuck-turn notice, thinking
+        // included: a model that only thinks emits no agent event (#778).
+        onEvent: () => noteDiagnosticSessionProgress({ sessionId: params.sessionId, sessionKey: params.sessionKey }),
       });
       let requiredTurnPersistenceIdempotencyKey: string | undefined;
       if (
