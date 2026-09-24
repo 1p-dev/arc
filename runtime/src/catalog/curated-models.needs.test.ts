@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
-import { curatedPicksForNeed, isModelNeed, MODEL_NEEDS, NEED_POWER_FLOOR, pickEffort } from "./curated-models.js";
+import {
+  cheapestCuratedChatModelForProvider,
+  curatedPicksForNeed,
+  isModelNeed,
+  MODEL_NEEDS,
+  NEED_POWER_FLOOR,
+  pickEffort,
+} from "./curated-models.js";
 
 // Behaviour on the fixture only (router-testing): the {L7} fixture providers carry
 // grades and prices chosen for these cases, so a real row moving cannot break them.
@@ -143,5 +150,27 @@ describe("what a need never picks", () => {
     const first = curatedPicksForNeed("cheap", { providers: ALL });
     first[0].id = "edited";
     expect(curatedPicksForNeed("cheap", { providers: ALL })[0]?.id).toBe("plan-quick");
+  });
+});
+
+describe("the cheap need for one provider", () => {
+  it("is the cheap pick with only that provider in play, as an id", () => {
+    for (const provider of [API, PLAN]) {
+      const pick = curatedPicksForNeed("cheap", { providers: [provider] })[0];
+      expect(pick).toBeDefined();
+      expect(cheapestCuratedChatModelForProvider(provider)).toBe(pick?.id);
+    }
+    expect(cheapestCuratedChatModelForProvider(API)).toBe("l7-small");
+  });
+
+  it("is the same whether or not the provider is served on a plan", () => {
+    expect(curatedPicksForNeed("cheap", { providers: [API], servedOnPlan: new Set([API]) })[0]?.id).toBe(
+      cheapestCuratedChatModelForProvider(API),
+    );
+  });
+
+  it("is nothing for a provider whose terms rule out unattended work, or one the catalogue does not know", () => {
+    expect(cheapestCuratedChatModelForProvider(TRIAL)).toBeUndefined();
+    expect(cheapestCuratedChatModelForProvider("easy-fixture-not-a-provider")).toBeUndefined();
   });
 });

@@ -851,6 +851,22 @@ export function curatedPicksForNeed(
 }
 
 /**
+ * The cheap need for one provider: the id of the row a pick by `cheap` takes
+ * when `provider` is the only one in play (`curatedPicksForNeed`), so it is
+ * the provider's lowest-cost graded row that still does text work and
+ * categorisation, clearing the cheap floor at the effort a pick runs it at.
+ * Undefined when no row of the provider qualifies, and for a provider whose
+ * terms rule out unattended work (`account.unattended: false`), so the caller
+ * tries another provider or keeps its own model. A plan changes nothing here:
+ * within one provider the order is the same on a plan and per token. The id
+ * carries no effort; a caller that wants the pick's effort reads
+ * `curatedPicksForNeed` itself.
+ */
+export function cheapestCuratedChatModelForProvider(provider: string): string | undefined {
+  return curatedPicksForNeed("cheap", { providers: [provider] })[0]?.id;
+}
+
+/**
  * Catalogue-derived, model-agnostic list of every curated model graded
  * `native` for `role`, flagship-first within each provider group and in
  * catalogue provider order (Anthropic first). The Model Router resolves a
