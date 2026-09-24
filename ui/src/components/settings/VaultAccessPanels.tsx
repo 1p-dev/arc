@@ -311,7 +311,26 @@ export function useAccessRequests({
     [api, queryClient],
   );
 
-  return { requests, isPending: query.isPending, busyId, decide };
+  return { requests, isPending: query.isPending, isSuccess: query.isSuccess, busyId, decide };
+}
+
+/**
+ * Pending capability requests, the whole installation's. One query shared by
+ * the Capabilities section and the Requests tab's link check.
+ */
+export function useCapabilityRequests() {
+  const gateway = useGateway();
+  const { selectedProjectId } = useProject();
+  const api = useMemo(
+    () => createVaultApi(gateway, { projectId: selectedProjectId }),
+    [gateway, selectedProjectId],
+  );
+  return useQuery({
+    queryKey: ["vault", "capability-requests", selectedProjectId],
+    queryFn: () => api.capabilityRequests("pending"),
+    staleTime: 3_000,
+    refetchInterval: 15_000,
+  });
 }
 
 /**
@@ -415,17 +434,23 @@ export function AccessRequestsPanel({
               )}
             >
               <div id={contextId} className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-start gap-2">
-                  <VaultPrincipalIdentity resolution={target} compact />
-                  {showItemLink ? (
+                {showItemLink ? (
+                  // The list page holds every item's requests, so each row says
+                  // which item it is for (#753 C); an item's own page does not
+                  // need to repeat its name.
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="text-sm font-medium text-foreground">
+                      {request.itemTitle ?? `Vault item ${request.itemId.slice(0, 8)}`}
+                    </span>
                     <Link
                       to={`/admin/vault/${encodeURIComponent(request.itemId)}`}
                       className="min-h-11 py-2 text-xs text-brand-icon underline-offset-2 hover:underline sm:min-h-0 sm:py-0"
                     >
                       Open item
                     </Link>
-                  ) : null}
-                </div>
+                  </div>
+                ) : null}
+                <VaultPrincipalIdentity resolution={target} compact />
                 <div className="text-xs text-muted-foreground">
                   <span>Requested by </span>
                   <span className="font-medium text-foreground">{requester.displayName}</span>
@@ -611,8 +636,14 @@ export function AccessRequestsPanel({
  * no item title to name it by; the gateway sends the operator-facing name
  * beside the rows, and this panel is the only place a capability grant is
  * granted, seen or revoked.
+ *
+ * It is its own section, apart from the item requests (#753 C): a capability
+ * request is raised by the exec guard, not by a sharing change, and an operator
+ * following a link to an item request must not find an unrelated approval
+ * directly beneath it. Approval goes through a review, as an item request's
+ * does, so the decision is visibly bound to the request it answers.
  */
-export function CapabilityAccessPanel() {
+export function CapabilityAccessPanel({ highlightId }: { highlightId?: string | null } = {}) {
   const gateway = useGateway();
   const queryClient = useQueryClient();
   const { projects, loading: projectsLoading, selectedProjectId } = useProject();
@@ -631,13 +662,9 @@ export function CapabilityAccessPanel() {
     [agentsData, agentsLoading, projects, projectsLoading],
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [reviewRequestId, setReviewRequestId] = useState<string | null>(null);
 
-  const requestsQuery = useQuery({
-    queryKey: ["vault", "capability-requests", selectedProjectId],
-    queryFn: () => api.capabilityRequests("pending"),
-    staleTime: 3_000,
-    refetchInterval: 15_000,
-  });
+  const requestsQuery = useCapabilityRequests();
   const grantsQuery = useQuery({
     queryKey: ["vault", "capability-grants", selectedProjectId],
     queryFn: () => api.capabilityGrants(),
@@ -679,6 +706,7 @@ export function CapabilityAccessPanel() {
             ? `${capabilityLabel(request.capabilityId)} granted`
             : "Request denied",
         );
+        setReviewRequestId(null);
       } catch (error) {
         toast.error(`Couldn't ${decision} the request: ${errorMessage(error)}`);
       } finally {
@@ -704,13 +732,28 @@ export function CapabilityAccessPanel() {
     [api, capabilityLabel, refresh],
   );
 
-  const requests = requestsQuery.data?.requests ?? [];
+  const requests = useMemo(() => {
+    const values = [...(requestsQuery.data?.requests ?? [])];
+    values.sort((left, right) => {
+      if (left.id === highlightId) return -1;
+      if (right.id === highlightId) return 1;
+      return right.createdAt - left.createdAt;
+    });
+    return values;
+  }, [highlightId, requestsQuery.data]);
   const grants = grantsQuery.data?.grants ?? [];
+  const reviewRequest = requests.find((request) => request.id === reviewRequestId) ?? null;
 
   return (
-    <section className="space-y-3" data-assist-surface="Vault > Capabilities">
+    <section
+      className="space-y-3"
+      aria-labelledby="vault-capabilities-heading"
+      data-assist-surface="Vault > Capabilities"
+    >
       <div>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Capabilities</h3>
+        <h3 id="vault-capabilities-heading" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Capabilities
+        </h3>
         <p className="text-xs text-muted-foreground">
           What an agent may do on this machine, rather than what it may read. Nobody holds one by default.
         </p>
@@ -727,7 +770,10 @@ export function CapabilityAccessPanel() {
         return (
           <div
             key={request.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3"
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-3 rounded-md border border-border border-l-4 border-l-amber-400 p-3 dark:border-l-amber-500",
+              request.id === highlightId && "bg-amber-500/10",
+            )}
           >
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-medium">{capabilityLabel(request.capabilityId)}</p>
@@ -746,13 +792,9 @@ export function CapabilityAccessPanel() {
                 {busyId === `${request.id}:deny` ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
                 Deny
               </Button>
-              <Button size="sm" disabled={busyId !== null} onClick={() => void decide(request, "approve")}>
-                {busyId === `${request.id}:approve` ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Check className="h-4 w-4" />
-                )}
-                Approve
+              <Button size="sm" disabled={busyId !== null} onClick={() => setReviewRequestId(request.id)}>
+                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                Review approval
               </Button>
             </div>
           </div>
@@ -789,7 +831,165 @@ export function CapabilityAccessPanel() {
           </div>
         );
       })}
+
+      <AlertDialog
+        open={reviewRequest !== null}
+        onOpenChange={(open) => {
+          if (!open && busyId === null) setReviewRequestId(null);
+        }}
+      >
+        <AlertDialogContent data-assist-surface="Vault > Review capability request">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Review capability</AlertDialogTitle>
+            <AlertDialogDescription>
+              Confirm the capability, the agent and its scope before granting it.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {reviewRequest ? (() => {
+            const principal = resolveVaultPrincipal(reviewRequest.target, directory);
+            const label = capabilityLabel(reviewRequest.capabilityId);
+            return (
+              <div className="space-y-4 text-sm">
+                <section aria-label="Capability">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Capability</h3>
+                  <p className="mt-1 font-medium">{label}</p>
+                </section>
+                <section aria-label="Agent">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grants it to</h3>
+                  <div className="mt-1">
+                    <VaultPrincipalIdentity resolution={principal} />
+                  </div>
+                </section>
+                {reviewRequest.reason ? (
+                  <section aria-label="Why it was asked for">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      What the agent tried
+                    </h3>
+                    <p className="mt-1 break-words text-muted-foreground">{reviewRequest.reason}</p>
+                  </section>
+                ) : null}
+                <p className="rounded-md bg-muted/50 p-3 text-muted-foreground">
+                  If approved, this agent holds {label} for every command it runs in this scope, until an operator
+                  revokes it here.
+                </p>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={busyId !== null}>Keep reviewing</AlertDialogCancel>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    disabled={busyId !== null}
+                    onClick={() => void decide(reviewRequest, "deny")}
+                  >
+                    {busyId === `${reviewRequest.id}:deny` ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    Deny request
+                  </Button>
+                  <AlertDialogAction
+                    className="min-h-11"
+                    disabled={busyId !== null || principal.status !== "known"}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void decide(reviewRequest, "approve");
+                    }}
+                  >
+                    {busyId === `${reviewRequest.id}:approve` ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    Approve capability
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </div>
+            );
+          })() : null}
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
+  );
+}
+
+/**
+ * Said when a link names a request neither queue holds any more, as a `?grant=`
+ * link to a removed grant says so on the item page (#753 B). The pending lists
+ * are the only thing the page reads, so the notice names the outcomes it could
+ * be rather than guessing which, and points at Activity, where the decision is.
+ */
+export function SettledRequestNotice({
+  requestId,
+  activityPath = "/admin/vault/activity",
+}: {
+  requestId: string;
+  activityPath?: string;
+}) {
+  return (
+    <p
+      className="rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
+      role="status"
+      aria-label="Request no longer pending"
+    >
+      Request <code className="break-all font-mono" translate="no">{requestId}</code> is no longer pending: it was
+      already approved, denied or expired. Its outcome is in{" "}
+      <Link to={activityPath} className="text-brand-icon underline-offset-2 hover:underline">
+        Activity
+      </Link>
+      .
+    </p>
+  );
+}
+
+/**
+ * The list page's Requests tab: the item requests and the capabilities, each in
+ * its own section, and what a request link found (#753 B, C).
+ *
+ * A link is judged settled only when both queues have answered and neither
+ * holds it, and only when the item queue covers every project; with the page
+ * narrowed to one project a request elsewhere would look settled when it is not.
+ */
+export function VaultRequestsPanels({
+  access,
+  highlightId,
+  allProjects,
+}: {
+  access: ReturnType<typeof useAccessRequests>;
+  highlightId: string | null;
+  allProjects: boolean;
+}) {
+  const capabilityRequests = useCapabilityRequests();
+  const settled =
+    Boolean(highlightId) &&
+    allProjects &&
+    access.isSuccess &&
+    capabilityRequests.isSuccess &&
+    !access.requests.some((request) => request.id === highlightId) &&
+    !(capabilityRequests.data?.requests ?? []).some((request) => request.id === highlightId);
+  return (
+    <div className="space-y-6">
+      {settled && highlightId ? <SettledRequestNotice requestId={highlightId} /> : null}
+      <section className="space-y-2" aria-labelledby="vault-item-requests-heading">
+        <div>
+          <h3 id="vault-item-requests-heading" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Item access
+          </h3>
+          <p className="text-xs text-muted-foreground">Agents asking to use or share a stored item.</p>
+        </div>
+        <AccessRequestsPanel
+          requests={access.requests}
+          isPending={access.isPending}
+          busyId={access.busyId}
+          onDecide={(requestId, decision) => access.decide(requestId, decision)}
+          showItemLink
+          highlightId={highlightId}
+        />
+      </section>
+      <div className="border-t border-border/60 pt-5">
+        <CapabilityAccessPanel highlightId={highlightId} />
+      </div>
+    </div>
   );
 }
 

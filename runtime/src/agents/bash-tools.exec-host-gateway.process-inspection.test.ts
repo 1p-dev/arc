@@ -15,7 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { registerAgentExecProcessInspectionHandler } = await import("../vault/agent-exec-use.js");
 type InspectionHandler = Parameters<typeof registerAgentExecProcessInspectionHandler>[0];
-const { enforceProcessInspectionGrant, PROCESS_INSPECTION_REFUSAL } = await import("./bash-tools.exec-host-gateway.js");
+const { enforceProcessInspectionGrant, PROCESS_INSPECTION_REFUSAL, PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED } =
+  await import("./bash-tools.exec-host-gateway.js");
 
 const READ_ANOTHER_PROCESS = "cat /proc/1234/environ";
 
@@ -57,11 +58,32 @@ describe("enforceProcessInspectionGrant", () => {
     expect(asked?.reason).toContain("/proc");
   });
 
-  it("says one sentence and nothing else", () => {
+  it("says one sentence and nothing else, and it is true about the request", () => {
+    // #753 E: the request is in the operator's notifications and on the Vault
+    // page, and nothing resumes this chat when they decide, so the agent is
+    // told to say so rather than to wait for a callback that never comes.
     expect(PROCESS_INSPECTION_REFUSAL).toBe(
-      "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request has been sent to the operator",
+      "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Easy, and this chat is not resumed when they decide, so tell the person and run the command again once it is granted",
     );
-    expect(PROCESS_INSPECTION_REFUSAL.split("\n")).toHaveLength(1);
+    expect(PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED).toBe(
+      "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; no request for it could be raised, so ask the operator to grant this agent Process inspection in the Vault",
+    );
+    for (const refusal of [PROCESS_INSPECTION_REFUSAL, PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED]) {
+      expect(refusal.split("\n")).toHaveLength(1);
+      expect(refusal).not.toContain("has been sent");
+    }
+  });
+
+  it("never says a request is waiting when the Vault raised none (#753 E)", async () => {
+    // Pair of the first case: the same refusal, the opposite answer about the
+    // request. An always-"requested" sentence fails here; an always-"not
+    // requested" one fails there.
+    const handler = vi.fn<InspectionHandler>(async () => ({ granted: false, requested: false }));
+    dispose = registerAgentExecProcessInspectionHandler(handler);
+
+    const refused = enforceProcessInspectionGrant(params());
+    await expect(refused).rejects.toThrow(PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED);
+    await expect(refused).rejects.not.toThrow(/request (?:has been sent|for it is waiting)/u);
   });
 
   it("lets the command through when the agent holds the grant", async () => {
@@ -83,15 +105,15 @@ describe("enforceProcessInspectionGrant", () => {
   it("fails closed when the Vault bridge is not registered", async () => {
     // A gateway that cannot reach the Vault cannot check a grant, and a guard
     // that cannot check must refuse rather than run.
-    await expect(enforceProcessInspectionGrant(params())).rejects.toThrow(PROCESS_INSPECTION_REFUSAL);
+    await expect(enforceProcessInspectionGrant(params())).rejects.toThrow(PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED);
   });
 
-  it("still says the one sentence when the Vault cannot answer", async () => {
+  it("still says one sentence when the Vault cannot answer, and does not claim a request", async () => {
     dispose = registerAgentExecProcessInspectionHandler(async () => {
       throw new Error("Vault is locked: key_provider_unavailable");
     });
 
-    await expect(enforceProcessInspectionGrant(params())).rejects.toThrow(PROCESS_INSPECTION_REFUSAL);
+    await expect(enforceProcessInspectionGrant(params())).rejects.toThrow(PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED);
   });
 
   it("refuses when there is no agent to scope a grant to", async () => {
@@ -99,7 +121,7 @@ describe("enforceProcessInspectionGrant", () => {
     dispose = registerAgentExecProcessInspectionHandler(handler);
 
     await expect(enforceProcessInspectionGrant(params({ agentId: undefined }))).rejects.toThrow(
-      PROCESS_INSPECTION_REFUSAL,
+      PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED,
     );
     expect(handler).not.toHaveBeenCalled();
   });

@@ -13,40 +13,92 @@ export function filterChatCapableAgents<T extends { id: string }>(agents: readon
   return agents.filter((agent) => canChatWithAgent(agent.id));
 }
 
+type ComposerAgent = { id: string; sandbox?: boolean; executionKind?: AgentExecutionKind };
+
 /**
- * Whether an agent can act on anything the composer's media controls produce.
+ * Whether the agent can answer Speak Back and calls.
  *
- * Attachments, voice messages, speak-back and voice calls all end in a tool
- * call -- reading a file, transcribing audio, speaking a reply, holding a live
- * session. Two kinds of agent have no tools to answer with: passthrough, which
- * is a bare relay to the model, and a sandboxed agent, which is locked to the
- * tools its `sandbox` block allows and never these. Offering the controls there
- * produces a message the agent cannot act on, so they are not rendered.
- *
- * An agent on another installation is the third: it has nothing of this one's,
- * so it cannot hear a recording here or speak. FILES are the exception and have
- * their own question below: they travel to it.
+ * Both need the agent's own voice: Speak Back is `audio_say` on every reply and
+ * a call holds a live session. Passthrough is a bare relay to the model with no
+ * tools, a sandboxed agent is locked to the tools its `sandbox` block allows and
+ * never these, and an agent on another installation has nothing of this one's.
  */
-export function agentSupportsComposerMedia(
-  agent: { id: string; sandbox?: boolean; executionKind?: AgentExecutionKind } | null | undefined,
-): boolean {
+export function agentSupportsSpokenReplies(agent: ComposerAgent | null | undefined): boolean {
   if (!agent) return true;
   return agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox && !isRemoteAgent(agent);
 }
 
 /**
+ * Whether the composer offers a voice note (the microphone) for this agent.
+ *
+ * A voice note asks nothing of the agent: the recording is uploaded into the
+ * agent's workspace and the gateway transcribes it before the turn, so the
+ * agent receives plain text. A sandboxed agent therefore takes one (#747).
+ *
+ * The two kinds left out are refused by the send path, not by the agent, and
+ * both were checked on a live instance: the append that carries a voice note
+ * refuses passthrough, and an agent on another installation has no workspace
+ * here for the recording while its send path forwards text without
+ * transcribing. Offering the microphone there records a note that never sends.
+ */
+export function agentSupportsVoiceMessages(agent: ComposerAgent | null | undefined): boolean {
+  if (!agent) return true;
+  return agent.id !== PASSTHROUGH_AGENT_ID && !isRemoteAgent(agent);
+}
+
+/**
  * Whether the composer's attachment control should be offered for this agent.
  *
- * A file attached in a chat with an agent on another installation is uploaded
- * here and TRAVELS to it: the gateway offers it to the other instance and it
- * arrives in an inbox folder there. So a shared agent takes attachments, while
- * passthrough and a sandboxed agent still do not, for the reason above.
+ * An attachment ends in a tool call that opens the file, which passthrough (no
+ * tools) and a sandboxed agent (never this tool) cannot make. A file attached in
+ * a chat with an agent on another installation is uploaded here and TRAVELS to
+ * it: the gateway offers it to the other instance and it arrives in an inbox
+ * folder there. So a shared agent takes attachments.
  */
-export function agentSupportsComposerAttachments(
-  agent: { id: string; sandbox?: boolean; executionKind?: AgentExecutionKind } | null | undefined,
-): boolean {
+export function agentSupportsComposerAttachments(agent: ComposerAgent | null | undefined): boolean {
   if (!agent) return true;
   return agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox;
+}
+
+export type ComposerControls = {
+  attachments: boolean;
+  voiceMessage: boolean;
+  speakBack: boolean;
+  voiceCall: boolean;
+};
+
+/**
+ * Every composer control, decided for one agent. No browser capability enters
+ * into it, so every browser shows the same controls for the same chat.
+ */
+export function composerControlsForAgent(agent: ComposerAgent | null | undefined): ComposerControls {
+  const spoken = agentSupportsSpokenReplies(agent);
+  return {
+    attachments: agentSupportsComposerAttachments(agent),
+    voiceMessage: agentSupportsVoiceMessages(agent),
+    speakBack: spoken,
+    voiceCall: spoken,
+  };
+}
+
+/**
+ * The agent a chat's controls are decided for: the one its session key names,
+ * looked up in the whole roster.
+ *
+ * Not the chat page's selection. That is resolved from the project-scoped list,
+ * falls back to a list position when the chat's agent is not in it, and the
+ * project scope is stored per browser, so the same chat could get another
+ * agent's controls in one browser and its own in another (#747). The selection
+ * is used only when the roster does not hold the chat's agent: before the roster
+ * arrives, or for an agent that has gone.
+ */
+export function resolveChatAgent<T extends { id: string }>(
+  roster: readonly T[],
+  chatAgentId: string | null | undefined,
+  fallback: T | undefined,
+): T | undefined {
+  const own = chatAgentId ? roster.find((agent) => agent.id === chatAgentId) : undefined;
+  return own ?? fallback;
 }
 
 /** Reserved agents may expose existing transcripts without accepting new chats. */

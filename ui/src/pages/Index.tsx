@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { agentSupportsComposerAttachments, agentSupportsComposerMedia, canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent } from "@/lib/agent-detail-policy";
+import { canChatWithAgent, composerControlsForAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent, resolveChatAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { passthroughModelLabel } from "@/lib/passthrough-model-label";
@@ -913,10 +913,6 @@ export default function Dashboard() {
   if (!isPassthrough && selectedIndex >= 0) lastAgenticIndexRef.current = selectedIndex;
   const backToAgenticIndex = lastAgenticIndexRef.current
     ?? agents.findIndex((a) => a.id !== PASSTHROUGH_AGENT_ID);
-  // Attachments, voice messages, speak-back and calls all land as tool calls
-  // the agent has to answer; passthrough has no tools and a sandboxed agent is
-  // locked to the ones its sandbox block allows, never these.
-  const hideComposerMedia = !agentSupportsComposerMedia(selected);
 
   // The landing paints once the agent list is known. It used to wait for the
   // usage figures as well, because the quick-switch agent row ranked by them;
@@ -1168,6 +1164,10 @@ export default function Dashboard() {
 
   // When a session is active, derive the agent from the session key (not the dropdown)
   const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
+  // The composer's controls answer for the agent this chat talks to, read from
+  // the whole roster, never the project-scoped selection: that can hold another
+  // agent, and its scope is stored per browser (#747).
+  const composerControls = composerControlsForAgent(resolveChatAgent(allAgents, effectiveAgentId, selected));
   const composerDraftId = chatComposerDraftId({
     // Use the route, not a possibly stale activeSession, as the identity
     // boundary. Blank chats are partitioned by their canonical agent URL and
@@ -1258,10 +1258,10 @@ export default function Dashboard() {
           // the normal navigate-away / new-chat / agent-switch paths.
           onVoiceSessionCreated={handleChatStarted}
           autoSendMessage={flowAutoSend ?? welcomeAutoSend ?? kickoffAutoSend}
-          hideAttachments={!agentSupportsComposerAttachments(selected)}
-          hideSpeakBack={hideComposerMedia}
-          hideVoiceCall={hideComposerMedia}
-          hideVoiceMessage={hideComposerMedia}
+          hideAttachments={!composerControls.attachments}
+          hideSpeakBack={!composerControls.speakBack}
+          hideVoiceCall={!composerControls.voiceCall}
+          hideVoiceMessage={!composerControls.voiceMessage}
           centerOnEmpty={!sessionKeyFromPath && !isMobile}
           historyLoading={historyLoading}
           historyLoadingStartedAt={openedChatLoadingStartedAt}

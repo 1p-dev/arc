@@ -851,10 +851,16 @@ export class VaultService {
     return { status: "pending", request };
   }
 
+  /**
+   * The operator's request queue, each row carrying its item's title so the
+   * Requests page can say what a request is for without opening the item
+   * (#753 C). Read from the metadata index; a row whose item is not indexed
+   * carries no title and the page falls back to the id.
+   */
   async listAccessRequests(
     context: VaultAuthorizationContext,
     input: { itemId?: string; projectId?: string; status?: VaultAccessRequestStatus } = {},
-  ): Promise<VaultAccessRequest[]> {
+  ): Promise<Array<VaultAccessRequest & { itemTitle?: string }>> {
     this.#requireOperator(context, "access_request_list");
     const requests = this.#store.listAccessRequests({
       itemId: input.itemId,
@@ -862,7 +868,10 @@ export class VaultService {
       status: input.status,
     });
     this.#audit(context, "access_request_list", "allowed");
-    return requests;
+    return requests.map((request) => {
+      const itemTitle = this.#index.get(request.itemId)?.item.metadata.title;
+      return itemTitle ? { ...request, itemTitle } : request;
+    });
   }
 
   async listOwnAccessRequests(

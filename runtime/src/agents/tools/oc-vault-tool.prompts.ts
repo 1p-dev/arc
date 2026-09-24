@@ -79,10 +79,12 @@ export function agentDisplayName(context: VaultToolContext, agentId: string): st
   return compactDisplayText(configured ?? getAgentProfile(agentId)?.name, agentId);
 }
 
-export function projectDisplayName(projectId: string | undefined, currentProjectId: string | undefined): string {
-  if (!projectId || projectId === currentProjectId) {
-    return "the current project";
-  }
+/**
+ * The project, by its own name. These sentences are read in the operator's
+ * notifications, where there is no "current project" to refer to (#753), so
+ * the project is always named, and by its id only when it has no record.
+ */
+export function projectDisplayName(projectId: string): string {
   const projectName = getProject(projectId)?.name;
   return projectName
     ? quotedDisplayText(projectName, projectId)
@@ -112,15 +114,32 @@ export function useRequestQuestion(input: {
   requestId: string;
 }): string {
   const requester = agentDisplayName(input.context, input.requesterAgentId);
-  const project = projectDisplayName(input.projectId, input.projectId);
+  const project = input.projectId ? ` in ${projectDisplayName(input.projectId)}` : "";
   const item = itemDisplayName(input.item, input.itemId);
-  return `${requester} is asking to use ${item} in ${project}${reasonSuffix(input.purpose)}. ${operatorReviewCallToAction(input.requestId)}`;
+  return `${requester} is asking to use ${item}${project}${reasonSuffix(input.purpose)}. ${operatorReviewCallToAction(input.requestId)}`;
+}
+
+/**
+ * The notification for a capability request, which the exec guard raises by
+ * itself when an agent without the grant tries a command that needs it. The
+ * agent names no reason of its own, so the guard's reason is quoted instead.
+ */
+export function capabilityRequestQuestion(input: {
+  requesterAgentId: string;
+  projectId?: string;
+  capabilityLabel: string;
+  reason?: string;
+  requestId: string;
+}): string {
+  const requester = compactDisplayText(getAgentProfile(input.requesterAgentId)?.name, input.requesterAgentId);
+  const project = input.projectId ? ` in ${projectDisplayName(input.projectId)}` : "";
+  const reason = compactDisplayText(input.reason, "", 160).replace(/[.!?]+$/gu, "");
+  return `${requester} is asking for ${input.capabilityLabel}${project}${reason ? ` (${reason})` : ""}. ${operatorReviewCallToAction(input.requestId)}`;
 }
 
 export function accessRequestQuestion(input: {
   context: VaultToolContext;
   requesterAgentId: string;
-  currentProjectId?: string;
   item?: VaultSearchResult;
   itemId: string;
   target: { principalType: VaultPrincipalType; principalId?: string; projectId?: string };
@@ -130,11 +149,12 @@ export function accessRequestQuestion(input: {
   requestId: string;
 }): string {
   const requester = agentDisplayName(input.context, input.requesterAgentId);
-  const project = projectDisplayName(input.target.projectId, input.currentProjectId);
+  // A target with no project is a grant across every project, never "this one".
+  const project = input.target.projectId ? ` in ${projectDisplayName(input.target.projectId)}` : " in every project";
   const target =
     input.target.principalType === "project"
-      ? `everyone in ${project}`
-      : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")} in ${project}`;
+      ? `everyone${project}`
+      : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`;
   const item = itemDisplayName(input.item, input.itemId);
   let request: string;
   if (input.effect === "deny") {

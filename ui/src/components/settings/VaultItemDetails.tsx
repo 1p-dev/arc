@@ -36,6 +36,7 @@ import {
   AccessRequestsPanel,
   GrantHistoryPanel,
   PendingBadge,
+  SettledRequestNotice,
   VaultPrincipalIdentity,
   resolveVaultPrincipal,
   useAccessRequests,
@@ -961,6 +962,14 @@ export function VaultItemDetails({
 
         <TabsContent value="requests" className="space-y-3">
           <p className="text-xs text-muted-foreground">Sharing changes for this item waiting for an operator's decision.</p>
+          {highlightRequestId &&
+          access.isSuccess &&
+          !access.requests.some((request) => request.id === highlightRequestId) ? (
+            <SettledRequestNotice
+              requestId={highlightRequestId}
+              activityPath={`/admin/vault/${encodeURIComponent(itemId)}/activity`}
+            />
+          ) : null}
           <AccessRequestsPanel
             requests={access.requests}
             isPending={access.isPending}

@@ -148,6 +148,8 @@ export interface VaultCapabilityRequest {
 export interface VaultAccessRequest {
   id: string;
   itemId: string;
+  /** The item's title, on the operator's list; absent when the item is not indexed. */
+  itemTitle?: string;
   requester: VaultActorRef;
   target: VaultActorRef;
   effect: "allow" | "deny";

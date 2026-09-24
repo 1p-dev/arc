@@ -605,8 +605,10 @@ describe("vault service", () => {
     if (requested.status !== "pending") {
       throw new Error("Expected a durable access request");
     }
+    // The operator's list names the item, so a row on the Requests page says
+    // what it is for without opening it (#753 C).
     await expect(service.listAccessRequests(operatorContext(), { status: "pending" })).resolves.toEqual([
-      expect.objectContaining({ id: requested.request.id }),
+      expect.objectContaining({ id: requested.request.id, itemTitle: "Approval-only provider key" }),
     ]);
     const approved = await service.decideAccessRequest(operatorContext(), requested.request.id, {
       decision: "approve",
