@@ -17,12 +17,12 @@ disable-model-invocation: true
 
 The ranker keeps only what your `brief` says you need, so a miss is usually a brief problem before it is a retrieval problem.
 
-- **The kind was not asked for.** Name every kind of thing you would use: a skill or tool, a past decision, a chat, code, a file, an agent to hand off to. A brief asking only for notes drops the skill that does the job.
+- **The kind was not asked for.** Name every kind of thing you would use: a skill or tool to use, a flow, an agent to hand work to, a past decision, a chat, a job, code, a file. A brief asking only for notes drops the skill that does the job.
 - **The exact term is missing.** Put names, IDs, paths and error text in the brief, and the same terms in `keywords`.
 - **The brief is stale.** A brief written before the topic shifted ranks for the old topic. Write a new one; do not reuse the last call.
 - **The brief is the user's message.** It lacks what you know and what you have already tried. Rewrite it in your own words.
 
-A short list is the ranker being strict, not a missing source. Switch to `raw: true` only when the question is whether retrieval finds the item at all.
+A short list is the ranker being strict, not a missing source; so is `None of them scored high enough to show.` `context_search: no candidates found, so nothing was ranked.` is the other case: retrieval found nothing, so change `query` or `keywords`. Switch to `raw: true` only when the question is whether retrieval finds the item at all.
 
 ## Tune retrieval
 
@@ -32,25 +32,26 @@ These decide what is found, before anything is ranked:
 - **Exact terms:** add `keywords`. They drive the keyword backends while `query` continues to drive semantic search. With `keywords` alone, semantic sources are skipped.
 - **A real time window:** use `after` and/or `before` with ISO dates. Words such as "recent" and "latest" are semantic terms, not date constraints.
 - **Known semantic sources:** use `sources` to narrow the available Fold-backed set. It never widens access.
-- **A noisy source:** turn it off with `providers`, for example `providers: { agents: 0 }`. The tool schema names the providers.
+- **A noisy or crowding source:** `providers` turns it off with `0` (for example `providers: { agents: 0 }`) or caps it with a positive number, at most 15, the default. The tool schema names the providers.
 
 ## Raw mode
 
-`raw: true` returns every hit, grouped by provider and unranked. It needs no brief and costs far more context. Reach for it for:
+`raw: true` returns every hit, grouped by source and unranked, whatever else the call carries: add it to the same call, brief and all. It costs far more context. Reach for it for:
 
 - exact lookups and recall checks: does retrieval find this known name, phrase or file at all;
 - catalogue sweeps you judge row by row, such as Forge template matching;
 - after `ranking failed`, when you still need the search.
 
-Only raw mode takes `types` (narrow the full-text layer to document types), `limit` and `timeout` (overall cap and deadline; a timeout overrides every provider deadline, and Fold and full-text deadlines start after backend admission), per-provider limits in `providers`, and the Forge sweep's `verbose` and `relaxed`.
+Only raw mode takes `types` (narrow the full-text layer to document types), `limit` and `timeout` (overall cap and deadline; a timeout overrides every provider deadline, and Fold and full-text deadlines start after backend admission), `detail`, and the Forge sweep's `verbose` and `relaxed`. A ranked call carrying any of them is refused with an error that names it. In raw mode a `providers` number is that source's result limit, and Forge templates are off unless asked for.
 
 ## Interpret the result
 
 Ranked:
 
 - One list, best first across every kind. The number is the ranker's estimate that you need the item for your brief; each ranker keeps its own thresholds, so read it as an order and a rough confidence.
-- Each row carries the identifier for the next call: the skill to load, the tool to call (loaded first when marked `needs tools_load`), the file and line range to read, the chat to open.
+- Each row carries the identifier for the next call: the skill to load, the tool to call (kind `tool, needs tools_load` is loaded first), the absolute file path and line range to read, the `chat:...@<entry>` reference for `sessions_history`, the `job:` or `task:` id, the flow with its `ws:` workspace. `easy-context-search` lists every kind.
 - `ranking failed (<reason>)` returns nothing. Decide whether to repeat the call with `raw: true`; nothing falls back by itself.
+- `Not searched:` names the sources that did not answer, with the reason. They are not empty results.
 
 Raw:
 
@@ -62,9 +63,11 @@ Raw:
 
 Use one `context_search` call per turn where possible. `query2` is the fast path for a second angle because Fold and full-text searches share process-wide admission gates.
 
+These appear inline in raw output and on the `Not searched:` line of a ranked one:
+
 - `timed out (Nms)` means the admitted backend exceeded its own deadline. Repeating the same query rarely helps.
 - `skipped (search backend at capacity)` means the backend shed the request before it started. Use the partial results or narrow the next call.
-- `SOURCES TRIMMED` means more semantic sources were available than one call can search. Pin a smaller `sources` list or fix the project's context connections.
+- More semantic sources were available than one call can search: `SOURCES TRIMMED` in raw output, `(past the source limit)` in ranked. Pin a smaller `sources` list or fix the project's context connections.
 
 ## Route deeper work
 

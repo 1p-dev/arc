@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Every session is a context window, and it only grows: each turn re-sends everything before it, so a thread that has absorbed a big slice of work gets slower, dearer and less focused, and an agent under that bloat loses the thread and makes mistakes. Delegation is how the platform keeps each session tight: a helper carries the bulk in its own session and hands back a conclusion. A big task is delegated at once, before it starts filling this thread, and a slice stays here only when moving it would cost more than it saves or would ruin the work.
 
-`context_search` also searches your team's agents and the Forge catalogue's templates for specialists not yet on the team. When the work might belong to a specialist, say so in the brief ("a teammate or template who could take this") so the ranker keeps them, and skim those rows before starting domain work: a specialist does their domain better because they accumulate its memories, so don't do badly what one of them would do well.
+`context_search` also searches your team's agents and the Forge catalogue's templates for specialists not yet on the team. When the work might belong to a specialist, say so in the brief ("a teammate or template who could take this") so the ranker keeps them, and skim its `agent` and `template` rows before starting domain work: a specialist does their domain better because they accumulate its memories, so don't do badly what one of them would do well.
 
 ## When
 

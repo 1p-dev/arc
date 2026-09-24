@@ -23,24 +23,30 @@ disable-model-invocation: true
 - **Team agents and Forge templates**: teammates to hand work to, and catalogue blueprints for agents that do not exist yet.
 - **Fold**: semantic vector search over standalone Fold sources connected to the current project.
 
-A ranked search reaches every source by default. `providers` turns one off.
+A ranked search reaches every source by default, taking up to 15 results from each and ranking at most 40 in all. `providers` turns a source off with `0`, or caps it lower.
 
 ## A normal call
 
 ```
-context_search({ brief, query, query2?, keywords?, after?, before?, sources?, providers? })
+context_search({ brief, query, keywords?, query2?, after?, before?, sources?, providers? })
 ```
 
 The two halves do different jobs. `query`, `query2` and `keywords` decide what is **found**; `brief` decides what is **kept**. The ranker sees your brief and the candidates, nothing else: not the user's message, not the conversation.
 
-A call without `brief` and without `raw: true` is refused, and the refusal shows both call shapes. A ranked call takes only the eight parameters above; `limit`, `timeout`, `types`, `verbose`, `relaxed` and `detail` belong to raw mode.
+What the tool does with a call:
+
+- **`brief` plus `query` or `keywords`**: a ranked search. It takes only `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`; anything else is an error that names it (`limit`, `timeout`, `types`, `verbose`, `relaxed` and `detail` need `raw: true`).
+- **`raw: true`**: the unranked list, whatever else the call carries. A ranked call becomes raw by adding `raw: true`; the brief can stay.
+- **`query` or `keywords` with neither `brief` nor `raw: true`**: ``context_search: error | a search needs a `brief` (ranked, the default) or `raw: true` (unranked).``, followed by both call shapes.
+- **`brief` with neither `query` nor `keywords`**: an error, because `brief` only ranks what they find.
+- **No `query` or `keywords` at all**: the list of searchable sources, as a bare call always gave. The management actions (`action`, with `sourceIds` where it takes them) work as they always have; `context-sources` covers them.
 
 ## Writing the brief
 
 Two to four sentences, in your own words, covering:
 
 - the task you are working on;
-- what you are looking for, and what kind of thing it is: a skill or tool to use, a past decision, a chat, code, a file, an agent to hand the work to;
+- what you are looking for, and what kind of thing it is: a skill or tool to use, a flow, an agent to hand work to, a past decision, a chat, a job, code, a file;
 - what you already know or have tried;
 - any exact names, IDs, paths or error text.
 
@@ -70,34 +76,55 @@ context_search({
 ## Reading the ranked result
 
 ```
-context_search: 45 candidates ranked by jev-1.13.0 in 0.6 s. 7 shown, 38 dropped.
+context_search: 13 candidates ranked by jev-1.13.0 in 0.6 s. 7 shown, 6 dropped.
 Each number is the ranker's estimate that you need the item for your brief.
 Work down the list and stop when you have what you need.
 
-0.94  skill  telegram-connect             Connect a Telegram bot so the agent can send and receive messages
-0.77  file   runtime/extensions/telegram/src/channel.ts:292-677   Telegram channel start-up and message handling
-0.72  chat   chat:main/aa/<uuid>          "can we setup telegram" (26 Jul): "Paste the bot token from BotFather..."
+0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.
+0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up
+0.72  chat                    chat:main/aa/<uuid>@a-3       "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"
+0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.
+0.66  file                    /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]
+0.60  tool                    transcribe                    Turn an audio file into text.
+0.55  job                     job:job-17                    Telegram onboarding [active]
+
+Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)
 
 Unranked full list: the same call with raw: true.
 ```
 
-- **One list, best first, across every kind.** Each row is a kind, an identifier and a one-line label: exactly what the next call needs.
+- **One list, best first, across every kind.** Each row is a probability, a kind, an identifier and a one-line label. The identifier is exactly what the next call takes.
 - **The number is the ranker's estimate that you need the item.** Read it as an order and a rough confidence. Each ranker keeps its own thresholds, so a 0.7 from one is not a 0.7 from another.
-- **Work down the list and stop when you have what you need.** A row is a pointer, never the content: load a skill with `skills_load`, call a tool (one marked `needs tools_load` is loaded first), read a file at its line range, open a chat with `sessions_history`, hand work to an agent, forge from a template.
+- **Work down the list and stop when you have what you need.** A row is a pointer, never the content, and its label is a summary: open the item before quoting a number, date, URL, quote or name from it. Act on a row by its kind:
+  - `skill`: load it with `skills_load`.
+  - `tool`: call it. `tool, needs tools_load` is not attached yet: load it with `tools_load` first. A `toolset` is loaded the same way.
+  - `file`: read it at the path and line range given. A file from a Memory Space other than your own internal one says so in its label: `[memory space <slug>, <audience>]`. A workspace file reads `ws:<workspace id> <path>`.
+  - `note`: a Fold entry with no file behind it; the label is what it holds.
+  - `chat`: pass the identifier (`chat:main/aa/<uuid>@<entry>`) to `sessions_history` as its `sessionKey`; the `@` marker opens it at the matched message.
+  - `job` or `task`: `job:<id>` or `task:<id>` for the job tools.
+  - `flow`: `<flow name> ws:<workspace id>`, the two things `flow_describe` takes. A `trigger` reads `trigger:<name>` or `provider:<name>`, with its workspace.
+  - `agent`: a teammate to hand the work to, by agent id. `template`: a Forge blueprint for an agent that does not exist yet.
 - **A short list is the ranker being strict.** When something you expected is missing, sharpen the brief first: name the kind you need, add the exact term, drop the part of the task you have already covered. Add a `query2` angle when retrieval, not ranking, is the gap.
 
-### When ranking fails
+Lines that can follow the list:
+
+- `Not searched: ...` names every source that failed, timed out, was shed at capacity, was skipped (a date range skips the catalogues; semantic sources need `query`) or was past the source limit. A source listed there did not answer; it is not an empty result.
+- `Relative paths above are inside a Fold source whose root could not be resolved (...); do not guess it.` The file rows from that source carry Fold's relative path: search again with `raw: true` to see its `Roots` block, or ask, rather than guessing the root.
+
+### When nothing is shown
 
 ```
 context_search: ranking failed (<reason>). Nothing ranked.
 To search without ranking: the same call with raw: true.
 ```
 
-Nothing is returned and nothing falls back by itself. Decide: call again with `raw: true` when you still need the search, or carry on without it.
+Nothing is returned and nothing falls back by itself. Decide: call again with `raw: true` when you still need the search, or carry on without it. The reason says what went wrong, for example that no ranker is available or that it did not answer in time.
+
+Two other answers carry no rows. `context_search: no candidates found, so nothing was ranked.` means retrieval found nothing to rank: change `query` or `keywords`. `None of them scored high enough to show.`, under the usual header, means the ranker judged every candidate unneeded for this brief: sharpen the brief, or search again with `raw: true` to see the whole list.
 
 ## Raw mode
 
-`raw: true` returns the unranked output: every hit, grouped by provider, each with its provider's own score. It needs no `brief`, takes every parameter, and costs far more context than a ranked list, all of which stays in the transcript. Use it for:
+`raw: true` returns the unranked list grouped by source, as before ranking: every hit with its provider's own score. It needs no `brief`, takes every parameter, and costs far more context than a ranked list, all of which stays in the transcript. Use it for:
 
 - **exact lookups**, where the question is whether retrieval finds a known name, ID, phrase or file at all: a recall check after a repair, a planted phrase in a shakedown;
 - **catalogue sweeps** where you judge every row yourself, such as Forge template matching with `verbose` and `relaxed`;
@@ -108,6 +135,7 @@ Reading a raw result:
 - Compare scores only within one provider. Hits below roughly 0.35 times that provider's top score are usually noise; tightly bunched scores need checking at the source.
 - Fold keeps similarly scored hits together (score banding) rather than cutting a band in half, and groups the other matching spans of the same file under its best hit. That file counts as one result against the cap. Read a span directly with the file tool rather than searching the file again.
 - Errors and timeouts from any source are shown inline; the sources that answered in time still return their hits.
+- `Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.` Relative Fold paths resolve against the `Roots (Fold file paths above are relative):` block at the end.
 
 ```
 [fold:agency-agent] 0.68 | crates/.../memory.rs:1249-1648
@@ -120,7 +148,7 @@ Raw-only parameters:
 - `limit`: overall result cap.
 - `timeout`: milliseconds before a slow source is dropped. Overrides every per-source default (2000; Fold 3500; full-text 5000). Fold and full-text measure it from backend admission.
 - `types`: narrow the full-text layer to document types, such as `session` or `workspace_file`. The tool schema lists them.
-- `providers` with numbers: per-provider result limits. In raw mode Forge templates are off unless you ask for them, for example `providers: { forge_templates: 3 }`.
+- `providers` with numbers: each source's result limit. Defaults: `fold` 5 per source, `fts5` 5, `skills` 3 (at most 5), `tools` 2, `flows` 2, `triggers` 2, `agents` 5, `forge_templates` 0. Forge templates are off in raw mode unless you ask for them, for example `providers: { forge_templates: 3 }`.
 - `verbose` and `relaxed`: the Forge matching sweep's full template sections and looser matching.
 - `detail`: low-level diagnostic metadata such as transcript lineage.
 
@@ -136,7 +164,7 @@ Raw-only parameters:
 - `query2`: a second angle that reaches evidence the first query cannot. The default is the capability behind the task (writing, designing, connecting, researching), because that reaches the skill and tool catalogues. A paraphrase, or the same query made wider or narrower, finds the same things again.
 - `after` / `before`: ISO dates. They restrict the search to timestamped full-text and Fold sources and skip the catalogues.
 - `sources`: specific Fold source IDs. This narrows your eligible primary, Global, project or legacy sources and never widens access. Eligible sources stay selectable even when automatic fan-out has trimmed them.
-- `providers`: in a ranked call, `0` turns a source off, for example `providers: { agents: 0 }`.
+- `providers`: in a ranked call, `0` turns a source off (for example `providers: { agents: 0 }`) and a positive number caps that source, at most 15, which is also the default.
 
 ### Recency
 

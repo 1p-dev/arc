@@ -46,8 +46,7 @@ context_search({
 })
 ```
 
-Then resolve the workspace id via `workspace_list({})` — use the
-real UUID, never a placeholder.
+A `flow` row's identifier is `<flow name> ws:<workspace id>`: the `flowName` and `workspaceId` that `flow_describe` takes. When the operator named the flow instead, resolve the workspace id via `workspace_list({})`: use the real UUID, never a placeholder.
 
 ### Step 3 — Describe the flow (BLOCKING)
 

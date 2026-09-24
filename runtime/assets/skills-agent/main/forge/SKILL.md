@@ -32,8 +32,8 @@ operator actually said.
 
 When the operator describes a need, match with a raw, verbose template search:
 
-    context_search({ raw: true, keywords: "<their words>", providers: { forge_templates: 20,
-      fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true })
+    context_search({ keywords: "<their words>", providers: { forge_templates: 20,
+      fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true })
 
 The sweep runs `raw: true` because you judge every template yourself: a ranked search would cut the list down before you see it and carries no full sections. `verbose` returns the full catalogue section per matching template (description, strengths, capabilities, will-nots, skills) covering bundled packs plus the operator's own templates; `relaxed` casts a wider net than a regular search. Existing team agents that already cover the need surface alongside (the always-on `agents` provider) -- mention those before forging a duplicate. **Reason over the returned sections** to pick the genuinely best fits -- the search narrows candidates, you do the matching. Never guess ids from memory. No hits? The search returns the full id list by category: reason over that, re-search with different words, or offer build-from-scratch.
 
