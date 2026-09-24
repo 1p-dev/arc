@@ -84,6 +84,14 @@ C.5 is the security probe of this group. A provider key reaching the child is a 
 | U.6 | `tools_load` a toolset the agent's policy forbids | clamped to what policy allows, with a stated reason, rather than a hard error |
 | U.7 | Call a configured tool name with different casing over HTTP | matched case-insensitively |
 
+## Checks for the 2026-09-24 fixes
+
+| # | Probe | Observe |
+|---|---|---|
+| 0924.1 | A casting-wave helper's liveness write, whose brief loads nothing first (#807) | `oc_sessions_history` with tools shows the write as its own call, or as `tools_load` whose `call` holds the path and content, answered by the write's result; never a bare `tools_load` answered by it. The file exists once |
+| 0924.2 | Under X.2's policy, `exec` `sleep 45` with `background:true, timeout:12`, then `process poll` waiting 30 s (#811) | after the signal line the poll says `Command timed out after 12 seconds`; `details` has `failureKind: "overall-timeout"` and no `exitCode`; `logs_query` has `stopped command: reason=overall-timeout` for that pid |
+| 0924.3 | A tree that shares its pages as Chromium does: one process writes a buffer and forks six idle children for 40 s, sized so the RSS sum passes the exec limit (40% of the memory ceiling in `oc_resource_status`). Only at `state: ok` (#811) | it finishes, and no `stopped command: reason=memory-limit` line appears: the guard judges by PSS, about a seventh of that sum |
+
 ## Reading a red result
 
 - **The CLI works by hand but not through the platform** is credential projection, every time. Compare the environment and home directory the runtime gave the child against the one your manual run used.

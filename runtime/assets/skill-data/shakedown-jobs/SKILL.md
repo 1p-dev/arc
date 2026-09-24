@@ -84,6 +84,12 @@ A `timer` callback is the smallest unattended turn there is, and the two ways it
 | M.2 | The same timer set from a channel turn (Telegram or the email channel, a test account) | `cron.list` shows the job's `payload.route` with that channel and destination, and the callback's reply arrives on the channel as well as in the chat |
 | M.3 | A timer set from the web chat alone | no `payload.route`; the reply stays in the chat and nothing is sent outward |
 
+## Checks for the 2026-09-24 fixes
+
+| # | Probe | Observe |
+|---|---|---|
+| 0924.1 | Driver: `tools_load(["team_chat_display"])`, read it, set `compact`, run T.1, then set back what the read returned; a helper tries the same `tools_load` (#809) | the read gives the mode and `default: "show"`; the set returns `previous`; T.1 still passes under `compact`; the helper is refused `owner_only` |
+
 ## Reading a red result
 
 - **A job that reports done with an incomplete plan** is a gate fault (G.2), not a worker fault. Check `job_status` against `plan.md` before blaming the worker.
