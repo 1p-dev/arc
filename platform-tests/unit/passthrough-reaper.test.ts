@@ -451,6 +451,55 @@ describe("passthrough permanent retention reaper", () => {
     expect(state.metadataDeletes).toEqual([]);
   });
 
+  it("removes the session's turn-number latch with it (#784)", async () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    chatCatalogOverrideActive = true;
+    const key = "agent:passthrough:openai:latch";
+    const other = "agent:passthrough:openai:other-latch";
+    const sessionId = "latch-generation";
+    const live = transcript(path.join(directory, `${sessionId}.jsonl`), sessionId);
+    const db = getChatCatalogDb();
+    const updatedAt = new Date(EXPIRED_AT).toISOString();
+    const latch = db.prepare(
+      "INSERT INTO session_turn_state (sessionKey, nextTurnNo, updatedAt) VALUES (?, 4, ?)",
+    );
+    latch.run(key, updatedAt);
+    latch.run(other, updatedAt);
+    const state = harness({
+      directory,
+      storeRows: [[key, { sessionId, updatedAt: EXPIRED_AT, sessionFile: live }]],
+      proofByKey: new Map([
+        [
+          key,
+          proof({
+            key,
+            currentId: sessionId,
+            generations: [{ sessionId, variants: [{ path: live, kind: "live" }] }],
+          }),
+        ],
+      ]),
+    });
+    const {
+      captureMetadataIdentity: _useDefaultIdentityGuard,
+      deleteMetadataExact: _useDefaultMetadataDelete,
+      ...overrides
+    } = state.dependencies;
+
+    const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+    expect(result).toMatchObject({ expiredCandidates: 1, removed: 1, deferred: 0 });
+    expect(
+      db.prepare("SELECT 1 FROM session_turn_state WHERE sessionKey = ?").get(key),
+    ).toBeUndefined();
+    expect(
+      db.prepare("SELECT nextTurnNo FROM session_turn_state WHERE sessionKey = ?").get(other),
+    ).toEqual({ nextTurnNo: 4 });
+  });
+
   it("removes a blank catalogue row when transcript absence is proven", async () => {
     const directory = createDirectoryTree();
     const root = path.dirname(path.dirname(path.dirname(directory)));

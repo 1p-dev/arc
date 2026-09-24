@@ -20,6 +20,7 @@ import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/us
 import { canChatWithAgent, composerControlsForAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent, resolveChatAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { composerPlaceholder } from "@/lib/composer-placeholder";
 import { passthroughModelLabel } from "@/lib/passthrough-model-label";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import {
@@ -1167,7 +1168,8 @@ export default function Dashboard() {
   // The composer's controls answer for the agent this chat talks to, read from
   // the whole roster, never the project-scoped selection: that can hold another
   // agent, and its scope is stored per browser (#747).
-  const composerControls = composerControlsForAgent(resolveChatAgent(allAgents, effectiveAgentId, selected));
+  const chatAgent = resolveChatAgent(allAgents, effectiveAgentId, selected);
+  const composerControls = composerControlsForAgent(chatAgent);
   const composerDraftId = chatComposerDraftId({
     // Use the route, not a possibly stale activeSession, as the identity
     // boundary. Blank chats are partitioned by their canonical agent URL and
@@ -1441,21 +1443,15 @@ export default function Dashboard() {
               <AgentSelector agents={agents} selectedIndex={safeIndex} onSelect={handleAgentSelect} usage={usage} />
             )
           }
-          placeholder={
-            isForgeSession
-              ? "Write to the forge..."
-              : flowEditTarget
-                ? "Edit this flow..."
-                : acpChatSession && renderSessionKey
-                  ? `Message ${acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))}...`
-                  // Names the agent you are writing to. Not for passthrough: it
-                  // is a bare relay to the model rather than an agent, and its
-                  // own id means nothing to the operator -- the greeting above
-                  // already names the model it relays to.
-                  : isPassthrough
-                    ? "Write here..."
-                    : `Write to ${name}...`
-          }
+          placeholder={composerPlaceholder({
+            forge: Boolean(isForgeSession),
+            flowEdit: Boolean(flowEditTarget),
+            acpHarnessName:
+              acpChatSession && renderSessionKey
+                ? acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))
+                : null,
+            agent: chatAgent,
+          })}
         />
       ) : selected ? (
         <ChatPageLoadingState openedChat={false} />

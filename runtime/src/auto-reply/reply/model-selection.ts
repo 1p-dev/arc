@@ -11,6 +11,7 @@ import {
   normalizeProviderId,
   resolveModelRefFromString,
   resolveReasoningDefault,
+  resolveRunPrimaryRefusal,
 } from "../../agents/model-selection.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
@@ -285,12 +286,19 @@ export async function createModelSelectionState(params: {
   });
   const hasStoredOverride = Boolean(initialStoredOverride);
   const configuredModelCatalog = buildConfiguredModelCatalog({ cfg });
-  const needsModelCatalog = params.hasModelDirective;
+  // A stored pin is checked against the full catalogue, as the agent RPC checks
+  // it (commands/agent.ts). The configured list alone holds only config's rows
+  // and a few curated providers, so chat.send cleared a pin on any other
+  // catalogue model the moment config carried an allowlist, and the turn ran
+  // on the default instead (#815).
+  const needsModelCatalog = params.hasModelDirective || hasStoredOverride;
 
   let allowedModelKeys = new Set<string>();
   let allowedModelCatalog: ModelCatalog = configuredModelCatalog;
   let modelCatalog: ModelCatalog | null = null;
   let resetModelOverride = false;
+  // No allowlist admits any model, as buildAllowedModelSet says.
+  let allowAnyModel = !hasAllowlist;
 
   if (needsModelCatalog) {
     modelCatalog = await (await loadModelCatalogRuntime()).loadModelCatalog({ config: cfg });
@@ -304,6 +312,7 @@ export async function createModelSelectionState(params: {
     });
     allowedModelCatalog = allowed.allowedCatalog;
     allowedModelKeys = allowed.allowedKeys;
+    allowAnyModel = allowed.allowAny;
     logStage("allowlist-built", `allowed=${allowedModelCatalog.length} keys=${allowedModelKeys.size}`);
   } else if (hasAllowlist) {
     const allowed = buildAllowedModelSet({
@@ -315,10 +324,32 @@ export async function createModelSelectionState(params: {
     });
     allowedModelCatalog = allowed.allowedCatalog;
     allowedModelKeys = allowed.allowedKeys;
+    allowAnyModel = allowed.allowAny;
     logStage("configured-allowlist-built", `allowed=${allowedModelCatalog.length} keys=${allowedModelKeys.size}`);
   } else if (configuredModelCatalog.length > 0) {
     logStage("configured-catalog-ready", `entries=${configuredModelCatalog.length}`);
   }
+
+  // The one admission question for a pin, the agent RPC's (resolveRunPrimaryRefusal):
+  // the allowlist, its CLI-provider carve-out, and any model when there is no
+  // allowlist. Its operator-intent arms (a switched-off provider, an ignored
+  // model) are not asked here: this path has no pre-dispatch transition notice,
+  // so refusing on them would switch the model silently. They stay with the run,
+  // as before.
+  const pinIsAdmitted = (ref: { provider: string; model: string }): boolean => {
+    const key = modelKey(ref.provider, ref.model);
+    return (
+      resolveRunPrimaryRefusal({
+        cfg,
+        provider: ref.provider,
+        model: ref.model,
+        disabledProviders: new Set<string>(),
+        allowAny: allowAnyModel,
+        allowedKeys: allowedModelKeys,
+        inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
+      }) === null
+    );
+  };
 
   if (sessionEntry && sessionStore && sessionKey && hasStoredOverride) {
     const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
@@ -327,8 +358,7 @@ export async function createModelSelectionState(params: {
     // through the catalogue; one that names no single model is left alone here.
     const normalizedOverride = overrideModel ? modelRefFor(overrideProvider, overrideModel, cfg) : null;
     if (normalizedOverride) {
-      const key = modelKey(normalizedOverride.provider, normalizedOverride.model);
-      if (allowedModelKeys.size > 0 && !allowedModelKeys.has(key)) {
+      if (!pinIsAdmitted(normalizedOverride)) {
         const { updated } = applyModelOverrideToSessionEntry({
           entry: sessionEntry,
           selection: defaultModel
@@ -366,10 +396,7 @@ export async function createModelSelectionState(params: {
   const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
   if (storedOverride?.model && !skipStoredOverride) {
     const normalizedStoredOverride = modelRefFor(storedOverride.provider || defaultProvider, storedOverride.model, cfg);
-    const key = normalizedStoredOverride
-      ? modelKey(normalizedStoredOverride.provider, normalizedStoredOverride.model)
-      : undefined;
-    if (normalizedStoredOverride && key && (allowedModelKeys.size === 0 || allowedModelKeys.has(key))) {
+    if (normalizedStoredOverride && pinIsAdmitted(normalizedStoredOverride)) {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
     }

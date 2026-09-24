@@ -17,6 +17,8 @@ const mockState = {
   gatewayAuth: [] as GatewayClientAuth[],
   agentSideConnectionCtor: vi.fn(),
   agentStart: vi.fn(),
+  /** Ends the mocked connection, as the SDK does when stdin reaches its end. */
+  endAcpInput: () => {},
   resolveGatewayConnectionAuth: vi.fn<ResolveGatewayConnectionAuth>(async (_params) => ({
     token: undefined,
     password: undefined,
@@ -49,8 +51,12 @@ class MockGatewayClient {
 
 vi.mock("@agentclientprotocol/sdk", () => ({
   AgentSideConnection: class {
+    readonly closed: Promise<void>;
     constructor(factory: (conn: unknown) => unknown, stream: unknown) {
       mockState.agentSideConnectionCtor(factory, stream);
+      this.closed = new Promise<void>((resolve) => {
+        mockState.endAcpInput = resolve;
+      });
       factory({});
     }
   },
@@ -165,6 +171,28 @@ describe("serveAcpGateway startup", () => {
       expect(mockState.agentSideConnectionCtor).not.toHaveBeenCalled();
       await emitHelloAndWaitForAgentSideConnection();
       await stopServeWithSigint(signalHandlers, servePromise);
+    } finally {
+      onceSpy.mockRestore();
+    }
+  });
+
+  it("stops and resolves when the ACP client's input ends (#785)", async () => {
+    const { onceSpy } = captureProcessSignalHandlers();
+
+    try {
+      const servePromise = serveAcpGateway({});
+      await Promise.resolve();
+      await emitHelloAndWaitForAgentSideConnection();
+      const stop = vi.spyOn(getMockGateway(), "stop");
+
+      mockState.endAcpInput();
+      const outcome = await Promise.race([
+        servePromise.then(() => "exited"),
+        new Promise((resolve) => setTimeout(() => resolve("still running"), 1000)),
+      ]);
+
+      expect(outcome).toBe("exited");
+      expect(stop).toHaveBeenCalledTimes(1);
     } finally {
       onceSpy.mockRestore();
     }

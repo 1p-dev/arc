@@ -372,14 +372,39 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
 
   it("names each slice's job and artifacts by its matrix id, and hands it its slice", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toContain("name: ${{ matrix.entry.name }}");
-    expect(yaml).toContain("name: battery-log-${{ matrix.entry.id }}");
-    expect(yaml).toContain("name: battery-row-${{ matrix.entry.id }}");
-    expect(yaml).toContain("SHARD: ${{ matrix.entry.shard }}/${{ matrix.entry.shards }}");
+    expect(yaml).toContain("name: ${{ matrix.entry.name || matrix.entry.lane }}");
+    expect(yaml).toContain("name: battery-log-${{ matrix.entry.id || matrix.entry.lane }}");
+    expect(yaml).toContain("name: battery-row-${{ matrix.entry.id || matrix.entry.lane }}");
+    expect(yaml).toContain("SHARD: ${{ matrix.entry.shard || 1 }}/${{ matrix.entry.shards || 1 }}");
     expect(yaml).toContain('bash scripts/ci/battery-run-lane.sh "$LANE" "$SHARD"');
     // Two slices of one lane uploading under the lane's name would collide.
     expect(yaml).not.toContain("battery-log-${{ matrix.entry.lane }}");
     expect(yaml).not.toContain("battery-row-${{ matrix.entry.lane }}");
+  });
+
+  // The workflow comes from the default branch but the matrix from the ref under
+  // test, and a ref cut before the sharded matrix gives entries with only a
+  // `lane`. Every job and artifact then read `lane` and `battery-row-`, the
+  // uploads collided, and a green hotfix battery read NO RESULT for five of its
+  // six lanes (run 35991494532, #800). So every expression that reads an
+  // entry's id, name or slice must fall back to what such an entry carries.
+  it("names a lane from a ref older than the sharded matrix by its lane (#800)", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    const expressions = [...yaml.matchAll(/\$\{\{([^}]*)\}\}/g)].map((m) => m[1]!.trim());
+    const reads = (field: string) =>
+      expressions.filter((e) => new RegExp(`matrix\\.entry\\.${field}\\b`).test(e));
+    for (const field of ["id", "name"]) {
+      expect(reads(field).length, field).toBeGreaterThan(0);
+      for (const expression of reads(field)) {
+        expect(expression).toBe(`matrix.entry.${field} || matrix.entry.lane`);
+      }
+    }
+    for (const field of ["shard", "shards"]) {
+      expect(reads(field).length, field).toBeGreaterThan(0);
+      for (const expression of reads(field)) {
+        expect(expression).toBe(`matrix.entry.${field} || 1`);
+      }
+    }
   });
 
   it("uploads the lane log from a path upload-artifact can actually see", () => {
