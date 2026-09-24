@@ -333,7 +333,7 @@ function scoresFromObject(value: unknown): Map<string, number> | null {
  * The chat ranker's answer as key -> probability, or null when nothing in it
  * can be read, which is a ranking failure. Tolerant of what models do around
  * JSON: a code fence, a sentence before or after, a trailing comma, single
- * quotes, one wrapper object, percentages. Keys are lowercased; a value that is
+ * quotes (read as `c01: 0.9` pairs), one wrapper object, percentages. Keys are lowercased; a value that is
  * not a probability is left out rather than guessed.
  */
 export function parseRankingScores(text: string | null | undefined): Map<string, number> | null {
@@ -344,16 +344,13 @@ export function parseRankingScores(text: string | null | undefined): Map<string,
   const start = unfenced.indexOf("{");
   const end = unfenced.lastIndexOf("}");
   if (start !== -1 && end > start) {
-    const body = unfenced.slice(start, end + 1);
-    for (const candidate of [body, body.replace(/,\s*([}\]])/g, "$1").replace(/'/g, '"')]) {
-      try {
-        const scores = scoresFromObject(JSON.parse(candidate));
-        if (scores) {
-          return scores;
-        }
-      } catch {
-        // try the next reading
+    try {
+      const scores = scoresFromObject(JSON.parse(unfenced.slice(start, end + 1)));
+      if (scores) {
+        return scores;
       }
+    } catch {
+      // Not strict JSON (a trailing comma, single quotes): the pair reading below.
     }
   }
   // Last reading: `c01: 0.9` pairs anywhere in the text.

@@ -473,21 +473,19 @@ beforeEach(() => {
     query: params.q,
     processingTimeMs: 1,
   }));
-  stubs.searchSkills
-    .mockReset()
-    .mockImplementation(async (query: string, limit: number) =>
-      query.includes("channel file")
-        ? [
-            {
-              name: "channel-files",
-              description: "How channel attachments are stored.",
-              tags: [],
-              tier: "deferred",
-              path: "/skills/channel-files/SKILL.md",
-            },
-          ]
-        : SKILLS.slice(0, limit),
-    );
+  stubs.searchSkills.mockReset().mockImplementation(async (query: string, limit: number) =>
+    query.includes("channel file")
+      ? [
+          {
+            name: "channel-files",
+            description: "How channel attachments are stored.",
+            tags: [],
+            tier: "deferred",
+            path: "/skills/channel-files/SKILL.md",
+          },
+        ]
+      : SKILLS.slice(0, limit),
+  );
   stubs.searchTools.mockReset().mockImplementation((query: string, limit: number) =>
     [
       {

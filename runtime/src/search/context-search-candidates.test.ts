@@ -1,0 +1,646 @@
+/**
+ * Ranked context_search candidates (planning/context-search-ranking, "Candidate
+ * text per kind"): one builder per kind, the drops (decision 11), duplicate
+ * merging (decision 12) and the budget (decision 10). Pure; no mocks.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  buildCandidates,
+  cleanCandidateText,
+  fillCandidateBudget,
+  formatCandidateDate,
+  mergeDuplicateCandidates,
+  mergeRankedBuckets,
+  type Candidate,
+  type CandidateRoots,
+} from "./context-search-candidates.js";
+import { buildFts5RankFacts } from "./context-search-providers.js";
+import type { UnifiedResult } from "./context-search-shared.js";
+
+const ROOTS: CandidateRoots = {
+  foldRoots: new Map([
+    ["easy-docs", "/data/workspaces/docs"],
+    ["team-notes", "/data/memory/team-notes"],
+  ]),
+  workspaceRoots: new Map([["ws-1", "/data/workspaces/docs"]]),
+};
+
+const CHAT = "agent:main:aa:6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10";
+
+function hit(overrides: Partial<UnifiedResult>): UnifiedResult {
+  return { provider: "fts5", path: "x", snippet: "", ...overrides };
+}
+
+function only(results: UnifiedResult[]) {
+  const built = buildCandidates(results, ROOTS);
+  expect(built.candidates.length + built.unjudgeable.length).toBeLessThanOrEqual(1);
+  return built;
+}
+
+function one(result: UnifiedResult): Candidate {
+  const { candidates } = only([result]);
+  expect(candidates).toHaveLength(1);
+  return candidates[0];
+}
+
+function dropped(result: UnifiedResult) {
+  const built = only([result]);
+  expect(built.candidates).toEqual([]);
+  expect(built.unjudgeable).toHaveLength(1);
+  return built.unjudgeable[0];
+}
+
+/** A full-text hit as searchFts5 maps it: the rendered path and snippet raw
+ *  mode prints, and the rank facts from the index's own fields. */
+function fts(
+  docType: string,
+  raw: Record<string, unknown>,
+  path: string,
+  snippet: string,
+  session?: UnifiedResult["session"],
+) {
+  return hit({
+    provider: "fts5",
+    type: docType,
+    path,
+    snippet,
+    rank: buildFts5RankFacts(raw, docType),
+    ...(session ? { session } : {}),
+  });
+}
+
+describe("cleanCandidateText", () => {
+  it("removes highlights, comments, attachment manifests and locator fields", () => {
+    expect(
+      cleanCandidateText(
+        'can we <mark>setup</mark> telegram <!-- clientId:abc --> <chat-attachments>[{"path":"a.ogg"}]</chat-attachments> aroundEntry=e-1 seq=3 [message_id: 991]\n\n  please',
+      ),
+    ).toBe("can we setup telegram please");
+  });
+
+  it("removes an injected metadata block", () => {
+    expect(cleanCandidateText('Conversation info (untrusted metadata):\n```json\n{"a":1}\n```\nhello')).toBe("hello");
+  });
+
+  it("dates from ISO text or an epoch in seconds or milliseconds", () => {
+    expect(formatCandidateDate("2026-07-26T10:00:00.000Z")).toBe("26 Jul 2026");
+    expect(formatCandidateDate(undefined, 1725000000)).toBe("30 Aug 2024");
+    expect(formatCandidateDate(undefined, 1725000000000)).toBe("30 Aug 2024");
+    expect(formatCandidateDate("not a date")).toBe("");
+  });
+});
+
+describe("one builder per kind", () => {
+  it("skill: name and full description, whitespace collapsed", () => {
+    const c = one(
+      hit({
+        provider: "skills",
+        path: "telegram-connect",
+        snippet: "ignored",
+        rank: { name: "telegram-connect", description: "Connect a Telegram bot.\n  Load when   the operator asks." },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "skill",
+      id: "telegram-connect",
+      label: "Connect a Telegram bot.",
+      text: "telegram-connect: Connect a Telegram bot. Load when the operator asks.",
+      source: "skills",
+      skillName: "telegram-connect",
+    });
+  });
+
+  it("skill: dropped when it has no description", () => {
+    expect(dropped(hit({ provider: "skills", path: "empty", rank: { name: "empty", description: "" } }))).toEqual({
+      kind: "skill",
+      id: "empty",
+      source: "skills",
+    });
+  });
+
+  it("tool: name and the first 400 characters of its description, said to be cut", () => {
+    const description = `Send a message. ${"x".repeat(900)}`;
+    const c = one(
+      hit({ provider: "tools", type: "plugin", path: "telegram_send", rank: { name: "telegram_send", description } }),
+    );
+    expect(c.kind).toBe("tool");
+    expect(c.id).toBe("telegram_send");
+    expect(c.label).toBe("Send a message.");
+    expect(
+      c.text.startsWith(
+        `telegram_send: ${description.slice(0, 400)}… This description is truncated at 400 characters.`,
+      ),
+    ).toBe(true);
+  });
+
+  it("toolset: id, size and description, queued as its own source", () => {
+    const c = one(
+      hit({
+        provider: "tools",
+        type: "toolset",
+        path: "channels",
+        rank: { name: "channels", description: "Messaging channel tools.", toolCount: 3 },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "toolset",
+      id: "channels",
+      text: "channels (3 tools): Messaging channel tools.",
+      label: "3 tools: Messaging channel tools.",
+      source: "tools",
+      budgetSource: "toolsets",
+    });
+  });
+
+  it("flow: name and description, with the workspace the next call needs", () => {
+    const c = one(
+      hit({
+        provider: "flows",
+        type: "flow",
+        rank: {
+          name: "voice-inbox",
+          description: "Transcribe voice notes.",
+          stepNames: ["a"],
+          workspaceId: "ws-agent",
+        },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "flow",
+      id: "voice-inbox ws:ws-agent",
+      text: "voice-inbox: Transcribe voice notes.",
+    });
+  });
+
+  it("flow: step names when there is no description; dropped with neither", () => {
+    const c = one(
+      hit({ provider: "flows", rank: { name: "digest", description: "", stepNames: ["collect", "summarise"] } }),
+    );
+    expect(c.text).toBe("digest: steps: collect, summarise");
+    expect(c.label).toBe("flow with 2 steps: collect, summarise");
+    expect(dropped(hit({ provider: "flows", rank: { name: "bare", description: "", stepNames: [] } })).kind).toBe(
+      "flow",
+    );
+  });
+
+  it("trigger: the event and the flow it starts", () => {
+    const c = one(
+      hit({
+        provider: "triggers",
+        type: "trigger",
+        rank: { name: "voice-inbox", event: "event telegram.voice", workspaceId: "ws-agent" },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "trigger",
+      id: "trigger:voice-inbox ws:ws-agent",
+      text: "trigger on event telegram.voice, starts flow voice-inbox",
+    });
+  });
+
+  it("trigger: an event provider by name, kind and description", () => {
+    const c = one(
+      hit({
+        provider: "triggers",
+        type: "provider",
+        rank: {
+          name: "telegram-inbound",
+          event: "channel-message",
+          description: "Inbound Telegram messages.",
+          workspaceId: "*",
+        },
+      }),
+    );
+    expect(c).toMatchObject({
+      id: "provider:telegram-inbound ws:*",
+      text: "telegram-inbound (channel-message event provider): Inbound Telegram messages.",
+    });
+  });
+
+  it("existing agent: name, domain and strengths", () => {
+    const c = one(
+      hit({
+        provider: "agents",
+        type: "agent",
+        rank: {
+          name: "support-bot",
+          displayName: "Telegram Support",
+          domain: "support",
+          description: "Answers customers. On Telegram.",
+        },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "agent",
+      id: "support-bot",
+      text: "Telegram Support (support): Answers customers. On Telegram.",
+      label: "Telegram Support: Answers customers.",
+      agentId: "support-bot",
+    });
+  });
+
+  it("agent template: name, title, category and first sentence", () => {
+    const c = one(
+      hit({
+        provider: "forge_templates",
+        type: "template",
+        rank: {
+          name: "support-desk",
+          displayName: "Sam",
+          title: "Support Desk",
+          category: "Support",
+          description: "Answers customer messages. Escalates the rest.",
+        },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "template",
+      id: "support-desk",
+      text: "Sam, Support Desk (Support): Answers customer messages.",
+    });
+  });
+
+  it("agent template: the verbose zero-hit catalogue listing is not a candidate", () => {
+    const built = buildCandidates([hit({ provider: "forge_templates", type: "template", snippet: "listing" })], ROOTS);
+    expect(built).toEqual({ candidates: [], unjudgeable: [] });
+  });
+
+  it("Fold hit: path:lines, chunk title, summary and section titles; the id is absolute when the root is known", () => {
+    const c = one(
+      hit({
+        provider: "fold:easy-docs",
+        path: "runtime/extensions/telegram/src/channel.ts:292-677",
+        filePath: "runtime/extensions/telegram/src/channel.ts",
+        snippet: "raw snippet",
+        rank: {
+          title: "Telegram channel start-up",
+          description: "Start-up and <mark>message</mark> handling.",
+          sectionTitles: ["Voice note download", "Bot token check"],
+        },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "file",
+      id: "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
+      label: "Telegram channel start-up",
+      text: "runtime/extensions/telegram/src/channel.ts:292-677 Telegram channel start-up: Start-up and message handling. Sections: Voice note download; Bot token check",
+      fileKey: "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts",
+      foldSlug: "easy-docs",
+    });
+  });
+
+  it("Fold hit: summary clipped at 400; relative id when the root is unknown", () => {
+    const c = one(
+      hit({
+        provider: "fold:unknown-root",
+        path: "notes/a.md:1-9",
+        filePath: "notes/a.md",
+        rank: { title: "A", description: "y".repeat(1000) },
+      }),
+    );
+    expect(c.id).toBe("notes/a.md:1-9");
+    expect(c.fileKey).toBeUndefined();
+    expect(c.text).toContain("… This summary is truncated at 400 characters. The original is 1000.");
+  });
+
+  it("Fold hit without a file is a note; with neither title nor summary it is dropped", () => {
+    expect(
+      one(
+        hit({
+          provider: "fold:easy-docs",
+          path: "Voice memory",
+          rank: { title: "Voice memory", description: "Voice notes are transcribed." },
+        }),
+      ).kind,
+    ).toBe("note");
+    expect(
+      dropped(
+        hit({ provider: "fold:easy-docs", path: "x.md", filePath: "x.md", snippet: "", rank: { description: "" } }),
+      ).kind,
+    ).toBe("file");
+  });
+
+  it("job: title, status and the matched text, not the title alone (#a)", () => {
+    const raw = {
+      source_id: "job-17",
+      title: "Telegram onboarding",
+      _formatted: { body: "Walk the operator through BotFather and test a <mark>voice</mark> note." },
+      tags: ["job", "active"],
+      updated_at: "2026-09-20T10:00:00.000Z",
+    };
+    const c = one(fts("job", raw, "job:job-17", "Telegram onboarding"));
+    expect(c).toMatchObject({
+      kind: "job",
+      id: "job:job-17",
+      label: "Telegram onboarding [active]",
+      text: "Telegram onboarding [active]: Walk the operator through BotFather and test a voice note.",
+    });
+  });
+
+  it("task: title, status and the matched text", () => {
+    const raw = {
+      source_id: "task-4",
+      job_id: "job-17",
+      title: "Transcribe the note",
+      _formatted: { body: "Run the <mark>voice</mark> note through transcription." },
+      tags: ["task", "claimed", "worker-1"],
+    };
+    expect(one(fts("task", raw, "task:task-4 (job:job-17)", "Transcribe the note (agent: worker-1)")).text).toBe(
+      "Transcribe the note [claimed]: Run the voice note through transcription.",
+    );
+  });
+
+  it("workspace file: path and the matched text the index returns, with the path echo removed (#a)", () => {
+    const raw = {
+      workspace_id: "ws-1",
+      workspace_path: "notes/telegram.md",
+      title: "telegram.md",
+      _formatted: {
+        body: "notes/<mark>telegram</mark>.md\nTeam space\nThe bot answers <mark>voice</mark> notes within a minute.",
+      },
+    };
+    const c = one(fts("workspace_file", raw, "ws:ws-1 notes/telegram.md", "telegram.md"));
+    expect(c).toMatchObject({
+      kind: "file",
+      id: "ws:ws-1 notes/telegram.md",
+      text: "notes/telegram.md: Team space The bot answers voice notes within a minute.",
+      fileKey: "/data/workspaces/docs/notes/telegram.md",
+    });
+  });
+
+  it("workspace file: dropped when only its path matched, or nothing is highlighted", () => {
+    const pathOnly = {
+      workspace_id: "ws-1",
+      workspace_path: "notes/telegram.md",
+      _formatted: { body: "notes/<mark>telegram</mark>.md\nTeam space" },
+    };
+    expect(dropped(fts("workspace_file", pathOnly, "ws:ws-1 notes/telegram.md", "telegram.md"))).toEqual({
+      kind: "file",
+      id: "ws:ws-1 notes/telegram.md",
+      source: "fts5",
+    });
+    const unhighlighted = { workspace_id: "ws-1", workspace_path: "b.md", _formatted: { body: "b.md\nsome text" } };
+    expect(dropped(fts("workspace_file", unhighlighted, "ws:ws-1 b.md", "b.md")).kind).toBe("file");
+    expect(
+      dropped(fts("workspace_file", { workspace_id: "ws-1", workspace_path: "c.md" }, "ws:ws-1 c.md", "c.md")).kind,
+    ).toBe("file");
+  });
+
+  it("full-text skill row: key and matched text", () => {
+    const raw = { skill_key: "telegram-connect", _formatted: { body: "Connect a <mark>Telegram</mark> bot." } };
+    expect(one(fts("skill", raw, "skill:telegram-connect", "Connect a Telegram bot."))).toMatchObject({
+      kind: "skill",
+      id: "telegram-connect",
+      text: "telegram-connect: Connect a Telegram bot.",
+      skillName: "telegram-connect",
+    });
+  });
+
+  it("full-text agent row: title, id and matched text", () => {
+    const raw = {
+      source_id: "support-bot",
+      title: "Telegram Support",
+      _formatted: { body: "Answers on <mark>Telegram</mark>." },
+    };
+    expect(one(fts("agent", raw, "agent:support-bot", "Answers on Telegram."))).toMatchObject({
+      kind: "agent",
+      id: "support-bot",
+      text: "Telegram Support (support-bot): Answers on Telegram.",
+    });
+  });
+});
+
+describe("chats", () => {
+  const sessionRow = fts(
+    "session",
+    {
+      session_key: CHAT,
+      session_title: "Telegram setup",
+      _formatted: { session_title: "<mark>Telegram</mark> setup" },
+    },
+    'chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10 (main, "Telegram setup")',
+    "Telegram setup",
+    { sessionKey: CHAT, sessionTitle: "Telegram setup" },
+  );
+  const message = (entryId: string, role: string, body: string, messageCreatedAt?: string) =>
+    fts(
+      "session_message",
+      {
+        session_key: CHAT,
+        entry_id: entryId,
+        message_role: role,
+        _formatted: { body },
+        message_created_at: messageCreatedAt,
+      },
+      `chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@${entryId}`,
+      body.replace(/<\/?mark>/g, ""),
+      { sessionKey: CHAT, sessionTitle: "Telegram setup", role, entryId, entryTs: 1725000000 },
+    );
+
+  it("title, date and up to two matched messages as role: text, as one candidate", () => {
+    const { candidates, unjudgeable } = buildCandidates(
+      [
+        sessionRow,
+        message("a-3", "user", "can we setup <mark>telegram</mark>", "2026-07-26T10:00:00.000Z"),
+        message("a-5", "assistant", "Paste the bot token <!-- clientId:x --> for <mark>telegram</mark>."),
+        message("a-7", "user", "and <mark>telegram</mark> voice?"),
+      ],
+      ROOTS,
+    );
+    expect(unjudgeable).toEqual([]);
+    expect(candidates).toEqual([
+      {
+        kind: "chat",
+        id: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3",
+        label: '"Telegram setup" (26 Jul 2026): "can we setup telegram"',
+        text: '"Telegram setup" (26 Jul 2026): user: can we setup telegram / assistant: Paste the bot token for telegram.',
+        source: "fts5",
+        sources: ["fts5"],
+        budgetSource: "fts5",
+      },
+    ]);
+  });
+
+  it("is dropped when it matched only on its title", () => {
+    const { candidates, unjudgeable } = buildCandidates(
+      [sessionRow, message("a-9", "user", "an unrelated message with no highlight")],
+      ROOTS,
+    );
+    expect(candidates).toEqual([]);
+    expect(unjudgeable).toEqual([
+      { kind: "chat", id: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10", source: "fts5" },
+    ]);
+  });
+
+  it("counts a matched compaction report as a summary line", () => {
+    const report = fts(
+      "compaction_report",
+      { session_key: CHAT, entry_id: "cmp-1", _formatted: { body: "The operator connected <mark>Telegram</mark>." } },
+      "chat:x (compaction_report)",
+      "The operator connected Telegram.",
+      { sessionKey: CHAT, entryId: "cmp-1" },
+    );
+    expect(one(report).text).toBe('"Untitled chat": summary: The operator connected Telegram.');
+  });
+});
+
+function candidate(overrides: Partial<Candidate> & Pick<Candidate, "kind" | "id" | "source">): Candidate {
+  return {
+    label: overrides.id,
+    text: overrides.id,
+    sources: [overrides.source],
+    budgetSource: overrides.source,
+    ...overrides,
+  };
+}
+
+describe("duplicate merging", () => {
+  it("one skill found three ways is one candidate, and the skills catalogue's row wins", () => {
+    const fts5Skill = candidate({
+      kind: "skill",
+      id: "telegram-connect",
+      source: "fts5",
+      skillName: "telegram-connect",
+    });
+    const foldFile = candidate({
+      kind: "file",
+      id: "/data/skills/telegram-connect/SKILL.md:1-40",
+      source: "fold:easy-docs",
+      skillName: "telegram-connect",
+      fileKey: "/data/skills/telegram-connect/SKILL.md",
+    });
+    const catalogue = candidate({
+      kind: "skill",
+      id: "telegram-connect",
+      source: "skills",
+      skillName: "telegram-connect",
+      text: "full",
+    });
+    const other = candidate({ kind: "tool", id: "telegram_send", source: "tools" });
+    const merged = mergeDuplicateCandidates([fts5Skill, other, foldFile, catalogue]);
+    expect(merged.map((c) => [c.kind, c.id, c.source])).toEqual([
+      ["tool", "telegram_send", "tools"],
+      ["skill", "telegram-connect", "skills"],
+    ]);
+    expect(merged[1].text).toBe("full");
+    expect(merged[1].sources).toEqual(["fts5", "fold:easy-docs", "skills"]);
+  });
+
+  it("two SKILL.md files with the same folder name stay two files when no skill was found", () => {
+    const a = candidate({
+      kind: "file",
+      id: "/a/x/SKILL.md",
+      source: "fold:a",
+      skillName: "x",
+      fileKey: "/a/x/SKILL.md",
+    });
+    const b = candidate({
+      kind: "file",
+      id: "/b/x/SKILL.md",
+      source: "fold:b",
+      skillName: "x",
+      fileKey: "/b/x/SKILL.md",
+    });
+    expect(mergeDuplicateCandidates([a, b])).toHaveLength(2);
+  });
+
+  it("a file Fold and full-text search both index is one candidate, and Fold's row wins (#b)", () => {
+    const fromFts = candidate({
+      kind: "file",
+      id: "ws:ws-1 notes/telegram.md",
+      source: "fts5",
+      fileKey: "/data/workspaces/docs/notes/telegram.md",
+    });
+    const fromFold = candidate({
+      kind: "file",
+      id: "/data/workspaces/docs/notes/telegram.md:1-40",
+      source: "fold:easy-docs",
+      fileKey: "/data/workspaces/docs/notes/telegram.md",
+    });
+    const elsewhere = candidate({
+      kind: "file",
+      id: "ws:ws-1 other.md",
+      source: "fts5",
+      fileKey: "/data/workspaces/docs/other.md",
+    });
+    const merged = mergeDuplicateCandidates([fromFts, elsewhere, fromFold]);
+    expect(merged.map((c) => c.id)).toEqual(["ws:ws-1 other.md", "/data/workspaces/docs/notes/telegram.md:1-40"]);
+    expect(merged[1].sources).toEqual(["fts5", "fold:easy-docs"]);
+  });
+
+  it("files without a resolved path are never merged", () => {
+    const a = candidate({ kind: "file", id: "ws:ws-9 a.md", source: "fts5" });
+    const b = candidate({ kind: "file", id: "a.md:1-3", source: "fold:x" });
+    expect(mergeDuplicateCandidates([a, b])).toHaveLength(2);
+  });
+
+  it("an agent found by the registry and the full-text index is one candidate, the registry's", () => {
+    const fromFts = candidate({ kind: "agent", id: "support-bot", source: "fts5", agentId: "support-bot" });
+    const fromRegistry = candidate({
+      kind: "agent",
+      id: "support-bot",
+      source: "agents",
+      agentId: "support-bot",
+      text: "registry",
+    });
+    expect(mergeDuplicateCandidates([fromFts, fromRegistry])).toEqual([
+      { ...fromRegistry, sources: ["fts5", "agents"] },
+    ]);
+  });
+});
+
+describe("the budget", () => {
+  const many = (source: string, n: number, budgetSource = source) =>
+    Array.from({ length: n }, (_, index) =>
+      candidate({ kind: "tool", id: `${source}-${index + 1}`, source, budgetSource }),
+    );
+
+  it("fills round-robin across sources in each source's own order", () => {
+    const { sent, overBudget } = fillCandidateBudget([...many("a", 3), ...many("b", 1), ...many("c", 2)], 15, 40);
+    expect(sent.map((c) => c.id)).toEqual(["a-1", "b-1", "c-1", "a-2", "c-2", "a-3"]);
+    expect(overBudget).toEqual([]);
+  });
+
+  it("takes at most the per-source cap from one source and stops at the total", () => {
+    const { sent, overBudget } = fillCandidateBudget(
+      [...many("fts5", 20), ...many("skills", 20), ...many("tools", 20)],
+      15,
+      40,
+    );
+    expect(sent).toHaveLength(40);
+    const counts = sent.reduce<Record<string, number>>(
+      (acc, c) => ({ ...acc, [c.source]: (acc[c.source] ?? 0) + 1 }),
+      {},
+    );
+    expect(counts).toEqual({ fts5: 14, skills: 13, tools: 13 });
+    expect(sent.slice(0, 3).map((c) => c.id)).toEqual(["fts5-1", "skills-1", "tools-1"]);
+    expect(overBudget).toHaveLength(20);
+    expect(overBudget.map((c) => c.id)).toContain("fts5-16");
+  });
+
+  it("never lets one loud source past its cap, even when the total has room", () => {
+    const { sent, overBudget } = fillCandidateBudget([...many("fts5", 20), ...many("skills", 2)], 15, 40);
+    expect(sent).toHaveLength(17);
+    expect(sent.filter((c) => c.source === "fts5")).toHaveLength(15);
+    expect(overBudget.map((c) => c.id)).toEqual(["fts5-16", "fts5-17", "fts5-18", "fts5-19", "fts5-20"]);
+  });
+
+  it("queues toolsets apart from tools", () => {
+    const { sent } = fillCandidateBudget([...many("tools", 3), ...many("tools", 2, "toolsets")], 15, 3);
+    expect(sent.map((c) => c.budgetSource)).toEqual(["tools", "toolsets", "tools"]);
+  });
+});
+
+describe("query buckets", () => {
+  it("interleave by rank, keep the first sighting, and keep two distinct jobs with one title", () => {
+    const job = (id: string) =>
+      hit({ provider: "fts5", type: "job", path: `job:${id}`, snippet: "Send the daily summary email of new tasks" });
+    const fold = (lines: string) =>
+      hit({ provider: "fold:easy-docs", path: `a.md:${lines}`, filePath: "a.md", snippet: lines });
+    const merged = mergeRankedBuckets([
+      [job("1"), fold("1-9")],
+      [job("2"), job("1"), fold("20-30")],
+    ]);
+    expect(merged.map((r) => r.path)).toEqual(["job:1", "job:2", "a.md:1-9"]);
+  });
+});
