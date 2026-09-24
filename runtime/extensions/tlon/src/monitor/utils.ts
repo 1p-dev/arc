@@ -1,3 +1,8 @@
+import {
+  curatedBareModelCandidates,
+  curatedDispatchModelId,
+  curatedRowsForProvider,
+} from "easy/plugin-sdk/curated-models";
 import { normalizeShip } from "../targets.js";
 
 // Cite types for message references
@@ -65,26 +70,40 @@ export function extractCites(content: unknown): ParsedCite[] {
   return cites;
 }
 
+/**
+ * The catalogue's name for the model a ref names: a row by its id or other
+ * id, and a superseded id by the row that replaced it (which is what ran). A
+ * bare id counts only when exactly one catalogue model has it.
+ */
+function catalogueModelName(provider: string | undefined, model: string): string | undefined {
+  const ref = provider
+    ? { provider, id: model }
+    : (() => {
+        const candidates = curatedBareModelCandidates(model);
+        return candidates.length === 1 ? candidates[0] : undefined;
+      })();
+  if (!ref) {
+    return undefined;
+  }
+  const id = curatedDispatchModelId(ref.provider, ref.id);
+  return curatedRowsForProvider(ref.provider).find((row) => row.id === id)?.name;
+}
+
+/** A model ref (`provider/model`, or a bare model) as a reader sees it: the catalogue's name, else the id title-cased. */
 export function formatModelName(modelString?: string | null): string {
-  if (!modelString) {
+  const ref = modelString?.trim();
+  if (!ref) {
     return "AI";
   }
-  const modelName = modelString.includes("/") ? modelString.split("/")[1] : modelString;
-  const modelMappings: Record<string, string> = {
-    "claude-opus-4-5": "Claude Opus 4.5",
-    "claude-sonnet-4-5": "Claude Sonnet 4.5",
-    "claude-sonnet-3-5": "Claude Sonnet 3.5",
-    "gpt-4o": "GPT-4o",
-    "gpt-4-turbo": "GPT-4 Turbo",
-    "gpt-4": "GPT-4",
-    "gemini-2.0-flash": "Gemini 2.0 Flash",
-    "gemini-pro": "Gemini Pro",
-  };
-
-  if (modelMappings[modelName]) {
-    return modelMappings[modelName];
+  // The provider ends at the FIRST slash; a model id may carry slashes of its own.
+  const slash = ref.indexOf("/");
+  const provider = slash > 0 ? ref.slice(0, slash) : undefined;
+  const model = slash > 0 ? ref.slice(slash + 1) : ref;
+  const name = catalogueModelName(provider, model);
+  if (name) {
+    return name;
   }
-  return modelName
+  return model
     .replace(/-/g, " ")
     .split(" ")
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
