@@ -128,16 +128,17 @@ describe("the catalogue answers xhigh; nobody hardcodes model ids", () => {
 });
 
 describe("isModernModelRef coverage ledger", () => {
-  // `isModernModelRef` has no core implementation: src/agents/live-model-filter.ts
-  // asks the plugin and returns FALSE when no plugin answers. Its only callers
-  // are the live profile/smoke suites, where a false answer means the model is
-  // SKIPPED. A provider that loses this hook therefore does not fail a test, it
-  // quietly drops out of live coverage while the suite still reports green.
+  // src/agents/live-model-filter.ts asks the plugin first and, when none
+  // answers, the curated catalogue (isCuratedModel). Its only callers are the
+  // live profile/smoke suites, where a false answer means the model is SKIPPED,
+  // so a hook that answers false OVERRULES the catalogue and quietly drops
+  // current models out of live coverage. anthropic lost its hook on 2026-09-24
+  // for exactly that reason: its 4.x prefixes answered false for every current
+  // Claude row, and the catalogue now answers for it.
   //
-  // Pinning the set makes that a visible edit. openai and openai-codex are
+  // Pinning the set makes a change a visible edit. openai and openai-codex are
   // absent on purpose: the agency-agent plugin owns their hook.
   const PROVIDERS_WITH_MODERN_HOOK = [
-    "anthropic",
     "google",
     "google-gemini-cli",
     "minimax",
