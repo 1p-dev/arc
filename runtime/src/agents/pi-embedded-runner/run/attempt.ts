@@ -85,6 +85,7 @@ import {
   emitCompactionWarning,
   resolveCompactionWarningRuntimeState,
 } from "../../compaction-warning.js";
+import { resolveCompactionCharsPerToken } from "../../compaction.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { isTimeoutError } from "../../failover-error.js";
@@ -2777,6 +2778,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       removeToolResultContextGuard = installToolResultContextGuard({
         agent: activeSession.agent,
         contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok
+        // Sizes the request from this chat's own last usage on this model, in
+        // its tokenizer's ratio, and keeps any trim stable across turns (#783).
+        model: { provider: params.model.provider, id: params.model.id },
+        charsPerToken: resolveCompactionCharsPerToken(params.model),
+        fixedPromptTokens: () => estimatedImmutablePromptTokens,
+        sessionId: params.sessionId,
         allowProviderOverflowConfirmation: () => preflightImpossibleFitReason !== undefined,
         ...(!engramCompactionSession
           ? {

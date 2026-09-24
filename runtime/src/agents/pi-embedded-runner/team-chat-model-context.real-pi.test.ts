@@ -366,7 +366,7 @@ describe("team-chat attribution against the real pi payload", () => {
         timestamp: minuteStart - 4_000,
       } as unknown as AgentMessage,
     );
-    const unbound = installToolResultContextGuard({ agent: session.agent, contextWindowTokens: 400 });
+    const unbound = installToolResultContextGuard({ agent: session.agent, contextWindowTokens: 200 });
     const unstamp = installIncomingTeamChatRunInputRecord({ agent: session.agent, teamChat: runContext });
     session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn);
     const remove = installAgentReplyTimeContext({ agent: session.agent, now: () => minuteStart + 20_000 });

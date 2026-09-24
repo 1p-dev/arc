@@ -1,8 +1,13 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
+// Estimates the characters of what the provider is actually SENT for each
+// message, so the context guard and the compaction warning size the request,
+// not the transcript. Transcript-only fields (a tool result's `details`, which
+// pi-ai never serialises) are not counted, and no role is weighted: converting
+// characters to tokens is the caller's job, with the model's own ratio.
 export const CHARS_PER_TOKEN_ESTIMATE = 4;
-export const TOOL_RESULT_CHARS_PER_TOKEN_ESTIMATE = 2;
 const IMAGE_CHAR_ESTIMATE = 8_000;
+const UNKNOWN_MESSAGE_CHAR_ESTIMATE = 256;
 
 export type MessageCharEstimateCache = WeakMap<AgentMessage, number>;
 
@@ -120,15 +125,29 @@ function estimateMessageChars(msg: AgentMessage): number {
   }
 
   if (isToolResultMessage(msg)) {
-    const content = getToolResultContent(msg);
-    let chars = estimateContentBlockChars(content);
-    const details = (msg as { details?: unknown }).details;
-    chars += estimateUnknownChars(details);
-    const weightedChars = Math.ceil(chars * (CHARS_PER_TOKEN_ESTIMATE / TOOL_RESULT_CHARS_PER_TOKEN_ESTIMATE));
-    return Math.max(chars, weightedChars);
+    // Only `content` reaches the provider (pi-ai builds function_call_output
+    // and tool_result blocks from it). `details` is UI metadata that is never
+    // sent, and counting it once made a 244k-token chat read as 2.7M chars
+    // and trim itself on every call (agency-agent#783).
+    return estimateContentBlockChars(getToolResultContent(msg));
   }
 
-  return 256;
+  // Pi's own message kinds that convertToLlm turns into user text.
+  const record = msg as { role?: unknown; summary?: unknown; content?: unknown; command?: unknown; output?: unknown };
+  if (record.role === "compactionSummary" || record.role === "branchSummary") {
+    return typeof record.summary === "string" ? record.summary.length : UNKNOWN_MESSAGE_CHAR_ESTIMATE;
+  }
+  if (record.role === "custom") {
+    if (typeof record.content === "string") {
+      return record.content.length;
+    }
+    return Array.isArray(record.content) ? estimateContentBlockChars(record.content) : UNKNOWN_MESSAGE_CHAR_ESTIMATE;
+  }
+  if (record.role === "bashExecution") {
+    return estimateUnknownChars(record.command) + estimateUnknownChars(record.output);
+  }
+
+  return UNKNOWN_MESSAGE_CHAR_ESTIMATE;
 }
 
 export function createMessageCharEstimateCache(): MessageCharEstimateCache {
