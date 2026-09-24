@@ -1,6 +1,48 @@
+import os
 import unittest
+from unittest.mock import patch
 
-from voice_bot.providers import GuardedElevenLabsTTSService
+from voice_bot import speech_models
+from voice_bot.config import load_config
+from voice_bot.models import SessionDescriptor
+from voice_bot.providers import GuardedElevenLabsTTSService, build_realtime_service, build_stt_service
+
+
+def openai_session(**overrides):
+    values = {
+        "agent_id": "main",
+        "session_key": "agent:main:voice:abc",
+        "gateway_id": "gw-1",
+        "llm_provider": "openai-compatible",
+        "stt_provider": "openai",
+        "stt_model": speech_models.OPENAI_STT,
+        "stt_language": "en",
+        "stt_api_key": "sk-test",  # pragma: allowlist secret
+        "tts_provider": "openai",
+        "tts_model": "tts-test",
+        "tts_api_key": "sk-test",  # pragma: allowlist secret
+    }
+    values.update(overrides)
+    return SessionDescriptor(**values)
+
+
+def app_config():
+    with patch.dict(os.environ, {}, clear=True):
+        return load_config()
+
+
+class OpenAISpeechModelTests(unittest.TestCase):
+    """The OpenAI services take their model ids from speech_models."""
+
+    def test_stt_keeps_a_server_vad_model_and_replaces_any_other(self):
+        kept = build_stt_service(openai_session(stt_model="gpt-4o-transcribe"), app_config())
+        self.assertEqual(kept._settings.model, "gpt-4o-transcribe")
+        replaced = build_stt_service(openai_session(stt_model="gpt-live-transcribe"), app_config())
+        self.assertEqual(replaced._settings.model, speech_models.OPENAI_STT)
+
+    def test_realtime_defaults_to_the_speech_models_conversation_model(self):
+        service = build_realtime_service(openai_session(), app_config())
+        self.assertEqual(service._settings.model, speech_models.OPENAI_REALTIME)
 
 
 class GuardedElevenLabsTTSServiceTests(unittest.IsolatedAsyncioTestCase):
