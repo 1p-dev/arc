@@ -231,6 +231,33 @@ export async function setSpeakBackMode(params: {
   return { enabled: false, changed: true };
 }
 
+/**
+ * The Speak back block of the per-call trailing context. It asks for the clip
+ * FIRST, so it is only true until the clip exists: once `audio_say` has spoken
+ * in a run, the model calls after it go without this block for the rest of the
+ * run (#748, `agents/pi-embedded-runner/run/attach-trailing-model-context.ts`),
+ * and the next run carries it again.
+ */
+export const SPEAK_BACK_STANDING_CONTEXT = [
+  "[Active conversation mode: Speak back]",
+  "Call audio_say once, first, with the exact reply wording, wait for it to finish, then write the same wording as ordinary text. Once audio_say has returned for this reply, do not call it again.",
+  "The audio-respond skill and audio_say tool are loaded for this mode.",
+].join("\n");
+
+/**
+ * The trailing context without the Speak back block, for the model calls after
+ * `audio_say` has spoken in this run. The trailing context joins its sections
+ * with a blank line and the block has none inside it, so the block is exactly
+ * one section, whatever spacing a neighbour leaves at its edge; every other
+ * section is kept byte for byte.
+ */
+export function withoutSpeakBackStandingContext(trailingContext: string): string {
+  return trailingContext
+    .split("\n\n")
+    .filter((section) => section.trim() !== SPEAK_BACK_STANDING_CONTEXT)
+    .join("\n\n");
+}
+
 /** Standing prompt line used on the first turn before a new session can persist its mode entry. */
 export function buildConversationModeContext(agentId: string, sessionKey: string): string | undefined {
   if (!isSpeakBackModeActive(agentId, sessionKey)) {
@@ -243,9 +270,5 @@ export function buildConversationModeContext(agentId: string, sessionKey: string
       "Speak back resumes after live voice ends if it remains enabled for this chat.",
     ].join("\n");
   }
-  return [
-    "[Active conversation mode: Speak back]",
-    "Call audio_say once, first, with the exact reply wording, wait for it to finish, then write the same wording as ordinary text. Once audio_say has returned for this reply, do not call it again.",
-    "The audio-respond skill and audio_say tool are loaded for this mode.",
-  ].join("\n");
+  return SPEAK_BACK_STANDING_CONTEXT;
 }

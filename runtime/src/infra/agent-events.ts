@@ -50,6 +50,14 @@ export type AgentRunContext = {
    */
   activeProvider?: string;
   activeModel?: string;
+  /**
+   * `audio_say` has spoken in this run (#748). Set by the embedded runner when
+   * the tool succeeds, and read on every later model call of the run, in this
+   * attempt or a fallback's, to leave Speak back's "call audio_say first" block
+   * out of the trailing context (`run/attach-trailing-model-context.ts`). Gone
+   * with the run's context, so the next run asks for its own clip.
+   */
+  speakBackSpoken?: boolean;
 };
 
 type AgentEventState = {

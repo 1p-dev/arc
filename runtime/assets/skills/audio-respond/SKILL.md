@@ -18,7 +18,7 @@ result, not model-written HTML, is the authority for when the player appears.
 
 ## Speak-back mode
 
-A typed conversation-mode entry says when Speak back is active. Whilst it is active, every webchat reply uses `audio_say`: decide the wording, make the tool call once, first, with exactly that text, wait for it to succeed, then write the same wording as ordinary reply text. Do not call it again for the same reply: a repeat of words already spoken answers `already_spoken` and makes no clip. A later mode-change entry saying Speak back is off ends this standing behaviour.
+A typed conversation-mode entry says when Speak back is active. Whilst it is active, every webchat reply uses `audio_say`: decide the wording, make the tool call once, first, with exactly that text, wait for it to succeed, then write the same wording as ordinary reply text. Do not call it again for the same reply. A later mode-change entry saying Speak back is off ends this standing behaviour.
 
 Live voice takes precedence. Whilst a `live-voice` mode is active, pause Speak
 back: do not call `audio_say` or create an inline player. Follow the

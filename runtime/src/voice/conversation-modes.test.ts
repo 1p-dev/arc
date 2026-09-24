@@ -80,7 +80,9 @@ import {
   shouldUseSpeakBackMode,
   SPEAK_BACK_MODE,
   SPEAK_BACK_SKILL,
+  SPEAK_BACK_STANDING_CONTEXT,
   SPEAK_BACK_TOOL,
+  withoutSpeakBackStandingContext,
 } from "./conversation-modes.js";
 
 let seq = 0;
@@ -170,6 +172,24 @@ describe("speak-back mode contract", () => {
         idempotencyKey: "mode:speak-back:off:act-off",
       }),
     );
+  });
+
+  it("drops exactly the Speak back block from a trailing context once the reply is spoken (#748)", () => {
+    const sessionKey = uniqueKey("drop");
+    entries.set(sessionKey, { sessionId: "s", conversationModes: ["speak-back"] });
+    const block = buildConversationModeContext("main", sessionKey)!;
+    expect(block).toBe(SPEAK_BACK_STANDING_CONTEXT);
+
+    const surfaces = "[Active surfaces: webchat]\nA line of its own.";
+    const jobs = '[Job "x" status: 1 pending]';
+    expect(withoutSpeakBackStandingContext([surfaces, block, jobs].join("\n\n"))).toBe([surfaces, jobs].join("\n\n"));
+    expect(withoutSpeakBackStandingContext(block)).toBe("");
+
+    // Live voice's precedence line is not the Speak back block: it stays.
+    hasActiveVoiceCall.mockReturnValue(true);
+    const paused = buildConversationModeContext("main", sessionKey)!;
+    expect(withoutSpeakBackStandingContext([surfaces, paused].join("\n\n"))).toBe([surfaces, paused].join("\n\n"));
+    hasActiveVoiceCall.mockReturnValue(false);
   });
 
   it("pins the two standing prompt lines", () => {
