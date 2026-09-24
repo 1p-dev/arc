@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import { describePermissionChange } from "../canon/exec-permission-modes.js";
 import { easyStatePath, resolveEasyAgentsDir, resolveEasyConfigPath } from "../canon/paths.js";
 import { analyzeShellCommand } from "./exec-approvals-analysis.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
@@ -100,8 +101,5 @@ export function describePermissionFileWrite(
   if (onlyViewers) {
     return null;
   }
-  return (
-    `exec refused: this command would change ${file}, and agents never change permissions, their own or another agent's. ` +
-    "Ask the operator: they change what an agent can run on its Permissions tab."
-  );
+  return `exec refused: ${describePermissionChange(file)}.`;
 }

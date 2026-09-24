@@ -12,11 +12,13 @@ import {
   PERMISSION_MODE_LABELS,
   PERMISSION_MODE_POLICIES,
   PERMISSION_MODES,
+  describePermissionChange,
   describeProgram,
   isEverydayProgram,
   isPermissionMode,
   isRecursiveForceDelete,
   mentionsRecursiveForceDelete,
+  permissionFileNamedBy,
 } from "./exec-permission-modes.js";
 
 const argv = (command: string) => command.split(" ");
@@ -149,5 +151,37 @@ describe("describeProgram", () => {
     expect(describeProgram("ffmpeg")).toEqual({ name: "ffmpeg", label: "FFmpeg", icon: "Film" });
     expect(describeProgram("rm")).toEqual({ name: "rm", label: "rm", icon: "Trash2" });
     expect(describeProgram("mytool")).toEqual({ name: "mytool", label: "mytool", icon: "SquareTerminal" });
+  });
+});
+
+describe("the permission files (section 9, decision 5)", () => {
+  it.each([
+    ["/home/u/.openclaw/exec-approvals.json", "the approvals file"],
+    ["exec-approvals.json", "the approvals file"],
+    ["C:\\Users\\u\\.openclaw\\Exec-Approvals.json", "the approvals file"],
+    ["/data/state/plugin-state.json", "the tool settings"],
+    ["/data/state/agents/nova/agent.json", "an agent's record"],
+    ["agents/nova/agent.json", "an agent's record"],
+    ["/data/state/jobs/orchestration.db", "the agents' tool groups"],
+    ["/data/state/jobs/orchestration.db-wal", "the agents' tool groups"],
+  ])("%s is %s", (filePath, label) => {
+    expect(permissionFileNamedBy(filePath)).toBe(label);
+  });
+
+  it.each([
+    "notes/agent.json",
+    "agents/nova/workspace/agent.json",
+    "my-exec-approvals.json",
+    "docs/plugin-state.md",
+    "orchestration.md",
+  ])("%s is not one", (filePath) => {
+    expect(permissionFileNamedBy(filePath)).toBeNull();
+  });
+
+  it("are refused in words that send the agent to the operator", () => {
+    expect(describePermissionChange("the approvals file")).toBe(
+      "this would change the approvals file, and agents never change permissions, their own or another agent's. " +
+        "Ask the operator: they change what an agent can run on its Permissions tab",
+    );
   });
 });

@@ -9,6 +9,7 @@
  */
 
 import { CONFIG_FILENAME, EASY_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
+import { describePermissionChange, permissionFileNamedBy } from "../../canon/exec-permission-modes.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 
@@ -147,6 +148,40 @@ function extractFilePath(event: any): string | undefined {
 }
 
 /**
+ * The tools that change a file, for the permission-file guard: the generic
+ * file tools, the patch tool and every workspace tool that writes, moves or
+ * deletes a file. Agents never change permissions (planning/exec-approvals/
+ * agent-permission-modes.md, section 9 and decision 5). The generic tools also
+ * meet the path policy (`infra/agent-protected-path.ts`), which knows where
+ * the files are; the workspace tools' paths are relative to a workspace root
+ * and never meet it, so this guard names the files by name for all of them.
+ */
+const PERMISSION_FILE_WRITE_TOOLS = new Set([
+  ...CONFIG_WRITE_TOOLS,
+  "apply_patch",
+  "workspace_move_file",
+  "workspace_delete_file",
+]);
+
+const PATCH_FILE_LINE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gmu;
+
+/** Every path a file-changing call names: its target, a move's destination, a patch's file lines. */
+function pathsChangedBy(event: unknown): string[] {
+  const params = (event as { params?: unknown } | null | undefined)?.params;
+  if (!params || typeof params !== "object") {
+    return [];
+  }
+  const { path, file_path, destinationPath, input } = params as Record<string, unknown>;
+  const paths = [path, file_path, destinationPath].filter((value): value is string => typeof value === "string");
+  if (typeof input === "string") {
+    for (const match of input.matchAll(PATCH_FILE_LINE)) {
+      paths.push(match[1].trim());
+    }
+  }
+  return paths;
+}
+
+/**
  * Runtime safety net -- blocks denied tools even if the config patch
  * didn't take effect (e.g. config was reloaded without the deny list).
  *
@@ -179,7 +214,21 @@ export function registerToolDenyHook(api: {
       };
     }
 
-    // Layer 2: file-level guards
+    // Layer 2: the permission files, in every mode
+    if (PERMISSION_FILE_WRITE_TOOLS.has(toolName)) {
+      for (const changed of pathsChangedBy(_event)) {
+        const file = permissionFileNamedBy(changed);
+        if (file) {
+          const refusal = describePermissionChange(file);
+          return {
+            block: true,
+            blockReason: `${refusal.charAt(0).toUpperCase()}${refusal.slice(1)}.`,
+          };
+        }
+      }
+    }
+
+    // Layer 3: file-level guards
     const guards = fileGuards.get(toolName);
     if (guards) {
       const filePath = extractFilePath(_event);

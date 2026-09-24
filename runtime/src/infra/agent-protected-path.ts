@@ -3,6 +3,7 @@ import type { FileHandle } from "node:fs/promises";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { describePermissionChange } from "../canon/exec-permission-modes.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import {
   resolveCanonicalConfigPath,
@@ -12,6 +13,7 @@ import {
 } from "../config/paths.js";
 import { resolveOrchestrationDbPath } from "../easy-db/orchestration-store-path.js";
 import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
+import { execApprovalsPathCandidates } from "./exec-approvals.js";
 import { sameFileIdentity } from "./file-identity.js";
 import {
   openFileWithinRoot,
@@ -78,6 +80,8 @@ type InternalProtectedPathSpec = Required<Pick<AgentProtectedPathSpec, "path" | 
   label: string;
   allowCapabilityDescendants: boolean;
   allowAgentWorkspaceDescendants: boolean;
+  /** Why the agent is refused, where there is more to say than "protected gateway path". */
+  reason?: string;
 };
 
 type ResolvedPathSpec = InternalProtectedPathSpec & {
@@ -127,6 +131,15 @@ function exactPathSpec(filePath: string, label: string): InternalProtectedPathSp
     allowCapabilityDescendants: false,
     allowAgentWorkspaceDescendants: false,
   };
+}
+
+/**
+ * A file permissions live in (planning/exec-approvals/agent-permission-modes.md,
+ * section 9 and decision 5): refused with the reason agents are given
+ * everywhere else, so the file tools and the shell say the same thing.
+ */
+function permissionFileSpec(filePath: string, label: string): InternalProtectedPathSpec {
+  return { ...exactPathSpec(filePath, label), reason: describePermissionChange(label) };
 }
 
 function treePathSpec(
@@ -247,6 +260,14 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(resolveOrchestrationDbPath({ stateDir }), "orchestration store"),
     ...sqlitePathSpecs(path.join(stateDir, "resource-monitor", "history.db"), "resource history store"),
     ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
+    // The approvals file wherever it may be (it follows the config home), and
+    // the per-agent tool settings. The agent records and the tool-group
+    // database are covered above, by the agents tree and the orchestration
+    // store.
+    ...execApprovalsPathCandidates({ env: params.env, homedir: params.homedir }).map((approvalsPath) =>
+      permissionFileSpec(approvalsPath, "the approvals file"),
+    ),
+    permissionFileSpec(path.join(stateDir, "plugin-state.json"), "the tool settings"),
     ...credentialLayout.allCredentialDirs.map((credentialDir) =>
       treePathSpec(credentialDir, "gateway credential store"),
     ),
@@ -600,7 +621,7 @@ export class AgentProtectedPathPolicy {
           capabilities: capabilities.map((capability) => capability.lexicalPath),
         })
       ) {
-        throw new AgentProtectedPathError(params.operation);
+        throw new AgentProtectedPathError(params.operation, spec.reason);
       }
 
       const canonicalBlocked = pathMatchesSpec(params.canonicalPath, spec.canonicalPath, spec.kind);
@@ -613,7 +634,7 @@ export class AgentProtectedPathPolicy {
           capabilities: capabilities.map((capability) => capability.canonicalPath),
         })
       ) {
-        throw new AgentProtectedPathError(params.operation);
+        throw new AgentProtectedPathError(params.operation, spec.reason);
       }
     }
   }

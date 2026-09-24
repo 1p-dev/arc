@@ -168,6 +168,68 @@ describe("tool-deny file guard: what stays allowed", () => {
   });
 });
 
+describe("tool-deny file guard: the permission files", () => {
+  // Agents never change permissions (planning/exec-approvals/
+  // agent-permission-modes.md, section 9 and decision 5). The file tools'
+  // path policy protects these by where they are; this guard catches them by
+  // name as well, for the workspace tools, whose paths are relative to a
+  // workspace root and never meet that policy.
+  const PERMISSION_FILES = [
+    "/home/node/.openclaw/exec-approvals.json",
+    "exec-approvals.json",
+    "/data/state/plugin-state.json",
+    "/data/state/agents/nova/agent.json",
+    "agents/nova/agent.json",
+    "/data/state/jobs/orchestration.db",
+  ];
+  const FILE_WRITE_TOOLS = [...WRITE_TOOLS, "workspace_delete_file", "workspace_move_file"];
+
+  it("blocks every file-writing tool on every permission file, and says to ask the operator", () => {
+    const call = installHook();
+    for (const tool of FILE_WRITE_TOOLS) {
+      for (const filePath of PERMISSION_FILES) {
+        const result = call(tool, { path: filePath });
+        expect(result?.block, `${tool} on ${filePath}`).toBe(true);
+        expect(result?.blockReason, `${tool} on ${filePath}`).toContain("agents never change permissions");
+        expect(result?.blockReason).toContain("Permissions tab");
+      }
+    }
+  });
+
+  it("blocks a move onto a permission file, not only a move of one", () => {
+    const call = installHook();
+    const result = call("workspace_move_file", {
+      path: "drafts/loose.json",
+      destinationPath: "exec-approvals.json",
+    });
+    expect(result?.block).toBe(true);
+  });
+
+  it("blocks a patch that names a permission file in any of its file lines", () => {
+    const call = installHook();
+    for (const line of [
+      "*** Add File: /home/node/.openclaw/exec-approvals.json",
+      "*** Update File: /data/state/plugin-state.json",
+      "*** Delete File: /data/state/agents/nova/agent.json",
+      "*** Update File: notes.json\n*** Move to: /home/node/.openclaw/exec-approvals.json",
+    ]) {
+      const input = `*** Begin Patch\n${line}\n+{}\n*** End Patch`;
+      expect(call("apply_patch", { input })?.block, line).toBe(true);
+    }
+    expect(
+      call("apply_patch", { input: "*** Begin Patch\n*** Add File: notes.md\n+hi\n*** End Patch" }),
+    ).toBeUndefined();
+  });
+
+  it("lets ordinary files with similar names through, and leaves reads alone", () => {
+    const call = installHook();
+    for (const filePath of ["notes/agent.json", "agents/nova/workspace/agent.json", "my-exec-approvals.json"]) {
+      expect(call("write", { path: filePath }), filePath).toBeUndefined();
+    }
+    expect(call("workspace_read_file", { path: "exec-approvals.json" })).toBeUndefined();
+  });
+});
+
 describe("tool-deny tool guard", () => {
   it("blocks every denied tool by name and names the plugin", () => {
     const call = installHook();
