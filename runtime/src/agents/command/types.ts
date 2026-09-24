@@ -150,8 +150,8 @@ export type AgentCommandOpts = {
    * text -- Fold summarising our own docs shipped chunks containing
    * "/model switch", which set a session model override of "switch" and
    * dispatched as anthropic/switch (live incident, 2026-06-12). The `agent`
-   * method sets false for every `remote_peer` turn, whose text is somebody
-   * else's words (`inputProvenanceAllowsCommands`, #773).
+   * method sets false for every turn whose text is somebody else's words: a
+   * `remote_peer` turn or an app's turn on /v1 (`inputProvenanceAllowsCommands`).
    */
   parseInlineDirectives?: boolean;
   /** Per-call stream param overrides (best-effort). */

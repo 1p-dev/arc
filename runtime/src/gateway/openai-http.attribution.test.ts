@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { resolveAttemptPromptOptions } from "../agents/pi-embedded-runner/run/attempt-prompt-isolation.js";
 import { endVoiceSession, startVoiceSession } from "../voice/sessions.js";
 import { agentCommand, createGatewaySuiteHarness, installGatewayTestHooks } from "./test-helpers.js";
 
@@ -28,10 +29,10 @@ const OPERATOR_CHAT = "agent:main:main";
 
 type Surface = "/v1/chat/completions" | "/v1/responses";
 
-function bodyFor(surface: Surface, extra: Record<string, unknown> = {}): unknown {
+function bodyFor(surface: Surface, extra: Record<string, unknown> = {}, text = "hello from a script"): unknown {
   return surface === "/v1/chat/completions"
-    ? { model: "easy:main", messages: [{ role: "user", content: "hello from a script" }], ...extra }
-    : { model: "easy:main", input: "hello from a script", ...extra };
+    ? { model: "easy:main", messages: [{ role: "user", content: text }], ...extra }
+    : { model: "easy:main", input: text, ...extra };
 }
 
 let harness: Awaited<ReturnType<typeof createGatewaySuiteHarness>>;
@@ -48,6 +49,7 @@ async function firstTurnOptions(
   surface: Surface,
   headers: Record<string, string> = {},
   body: Record<string, unknown> = {},
+  text?: string,
 ) {
   agentCommand.mockReset();
   agentCommand.mockResolvedValueOnce({ payloads: [{ text: "ok" }] } as never);
@@ -56,12 +58,18 @@ async function firstTurnOptions(
     // An empty User-Agent unless a case sends one: fetch's own ("node") would
     // otherwise name every app in this file.
     headers: { "content-type": "application/json", authorization: "Bearer secret", "user-agent": "", ...headers },
-    body: JSON.stringify(bodyFor(surface, body)),
+    body: JSON.stringify(bodyFor(surface, body, text)),
   });
   expect(res.status).toBe(200);
   await res.text();
   return (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0] as
-    | { sessionKey?: string; inputProvenance?: unknown; senderIsOwner?: boolean }
+    | {
+        sessionKey?: string;
+        inputProvenance?: unknown;
+        senderIsOwner?: boolean;
+        message?: string;
+        parseInlineDirectives?: boolean;
+      }
     | undefined;
 }
 
@@ -208,5 +216,45 @@ describe("the name an app gives itself on /v1", () => {
     );
     expect(options?.inputProvenance).toBeUndefined();
     expect(options?.senderIsOwner).toBe(true);
+  });
+});
+
+/**
+ * An app's text on /v1 is never a command (ruling of 2026-09-24): no inline
+ * directive (the endpoints never parse one) and no agent-library slash layer
+ * (`inputProvenanceAllowsCommands` answers no for both HTTP surfaces). The
+ * operator's live voice call is the control: its turn carries no provenance, so
+ * the slash layer stays on for it, as it was.
+ */
+describe("an app's text on /v1 is words, never a command", () => {
+  const TEXT = "/model other/model /skill:probe hello";
+
+  afterEach(() => {
+    endVoiceSession({ sessionKey: OPERATOR_CHAT });
+  });
+
+  it.each(["/v1/chat/completions", "/v1/responses"] as const)(
+    "%s: `/model x` and `/skill:y` reach the model as text",
+    async (surface) => {
+      const options = await firstTurnOptions(surface, { "x-easy-session-key": OPERATOR_CHAT }, {}, TEXT);
+      expect(options?.message).toContain(TEXT);
+      expect(options?.parseInlineDirectives).toBe(false);
+      expect(resolveAttemptPromptOptions({ inputProvenance: options?.inputProvenance as never, images: [] })).toEqual({
+        expandPromptTemplates: false,
+      });
+    },
+  );
+
+  it("the operator's voice turn still behaves as the operator's", async () => {
+    startVoiceSession({ sessionKey: OPERATOR_CHAT, agentId: "main" });
+    const options = await firstTurnOptions("/v1/chat/completions", { "x-easy-session-key": OPERATOR_CHAT }, {}, TEXT);
+    expect(options?.inputProvenance).toBeUndefined();
+    expect(options?.senderIsOwner).toBe(true);
+    // Unchanged: the endpoint never parsed inline directives, and the slash
+    // layer is on for the operator's own words.
+    expect(options?.parseInlineDirectives).toBe(false);
+    expect(
+      resolveAttemptPromptOptions({ inputProvenance: options?.inputProvenance as never, images: [] }),
+    ).toBeUndefined();
   });
 });

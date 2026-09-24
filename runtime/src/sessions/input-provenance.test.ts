@@ -79,12 +79,22 @@ describe("whose text may be a command (#773)", () => {
     ).toBe(true);
   });
 
-  // #772: an app on the OpenAI-compatible endpoints is named, not a peer. The
-  // endpoints keep their own rule (they never parse an inline directive), so the
-  // predicate answers as it did for these rows before they had provenance.
-  it("keeps today's answer for an app's turn on the API, which is not a peer", () => {
-    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openai-http" })).toBe(true);
-    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openresponses-http" })).toBe(true);
+  // An app on the OpenAI-compatible endpoints is somebody else speaking, like a
+  // peer (ruling of 2026-09-24): its text is never a command.
+  it("answers no for an app's turn on either API surface, named or not", () => {
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openai-http" })).toBe(false);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openresponses-http" })).toBe(false);
+    expect(
+      inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openai-http", app: { name: "Raycast" } }),
+    ).toBe(false);
+  });
+
+  // The operator's live voice call through those endpoints carries no
+  // provenance (`gateway/http-api-provenance.ts`), and the operator's own chat
+  // is `external_user` from webchat: both keep their commands.
+  it("still answers yes for the operator's voice turn and the operator's own chat", () => {
+    expect(inputProvenanceAllowsCommands(undefined)).toBe(true);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "webchat" })).toBe(true);
   });
 
   // #770: a flow is platform input, not a peer: named as the flow's, it keeps

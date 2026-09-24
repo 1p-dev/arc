@@ -55,6 +55,9 @@ const REMOTE_PEER: InputProvenance = {
 
 const OPERATOR: InputProvenance = { kind: "external_user", sourceChannel: "webchat" };
 
+/** An app's turn on `/v1/chat/completions`, as `gateway/http-api-provenance.ts` writes it. */
+const API_APP: InputProvenance = { kind: "external_user", sourceChannel: "openai-http", app: { name: "Raycast" } };
+
 const tempDirs: string[] = [];
 
 afterEach(() => {
@@ -95,7 +98,7 @@ function lastUserText(messages: ReadonlyArray<{ role?: string; content?: unknown
  * named `probe`: the user-level places the library discovers with no project
  * trust, as Easy's embedded resource loader leaves them on.
  */
-async function sendThroughRealPi(text: string, inputProvenance: InputProvenance): Promise<string> {
+async function sendThroughRealPi(text: string, inputProvenance: InputProvenance | undefined): Promise<string> {
   const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pi-slash-agent-"));
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pi-slash-cwd-"));
   tempDirs.push(agentDir, cwd);
@@ -156,5 +159,21 @@ describe("the agent library's slash layer and a remote peer's text (#773)", () =
   it("expands a prompt template for the operator, and never for a peer", async () => {
     expect(await sendThroughRealPi("/probe hello", OPERATOR)).toContain("PROBE TEMPLATE hello");
     expect(await sendThroughRealPi("/probe hello", REMOTE_PEER)).toBe("/probe hello");
+  });
+});
+
+// An app on /v1 is somebody else speaking too (ruling of 2026-09-24). The
+// operator's live voice call reaches the same endpoint with no provenance
+// (`gateway/http-api-provenance.ts`) and stays the operator's: it is the control.
+describe("the agent library's slash layer and an app's text on /v1", () => {
+  it("hands an app's `/skill:` and prompt template to the model as the words it sent", async () => {
+    expect(await sendThroughRealPi("/skill:probe hello", API_APP)).toBe("/skill:probe hello");
+    expect(
+      await sendThroughRealPi("/probe hello", { kind: "external_user", sourceChannel: "openresponses-http" }),
+    ).toBe("/probe hello");
+  });
+
+  it("still expands for the operator's voice turn, which carries no provenance", async () => {
+    expect(await sendThroughRealPi("/skill:probe hello", undefined)).toContain("PROBE SKILL BODY");
   });
 });

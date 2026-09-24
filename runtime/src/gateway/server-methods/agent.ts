@@ -447,9 +447,9 @@ export const agentHandlers: GatewayRequestHandlers = {
     // default classification is computed further down and decides nothing.
     const declaredInputProvenance = normalizeInputProvenance(request.inputProvenance);
     // WHETHER THIS TURN'S TEXT MAY BE A COMMAND: no inline directive for
-    // anybody but the operator. One rule for every `remote_peer`
-    // turn (an A2A peer, a public link's visitor, a file transfer's notice, a
-    // coding harness), owned by `inputProvenanceAllowsCommands` (#773).
+    // anybody but the operator. One rule for every `remote_peer` turn (an A2A
+    // peer, a public link's visitor, a file transfer's notice, a coding
+    // harness) and an app's turn on /v1, owned by `inputProvenanceAllowsCommands`.
     const textMayCommand = inputProvenanceAllowsCommands(declaredInputProvenance);
     // A CODING HARNESS'S TURN (planning/easy-mcp/README.md, "Harness
     // messages"): a `remote_peer` row the harness door wrote, dispatched by the

@@ -173,20 +173,27 @@ export function isRemotePeerInputProvenance(value: unknown): boolean {
  * An inline `/model` and the agent library's own slash layer (a `/skill:` or a
  * prompt template) each read a turn's text as an instruction to the runtime
  * rather than as words to the model. That is the operator's to do. (`/new` and
- * `/reset` are no command for anybody: operator ruling, 2026-09-24.) A `remote_peer` turn is somebody else speaking: a paired
- * instance, a public link's visitor, a file transfer's notice, or a coding
- * harness over MCP. Their text reaches the model exactly as they sent it, so
- * `/model x hello` from a peer is three words and switches nothing.
+ * `/reset` are no command for anybody: operator ruling, 2026-09-24.)
+ *
+ * Two kinds of turn are somebody else speaking, and their text reaches the model
+ * exactly as they sent it, so `/model x hello` from either is three words and
+ * switches nothing:
+ * - a `remote_peer` turn: a paired instance, a public link's visitor, a file
+ *   transfer's notice, or a coding harness over MCP;
+ * - an app's turn on the OpenAI-compatible endpoints (`/v1/chat/completions`,
+ *   `/v1/responses`), which is an app's words like any other app's (ruling of
+ *   2026-09-24). The operator's live voice call through those endpoints carries
+ *   no provenance, so it stays the operator's (`gateway/http-api-provenance.ts`).
  *
  * DECIDED BY WHO SPOKE, never by wording or by the connection's scope. And the
  * declaration is enough, with no door to prove it, because this only ever takes
  * something away: a turn that says it is somebody else's is taken at its word
  * for what it may not do. The owner writing privately in a chat another instance
- * opened is `external_user` (`A2A_HOSTED_OWNER_PROVENANCE`), so their commands
- * stand.
+ * opened is `external_user` (`A2A_HOSTED_OWNER_PROVENANCE`) from no HTTP
+ * surface, so their commands stand, as the operator's own chat's do.
  */
 export function inputProvenanceAllowsCommands(value: unknown): boolean {
-  return !isRemotePeerInputProvenance(value);
+  return !isRemotePeerInputProvenance(value) && !readHttpApiSourceChannel(value);
 }
 
 /** The author of a remote peer's message, for a reader that renders it. */
