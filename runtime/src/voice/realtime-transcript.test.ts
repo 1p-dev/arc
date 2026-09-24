@@ -20,6 +20,7 @@ vi.mock("../sessions/session-index-message.js", () => index);
 vi.mock("../agents/agent-scope.js", () => scope);
 
 const { appendRealtimeVoiceTranscript } = await import("./realtime-transcript.js");
+type RealtimeTranscriptLine = Parameters<typeof appendRealtimeVoiceTranscript>[0];
 
 const call = {
   agentId: "ada",
@@ -115,7 +116,9 @@ describe("a fast-voice call's transcript", () => {
       { role: "user", text: "hi", seq: -1 },
       { role: "user", text: "hi", seq: 1.5 },
     ]) {
-      expect(appendRealtimeVoiceTranscript({ ...line, ...(bad as never) })).toMatchObject({ reason: "invalid_line" });
+      expect(appendRealtimeVoiceTranscript({ ...line, ...bad } as RealtimeTranscriptLine)).toMatchObject({
+        reason: "invalid_line",
+      });
     }
     expect(sessions.getVoiceSession).not.toHaveBeenCalled();
   });
