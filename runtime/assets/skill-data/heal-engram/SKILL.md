@@ -29,7 +29,7 @@ Only the operator may clear a cooldown, resume a paused Memory Space or re-enabl
 Use the affected slug from `engram_status`, then inspect the narrowest relevant surface:
 
 - `memory_system_list`, `memory_system_get` and `memory_system_settings_get` for registration, enabled state, thresholds, paths and pending inbox work.
-- `context_search` for a Fold retrieval check. Use `fold_sources` and the `fold-api` skill when the binding or index is the suspected layer.
+- `context_search` with `raw: true` for a Fold retrieval check: raw mode shows what retrieval found, before a ranker could drop it. Use `fold_sources` and the `fold-api` skill when the binding or index is the suspected layer.
 - Workspace inspection tools for the registered root and its `README.md`, `READ.md`, `WRITE.md` and `system/access.json`. `READ.md` must describe when the Space applies, `WRITE.md` must name only usable intake paths and note guidance, and access must grant what the run needs.
 - Queue status, `lastScanAt` and `nextScanAt` from `engram_status` to distinguish a scheduled wait from a stalled run.
 
@@ -67,4 +67,4 @@ If a Space's Memory sits in a workspace you cannot reach, you cannot repair it f
 
 ## Verify
 
-Call `engram_status` again, re-read any repaired contract or binding, and run one narrow `context_search` when Fold was involved. An active cooldown may remain after the underlying fault is repaired; the operator decides whether to clear it or wait for automatic recovery.
+Call `engram_status` again, re-read any repaired contract or binding, and run one narrow `context_search` with `raw: true` when Fold was involved. An active cooldown may remain after the underlying fault is repaired; the operator decides whether to clear it or wait for automatic recovery.

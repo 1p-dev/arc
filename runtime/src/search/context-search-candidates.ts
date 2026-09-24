@@ -1,0 +1,756 @@
+/**
+ * Ranked context_search, step one: turn the fan-out's structured hits into the
+ * candidates a ranker reads (planning/context-search-ranking, "Candidate text
+ * per kind").
+ *
+ * Built from `UnifiedResult` and its `rank` facts, never from the formatted
+ * text raw mode prints. One builder per kind, then three passes: drop what the
+ * ranker cannot judge (a file with no matched text, a chat that matched only on
+ * its title), merge duplicates (one skill found three ways, one file found by
+ * Fold and by full-text search), and fill a fixed budget round-robin across
+ * sources so no source crowds out the rest.
+ *
+ * Everything here is pure: the orchestrator resolves the Fold and workspace
+ * roots (I/O) and hands them in.
+ */
+
+import path from "node:path";
+import { truncateForModel } from "../infra/truncate-for-model.js";
+import { toChatReference } from "../sessions/chat-reference.js";
+import { firstSentence, type UnifiedResult } from "./context-search-shared.js";
+
+// ---------------------------------------------------------------------------
+// Shape
+// ---------------------------------------------------------------------------
+
+export const CANDIDATE_KINDS = [
+  "skill",
+  "tool",
+  "toolset",
+  "template",
+  "agent",
+  "flow",
+  "trigger",
+  "chat",
+  "job",
+  "task",
+  "file",
+  "note",
+] as const;
+export type CandidateKind = (typeof CANDIDATE_KINDS)[number];
+
+export type Candidate = {
+  kind: CandidateKind;
+  /** Exactly what the next call takes: a skill or tool name, a chat reference,
+   *  `job:<id>`, a path with its lines. */
+  id: string;
+  /** One line for the calling agent. */
+  label: string;
+  /** What the ranker reads: markup removed, long parts clipped. */
+  text: string;
+  /** The strand that found it (`skills`, `fts5`, `fold:<slug>` ...). */
+  source: string;
+  /** Every strand that found it, once duplicates are merged. */
+  sources: string[];
+  /** Which queue of the round-robin budget it waits in. Toolsets ride the
+   *  tools strand but are their own source here, as they are in raw mode. */
+  budgetSource: string;
+  /** Identity for merging: a skill's name, an absolute file in Fold's path
+   *  space, an agent's id. */
+  skillName?: string;
+  fileKey?: string;
+  agentId?: string;
+  /** Fold hits: the slug the roots footer keys on. */
+  foldSlug?: string;
+};
+
+/** A hit that never became a candidate, for the drop log. */
+export type UnjudgeableHit = { kind: CandidateKind; id: string; source: string };
+
+export type CandidateRoots = {
+  /** Fold slug -> the root its relative file paths hang off (Fold's path space). */
+  foldRoots: ReadonlyMap<string, string>;
+  /** Workspace id -> its local root translated into Fold's path space. */
+  workspaceRoots: ReadonlyMap<string, string>;
+};
+
+// ---------------------------------------------------------------------------
+// Text
+// ---------------------------------------------------------------------------
+
+/** Longest part of any one candidate's text, before the whole is judged. */
+export const CANDIDATE_TEXT_LIMITS = {
+  /** Skills send their whole description (about 300 characters on average);
+   *  this only stops a pathological one. */
+  skillDescription: 1200,
+  toolDescription: 400,
+  summary: 400,
+  matchedText: 400,
+  chatMessage: 300,
+  label: 100,
+} as const;
+
+const INJECTED_METADATA_BLOCK = /^[^\n]*\(untrusted metadata\):\s*```[\w-]*\s*[\s\S]*?```[ \t]*\n?/gim;
+const LOCATOR_FIELD = /\b(?:aroundEntry|entryId|entryTs|seq|turnNo|lineage)=\S+/g;
+const LOCATOR_BRACKET = /\[(?:message_id|msg_id|entry_id|entryId|message id)\s*[:=][^\]]*\]/gi;
+
+/**
+ * Text as the ranker should read it: no `<mark>` highlights, no HTML comments,
+ * no `<chat-attachments>` JSON, no transcript locator fields, whitespace
+ * collapsed. The index's own `...` elisions stay, because they are true.
+ */
+export function cleanCandidateText(text: string | undefined): string {
+  if (!text) {
+    return "";
+  }
+  return text
+    .replace(/<chat-attachments>[\s\S]*?<\/chat-attachments>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(INJECTED_METADATA_BLOCK, " ")
+    .replace(/<\/?mark>/g, "")
+    .replace(LOCATOR_BRACKET, " ")
+    .replace(LOCATOR_FIELD, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function clip(text: string, limit: number, what: string): string {
+  return truncateForModel(text, limit, { what });
+}
+
+/** One line of at most about a hundred characters, for the calling agent. */
+export function candidateLabel(text: string): string {
+  return clip(text.replace(/\s+/g, " ").trim(), CANDIDATE_TEXT_LIMITS.label, "label");
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `26 Jul 2026` from an ISO date or an epoch (seconds or milliseconds). */
+export function formatCandidateDate(iso?: string, epoch?: number): string {
+  let ms = Number.NaN;
+  if (iso) {
+    ms = Date.parse(iso);
+  }
+  if (Number.isNaN(ms) && typeof epoch === "number" && Number.isFinite(epoch)) {
+    ms = epoch > 1e12 ? epoch : epoch * 1000;
+  }
+  if (Number.isNaN(ms)) {
+    return "";
+  }
+  const date = new Date(ms);
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+function hasHighlight(text: string | undefined): boolean {
+  return !!text && /<mark>/.test(text);
+}
+
+function sourceOf(result: UnifiedResult): string {
+  return result.provider.split("+", 1)[0] ?? result.provider;
+}
+
+function sourcesOf(result: UnifiedResult): string[] {
+  return [...new Set(result.provider.split("+").filter(Boolean))];
+}
+
+function foldSlugOf(source: string): string | undefined {
+  return source.startsWith("fold:") ? source.slice("fold:".length) : undefined;
+}
+
+function joinRoot(root: string | undefined, file: string): string | undefined {
+  if (!file) {
+    return undefined;
+  }
+  if (file.startsWith("/")) {
+    return path.posix.normalize(file);
+  }
+  return root ? path.posix.join(root, file) : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Query buckets
+// ---------------------------------------------------------------------------
+
+function resultIdentity(result: UnifiedResult): string {
+  // A Fold file is one file whichever chunk each query angle matched best.
+  const where = result.filePath ?? result.path;
+  return `${result.provider}\u0000${result.type ?? ""}\u0000${where}`;
+}
+
+/**
+ * The query buckets as one list: round-robin by rank across the angles, so
+ * each keeps its native order, and the first sighting of a hit wins. Raw
+ * mode's content merge is deliberately not used: two different jobs with the
+ * same long title are two jobs.
+ */
+export function mergeRankedBuckets(buckets: ReadonlyArray<readonly UnifiedResult[]>): UnifiedResult[] {
+  const out: UnifiedResult[] = [];
+  const seen = new Set<string>();
+  const longest = Math.max(0, ...buckets.map((bucket) => bucket.length));
+  for (let rank = 0; rank < longest; rank++) {
+    for (const bucket of buckets) {
+      const result = bucket[rank];
+      if (!result) {
+        continue;
+      }
+      const identity = resultIdentity(result);
+      if (seen.has(identity)) {
+        continue;
+      }
+      seen.add(identity);
+      out.push(result);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Builders, one per kind
+// ---------------------------------------------------------------------------
+
+type Built = { candidate: Candidate } | { unjudgeable: UnjudgeableHit } | null;
+
+function candidate(result: UnifiedResult, fields: Omit<Candidate, "source" | "sources" | "budgetSource">): Candidate {
+  const source = sourceOf(result);
+  return {
+    ...fields,
+    source,
+    sources: sourcesOf(result),
+    budgetSource: fields.kind === "toolset" ? "toolsets" : source,
+  };
+}
+
+function unjudgeable(result: UnifiedResult, kind: CandidateKind, id: string): Built {
+  return { unjudgeable: { kind, id, source: sourceOf(result) } };
+}
+
+function buildSkill(result: UnifiedResult): Built {
+  const name = result.rank?.name ?? result.path;
+  const description = cleanCandidateText(result.rank?.description ?? result.snippet);
+  if (!description) {
+    return unjudgeable(result, "skill", name);
+  }
+  return {
+    candidate: candidate(result, {
+      kind: "skill",
+      id: name,
+      label: candidateLabel(firstSentence(description)),
+      text: `${name}: ${clip(description, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
+      skillName: name,
+    }),
+  };
+}
+
+function buildTool(result: UnifiedResult): Built {
+  const name = result.rank?.name ?? result.path;
+  const description = cleanCandidateText(result.rank?.description ?? result.snippet);
+  if (!description) {
+    return unjudgeable(result, "tool", name);
+  }
+  return {
+    candidate: candidate(result, {
+      kind: "tool",
+      id: name,
+      label: candidateLabel(firstSentence(description)),
+      text: `${name}: ${clip(description, CANDIDATE_TEXT_LIMITS.toolDescription, "description")}`,
+    }),
+  };
+}
+
+function buildToolset(result: UnifiedResult): Built {
+  const id = result.rank?.name ?? result.path;
+  const description = cleanCandidateText(result.rank?.description);
+  const count = result.rank?.toolCount;
+  if (!description) {
+    return unjudgeable(result, "toolset", id);
+  }
+  const size = count === undefined ? "" : ` (${count} tools)`;
+  return {
+    candidate: candidate(result, {
+      kind: "toolset",
+      id,
+      label: candidateLabel(`${count === undefined ? "" : `${count} tools: `}${firstSentence(description)}`),
+      text: `${id}${size}: ${clip(description, CANDIDATE_TEXT_LIMITS.toolDescription, "description")}`,
+    }),
+  };
+}
+
+function buildFlow(result: UnifiedResult): Built {
+  const name = result.rank?.name ?? result.path;
+  const workspaceId = result.rank?.workspaceId;
+  const id = workspaceId ? `${name} ws:${workspaceId}` : name;
+  const description = cleanCandidateText(result.rank?.description);
+  const steps = (result.rank?.stepNames ?? []).map((step) => step.trim()).filter(Boolean);
+  if (!description && steps.length === 0) {
+    return unjudgeable(result, "flow", id);
+  }
+  const body = description || `steps: ${steps.join(", ")}`;
+  return {
+    candidate: candidate(result, {
+      kind: "flow",
+      id,
+      label: candidateLabel(
+        description ? firstSentence(description) : `flow with ${steps.length} steps: ${steps.join(", ")}`,
+      ),
+      text: `${name}: ${clip(body, CANDIDATE_TEXT_LIMITS.summary, "description")}`,
+    }),
+  };
+}
+
+function buildTrigger(result: UnifiedResult): Built {
+  const name = result.rank?.name ?? result.path;
+  const event = cleanCandidateText(result.rank?.event);
+  const workspace = result.rank?.workspaceId ? ` ws:${result.rank.workspaceId}` : "";
+  if (result.type === "provider") {
+    const id = `provider:${name}${workspace}`;
+    const description = cleanCandidateText(result.rank?.description);
+    const head = `${name}${event ? ` (${event} event provider)` : ""}`;
+    return {
+      candidate: candidate(result, {
+        kind: "trigger",
+        id,
+        label: candidateLabel(description ? firstSentence(description) : head),
+        text: description ? `${head}: ${clip(description, CANDIDATE_TEXT_LIMITS.summary, "description")}` : head,
+      }),
+    };
+  }
+  const id = `trigger:${name}${workspace}`;
+  if (!event) {
+    return unjudgeable(result, "trigger", id);
+  }
+  return {
+    candidate: candidate(result, {
+      kind: "trigger",
+      id,
+      label: candidateLabel(`${event} starts flow ${name}`),
+      text: `trigger on ${event}, starts flow ${name}`,
+    }),
+  };
+}
+
+function buildAgent(result: UnifiedResult): Built {
+  const agentId = result.rank?.name ?? result.path;
+  if (result.provider.startsWith("fts5")) {
+    const title = cleanCandidateText(result.rank?.title);
+    const matched = cleanCandidateText(result.rank?.matchedText);
+    if (!matched && !title) {
+      return unjudgeable(result, "agent", agentId);
+    }
+    const head = title && title !== agentId ? `${title} (${agentId})` : agentId;
+    return {
+      candidate: candidate(result, {
+        kind: "agent",
+        id: agentId,
+        label: candidateLabel(matched ? `${title || agentId}: ${firstSentence(matched)}` : head),
+        text: matched ? `${head}: ${clip(matched, CANDIDATE_TEXT_LIMITS.matchedText, "excerpt")}` : head,
+        agentId,
+      }),
+    };
+  }
+  const displayName = cleanCandidateText(result.rank?.displayName) || agentId;
+  const domain = cleanCandidateText(result.rank?.domain);
+  const strengths = cleanCandidateText(result.rank?.description);
+  const head = `${displayName}${domain ? ` (${domain})` : ""}`;
+  return {
+    candidate: candidate(result, {
+      kind: "agent",
+      id: agentId,
+      label: candidateLabel(strengths ? `${displayName}: ${firstSentence(strengths)}` : head),
+      text: strengths ? `${head}: ${clip(strengths, CANDIDATE_TEXT_LIMITS.summary, "description")}` : head,
+      agentId,
+    }),
+  };
+}
+
+function buildTemplate(result: UnifiedResult): Built {
+  const id = result.rank?.name;
+  if (!id) {
+    // The verbose zero-hit catalogue listing is a page, not a template.
+    return null;
+  }
+  const names = [...new Set([result.rank?.displayName, result.rank?.title].map(cleanCandidateText).filter(Boolean))];
+  const category = cleanCandidateText(result.rank?.category);
+  const sentence = firstSentence(cleanCandidateText(result.rank?.description));
+  const head = `${names.join(", ") || id}${category ? ` (${category})` : ""}`;
+  return {
+    candidate: candidate(result, {
+      kind: "template",
+      id,
+      label: candidateLabel(sentence ? `${head}: ${sentence}` : head),
+      text: sentence ? `${head}: ${clip(sentence, CANDIDATE_TEXT_LIMITS.summary, "sentence")}` : head,
+    }),
+  };
+}
+
+/**
+ * A Fold hit. Its identifier is the absolute path with its lines when the
+ * source's root is known (the same root raw mode prints under "Roots"), so a
+ * ranked row reads directly; otherwise the relative path Fold returned.
+ */
+function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
+  const source = sourceOf(result);
+  const foldSlug = foldSlugOf(source);
+  const kind: CandidateKind = result.filePath ? "file" : "note";
+  const filePath = result.filePath ?? "";
+  const fileKey = filePath ? joinRoot(foldSlug ? roots.foldRoots.get(foldSlug) : undefined, filePath) : undefined;
+  const lines = filePath && result.path.startsWith(filePath) ? result.path.slice(filePath.length) : "";
+  const id = fileKey ? `${fileKey}${lines}` : result.path;
+  const title = cleanCandidateText(result.rank?.title);
+  const summary = cleanCandidateText(result.rank?.description ?? result.snippet);
+  if (!summary && !title) {
+    return unjudgeable(result, kind, id);
+  }
+  const sections = (result.rank?.sectionTitles ?? []).map(cleanCandidateText).filter(Boolean);
+  const head = filePath ? `${result.path}${title ? ` ${title}` : ""}` : title || result.path;
+  const text =
+    `${head}: ${clip(summary || title, CANDIDATE_TEXT_LIMITS.summary, "summary")}` +
+    (sections.length > 0 ? ` Sections: ${sections.join("; ")}` : "");
+  const skillName =
+    path.posix.basename(filePath) === "SKILL.md" ? path.posix.basename(path.posix.dirname(filePath)) : "";
+  return {
+    candidate: candidate(result, {
+      kind,
+      id,
+      label: candidateLabel(title || firstSentence(summary)),
+      text,
+      ...(foldSlug ? { foldSlug } : {}),
+      ...(fileKey ? { fileKey } : {}),
+      ...(skillName && skillName !== "." ? { skillName } : {}),
+    }),
+  };
+}
+
+function buildJobOrTask(result: UnifiedResult, kind: "job" | "task"): Built {
+  const id = result.path;
+  const title = cleanCandidateText(result.rank?.title);
+  const matched = cleanCandidateText(result.rank?.matchedText);
+  if (!title && !matched) {
+    return unjudgeable(result, kind, id);
+  }
+  const status = result.rank?.status ? ` [${result.rank.status}]` : "";
+  const head = `${title || id}${status}`;
+  return {
+    candidate: candidate(result, {
+      kind,
+      id,
+      label: candidateLabel(head),
+      text: matched ? `${head}: ${clip(matched, CANDIDATE_TEXT_LIMITS.matchedText, "excerpt")}` : head,
+    }),
+  };
+}
+
+function buildWorkspaceFile(result: UnifiedResult, roots: CandidateRoots): Built {
+  const workspaceId = result.rank?.workspaceId;
+  const workspacePath = result.rank?.workspacePath ?? "";
+  const id = result.path;
+  // The indexed body opens with the file's own path; a highlight there means
+  // the name matched, not the content. What is left must carry a match.
+  const lines = (result.rank?.matchedText ?? "").split("\n");
+  if (lines.length > 0 && workspacePath && cleanCandidateText(lines[0]) === workspacePath) {
+    lines.shift();
+  }
+  const rest = lines.join("\n");
+  const matched = cleanCandidateText(rest);
+  if (!hasHighlight(rest) || !matched) {
+    return unjudgeable(result, "file", id);
+  }
+  const fileKey = workspaceId ? joinRoot(roots.workspaceRoots.get(workspaceId), workspacePath) : undefined;
+  return {
+    candidate: candidate(result, {
+      kind: "file",
+      id,
+      label: candidateLabel(`${workspacePath || id}: ${matched}`),
+      text: `${workspacePath || id}: ${clip(matched, CANDIDATE_TEXT_LIMITS.matchedText, "excerpt")}`,
+      ...(fileKey ? { fileKey } : {}),
+    }),
+  };
+}
+
+function buildFtsSkill(result: UnifiedResult): Built {
+  const name = result.rank?.name ?? result.path.replace(/^skill:/, "");
+  const matched = cleanCandidateText(result.rank?.matchedText);
+  if (!matched) {
+    return unjudgeable(result, "skill", name);
+  }
+  return {
+    candidate: candidate(result, {
+      kind: "skill",
+      id: name,
+      label: candidateLabel(firstSentence(matched)),
+      text: `${name}: ${clip(matched, CANDIDATE_TEXT_LIMITS.skillDescription, "description")}`,
+      skillName: name,
+    }),
+  };
+}
+
+/**
+ * One chat, from every full-text row it matched: its title, the date and up
+ * to two matched messages as `role: text`. A message counts only when the
+ * index highlighted a match in its own text; a chat with none matched only on
+ * its title and is dropped (decision 11).
+ */
+function buildChat(rows: UnifiedResult[]): Built {
+  const first = rows[0];
+  const sessionKey = first.session!.sessionKey;
+  const title =
+    cleanCandidateText(rows.find((row) => row.session?.sessionTitle)?.session?.sessionTitle) || "Untitled chat";
+  const messages = rows
+    .filter(
+      (row) =>
+        (row.type === "session_message" || row.type === "compaction_report") && hasHighlight(row.rank?.matchedText),
+    )
+    .map((row) => ({
+      role: row.type === "compaction_report" ? "summary" : (row.session?.role ?? "message"),
+      text: cleanCandidateText(row.rank?.matchedText),
+      entryId: row.session?.entryId,
+      date: formatCandidateDate(row.rank?.createdAt, row.session?.entryTs),
+    }))
+    .filter((message) => message.text)
+    .slice(0, 2);
+  if (messages.length === 0) {
+    return { unjudgeable: { kind: "chat", id: toChatReference(sessionKey), source: sourceOf(first) } };
+  }
+  const date = messages[0].date || formatCandidateDate(first.rank?.updatedAt ?? first.rank?.createdAt);
+  const head = `"${title}"${date ? ` (${date})` : ""}`;
+  const sources = [...new Set(rows.flatMap(sourcesOf))];
+  return {
+    candidate: {
+      kind: "chat",
+      id: toChatReference(sessionKey, messages[0].entryId),
+      label: candidateLabel(`${head}: "${messages[0].text}"`),
+      text: `${head}: ${messages
+        .map((message) => `${message.role}: ${clip(message.text, CANDIDATE_TEXT_LIMITS.chatMessage, "message")}`)
+        .join(" / ")}`,
+      source: sourceOf(first),
+      sources,
+      budgetSource: sourceOf(first),
+    },
+  };
+}
+
+function buildOne(result: UnifiedResult, roots: CandidateRoots): Built {
+  const source = sourceOf(result);
+  if (source.startsWith("fold:") || source === "fold") {
+    return buildFold(result, roots);
+  }
+  switch (source) {
+    case "skills":
+      return buildSkill(result);
+    case "tools":
+      return result.type === "toolset" ? buildToolset(result) : buildTool(result);
+    case "flows":
+      return buildFlow(result);
+    case "triggers":
+      return buildTrigger(result);
+    case "agents":
+      return buildAgent(result);
+    case "forge_templates":
+      return buildTemplate(result);
+    case "fts5":
+      switch (result.type) {
+        case "job":
+          return buildJobOrTask(result, "job");
+        case "task":
+          return buildJobOrTask(result, "task");
+        case "workspace_file":
+          return buildWorkspaceFile(result, roots);
+        case "agent":
+          return buildAgent(result);
+        case "skill":
+          return buildFtsSkill(result);
+        default:
+          return null;
+      }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Every hit, in the fan-out's order, as a candidate or as a drop. Full-text
+ * rows of one chat become one candidate, placed where the chat's first row was.
+ */
+export function buildCandidates(
+  results: readonly UnifiedResult[],
+  roots: CandidateRoots,
+): { candidates: Candidate[]; unjudgeable: UnjudgeableHit[] } {
+  const candidates: Candidate[] = [];
+  const dropped: UnjudgeableHit[] = [];
+  const chats = new Map<string, UnifiedResult[]>();
+  for (const result of results) {
+    const sessionKey = result.session?.sessionKey;
+    if (sessionKey && sourceOf(result) === "fts5") {
+      const rows = chats.get(sessionKey);
+      if (rows) {
+        rows.push(result);
+      } else {
+        chats.set(sessionKey, [result]);
+      }
+    }
+  }
+  const placedChats = new Set<string>();
+  const take = (built: Built) => {
+    if (!built) {
+      return;
+    }
+    if ("candidate" in built) {
+      candidates.push(built.candidate);
+    } else {
+      dropped.push(built.unjudgeable);
+    }
+  };
+  for (const result of results) {
+    const sessionKey = result.session?.sessionKey;
+    if (sessionKey && sourceOf(result) === "fts5") {
+      if (!placedChats.has(sessionKey)) {
+        placedChats.add(sessionKey);
+        take(buildChat(chats.get(sessionKey)!));
+      }
+      continue;
+    }
+    take(buildOne(result, roots));
+  }
+  return { candidates, unjudgeable: dropped };
+}
+
+// ---------------------------------------------------------------------------
+// Duplicates
+// ---------------------------------------------------------------------------
+
+/** Lower wins. The skills catalogue's row carries the whole description and
+ *  the name skills_load takes; the full-text row and Fold's copy of the file
+ *  are the same skill seen from further away. */
+function skillPriority(candidate: Candidate): number {
+  if (candidate.source === "skills") {
+    return 0;
+  }
+  return candidate.kind === "skill" ? 1 : 2;
+}
+
+/** Fold's row carries a summary and a line range; the full-text row only a path. */
+function filePriority(candidate: Candidate): number {
+  return candidate.source.startsWith("fold:") ? 0 : 1;
+}
+
+/** The agent registry's row carries the domain and strengths. */
+function agentPriority(candidate: Candidate): number {
+  return candidate.source === "agents" ? 0 : 1;
+}
+
+function mergeGroups(
+  candidates: Candidate[],
+  keyOf: (candidate: Candidate) => string | undefined,
+  priority: (candidate: Candidate) => number,
+  groupQualifies: (group: readonly Candidate[]) => boolean = () => true,
+): Candidate[] {
+  const groups = new Map<string, Candidate[]>();
+  for (const candidate of candidates) {
+    const key = keyOf(candidate);
+    if (!key) {
+      continue;
+    }
+    const group = groups.get(key);
+    if (group) {
+      group.push(candidate);
+    } else {
+      groups.set(key, [candidate]);
+    }
+  }
+  const losers = new Set<Candidate>();
+  const winners = new Map<Candidate, Candidate>();
+  for (const group of groups.values()) {
+    if (group.length < 2 || !groupQualifies(group)) {
+      continue;
+    }
+    const winner = group.toSorted((a, b) => priority(a) - priority(b))[0];
+    const sources = [...new Set(group.flatMap((candidate) => candidate.sources))];
+    winners.set(winner, { ...winner, sources });
+    for (const candidate of group) {
+      if (candidate !== winner) {
+        losers.add(candidate);
+      }
+    }
+  }
+  return candidates
+    .filter((candidate) => !losers.has(candidate))
+    .map((candidate) => winners.get(candidate) ?? candidate);
+}
+
+/**
+ * One candidate per thing (decision 12). A skill found by the skills catalogue,
+ * as a full-text `skill:` row and as its SKILL.md under Fold is one skill, and
+ * the catalogue's row wins. A file found by Fold and by full-text search is one
+ * file when both resolve to the same absolute path, and Fold's row wins. An
+ * agent found by the registry and the full-text index is one agent. The winner
+ * keeps its own place in its own source's order and carries every source.
+ */
+export function mergeDuplicateCandidates(candidates: readonly Candidate[]): Candidate[] {
+  let merged = mergeGroups(
+    [...candidates],
+    (candidate) => (candidate.kind === "skill" || candidate.kind === "file" ? candidate.skillName : undefined),
+    skillPriority,
+    // Two SKILL.md files that share a folder name are two files; they fold
+    // into a skill only when the skill itself was found.
+    (group) => group.some((candidate) => candidate.kind === "skill"),
+  );
+  merged = mergeGroups(
+    merged,
+    (candidate) => (candidate.kind === "file" ? candidate.fileKey : undefined),
+    filePriority,
+  );
+  merged = mergeGroups(
+    merged,
+    (candidate) => (candidate.kind === "agent" ? candidate.agentId : undefined),
+    agentPriority,
+  );
+  return merged;
+}
+
+// ---------------------------------------------------------------------------
+// Budget
+// ---------------------------------------------------------------------------
+
+/**
+ * Fill the budget round-robin across sources, each source in its own native
+ * order and never more than `perSource` from one (decision 10: 15 per source,
+ * 40 in all). Whatever does not fit is returned, for the drop log.
+ */
+export function fillCandidateBudget(
+  candidates: readonly Candidate[],
+  perSource: number,
+  total: number,
+): { sent: Candidate[]; overBudget: Candidate[] } {
+  const queues = new Map<string, Candidate[]>();
+  const overBudget: Candidate[] = [];
+  for (const candidate of candidates) {
+    const queue = queues.get(candidate.budgetSource) ?? [];
+    if (queue.length >= perSource) {
+      overBudget.push(candidate);
+      continue;
+    }
+    queue.push(candidate);
+    queues.set(candidate.budgetSource, queue);
+  }
+  const sent: Candidate[] = [];
+  const lanes = [...queues.values()];
+  for (let round = 0; sent.length < total && lanes.some((lane) => lane.length > round); round++) {
+    for (const lane of lanes) {
+      if (sent.length >= total) {
+        break;
+      }
+      const next = lane[round];
+      if (next) {
+        sent.push(next);
+      }
+    }
+  }
+  const sentSet = new Set(sent);
+  for (const lane of lanes) {
+    for (const candidate of lane) {
+      if (!sentSet.has(candidate)) {
+        overBudget.push(candidate);
+      }
+    }
+  }
+  return { sent, overBudget };
+}

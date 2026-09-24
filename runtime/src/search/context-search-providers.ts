@@ -42,10 +42,13 @@ import {
   FOLD_RAW_FETCH,
   FOLD_SNIPPET_LENGTH,
   MAX_SESSION_RESULTS_PER_CHAT,
+  RankFacts,
   SessionSearchLocator,
   SourceNotSearchedError,
   UnifiedResult,
+  firstSentence,
   projectScopeIncludesRuntimeHit,
+  stripHighlight,
   truncate,
   MAX_SKILLS_LIMIT,
 } from "./context-search-shared.js";
@@ -124,6 +127,7 @@ export async function searchFts5(
         path,
         snippet,
         ...(session ? { session } : {}),
+        rank: buildFts5RankFacts(hit, docType),
       } as UnifiedResult;
     })
     .filter((r): r is UnifiedResult => r !== null);
@@ -139,10 +143,12 @@ export async function searchSkillsProvider(
   hintedSkills?: Set<string>,
   projectId?: string,
   agentId?: string,
+  /** Raw mode's ceiling is MAX_SKILLS_LIMIT; ranked mode passes its own. */
+  ceiling: number = MAX_SKILLS_LIMIT,
 ): Promise<UnifiedResult[]> {
   const results = await searchSkills(
     keywords,
-    Math.min(limit, MAX_SKILLS_LIMIT),
+    Math.min(limit, ceiling),
     workspaceDir,
     agentRole ?? undefined,
     hintedSkills,
@@ -160,6 +166,7 @@ export async function searchSkillsProvider(
     // and forces a wasteful skills_load round-trip just to read what would
     // have decided the call. Show the full text; whitespace still collapsed.
     snippet: (s.description ?? "").replace(/\s+/g, " ").trim(),
+    rank: { name: s.name, description: s.description ?? "" },
   }));
 }
 
@@ -184,6 +191,7 @@ export function toolsetResults(keywords: string): UnifiedResult[] {
     type: "toolset",
     path: set.id,
     snippet: `${set.tools.length} tools -- ${truncate(set.description, 180)}`,
+    rank: { name: set.id, description: set.description, toolCount: set.tools.length },
   }));
 }
 
@@ -195,6 +203,7 @@ export async function searchToolsProvider(keywords: string, limit: number): Prom
       type: t.source, // "plugin" | "openclaw"
       path: t.name,
       snippet: truncate(t.description, 200),
+      rank: { name: t.name, description: t.description },
     })),
     ...toolsetResults(keywords),
   ];
@@ -255,6 +264,12 @@ export async function searchFlowsProvider(
         type: "flow",
         path: `${f.name}${callTag} [${scope}${wsTag}] -> ${f.path}`,
         snippet: truncate(f.description || fallbackSnippet, 220),
+        rank: {
+          name: f.name,
+          description: f.description,
+          stepNames: f.stepNames,
+          ...(f.workspaceId ? { workspaceId: f.workspaceId } : {}),
+        },
       };
     });
 }
@@ -292,6 +307,7 @@ export async function searchTriggersProvider(
         score: h.score,
         path: `provider:${h.name} [${h.providerKind}|${h.state}|${wsTag}]${errTag}`,
         snippet,
+        rank: { name: h.name, description: h.description, event: h.providerKind, workspaceId: h.workspaceId },
       };
     }
     // trigger subscription
@@ -304,6 +320,7 @@ export async function searchTriggersProvider(
       score: h.score,
       path: `trigger:${h.flowName} [${h.state}|${wsTag}]${fireTag}${errTag}`,
       snippet,
+      rank: { name: h.flowName, event: `${h.triggerType} ${h.binding}`.trim(), workspaceId: h.workspaceId },
     };
   });
 }
@@ -372,6 +389,12 @@ export async function searchAgentsProvider(
       score,
       path: `${label} ${domain} (${p.agentId})`,
       snippet: desc,
+      rank: {
+        name: p.agentId,
+        displayName: label,
+        domain: p.domain,
+        description: p.strengths || p.description || "",
+      },
     };
   });
 }
@@ -415,6 +438,13 @@ export async function searchForgeTemplatesProvider(
   return results.map(({ template: t, score }) => {
     const namePart = t.name && t.name !== t.title ? `${t.name}, ${t.title}` : t.title || t.name;
     const path = t.category ? `${namePart} (${t.category.toLowerCase()})` : namePart;
+    const rank: RankFacts = {
+      name: t.id,
+      ...(t.name ? { displayName: t.name } : {}),
+      ...(t.title ? { title: t.title } : {}),
+      ...(t.category ? { category: t.category } : {}),
+      description: t.description || "",
+    };
 
     // Verbose: the full catalogue section (multi-line markdown) -- the Forge
     // matching flow reasons over these instead of a retired CATALOGUE.md read.
@@ -425,6 +455,7 @@ export async function searchForgeTemplatesProvider(
         score,
         path: truncate(path, 120),
         snippet: renderTemplateSection(t),
+        rank,
       };
     }
 
@@ -442,6 +473,7 @@ export async function searchForgeTemplatesProvider(
       score,
       path: truncate(path, 120),
       snippet: truncate(snippet, 380),
+      rank,
     };
   });
 }
@@ -476,18 +508,6 @@ export function toRfc3339(value?: string): string | undefined {
     return new Date(v.length > 10 ? n : n * 1000).toISOString();
   }
   return v; // already RFC 3339 (or unknown) -> pass through
-}
-
-export function firstSentence(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (!clean) {
-    return "";
-  }
-  const dot = clean.search(/[.!?](\s|$)/);
-  if (dot === -1) {
-    return clean;
-  }
-  return clean.slice(0, dot + 1);
 }
 
 /** Format a Fold hit's line span as a `:start-end` (or `:start`) suffix. */
@@ -572,6 +592,12 @@ export function describeUnavailableFoldSource(source: ContextSource, now: number
   );
 }
 
+/** How far one Fold source may reach before banding trims it. Raw mode uses
+ *  FOLD_RAW_FETCH and FOLD_HARD_CEILING; ranked mode passes its own. */
+export type FoldCeilings = { rawFetch: number; hardCeiling: number };
+
+export const RAW_FOLD_CEILINGS: FoldCeilings = { rawFetch: FOLD_RAW_FETCH, hardCeiling: FOLD_HARD_CEILING };
+
 export async function searchFoldSource(
   source: ContextSource,
   query: string,
@@ -579,6 +605,7 @@ export async function searchFoldSource(
   after?: string,
   before?: string,
   gateOpts?: GateRunOptions,
+  ceilings: FoldCeilings = RAW_FOLD_CEILINGS,
 ): Promise<UnifiedResult[]> {
   // Every refusal below THROWS rather than returning an empty array. An empty
   // array from here is the answer "Fold has nothing for that query", and a
@@ -604,7 +631,7 @@ export async function searchFoldSource(
   }
 
   // Fetch generously, then band-trim
-  const fetchLimit = Math.max(FOLD_RAW_FETCH, softCap);
+  const fetchLimit = Math.max(ceilings.rawFetch, softCap);
   const searchParams: { query: string; limit: number; after?: string; before?: string } = { query, limit: fetchLimit };
   // Fold's search API requires RFC 3339 datetimes; a bare date 422s. Normalise here (the
   // FTS5 path handles bare dates itself, so it is left untouched).
@@ -640,6 +667,9 @@ export async function searchFoldSource(
       })
       .filter((s) => s.range);
 
+    const sectionTitles = (r.related_sections ?? [])
+      .map((s) => s.title?.trim() ?? "")
+      .filter((title): title is string => title.length > 0);
     return {
       provider: `fold:${slug}`,
       score: r.combined_score ?? r.score,
@@ -649,19 +679,21 @@ export async function searchFoldSource(
       ...(r.line_start != null ? { lineStart: r.line_start } : {}),
       ...(r.line_end != null ? { lineEnd: r.line_end } : {}),
       ...(sections.length > 0 ? { sections } : {}),
+      rank: {
+        ...(r.title ? { title: r.title } : {}),
+        description: r.content || r.snippet || "",
+        ...(r.created_at ? { createdAt: r.created_at } : {}),
+        ...(sectionTitles.length > 0 ? { sectionTitles } : {}),
+      },
     };
   });
 
-  return bandTrim(mapped, softCap);
+  return bandTrim(mapped, softCap, ceilings.hardCeiling);
 }
 
 // ---------------------------------------------------------------------------
 // FTS5 path + snippet builders
 // ---------------------------------------------------------------------------
-
-export function stripHighlight(s: string): string {
-  return s.replace(/<\/?mark>/g, "");
-}
 
 export function nonEmptyHitString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -700,6 +732,43 @@ export function buildFts5SessionLocator(
     ...(seq !== undefined ? { seq } : {}),
     ...(lineage ? { lineage } : {}),
     ...(turnNo !== undefined ? { turnNo } : {}),
+  };
+}
+
+/**
+ * The facts ranked mode reads off a full-text hit. The matched text is the
+ * index's own match-centred snippet (`_formatted.body`, or the legacy top-level
+ * `hl_body`), never the title: buildFts5Snippet shows a job's, task's or
+ * file's title in preference to it, which is what sent files to the ranker as
+ * bare paths. Raw mode keeps that rendering; this is the ranked half.
+ */
+export function buildFts5RankFacts(hit: Record<string, unknown>, docType: string): RankFacts {
+  const formatted = (hit._formatted as Record<string, unknown> | undefined) ?? {};
+  const matchedText = nonEmptyHitString(hit.hl_body) ?? nonEmptyHitString(formatted.body);
+  const title = nonEmptyHitString(hit.title);
+  const tags = Array.isArray(hit.tags) ? hit.tags.filter((tag): tag is string => typeof tag === "string") : [];
+  // Job and task documents carry their status as the second tag
+  // (`["job", status]`, `["task", status, assignee]`, search-documents.ts).
+  const status = (docType === "job" || docType === "task") && tags[0] === docType ? tags[1] : undefined;
+  const name =
+    docType === "skill"
+      ? nonEmptyHitString(hit.skill_key)
+      : docType === "agent"
+        ? (nonEmptyHitString(hit.source_id) ?? nonEmptyHitString(hit.agent_id))
+        : undefined;
+  const createdAt = nonEmptyHitString(hit.message_created_at) ?? nonEmptyHitString(hit.created_at);
+  const updatedAt = nonEmptyHitString(hit.updated_at);
+  const workspaceId = nonEmptyHitString(hit.workspace_id);
+  const workspacePath = nonEmptyHitString(hit.workspace_path);
+  return {
+    ...(name ? { name } : {}),
+    ...(matchedText ? { matchedText } : {}),
+    ...(title ? { title } : {}),
+    ...(status ? { status } : {}),
+    ...(createdAt ? { createdAt } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(workspaceId ? { workspaceId } : {}),
+    ...(workspacePath ? { workspacePath } : {}),
   };
 }
 
@@ -839,7 +908,11 @@ export function buildFts5Snippet(hit: Record<string, unknown>, docType: string):
  *
  * Results without scores are placed in their own band at the end.
  */
-export function bandTrim(results: UnifiedResult[], softCap: number): UnifiedResult[] {
+export function bandTrim(
+  results: UnifiedResult[],
+  softCap: number,
+  hardCeiling: number = FOLD_HARD_CEILING,
+): UnifiedResult[] {
   if (results.length === 0) {
     return results;
   }
@@ -852,7 +925,7 @@ export function bandTrim(results: UnifiedResult[], softCap: number): UnifiedResu
   scored.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 
   if (scored.length === 0) {
-    return unscored.slice(0, Math.min(softCap, FOLD_HARD_CEILING));
+    return unscored.slice(0, Math.min(softCap, hardCeiling));
   }
 
   // Group into bands: new band when gap > FOLD_BAND_WIDTH
@@ -872,7 +945,7 @@ export function bandTrim(results: UnifiedResult[], softCap: number): UnifiedResu
 
   // Return complete bands until the soft cap; a band may overrun it by the
   // slack, never more, and never past the hard ceiling.
-  const hardCap = Math.min(softCap + FOLD_BAND_SLACK, FOLD_HARD_CEILING);
+  const hardCap = Math.min(softCap + FOLD_BAND_SLACK, hardCeiling);
   const out: UnifiedResult[] = [];
   for (const band of bands) {
     if (out.length >= softCap) {

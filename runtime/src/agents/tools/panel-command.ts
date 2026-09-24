@@ -91,7 +91,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       'Forge commands steer the read-only agent CATALOGUE (open it with `panel.open` tool="forge"; two modes, ' +
       "gallery = browsing tiles, preview = one tile, both read-only). Creation happens in chat via the `agent_forge` " +
       "tool, not the pane -- there are no editing verbs. " +
-      "'forge.gallery.filter' (optional templateIds/domains - filters visible tiles; pass curated ids picked from a verbose forge_templates context_search, not raw query strings), " +
+      "'forge.gallery.filter' (optional templateIds/domains - filters visible tiles; pass curated ids picked from a raw, verbose forge_templates context_search, not raw query strings), " +
       "'forge.gallery.clear_filter' (resets the gallery to show all templates), " +
       "'forge.select_template' (requires templateId - flips gallery -> preview with that template loaded), " +
       "'forge.back_to_gallery' (returns from preview to the gallery). " +
@@ -172,7 +172,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
           if (!tmpl) {
             return err(
               "unknown_template",
-              `Template '${templateId}' does not exist. Search for valid ids with context_search({ keywords: "<the operator's words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true }), then retry with a real one.`,
+              `Template '${templateId}' does not exist. Search for valid ids with context_search({ keywords: "<the operator's words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true }), then retry with a real one.`,
             );
           }
         } catch {
@@ -182,8 +182,8 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       }
       if (command === "forge.gallery.filter") {
         // Reject raw-string matches: the verbose forge_templates search is
-        // the matching surface. Main must context_search with verbose +
-        // relaxed, reason over the returned sections, and pass templateIds.
+        // the matching surface. Main must context_search with raw +
+        // verbose + relaxed, reason over the returned sections, and pass templateIds.
         // query is a deprecated legacy param kept only for a potential
         // future human-typed search input.
         const hasQuery = typeof params.query === "string" && params.query.trim().length > 0;
@@ -192,7 +192,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
         if (hasQuery && !hasTemplateIds && !hasDomains) {
           return err(
             "catalogue_required",
-            "forge.gallery.filter rejects raw 'query' strings -- substring match over name/title misses skills and capabilities, so you almost never get useful results. Run context_search({ keywords: \"<the operator's words>\", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true }), reason over the returned sections, pick 3-6 best-fit ids, and retry with { templateIds: [<ids>] }. If the operator named one specific template, use forge.select_template instead.",
+            "forge.gallery.filter rejects raw 'query' strings -- substring match over name/title misses skills and capabilities, so you almost never get useful results. Run context_search({ keywords: \"<the operator's words>\", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true }), reason over the returned sections, pick 3-6 best-fit ids, and retry with { templateIds: [<ids>] }. If the operator named one specific template, use forge.select_template instead.",
           );
         }
         if (!hasQuery && !hasDomains && !hasTemplateIds) {
@@ -218,7 +218,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
             if (invalid.length > 0 && invalid.length === ids.length) {
               return err(
                 "all_templates_unknown",
-                `None of the template ids exist: ${invalid.join(", ")}. Search for valid ids with context_search({ keywords: "<the operator's words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true }).`,
+                `None of the template ids exist: ${invalid.join(", ")}. Search for valid ids with context_search({ keywords: "<the operator's words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true }).`,
               );
             }
             if (invalid.length > 0) {

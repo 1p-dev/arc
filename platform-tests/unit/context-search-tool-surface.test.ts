@@ -26,28 +26,37 @@ describe("the context_search tool surface", () => {
   it("pins the identity and the total prompt-visible byte counts", () => {
     expect(tool.name).toBe("context_search");
     expect(tool.label).toBe("Context Search");
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(460);
+    // 460 until 2026-09-24, when ranking became the default
+    // (planning/context-search-ranking): the description now says what a
+    // brief does and what raw: true returns.
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(496);
     // 4892 until 2026-09-16, when the skills cap (at most five, ordered by
     // relevance) went into the wording: 33 bytes more, on purpose. 5019 from
     // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
-    // parameter says so.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(5019);
+    // parameter says so. 3968 from 2026-09-24: `brief` and `raw` joined, the
+    // raw-only parameters say so in a few words, and the per-provider
+    // descriptions folded into one on `providers`.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3968);
   });
 
   it("pins the parameter names and their order", () => {
     // Order is prompt-visible: it is the order the schema serialises in, and
     // therefore the order the model reads the tool's options.
+    // From 2026-09-24 the ranked parameters come first, `brief` leading, then
+    // `raw` and the parameters only raw mode takes, then source management.
     expect(Object.keys(tool.parameters.properties)).toEqual([
+      "brief",
       "query",
       "query2",
       "keywords",
+      "after",
+      "before",
       "sources",
+      "providers",
+      "raw",
       "limit",
       "timeout",
       "types",
-      "after",
-      "before",
-      "providers",
       "verbose",
       "detail",
       "relaxed",
@@ -64,8 +73,8 @@ describe("the context_search tool surface", () => {
   it("pins each parameter's own description bytes", () => {
     // Per-parameter rather than the total alone: the total can stay put while
     // two descriptions trade bytes, and each of these is guidance a model acts
-    // on -- query2's "GENUINELY DIFFERENT angle" is the longest at 408 bytes
-    // because it is the one most often misused as a paraphrase.
+    // on. `brief` is the longest at 383 bytes because it is the one the ranker
+    // reads: what to find, what kind of thing, what is known, exact names.
     const bytes = Object.fromEntries(
       Object.entries(tool.parameters.properties as Record<string, { description?: string }>)
         .map(([name, schema]) => [
@@ -74,19 +83,21 @@ describe("the context_search tool surface", () => {
         ]),
     );
     expect(bytes).toEqual({
-      query: 113,
-      query2: 408,
-      keywords: 137,
+      brief: 383,
+      query: 106,
+      query2: 214,
+      keywords: 118,
+      after: 157,
+      before: 55,
       sources: 192,
-      limit: 181,
-      timeout: 184,
-      types: 155,
-      after: 251,
-      before: 253,
-      providers: 36,
-      verbose: 258,
-      detail: 131,
-      relaxed: 168,
+      providers: 273,
+      raw: 187,
+      limit: 66,
+      timeout: 54,
+      types: 156,
+      verbose: 104,
+      detail: 71,
+      relaxed: 114,
       action: 343,
       sourceIds: 178,
     });

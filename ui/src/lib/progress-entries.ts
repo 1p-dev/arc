@@ -165,9 +165,22 @@ function firstString(args: Record<string, unknown> | undefined, keys: string[]):
 
 const HINT_MAX = 80;
 
-function clip(text: string): string {
+function clip(text: string, max: number = HINT_MAX): string {
   const oneLine = text.replace(/\s+/g, " ").trim();
-  return oneLine.length > HINT_MAX ? `${oneLine.slice(0, HINT_MAX - 1)}…` : oneLine;
+  return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine;
+}
+
+const RAW_SEARCH_MARK = " (raw)";
+
+/**
+ * What a context_search call looks for: the brief a ranked search is ranked
+ * against, clipped, else its query or keywords. A `raw: true` call, the
+ * unranked list, says so.
+ */
+export function contextSearchHint(args: Record<string, unknown> | undefined): string {
+  const text = firstString(args, ["brief", "query", "keywords", "q"]);
+  if (!text) return "";
+  return args?.raw === true ? `${clip(text, HINT_MAX - RAW_SEARCH_MARK.length)}${RAW_SEARCH_MARK}` : clip(text);
 }
 
 /** The file's own name; the log's detail keeps the whole path. */
@@ -197,7 +210,9 @@ export function toolHint(toolName: string, args: Record<string, unknown> | undef
     case "command":
       return clip(firstString(args, ["command", "cmd"]).split("\n")[0] ?? "");
     case "query":
-      return clip(firstString(args, ["query", "q", "search"]));
+      return toolName === "context_search"
+        ? contextSearchHint(args)
+        : clip(firstString(args, ["query", "q", "search"]));
     case "url":
       return clip(shortUrl(firstString(args, ["url"])));
     case "skill":

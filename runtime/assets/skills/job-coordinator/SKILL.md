@@ -128,12 +128,7 @@ list five candidate names, add a comment to file X.
 
 ### Recall before you plan
 
-Before deciding, run `context_search` for prior jobs of this shape, common
-problems, and guide files -- one call fans across your memory, FTS5 (jobs /
-tasks / sessions / files), and the skill / tool / flow catalogues. If a guide
-matches, read it. Compile anything useful into `context.md` at the job
-`basePath` -- workers you spawn receive it automatically, so you don't re-explain
-the same context in every brief.
+Before deciding, run `context_search` with a brief that names the job and asks for prior jobs of this shape, known problems, and guide skills or files -- one call fans across your memory, FTS5 (jobs / tasks / sessions / files), and the skill / tool / flow catalogues. If a guide matches, read it. Compile anything useful into `context.md` at the job `basePath` -- workers you spawn receive it automatically, so you don't re-explain the same context in every brief.
 
 ## Step 0.6: on resume, clear any stale "Needs attention" flag
 
@@ -453,14 +448,7 @@ no further activity for 15 min), then `task_retry` is the right move
   them and the worker spends tokens rediscovering basics.
 - Match task → agent strength from the agent selection block in your system
   prompt. Prefer specialists over `general`.
-- **`agents_list` is the authority, and the selection block is a snapshot.**
-  The block was built when this job started. Before you report that a named
-  agent does not exist, is not eligible, or has no match, call `agents_list`
-  -- it reads the live roster and returns a one-line description per agent.
-  `context_search` action=`agents` is a RANKED search, not an enumeration: it
-  returns what scores against your query, so an agent missing from its results
-  has not been shown to be absent. Never escalate "no such agent" to the
-  operator on the strength of a search alone.
+- **`agents_list` is the authority, and the selection block is a snapshot.** The block was built when this job started. Before you report that a named agent does not exist, is not eligible, or has no match, call `agents_list` -- it reads the live roster and returns a one-line description per agent. `context_search` is a RANKED search, not an enumeration: it returns what the ranker judged you need for your brief, so an agent missing from its results has not been shown to be absent. Never escalate "no such agent" to the operator on the strength of a search alone.
 - If no agent fits the domain, use `general` + domain context in the prompt.
   If the gap is big enough to warrant a new specialist, ask the operator;
   don't create agents mid-job yourself.
