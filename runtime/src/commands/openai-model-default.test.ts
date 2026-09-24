@@ -84,8 +84,9 @@ describe("applyDefaultModelChoice", () => {
     expect(applied.config.agents?.defaults?.models?.[defaultModel]).toEqual({});
   });
 
-  it("adds canonical allowlist key for anthropic aliases", async () => {
-    const defaultModel = "anthropic/opus-4.6";
+  it("adds the row's own allowlist key when the default model is a spelling of it", async () => {
+    const spelled = realCatalogue.where("a row with an other id", (row) => (row.otherIds?.length ?? 0) > 0);
+    const defaultModel = `${spelled.provider}/${spelled.row.otherIds?.[0]}`;
     const applied = await applyDefaultModelChoice({
       config: {},
       setDefaultModel: false,
@@ -97,7 +98,24 @@ describe("applyDefaultModelChoice", () => {
     });
 
     expect(applied.config.agents?.defaults?.models?.[defaultModel]).toEqual({});
-    expect(applied.config.agents?.defaults?.models?.["anthropic/claude-opus-4-6"]).toEqual({});
+    expect(applied.config.agents?.defaults?.models?.[spelled.ref]).toEqual({});
+  });
+
+  it("keeps a superseded default model's key as given, for the superseded pass to move", async () => {
+    // Only a spelling of a current row is rewritten here. A superseded id is
+    // moved to its successor by the superseded pass on every config pin.
+    const superseded = realCatalogue.superseded("anthropic");
+    const applied = await applyDefaultModelChoice({
+      config: {},
+      setDefaultModel: false,
+      defaultModel: superseded.ref,
+      applyProviderConfig: (config: EasyConfig) => config,
+      applyDefaultConfig: (config: EasyConfig) => config,
+      noteAgentModel: async () => {},
+      prompter: makePrompter(),
+    });
+
+    expect(Object.keys(applied.config.agents?.defaults?.models ?? {})).toEqual([superseded.ref]);
   });
 
   it("uses applyDefaultConfig path when setDefaultModel is true", async () => {

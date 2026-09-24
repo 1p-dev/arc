@@ -3,6 +3,7 @@ import { __testing as braveTesting } from "../../../extensions/brave/src/brave-w
 import { __testing as moonshotTesting } from "../../../extensions/moonshot/src/kimi-web-search-provider.js";
 import { __testing as perplexityTesting } from "../../../extensions/perplexity/web-search-provider.js";
 import { __testing as xaiTesting } from "../../../extensions/xai/src/grok-web-search-provider.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { buildUnsupportedSearchFilterResponse, mergeScopedSearchConfig } from "../../plugin-sdk/provider-web-search.js";
 import { withEnv } from "../../test-utils/env.js";
 const {
@@ -319,13 +320,10 @@ describe("web_search grok config resolution", () => {
     expect(resolveGrokModel({ model: "grok-4-fast" })).toBe("grok-4-fast");
   });
 
-  it("normalizes deprecated grok 4.20 pinned ids to the beta-latest ids", () => {
-    expect(resolveGrokModel({ model: "grok-4.20-experimental-beta-0304-reasoning" })).toBe(
-      "grok-4.20-beta-latest-reasoning",
-    );
-    expect(resolveGrokModel({ model: "grok-4.20-experimental-beta-0304-non-reasoning" })).toBe(
-      "grok-4.20-beta-latest-non-reasoning",
-    );
+  it("passes a superseded xai id as configured: only a catalogue spelling is rewritten", () => {
+    // The superseded pass moves a pinned id to its successor; parsing leaves it alone.
+    const superseded = realCatalogue.superseded("xai");
+    expect(resolveGrokModel({ model: superseded.id })).toBe(superseded.id);
   });
 
   it("falls back to default model", () => {
