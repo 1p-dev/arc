@@ -19,7 +19,7 @@ import {
 import type { EasyConfig } from "../../config/config.js";
 import { coerceSecretRef, normalizeSecretInputString } from "../../config/types.secrets.js";
 import { type SecretRefResolveCache, resolveSecretRefString } from "../../secrets/resolve.js";
-import { DEFAULT_PROVIDER, formatMs } from "./shared.js";
+import { formatMs } from "./shared.js";
 
 export type AuthProbeStatus = ProviderProbeStatus | "no_model";
 
@@ -82,7 +82,7 @@ export { mapFailoverReasonToProbeStatus, MIN_PROVIDER_PROBE_OUTPUT_TOKENS };
 function buildCandidateMap(modelCandidates: string[]): Map<string, string[]> {
   const map = new Map<string, string[]>();
   for (const raw of modelCandidates) {
-    const parsed = parseModelRef(raw ?? "", DEFAULT_PROVIDER);
+    const parsed = parseModelRef(raw ?? "");
     if (!parsed) {
       continue;
     }

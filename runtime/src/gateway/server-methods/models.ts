@@ -1,6 +1,5 @@
 import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
-import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
@@ -46,7 +45,6 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const { allowedCatalog } = buildAllowedModelSet({
         cfg,
         catalog,
-        defaultProvider: DEFAULT_PROVIDER,
       });
       const base = allowedCatalog.length > 0 ? allowedCatalog : catalog;
       // Annotate reachability-by-routing so pickers can show "manual only" on

@@ -13,7 +13,7 @@ import {
 import { printModelTable } from "./list.table.js";
 import type { ModelRow } from "./list.types.js";
 import { loadModelsConfigWithSource } from "./load-config.js";
-import { DEFAULT_PROVIDER, ensureFlagCompatibility } from "./shared.js";
+import { ensureFlagCompatibility } from "./shared.js";
 
 export async function modelsListCommand(
   opts: {
@@ -38,7 +38,7 @@ export async function modelsListCommand(
     if (!raw) {
       return undefined;
     }
-    const parsed = parseModelRef(`${raw}/_`, DEFAULT_PROVIDER);
+    const parsed = parseModelRef(`${raw}/_`);
     return parsed?.provider ?? raw.toLowerCase();
   })();
 

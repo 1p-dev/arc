@@ -307,8 +307,6 @@ vi.mock("../../agents/defaults.js", async (importOriginal) => {
   return {
     ...actual,
     DEFAULT_CONTEXT_TOKENS: 128000,
-    DEFAULT_MODEL: "gpt-4",
-    DEFAULT_PROVIDER: "openai",
   };
 });
 

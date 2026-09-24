@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { curatedModelsForRole } from "../../catalog/curated-models.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
+import { curatedBareModelCandidates, curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import { ModelRoutingSchema } from "../../config/zod-schema.model-routing.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
@@ -1264,6 +1265,28 @@ describe("legacy migration", () => {
     // Idempotent: second run is a no-op (migratedFrom is stamped).
     expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(false);
     expect(readRoutingTable().migratedFrom).toBe("agents.defaults.model");
+  });
+
+  it("still resolves a bare model stored in legacy config when one catalogue model answers to it", () => {
+    // agents.defaults.model and an agent's model written with no provider, as
+    // older configs did. At boot they migrate into the routing store and the
+    // router reads each bare entry through the catalogue. Found by role.
+    const unique = realCatalogue.where(
+      "a row whose bare id names exactly one catalogue model",
+      (row) => !row.id.includes("/") && curatedBareModelCandidates(row.id).length === 1,
+    );
+    const bareCfg = {
+      agents: {
+        defaults: { model: { primary: unique.id } },
+        list: [{ id: "bare-agent", model: unique.id }],
+      },
+    } as unknown as EasyConfig;
+    freshStore();
+    expect(migrateLegacyRoutingIntoStore(bareCfg)).toBe(true);
+    for (const agentId of ["main", "bare-agent"]) {
+      const route = resolveRoute({ cfg: bareCfg, context: { agentId } });
+      expect(route.primary, agentId).toEqual({ provider: unique.provider, model: unique.id });
+    }
   });
 
   it("preserves fallback-only and explicit-empty legacy chains without a configured primary", () => {

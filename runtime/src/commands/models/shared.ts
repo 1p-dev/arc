@@ -1,5 +1,4 @@
 import { listAgentIds } from "../../agents/agent-scope.js";
-import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import {
   bareModelRefError,
   buildModelAliasIndex,
@@ -209,7 +208,6 @@ export function applyDefaultModelPrimaryUpdate(params: {
 }
 
 export { modelKey };
-export { DEFAULT_PROVIDER };
 
 /**
  * Model key format: "provider/model"

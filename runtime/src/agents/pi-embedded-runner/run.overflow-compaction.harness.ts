@@ -403,7 +403,6 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
 
   vi.doMock("../defaults.js", () => ({
     DEFAULT_CONTEXT_TOKENS: 200000,
-    DEFAULT_PROVIDER: "anthropic",
   }));
 
   // These suites run without naming a model, as a caller does that leaves it

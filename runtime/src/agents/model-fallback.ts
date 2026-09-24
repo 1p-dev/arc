@@ -40,7 +40,6 @@ import {
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
 import { resolveContextTokensForModel } from "./context.js";
-import { DEFAULT_PROVIDER } from "./defaults.js";
 import {
   coerceToFailoverError,
   describeFailoverError,
@@ -687,7 +686,8 @@ function resolveAvailableProvidersOutsideChain(params: {
 
 function resolveImageFallbackCandidates(params: {
   cfg: EasyConfig | undefined;
-  defaultProvider: string;
+  /** The provider a bare id is read against; without one it resolves through the catalogue. */
+  defaultProvider?: string;
   modelOverride?: string;
 }): ModelCandidate[] {
   const aliasIndex = buildModelAliasIndex({
@@ -704,6 +704,7 @@ function resolveImageFallbackCandidates(params: {
     const resolved = resolveModelRefFromString({
       raw: raw ?? "",
       defaultProvider: params.defaultProvider,
+      cfg: params.cfg,
       aliasIndex,
     });
     if (!resolved) {
@@ -747,7 +748,8 @@ function resolveFallbackCandidates(params: {
   // either (no provider connected) there is no model to try, and the walk
   // refuses before any dispatch rather than inventing one.
   const primary = params.cfg ? resolveConfiguredModelRef({ cfg: params.cfg }) : undefined;
-  const defaultProvider = primary?.provider ?? DEFAULT_PROVIDER;
+  // A bare fallback is read against the route's provider; with no route, through the catalogue.
+  const defaultProvider = primary?.provider;
   const providerRaw = (params.provider ?? "").trim() || primary?.provider;
   const modelRaw = (params.model ?? "").trim() || primary?.model;
   if (!providerRaw || !modelRaw) {
@@ -782,6 +784,7 @@ function resolveFallbackCandidates(params: {
         const resolved = resolveModelRefFromString({
           raw: raw ?? "",
           defaultProvider,
+          cfg: params.cfg,
           aliasIndex,
         });
         return resolved ? sameModelCandidate(resolved.ref, normalizedPrimary) : false;
@@ -796,6 +799,7 @@ function resolveFallbackCandidates(params: {
     const resolved = resolveModelRefFromString({
       raw: raw ?? "",
       defaultProvider,
+      cfg: params.cfg,
       aliasIndex,
     });
     if (!resolved) {
@@ -1891,7 +1895,6 @@ export async function runWithImageModelFallback<T>(params: {
 }): Promise<ModelFallbackRunResult<T>> {
   const candidates = resolveImageFallbackCandidates({
     cfg: params.cfg,
-    defaultProvider: DEFAULT_PROVIDER,
     modelOverride: params.modelOverride,
   });
   if (candidates.length === 0) {

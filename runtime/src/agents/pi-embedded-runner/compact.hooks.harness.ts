@@ -622,7 +622,6 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../defaults.js", () => ({
-    DEFAULT_PROVIDER: "openai",
     DEFAULT_CONTEXT_TOKENS: 128_000,
   }));
 

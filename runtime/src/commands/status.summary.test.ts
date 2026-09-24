@@ -19,8 +19,6 @@ vi.mock("./status.summary.runtime.js", () => ({
 
 vi.mock("../agents/defaults.js", () => ({
   DEFAULT_CONTEXT_TOKENS: 200_000,
-  DEFAULT_MODEL: "gpt-5.2",
-  DEFAULT_PROVIDER: "openai",
 }));
 
 vi.mock("../config/config.js", () => ({

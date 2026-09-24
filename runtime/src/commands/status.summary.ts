@@ -1,4 +1,4 @@
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { resolveMainSessionKey } from "../config/sessions/main-session.js";
@@ -38,14 +38,19 @@ function loadConfigIoModule() {
   return configIoModulePromise;
 }
 
-function parseStatusModelRef(raw: string, defaultProvider: string): { provider: string; model: string } | null {
+/**
+ * A configured `provider/model`. This summary stays off the catalogue readers,
+ * so a bare id is not placed here: the caller falls back to the router's
+ * default, which reads the catalogue itself.
+ */
+function parseStatusModelRef(raw: string): { provider: string; model: string } | null {
   const trimmed = raw.trim();
   if (!trimmed) {
     return null;
   }
   const slash = trimmed.indexOf("/");
   if (slash === -1) {
-    return { provider: defaultProvider, model: trimmed };
+    return null;
   }
   const provider = trimmed.slice(0, slash).trim();
   const model = trimmed.slice(slash + 1).trim();
@@ -55,7 +60,7 @@ function parseStatusModelRef(raw: string, defaultProvider: string): { provider: 
   return { provider, model };
 }
 
-function resolveConfiguredStatusModelRef(params: { cfg: EasyConfig; defaultProvider: string }):
+function resolveConfiguredStatusModelRef(params: { cfg: EasyConfig }):
   | {
       provider: string;
       model: string;
@@ -73,39 +78,21 @@ function resolveConfiguredStatusModelRef(params: { cfg: EasyConfig; defaultProvi
         if (!alias || alias.toLowerCase() !== aliasKey) {
           continue;
         }
-        const parsed = parseStatusModelRef(modelKey, params.defaultProvider);
+        const parsed = parseStatusModelRef(modelKey);
         if (parsed) {
           return parsed;
         }
       }
-      return { provider: "anthropic", model: trimmed };
     }
-    const parsed = parseStatusModelRef(trimmed, params.defaultProvider);
+    const parsed = parseStatusModelRef(trimmed);
     if (parsed) {
       return parsed;
     }
   }
 
-  const configuredProviders = params.cfg.models?.providers;
-  if (configuredProviders && typeof configuredProviders === "object") {
-    const hasDefaultProvider = Boolean(configuredProviders[params.defaultProvider]);
-    if (!hasDefaultProvider) {
-      const availableProvider = Object.entries(configuredProviders).find(
-        ([, providerCfg]) =>
-          providerCfg &&
-          Array.isArray(providerCfg.models) &&
-          providerCfg.models.length > 0 &&
-          providerCfg.models[0]?.id,
-      );
-      if (availableProvider) {
-        const [providerName, providerCfg] = availableProvider;
-        const firstModel = providerCfg.models[0];
-        return { provider: providerName, model: firstModel.id };
-      }
-    }
-  }
-
-  // Nothing configured names a model: the caller asks the router.
+  // Nothing configured names a model: the caller asks the router. (A guess at
+  // "the first configured provider's first model" when anthropic was not
+  // configured used to sit here, keyed on the parse default.)
   return undefined;
 }
 
@@ -206,10 +193,7 @@ export async function getStatusSummary(
   // The configured model, else the router's default; none with no provider
   // connected.
   const resolved =
-    resolveConfiguredStatusModelRef({
-      cfg,
-      defaultProvider: DEFAULT_PROVIDER,
-    }) ?? resolveRoutedDefaultModelRef(cfg);
+    resolveConfiguredStatusModelRef({ cfg }) ?? resolveRoutedDefaultModelRef(cfg);
   const configModel = resolved?.model;
   const configContextTokens =
     resolveContextTokensForModel({

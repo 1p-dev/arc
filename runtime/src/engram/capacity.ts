@@ -1,5 +1,4 @@
 import { resolveAgentDir } from "../agents/agent-scope.js";
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { parseModelRef } from "../agents/model-selection.js";
 import { resolveRoute } from "../agents/routing/router.js";
@@ -48,7 +47,7 @@ export async function getEngramProviderReadinessDecision(
     // decision below stays not ready, as with no authenticated provider.
     const providers = new Set(route.primary ? [route.primary.provider] : []);
     for (const fallback of route.fallbacks) {
-      const parsed = parseModelRef(fallback, route.primary?.provider ?? DEFAULT_PROVIDER);
+      const parsed = parseModelRef(fallback, route.primary?.provider, cfg);
       if (parsed) {
         providers.add(parsed.provider);
       }

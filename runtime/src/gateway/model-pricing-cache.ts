@@ -1,4 +1,3 @@
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import {
   buildModelAliasIndex,
   modelKey,
@@ -180,7 +179,7 @@ function buildOpenRouterExactCandidates(ref: ModelRef, seen = new Set<string>())
   }
 
   if (WRAPPER_PROVIDERS.has(ref.provider) && ref.model.includes("/")) {
-    const nestedRef = parseModelRef(ref.model, DEFAULT_PROVIDER);
+    const nestedRef = parseModelRef(ref.model);
     if (nestedRef) {
       for (const candidate of buildOpenRouterExactCandidates(nestedRef, nextSeen)) {
         candidates.add(candidate);
@@ -202,7 +201,6 @@ function addResolvedModelRef(params: {
   }
   const resolved = resolveModelRefFromString({
     raw,
-    defaultProvider: DEFAULT_PROVIDER,
     aliasIndex: params.aliasIndex,
   });
   if (!resolved) {
@@ -247,10 +245,7 @@ function addProviderModelPair(params: {
 
 export function collectConfiguredModelPricingRefs(config: EasyConfig): ModelRef[] {
   const refs = new Map<string, ModelRef>();
-  const aliasIndex = buildModelAliasIndex({
-    cfg: config,
-    defaultProvider: DEFAULT_PROVIDER,
-  });
+  const aliasIndex = buildModelAliasIndex({ cfg: config });
 
   addModelListLike({ value: config.agents?.defaults?.model, aliasIndex, refs });
   addModelListLike({ value: config.agents?.defaults?.imageModel, aliasIndex, refs });

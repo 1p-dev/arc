@@ -45,7 +45,7 @@ import {
   type AuthProbeSummary,
 } from "./list.probe.js";
 import { loadModelsConfig } from "./load-config.js";
-import { DEFAULT_PROVIDER, ensureFlagCompatibility, resolveKnownAgentId } from "./shared.js";
+import { ensureFlagCompatibility, resolveKnownAgentId } from "./shared.js";
 
 export async function modelsStatusCommand(
   opts: {
@@ -110,13 +110,13 @@ export async function modelsStatusCommand(
   const providersFromModels = new Set<string>();
   const providersInUse = new Set<string>();
   for (const raw of [defaultLabel, ...fallbacks, imageModel, ...imageFallbacks, ...allowed]) {
-    const parsed = parseModelRef(raw ?? "", DEFAULT_PROVIDER);
+    const parsed = parseModelRef(raw ?? "", undefined, cfg);
     if (parsed?.provider) {
       providersFromModels.add(parsed.provider);
     }
   }
   for (const raw of [defaultLabel, ...fallbacks, imageModel, ...imageFallbacks]) {
-    const parsed = parseModelRef(raw ?? "", DEFAULT_PROVIDER);
+    const parsed = parseModelRef(raw ?? "", undefined, cfg);
     if (parsed?.provider) {
       providersInUse.add(parsed.provider);
     }
@@ -202,7 +202,7 @@ export async function modelsStatusCommand(
   }
   const probeMaxTokens = Math.max(MIN_PROVIDER_PROBE_OUTPUT_TOKENS, Math.floor(requestedProbeMaxTokens));
 
-  const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider: DEFAULT_PROVIDER });
+  const aliasIndex = buildModelAliasIndex({ cfg });
   const rawCandidates = [rawModel || resolvedLabel, ...fallbacks, imageModel, ...imageFallbacks, ...allowed].filter(
     Boolean,
   );
@@ -211,7 +211,7 @@ export async function modelsStatusCommand(
       (raw) =>
         resolveModelRefFromString({
           raw: raw ?? "",
-          defaultProvider: DEFAULT_PROVIDER,
+          cfg,
           aliasIndex,
         })?.ref,
     )

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { resolveContextTokensForModel } from "../agents/context.js";
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { resolveModelAuthMode } from "../agents/model-auth.js";
 import {
   buildModelAliasIndex,
@@ -704,13 +704,10 @@ export function buildStatusMessage(args: StatusArgs): string {
     if (!channelOverride) {
       return undefined;
     }
-    const aliasIndex = buildModelAliasIndex({
-      cfg: args.config,
-      defaultProvider: DEFAULT_PROVIDER,
-    });
+    const aliasIndex = buildModelAliasIndex({ cfg: args.config });
     const resolvedOverride = resolveModelRefFromString({
       raw: channelOverride.model,
-      defaultProvider: DEFAULT_PROVIDER,
+      cfg: args.config,
       aliasIndex,
     });
     if (!resolvedOverride) {

@@ -1,17 +1,26 @@
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_PROVIDER } from "../agents/defaults.js";
-import { resolveConfiguredModelRef } from "../agents/model-selection.js";
+import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
+import { parseModelRef, resolveConfiguredModelRef } from "../agents/model-selection.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import type { EasyConfig } from "../config/types.js";
 
-function parseStatusModelRef(raw: string, defaultProvider: string): { provider: string; model: string } | null {
+/**
+ * A status model ref: `provider/model`, or a bare model read against the
+ * session's provider when it has one, else through the catalogue (null when
+ * it names no single model).
+ */
+function parseStatusModelRef(
+  raw: string,
+  defaultProvider: string | undefined,
+  cfg: EasyConfig,
+): { provider: string; model: string } | null {
   const trimmed = raw.trim();
   if (!trimmed) {
     return null;
   }
   const slash = trimmed.indexOf("/");
   if (slash === -1) {
-    return { provider: defaultProvider, model: trimmed };
+    return defaultProvider ? { provider: defaultProvider, model: trimmed } : parseModelRef(trimmed, undefined, cfg);
   }
   const provider = trimmed.slice(0, slash).trim();
   const model = trimmed.slice(slash + 1).trim();
@@ -24,7 +33,6 @@ function parseStatusModelRef(raw: string, defaultProvider: string): { provider: 
 function resolveStatusModelRefFromRaw(params: {
   cfg: EasyConfig;
   rawModel: string;
-  defaultProvider: string;
 }): { provider: string; model: string } | null {
   const trimmed = params.rawModel.trim();
   if (!trimmed) {
@@ -39,19 +47,17 @@ function resolveStatusModelRefFromRaw(params: {
       if (!alias || alias.toLowerCase() !== aliasKey) {
         continue;
       }
-      const parsed = parseStatusModelRef(modelKey, params.defaultProvider);
+      const parsed = parseStatusModelRef(modelKey, undefined, params.cfg);
       if (parsed) {
         return parsed;
       }
     }
-    return { provider: "anthropic", model: trimmed };
   }
-  return parseStatusModelRef(trimmed, params.defaultProvider);
+  return parseStatusModelRef(trimmed, undefined, params.cfg);
 }
 
 function resolveConfiguredStatusModelRef(params: {
   cfg: EasyConfig;
-  defaultProvider: string;
   agentId?: string;
 }): { provider: string; model: string } | undefined {
   const agentRawModel = params.agentId
@@ -61,7 +67,6 @@ function resolveConfiguredStatusModelRef(params: {
     const parsed = resolveStatusModelRefFromRaw({
       cfg: params.cfg,
       rawModel: agentRawModel,
-      defaultProvider: params.defaultProvider,
     });
     if (parsed) {
       return parsed;
@@ -73,33 +78,17 @@ function resolveConfiguredStatusModelRef(params: {
     const parsed = resolveStatusModelRefFromRaw({
       cfg: params.cfg,
       rawModel: defaultsRawModel,
-      defaultProvider: params.defaultProvider,
     });
     if (parsed) {
       return parsed;
     }
   }
 
-  const configuredProviders = params.cfg.models?.providers;
-  if (configuredProviders && typeof configuredProviders === "object") {
-    const hasDefaultProvider = Boolean(configuredProviders[params.defaultProvider]);
-    if (!hasDefaultProvider) {
-      const availableProvider = Object.entries(configuredProviders).find(
-        ([, providerCfg]) =>
-          providerCfg &&
-          Array.isArray(providerCfg.models) &&
-          providerCfg.models.length > 0 &&
-          providerCfg.models[0]?.id,
-      );
-      if (availableProvider) {
-        const [providerName, providerCfg] = availableProvider;
-        return { provider: providerName, model: providerCfg.models[0].id };
-      }
-    }
-  }
-
   // Nothing configured names a model: the router's default, and none with no
-  // provider connected.
+  // provider connected. (A guess at "the first configured provider's first
+  // model" when anthropic was not configured used to sit here, keyed on the
+  // parse default; the router's implicit default reads the connected
+  // providers itself.)
   return resolveConfiguredModelRef({ cfg: params.cfg });
 }
 
@@ -154,7 +143,6 @@ function resolveSessionModelRef(
 ): { provider?: string; model?: string } {
   const resolved = resolveConfiguredStatusModelRef({
     cfg,
-    defaultProvider: DEFAULT_PROVIDER,
     agentId,
   });
 
@@ -166,7 +154,7 @@ function resolveSessionModelRef(
     if (runtimeProvider) {
       return { provider: runtimeProvider, model: runtimeModel };
     }
-    const parsedRuntime = parseStatusModelRef(runtimeModel, provider || DEFAULT_PROVIDER);
+    const parsedRuntime = parseStatusModelRef(runtimeModel, provider, cfg);
     if (parsedRuntime) {
       provider = parsedRuntime.provider;
       model = parsedRuntime.model;
@@ -178,8 +166,8 @@ function resolveSessionModelRef(
 
   const storedModelOverride = entry?.modelOverride?.trim();
   if (storedModelOverride) {
-    const overrideProvider = entry?.providerOverride?.trim() || provider || DEFAULT_PROVIDER;
-    const parsedOverride = parseStatusModelRef(storedModelOverride, overrideProvider);
+    const overrideProvider = entry?.providerOverride?.trim() || provider;
+    const parsedOverride = parseStatusModelRef(storedModelOverride, overrideProvider, cfg);
     if (parsedOverride) {
       provider = parsedOverride.provider;
       model = parsedOverride.model;

@@ -1,4 +1,3 @@
-import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { modelKey } from "../../agents/model-key.js";
 import { parseModelRef } from "../../agents/model-selection.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
@@ -228,7 +227,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         ...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
         ...route.fallbacks,
       ].flatMap((raw) => {
-        const ref = parseModelRef(raw, DEFAULT_PROVIDER);
+        const ref = parseModelRef(raw, undefined, cfg);
         if (!ref) {
           return [];
         }

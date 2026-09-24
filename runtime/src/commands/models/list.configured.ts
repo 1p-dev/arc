@@ -7,15 +7,12 @@ import {
 import type { EasyConfig } from "../../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { ConfiguredEntry } from "./list.types.js";
-import { DEFAULT_PROVIDER, modelKey } from "./shared.js";
+import { modelKey } from "./shared.js";
 
 export function resolveConfiguredEntries(cfg: EasyConfig) {
   // Undefined with no provider connected: the list then has no "default" row.
   const resolvedDefault = resolveConfiguredModelRef({ cfg });
-  const aliasIndex = buildModelAliasIndex({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-  });
+  const aliasIndex = buildModelAliasIndex({ cfg });
   const order: string[] = [];
   const tagsByKey = new Map<string, Set<string>>();
   const aliasesByKey = new Map<string, string[]>();
@@ -36,7 +33,7 @@ export function resolveConfiguredEntries(cfg: EasyConfig) {
   const addResolvedModelRef = (raw: string, tag: string) => {
     const resolved = resolveModelRefFromString({
       raw,
-      defaultProvider: DEFAULT_PROVIDER,
+      cfg,
       aliasIndex,
     });
     if (resolved) {
@@ -65,7 +62,7 @@ export function resolveConfiguredEntries(cfg: EasyConfig) {
   });
 
   for (const key of Object.keys(cfg.agents?.defaults?.models ?? {})) {
-    const parsed = parseModelRef(key ?? "", DEFAULT_PROVIDER);
+    const parsed = parseModelRef(key ?? "", undefined, cfg);
     if (!parsed) {
       continue;
     }
