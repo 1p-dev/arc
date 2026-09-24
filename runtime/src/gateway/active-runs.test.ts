@@ -475,6 +475,109 @@ describe("gateway restart notices", () => {
     );
   });
 
+  // #776: the count-3 notice only asks the model to stop. When the recovery
+  // turn is itself what kills the gateway -- a compaction that ran before any
+  // model call -- the model never gets that turn, and every boot resumed it.
+  it("stops resuming automatically once a recovery turn has crashed the gateway past the loop threshold", async () => {
+    const sessionKey = "agent:main:main";
+    seedActiveRuns([
+      {
+        sessionKey,
+        runId: "interrupted-run:gateway-restart:third-gateway",
+        instanceId: "fourth-gateway",
+        startedAt: 123,
+        recovery: "gateway-restart",
+        recoveryRootRunId: "interrupted-run",
+        recoveryRestartCount: 3,
+      },
+    ]);
+    const deliver = vi.fn(() => ({ deliveryId: "never", status: "queued" as const }));
+
+    const summary = await recoverWith(deliver);
+
+    expect(deliver).not.toHaveBeenCalled();
+    expect(summary).toEqual({ found: 1, queued: 0, alreadyOwned: 0, suppressed: 1, failed: 0 });
+    expect(systemEntryMocks.appendSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey,
+        type: "gateway-restart",
+        idempotencyKey: "interrupted-run:gateway-restart:fourth-gateway",
+        data: expect.objectContaining({ restartCount: 4, rootRunId: "interrupted-run", recoveryStopped: true }),
+      }),
+    );
+    expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("keeps the marker for the next boot when the stopped-recovery notice cannot be written", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:main",
+        runId: "interrupted-run:gateway-restart:third-gateway",
+        instanceId: "fourth-gateway",
+        startedAt: 123,
+        recovery: "gateway-restart",
+        recoveryRootRunId: "interrupted-run",
+        recoveryRestartCount: 3,
+      },
+    ]);
+    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({ ok: false, error: "transcript unavailable" } as never);
+    const deliver = vi.fn(() => ({ deliveryId: "never", status: "queued" as const }));
+
+    const summary = await recoverWith(deliver);
+
+    expect(deliver).not.toHaveBeenCalled();
+    expect(summary.failed).toBe(1);
+    expect(readStoredRuns()).toHaveLength(1);
+  });
+
+  it("gives a turn that keeps killing the gateway three resumptions across real restarts, then stops", async () => {
+    const sessionKey = "agent:main:main";
+    seedInterruptedRun(sessionKey);
+    const resumedCounts: number[] = [];
+
+    for (let boot = 1; boot <= 5; boot += 1) {
+      // A new process: fresh module state and instance id over the same journal.
+      vi.resetModules();
+      const runtime = await import("./active-runs.js");
+      let queued: Parameters<RecoveryDelivery>[0] | undefined;
+      const deliver = vi.fn((params: Parameters<RecoveryDelivery>[0]) => {
+        queued = params;
+        return { deliveryId: `delivery-${boot}`, status: "queued" as const };
+      });
+      await runtime.recoverInterruptedRuns({ deliver, deliverWithRunAuthority: (params) => deliver(params) });
+      if (!queued) {
+        continue;
+      }
+      const data = queued.input.kind === "system" ? (queued.input.data as { restartCount: number }) : undefined;
+      resumedCounts.push(data?.restartCount ?? -1);
+      // The resumed turn starts, journals itself, and the process dies under it.
+      runtime.registerGatewayRestartRecoveryRun({
+        deliveryId: `delivery-${boot}`,
+        sessionKey,
+        idempotencyKey: queued.idempotencyKey,
+        inputKind: "system",
+        payload: {
+          version: 1,
+          runDispatchId: queued.idempotencyKey,
+          input: queued.input,
+          consumeOnClaim: true,
+        },
+        attempts: 0,
+        availableAt: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        consumedOnClaim: true,
+      } as Parameters<typeof registerGatewayRestartRecoveryRun>[0]);
+      runtime.markRunActive({ sessionKey, runId: queued.idempotencyKey });
+    }
+
+    expect(resumedCounts).toEqual([1, 2, 3]);
+    expect(readStoredRuns()).toEqual([]);
+    expect(systemEntryMocks.appendSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ restartCount: 4, recoveryStopped: true }) }),
+    );
+  });
+
   it("does not confuse an ordinary run whose id happens to use the recovery suffix", async () => {
     seedActiveRuns([
       {

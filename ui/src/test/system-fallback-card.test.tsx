@@ -388,6 +388,16 @@ describe("a turn the installation took away", () => {
     expect(screen.getByText(/the agent is aware of the situation/)).toBeInTheDocument();
   });
 
+  // #776: when recovery stopped resuming, nothing is running and the agent has
+  // not seen the notice yet, so "the agent is aware" would be untrue.
+  it("says automatic resumption stopped and that a message continues", () => {
+    interruption({ restartCount: 4, recoveryStopped: true });
+
+    expect(screen.getByText(/stopped resuming it automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/Send a message to continue/)).toBeInTheDocument();
+    expect(screen.queryByText(/the agent is aware/)).not.toBeInTheDocument();
+  });
+
   // The server's model-facing text is replaced either way -- that is
   // pre-existing behaviour and the branch must not have leaked it back.
   it("never shows the model-facing text", () => {
