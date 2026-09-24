@@ -44,7 +44,16 @@ import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
 import { AgentChatButton } from "@/components/AgentChatButton";
-import { agentDetailAccess, isRemoteAgent, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
+import { agentDetailAccess, agentPermissionSurface, isRemoteAgent, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
+import { AgentPermissionsTab } from "@/components/permissions/AgentPermissionsTab";
+import { PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
+import { useAgentPermissions } from "@/components/permissions/useAgentPermissions";
+import {
+  ADVANCED_SUB_TABS,
+  advancedSubTabFromPath,
+  advancedSubTabPath,
+  type AdvancedSubTab,
+} from "./agents/agent-advanced-tabs";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 
 // -- File tabs we show in the Info view ----------------------------------------
@@ -298,22 +307,25 @@ function AgentDetailContent({
     setTopTabState("Info");
     navigate(`/agents/${agentId}`, { replace: true });
   }, [agentId, isEngram, navigate, projectsEnabled, projectsTabAvailable, topTab]);
-  const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() => {
-    if (isEngram) return "models";
-    if (urlSubTab) {
-      const match = (["models", "voice", "tools", "prompt", "memory", "dangerous"] as AdvancedSubTab[]).find((t) => t === urlSubTab);
-      if (match) return match;
-    }
-    return "models";
-  });
+  // Permissions is the first sub-tab and the default at the bare /advanced
+  // path; Engram has Models only (agents/agent-advanced-tabs.ts).
+  const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() =>
+    advancedSubTabFromPath(urlSubTab, isEngram),
+  );
   const displayAdvancedSubTab: AdvancedSubTab = isEngram ? "models" : advancedSubTab;
   const setAdvancedSubTab = useCallback((tab: AdvancedSubTab) => {
     if (isEngram && tab !== "models") return;
     setAdvancedSubTabState(tab);
-    const base = `/agents/${agentId}/advanced`;
-    if (tab === "models") navigate(base, { replace: true });
-    else navigate(`${base}/${tab}`, { replace: true });
+    navigate(advancedSubTabPath(agentId, tab, isEngram), { replace: true });
   }, [isEngram, navigate, agentId]);
+  // What the agent may run: read only while Advanced is open, and only for an
+  // agent the modes govern. Lifted here so the sub-tab pill shows the same mode
+  // as the tab.
+  const permissionSurface = agentPermissionSurface(agent);
+  const permissions = useAgentPermissions(
+    agentId,
+    !isEngram && displayTopTab === "Advanced" && permissionSurface === "modes",
+  );
   const handleSubTabChange = useCallback((subtab: string) => {
     navigate(`/agents/${agentId}/${displayTopTab.toLowerCase()}/${subtab}`, { replace: true });
   }, [navigate, agentId, displayTopTab]);
@@ -686,16 +698,33 @@ function AgentDetailContent({
               <button
                 key={tab.key}
                 onClick={() => setAdvancedSubTab(tab.key)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full transition-colors whitespace-nowrap ${
                   displayAdvancedSubTab === tab.key
                     ? tab.key === "dangerous" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground"
                     : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
+                {tab.key === "permissions" && permissions.display ? (
+                  // The agent's mode, in its colour; on the selected pill it takes
+                  // the pill's own text colour so it never clashes with the fill.
+                  <PermissionModeIcon
+                    mode={permissions.display.mode}
+                    className={`h-3.5 w-3.5${displayAdvancedSubTab === tab.key ? " text-current" : ""}`}
+                  />
+                ) : null}
                 {tab.label}
               </button>
             ))}
           </div>}
+
+          {displayAdvancedSubTab === "permissions" && agentId && (
+            <AgentPermissionsTab
+              agent={agent}
+              permissions={permissions}
+              agents={agents}
+              onOpenTools={() => setAdvancedSubTab("tools")}
+            />
+          )}
 
           {displayAdvancedSubTab === "models" && (
             <div className="bg-card border border-border rounded-xl p-5">
@@ -944,15 +973,6 @@ const SKILLS_SUB_TABS: { key: SkillsSubTab; label: string }[] = [
   { key: "import", label: "Import" },
 ];
 
-type AdvancedSubTab = "models" | "voice" | "tools" | "prompt" | "memory" | "dangerous";
-const ADVANCED_SUB_TABS: { key: AdvancedSubTab; label: string }[] = [
-  { key: "models", label: "Models" },
-  { key: "voice", label: "Voice" },
-  { key: "tools", label: "Tools" },
-  { key: "prompt", label: "Prompt" },
-  { key: "memory", label: "Memory" },
-  { key: "dangerous", label: "Dangerous" },
-];
 
 function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName, projectScopeReady, onStartImportChat, initialSubTab, onSubTabChange }: {
   agentId: string;

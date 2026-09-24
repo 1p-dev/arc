@@ -1,0 +1,655 @@
+import { useState, type ReactNode } from "react";
+import { Link as RouterLink } from "react-router-dom";
+import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
+import { Ban, Check, ChevronDown, ChevronRight, Globe, Infinity as InfinityIcon, Loader2, Lock, Plus, Unplug, X } from "lucide-react";
+import { toast } from "sonner";
+import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  addProgram,
+  clearBlockedPrograms,
+  composeEdits,
+  removeProgram,
+  setAgentMode,
+  setProgramBlocked,
+  setSiteMode,
+  type ApprovalsEdit,
+  type ProgramRow,
+} from "@/gateway/execPermissions";
+import {
+  EVERYDAY_PROGRAMS,
+  NEW_INSTANCE_PERMISSION_MODE,
+  PERMISSION_MODES,
+  PERMISSION_MODE_DESCRIPTIONS,
+  PERMISSION_MODE_LABELS,
+  permissionModeLabel,
+  permissionTabPath,
+  type PermissionMode,
+  type PermissionModeChoice,
+} from "@/lib/permissionModes";
+import {
+  agentPermissionSurface,
+  UNCLASSIFIED_AGENT_CONTROL_REASON,
+} from "@/lib/agent-detail-policy";
+import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
+import { useAgentTools } from "@/monitors/hooks";
+import { cn } from "@/lib/utils";
+import {
+  PERMISSION_MODE_TONES,
+  PermissionModeBadge,
+  PermissionModeIcon,
+  ProgramIcon,
+} from "./PermissionModeBadge";
+import type { AgentPermissions, ToolChanges } from "./useAgentPermissions";
+
+type PermissionsAgent = { id: string; name?: string; sandbox?: boolean; executionKind?: AgentExecutionKind };
+
+type Props = {
+  agent: PermissionsAgent;
+  /** From `useAgentPermissions`, lifted so the sub-tab pill can show the same mode. */
+  permissions: AgentPermissions;
+  /** The roster, to name the agents with a setting of their own. */
+  agents: ReadonlyArray<{ id: string; name?: string }>;
+  /** Opens Advanced > Tools on this agent's page. */
+  onOpenTools: () => void;
+};
+
+/** A null mode: the instance has not been through the permission-modes migration. */
+const NOT_SET = "Not set yet (behaves as before).";
+
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** "1 blocked program and 2 tool changes on the Tools tab". */
+function describeChanges(blockedCount: number, toolChanges: ToolChanges | null): string {
+  const parts: string[] = [];
+  if (blockedCount > 0) parts.push(plural(blockedCount, "blocked program"));
+  const toolCount = toolChanges ? toolChanges.alsoAllow.length + toolChanges.deny.length : 0;
+  if (toolCount > 0) parts.push(`${plural(toolCount, "tool change")} on the Tools tab`);
+  return parts.join(" and ");
+}
+
+/** The same, naming each change, for the confirmation that clears them. */
+function listChanges(programs: ProgramRow[], toolChanges: ToolChanges | null): string {
+  const parts: string[] = [];
+  const blocked = programs.filter((row) => row.blocked).map((row) => row.name);
+  if (blocked.length > 0) parts.push(`${plural(blocked.length, "blocked program")} (${blocked.join(", ")})`);
+  if (toolChanges) {
+    const tools = [
+      ...toolChanges.alsoAllow.map((tool) => `${tool} allowed`),
+      ...toolChanges.deny.map((tool) => `${tool} denied`),
+    ];
+    if (tools.length > 0) parts.push(`${plural(tools.length, "tool change")} on the Tools tab (${tools.join(", ")})`);
+  }
+  return parts.join(" and ");
+}
+
+/**
+ * Advanced > Permissions on the agent page (planning/exec-approvals/
+ * agent-permission-modes.md, section 5): what this agent may run on this
+ * computer. One control, one sentence and one list, then the site default.
+ * Only the operator changes any of it; no agent tool reaches these settings.
+ */
+export function AgentPermissionsTab({ agent, permissions, agents, onOpenTools }: Props) {
+  const surface = agentPermissionSurface(agent);
+  if (surface === "sandboxed") return <SandboxedPermissions agentId={agent.id} onOpenTools={onOpenTools} />;
+  if (surface === "remote") {
+    return <Notice icon={Globe}>Its permissions are set on the instance it runs on.</Notice>;
+  }
+  if (surface === "passthrough") return <Notice icon={Unplug}>No tools: it only relays to its model.</Notice>;
+  if (surface === "unclassified") return <Notice icon={Lock}>{UNCLASSIFIED_AGENT_CONTROL_REASON}</Notice>;
+  return <ModePermissions agent={agent} permissions={permissions} agents={agents} />;
+}
+
+function Notice({ icon: Icon, children }: { icon: typeof Globe; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-border bg-card p-5 text-sm text-foreground">
+      <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <p>{children}</p>
+    </div>
+  );
+}
+
+function SandboxedPermissions({ agentId, onOpenTools }: { agentId: string; onOpenTools: () => void }) {
+  const { state, loading } = useAgentTools(agentId);
+  const resolved = state?.resolved ?? {};
+  const denied = new Set(resolved.deny ?? []);
+  const toolNames = (resolved.allow ?? resolved.alsoAllow ?? []).filter((tool) => !denied.has(tool));
+  return (
+    <div className="space-y-3 rounded-xl border border-border bg-card p-5">
+      <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+        <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+        Sandboxed: commands run in its jail.
+      </p>
+      <p className="text-xs text-muted-foreground">Permission modes do not apply to it. Its tools decide what it can do:</p>
+      {loading && !state ? (
+        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-muted-foreground" />
+      ) : toolNames.length > 0 ? (
+        <ul aria-label="Its tools" className="flex flex-wrap gap-1.5">
+          {toolNames.map((tool) => (
+            <li key={tool} className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
+              {tool}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted-foreground">No tools listed.</p>
+      )}
+      <Button type="button" variant="link" size="sm" className="h-auto px-0 text-xs" onClick={onOpenTools}>
+        Change them on the Tools tab
+        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  );
+}
+
+function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTools">) {
+  const name = agent.name?.trim() || agent.id;
+  const { view, display, toolChanges, saving } = permissions;
+  const [pendingPreset, setPendingPreset] = useState<PermissionMode | null>(null);
+
+  const save = async (edit: ApprovalsEdit) => {
+    const result = await permissions.apply(edit);
+    if (!result.ok) toast.error(result.error ?? "Could not save the permission settings.");
+    return result.ok;
+  };
+
+  if (!view) {
+    if (permissions.error) {
+      return (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-5 text-sm">
+          <p className="text-destructive">{permissions.error}</p>
+          <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => void permissions.refetch()}>
+            Retry
+          </Button>
+        </div>
+      );
+    }
+    return (
+      <div role="status" className="flex items-center gap-2 rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+        Loading permissions...
+      </div>
+    );
+  }
+
+  const isCustom = display?.mode === "custom";
+  const segments: PermissionModeChoice[] = isCustom ? [...PERMISSION_MODES, "custom"] : [...PERMISSION_MODES];
+  const selected: PermissionModeChoice | null = display?.mode ?? null;
+  const inherited = view.source !== "agent";
+
+  const choose = (next: PermissionModeChoice) => {
+    if (next === "custom" || saving) return;
+    if (permissions.changeCount > 0) {
+      setPendingPreset(next);
+      return;
+    }
+    if (view.ownMode === next) return;
+    void save(setAgentMode(agent.id, next));
+  };
+
+  const confirmPreset = async () => {
+    const preset = pendingPreset;
+    setPendingPreset(null);
+    if (!preset) return;
+    const saved = await save(composeEdits(setAgentMode(agent.id, preset), clearBlockedPrograms(agent.id)));
+    if (!saved) return;
+    const cleared = await permissions.clearToolChanges();
+    if (!cleared.ok) toast.error(cleared.error ?? "Could not clear the tool changes.");
+  };
+
+  const description = !view.mode
+    ? `${NOT_SET} Choosing a mode starts it for ${name}.`
+    : isCustom
+      ? `${PERMISSION_MODE_DESCRIPTIONS[view.mode]} Plus ${describeChanges(view.blockedCount, toolChanges)}.`
+      : PERMISSION_MODE_DESCRIPTIONS[view.mode];
+
+  return (
+    <div className="space-y-6 rounded-xl border border-border bg-card p-5">
+      <section className="space-y-3" aria-labelledby="permissions-mode-heading">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <h3 id="permissions-mode-heading" className="text-sm font-semibold text-foreground">
+              What {name} can run
+            </h3>
+            {inherited ? (
+              <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                Uses the site default:{" "}
+                {view.siteMode ? (
+                  <PermissionModeBadge mode={view.siteMode} className="text-foreground" />
+                ) : (
+                  <span className="text-foreground">not set yet</span>
+                )}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">Its own setting, not the site default.</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="permissions-own-setting" className="text-xs text-muted-foreground">
+              Own setting
+            </label>
+            <Switch
+              id="permissions-own-setting"
+              checked={!inherited}
+              disabled={saving}
+              onCheckedChange={(checked) =>
+                void save(setAgentMode(agent.id, checked ? (view.siteMode ?? NEW_INSTANCE_PERMISSION_MODE) : null))
+              }
+            />
+          </div>
+        </div>
+
+        <RadioGroupPrimitive.Root
+          aria-label={`What ${name} can run`}
+          value={selected ?? ""}
+          disabled={saving}
+          className={cn("grid gap-2", segments.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}
+        >
+          {segments.map((mode) => {
+            const checked = selected === mode;
+            const tone = PERMISSION_MODE_TONES[mode];
+            return (
+              <RadioGroupPrimitive.Item
+                key={mode}
+                value={mode}
+                data-mode={mode}
+                data-inherited={checked && inherited ? "true" : "false"}
+                onClick={() => choose(mode)}
+                className={cn(
+                  "flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2.5 text-center text-xs text-foreground transition-colors",
+                  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed",
+                  checked
+                    ? inherited
+                      ? "border-transparent bg-muted font-medium ring-2 ring-muted-foreground/40"
+                      : cn("border-transparent font-semibold ring-2", tone.ring, tone.tint)
+                    : "border-border bg-background hover:bg-accent",
+                )}
+              >
+                <PermissionModeIcon mode={mode} className="h-5 w-5" />
+                <span>{permissionModeLabel(mode, mode === "custom" ? view.mode : null)}</span>
+              </RadioGroupPrimitive.Item>
+            );
+          })}
+        </RadioGroupPrimitive.Root>
+        <p className="text-sm text-muted-foreground">{description}</p>
+
+        {view.mode === "most-things" ? <EverydayTools /> : null}
+        <p className="text-xs text-muted-foreground">
+          Commands on a paired computer (Easy Rider) follow that computer&apos;s access level instead.
+        </p>
+      </section>
+
+      <ProgramsSection
+        programs={view.programs}
+        saving={saving}
+        onRemove={(row) => void save(removeProgram(agent.id, row.key))}
+        onSetBlocked={(row, blocked) => void save(setProgramBlocked(agent.id, row.key, blocked))}
+        onAdd={(program, blocked) => save(addProgram(agent.id, program, blocked))}
+      />
+
+      <SiteDefaultSection
+        siteMode={view.siteMode}
+        agentsWithOwnMode={view.agentsWithOwnMode}
+        agents={agents}
+        saving={saving}
+        onChange={(mode) => void save(setSiteMode(mode))}
+      />
+
+      <AlertDialog open={pendingPreset !== null} onOpenChange={(open) => (open ? null : setPendingPreset(null))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Switch {name} to {pendingPreset ? PERMISSION_MODE_LABELS[pendingPreset] : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This clears {name}&apos;s individual changes: {listChanges(view.programs, toolChanges)}. Programs answered
+              Always stay allowed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmPreset()}>Switch and clear</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function EverydayTools() {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="group inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-data-[state=open]:rotate-90" />
+        {`Everyday tools (${EVERYDAY_PROGRAMS.length})`}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul aria-label="Everyday tools" className="mt-2 flex flex-wrap gap-1">
+          {EVERYDAY_PROGRAMS.map((program) => (
+            <li key={program} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+              {program}
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function ProgramsSection({
+  programs,
+  saving,
+  onRemove,
+  onSetBlocked,
+  onAdd,
+}: {
+  programs: ProgramRow[];
+  saving: boolean;
+  onRemove: (row: ProgramRow) => void;
+  onSetBlocked: (row: ProgramRow, blocked: boolean) => void;
+  onAdd: (program: string, blocked: boolean) => Promise<boolean>;
+}) {
+  const anyBlocked = programs.some((row) => row.blocked);
+  const heading = anyBlocked ? `Allowed and blocked for good (${programs.length})` : `Allowed for good (${programs.length})`;
+  return (
+    <section className="space-y-2" aria-labelledby="permissions-programs-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 id="permissions-programs-heading" className="text-sm font-semibold text-foreground">
+          {heading}
+        </h4>
+        <AddProgram disabled={saving} onAdd={onAdd} />
+      </div>
+      {programs.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Nothing allowed or blocked yet. Answering Always on a card adds the program here.
+        </p>
+      ) : (
+        <ul aria-label="Programs" className="divide-y divide-border rounded-lg border border-border bg-background">
+          {programs.map((row) => (
+            <li key={row.key} className="flex min-h-10 items-center gap-2 px-3 py-1.5 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+              <ProgramIcon program={row.pattern} className="text-muted-foreground" />
+              <span className="shrink-0 font-mono text-sm text-foreground">{row.name}</span>
+              {row.path && row.path !== row.name ? (
+                <span className="hidden min-w-0 truncate font-mono text-xs text-muted-foreground sm:inline" title={row.path}>
+                  {row.path}
+                </span>
+              ) : null}
+              <span className="ml-auto" />
+              <ProgramStateMenu row={row} disabled={saving} onSetBlocked={onSetBlocked} />
+              <button
+                type="button"
+                aria-label={`Remove ${row.name}`}
+                disabled={saving}
+                onClick={() => onRemove(row)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const PROGRAM_STATES = [
+  { blocked: false, label: "Always", detail: "Runs without asking", icon: InfinityIcon },
+  { blocked: true, label: "Blocked", detail: "Never runs", icon: Ban },
+] as const;
+
+function ProgramStateMenu({
+  row,
+  disabled,
+  onSetBlocked,
+}: {
+  row: ProgramRow;
+  disabled: boolean;
+  onSetBlocked: (row: ProgramRow, blocked: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = PROGRAM_STATES[row.blocked ? 1 : 0];
+  const CurrentIcon = current.icon;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={`${row.name}: ${current.label}`}
+          className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <CurrentIcon aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+          {current.label}
+          <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted-foreground" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" side="bottom" arrow collisionPadding={8} className="w-56 p-1">
+        {PROGRAM_STATES.map((state) => {
+          const Icon = state.icon;
+          const active = state.blocked === row.blocked;
+          return (
+            <button
+              key={state.label}
+              type="button"
+              aria-current={active ? "true" : undefined}
+              onClick={() => {
+                setOpen(false);
+                if (!active) onSetBlocked(row, state.blocked);
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+            >
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-foreground">{state.label}</span>
+                <span className="block text-xs text-muted-foreground">{state.detail}</span>
+              </span>
+              {active ? <Check aria-hidden="true" className="h-4 w-4 text-foreground" /> : null}
+            </button>
+          );
+        })}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function AddProgram({ disabled, onAdd }: { disabled: boolean; onAdd: (program: string, blocked: boolean) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const program = value.trim();
+
+  const submit = async (blocked: boolean) => {
+    if (!program) return;
+    if (/\s/u.test(program)) {
+      setProblem("One program name, without arguments.");
+      return;
+    }
+    if (await onAdd(program, blocked)) {
+      setValue("");
+      setProblem(null);
+      setOpen(false);
+    }
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setProblem(null);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          className="inline-flex h-8 items-center gap-1 rounded-md border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-brand-icon/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          Add a program
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" side="bottom" arrow collisionPadding={8} className="w-72 space-y-2 p-3">
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit(true);
+          }}
+        >
+          <Input
+            aria-label="Program name"
+            placeholder="rsync"
+            autoFocus
+            value={value}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setProblem(null);
+            }}
+            className="h-8 font-mono text-sm"
+          />
+          {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" className="h-8 flex-1 text-xs" disabled={!program} onClick={() => void submit(false)}>
+              <InfinityIcon aria-hidden="true" className="h-3.5 w-3.5" />
+              Always
+            </Button>
+            <Button type="submit" variant="outline" size="sm" className="h-8 flex-1 text-xs" disabled={!program}>
+              <Ban aria-hidden="true" className="h-3.5 w-3.5" />
+              Block
+            </Button>
+          </div>
+          <p className="text-[10px] text-muted-foreground">By name, wherever it is installed. A block stops it however it is run.</p>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function SiteDefaultSection({
+  siteMode,
+  agentsWithOwnMode,
+  agents,
+  saving,
+  onChange,
+}: {
+  siteMode: PermissionMode | null;
+  agentsWithOwnMode: Array<{ agentId: string; mode: PermissionMode }>;
+  agents: ReadonlyArray<{ id: string; name?: string }>;
+  saving: boolean;
+  onChange: (mode: PermissionMode) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState<PermissionMode | null>(null);
+  const nameOf = (agentId: string) => agents.find((entry) => entry.id === agentId)?.name?.trim() || agentId;
+
+  return (
+    <section className="space-y-2 border-t border-border pt-4" aria-labelledby="permissions-site-heading">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <h4 id="permissions-site-heading" className="text-muted-foreground">
+          Site default:
+        </h4>
+        {siteMode ? (
+          <PermissionModeBadge mode={siteMode} className="text-foreground" />
+        ) : (
+          <span className="text-foreground">{NOT_SET}</span>
+        )}
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="outline" size="sm" className="h-7 text-xs" disabled={saving} aria-label="Change the site default">
+              Change
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" side="bottom" arrow collisionPadding={8} className="w-72 p-1">
+            {PERMISSION_MODES.map((mode) => {
+              const active = mode === siteMode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-current={active ? "true" : undefined}
+                  onClick={() => {
+                    setOpen(false);
+                    if (!active) setPending(mode);
+                  }}
+                  className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent"
+                >
+                  <PermissionModeIcon mode={mode} className="mt-0.5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground">{PERMISSION_MODE_LABELS[mode]}</span>
+                    <span className="block text-xs text-muted-foreground">{PERMISSION_MODE_DESCRIPTIONS[mode]}</span>
+                  </span>
+                  {active ? <Check aria-hidden="true" className="mt-0.5 h-4 w-4 text-foreground" /> : null}
+                </button>
+              );
+            })}
+          </PopoverContent>
+        </Popover>
+      </div>
+      <p className="text-xs text-muted-foreground">Changing the site default affects every agent without its own setting.</p>
+
+      {agentsWithOwnMode.length > 0 ? (
+        <div className="space-y-1.5 pt-1">
+          <p className="text-xs text-muted-foreground">Agents with their own setting</p>
+          <ul aria-label="Agents with their own setting" className="flex flex-wrap gap-1.5">
+            {agentsWithOwnMode.map(({ agentId, mode }) => (
+              <li key={agentId}>
+                <RouterLink
+                  to={permissionTabPath(agentId)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <PermissionModeIcon mode={mode} className="h-3.5 w-3.5" />
+                  {`${nameOf(agentId)}: ${PERMISSION_MODE_LABELS[mode]}`}
+                </RouterLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <AlertDialog open={pending !== null} onOpenChange={(next) => (next ? null : setPending(null))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Make {pending ? PERMISSION_MODE_LABELS[pending] : ""} the site default?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Changing the site default affects every agent without its own setting.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {pending ? (
+            <p className="flex items-center gap-2 text-sm text-foreground">
+              <PermissionModeIcon mode={pending} />
+              {`${PERMISSION_MODE_LABELS[pending]}: ${PERMISSION_MODE_DESCRIPTIONS[pending]}`}
+            </p>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pending) onChange(pending);
+                setPending(null);
+              }}
+            >
+              Change site default
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}
