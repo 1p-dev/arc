@@ -16,9 +16,12 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolveAgentConfig, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
-import { readPresentInstructionScopes, rendersInstructionHierarchy } from "../agents/prompt-config/instruction-files.js";
-import { withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
+import {
+  readPresentInstructionScopes,
+  rendersInstructionHierarchy,
+} from "../agents/prompt-config/instruction-files.js";
+import { withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
 import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
 import {
   OPENAI_REALTIME_DEFAULT_VOICE,
@@ -77,7 +80,10 @@ async function readRole(workspaceDir: string): Promise<string | undefined> {
  * withholds them). The tool and file guidance of the full prompt is left out:
  * this session has neither.
  */
-export async function buildRealtimeVoiceInstructions(params: { agentId: string; sessionKey?: string }): Promise<string> {
+export async function buildRealtimeVoiceInstructions(params: {
+  agentId: string;
+  sessionKey?: string;
+}): Promise<string> {
   const cfg = loadConfig();
   const agentName = resolveAgentConfig(cfg, params.agentId)?.name?.trim() || params.agentId;
   const workspaceDir = resolveAgentWorkspaceDir(cfg, params.agentId);
@@ -100,7 +106,10 @@ export async function buildRealtimeVoiceInstructions(params: { agentId: string; 
   const scopes = await readPresentInstructionScopes({
     sessionKey,
     workspaceDir,
-    includeAgentScope: rendersInstructionHierarchy({ agentId: params.agentId, sandboxed: isAgentJailed(params.agentId) }),
+    includeAgentScope: rendersInstructionHierarchy({
+      agentId: params.agentId,
+      sandboxed: isAgentJailed(params.agentId),
+    }),
   });
   if (scopes.length > 0) {
     sections.push(

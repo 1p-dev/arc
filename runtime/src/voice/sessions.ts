@@ -335,15 +335,17 @@ function realtimeFields(
   input: VoiceSessionStartInput,
   existing: VoiceSessionRecord | undefined,
 ): Pick<VoiceSessionRecord, "realtimeMode" | "realtimeModel" | "realtimeVoice" | "realtimeInstructions"> {
-  const realtimeMode = input.realtimeMode ?? existing?.realtimeMode;
-  if (realtimeMode !== true) {
-    return {};
-  }
+  // Each kept on its own: a Realtime model on the session says the call COULD
+  // run speech to speech; only `realtimeMode`, from the agent's switch, says it does.
+  const realtimeMode = input.realtimeMode === true ? true : existing?.realtimeMode;
+  const realtimeModel = cleanString(input.realtimeModel) ?? existing?.realtimeModel;
+  const realtimeVoice = cleanString(input.realtimeVoice) ?? existing?.realtimeVoice;
+  const realtimeInstructions = cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions;
   return {
-    realtimeMode,
-    realtimeModel: cleanString(input.realtimeModel) ?? existing?.realtimeModel,
-    realtimeVoice: cleanString(input.realtimeVoice) ?? existing?.realtimeVoice,
-    realtimeInstructions: cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions,
+    ...(realtimeMode === undefined ? {} : { realtimeMode }),
+    ...(realtimeModel === undefined ? {} : { realtimeModel }),
+    ...(realtimeVoice === undefined ? {} : { realtimeVoice }),
+    ...(realtimeInstructions === undefined ? {} : { realtimeInstructions }),
   };
 }
 

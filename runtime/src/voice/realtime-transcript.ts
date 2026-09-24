@@ -37,12 +37,20 @@ export type RealtimeTranscriptLine = {
 export type RealtimeTranscriptResult =
   | { status: "appended"; messageId?: string }
   | { status: "duplicate" }
-  | { status: "refused"; reason: "not_realtime_call" | "invalid_line" | "session_missing" | "write_failed"; detail: string };
+  | {
+      status: "refused";
+      reason: "not_realtime_call" | "invalid_line" | "session_missing" | "write_failed";
+      detail: string;
+    };
 
 export function appendRealtimeVoiceTranscript(line: RealtimeTranscriptLine): RealtimeTranscriptResult {
   const text = typeof line.text === "string" ? line.text.trim() : "";
   if (!text || (line.role !== "user" && line.role !== "assistant") || !Number.isInteger(line.seq) || line.seq < 0) {
-    return { status: "refused", reason: "invalid_line", detail: "a line needs a role, text and a whole sequence number" };
+    return {
+      status: "refused",
+      reason: "invalid_line",
+      detail: "a line needs a role, text and a whole sequence number",
+    };
   }
   const call = getVoiceSession({ sessionKey: line.sessionKey, callId: line.callId, instanceId: line.instanceId });
   if (!call?.realtimeMode) {
