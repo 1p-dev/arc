@@ -12,7 +12,7 @@
  * runner needs `api.runtime.subagent` and is still registered by the plugin.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
+import { fixtureModel, installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
 import { bundledCatalogue } from "../../catalog/catalogue-holder.js";
 
 const {
@@ -294,10 +294,10 @@ describe("voice.* as core handlers", () => {
 
     await expect(
       api.callStart({
-        voiceModelProvider: "anthropic",
-        voiceModel: "claude-haiku-4-5-20251001",
-        llmProvider: "openai",
-        llmModel: "gpt-5.5",
+        voiceModelProvider: fixtureModel("api-mini").provider,
+        voiceModel: fixtureModel("api-mini").id,
+        llmProvider: fixtureModel("api-flagship").provider,
+        llmModel: fixtureModel("api-flagship").id,
       }),
     ).resolves.toMatchObject({ ok: true });
 

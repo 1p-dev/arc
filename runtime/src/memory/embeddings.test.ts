@@ -4,6 +4,11 @@ import { realCatalogue } from "../../test/helpers/models.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
 
+/** Embedding models by role, from the real catalogue: each provider's default. */
+const openaiEmbedding = realCatalogue.kindDefault("embedding", "openai", "embedding").id;
+const geminiEmbedding = realCatalogue.kindDefault("embedding", "google", "embedding").id;
+const mistralEmbedding = realCatalogue.kindDefault("embedding", "mistral", "embedding").id;
+
 /** A Gemini embedding id the catalogue superseded, and the row that replaced it. */
 function supersededGemini(): [string, string] {
   const superseded = bundledCatalogue().providers.find((entry) => entry.id === "google")?.kinds?.embedding?.superseded;
@@ -83,7 +88,7 @@ function createLocalProvider(options?: { fallback?: "none" | "openai" }) {
   return createEmbeddingProvider({
     config: {} as never,
     provider: "local",
-    model: "text-embedding-3-small",
+    model: openaiEmbedding,
     fallback: options?.fallback ?? "none",
   });
 }
@@ -139,7 +144,7 @@ describe("embedding provider remote overrides", () => {
           "X-Remote": "r",
         },
       },
-      model: "text-embedding-3-small",
+      model: openaiEmbedding,
       fallback: "openai",
     });
 
@@ -181,7 +186,7 @@ describe("embedding provider remote overrides", () => {
         baseUrl: "https://example.com/v1",
         apiKey: "   ",
       },
-      model: "text-embedding-3-small",
+      model: openaiEmbedding,
       fallback: "openai",
     });
 
@@ -239,7 +244,7 @@ describe("embedding provider remote overrides", () => {
         remote: {
           apiKey: { source: "env", provider: "default", id: "GEMINI_API_KEY" },
         },
-        model: "text-embedding-004",
+        model: geminiEmbedding,
         fallback: "openai",
       }),
     ).rejects.toThrow(/agents\.\*\.memorySearch\.remote\.apiKey:/i);
@@ -257,7 +262,7 @@ describe("embedding provider remote overrides", () => {
       remote: {
         apiKey: "GEMINI_API_KEY", // pragma: allowlist secret
       },
-      model: "text-embedding-004",
+      model: geminiEmbedding,
       fallback: "openai",
     });
 
@@ -291,7 +296,7 @@ describe("embedding provider remote overrides", () => {
       remote: {
         apiKey: "mistral-key", // pragma: allowlist secret
       },
-      model: "mistral/mistral-embed",
+      model: `mistral/${mistralEmbedding}`,
       fallback: "none",
     });
 
@@ -303,7 +308,7 @@ describe("embedding provider remote overrides", () => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer mistral-key");
     const payload = JSON.parse((init?.body as string | undefined) ?? "{}") as { model?: string };
-    expect(payload.model).toBe("mistral-embed");
+    expect(payload.model).toBe(mistralEmbedding);
   });
 });
 
@@ -326,7 +331,7 @@ describe("embedding provider auto selection", () => {
     const result = await createEmbeddingProvider({
       config: {} as never,
       provider: "auto",
-      model: "text-embedding-3-small",
+      model: openaiEmbedding,
       fallback: "none",
     });
 
@@ -338,7 +343,7 @@ describe("embedding provider auto selection", () => {
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
     expect(url).toBe("https://api.openai.com/v1/embeddings");
     const payload = JSON.parse(init?.body as string) as { model?: string };
-    expect(payload.model).toBe("text-embedding-3-small");
+    expect(payload.model).toBe(openaiEmbedding);
   });
 
   it("selects the first available remote provider in auto mode", async () => {
@@ -714,7 +719,7 @@ describe("FTS-only fallback when no provider available", () => {
         options: {
           config: {} as never,
           provider: "openai" as const,
-          model: "text-embedding-3-small",
+          model: openaiEmbedding,
           fallback: "none" as const,
         },
         requestedProvider: "openai",
@@ -726,7 +731,7 @@ describe("FTS-only fallback when no provider available", () => {
         options: {
           config: {} as never,
           provider: "openai" as const,
-          model: "text-embedding-3-small",
+          model: openaiEmbedding,
           fallback: "gemini" as const,
         },
         requestedProvider: "openai",

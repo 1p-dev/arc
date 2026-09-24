@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.ts";
 import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.ts";
 import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.ts";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
@@ -83,8 +83,9 @@ const mockAssistantMessage = (content: AssistantMessage["content"]): AssistantMe
   role: "assistant",
   content,
   api: "openai-completions",
-  provider: "openai",
-  model: "gpt-4o-mini",
+  // A chat model from the fixture: the message's model is informational here.
+  provider: fixtureModel("api-mini").provider,
+  model: fixtureModel("api-mini").id,
   usage: {
     input: 1,
     output: 1,
@@ -103,7 +104,7 @@ const mockAssistantMessage = (content: AssistantMessage["content"]): AssistantMe
   timestamp: Date.now(),
 });
 
-function createOpenAiTelephonyCfg(model: "tts-1" | "gpt-4o-mini-tts"): EasyConfig {
+function createOpenAiTelephonyCfg(model: string): EasyConfig {
   return {
     messages: {
       tts: {
@@ -165,6 +166,13 @@ describe("tts", () => {
     const row = openaiSpeechRows().find((candidate) => candidate.row.instructions === true);
     if (!row) {
       throw new Error("no OpenAI speech row takes instructions");
+    }
+    return row;
+  };
+  const withoutInstructions = () => {
+    const row = openaiSpeechRows().find((candidate) => candidate.row.instructions !== true);
+    if (!row) {
+      throw new Error("every OpenAI speech row takes instructions");
     }
     return row;
   };
@@ -295,7 +303,7 @@ describe("tts", () => {
 
   describe("resolveEdgeOutputFormat", () => {
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+      agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
 
@@ -514,7 +522,7 @@ describe("tts", () => {
 
     it("uses summaryModel override when configured", async () => {
       const cfg: EasyConfig = {
-        messages: { tts: { summaryModel: "openai/gpt-4.1-mini" } },
+        messages: { tts: { summaryModel: fixtureModel("api-flagship").ref } },
       };
       const config = resolveTtsConfigForTest(cfg);
       await summarizeTextForTest({
@@ -525,15 +533,16 @@ describe("tts", () => {
         timeoutMs: 30_000,
       });
 
-      expect(resolveModelAsyncForTest).toHaveBeenCalledWith("openai", "gpt-4.1-mini", undefined, cfg);
+      const summary = fixtureModel("api-flagship");
+      expect(resolveModelAsyncForTest).toHaveBeenCalledWith(summary.provider, summary.id, undefined, cfg);
     });
 
     it("registers the Ollama api before direct summarization", async () => {
       const baseConfig = resolveTtsConfigForTest(baseCfg);
       vi.mocked(resolveModelAsyncForTest).mockResolvedValue({
-        ...createResolvedModel("ollama", "qwen3:8b", "ollama"),
+        ...createResolvedModel("ollama", "local-chat-fixture", "ollama"),
         model: {
-          ...createResolvedModel("ollama", "qwen3:8b", "ollama").model,
+          ...createResolvedModel("ollama", "local-chat-fixture", "ollama").model,
           baseUrl: "http://127.0.0.1:11434",
         },
       } as never);
@@ -602,7 +611,7 @@ describe("tts", () => {
 
   describe("getTtsProvider", () => {
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+      agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
 
@@ -650,7 +659,7 @@ describe("tts", () => {
   describe("resolveTtsConfig provider normalization", () => {
     it("normalizes legacy edge provider ids to microsoft", () => {
       const config = resolveTtsConfig({
-        agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+        agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
         messages: {
           tts: {
             provider: "edge",
@@ -668,7 +677,7 @@ describe("tts", () => {
 
   describe("resolveTtsConfig – openai.baseUrl", () => {
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+      agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
 
@@ -738,10 +747,7 @@ describe("tts", () => {
       }
     };
 
-    async function expectTelephonyInstructions(
-      model: "tts-1" | "gpt-4o-mini-tts",
-      expectedInstructions: string | undefined,
-    ) {
+    async function expectTelephonyInstructions(model: string, expectedInstructions: string | undefined) {
       await withMockedTelephonyFetch(async (fetchMock) => {
         const result = await tts.textToSpeechTelephony({
           text: "Hello there, friendly caller.",
@@ -759,9 +765,9 @@ describe("tts", () => {
 
     it("only includes instructions for supported telephony models", async () => {
       for (const testCase of [
-        { model: "tts-1", expectedInstructions: undefined },
-        { model: "gpt-4o-mini-tts", expectedInstructions: "Speak warmly" },
-      ] as const) {
+        { model: withoutInstructions().id, expectedInstructions: undefined },
+        { model: withInstructions().id, expectedInstructions: "Speak warmly" },
+      ]) {
         await expectTelephonyInstructions(testCase.model, testCase.expectedInstructions);
       }
     });
@@ -769,12 +775,16 @@ describe("tts", () => {
 
   describe("maybeApplyTtsToPayload", () => {
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+      agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: {
         tts: {
           auto: "inbound",
           provider: "openai",
-          openai: { apiKey: "test-key", model: "gpt-4o-mini-tts", voice: "alloy" },
+          openai: {
+            apiKey: "test-key",
+            model: realCatalogue.kindDefault("speech", "openai", "speech").id,
+            voice: "alloy",
+          },
         },
       },
     };

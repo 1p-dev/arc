@@ -31,7 +31,7 @@ describe("embeddings-ollama", () => {
     const { provider } = await createOllamaEmbeddingProvider({
       config: {} as EasyConfig,
       provider: "ollama",
-      model: "nomic-embed-text",
+      model: "local-embed-fixture",
       fallback: "none",
       remote: { baseUrl: "http://127.0.0.1:11434" },
     });
@@ -79,7 +79,7 @@ describe("embeddings-ollama", () => {
         },
       } as unknown as EasyConfig,
       provider: "ollama",
-      model: "local-embed-model",
+      model: "local-embed-fixture",
       fallback: "none",
     });
 
@@ -103,7 +103,7 @@ describe("embeddings-ollama", () => {
       createOllamaEmbeddingProvider({
         config: {} as EasyConfig,
         provider: "ollama",
-        model: "nomic-embed-text",
+        model: "local-embed-fixture",
         fallback: "none",
         remote: {
           baseUrl: "http://127.0.0.1:11434",
@@ -137,7 +137,7 @@ describe("embeddings-ollama", () => {
         },
       } as unknown as EasyConfig,
       provider: "ollama",
-      model: "nomic-embed-text",
+      model: "local-embed-fixture",
       fallback: "none",
     });
 
