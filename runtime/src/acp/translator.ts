@@ -59,7 +59,12 @@ const ACP_LOAD_SESSION_REPLAY_LIMIT = 1_000_000;
 
 type PendingPrompt = {
   sessionId: string;
+  /** The key the gateway files the run's chat under, once its chat.send answer names it. */
   sessionKey: string;
+  /** The key this prompt's chat.send named. The gateway echoes it on the frames chat.send sends itself and compares it on chat.abort. */
+  sentSessionKey: string;
+  /** Set until the chat.send answer has been read. */
+  answered?: Promise<void>;
   idempotencyKey: string;
   resolve: (response: PromptResponse) => void;
   reject: (err: Error) => void;
@@ -618,16 +623,18 @@ export class AcpGatewayAgent implements Agent {
     this.sessionStore.setActiveRun(params.sessionId, runId, abortController);
 
     return new Promise<PromptResponse>((resolve, reject) => {
-      this.pendingPrompts.set(params.sessionId, {
+      const pending: PendingPrompt = {
         sessionId: params.sessionId,
         sessionKey: session.sessionKey,
+        sentSessionKey: session.sessionKey,
         idempotencyKey: runId,
         resolve,
         reject,
-      });
+      };
+      this.pendingPrompts.set(params.sessionId, pending);
 
-      this.gateway
-        .request(
+      pending.answered = this.gateway
+        .request<{ sessionKey?: unknown }>(
           "chat.send",
           {
             sessionKey: session.sessionKey,
@@ -642,10 +649,24 @@ export class AcpGatewayAgent implements Agent {
           },
           { expectFinal: true },
         )
+        .then((answer) => {
+          // The gateway files a chat under its canonical key (a bare
+          // `acp-bridge:<uuid>` or `main` lands in `agent:<default>:...`), and
+          // the run's events name it by that key. Its answer says which, so
+          // the session is addressed by it from here on (#771).
+          const canonicalKey = typeof answer?.sessionKey === "string" ? answer.sessionKey.trim() : "";
+          if (canonicalKey) {
+            pending.sessionKey = canonicalKey;
+            session.sessionKey = canonicalKey;
+          }
+        })
         .catch((err) => {
           this.pendingPrompts.delete(params.sessionId);
           this.sessionStore.clearActiveRun(params.sessionId);
           reject(err instanceof Error ? err : new Error(String(err)));
+        })
+        .finally(() => {
+          pending.answered = undefined;
         });
     });
   }
@@ -667,7 +688,9 @@ export class AcpGatewayAgent implements Agent {
 
     try {
       await this.gateway.request("chat.abort", {
-        sessionKey: session.sessionKey,
+        // A run is stopped under the key it was started with: the gateway
+        // compares chat.abort's key with the one chat.send named.
+        sessionKey: pending?.sentSessionKey ?? session.sessionKey,
         runId: scopedRunId,
       });
     } catch (err) {
@@ -722,7 +745,8 @@ export class AcpGatewayAgent implements Agent {
       return;
     }
 
-    const pending = this.findPendingBySessionKey(sessionKey, runId);
+    const pending =
+      this.findPendingBySessionKey(sessionKey, runId) ?? (await this.findPendingOnceAnswered(sessionKey, runId));
     if (!pending) {
       return;
     }
@@ -808,7 +832,8 @@ export class AcpGatewayAgent implements Agent {
       return;
     }
 
-    const pending = this.findPendingBySessionKey(sessionKey, runId);
+    const pending =
+      this.findPendingBySessionKey(sessionKey, runId) ?? (await this.findPendingOnceAnswered(sessionKey, runId));
     if (!pending) {
       return;
     }
@@ -905,9 +930,30 @@ export class AcpGatewayAgent implements Agent {
     pending.resolve({ stopReason });
   }
 
+  /**
+   * For an event no pending prompt matched. A run's first frames can be read in
+   * the same batch as the chat.send answer that names its canonical key, and
+   * `GatewayClient` hands an event over at once but an answer only on the next
+   * microtask. So a frame that names this bridge's own run id, but a key the
+   * prompt does not know yet, waits for that answer and is then matched again.
+   */
+  private async findPendingOnceAnswered(sessionKey: string, runId?: string): Promise<PendingPrompt | undefined> {
+    if (!runId) {
+      return undefined;
+    }
+    const answered = [...this.pendingPrompts.values()].find((entry) => entry.idempotencyKey === runId)?.answered;
+    if (!answered) {
+      return undefined;
+    }
+    await answered;
+    return this.findPendingBySessionKey(sessionKey, runId);
+  }
+
   private findPendingBySessionKey(sessionKey: string, runId?: string): PendingPrompt | undefined {
     for (const pending of this.pendingPrompts.values()) {
-      if (pending.sessionKey !== sessionKey) {
+      // The run's own frames name the canonical key; the frames chat.send sends
+      // itself (a reply with no agent run, an error) echo the key it was given.
+      if (pending.sessionKey !== sessionKey && pending.sentSessionKey !== sessionKey) {
         continue;
       }
       if (runId && pending.idempotencyKey !== runId) {

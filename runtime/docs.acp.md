@@ -127,6 +127,7 @@ By default each ACP session is mapped to a dedicated Runtime session key:
 
 - `acp-bridge:<uuid>` unless overridden. The Runtime files it under its default agent as `agent:<agentId>:acp-bridge:<uuid>`.
 - The prefix is not `acp:`: keys shaped `agent:<agentId>:acp:<uuid>` belong to Easy's own coding-harness child chats, which the Runtime refuses to address until its ACP runtime has set them up.
+- The Runtime's answer to a prompt's `chat.send` names the full key the chat is filed under, and the bridge addresses the session by that key from then on, because the run's streamed events carry it. This is what lets a bare key (the default, or `--session main`) receive its replies. A run is still stopped under the key its `chat.send` named.
 
 You can override or reuse sessions in two ways:
 
