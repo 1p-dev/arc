@@ -78,7 +78,11 @@ function approvalCardFacts(
     ? params.programs.filter((program): program is string => typeof program === "string" && program.trim() !== "")
     : [];
   const recursiveForceDelete = params.recursiveForceDelete === true;
-  const deleteTargets = recursiveForceDelete ? recursiveForceDeleteTargets(renderedCommand) : [];
+  // The rendered command ends with the hash that names it (`[#caabe5a0]`),
+  // which is no part of the line and no target.
+  const deleteTargets = recursiveForceDelete
+    ? recursiveForceDeleteTargets(renderedCommand.replace(/\s*\[#[^\]\s]+\]$/u, ""))
+    : [];
   const permissionMode = typeof params.permissionMode === "string" ? params.permissionMode.trim() : "";
   return {
     ...(programs.length > 0 ? { programs } : {}),
