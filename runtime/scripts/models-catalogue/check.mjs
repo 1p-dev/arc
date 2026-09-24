@@ -137,7 +137,7 @@ function accountedFor(provider, id) {
   );
 }
 
-/** What is published now, as { revision, models: { provider: rows } }, from either layout. */
+/** What is published now, as { revision, news, models: { provider: rows } }, from either layout. */
 function readPrevious(path) {
   if (!statSync(path).isDirectory()) {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -155,7 +155,7 @@ function readPrevious(path) {
     }
     models[entry.id] = JSON.parse(bytes).models ?? [];
   }
-  return { revision: published.value.revision, models };
+  return { revision: published.value.revision, news: published.value.news, models };
 }
 
 if (previousPath) {
@@ -168,6 +168,10 @@ if (previousPath) {
   if (previous) {
     if (!(index.revision > previous.revision)) {
       fail(`revision ${index.revision} must be higher than the published ${previous.revision}`);
+    } else if (typeof previous.news === "string" && index.news === previous.news) {
+      // News carries over a revision bump unless someone clears it, and the UI
+      // shows each revision's news once: the same item would show twice.
+      fail("the news is the published revision's news; set it to null or write a new item");
     }
     for (const [provider, rows] of Object.entries(previous.models ?? {})) {
       for (const row of rows) {

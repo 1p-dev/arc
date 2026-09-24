@@ -309,6 +309,45 @@ describe("the gate against a published per-provider catalogue", () => {
     expect(runCheck(bumped, previous).status).toBe(0);
   });
 
+  it("refuses the published revision's news carried into a new revision, and passes a new item or none", () => {
+    const withNews = copySources();
+    const indexFile = path.join(withNews, "index.jsonc");
+    const writeNews = (dir: string, news: string | null) => {
+      const file = path.join(dir, "index.jsonc");
+      fs.writeFileSync(file, JSON.stringify({ ...readJsonc(file), news }));
+    };
+    writeNews(withNews, "## Published news\n\nThis item is live.");
+    raiseRevision(withNews);
+    const keys = generateKeyPairSync("ed25519");
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "models-gate-news-"));
+    temps.push(work);
+    const publicKey = path.join(work, "public-key.pem");
+    fs.writeFileSync(publicKey, keys.publicKey.export({ type: "spki", format: "pem" }));
+    execFileSync(process.execPath, [SIGN, withNews, path.join(work, "site")], {
+      env: {
+        ...process.env,
+        MODELS_CATALOGUE_SIGNING_KEY: keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        MODELS_CATALOGUE_PUBLIC_KEY: publicKey,
+      },
+      stdio: "pipe",
+    });
+    const previous = path.join(work, "site", "models");
+
+    // The next revision, with the news left as it was.
+    raiseRevision(withNews);
+    const stale = runCheck(withNews, previous);
+    expect(stale.status).toBe(1);
+    expect(stale.output).toContain("the news is the published revision's news; set it to null or write a new item");
+    expect(readJsonc(indexFile).news).toBe("## Published news\n\nThis item is live.");
+
+    writeNews(withNews, null);
+    raiseRevision(withNews);
+    expect(runCheck(withNews, previous).status).toBe(0);
+    writeNews(withNews, "## Newer news\n\nA new item.");
+    raiseRevision(withNews);
+    expect(runCheck(withNews, previous).status).toBe(0);
+  });
+
   it("refuses a published provider file that does not match its index", () => {
     const previous = publishedSite();
     const index = JSON.parse(fs.readFileSync(path.join(previous, "index.json"), "utf8")) as {
