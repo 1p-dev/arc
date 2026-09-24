@@ -34,7 +34,7 @@ const IMAGE = "easy-fixture-l2"; // two image rows, one marked for image descrip
 const API = "easy-fixture-api"; // image rows, a superseded id and a removed id
 const KINDS = "easy-fixture-l6"; // a speech, transcription, realtime and embedding block
 const SEARCH = "easy-fixture-l3"; // a row marked for web search
-const JUDGE = "easy-fixture-media"; // a judgment row
+const JUDGE = "easy-fixture-media"; // a judgement row
 
 function mediaProvider(id: string, can: Array<"image" | "audio">): MediaUnderstandingProvider {
   return {
@@ -222,6 +222,27 @@ describe("models.purposes", () => {
       });
     });
 
+    it("carries what the provider states about a row's voices, and nothing where it states none", () => {
+      const STATED = "easy-fixture-l8"; // speech and realtime rows with voiceDetails
+      const stated = deps({ voiceProviders: () => [KINDS, STATED], voiceKeyProviders: () => new Set([KINDS, STATED]) });
+      const payload = modelPurposesPayload(stated);
+      const speech = provider(payload, "speech", STATED).rows[0];
+      expect(speech.voiceDetails).toEqual({
+        "voice-one": { gender: "female", accent: "Fixture", description: "Bright and quick" },
+      });
+      expect(provider(payload, "realtime-voice", STATED).rows[0].voiceDetails).toMatchObject({
+        "voice-one": { useCases: ["Support", "Narration"] },
+        "voice-two": { description: "Calm and low" },
+      });
+      // A row with no details has no key for them at all.
+      expect(provider(payload, "speech", KINDS).rows.every((row) => !("voiceDetails" in row))).toBe(true);
+      // A copy: changing the answer leaves the catalogue in hand as it was.
+      speech.voiceDetails!["voice-one"].accent = "changed";
+      expect(provider(modelPurposesPayload(stated), "speech", STATED).rows[0].voiceDetails?.["voice-one"].accent).toBe(
+        "Fixture",
+      );
+    });
+
     it("reads the installation's voice models as the voice paths do: current, successor, or the default", () => {
       const cfg = {
         agents: {
@@ -353,7 +374,7 @@ describe("models.purposes", () => {
   });
 
   describe("judgement", () => {
-    it("lists the judgment rows of providers the judge can call, and honours the Providers page switch", () => {
+    it("lists the judgement rows of providers the judge can call, and honours the Providers page switch", () => {
       const payload = modelPurposesPayload(deps());
       expect(provider(payload, "judgement", JUDGE)).toMatchObject({
         rows: [expect.objectContaining({ id: fixtureModel("media-judge").id })],
@@ -362,6 +383,22 @@ describe("models.purposes", () => {
       });
       const off = modelPurposesPayload(deps({ isSwitchedOff: (id) => id === JUDGE }));
       expect(provider(off, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "switched-off" });
+    });
+
+    it("reads the installation's judgement model as the judge does: current, successor, or not offered", () => {
+      const judge = fixtureModel("media-judge");
+      const read = (judgementModel: string) =>
+        provider(modelPurposesPayload(deps({ cfg: { agents: { defaults: { judgementModel } } } })), "judgement", JUDGE)
+          .current;
+      expect(read(judge.ref)).toEqual({ saved: judge.id, row: judge.id, status: "current" });
+      expect(read(`${JUDGE}/fixture-judge-legacy`)).toEqual({
+        saved: "fixture-judge-legacy",
+        row: judge.id,
+        status: "replaced",
+      });
+      expect(read(`${JUDGE}/media-judge-unlisted`)).toEqual({ saved: "media-judge-unlisted", status: "not-offered" });
+      // A choice on another provider says nothing about this one.
+      expect(read("easy-fixture-judge-elsewhere/judge-x")).toBeUndefined();
     });
   });
 });

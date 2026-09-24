@@ -33,7 +33,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 // Admin > Voice > Models. Every list reads `models.purposes` and writes the
 // setting the runtime reads:
-// - spoken replies, narration, live calls and Full Realtime run on the agent's
+// - spoken replies, narration, live calls and Fast voice run on the agent's
 //   own voice provider, so each is one pick per provider:
 //   `agents.defaults.voiceModels.{speech, narration, realtimeTranscription,
 //   realtimeVoice}[provider]`. Picking the catalogue's default clears the pick,
@@ -63,8 +63,8 @@ const VOICE_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin → Voice → Models: the models agents speak replies and narration with, transcribe files and live calls " +
-    "with, and run Full Realtime calls on, one pick per voice provider (files: one pick for the installation). " +
-    "A provider with no voice key is greyed out. Full Realtime stays each agent's own switch, off by default.",
+    "with, and run Fast voice calls on, one pick per voice provider (files: one pick for the installation). " +
+    "A provider with no voice key is greyed out. Fast voice stays each agent's own switch, off by default.",
   skills: ["ui-voice"],
   panel: {
     autoOpen: true,
@@ -78,7 +78,7 @@ const VOICE_ASSIST_DEF = defineAssist({
       label: "Explain my voice models",
       prompt:
         "Explain the voice models on my installation: which model speaks my agents' replies, which transcribes, " +
-        "what Full Realtime is, and where an agent's own voice setting wins.",
+        "what Fast voice is, and where an agent's own voice setting wins.",
     },
   ],
 });
@@ -380,17 +380,17 @@ export function VoiceModelsSection() {
 
       <Section
         id="voice-realtime-heading"
-        title="Full Realtime"
+        title="Fast voice"
         description={
           <>
-            The speech-to-speech model a call runs on when an agent has Full Realtime switched on. It is each agent's own
+            The speech-to-speech model a call runs on when an agent has Fast voice switched on. It is each agent's own
             switch, off by default, on the agent's page; choosing a model here switches nothing on.
           </>
         }
       >
         <PerProviderList
           purpose="realtime-voice"
-          label="Full Realtime models"
+          label="Fast voice models"
           answer={answers?.["realtime-voice"]}
           saving={saving}
           onPick={pickVoiceModel}

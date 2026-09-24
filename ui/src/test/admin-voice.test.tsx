@@ -216,10 +216,10 @@ describe("Admin > Voice > Models: one pick per voice provider", () => {
     expect(patches()).toEqual([]);
   });
 
-  it("says Full Realtime is each agent's own switch, and writes its model per provider", async () => {
+  it("says Fast voice is each agent's own switch, and writes its model per provider", async () => {
     const realtime = voiceProvider("realtime-voice");
     renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Full Realtime models" }));
+    const list = await waitFor(() => screen.getByRole("group", { name: "Fast voice models" }));
     expect(screen.getByText(/each agent's own switch, off by default/)).toBeTruthy();
     expect(screen.getByText(/choosing a model here switches nothing on/)).toBeTruthy();
     expect(cardFor(list, realtime.provider, realtime.default!).getAttribute("aria-pressed")).toBe("true");
@@ -276,7 +276,7 @@ describe("Admin > Voice > Health and agents: each agent's voice", () => {
     );
   }
 
-  it("lists each agent's voice, its own model pins and Full Realtime, linking to the agent's voice page", async () => {
+  it("lists each agent's voice, its own model pins and Fast voice, linking to the agent's voice page", async () => {
     const speech = voiceProvider("speech");
     const voice = speech.rows.find((row) => row.voices?.length)!.voices![0];
     state.agents = [

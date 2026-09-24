@@ -11,4 +11,13 @@ describe("agent defaults schema", () => {
       }),
     ).not.toThrow();
   });
+
+  it("takes the installation's judgement model as provider/model, and refuses anything else", () => {
+    expect(AgentDefaultsSchema.parse({ judgementModel: " easy-fixture-media/media-judge " })?.judgementModel).toBe(
+      "easy-fixture-media/media-judge",
+    );
+    for (const judgementModel of ["media-judge", "/media-judge", "easy-fixture-media/", "a b/c"]) {
+      expect(AgentDefaultsSchema.safeParse({ judgementModel }).success).toBe(false);
+    }
+  });
 });

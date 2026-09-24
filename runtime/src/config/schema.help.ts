@@ -994,7 +994,9 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.voiceModels.realtimeTranscription":
     "Live-call transcription, per voice provider, for agents with no transcription model of their own. It must be a model that streams; a config write naming one that does not is refused.",
   "agents.defaults.voiceModels.realtimeVoice":
-    "The speech-to-speech model a Full Realtime call runs on, per voice provider. Full Realtime stays each agent's own switch, off by default; this only chooses its model.",
+    "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
+  "agents.defaults.judgementModel":
+    "The installation's judgement model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading judgement model. A superseded id runs as its successor. Admin > Large Judgement Models sets it.",
   "agents.defaults.pdfModel.primary":
     "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
   "agents.defaults.pdfModel.fallbacks": "Ordered fallback PDF models (provider/model).",
