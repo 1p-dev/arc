@@ -327,9 +327,8 @@ describe("at boot, through the common runner", () => {
     process.env.EASY_DISABLE_CONFIG_CACHE = "1";
     // As shipped: agents live in their own files (vitest's default is off).
     process.env.EASY_AGENT_FILES = "only";
-    // The directory the approvals store writes into exists on every running
-    // instance (the config home); the one case where it does not has a test
-    // of its own below.
+    // The config home exists on every running instance; a home with none has
+    // a test of its own below.
     fs.mkdirSync(path.dirname(resolveExecApprovalsPath()), { recursive: true });
     clearRuntimeConfigSnapshot();
     clearConfigCache();
@@ -451,19 +450,20 @@ describe("at boot, through the common runner", () => {
     expect(marked()).toBe(false);
   });
 
-  it("waits, creating nothing, while the approvals file's directory does not exist (a fresh install under the Easy name)", () => {
-    // The store still names ~/.openclaw, and a fresh install that only ever
-    // had ~/.easy must never grow the old-named tree (the 171-jump fresh
-    // install pin). No marker, so a later boot stamps it once the store
-    // resolves its file where the install lives.
+  it("stamps a fresh install under the Easy name where it lives, and grows no ~/.openclaw", () => {
+    // The store resolves the file under the config home, so a home with
+    // neither spelling gets ~/.easy, the name a fresh install has (the
+    // 171-jump fresh-install pin holds the same for the whole boot).
     writeConfig({ agents: { defaults: {} } });
-    fs.rmSync(path.dirname(resolveExecApprovalsPath()), { recursive: true, force: true });
+    fs.rmSync(path.join(home, ".easy"), { recursive: true, force: true });
+    fs.rmSync(path.join(home, ".openclaw"), { recursive: true, force: true });
 
     const summary = boot();
 
-    expect(summary.results.map((result) => result.outcome)).toEqual(["deferred"]);
-    expect(fs.existsSync(path.dirname(resolveExecApprovalsPath()))).toBe(false);
-    expect(marked()).toBe(false);
+    expect(summary.results.map((result) => result.outcome)).toEqual(["ran"]);
+    expect(resolveExecApprovalsPath()).toBe(path.join(home, ".easy", "exec-approvals.json"));
+    expect(stored().defaults?.mode).toBe("most-things");
+    expect(fs.existsSync(path.join(home, ".openclaw"))).toBe(false);
   });
 
   it("decides from the config it is given, so the decision and the boot cannot drift apart", () => {

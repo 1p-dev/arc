@@ -33,8 +33,7 @@
  * ONCE. The runner's marker is written in the same step, and `verify` reads
  * the data: a file that already carries a site default is adopted untouched,
  * so an interrupted boot that wrote the file but not the marker is not
- * re-decided. An install where the file has no directory to go to yet waits
- * (`deferral`) rather than create one.
+ * re-decided.
  */
 
 import fs from "node:fs";
@@ -60,7 +59,6 @@ import {
   normalizeExecSecurity,
   readExecApprovalsSnapshot,
   resolveExecApprovalsFromFile,
-  resolveExecApprovalsPath,
   saveExecApprovals,
 } from "../infra/exec-approvals.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
@@ -317,18 +315,6 @@ export function createExecPermissionModesMigration(
       log.info(describeStamp(stamp));
     },
     verify: () => siteDefaultStamped(),
-    // The approvals store names `~/.openclaw` whatever the install is called.
-    // On every running instance that directory exists (it is the config
-    // home), but a fresh install that has only ever had `~/.easy` must never
-    // grow the old-named tree, and creating it here would. So such an install
-    // waits, unmarked, and is stamped on the first boot where the file has a
-    // home to go to.
-    deferral: () => {
-      const filePath = resolveExecApprovalsPath();
-      return fs.existsSync(filePath) || fs.existsSync(path.dirname(filePath))
-        ? undefined
-        : `${path.dirname(filePath)} does not exist, and stamping would create it`;
-    },
   };
 }
 
