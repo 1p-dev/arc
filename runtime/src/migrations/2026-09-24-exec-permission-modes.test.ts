@@ -19,8 +19,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "../config/io.js";
 import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
-import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { resolveExecApprovalsPath, type ExecApprovalsFile } from "../infra/exec-approvals.js";
+import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { captureEnv, easyEnvNamesToClear } from "../test-utils/env.js";
 import {
   EXEC_PERMISSION_MODES_MIGRATION_ID,

@@ -110,8 +110,7 @@ function execWasConfigured(config: EasyConfig, approvals: ExecApprovalsFile): bo
     return true;
   }
   return Object.values(approvals.agents ?? {}).some(
-    (entry) =>
-      entry.security !== undefined || entry.ask !== undefined || (entry.allowlist?.length ?? 0) > 0,
+    (entry) => entry.security !== undefined || entry.ask !== undefined || (entry.allowlist?.length ?? 0) > 0,
   );
 }
 
@@ -189,9 +188,7 @@ function pickDefined(exec: ExecSettings): Record<string, unknown> {
     return {};
   }
   return Object.fromEntries(
-    (["host", "security", "ask"] as const)
-      .filter((key) => exec[key] !== undefined)
-      .map((key) => [key, exec[key]]),
+    (["host", "security", "ask"] as const).filter((key) => exec[key] !== undefined).map((key) => [key, exec[key]]),
   );
 }
 
