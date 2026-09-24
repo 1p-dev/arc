@@ -55,13 +55,7 @@ import {
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
 import { resolveModelRow } from "@/lib/resolveModelRow";
-import {
-  expiredApprovalMessage,
-  formatApprovalCountdown,
-  describeAlwaysAllow,
-  resolveExecApproval,
-  type ExecApprovalDecision,
-} from "@/gateway/execApprovals";
+import { ExecApprovalCard } from "@/components/chat/ExecApprovalCard";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
 import { useProjectOptional } from "@/contexts/ProjectContext";
@@ -907,199 +901,10 @@ type SystemNoticeMeta = {
   data?: Record<string, unknown>;
 };
 
-function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
-  const gateway = useGateway();
-  const event = typeof system.data?.event === "string" ? system.data.event : "";
-  const approvalId = typeof system.data?.approvalId === "string" ? system.data.approvalId : "";
-  const command = typeof system.data?.command === "string" ? system.data.command : "Command";
-  const decision = typeof system.data?.decision === "string" ? system.data.decision : "";
-  const alwaysAllow = describeAlwaysAllow({
-    security: typeof system.data?.security === "string" ? system.data.security : null,
-    resolvedPath: typeof system.data?.resolvedPath === "string" ? system.data.resolvedPath : null,
-    alwaysAllowPersists:
-      typeof system.data?.alwaysAllowPersists === "boolean" ? system.data.alwaysAllowPersists : null,
-  });
-  // Set by this card's own click, or read off the resolved follow-up after a
-  // reload: either way the operator is told the answer was the standing one.
-  const [answeredAlways, setAnsweredAlways] = useState(decision === "allow-always");
-  const expiresAtMs =
-    typeof system.data?.expiresAtMs === "number" ? system.data.expiresAtMs : undefined;
-  // The follow-up entry rolls up over the request, so after a reload this is
-  // the ONLY instant the card has. The runtime sends it with the `expired`
-  // event for exactly that reason.
-  const eventExpiredAtMs =
-    typeof system.data?.expiredAtMs === "number" ? system.data.expiredAtMs : undefined;
-  const [state, setState] = useState<
-    "idle" | "running" | "approved" | "denied" | "expired" | "error"
-  >(event === "resolved" ? (decision === "deny" ? "denied" : "approved") : "idle");
-  // When it expired, as opposed to when it was DUE to: a late click is answered
-  // by the runtime, which knows the instant the command was dropped, and the
-  // card says that instant rather than its own guess.
-  const [expiredAtMs, setExpiredAtMs] = useState<number | undefined>(undefined);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  const counting = event === "requested" && state === "idle" && expiresAtMs !== undefined;
-
-  useEffect(() => {
-    if (!counting) return;
-    const tick = () => {
-      const now = Date.now();
-      setNowMs(now);
-      if (expiresAtMs !== undefined && now >= expiresAtMs) setState("expired");
-    };
-    tick();
-    const timer = window.setInterval(tick, 1_000);
-    return () => window.clearInterval(timer);
-  }, [counting, expiresAtMs]);
-
-  const decide = async (next: ExecApprovalDecision) => {
-    if (!approvalId) return;
-    setState("running");
-    try {
-      const result = await resolveExecApproval(gateway, approvalId, next);
-      if (result.ok) {
-        setAnsweredAlways(next === "allow-always");
-        setState(next === "deny" ? "denied" : "approved");
-        return;
-      }
-      if (result.expiredAtMs !== undefined) {
-        setExpiredAtMs(result.expiredAtMs);
-        setState("expired");
-        return;
-      }
-      setState("error");
-    } catch {
-      setState("error");
-    }
-  };
-
-  const expiredAt = expiredAtMs ?? eventExpiredAtMs ?? expiresAtMs;
-
-  const requested = event === "requested";
-  const completed = event === "completed";
-  const failed = event === "failed";
-  // An expiry is its own event now. Before 0.3.206 the runtime sent a timeout
-  // as `denied`, so the card an operator returned to said "Command not run"
-  // with no time and no buttons -- indistinguishable from a deny they had made
-  // themselves, and with nothing left to click to find out otherwise.
-  const expired = event === "expired" || state === "expired";
-  const denied = !expired && (event === "denied" || state === "denied");
-  // The local state wins once it has moved off "idle": a requested card that
-  // timed out is expired, and the attribute has to say so.
-  const cardState = state === "idle" ? event || state : state;
-  const title = completed
-    ? "Command finished"
-    : failed
-      ? "Command failed"
-      : expired
-        ? "Approval expired"
-        : denied
-          ? "Command not run"
-          : state === "approved"
-            ? "Command approved"
-            : "Command needs approval";
-
-  return (
-    <div
-      className={cn(
-        "my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs",
-        (failed || denied || expired || state === "error") && "border-l-4 border-l-amber-400",
-        completed && "border-l-4 border-l-[hsl(var(--status-done))]",
-      )}
-      role="status"
-      data-exec-approval-state={cardState}
-    >
-      <div className="flex items-start gap-2">
-        {completed || state === "approved" ? (
-          <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" />
-        ) : event === "requested" && state === "idle" ? (
-          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-        ) : (
-          <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="font-medium text-foreground/90">{title}</p>
-          {/* The command is the decision surface, so it gets its own scroll
-              box. Unbounded, a long command pushes Run and Deny off a phone
-              screen; capped with `overflow-hidden` -- which is what the
-              operator inbox did -- it is simply cut off. Capped and scrollable
-              is the only shape that leaves the whole command reachable and the
-              buttons on screen. `overscroll-contain` keeps a flick inside the
-              box off the thread behind it, and the touch-action trio says both
-              axes pan and pinch-zoom still works. */}
-          <p
-            data-exec-approval-command
-            className="mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/75"
-          >
-            {command}
-          </p>
-          {counting && expiresAtMs !== undefined ? (
-            <p className="mt-1 text-[11px] tabular-nums text-muted-foreground" data-exec-approval-countdown>
-              Expires in {formatApprovalCountdown(expiresAtMs - nowMs)}
-            </p>
-          ) : null}
-          {answeredAlways && !denied && !expired ? (
-            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always>
-              {alwaysAllow.program
-                ? `${alwaysAllow.program} now runs for this agent without asking.`
-                : "This program now runs for this agent without asking."}
-            </p>
-          ) : null}
-          {expired && expiredAt !== undefined ? (
-            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-expiry>
-              {expiredApprovalMessage(expiredAt)}
-            </p>
-          ) : null}
-          {state === "error" ? (
-            <p className="mt-1 text-[11px] text-destructive">
-              This approval expired or could not be saved.
-            </p>
-          ) : null}
-          {/* The buttons stay on an expired card, disabled. Removing them
-              answers "where did the prompt go?"; disabling them answers "you
-              were too late", which is the question the operator is asking. */}
-          {(requested || expired) && (state === "idle" || state === "expired") ? (
-            <div className="mt-2 flex gap-1.5">
-              <button
-                type="button"
-                disabled={expired}
-                onClick={() => void decide("allow-once")}
-                className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-primary"
-              >
-                <Terminal className="h-3 w-3" />
-                Run
-              </button>
-              {alwaysAllow.offered ? (
-                <button
-                  type="button"
-                  disabled={expired}
-                  onClick={() => void decide("allow-always")}
-                  title={`Run it now, and stop asking before ${alwaysAllow.program ?? "this program"} runs for this agent`}
-                  className="rounded-xl border border-primary/40 bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-card"
-                >
-                  Always allow
-                </button>
-              ) : null}
-              <button
-                type="button"
-                disabled={expired}
-                onClick={() => void decide("deny")}
-                className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-card"
-              >
-                Deny
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Vault access approval, inline in the chat that raised it.
  *
- * Mirrors ExecApprovalNoticeCard above: same append-only requested/resolved
+ * Mirrors ExecApprovalCard (components/chat/ExecApprovalCard): same append-only requested/resolved
  * lifecycle, same in-place state change (the collapse in message-converter
  * keeps only the latest entry per requestId), same optimistic local state so
  * the card settles without waiting for the entry to round-trip.
@@ -2201,7 +2006,7 @@ export function SystemNoticeCard(
     return <ModeChangeNoticeCard text={text} data={system.data} />;
   }
   if (system.type === "exec-approval") {
-    return <ExecApprovalNoticeCard system={system} />;
+    return <ExecApprovalCard data={system.data} />;
   }
   if (system.type === "vault-approval") {
     return <VaultApprovalNoticeCard system={system} />;

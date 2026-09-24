@@ -392,13 +392,49 @@ describe("/approve command", () => {
 
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
-    expect(result.reply?.text).toContain("Exec approval allow-once submitted");
+    expect(result.reply?.text).toContain("Once: it runs this time only.");
     expect(callGatewayMock).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "exec.approval.resolve",
         params: { id: "abc", decision: "allow-once" },
       }),
     );
+  });
+
+  /**
+   * The card's words (planning/exec-approvals/agent-permission-modes.md):
+   * Once, Always and No, and each reply says what the answer did. The older
+   * spellings keep working.
+   */
+  it("takes once, always and no, and says what each did", async () => {
+    const cfg = {
+      commands: { text: true },
+      channels: { whatsapp: { allowFrom: ["*"] } },
+    } as EasyConfig;
+    const cases = [
+      ["once", "allow-once", "Once: it runs this time only."],
+      ["always", "allow-always", "Always: the agent can use that program from now on, with any arguments."],
+      ["no", "deny", "No: not this time."],
+      ["deny", "deny", "No: not this time."],
+    ] as const;
+    for (const [word, decision, reply] of cases) {
+      callGatewayMock.mockReset();
+      callGatewayMock.mockResolvedValue({ ok: true });
+      const result = await handleCommands(buildParams(`/approve abc ${word}`, cfg, { SenderId: "123" }));
+      expect(result.reply?.text, word).toBe(`✅ ${reply}`);
+      expect(callGatewayMock, word).toHaveBeenCalledWith(
+        expect.objectContaining({ method: "exec.approval.resolve", params: { id: "abc", decision } }),
+      );
+    }
+  });
+
+  it("teaches the card's words in its usage line", async () => {
+    const cfg = {
+      commands: { text: true },
+      channels: { whatsapp: { allowFrom: ["*"] } },
+    } as EasyConfig;
+    const result = await handleCommands(buildParams("/approve abc", cfg));
+    expect(result.reply?.text).toBe("Usage: /approve <id> once|always|no");
   });
 
   it("accepts Telegram command mentions for /approve", async () => {
@@ -414,7 +450,7 @@ describe("/approve command", () => {
 
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
-    expect(result.reply?.text).toContain("Exec approval allow-once submitted");
+    expect(result.reply?.text).toContain("Once: it runs this time only.");
     expect(callGatewayMock).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "exec.approval.resolve",
@@ -506,12 +542,12 @@ describe("/approve command", () => {
       },
       {
         scopes: ["operator.approvals"],
-        expectedText: "Exec approval allow-once submitted",
+        expectedText: "Once: it runs this time only.",
         expectedGatewayCalls: 1,
       },
       {
         scopes: ["operator.admin"],
-        expectedText: "Exec approval allow-once submitted",
+        expectedText: "Once: it runs this time only.",
         expectedGatewayCalls: 1,
       },
     ] as const;

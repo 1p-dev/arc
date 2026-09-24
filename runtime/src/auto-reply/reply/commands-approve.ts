@@ -11,17 +11,33 @@ import type { CommandHandler } from "./commands-types.js";
 const COMMAND_REGEX = /^\/approve(?:\s|$)/i;
 const FOREIGN_COMMAND_MENTION_REGEX = /^\/approve@([^\s]+)(?:\s|$)/i;
 
+// Once, Always and No are the answers the card and the buttons give; the older
+// spellings keep working for anybody who learnt them.
 const DECISION_ALIASES: Record<string, "allow-once" | "allow-always" | "deny"> = {
-  allow: "allow-once",
   once: "allow-once",
+  allow: "allow-once",
   "allow-once": "allow-once",
   allowonce: "allow-once",
   always: "allow-always",
   "allow-always": "allow-always",
   allowalways: "allow-always",
+  no: "deny",
   deny: "deny",
   reject: "deny",
   block: "deny",
+};
+
+const USAGE = "Usage: /approve <id> once|always|no";
+
+/**
+ * What each answer did, in the words the card uses. Always is the program, with
+ * any arguments, for good; No is "not this time", and blocking a program for
+ * good is done on the agent's Permissions tab.
+ */
+const DECISION_REPLIES: Record<"allow-once" | "allow-always" | "deny", string> = {
+  "allow-once": "✅ Once: it runs this time only.",
+  "allow-always": "✅ Always: the agent can use that program from now on, with any arguments.",
+  deny: "✅ No: not this time.",
 };
 
 type ParsedApproveCommand =
@@ -39,11 +55,11 @@ function parseApproveCommand(raw: string): ParsedApproveCommand | null {
   }
   const rest = trimmed.slice(commandMatch[0].length).trim();
   if (!rest) {
-    return { ok: false, error: "Usage: /approve <id> allow-once|allow-always|deny" };
+    return { ok: false, error: USAGE };
   }
   const tokens = rest.split(/\s+/).filter(Boolean);
   if (tokens.length < 2) {
-    return { ok: false, error: "Usage: /approve <id> allow-once|allow-always|deny" };
+    return { ok: false, error: USAGE };
   }
 
   const first = tokens[0].toLowerCase();
@@ -63,7 +79,7 @@ function parseApproveCommand(raw: string): ParsedApproveCommand | null {
       id: tokens[0],
     };
   }
-  return { ok: false, error: "Usage: /approve <id> allow-once|allow-always|deny" };
+  return { ok: false, error: USAGE };
 }
 
 function buildResolvedByLabel(params: Parameters<CommandHandler>[0]): string {
@@ -140,6 +156,6 @@ export const handleApproveCommand: CommandHandler = async (params, allowTextComm
 
   return {
     shouldContinue: false,
-    reply: { text: `✅ Exec approval ${parsed.decision} submitted for ${parsed.id}.` },
+    reply: { text: DECISION_REPLIES[parsed.decision] },
   };
 };

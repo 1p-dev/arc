@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { ReplyPayload } from "../auto-reply/types.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import {
   buildExecApprovalPendingReplyPayload,
   buildExecApprovalUnavailableReplyPayload,
+  describeExecApprovalQuestion,
+  describeExecApprovalRequestQuestion,
+  execApprovalAllowedDecisions,
   getExecApprovalApproverDmNoticeText,
   getExecApprovalReplyMetadata,
+  resolveExecApprovalAgentName,
 } from "./exec-approval-reply.js";
 
 describe("exec approval reply helpers", () => {
@@ -44,17 +49,18 @@ describe("exec approval reply helpers", () => {
     });
   });
 
-  it("builds pending reply payloads with trimmed warning text and slug fallback", () => {
+  it("asks the card's question, shows the command, and says how to answer without buttons", () => {
     const payload = buildExecApprovalPendingReplyPayload({
       warningText: "  Heads up.  ",
       approvalId: "req-1",
       approvalSlug: "slug-1",
-      command: "echo ok",
+      command: "python3 scripts/report.py",
       cwd: "/tmp/work",
       host: "gateway",
       nodeId: "node-1",
       expiresAtMs: 2500,
       nowMs: 1000,
+      question: "Can Nova use Python?",
     });
 
     expect(payload.channelData).toEqual({
@@ -64,11 +70,34 @@ describe("exec approval reply helpers", () => {
         allowedDecisions: ["allow-once", "allow-always", "deny"],
       },
     });
-    expect(payload.text).toContain("Heads up.");
-    expect(payload.text).toContain("```txt\n/approve slug-1 allow-once\n```");
-    expect(payload.text).toContain("```sh\necho ok\n```");
-    expect(payload.text).toContain("Host: gateway\nNode: node-1\nCWD: /tmp/work\nExpires in: 2s");
-    expect(payload.text).toContain("Full id: `req-1`");
+    expect(payload.text).toBe(
+      [
+        "Heads up.",
+        "Can Nova use Python?",
+        "```sh\npython3 scripts/report.py\n```",
+        "Or reply /approve slug-1 once, always or no.",
+      ].join("\n\n"),
+    );
+    // Quiet, like the card: no host, working directory, countdown or id block.
+    expect(payload.text).not.toContain("Expires in");
+    expect(payload.text).not.toContain("CWD");
+  });
+
+  it("offers Once and No only when Always is not among the answers", () => {
+    const payload = buildExecApprovalPendingReplyPayload({
+      approvalId: "req-4",
+      approvalSlug: "slug-4",
+      approvalCommandId: "req-4",
+      command: "rm -rf build/",
+      host: "gateway",
+      question: "Can Nova delete build/?",
+      allowedDecisions: ["allow-once", "deny"],
+    });
+
+    expect(payload.text).toContain("Or reply /approve req-4 once or no.");
+    expect(payload.channelData?.execApproval).toEqual(
+      expect.objectContaining({ allowedDecisions: ["allow-once", "deny"] }),
+    );
   });
 
   it("uses a longer fence for commands containing triple backticks", () => {
@@ -80,22 +109,9 @@ describe("exec approval reply helpers", () => {
       host: "sandbox",
     });
 
-    expect(payload.text).toContain("```txt\n/approve req-cmd-2 allow-once\n```");
+    expect(payload.text).toContain("Can this agent run this command?");
     expect(payload.text).toContain("````sh\necho ```danger```\n````");
-    expect(payload.text).not.toContain("Expires in:");
-  });
-
-  it("clamps pending reply expiration to zero seconds", () => {
-    const payload = buildExecApprovalPendingReplyPayload({
-      approvalId: "req-3",
-      approvalSlug: "slug-3",
-      command: "echo later",
-      host: "gateway",
-      expiresAtMs: 1000,
-      nowMs: 3000,
-    });
-
-    expect(payload.text).toContain("Expires in: 0s");
+    expect(payload.text).toContain("/approve req-cmd-2 once, always or no");
   });
 
   it("builds unavailable payloads for approver DMs and each fallback reason", () => {
@@ -135,5 +151,51 @@ describe("exec approval reply helpers", () => {
         }).text,
       ).toContain(testCase.expected);
     }
+  });
+});
+
+describe("the approval question", () => {
+  it("names the program in plain words, each once", () => {
+    expect(describeExecApprovalQuestion({ agentName: "Nova", programs: ["python3"] })).toBe("Can Nova use Python?");
+    expect(describeExecApprovalQuestion({ agentName: "Nova", programs: ["/usr/bin/python3", "python"] })).toBe(
+      "Can Nova use Python?",
+    );
+    expect(describeExecApprovalQuestion({ agentName: "Nova", programs: ["python3", "rsync"] })).toBe(
+      "Can Nova use Python and rsync?",
+    );
+    expect(describeExecApprovalQuestion({ agentName: "Nova", programs: ["git", "rsync", "ffmpeg", "docker"] })).toBe(
+      "Can Nova use git, rsync, FFmpeg and 1 more?",
+    );
+  });
+
+  it("asks about a recursive forced delete as a delete", () => {
+    expect(
+      describeExecApprovalQuestion({ agentName: "Nova", recursiveForceDelete: true, deleteTargets: ["build/"] }),
+    ).toBe("Can Nova delete build/?");
+    expect(describeExecApprovalQuestion({ agentName: "Nova", recursiveForceDelete: true, programs: ["rm"] })).toBe(
+      "Can Nova delete these files?",
+    );
+  });
+
+  it("falls back to the command and to this agent when it knows less", () => {
+    expect(describeExecApprovalQuestion({ agentName: "Nova" })).toBe("Can Nova run this command?");
+    expect(describeExecApprovalQuestion({ programs: ["curl"] })).toBe("Can this agent use curl?");
+  });
+
+  it("reads an older request by the program it resolved to, and the agent by its name", () => {
+    const cfg = { agents: { list: [{ id: "nova", name: "nova-agent", identity: { name: "Nova" } }] } } as EasyConfig;
+    expect(resolveExecApprovalAgentName(cfg, "nova")).toBe("Nova");
+    expect(resolveExecApprovalAgentName(cfg, "helper")).toBe("helper");
+    expect(resolveExecApprovalAgentName(cfg, null)).toBeUndefined();
+    expect(
+      describeExecApprovalRequestQuestion({ resolvedPath: "/usr/local/bin/node" }, resolveExecApprovalAgentName(cfg, "nova")),
+    ).toBe("Can Nova use Node.js?");
+  });
+
+  it("offers Always only where it would be kept", () => {
+    expect(execApprovalAllowedDecisions({ security: "allowlist" })).toEqual(["allow-once", "allow-always", "deny"]);
+    expect(execApprovalAllowedDecisions({ recursiveForceDelete: true })).toEqual(["allow-once", "deny"]);
+    expect(execApprovalAllowedDecisions({ alwaysAllowPersists: false })).toEqual(["allow-once", "deny"]);
+    expect(execApprovalAllowedDecisions({ security: "full" })).toEqual(["allow-once", "deny"]);
   });
 });

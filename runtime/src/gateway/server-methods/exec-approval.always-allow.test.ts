@@ -123,3 +123,64 @@ describe("the resolved entry says which answer it was (#793)", () => {
     expect(resolvedText(entries)).toMatch(/^Command denied: /);
   });
 });
+
+/**
+ * What the card asks (planning/exec-approvals/agent-permission-modes.md,
+ * sections 4 and 5): the exec host names the programs it needs and flags a
+ * recursive forced delete, and the gateway puts them on the card's entries,
+ * with what the delete would remove read off the rendered command.
+ */
+describe("the card's question facts", () => {
+  function resolvedData(entries: Entry[]) {
+    return entries.find((entry) => entry.data?.event === "resolved")?.data ?? {};
+  }
+
+  it("carries the programs and the agent's mode to the card", async () => {
+    const entries = await driveApproval(
+      {
+        command: "python3 report.py && rsync -a out/ backup/",
+        security: "allowlist",
+        programs: ["python3", "rsync"],
+        permissionMode: "most-things",
+      },
+      "allow-always",
+    );
+
+    expect(requestedData(entries)).toEqual(
+      expect.objectContaining({ programs: ["python3", "rsync"], permissionMode: "most-things" }),
+    );
+    // And to the answer, which is the entry a reload keeps.
+    expect(resolvedData(entries)).toEqual(expect.objectContaining({ programs: ["python3", "rsync"] }));
+  });
+
+  it("flags a recursive forced delete and names what it would remove", async () => {
+    const entries = await driveApproval(
+      {
+        command: "cd /work && rm -rf build/ dist/",
+        security: "allowlist",
+        programs: ["rm"],
+        recursiveForceDelete: true,
+        alwaysAllowPersists: false,
+      },
+      "allow-once",
+    );
+
+    expect(requestedData(entries)).toEqual(
+      expect.objectContaining({
+        recursiveForceDelete: true,
+        deleteTargets: ["build/", "dist/"],
+        alwaysAllowPersists: false,
+      }),
+    );
+  });
+
+  it("adds nothing when the host sent nothing", async () => {
+    const entries = await driveApproval({ security: "allowlist" }, "allow-once");
+    const data = requestedData(entries);
+
+    expect(data).not.toHaveProperty("programs");
+    expect(data).not.toHaveProperty("recursiveForceDelete");
+    expect(data).not.toHaveProperty("deleteTargets");
+    expect(data).not.toHaveProperty("permissionMode");
+  });
+});

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
+  ArrowRight,
   Bell,
   ExternalLink,
   FolderKanban,
-  MessageSquare,
+  Infinity as InfinityIcon,
   MessageSquarePlus,
   Play,
+  Shield,
   Terminal,
   Volume2,
   VolumeX,
@@ -16,6 +18,22 @@ import {
 } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  PermissionModeBadge,
+  PermissionModeIcon,
+  ProgramIcon,
+} from "@/components/permissions/PermissionModeBadge";
 import {
   useJobsApi,
   useOperatorInbox,
@@ -26,11 +44,29 @@ import {
 } from "@/gateway/jobsApi";
 import { useGateway } from "@/gateway/hooks";
 import {
+  approvalProgramsOf,
   describeAlwaysAllow,
   expiredApprovalMessage,
   useExecApprovals,
+  type ExecApprovalRequest,
   type ExecApprovalResolveResult,
 } from "@/gateway/execApprovals";
+import {
+  applyApprovalsEdit,
+  getExecApprovals,
+  setSiteMode,
+  type ExecApprovalsSnapshot,
+} from "@/gateway/execPermissions";
+import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
+import {
+  PERMISSION_MODES,
+  PERMISSION_MODE_DESCRIPTIONS,
+  PERMISSION_MODE_LABELS,
+  isPermissionMode,
+  permissionTabPath,
+  type PermissionMode,
+} from "@/lib/permissionModes";
+import { useAgentsMonitor } from "@/monitors/hooks";
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
 import { HEADER_POPOVER_MARKER, HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
@@ -196,6 +232,136 @@ async function playAlertSound(tone: AlertTone = "negative"): Promise<void> {
   }
 }
 
+/** The approval's question, as the chat card asks it: "Can Nova use Python?". */
+function approvalQuestion(request: ExecApprovalRequest, agentName: string | undefined): string {
+  return describeExecApprovalQuestion({
+    agentName,
+    programs: approvalProgramsOf(request),
+    recursiveForceDelete: request.recursiveForceDelete,
+    deleteTargets: request.deleteTargets,
+  });
+}
+
+/**
+ * The panel's security row: the site default mode, which every agent without
+ * its own setting follows, and Manage, which opens the main agent's
+ * Permissions tab (the list of agents with their own setting is there).
+ *
+ * Read when the panel opens rather than when the page loads: the bell is on
+ * every page, and the setting is only needed while somebody is looking at it.
+ * A change is confirmed first, because it reaches every agent at once.
+ */
+function SiteDefaultRow({ open, onManage }: { open: boolean; onManage: () => void }) {
+  const gateway = useGateway();
+  const [snapshot, setSnapshot] = useState<ExecApprovalsSnapshot | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const [pending, setPending] = useState<PermissionMode | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    getExecApprovals(gateway)
+      .then((next) => {
+        if (cancelled) return;
+        setSnapshot(next);
+        setUnavailable(false);
+      })
+      .catch(() => {
+        if (!cancelled) setUnavailable(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gateway, open]);
+
+  const storedSiteMode = snapshot?.file.defaults?.mode;
+  const siteMode = isPermissionMode(storedSiteMode) ? storedSiteMode : null;
+
+  const change = async (mode: PermissionMode) => {
+    if (!snapshot) return;
+    setSaving(true);
+    try {
+      setSnapshot(await applyApprovalsEdit(gateway, snapshot, setSiteMode(mode)));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not change the site default.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="flex items-center gap-2 border-t border-border px-4 py-2"
+      data-permission-site-default
+    >
+      {siteMode ? (
+        <PermissionModeIcon mode={siteMode} className="h-3.5 w-3.5" />
+      ) : (
+        <Shield aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      )}
+      <span className="shrink-0 text-xs text-foreground">Site default</span>
+      {snapshot && !unavailable ? (
+        <Select
+          value={siteMode ?? undefined}
+          disabled={saving}
+          onValueChange={(next) => {
+            if (isPermissionMode(next) && next !== siteMode) setPending(next);
+          }}
+        >
+          <SelectTrigger aria-label="Site default" className="h-7 w-auto min-w-0 gap-1.5 px-2 text-xs">
+            <SelectValue placeholder="Not set" />
+          </SelectTrigger>
+          <SelectContent>
+            {PERMISSION_MODES.map((mode) => (
+              <SelectItem key={mode} value={mode} className="text-xs">
+                <PermissionModeBadge mode={mode} />
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
+      <button
+        type="button"
+        onClick={onManage}
+        className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      >
+        Manage
+        <ArrowRight aria-hidden className="h-3 w-3" />
+      </button>
+      <AlertDialog
+        open={pending !== null}
+        onOpenChange={(next) => {
+          if (!next) setPending(null);
+        }}
+      >
+        <AlertDialogContent data-assist-surface="Notifications › Site default › Confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pending ? `Change the site default to ${PERMISSION_MODE_LABELS[pending]}?` : null}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pending ? `${PERMISSION_MODE_DESCRIPTIONS[pending]} ` : null}
+              Changing the site default affects every agent without its own setting.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pending) void change(pending);
+                setPending(null);
+              }}
+            >
+              Change
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
 const runPriority: Record<Run["status"], number> = {
   active: 5,
   pending: 4,
@@ -242,12 +408,24 @@ export default function OperatorInbox() {
     finaliseAction,
     releaseAction,
   } = useOperatorRequests({ status: "pending", limit: 50 });
+  // A card waits in its chat first: the bell, the sound and this list take an
+  // approval up only once it has gone unanswered for two minutes
+  // (planning/exec-approvals/agent-permission-modes.md, section 8).
   const {
-    approvals: execApprovals,
+    overdue: execApprovals,
     expired: expiredExecApprovals = [],
     resolvingId: resolvingExecApprovalId,
     resolve: resolveExecApproval,
   } = useExecApprovals();
+  const { data: agentsState } = useAgentsMonitor();
+  const agentNameOf = useCallback(
+    (agentId: string | null | undefined): string | undefined => {
+      if (!agentId) return undefined;
+      const agent = agentsState?.agents.find((entry) => entry.id === agentId);
+      return agent?.identity?.name || agent?.name || agentId;
+    },
+    [agentsState],
+  );
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
   // Tracked separately so reply and Site Assist requests ring the negative cue
@@ -858,25 +1036,26 @@ export default function OperatorInbox() {
                 const resolving = resolvingExecApprovalId === approval.id;
                 const sessionKey = approval.request.sessionKey?.trim();
                 const alwaysAllow = describeAlwaysAllow(approval.request);
+                const programs = approvalProgramsOf(approval.request);
+                const answer = (decision: "allow-once" | "allow-always" | "deny") => {
+                  void resolveExecApproval(approval.id, decision).then((result) => {
+                    if (!result.ok) toast.error(resolveFailureText(result));
+                  });
+                };
                 return (
                   <div
                     key={approval.id}
                     className="border-b border-border/50 bg-destructive/5 px-4 py-3"
                   >
                     <div className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
+                      <ProgramIcon program={programs[0] ?? ""} className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold text-foreground">
-                          {approval.request.agentId
-                            ? `${approval.request.agentId} wants to run a command`
-                            : "A command needs approval"}
+                          {approvalQuestion(approval.request, agentNameOf(approval.request.agentId))}
                         </p>
-                        {/* `max-h-16 overflow-hidden` cut the command off with
-                            no way to see the rest of it -- on a 390px phone a
-                            wrapped command needs several times the four rems
-                            this used to allow. Capped and scrollable instead,
-                            so the whole command is reachable and the approve
-                            and deny buttons stay on screen. */}
+                        {/* Capped and scrollable, never clipped: on a 390px
+                            phone a wrapped command needs several times the
+                            height it once had, and the buttons stay on screen. */}
                         <p
                           data-exec-approval-command={approval.id}
                           className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80"
@@ -890,46 +1069,34 @@ export default function OperatorInbox() {
                           <button
                             type="button"
                             disabled={resolving}
-                            onClick={() => {
-                              void resolveExecApproval(approval.id, "allow-once").then(
-                                (result) => {
-                                  if (!result.ok) toast.error(resolveFailureText(result));
-                                },
-                              );
-                            }}
+                            title="Run it this time only"
+                            onClick={() => answer("allow-once")}
                             className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                           >
                             <Play className="h-3 w-3" />
-                            Run
+                            Once
                           </button>
                           {alwaysAllow.offered ? (
                             <button
                               type="button"
                               disabled={resolving}
-                              title={`Run it now, and stop asking before ${alwaysAllow.program ?? "this program"} runs for this agent`}
-                              onClick={() => {
-                                void resolveExecApproval(approval.id, "allow-always").then(
-                                  (result) => {
-                                    if (!result.ok) toast.error(resolveFailureText(result));
-                                  },
-                                );
-                              }}
-                              className="rounded-xl border border-primary/40 bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                              title="Let this agent use the program from now on, with any arguments"
+                              onClick={() => answer("allow-always")}
+                              className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
                             >
-                              Always allow
+                              <InfinityIcon className="h-3 w-3" />
+                              Always
                             </button>
                           ) : null}
                           <button
                             type="button"
                             disabled={resolving}
-                            onClick={() => {
-                              void resolveExecApproval(approval.id, "deny").then((result) => {
-                                if (!result.ok) toast.error(resolveFailureText(result));
-                              });
-                            }}
-                            className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                            title="Not this time"
+                            onClick={() => answer("deny")}
+                            className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
                           >
-                            Deny
+                            <X className="h-3 w-3" />
+                            No
                           </button>
                           {sessionKey ? (
                             <button
@@ -968,9 +1135,7 @@ export default function OperatorInbox() {
                       <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold text-muted-foreground">
-                          {approval.request.agentId
-                            ? `${approval.request.agentId} asked to run a command that expired`
-                            : "A command approval expired"}
+                          {approvalQuestion(approval.request, agentNameOf(approval.request.agentId))}
                         </p>
                         <p
                           data-exec-approval-command={approval.id}
@@ -1282,18 +1447,15 @@ export default function OperatorInbox() {
             ))
           )}
         </div>
-        <div className="border-t border-border p-2">
-          <button
-            onClick={() => {
-              setOpen(false);
-              navigate("/activity");
-            }}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            Open Messages page
-          </button>
-        </div>
+        {/* Security, one row: the site default and the way to everything else.
+            The Messages page this used to open is in the sidebar. */}
+        <SiteDefaultRow
+          open={open}
+          onManage={() => {
+            setOpen(false);
+            navigate(permissionTabPath(agentsState?.defaultId || "main"));
+          }}
+        />
       </PopoverContent>
     </Popover>
   );

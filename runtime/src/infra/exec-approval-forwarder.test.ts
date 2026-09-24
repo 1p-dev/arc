@@ -314,10 +314,10 @@ describe("exec approval forwarder", () => {
               telegram: {
                 buttons: [
                   [
-                    { text: "Allow Once", callback_data: "/approve req-1 allow-once" },
-                    { text: "Allow Always", callback_data: "/approve req-1 allow-always" },
+                    { text: "Once", callback_data: "/approve req-1 allow-once" },
+                    { text: "Always", callback_data: "/approve req-1 allow-always" },
+                    { text: "No", callback_data: "/approve req-1 deny" },
                   ],
-                  [{ text: "Deny", callback_data: "/approve req-1 deny" }],
                 ],
               },
             },
@@ -335,10 +335,46 @@ describe("exec approval forwarder", () => {
     await Promise.resolve();
 
     const text = getFirstDeliveryText(deliver);
-    expect(text).toContain("🔒 Exec approval required");
+    expect(text).toContain("🔒 Can main run this command?");
     expect(text).toContain("Command: `echo hello`");
-    expect(text).toContain("Expires in: 5s");
-    expect(text).toContain("Reply with: /approve <id> allow-once|allow-always|deny");
+    expect(text).toContain("Reply /approve req-1 once, always or no.");
+    // Quiet, like the card: no countdown or policy block.
+    expect(text).not.toContain("Expires in");
+    expect(text).not.toContain("Security:");
+  });
+
+  it("asks the card's question, by the agent's name, with Once and No only for a forced delete", async () => {
+    vi.useFakeTimers();
+    const cfg = { ...TARGETS_CFG, agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as EasyConfig;
+    const { deliver, forwarder } = createForwarder({ cfg });
+
+    await forwarder.handleRequested({
+      ...baseRequest,
+      request: {
+        ...baseRequest.request,
+        command: "rm -rf build/",
+        recursiveForceDelete: true,
+        deleteTargets: ["build/"],
+        alwaysAllowPersists: false,
+      },
+    });
+    await Promise.resolve();
+
+    const text = getFirstDeliveryText(deliver);
+    expect(text).toContain("🔒 Can Nova delete build/?");
+    expect(text).toContain("Reply /approve req-1 once or no.");
+  });
+
+  it("says which answer was given, in the card's words", async () => {
+    vi.useFakeTimers();
+    const { deliver, forwarder } = createForwarder({ cfg: TARGETS_CFG });
+
+    await forwarder.handleRequested(baseRequest);
+    await Promise.resolve();
+    await forwarder.handleResolved({ id: baseRequest.id, decision: "allow-always", resolvedBy: "web", ts: 2000 });
+
+    const texts = deliver.mock.calls.map((call) => (call[0] as { payloads: Array<{ text?: string }> }).payloads[0]?.text);
+    expect(texts).toContain("✅ Always. Answered by web.");
   });
 
   it("renders invisible Unicode format chars as visible escapes", async () => {

@@ -8,7 +8,12 @@ import { attachChannelToResult } from "easy/plugin-sdk/channel-send-result";
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
 import { createChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
 import { resolveExecApprovalCommandDisplay } from "easy/plugin-sdk/infra-runtime";
-import { buildExecApprovalPendingReplyPayload } from "easy/plugin-sdk/infra-runtime";
+import {
+  buildExecApprovalPendingReplyPayload,
+  describeExecApprovalRequestQuestion,
+  execApprovalAllowedDecisions,
+  resolveExecApprovalAgentName,
+} from "easy/plugin-sdk/infra-runtime";
 import { resolveOutboundSendDep, type OutboundSendDeps } from "easy/plugin-sdk/outbound-runtime";
 import {
   buildOutboundBaseSessionKey,
@@ -378,7 +383,8 @@ export const telegramPlugin = createChatChannelPlugin({
         const accountId = target.accountId?.trim() || request.request.turnSourceAccountId?.trim();
         return isTelegramExecApprovalClientEnabled({ cfg, accountId });
       },
-      buildPendingPayload: ({ request, nowMs }) => {
+      buildPendingPayload: ({ cfg, request, nowMs }) => {
+        const allowedDecisions = execApprovalAllowedDecisions(request.request);
         const payload = buildExecApprovalPendingReplyPayload({
           approvalId: request.id,
           approvalSlug: request.id.slice(0, 8),
@@ -389,8 +395,13 @@ export const telegramPlugin = createChatChannelPlugin({
           nodeId: request.request.nodeId ?? undefined,
           expiresAtMs: request.expiresAtMs,
           nowMs,
+          question: describeExecApprovalRequestQuestion(
+            request.request,
+            resolveExecApprovalAgentName(cfg, request.request.agentId),
+          ),
+          allowedDecisions,
         });
-        const buttons = buildTelegramExecApprovalButtons(request.id);
+        const buttons = buildTelegramExecApprovalButtons(request.id, allowedDecisions);
         if (!buttons) {
           return payload;
         }

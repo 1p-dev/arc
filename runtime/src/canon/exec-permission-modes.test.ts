@@ -19,6 +19,7 @@ import {
   isRecursiveForceDelete,
   mentionsRecursiveForceDelete,
   permissionFileNamedBy,
+  recursiveForceDeleteTargets,
 } from "./exec-permission-modes.js";
 
 const argv = (command: string) => command.split(" ");
@@ -141,6 +142,24 @@ describe("mentionsRecursiveForceDelete", () => {
       expect(mentionsRecursiveForceDelete(command)).toBe(false);
     },
   );
+});
+
+describe("recursiveForceDeleteTargets", () => {
+  it.each([
+    ["rm -rf build/", ["build/"]],
+    ["cd /tmp && rm -fr x y", ["x", "y"]],
+    ["sh -c 'rm -rf build'", ["build"]],
+    ["sudo rm -rf /", ["/"]],
+    ["rm -rf -- -odd", ["-odd"]],
+    ["rm -rf build && rm -rf build", ["build"]],
+    ["find . -name tmp -exec rm -rf {} \\;", ["{}"]],
+  ])("names what %s would remove", (command, targets) => {
+    expect(recursiveForceDeleteTargets(command)).toEqual(targets);
+  });
+
+  it.each(["ls | xargs rm -rf", "rm -r build", "rm notes.txt"])("names nothing for %s", (command) => {
+    expect(recursiveForceDeleteTargets(command)).toEqual([]);
+  });
 });
 
 describe("describeProgram", () => {

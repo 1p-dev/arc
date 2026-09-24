@@ -1,0 +1,62 @@
+/**
+ * The question an approval asks, in one sentence: "Can Nova use Python?"
+ * (planning/exec-approvals/agent-permission-modes.md, section 5).
+ *
+ * A copy across the wire. The owner is `describeExecApprovalQuestion` in
+ * runtime/src/infra/exec-approval-reply.ts, which Telegram and the other chat
+ * channels read, and runtime/src/infra/exec-approval-question.ui-parity.test.ts
+ * fails when the two drift, so the card and the phone never ask different
+ * questions about one command. Programs are named by the shared program map
+ * (`describeProgram`), which is also what draws their icons.
+ *
+ * Pure, and imported relatively, so the runtime's parity test can load it.
+ */
+
+import { describeProgram } from "./permissionModes";
+
+export type ExecApprovalQuestionFacts = {
+  /** The agent's display name; the question says "this agent" without one. */
+  agentName?: string | null;
+  /** Every program the command needs that is not allowed yet. */
+  programs?: readonly string[] | null;
+  /** A recursive forced delete, which is asked about as a delete. */
+  recursiveForceDelete?: boolean | null;
+  /** What that delete would remove. */
+  deleteTargets?: readonly string[] | null;
+};
+
+/** How many things the question names before it says "and N more". */
+const NAMED_IN_FULL = 3;
+
+/** "a", "a and b", "a, b and c". */
+export function joinInWords(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function listCapped(items: readonly string[]): string {
+  if (items.length <= NAMED_IN_FULL) return joinInWords(items);
+  return joinInWords([...items.slice(0, NAMED_IN_FULL), `${items.length - NAMED_IN_FULL} more`]);
+}
+
+/** The programs in plain words, each once: python and python3 are both "Python". */
+export function programLabels(programs: readonly string[]): string[] {
+  const labels: string[] = [];
+  for (const program of programs) {
+    const trimmed = program.trim();
+    if (!trimmed) continue;
+    const label = describeProgram(trimmed).label;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels;
+}
+
+export function describeExecApprovalQuestion(facts: ExecApprovalQuestionFacts): string {
+  const who = facts.agentName?.trim() || "this agent";
+  if (facts.recursiveForceDelete === true) {
+    const targets = (facts.deleteTargets ?? []).map((target) => target.trim()).filter(Boolean);
+    return targets.length > 0 ? `Can ${who} delete ${listCapped(targets)}?` : `Can ${who} delete these files?`;
+  }
+  const labels = programLabels(facts.programs ?? []);
+  return labels.length > 0 ? `Can ${who} use ${listCapped(labels)}?` : `Can ${who} run this command?`;
+}

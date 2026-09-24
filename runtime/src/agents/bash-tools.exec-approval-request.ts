@@ -26,6 +26,21 @@ export type RequestExecApprovalDecisionParams = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
+} & ExecApprovalCardFacts;
+
+/**
+ * What the approval card asks and how long it waits, under a permission mode
+ * (planning/exec-approvals/agent-permission-modes.md, sections 4, 5 and 8).
+ */
+export type ExecApprovalCardFacts = {
+  /** How long the card stays answerable; the default window without it. */
+  timeoutMs?: number;
+  /** Every program the command needs that is not allowed yet: "Can Nova use Python and rsync?". */
+  programs?: string[];
+  /** A recursive forced delete: asked about as a delete, with Once and No only. */
+  recursiveForceDelete?: boolean;
+  /** The agent's permission mode, which the card's link draws. */
+  permissionMode?: string;
 };
 
 type ExecApprovalRequestToolParams = RequestExecApprovalDecisionParams & {
@@ -53,7 +68,10 @@ function buildExecApprovalRequestToolParams(params: RequestExecApprovalDecisionP
     turnSourceTo: params.turnSourceTo,
     turnSourceAccountId: params.turnSourceAccountId,
     turnSourceThreadId: params.turnSourceThreadId,
-    timeoutMs: DEFAULT_APPROVAL_TIMEOUT_MS,
+    ...(params.programs && params.programs.length > 0 ? { programs: params.programs } : {}),
+    ...(params.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
+    ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
+    timeoutMs: params.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS,
     twoPhase: true,
   };
 }
@@ -104,18 +122,35 @@ export async function registerExecApprovalRequest(
   );
   const decision = parseDecision(registrationResult);
   const id = parseString(registrationResult?.id) ?? params.id;
-  const expiresAtMs = parseExpiresAtMs(registrationResult?.expiresAtMs) ?? Date.now() + DEFAULT_APPROVAL_TIMEOUT_MS;
+  const expiresAtMs =
+    parseExpiresAtMs(registrationResult?.expiresAtMs) ?? Date.now() + (params.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS);
   if (decision.present) {
     return { id, expiresAtMs, finalDecision: decision.value };
   }
   return { id, expiresAtMs };
 }
 
-export async function waitForExecApprovalDecision(id: string): Promise<string | null> {
+/**
+ * How long to wait on the gateway for an answer: the card's own window when it
+ * is longer than the default (30 minutes under a permission mode), plus the
+ * same margin the default has, so the wait never gives up before the card does.
+ */
+function decisionWaitTimeoutMs(expiresAtMs: number | undefined): number {
+  if (expiresAtMs === undefined) {
+    return DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS;
+  }
+  const margin = DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS - DEFAULT_APPROVAL_TIMEOUT_MS;
+  return Math.max(DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS, expiresAtMs - Date.now() + margin);
+}
+
+export async function waitForExecApprovalDecision(
+  id: string,
+  opts: { expiresAtMs?: number } = {},
+): Promise<string | null> {
   try {
     const decisionResult = await callGatewayTool<{ decision: string }>(
       "exec.approval.waitDecision",
-      { timeoutMs: DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS },
+      { timeoutMs: decisionWaitTimeoutMs(opts.expiresAtMs) },
       { id },
     );
     return parseDecision(decisionResult).value;
@@ -132,11 +167,13 @@ export async function waitForExecApprovalDecision(id: string): Promise<string | 
 export async function resolveRegisteredExecApprovalDecision(params: {
   approvalId: string;
   preResolvedDecision: string | null | undefined;
+  /** When the card stops being answerable, which sets how long the wait lasts. */
+  expiresAtMs?: number;
 }): Promise<string | null> {
   if (params.preResolvedDecision !== undefined) {
     return params.preResolvedDecision ?? null;
   }
-  return await waitForExecApprovalDecision(params.approvalId);
+  return await waitForExecApprovalDecision(params.approvalId, { expiresAtMs: params.expiresAtMs });
 }
 
 export async function requestExecApprovalDecision(params: RequestExecApprovalDecisionParams): Promise<string | null> {
@@ -144,7 +181,7 @@ export async function requestExecApprovalDecision(params: RequestExecApprovalDec
   if (Object.hasOwn(registration, "finalDecision")) {
     return registration.finalDecision ?? null;
   }
-  return await waitForExecApprovalDecision(registration.id);
+  return await waitForExecApprovalDecision(registration.id, { expiresAtMs: registration.expiresAtMs });
 }
 
 type HostExecApprovalParams = {
@@ -166,7 +203,7 @@ type HostExecApprovalParams = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
-};
+} & ExecApprovalCardFacts;
 
 type ExecApprovalRequesterContext = {
   agentId?: string;
@@ -220,6 +257,10 @@ function buildHostApprovalDecisionParams(params: HostExecApprovalParams): Reques
     resolvedPath: params.resolvedPath,
     alwaysAllowPersists: params.alwaysAllowPersists,
     ...buildExecApprovalTurnSourceContext(params),
+    timeoutMs: params.timeoutMs,
+    programs: params.programs,
+    recursiveForceDelete: params.recursiveForceDelete,
+    permissionMode: params.permissionMode,
   };
 }
 

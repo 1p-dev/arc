@@ -284,12 +284,15 @@ export function resolveExecHostApprovalContext(params: {
 export async function resolveApprovalDecisionOrUndefined(params: {
   approvalId: string;
   preResolvedDecision: string | null | undefined;
+  /** When the card stops being answerable; the wait lasts that long. */
+  expiresAtMs?: number;
   onFailure: () => void;
 }): Promise<string | null | undefined> {
   try {
     return await resolveRegisteredExecApprovalDecision({
       approvalId: params.approvalId,
       preResolvedDecision: params.preResolvedDecision,
+      expiresAtMs: params.expiresAtMs,
     });
   } catch {
     params.onFailure();

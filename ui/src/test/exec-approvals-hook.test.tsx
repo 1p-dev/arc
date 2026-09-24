@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { expiredApprovalMessage, useExecApprovals } from "@/gateway/execApprovals";
+import { APPROVAL_QUIET_MS, expiredApprovalMessage, useExecApprovals } from "@/gateway/execApprovals";
 import { GatewayContext } from "@/gateway/store";
 
 type GatewayReply = { ok: boolean; payload?: unknown; error?: unknown };
@@ -233,6 +233,111 @@ describe("useExecApprovals", () => {
     });
 
     expect(outcome).toEqual({ ok: false, expiredAtMs: undefined });
+  });
+});
+
+/**
+ * Quiet (planning/exec-approvals/agent-permission-modes.md, section 8): a card
+ * waits in its chat, and the bell takes it up only once it has gone
+ * unanswered for two minutes. The window is 30 minutes under a mode.
+ */
+describe("useExecApprovals: the quiet two minutes and the 30-minute window", () => {
+  const WINDOW_MS = 30 * 60 * 1000;
+
+  it("holds a new card back from the bell for two minutes", async () => {
+    vi.useFakeTimers();
+    const { eventHandlers, wrapper } = harness();
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+    await act(async () => {});
+
+    act(() => {
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-new", WINDOW_MS));
+    });
+    expect(result.current.approvals).toHaveLength(1);
+    expect(result.current.overdue).toHaveLength(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(APPROVAL_QUIET_MS - 1_000);
+    });
+    expect(result.current.overdue).toHaveLength(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(result.current.overdue.map((entry) => entry.id)).toEqual(["approval-new"]);
+  });
+
+  it("takes up at once a card that has already waited, as a reload finds it", async () => {
+    const { wrapper } = harness([
+      {
+        id: "approval-waiting",
+        createdAtMs: Date.now() - 5 * 60 * 1000,
+        expiresAtMs: Date.now() + 25 * 60 * 1000,
+        request: { command: "echo waiting", agentId: "main" },
+      },
+    ]);
+
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+
+    await waitFor(() => expect(result.current.overdue).toHaveLength(1));
+  });
+
+  it("keeps a card answerable for its 30 minutes, then moves it to expired", async () => {
+    vi.useFakeTimers();
+    const { eventHandlers, wrapper } = harness();
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+    await act(async () => {});
+
+    act(() => {
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-slow", WINDOW_MS));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WINDOW_MS - 1_000);
+    });
+    expect(result.current.overdue).toHaveLength(1);
+    expect(result.current.expired).toHaveLength(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(result.current.approvals).toHaveLength(0);
+    expect(result.current.overdue).toHaveLength(0);
+    expect(result.current.expired.map((entry) => entry.id)).toEqual(["approval-slow"]);
+  });
+
+  it("waits on one timer, not a tick a second", async () => {
+    vi.useFakeTimers();
+    const { eventHandlers, wrapper } = harness();
+    renderHook(() => useExecApprovals(), { wrapper });
+    await act(async () => {});
+    expect(vi.getTimerCount()).toBe(0);
+
+    act(() => {
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-timer", WINDOW_MS));
+    });
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it("reads the card facts the gate sends", async () => {
+    const { wrapper } = harness([
+      {
+        ...approval("approval-rm", WINDOW_MS),
+        request: {
+          command: "rm -rf build/",
+          agentId: "main",
+          programs: ["rm", 3],
+          recursiveForceDelete: true,
+          deleteTargets: ["build/"],
+        },
+      },
+    ]);
+
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+
+    await waitFor(() => expect(result.current.approvals).toHaveLength(1));
+    expect(result.current.approvals[0]?.request).toEqual(
+      expect.objectContaining({ programs: ["rm"], recursiveForceDelete: true, deleteTargets: ["build/"] }),
+    );
   });
 });
 

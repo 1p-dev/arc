@@ -1,5 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// The approval card, redesigned small (planning/exec-approvals/agent-permission-modes.md,
+// sections 4, 5 and 8): the program's icon and the question "Can Nova use
+// Python?", Once, Always and No, and a link to the agent's Permissions tab. No
+// countdown; "Expires soon" in the last minute of the 30-minute window; one
+// line once answered.
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(async () => ({ ok: true }) as { ok: boolean; payload?: unknown }),
@@ -9,26 +16,60 @@ vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({ request: mocks.request }),
 }));
 
+vi.mock("@/monitors/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/monitors/hooks")>()),
+  useAgentList: () => [{ id: "nova", name: "nova", identity: { name: "Nova" }, isDefault: false, sessions: { count: 0 } }],
+}));
+
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 import { expiredApprovalMessage } from "@/gateway/execApprovals";
+// The window the runtime gives a card under a permission mode
+// (PERMISSION_APPROVAL_WINDOW_MS in runtime/src/canon/exec-permission-modes.ts).
+// The card never assumes it: it reads `expiresAtMs` off the entry.
+const WINDOW_MS = 30 * 60 * 1000;
 
-function requestedCard(expiresAtMs: number | undefined) {
+function card(data: Record<string, unknown>) {
   return (
-    <SystemNoticeCard
-      system={{
-        type: "exec-approval",
-        severity: "warn",
-        data: {
-          source: "exec-approval",
-          event: "requested",
-          approvalId: "hidden-approval-id",
-          command: "echo ready",
-          ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
-        },
-      }}
-      text="Internal approval instructions"
-    />
+    <MemoryRouter>
+      <SystemNoticeCard
+        system={{
+          type: "exec-approval",
+          severity: "warn",
+          data: { source: "exec-approval", approvalId: "hidden-approval-id", agentId: "nova", ...data },
+        }}
+        text="Internal approval instructions"
+      />
+    </MemoryRouter>
   );
+}
+
+function pythonCard(extra: Record<string, unknown> = {}) {
+  return card({
+    event: "requested",
+    command: "python3 scripts/report.py --month 9",
+    security: "allowlist",
+    resolvedPath: "/usr/bin/python3",
+    programs: ["python3"],
+    permissionMode: "most-things",
+    expiresAtMs: Date.now() + WINDOW_MS,
+    ...extra,
+  });
+}
+
+function rmCard(extra: Record<string, unknown> = {}) {
+  return card({
+    event: "requested",
+    command: "rm -rf build/",
+    security: "allowlist",
+    resolvedPath: "/usr/bin/rm",
+    programs: ["rm"],
+    recursiveForceDelete: true,
+    deleteTargets: ["build/"],
+    alwaysAllowPersists: false,
+    permissionMode: "everything",
+    expiresAtMs: Date.now() + WINDOW_MS,
+    ...extra,
+  });
 }
 
 afterEach(() => {
@@ -37,349 +78,220 @@ afterEach(() => {
   mocks.request.mockResolvedValue({ ok: true });
 });
 
-describe("SystemNoticeCard exec approval", () => {
-  it("shows a one-click approval without exposing orchestration identifiers", async () => {
-    render(requestedCard(Date.now() + 60_000));
+describe("the approval card", () => {
+  it("asks a small question with the program's icon, three answers and the way to change it", () => {
+    render(pythonCard());
 
-    expect(screen.getByText("Command needs approval")).toBeInTheDocument();
-    expect(screen.getByText("echo ready")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Can Nova use Python?" })).toBeInTheDocument();
+    expect(screen.getByText("Can Nova use Python?")).toBeInTheDocument();
+    expect(document.querySelector('[data-program-icon="FileCode2"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Always" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "No" })).toBeEnabled();
+    // The command is one line until tapped.
+    expect(screen.getByText("python3 scripts/report.py --month 9")).toHaveClass("truncate");
+
+    const link = screen.getByRole("link", { name: /Change what Nova can run/ });
+    expect(link).toHaveAttribute("href", "/agents/nova/advanced/permissions");
+    // Drawn with the agent's mode icon, in the mode's colour.
+    expect(link.querySelector('[data-permission-mode-icon="most-things"]')).not.toBeNull();
+
+    // Nothing internal leaks onto the card.
     expect(screen.queryByText("hidden-approval-id")).not.toBeInTheDocument();
     expect(screen.queryByText("Internal approval instructions")).not.toBeInTheDocument();
+    // And nothing counts down.
+    expect(screen.queryByText(/Expires/)).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  it("names every program a chain needs in one question", () => {
+    render(pythonCard({ programs: ["python3", "rsync"] }));
+
+    expect(screen.getByText("Can Nova use Python and rsync?")).toBeInTheDocument();
+  });
+
+  it("asks about a recursive forced delete as a delete, with Once and No only", () => {
+    render(rmCard());
+
+    expect(screen.getByText("Can Nova delete build/?")).toBeInTheDocument();
+    expect(document.querySelector('[data-program-icon="Trash2"]')).not.toBeNull();
+    expect(document.querySelector("[data-exec-approval-delete-warning]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Once" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
+  });
+
+  it("offers no Always for a forced delete even when the runtime left the flag unset", () => {
+    render(rmCard({ alwaysAllowPersists: undefined }));
+
+    expect(screen.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
+  });
+
+  it("offers no Always where the runtime says it would not keep it", () => {
+    render(pythonCard({ alwaysAllowPersists: false }));
+
+    expect(screen.getByRole("button", { name: "Once" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
+  });
+
+  it("Once runs it this time, and the card becomes one line", async () => {
+    render(pythonCard());
+
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
     await waitFor(() => {
       expect(mocks.request).toHaveBeenCalledWith("exec.approval.resolve", {
         id: "hidden-approval-id",
         decision: "allow-once",
       });
     });
-    expect(screen.getByText("Command approved")).toBeInTheDocument();
+    await screen.findByText("Once:");
+    expect(screen.getByRole("status")).toHaveTextContent("Once: python3");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("offers one standing answer, names the program, and says what it did", async () => {
-    // The operator's ssh session asked before every command because the card
-    // had no standing answer to give: Run and Deny only, while the runtime has
-    // always honoured allow-always by adding the program to the agent's allowed
-    // list. One click here covers every later command of that program.
-    render(
-      <SystemNoticeCard
-        system={{
-          type: "exec-approval",
-          severity: "warn",
-          data: {
-            source: "exec-approval",
-            event: "requested",
-            approvalId: "hidden-approval-id",
-            command: "ssh lena@192.168.100.11 'diskutil info disk2'",
-            security: "allowlist",
-            resolvedPath: "/usr/bin/ssh",
-            expiresAtMs: Date.now() + 60_000,
-          },
-        }}
-        text="Internal approval instructions"
-      />,
-    );
+  it("Always keeps the program for good, and says so in one line", async () => {
+    render(pythonCard());
 
-    const always = screen.getByRole("button", { name: "Always allow" });
-    expect(always).toHaveAttribute("title", expect.stringContaining("before ssh runs"));
-    fireEvent.click(always);
+    fireEvent.click(screen.getByRole("button", { name: "Always" }));
     await waitFor(() => {
       expect(mocks.request).toHaveBeenCalledWith("exec.approval.resolve", {
         id: "hidden-approval-id",
         decision: "allow-always",
       });
     });
-    expect(screen.getByText("Command approved")).toBeInTheDocument();
-    expect(screen.getByText("ssh now runs for this agent without asking.")).toBeInTheDocument();
+    await screen.findByText("Always:");
+    expect(screen.getByRole("status")).toHaveTextContent("Always: python3");
   });
 
-  it("does not offer a standing answer where the policy has nothing durable to write", () => {
-    render(
-      <SystemNoticeCard
-        system={{
-          type: "exec-approval",
-          severity: "warn",
-          data: {
-            source: "exec-approval",
-            event: "requested",
-            approvalId: "hidden-approval-id",
-            command: "echo ready",
-            security: "full",
-            expiresAtMs: Date.now() + 60_000,
-          },
-        }}
-        text="Internal approval instructions"
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Always allow" })).not.toBeInTheDocument();
+  it("No means not this time", async () => {
+    render(pythonCard());
+
+    const no = screen.getByRole("button", { name: "No" });
+    expect(no).toHaveAttribute("title", "Not this time");
+    fireEvent.click(no);
+    await waitFor(() => {
+      expect(mocks.request).toHaveBeenCalledWith("exec.approval.resolve", {
+        id: "hidden-approval-id",
+        decision: "deny",
+      });
+    });
+    await screen.findByText("No:");
+    expect(screen.getByRole("status")).toHaveTextContent("No: python3");
   });
 
-  /**
-   * The 0.3.254 tenant shakedown found that answering Always on
-   * `python3 -c 'print(1)'` wrote `/usr/bin/python3` to the allowlist, and the
-   * allowlist matches on the program alone: every later `python3 -c
-   * '<anything>'` then ran with no card. The runtime no longer writes that
-   * entry and says so on the request, and the card must not offer what the
-   * runtime will not keep.
-   */
-  it("does not offer a standing answer for a program that runs whatever it is given", () => {
-    render(
-      <SystemNoticeCard
-        system={{
-          type: "exec-approval",
-          severity: "warn",
-          data: {
-            source: "exec-approval",
-            event: "requested",
-            approvalId: "hidden-approval-id",
-            command: "python3 -c 'print(1)'",
-            security: "allowlist",
-            resolvedPath: "/usr/bin/python3",
-            alwaysAllowPersists: false,
-            expiresAtMs: Date.now() + 60_000,
-          },
-        }}
-        text="Internal approval instructions"
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Always allow" })).not.toBeInTheDocument();
+  it("shows the whole command when tapped, in a box that scrolls rather than clips", () => {
+    const long = [
+      "ssh deploy@example.internal 'set -euo pipefail;",
+      "  ./bin/migrate --yes --batch-size 500 --report /var/log/app/migrate.log &&",
+      "  curl -sS --fail --retry 3 https://example.internal/healthz'",
+    ].join("\n");
+    render(pythonCard({ command: long, programs: ["ssh"] }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the whole command" }));
+
+    const block = document.querySelector("[data-exec-approval-command]");
+    expect(block).toHaveClass("overflow-auto", "overscroll-contain", "max-h-[min(16rem,45dvh)]");
+    expect(block).toHaveClass("touch-pan-x", "touch-pan-y", "touch-pinch-zoom", "whitespace-pre-wrap", "break-words");
+    expect(block?.className).not.toContain("overflow-hidden");
+    expect(block?.textContent).toContain("https://example.internal/healthz");
+    // The answers stay where they were.
+    expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();
   });
 
-  it("renders a completed command as a compact status", () => {
-    render(
-      <SystemNoticeCard
-        system={{
-          type: "exec-approval",
-          severity: "info",
-          data: {
-            source: "exec-approval",
-            event: "completed",
-            approvalId: "hidden-approval-id",
-            command: "echo ready",
-            exitCode: 0,
-          },
-        }}
-        text="Model-only completion detail"
-      />,
-    );
-
-    expect(screen.getByText("Command finished")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Run" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Model-only completion detail")).not.toBeInTheDocument();
-  });
-
-  it("counts the wait down while the card can still be answered", async () => {
+  it("stays quiet for 29 minutes, says Expires soon in the last one, and expires at 30", async () => {
     vi.useFakeTimers();
-    const expiresAtMs = Date.now() + 120_000;
-    render(requestedCard(expiresAtMs));
-
-    expect(screen.getByText("Expires in 2:00")).toBeInTheDocument();
+    const expiresAtMs = Date.now() + WINDOW_MS;
+    render(pythonCard({ expiresAtMs }));
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(75_000);
+      await vi.advanceTimersByTimeAsync(WINDOW_MS - 61_000);
     });
-    expect(screen.getByText("Expires in 0:45")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
-  });
-
-  /**
-   * The card the operator came back to. Before this, it still read "Command
-   * needs approval" with live buttons, and clicking one produced "Failed to
-   * submit approval" (2026-09-07, items 27 to 30).
-   */
-  it("flips to the expired sentence with the buttons disabled", async () => {
-    vi.useFakeTimers();
-    const expiresAtMs = Date.now() + 120_000;
-    render(requestedCard(expiresAtMs));
+    expect(screen.queryByText("Expires soon")).not.toBeInTheDocument();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(121_000);
+      await vi.advanceTimersByTimeAsync(2_000);
     });
+    expect(screen.getByText("Expires soon")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();
 
-    expect(screen.getByText("Approval expired")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
     expect(screen.getByText(expiredApprovalMessage(expiresAtMs))).toBeInTheDocument();
-    expect(screen.queryByText("Expires in 0:00")).not.toBeInTheDocument();
-    // Disabled, not removed: the operator has to see that there WAS a prompt.
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.queryByRole("button", { name: "Once" })).not.toBeInTheDocument();
     expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it("renders the runtime's approval_expired refusal as the same sentence", async () => {
+  it("arms one timer for the window, not a tick a second", () => {
+    vi.useFakeTimers();
+    render(pythonCard());
+
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it("renders the runtime's approval_expired refusal as the expiry sentence", async () => {
     const expiredAtMs = Date.now() - 29 * 60 * 1000;
     mocks.request.mockResolvedValue({
       ok: false,
-      payload: {
-        error: "approval_expired",
-        message: "This approval expired and the command was not run.",
-        expiredAtMs,
-      },
+      payload: { error: "approval_expired", message: "expired", expiredAtMs },
     });
-    // No expiry on the entry, so only the runtime's answer can say when: this
-    // is the card whose timer never fired because the tab was asleep.
-    render(requestedCard(undefined));
+    render(pythonCard({ expiresAtMs: undefined }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Once" }));
 
-    await waitFor(() => {
-      expect(screen.getByText("Approval expired")).toBeInTheDocument();
-    });
-    expect(screen.getByText(expiredApprovalMessage(expiredAtMs))).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
-    expect(
-      screen.queryByText("This approval expired or could not be saved."),
-    ).not.toBeInTheDocument();
+    await screen.findByText(expiredApprovalMessage(expiredAtMs));
+    expect(screen.queryByText("This answer could not be saved. Try again.")).not.toBeInTheDocument();
   });
 
-  /**
-   * Finding 2 of the 0.3.206 integration probe on mai. The runtime's follow-up
-   * entry rolls up over the request (`rollupKey: exec-approval:<id>`), so this
-   * is the card an operator returns to. It arrived carrying `event: "denied"`
-   * and rendered "Command not run" with no time and no buttons, which is what a
-   * deny they had made themselves looks like.
-   */
-  it("renders the runtime's expired follow-up as an expiry, not a deny", () => {
-    const expiredAtMs = Date.now() - 4 * 60 * 1000;
-    render(
-      <SystemNoticeCard
-        system={{
-          type: "exec-approval",
-          severity: "warn",
-          data: {
-            source: "exec-approval",
-            event: "expired",
-            approvalId: "hidden-approval-id",
-            command: "echo probe-int1-a4b-watch [#2591ccf1]",
-            reason: "approval-timeout",
-            expiredAtMs,
-          },
-        }}
-        text="Model-only expiry detail"
-      />,
-    );
+  it("keeps the answers and says so when an answer could not be saved", async () => {
+    mocks.request.mockResolvedValue({ ok: false, payload: undefined });
+    render(pythonCard());
 
-    expect(screen.getByText("Approval expired")).toBeInTheDocument();
-    expect(screen.queryByText("Command not run")).not.toBeInTheDocument();
-    // The reload case: the request entry is gone, so the follow-up's own
-    // timestamp is the only one the card has.
-    expect(screen.getByText(expiredApprovalMessage(expiredAtMs))).toBeInTheDocument();
-    // Disabled, not removed. "Where did the prompt go?" is the wrong question
-    // to leave an operator with.
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
-    expect(mocks.request).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+
+    await screen.findByText("This answer could not be saved. Try again.");
+    expect(screen.getByRole("button", { name: "No" })).toBeEnabled();
   });
 
-  it("still renders an operator's deny as a deny", () => {
-    // The control: an expiry and a decision must not read alike in either
-    // direction.
-    render(
-      <SystemNoticeCard
-        system={{
-          type: "exec-approval",
-          severity: "warn",
-          data: {
-            source: "exec-approval",
-            event: "denied",
-            approvalId: "hidden-approval-id",
-            command: "echo ready",
-            reason: "user-denied",
-          },
-        }}
-        text="Model-only deny detail"
-      />,
-    );
+  it("offers Always and No on a card parked by a run that has ended", () => {
+    render(pythonCard({ parked: true }));
 
-    expect(screen.getByText("Command not run")).toBeInTheDocument();
-    expect(screen.queryByText("Approval expired")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Run" })).not.toBeInTheDocument();
-  });
-
-  it("keeps the generic failure line for a refusal that is not an expiry", async () => {
-    mocks.request.mockResolvedValue({
-      ok: false,
-      payload: undefined,
-    });
-    render(requestedCard(Date.now() + 60_000));
-
-    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("This approval expired or could not be saved.")).toBeInTheDocument();
-    });
+    expect(screen.queryByRole("button", { name: "Once" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Always" })).toBeInTheDocument();
+    expect(screen.getByText("The run that asked has ended. Always lets the next run use Python.")).toBeInTheDocument();
   });
 });
 
 /**
- * The card has to be readable on a phone (operator, 2026-09-08: the approval
- * card is "impossible to read").
- *
- * A long command grew this block without limit, which put Run and Deny below
- * the fold of a 390px screen, and the operator inbox's copy of the same block
- * capped it at four rems with `overflow-hidden`, which cut the command off with
- * nothing to scroll. The block is its own scroll container now: capped,
- * scrollable in both axes, and the buttons stay where they were.
+ * After a reload the rollup keeps only the latest entry for a card: the
+ * operator's answer, or the follow-up that says how the command ended.
  */
-describe("SystemNoticeCard exec approval on a narrow screen", () => {
-  const LONG_COMMAND = [
-    "ssh deploy@example.internal 'set -euo pipefail;",
-    "  cd /srv/app/releases/2026-09-08T09-00-00Z &&",
-    "  ./bin/migrate --yes --batch-size 500 --report /var/log/app/migrate.log &&",
-    "  ./bin/reindex --shards 8 --since 2026-09-01 --exclude archived,drafts &&",
-    "  systemctl --user restart app.service app-worker.service app-scheduler.service &&",
-    "  curl -sS --fail --retry 3 https://example.internal/healthz'",
-  ].join("\n");
+describe("the approval card after a reload", () => {
+  it("reads an answer given elsewhere as one line", () => {
+    render(card({ event: "resolved", decision: "allow-always", command: "python3 x.py", programs: ["python3"] }));
 
-  function longCommandCard() {
-    return (
-      <SystemNoticeCard
-        system={{
-          type: "exec-approval",
-          severity: "warn",
-          data: {
-            source: "exec-approval",
-            event: "requested",
-            approvalId: "hidden-approval-id",
-            command: LONG_COMMAND,
-            expiresAtMs: Date.now() + 60_000,
-          },
-        }}
-        text="Internal approval instructions"
-      />
-    );
-  }
-
-  it("gives the command its own scroll box instead of clipping or growing", () => {
-    render(longCommandCard());
-
-    const block = document.querySelector("[data-exec-approval-command]");
-    expect(block).not.toBeNull();
-    // Scrollable, capped, and not clipped: `overflow-hidden` here is the
-    // defect, not a variant of the fix.
-    expect(block).toHaveClass("overflow-auto");
-    expect(block).toHaveClass("overscroll-contain");
-    expect(block).toHaveClass("max-h-[min(16rem,45dvh)]");
-    expect(block?.className).not.toContain("overflow-hidden");
-    // Both axes pan under a finger, and pinch-zoom still works.
-    expect(block).toHaveClass("touch-pan-x", "touch-pan-y", "touch-pinch-zoom");
-    // A long command wraps rather than running off the side, and the line
-    // breaks the operator typed are kept.
-    expect(block).toHaveClass("whitespace-pre-wrap", "break-words");
-    expect(block?.textContent).toContain("--batch-size 500");
-    expect(block?.textContent).toContain("https://example.internal/healthz");
+    expect(screen.getByRole("status")).toHaveTextContent("Always: python3");
   });
 
-  it("keeps the buttons reachable however long the command is", () => {
-    render(longCommandCard());
+  it("reads the follow-up with its answer as one line", () => {
+    render(card({ event: "completed", decision: "allow-once", command: "python3 x.py", exitCode: 0 }));
 
-    // The block scrolls inside itself, so the decision never moves off screen.
-    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Deny" })).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Once: python3 x.py");
+    expect(screen.queryByText("Model-only completion detail")).not.toBeInTheDocument();
+  });
+
+  it("reads an operator's No as a No", () => {
+    render(card({ event: "denied", command: "rsync -a a b", reason: "user-denied" }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("No: rsync -a a b");
+    expect(screen.queryByText(/Expired/)).not.toBeInTheDocument();
+  });
+
+  it("reads an expiry as an expiry, not a No, and names the command", () => {
+    const expiredAtMs = Date.now() - 4 * 60 * 1000;
+    render(card({ event: "expired", command: "echo probe", reason: "approval-timeout", expiredAtMs }));
+
+    expect(screen.getByText(expiredApprovalMessage(expiredAtMs))).toBeInTheDocument();
+    expect(screen.getByText("echo probe")).toBeInTheDocument();
+    expect(screen.queryByText(/^No:/)).not.toBeInTheDocument();
   });
 });
