@@ -79,7 +79,7 @@ export type ExecToolDetails =
       /** Name of the session's project workspace when `cwd` is inside it (#615). */
       workspace?: string;
     }
-  | {
+  | ({
       status: "approval-pending";
       approvalId: string;
       approvalSlug: string;
@@ -89,7 +89,7 @@ export type ExecToolDetails =
       cwd?: string;
       nodeId?: string;
       warningText?: string;
-    }
+    } & ExecApprovalPendingFacts)
   | {
       status: "approval-unavailable";
       reason: "initiating-platform-disabled" | "initiating-platform-unsupported" | "no-approval-route";
@@ -101,3 +101,18 @@ export type ExecToolDetails =
       nodeId?: string;
       warningText?: string;
     };
+
+/**
+ * What the approval asks, as the card asks it (planning/exec-approvals/
+ * agent-permission-modes.md, section 5), for the prompt a run's own chat gets:
+ * the programs not allowed yet, a recursive forced delete and what it would
+ * remove, and whether an Always would be kept.
+ */
+export type ExecApprovalPendingFacts = {
+  agentId?: string;
+  programs?: string[];
+  recursiveForceDelete?: boolean;
+  deleteTargets?: string[];
+  alwaysAllowPersists?: boolean;
+  security?: string;
+};

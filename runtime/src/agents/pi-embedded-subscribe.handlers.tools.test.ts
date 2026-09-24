@@ -248,6 +248,87 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
     expect(ctx.state.deterministicApprovalPromptSent).toBe(true);
   });
 
+  /**
+   * The prompt a run's own chat gets asks what the web card asks
+   * (planning/exec-approvals/agent-permission-modes.md, section 5), and leaves
+   * Always out where it would not be kept.
+   */
+  it("asks the card's question about the programs, by the agent's name", async () => {
+    const { ctx } = createTestContext();
+    const onToolResult = vi.fn();
+    ctx.params.onToolResult = onToolResult;
+    ctx.params.config = { agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as never;
+
+    await handleToolExecutionEnd(
+      ctx as never,
+      {
+        type: "tool_execution_end",
+        toolName: "exec",
+        toolCallId: "tool-exec-question",
+        isError: false,
+        result: {
+          details: {
+            status: "approval-pending",
+            approvalId: "12345678-1234-1234-1234-123456789012",
+            approvalSlug: "12345678",
+            expiresAtMs: 1_800_000_000_000,
+            host: "gateway",
+            command: "python3 scripts/report.py",
+            agentId: "main",
+            programs: ["python3"],
+            alwaysAllowPersists: true,
+            security: "allowlist",
+          },
+        },
+      } as never,
+    );
+
+    const payload = onToolResult.mock.calls[0]?.[0] as { text: string; channelData: Record<string, unknown> };
+    expect(payload.text).toContain("Can Nova use Python?");
+    expect(payload.text).not.toContain("Can this agent run this command?");
+    expect(payload.channelData.execApproval).toMatchObject({
+      allowedDecisions: ["allow-once", "allow-always", "deny"],
+    });
+  });
+
+  it("asks about a recursive forced delete as a delete, with no Always", async () => {
+    const { ctx } = createTestContext();
+    const onToolResult = vi.fn();
+    ctx.params.onToolResult = onToolResult;
+    ctx.params.config = { agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as never;
+
+    await handleToolExecutionEnd(
+      ctx as never,
+      {
+        type: "tool_execution_end",
+        toolName: "exec",
+        toolCallId: "tool-exec-delete",
+        isError: false,
+        result: {
+          details: {
+            status: "approval-pending",
+            approvalId: "12345678-1234-1234-1234-123456789012",
+            approvalSlug: "12345678",
+            expiresAtMs: 1_800_000_000_000,
+            host: "gateway",
+            command: "rm -rf build/",
+            agentId: "main",
+            programs: ["rm"],
+            recursiveForceDelete: true,
+            deleteTargets: ["build/"],
+            alwaysAllowPersists: false,
+            security: "allowlist",
+          },
+        },
+      } as never,
+    );
+
+    const payload = onToolResult.mock.calls[0]?.[0] as { text: string; channelData: Record<string, unknown> };
+    expect(payload.text).toContain("Can Nova delete build/?");
+    expect(payload.text).toContain("Or reply /approve 12345678 once or no.");
+    expect(payload.channelData.execApproval).toMatchObject({ allowedDecisions: ["allow-once", "deny"] });
+  });
+
   it("emits a deterministic unavailable payload when the initiating surface cannot approve", async () => {
     const { ctx } = createTestContext();
     const onToolResult = vi.fn();

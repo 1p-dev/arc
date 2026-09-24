@@ -21,7 +21,7 @@ import {
 } from "./bash-tools.exec-approval-request.js";
 import { buildApprovalPendingMessage } from "./bash-tools.exec-runtime.js";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "./bash-tools.exec-runtime.js";
-import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import type { ExecApprovalPendingFacts, ExecToolDetails } from "./bash-tools.exec-types.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 type ResolvedExecApprovals = ReturnType<typeof resolveExecApprovals>;
@@ -455,6 +455,8 @@ export function buildExecApprovalPendingToolResult(params: {
    * operator asked to be rid of (decision 9 of the plan).
    */
   quiet?: boolean;
+  /** What the card asks, so the run's own chat asks the same. */
+  facts?: ExecApprovalPendingFacts;
 }): AgentToolResult<ExecToolDetails> {
   return {
     content: [
@@ -505,6 +507,7 @@ export function buildExecApprovalPendingToolResult(params: {
             cwd: params.cwd,
             nodeId: params.nodeId,
             warningText: params.warningText,
+            ...params.facts,
           } satisfies ExecToolDetails),
   };
 }

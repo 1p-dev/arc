@@ -1,7 +1,7 @@
 import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
 import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
-import { recursiveForceDeleteTargets } from "../../canon/exec-permission-modes.js";
+import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE, execApprovalDeleteTargets } from "../../infra/exec-approval-reply.js";
 import {
   DEFAULT_EXEC_APPROVAL_TIMEOUT_MS,
   loadExecApprovals,
@@ -80,9 +80,7 @@ function approvalCardFacts(
   const recursiveForceDelete = params.recursiveForceDelete === true;
   // The rendered command ends with the hash that names it (`[#caabe5a0]`),
   // which is no part of the line and no target.
-  const deleteTargets = recursiveForceDelete
-    ? recursiveForceDeleteTargets(renderedCommand.replace(/\s*\[#[^\]\s]+\]$/u, ""))
-    : [];
+  const deleteTargets = recursiveForceDelete ? execApprovalDeleteTargets(renderedCommand) : [];
   const permissionMode = typeof params.permissionMode === "string" ? params.permissionMode.trim() : "";
   return {
     ...(programs.length > 0 ? { programs } : {}),
@@ -483,6 +481,13 @@ export function createExecApprovalHandlers(
       }
       const approvalId = resolvedId.id;
       const snapshot = manager.getSnapshot(approvalId);
+      // Always where it would not be kept is refused, and the approval stays
+      // open for Once or No: taking it as Once would run the command while the
+      // answer said something else.
+      if (decision === "allow-always" && snapshot?.request.alwaysAllowPersists === false) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE));
+        return;
+      }
       const resolvedBy = client?.connect?.client?.displayName ?? client?.connect?.client?.id;
       const ok = manager.resolve(approvalId, decision, resolvedBy ?? null);
       if (!ok) {

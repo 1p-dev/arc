@@ -1,5 +1,5 @@
 import type { ReplyPayload } from "../auto-reply/types.js";
-import { describeProgram } from "../canon/exec-permission-modes.js";
+import { describeProgram, recursiveForceDeleteTargets } from "../canon/exec-permission-modes.js";
 import type { EasyConfig } from "../config/types.easy.js";
 import type { ExecHost } from "./exec-approvals.js";
 
@@ -57,6 +57,24 @@ export type ExecApprovalQuestionRequest = {
   security?: string | null;
   agentId?: string | null;
 };
+
+/**
+ * The answer to `/approve <id> always`, or a stale Always button, where Always
+ * would not be kept: a recursive forced delete, or a command the gate could
+ * store nothing for. The approval stays open for Once or No; before this it
+ * quietly ran once while the reply said "Always".
+ */
+export const EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE =
+  "Always would not be kept for this command, so nothing was run. Answer once or no.";
+
+/**
+ * What a recursive forced delete would remove, read off the rendered command
+ * (shown and stored, never the raw one) without the hash that names it
+ * (`[#caabe5a0]`), which is no part of the line and no target.
+ */
+export function execApprovalDeleteTargets(renderedCommand: string): string[] {
+  return recursiveForceDeleteTargets(renderedCommand.replace(/\s*\[#[^\]\s]+\]$/u, ""));
+}
 
 /** How many things the question names before it says "and N more". */
 const NAMED_IN_FULL = 3;

@@ -4,6 +4,7 @@ import {
 } from "../../../extensions/telegram/api.js";
 import { callGateway } from "../../gateway/call.js";
 import { logVerbose } from "../../globals.js";
+import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE } from "../../infra/exec-approval-reply.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../utils/message-channel.js";
 import { requireGatewayClientScopeForInternalChannel } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -146,6 +147,11 @@ export const handleApproveCommand: CommandHandler = async (params, allowTextComm
       mode: GATEWAY_CLIENT_MODES.BACKEND,
     });
   } catch (err) {
+    // Always where it would not be kept is refused and the approval stays
+    // open: say that, and how to answer, rather than "failed".
+    if (err instanceof Error && err.message.includes(EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE)) {
+      return { shouldContinue: false, reply: { text: `⚠️ ${EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE}` } };
+    }
     return {
       shouldContinue: false,
       reply: {

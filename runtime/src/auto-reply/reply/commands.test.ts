@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE } from "../../infra/exec-approval-reply.js";
 import { typedCases } from "../../test-utils/typed-cases.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { MsgContext } from "../templating.js";
@@ -426,6 +427,19 @@ describe("/approve command", () => {
         expect.objectContaining({ method: "exec.approval.resolve", params: { id: "abc", decision } }),
       );
     }
+  });
+
+  it("says plainly when Always would not be kept, instead of claiming it", async () => {
+    const cfg = {
+      commands: { text: true },
+      channels: { whatsapp: { allowFrom: ["*"] } },
+    } as EasyConfig;
+    callGatewayMock.mockReset();
+    callGatewayMock.mockRejectedValue(new Error(EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE));
+
+    const result = await handleCommands(buildParams("/approve abc always", cfg, { SenderId: "123" }));
+
+    expect(result.reply?.text).toBe(`⚠️ ${EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE}`);
   });
 
   it("teaches the card's words in its usage line", async () => {

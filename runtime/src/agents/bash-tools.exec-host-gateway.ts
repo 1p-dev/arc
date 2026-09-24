@@ -5,6 +5,8 @@ import {
   PERMISSION_APPROVAL_WINDOW_MS,
   programNameOf,
 } from "../canon/exec-permission-modes.js";
+import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
+import { execApprovalDeleteTargets } from "../infra/exec-approval-reply.js";
 import {
   addAllowlistEntry,
   analyzeShellCommand,
@@ -1153,6 +1155,18 @@ export async function processGatewayAllowlist(
         warningText,
         alwaysAllowText: describeAllowAlwaysOffer(allowAlwaysPlan),
         quiet: permission !== null,
+        facts: {
+          ...(params.agentId ? { agentId: params.agentId } : {}),
+          programs: programsAskedAbout(allowlistEval),
+          ...(recursiveForceDelete
+            ? {
+                recursiveForceDelete: true,
+                deleteTargets: execApprovalDeleteTargets(renderExecApprovalCommandText(params.command)),
+              }
+            : {}),
+          alwaysAllowPersists: allowAlwaysPlan.shortfall === undefined && !recursiveForceDelete,
+          security: hostSecurity,
+        },
         approvalId,
         approvalSlug,
         expiresAtMs,

@@ -5,6 +5,10 @@ import { emitAgentEvent } from "../infra/agent-events.js";
 import {
   buildExecApprovalPendingReplyPayload,
   buildExecApprovalUnavailableReplyPayload,
+  describeExecApprovalRequestQuestion,
+  execApprovalAllowedDecisions,
+  resolveExecApprovalAgentName,
+  type ExecApprovalQuestionRequest,
 } from "../infra/exec-approval-reply.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import type { PluginHookAfterToolCallEvent } from "../plugins/types.js";
@@ -161,6 +165,10 @@ function queuePendingToolMedia(ctx: ToolHandlerContext, mediaReply: { mediaUrls:
   }
 }
 
+function readStrings(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
+}
+
 function readExecApprovalPendingDetails(result: unknown): {
   approvalId: string;
   approvalSlug: string;
@@ -170,6 +178,7 @@ function readExecApprovalPendingDetails(result: unknown): {
   cwd?: string;
   nodeId?: string;
   warningText?: string;
+  facts: ExecApprovalQuestionRequest;
 } | null {
   if (!result || typeof result !== "object") {
     return null;
@@ -198,6 +207,16 @@ function readExecApprovalPendingDetails(result: unknown): {
     cwd: typeof details.cwd === "string" ? details.cwd : undefined,
     nodeId: typeof details.nodeId === "string" ? details.nodeId : undefined,
     warningText: typeof details.warningText === "string" ? details.warningText : undefined,
+    // What the card asks, as the gate told it (planning/exec-approvals/
+    // agent-permission-modes.md, section 5).
+    facts: {
+      agentId: typeof details.agentId === "string" ? details.agentId : undefined,
+      programs: readStrings(details.programs),
+      recursiveForceDelete: details.recursiveForceDelete === true,
+      deleteTargets: readStrings(details.deleteTargets),
+      alwaysAllowPersists: typeof details.alwaysAllowPersists === "boolean" ? details.alwaysAllowPersists : undefined,
+      security: typeof details.security === "string" ? details.security : undefined,
+    },
   };
 }
 
@@ -268,6 +287,11 @@ async function emitToolResultOutput(params: {
           nodeId: approvalPending.nodeId,
           expiresAtMs: approvalPending.expiresAtMs,
           warningText: approvalPending.warningText,
+          question: describeExecApprovalRequestQuestion(
+            approvalPending.facts,
+            resolveExecApprovalAgentName(ctx.params.config, approvalPending.facts.agentId),
+          ),
+          allowedDecisions: execApprovalAllowedDecisions(approvalPending.facts),
         }),
       );
       ctx.state.deterministicApprovalPromptSent = true;

@@ -65,6 +65,7 @@ async function readAllowlist(agentId = "main") {
 
 type Run = {
   status: string | undefined;
+  details?: Record<string, unknown>;
   text: string;
   requests: Array<Record<string, unknown>>;
   followup: string;
@@ -98,7 +99,13 @@ async function run(command: string, options: { decision?: string; host?: "gatewa
       followup =
         (sessionInputMocks.deliver.mock.calls[0]?.[0] as { input?: { text?: string } } | undefined)?.input?.text ?? "";
     }
-    return { status: result.details.status, text, requests, followup };
+    return {
+      status: result.details.status,
+      details: result.details as unknown as Record<string, unknown>,
+      text,
+      requests,
+      followup,
+    };
   } catch (error) {
     return { status: "refused", text: "", requests, followup: "", refusal: String((error as Error).message) };
   }
@@ -179,6 +186,21 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     sessionInputMocks.deliver.mockClear();
     const wrapped = await run("sh -c 'rm -fr /tmp/easy-permission-modes-probe-that-does-not-exist'");
     expect(wrapped.status).toBe("approval-pending");
+  });
+
+  it("tells the run's own chat what the card asks: the programs, or the delete and its targets", async () => {
+    await writeApprovals({ defaults: { mode: "most-things" } });
+
+    const python = await run("python3 --version && rsync --version");
+    expect(python.details).toMatchObject({ agentId: "main", programs: ["rsync"], alwaysAllowPersists: true });
+
+    sessionInputMocks.deliver.mockClear();
+    const deletion = await run("rm -rf /tmp/easy-permission-modes-probe-that-does-not-exist");
+    expect(deletion.details).toMatchObject({
+      recursiveForceDelete: true,
+      deleteTargets: ["/tmp/easy-permission-modes-probe-that-does-not-exist"],
+      alwaysAllowPersists: false,
+    });
   });
 
   it("saves an interpreter for good, by name, when the answer is Always", async () => {
