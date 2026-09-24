@@ -33,6 +33,7 @@ import {
   catalogueCacheDir,
   cataloguePublicKey,
   readCatalogueCacheEtag,
+  reportIgnoredCatalogueParts,
   verifyCatalogue,
   writeCatalogueCacheEtag,
   writeCatalogueCacheSignature,
@@ -235,7 +236,9 @@ export async function checkForCatalogueUpdate(deps: RefreshDeps, log: RefreshLog
     } catch {
       return { outcome: "refused", reason: "the index is not valid JSON" };
     }
-    const published = readPublishedIndex(raw);
+    // Lenient, as the verify below is: fields this runtime does not know are
+    // set aside, never a reason to refuse a newer catalogue.
+    const published = readPublishedIndex(raw, { lenient: true });
     if (!published.ok) {
       // An index this runtime cannot read (a schema version it does not know,
       // most likely) is refused whole; the catalogue in hand stays.
@@ -293,6 +296,7 @@ export async function checkForCatalogueUpdate(deps: RefreshDeps, log: RefreshLog
       };
     }
     replaceCatalogue(verified.value);
+    reportIgnoredCatalogueParts(verified.value, log);
     const change: ModelCatalogueChange = {
       revision: verified.value.revision,
       previousRevision: inHand.revision,

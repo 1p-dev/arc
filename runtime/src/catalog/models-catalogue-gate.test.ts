@@ -145,7 +145,45 @@ describe("the models-publish gate (check.mjs)", () => {
     expect(result.status).toBe(1);
     expect(result.output).toContain('unknown field "notAField"');
   });
+
+  // A runtime reading a hosted catalogue sets these aside (catalogue-lenient-read.test.ts).
+  // The gate refuses every one of them, even under a raised revision, so a typo never ships.
+  it.each([
+    [
+      "an unknown row field",
+      (doc: GateDoc) => Object.assign(doc.models[0], { futureField: true }),
+      'unknown field "futureField"',
+    ],
+    [
+      "an unknown provider-level field",
+      (doc: GateDoc) => Object.assign(doc, { futureSection: {} }),
+      'unknown field "futureSection"',
+    ],
+    [
+      "an unknown member of a known list",
+      (doc: GateDoc) => Object.assign(doc.models[0], { input: [...(doc.models[0].input as string[]), "audio"] }),
+      'not "audio"',
+    ],
+    [
+      "an unknown value of a known single-value field",
+      (doc: GateDoc) => Object.assign(doc.models[0], { api: "future-api" }),
+      'not "future-api"',
+    ],
+  ])("refuses %s, which a runtime would set aside", (_label, change, message) => {
+    const dir = copySources();
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    const file = path.join(dir, `${index.providers[0]}.jsonc`);
+    const doc = readJsonc(file) as GateDoc;
+    change(doc);
+    fs.writeFileSync(file, JSON.stringify(doc));
+    raiseRevision(dir);
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(message);
+  });
 });
+
+type GateDoc = Record<string, unknown> & { models: Array<Record<string, unknown>> };
 
 describe("the gate on the naming fields", () => {
   type Doc = { models: Array<Record<string, unknown> & { id: string; recommended?: boolean }> };
