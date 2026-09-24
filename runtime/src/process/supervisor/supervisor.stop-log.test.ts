@@ -60,6 +60,7 @@ describe("the supervisor logs each command it stops", () => {
       measureTreeMemory: () => ({
         rssBytes: 3900 * 1024 ** 2,
         processCount: 9,
+        discovery: "children",
         proportional: { bytes: 1735 * 1024 ** 2, rssFallbackCount: 1 },
       }),
     });

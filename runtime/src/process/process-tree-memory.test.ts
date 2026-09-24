@@ -32,6 +32,15 @@ function fakeProcess(
   }
 }
 
+/** The kernel's per-thread children lists: `{ tid: [child pids] }`, the main thread's tid being the pid. */
+function fakeChildren(root: string, pid: number, byThread: Record<number, number[]>): void {
+  for (const [tid, childPids] of Object.entries(byThread)) {
+    const dir = path.join(root, String(pid), "task", tid);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "children"), childPids.map((child) => `${child} `).join(""));
+  }
+}
+
 function tempProcRoot(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "proc-tree-"));
   roots.push(root);
@@ -55,6 +64,7 @@ describe("measureProcessTreeMemory", () => {
     expect(measureProcessTreeMemory(10, root)).toEqual({
       rssBytes: 600 * 1024,
       processCount: 3,
+      discovery: "scan",
     });
   });
 
@@ -71,6 +81,7 @@ describe("measureProcessTreeMemory", () => {
     expect(measureProcessTreeMemory(10, root, { proportional: true })).toEqual({
       rssBytes: 204 * 1024 ** 2,
       processCount: 3,
+      discovery: "scan",
       proportional: { bytes: 81 * 1024 ** 2, rssFallbackCount: 0 },
     });
   });
@@ -89,6 +100,7 @@ describe("measureProcessTreeMemory", () => {
     expect(measureProcessTreeMemory(10, root, { proportional: true })).toEqual({
       rssBytes: 164 * 1024 ** 2,
       processCount: 5,
+      discovery: "scan",
       proportional: { bytes: (1 + 40 + 30 + 20 + 10) * 1024 ** 2, rssFallbackCount: 3 },
     });
   });
@@ -96,7 +108,7 @@ describe("measureProcessTreeMemory", () => {
   it("does not read smaps_rollup unless proportional is asked for", () => {
     const root = tempProcRoot();
     fakeProcess(root, 10, 1, 100, { pssKiB: 40 });
-    expect(measureProcessTreeMemory(10, root)).toEqual({ rssBytes: 100 * 1024, processCount: 1 });
+    expect(measureProcessTreeMemory(10, root)).toEqual({ rssBytes: 100 * 1024, processCount: 1, discovery: "scan" });
   });
 
   it.runIf(process.platform === "linux")("reads this process's own PSS from the real kernel", () => {
@@ -104,6 +116,98 @@ describe("measureProcessTreeMemory", () => {
     expect(sample?.proportional?.rssFallbackCount).toBe(0);
     expect(sample?.proportional?.bytes).toBeGreaterThan(0);
     expect(sample?.proportional?.bytes).toBeLessThanOrEqual(sample?.rssBytes ?? 0);
+  });
+
+  it("walks down from the root through every thread's children list", () => {
+    const root = tempProcRoot();
+    fakeProcess(root, 10, 1, 100);
+    fakeProcess(root, 11, 10, 200);
+    fakeProcess(root, 12, 11, 300);
+    fakeProcess(root, 20, 1, 900);
+    // 11 was forked by a second thread of 10, so only that thread lists it.
+    fakeChildren(root, 10, { 10: [], 13: [11] });
+    fakeChildren(root, 11, { 11: [12] });
+    fakeChildren(root, 12, { 12: [] });
+
+    expect(measureProcessTreeMemory(10, root)).toEqual({
+      rssBytes: 600 * 1024,
+      processCount: 3,
+      discovery: "children",
+    });
+  });
+
+  // Before the walk, the tree came from a scan of the first 4,096 processes in
+  // /proc, which lists pids in ascending order. On a host with more than that,
+  // a new command's high pid was past the cut, the root was "not found", and
+  // the guard silently stopped measuring.
+  it("finds a command's tree on a host with more processes than the scan reads", () => {
+    const root = tempProcRoot();
+    for (let pid = 100; pid < 100 + 4_200; pid += 1) {
+      fakeProcess(root, pid, 1, 10);
+    }
+    fakeProcess(root, 90_000, 1, 400);
+    fakeProcess(root, 90_001, 90_000, 500);
+    fakeChildren(root, 90_000, { 90_000: [90_001] });
+    fakeChildren(root, 90_001, { 90_001: [] });
+
+    expect(measureProcessTreeMemory(90_000, root)).toMatchObject({
+      rssBytes: 900 * 1024,
+      processCount: 2,
+      discovery: "children",
+    });
+  });
+
+  it("leaves out an orphan re-parented away from the tree, as the scan does", () => {
+    const withChildren = tempProcRoot();
+    const scanOnly = tempProcRoot();
+    for (const root of [withChildren, scanOnly]) {
+      fakeProcess(root, 10, 1, 100);
+      // 11 exited; its child 12 now belongs to init.
+      fakeProcess(root, 12, 1, 300);
+    }
+    fakeChildren(withChildren, 10, { 10: [] });
+    fakeChildren(withChildren, 12, { 12: [] });
+
+    const walked = measureProcessTreeMemory(10, withChildren);
+    const scanned = measureProcessTreeMemory(10, scanOnly);
+    expect(walked).toEqual({ rssBytes: 100 * 1024, processCount: 1, discovery: "children" });
+    expect(scanned).toEqual({ rssBytes: 100 * 1024, processCount: 1, discovery: "scan" });
+  });
+
+  it("skips a listed child whose pid now belongs to someone else", () => {
+    const root = tempProcRoot();
+    fakeProcess(root, 10, 1, 100);
+    // Listed as 10's child, but it exited and the pid was reused by another parent.
+    fakeProcess(root, 11, 55, 700);
+    fakeChildren(root, 10, { 10: [11] });
+
+    expect(measureProcessTreeMemory(10, root)).toMatchObject({ processCount: 1, discovery: "children" });
+  });
+
+  it("falls back to the host scan where the kernel publishes no children lists", () => {
+    const root = tempProcRoot();
+    fakeProcess(root, 10, 1, 100);
+    fakeProcess(root, 11, 10, 200);
+    // A task directory, but no `children` file in it: CONFIG_PROC_CHILDREN off.
+    fs.mkdirSync(path.join(root, "10", "task", "10"), { recursive: true });
+
+    expect(measureProcessTreeMemory(10, root)).toEqual({
+      rssBytes: 300 * 1024,
+      processCount: 2,
+      discovery: "scan",
+    });
+  });
+
+  it.runIf(process.platform === "linux")("walks a real shell and its two children through the kernel", async () => {
+    const { spawn } = await import("node:child_process");
+    const child = spawn("sh", ["-c", "sleep 30 & sleep 30 & wait"], { stdio: "ignore", detached: true });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const sample = measureProcessTreeMemory(child.pid ?? -1);
+      expect(sample).toMatchObject({ processCount: 3, discovery: "children" });
+    } finally {
+      process.kill(-(child.pid ?? 0), "SIGKILL");
+    }
   });
 
   it("returns null when the root disappeared", () => {
@@ -121,7 +225,7 @@ describe("createGuardedTreeSampler", () => {
   function fakeTree(initial: { rss: number; pss: number; count: number }) {
     const state = { ...initial, pssReads: 0, clock: 0 };
     const measure: TreeMemoryMeasure = (_pid, options) => {
-      const tree = { rssBytes: state.rss * MiB, processCount: state.count };
+      const tree = { rssBytes: state.rss * MiB, processCount: state.count, discovery: "children" as const };
       const wanted = options?.proportional;
       const read = typeof wanted === "function" ? wanted(tree) : Boolean(wanted);
       if (!read) {
@@ -193,7 +297,7 @@ describe("createGuardedTreeSampler", () => {
   });
 
   it("falls back to the RSS sum when PSS cannot be read at all", () => {
-    const measure: TreeMemoryMeasure = () => ({ rssBytes: 1700 * MiB, processCount: 4 });
+    const measure: TreeMemoryMeasure = () => ({ rssBytes: 1700 * MiB, processCount: 4, discovery: "children" });
     const sample = createGuardedTreeSampler({ limitBytes: LIMIT, measure });
     expect(sample(1)).toMatchObject({ bytes: 1700 * MiB });
   });

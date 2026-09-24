@@ -6,6 +6,13 @@ export interface ProcessTreeMemory {
   rssBytes: number;
   processCount: number;
   /**
+   * How the members were found: `children` walked down from the root through
+   * `/proc/<pid>/task/<tid>/children`; `scan` read every process on the host
+   * and matched parents, which is what a kernel without CONFIG_PROC_CHILDREN
+   * leaves.
+   */
+  discovery: "children" | "scan";
+  /**
    * Present when proportional measurement was asked for. Each member counts its
    * Pss from `smaps_rollup`, where a shared page is split between the processes
    * mapping it, so the tree's shared libraries and shared memory are counted
@@ -53,27 +60,81 @@ function readPssBytes(procRoot: string, pid: number): number | null {
   }
 }
 
-/** Whether to read PSS: always, never, or decided once the tree's RSS sum is known. */
-export type ProportionalOption = boolean | ((tree: { rssBytes: number; processCount: number }) => boolean);
+/**
+ * A process's children as the kernel lists them per thread, since a child
+ * belongs to the thread that forked it. `unsupported` when the process is
+ * there but no thread publishes the list (a kernel built without
+ * CONFIG_PROC_CHILDREN); an empty list when the process has gone.
+ */
+function readChildPids(procRoot: string, pid: number): number[] | "unsupported" {
+  const taskDir = path.join(procRoot, String(pid), "task");
+  let tids: string[];
+  try {
+    tids = fs.readdirSync(taskDir);
+  } catch {
+    return fs.existsSync(path.join(procRoot, String(pid), "status")) ? "unsupported" : [];
+  }
+  const pids: number[] = [];
+  let published = false;
+  for (const tid of tids) {
+    if (!/^\d+$/.test(tid)) {
+      continue;
+    }
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(taskDir, tid, "children"), "utf8");
+    } catch {
+      continue;
+    }
+    published = true;
+    for (const token of text.split(/\s+/)) {
+      if (/^\d+$/.test(token)) {
+        pids.push(Number(token));
+      }
+    }
+  }
+  return published || tids.length === 0 ? pids : "unsupported";
+}
 
 /**
- * Measure the memory of a process and every descendant. Linux only; failures
- * return null so command execution remains fail-open.
- *
- * The tree is found from every process's `status`, as before. With
- * `proportional`, each member is then also read from `smaps_rollup`. That read
- * walks the member's page tables, and a Chrome process reserves a very large
- * address space, so it costs milliseconds per process where `status` costs
- * microseconds: pass a predicate to pay it only when the RSS sum calls for it.
+ * The tree found from the root down, reading only its own members: the cost
+ * follows the size of the tree, not the number of processes on the host. The
+ * same members as `scanTree`, including leaving out an orphan the kernel has
+ * re-parented away from the tree.
  */
-export function measureProcessTreeMemory(
-  rootPid: number,
-  procRoot = "/proc",
-  options?: { proportional?: ProportionalOption },
-): ProcessTreeMemory | null {
-  if (process.platform !== "linux" && procRoot === "/proc") {
+function walkTreeByChildren(procRoot: string, rootPid: number): ProcStatus[] | null | "unsupported" {
+  const root = readStatus(procRoot, rootPid);
+  if (!root) {
     return null;
   }
+  const members = [root];
+  const seen = new Set([root.pid]);
+  const pending = [root.pid];
+  while (pending.length > 0 && members.length < MAX_PROCESSES) {
+    const parentPid = pending.pop() as number;
+    const childPids = readChildPids(procRoot, parentPid);
+    if (childPids === "unsupported") {
+      return "unsupported";
+    }
+    for (const childPid of childPids) {
+      if (seen.has(childPid) || members.length >= MAX_PROCESSES) {
+        continue;
+      }
+      const child = readStatus(procRoot, childPid);
+      // Gone since the list was read, or its pid already reused elsewhere.
+      if (!child || child.ppid !== parentPid) {
+        continue;
+      }
+      seen.add(childPid);
+      members.push(child);
+      pending.push(childPid);
+    }
+  }
+  return members;
+}
+
+/** Every process on the host, matched by parent: the fallback, and the only way before this. */
+function scanTree(procRoot: string, rootPid: number): ProcStatus[] | null {
   let names: string[];
   try {
     names = fs.readdirSync(procRoot).slice(0, MAX_PROCESSES * 2);
@@ -98,7 +159,6 @@ export function measureProcessTreeMemory(
   const members: ProcStatus[] = [];
   const seen = new Set<number>();
   const pending = [root];
-  let rssBytes = 0;
   while (pending.length > 0) {
     const current = pending.pop();
     if (!current || seen.has(current.pid)) {
@@ -106,10 +166,45 @@ export function measureProcessTreeMemory(
     }
     seen.add(current.pid);
     members.push(current);
-    rssBytes += current.rssBytes;
     pending.push(...(children.get(current.pid) ?? []));
   }
-  const tree = { rssBytes, processCount: members.length };
+  return members;
+}
+
+/** Whether to read PSS: always, never, or decided once the tree's RSS sum is known. */
+export type ProportionalOption = boolean | ((tree: { rssBytes: number; processCount: number }) => boolean);
+
+/**
+ * Measure the memory of a process and every descendant. Linux only; failures
+ * return null so command execution remains fail-open.
+ *
+ * The tree is found by walking down from the root through the kernel's
+ * per-thread children lists, or, where the kernel does not publish them, by
+ * reading every process's `status` and matching parents. With
+ * `proportional`, each member is then also read from `smaps_rollup`. That read
+ * walks the member's page tables, and a Chrome process reserves a very large
+ * address space, so it costs milliseconds per process where `status` costs
+ * microseconds: pass a predicate to pay it only when the RSS sum calls for it.
+ */
+export function measureProcessTreeMemory(
+  rootPid: number,
+  procRoot = "/proc",
+  options?: { proportional?: ProportionalOption },
+): ProcessTreeMemory | null {
+  if (process.platform !== "linux" && procRoot === "/proc") {
+    return null;
+  }
+  const walked = walkTreeByChildren(procRoot, rootPid);
+  const discovery = walked === "unsupported" ? "scan" : "children";
+  const members = walked === "unsupported" ? scanTree(procRoot, rootPid) : walked;
+  if (!members) {
+    return null;
+  }
+  let rssBytes = 0;
+  for (const member of members) {
+    rssBytes += member.rssBytes;
+  }
+  const tree = { rssBytes, processCount: members.length, discovery } as const;
   const wanted = options?.proportional;
   if (!(typeof wanted === "function" ? wanted(tree) : wanted)) {
     return tree;

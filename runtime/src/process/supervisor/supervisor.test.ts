@@ -136,6 +136,7 @@ describe("process supervisor", () => {
       measureTreeMemory: () => ({
         rssBytes: 1735 * 1024 * 1024,
         processCount: 10,
+        discovery: "children",
         proportional: { bytes: 760 * 1024 * 1024, rssFallbackCount: 0 },
       }),
     });
@@ -156,6 +157,7 @@ describe("process supervisor", () => {
       measureTreeMemory: () => ({
         rssBytes: 3000 * 1024 * 1024,
         processCount: 10,
+        discovery: "children",
         proportional: { bytes: 1700 * 1024 * 1024, rssFallbackCount: 2 },
       }),
     });
@@ -173,7 +175,7 @@ describe("process supervisor", () => {
 
   it("kills a command when its process tree crosses the memory limit", async () => {
     const supervisor = createProcessSupervisor({
-      measureTreeMemory: () => ({ rssBytes: 65 * 1024 * 1024, processCount: 2 }),
+      measureTreeMemory: () => ({ rssBytes: 65 * 1024 * 1024, processCount: 2, discovery: "children" }),
     });
     const run = await spawnChild(supervisor, {
       sessionId: "s-memory",
