@@ -16392,7 +16392,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "talk.modelId": {
       label: "Talk Model ID",
-      help: "Legacy ElevenLabs model ID for Talk mode. Prefer talk.providers.elevenlabs.modelId.",
+      help: "Legacy ElevenLabs model ID for Talk mode. Leave unset to use messages.tts.elevenlabs.modelId, else the ElevenLabs speech model from the model catalogue. Prefer talk.providers.elevenlabs.modelId.",
       tags: ["models", "media"],
     },
     "talk.outputFormat": {

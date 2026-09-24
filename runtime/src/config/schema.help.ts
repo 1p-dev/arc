@@ -158,7 +158,8 @@ export const FIELD_HELP: Record<string, string> = {
   "talk.voiceId": "Legacy ElevenLabs default voice ID for Talk mode. Prefer talk.providers.elevenlabs.voiceId.",
   "talk.voiceAliases":
     'Use this legacy ElevenLabs voice alias map (for example {"Clawd":"EXAVITQu4vr4xnSDxMaL"}) only during migration. Prefer talk.providers.elevenlabs.voiceAliases.',
-  "talk.modelId": "Legacy ElevenLabs model ID for Talk mode. Prefer talk.providers.elevenlabs.modelId.",
+  "talk.modelId":
+    "Legacy ElevenLabs model ID for Talk mode. Leave unset to use messages.tts.elevenlabs.modelId, else the ElevenLabs speech model from the model catalogue. Prefer talk.providers.elevenlabs.modelId.",
   "talk.outputFormat":
     "Use this legacy ElevenLabs output format for Talk mode (for example pcm_44100 or mp3_44100_128) only during migration. Prefer talk.providers.elevenlabs.outputFormat.",
   "talk.apiKey":
