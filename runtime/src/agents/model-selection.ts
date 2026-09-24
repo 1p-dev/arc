@@ -8,6 +8,7 @@ import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
   CURATED,
   type CuratedModel,
+  curatedBareModelCandidates,
   curatedCanonicalModelId,
   curatedMakerPrefixedModelId,
   curatedSuccessor,
@@ -16,7 +17,6 @@ import {
 } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
-import { DEFAULT_PROVIDER } from "./defaults.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { modelKey } from "./model-key.js";
 
@@ -31,8 +31,8 @@ import {
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
 import { readProviders } from "./providers/store.js";
-import { resolveRoute } from "./routing/router.js";
-import { readUnavailableModels } from "./routing/store.js";
+import { resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
+import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
 
 export type ModelRef = {
   provider: string;
@@ -117,14 +117,102 @@ export function normalizeModelRef(provider: string, model: string): ModelRef {
   return { provider: normalizedProvider, model: normalizedModel };
 }
 
-export function parseModelRef(raw: string, defaultProvider: string): ModelRef | null {
+/** What a bare model id (one with no `provider/`) names, read from the catalogue and the instance. */
+export type BareModelResolution =
+  | { kind: "resolved"; ref: ModelRef }
+  /** Several models answer to the name and no single connected one decides it: each full ref, in catalogue order. */
+  | { kind: "ambiguous"; refs: string[] }
+  /** No catalogue model and none of the operator's own configured models answers to the name. */
+  | { kind: "unknown" };
+
+/**
+ * The model a bare id names, in this order: the one catalogue model that
+ * answers to it (a row id or other id, an alias, a dated snapshot or a
+ * superseded key); of several, the one whose provider is connected here; of
+ * several connected, the one whose provider comes first in the operator's own
+ * provider order (the Model Router's, which set_provider_order writes); then
+ * the operator's own configured model of that id, when exactly one provider
+ * has it. Never by catalogue order: a name the operator's order does not
+ * settle is ambiguous, and the caller names each full ref. Without `cfg` only
+ * the single-candidate rule applies.
+ */
+export function resolveBareModelRef(name: string, cfg?: EasyConfig): BareModelResolution {
+  const bare = name.trim();
+  if (!bare || bare.includes("/")) {
+    return { kind: "unknown" };
+  }
+  const candidates = curatedBareModelCandidates(bare);
+  if (candidates.length === 1) {
+    const [only] = candidates;
+    return { kind: "resolved", ref: normalizeModelRef(only.provider, only.id) };
+  }
+  if (candidates.length > 1) {
+    if (cfg) {
+      const connected = new Set(resolveProviderConnectivity(cfg).ids.map((id) => normalizeProviderId(id)));
+      const reachable = candidates.filter((candidate) => connected.has(normalizeProviderId(candidate.provider)));
+      if (reachable.length === 1) {
+        const [only] = reachable;
+        return { kind: "resolved", ref: normalizeModelRef(only.provider, only.id) };
+      }
+      const preferred = reachable.length > 1 ? firstInOperatorProviderOrder(reachable) : undefined;
+      if (preferred) {
+        return { kind: "resolved", ref: normalizeModelRef(preferred.provider, preferred.id) };
+      }
+    }
+    const configured = cfg ? inferUniqueProviderFromConfiguredModels({ cfg, model: bare }) : undefined;
+    if (configured) {
+      return { kind: "resolved", ref: normalizeModelRef(configured, bare) };
+    }
+    return { kind: "ambiguous", refs: candidates.map((candidate) => modelKey(candidate.provider, candidate.id)) };
+  }
+  const configuredProvider = cfg ? inferUniqueProviderFromConfiguredModels({ cfg, model: bare }) : undefined;
+  if (configuredProvider) {
+    return { kind: "resolved", ref: normalizeModelRef(configuredProvider, bare) };
+  }
+  return { kind: "unknown" };
+}
+
+/**
+ * Of several connected candidates, the one whose provider the operator's own
+ * provider order puts first, or undefined when the order names none of them
+ * (or cannot be read).
+ */
+function firstInOperatorProviderOrder<T extends { provider: string }>(candidates: readonly T[]): T | undefined {
+  let order: string[];
+  try {
+    order = (readRoutingTable().providerOrder ?? []).map((id) => normalizeProviderId(id));
+  } catch {
+    return undefined;
+  }
+  let best: { candidate: T; position: number } | undefined;
+  for (const candidate of candidates) {
+    const position = order.indexOf(normalizeProviderId(candidate.provider));
+    if (position >= 0 && (!best || position < best.position)) {
+      best = { candidate, position };
+    }
+  }
+  return best?.candidate;
+}
+
+/**
+ * Parse `provider/model`, or a bare `model`. A bare id is read against
+ * `defaultProvider` when the caller has one from its own context (a session's
+ * provider, a route's primary); otherwise it resolves through the catalogue
+ * (resolveBareModelRef), and null when it names no single model.
+ */
+export function parseModelRef(raw: string, defaultProvider?: string, cfg?: EasyConfig): ModelRef | null {
   const trimmed = raw.trim();
   if (!trimmed) {
     return null;
   }
   const slash = trimmed.indexOf("/");
   if (slash === -1) {
-    return normalizeModelRef(defaultProvider, trimmed);
+    const contextProvider = defaultProvider?.trim();
+    if (contextProvider) {
+      return normalizeModelRef(contextProvider, trimmed);
+    }
+    const resolved = resolveBareModelRef(trimmed, cfg);
+    return resolved.kind === "resolved" ? resolved.ref : null;
   }
   const providerRaw = trimmed.slice(0, slash).trim();
   const model = trimmed.slice(slash + 1).trim();
@@ -153,7 +241,7 @@ export function inferUniqueProviderFromConfiguredModels(params: {
     if (!ref || !ref.includes("/")) {
       continue;
     }
-    const parsed = parseModelRef(ref, DEFAULT_PROVIDER);
+    const parsed = parseModelRef(ref);
     if (!parsed) {
       continue;
     }
@@ -170,8 +258,8 @@ export function inferUniqueProviderFromConfiguredModels(params: {
   return providers.values().next().value;
 }
 
-export function resolveAllowlistModelKey(raw: string, defaultProvider: string): string | null {
-  const parsed = parseModelRef(raw, defaultProvider);
+export function resolveAllowlistModelKey(raw: string, defaultProvider?: string, cfg?: EasyConfig): string | null {
+  const parsed = parseModelRef(raw, defaultProvider, cfg);
   if (!parsed) {
     return null;
   }
@@ -180,7 +268,8 @@ export function resolveAllowlistModelKey(raw: string, defaultProvider: string): 
 
 export function buildConfiguredAllowlistKeys(params: {
   cfg: EasyConfig | undefined;
-  defaultProvider: string;
+  /** The provider a bare key is read against; without one it resolves through the catalogue. */
+  defaultProvider?: string;
 }): Set<string> | null {
   const rawAllowlist = Object.keys(params.cfg?.agents?.defaults?.models ?? {});
   if (rawAllowlist.length === 0) {
@@ -189,7 +278,7 @@ export function buildConfiguredAllowlistKeys(params: {
 
   const keys = new Set<string>();
   for (const raw of rawAllowlist) {
-    const key = resolveAllowlistModelKey(raw ?? "", params.defaultProvider);
+    const key = resolveAllowlistModelKey(raw ?? "", params.defaultProvider, params.cfg);
     if (key) {
       keys.add(key);
     }
@@ -197,13 +286,17 @@ export function buildConfiguredAllowlistKeys(params: {
   return keys.size > 0 ? keys : null;
 }
 
-export function buildModelAliasIndex(params: { cfg: EasyConfig; defaultProvider: string }): ModelAliasIndex {
+export function buildModelAliasIndex(params: {
+  cfg: EasyConfig;
+  /** The provider a bare key is read against; without one it resolves through the catalogue. */
+  defaultProvider?: string;
+}): ModelAliasIndex {
   const byAlias = new Map<string, { alias: string; ref: ModelRef }>();
   const byKey = new Map<string, string[]>();
 
   const rawModels = params.cfg.agents?.defaults?.models ?? {};
   for (const [keyRaw, entryRaw] of Object.entries(rawModels)) {
-    const parsed = parseModelRef(keyRaw ?? "", params.defaultProvider);
+    const parsed = parseModelRef(keyRaw ?? "", params.defaultProvider, params.cfg);
     if (!parsed) {
       continue;
     }
@@ -224,7 +317,10 @@ export function buildModelAliasIndex(params: { cfg: EasyConfig; defaultProvider:
 
 export function resolveModelRefFromString(params: {
   raw: string;
-  defaultProvider: string;
+  /** The provider a bare id is read against; without one it resolves through the catalogue. */
+  defaultProvider?: string;
+  /** For a bare id with no default provider: which providers are connected, and the operator's own models. */
+  cfg?: EasyConfig;
   aliasIndex?: ModelAliasIndex;
 }): { ref: ModelRef; alias?: string } | null {
   const { model } = splitTrailingAuthProfile(params.raw);
@@ -238,7 +334,7 @@ export function resolveModelRefFromString(params: {
       return { ref: aliasMatch.ref, alias: aliasMatch.alias };
     }
   }
-  const parsed = parseModelRef(model, params.defaultProvider);
+  const parsed = parseModelRef(model, params.defaultProvider, params.cfg);
   if (!parsed) {
     return null;
   }

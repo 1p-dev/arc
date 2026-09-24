@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, expect } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import { CURATED, curatedEffortSpec, curatedSuccessor } from "../catalog/curated-models.js";
+import { CURATED, curatedBareModelCandidates, curatedEffortSpec, curatedSuccessor } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import { DEFAULT_PROVIDER } from "./defaults.js";
@@ -21,6 +21,7 @@ import {
   resolveConfiguredModelRef,
   resolveRunModelRef,
   resolveThinkingDefault,
+  resolveBareModelRef,
   resolveModelRefFromString,
 } from "./model-selection.js";
 import { flushRouterCaches } from "./routing/router.js";
@@ -147,6 +148,109 @@ describe("model-selection", () => {
   describe("modelKey", () => {
     it("keeps canonical OpenRouter native ids without duplicating the provider", () => {
       expect(modelKey("openrouter", "openrouter/hunter-alpha")).toBe("openrouter/hunter-alpha");
+    });
+  });
+
+  describe("resolveBareModelRef", () => {
+    // Every id is found by what it is: how many catalogue providers answer to
+    // it. A provider counts as connected here through an auth profile.
+    // "One model answers to it" is the catalogue's own reading (row ids, other
+    // ids, dated snapshots, superseded keys), so the picks ask it.
+    const uniqueRow = realCatalogue.where(
+      "a row whose bare id names exactly one catalogue model",
+      (row) => !row.id.includes("/") && curatedBareModelCandidates(row.id).length === 1,
+    );
+    const sharedRow = realCatalogue.where(
+      "a row whose bare id several catalogue providers answer to",
+      (row) => !row.id.includes("/") && new Set(curatedBareModelCandidates(row.id).map((c) => c.provider)).size > 1,
+    );
+    const sharedCandidates = curatedBareModelCandidates(sharedRow.id);
+    const sharedProviders = sharedCandidates.map((candidate) => candidate.provider);
+    const connectedTo = (...providers: string[]) =>
+      ({
+        auth: {
+          profiles: Object.fromEntries(
+            providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" }]),
+          ),
+        },
+      }) as EasyConfig;
+
+    it("resolves a bare id one catalogue model answers to, with or without a config", () => {
+      expect(resolveBareModelRef(uniqueRow.id)).toEqual({
+        kind: "resolved",
+        ref: { provider: uniqueRow.provider, model: uniqueRow.id },
+      });
+      expect(parseModelRef(uniqueRow.id)).toEqual({ provider: uniqueRow.provider, model: uniqueRow.id });
+      expect(parseModelRef(uniqueRow.id, undefined, {} as EasyConfig)).toEqual({
+        provider: uniqueRow.provider,
+        model: uniqueRow.id,
+      });
+    });
+
+    it("of several catalogue models, resolves to the one whose provider is connected", () => {
+      const [chosen] = sharedCandidates;
+      expect(resolveBareModelRef(sharedRow.id, connectedTo(chosen.provider))).toEqual({
+        kind: "resolved",
+        ref: { provider: chosen.provider, model: chosen.id },
+      });
+    });
+
+    it("never picks by catalogue order: none connected, or no config, is ambiguous and names each full ref", () => {
+      const expected = { kind: "ambiguous", refs: sharedCandidates.map((c) => modelKey(c.provider, c.id)) };
+      expect(resolveBareModelRef(sharedRow.id, {} as EasyConfig)).toEqual(expected);
+      expect(resolveBareModelRef(sharedRow.id)).toEqual(expected);
+      expect(parseModelRef(sharedRow.id)).toBeNull();
+    });
+
+    it("of several connected, takes the one the operator's provider order puts first, either way round", () => {
+      const [first, second] = sharedCandidates;
+      const cfg = connectedTo(first.provider, second.provider);
+      seedRoutingStore({ providerOrder: [first.provider, second.provider] });
+      expect(resolveBareModelRef(sharedRow.id, cfg)).toEqual({
+        kind: "resolved",
+        ref: { provider: first.provider, model: first.id },
+      });
+      seedRoutingStore({ providerOrder: [second.provider, first.provider] });
+      expect(resolveBareModelRef(sharedRow.id, cfg)).toEqual({
+        kind: "resolved",
+        ref: { provider: second.provider, model: second.id },
+      });
+    });
+
+    it("refuses two connected candidates the provider order does not settle, naming both", () => {
+      const [first, second] = sharedCandidates;
+      seedRoutingStore({});
+      const resolved = resolveBareModelRef(sharedRow.id, connectedTo(first.provider, second.provider));
+      expect(resolved.kind).toBe("ambiguous");
+      expect(resolved.kind === "ambiguous" ? resolved.refs : []).toEqual(
+        expect.arrayContaining([modelKey(first.provider, first.id), modelKey(second.provider, second.id)]),
+      );
+    });
+
+    it("then reads the operator's own configured model of that id, from one provider", () => {
+      const cfg = { agents: { defaults: { models: { "operator-own/fixture-local-model": {} } } } } as EasyConfig;
+      expect(resolveBareModelRef("fixture-local-model", cfg)).toEqual({
+        kind: "resolved",
+        ref: { provider: "operator-own", model: "fixture-local-model" },
+      });
+      expect(resolveBareModelRef("fixture-local-model")).toEqual({ kind: "unknown" });
+    });
+
+    it("keeps a caller's own context provider for a bare id", () => {
+      expect(parseModelRef(sharedRow.id, sharedProviders[1])).toEqual({
+        provider: sharedProviders[1],
+        model: sharedRow.id,
+      });
+    });
+
+    it("resolves a bare id stored in config at boot when it is a unique catalogue id", () => {
+      // What the router reads a stored `agents.defaults.model` or an agent's
+      // model with: no default provider, the instance's config.
+      const cfg = { agents: { defaults: { model: { primary: uniqueRow.id } } } } as EasyConfig;
+      expect(resolveModelRefFromString({ raw: uniqueRow.id, cfg })?.ref).toEqual({
+        provider: uniqueRow.provider,
+        model: uniqueRow.id,
+      });
     });
   });
 
