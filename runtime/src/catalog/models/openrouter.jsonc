@@ -28,6 +28,21 @@
 // source).
 {
   "provider": "openrouter",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). OpenRouter has no model deprecations page: a
+  // model's retirement shows as `expiration_date` on the models listing. What happens to data also depends on the
+  // upstream provider a request lands on: https://openrouter.ai/docs/guides/privacy/provider-logging.
+  "links": {
+    "models": "https://openrouter.ai/models",
+    "pricing": "https://openrouter.ai/pricing",
+    "changelog": "https://openrouter.ai/docs/changelog",
+    "docs": "https://openrouter.ai/docs/api_reference/overview",
+    "status": "https://status.openrouter.ai/",
+    "keys": "https://openrouter.ai/settings/keys",
+    "terms": "https://openrouter.ai/terms",
+    // "Any prompt retention on OpenRouter is always opt-in."
+    "dataUse": "https://openrouter.ai/docs/guides/privacy/data-collection",
+    "modelsEndpoint": { "url": "https://openrouter.ai/api/v1/models", "auth": "none" },
+  },
   "models": [
     // Closed: the Anthropic endpoint at Anthropic's price. Recommended, as anthropic.jsonc recommends it.
     // OpenRouter marks its reasoning mandatory, so there is no off. Like on Anthropic's own API, it refuses a forced

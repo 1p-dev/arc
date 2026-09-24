@@ -5,6 +5,22 @@
 // on the FIRST slash, so `fal/fal-ai/flux/dev` resolves to provider "fal", model "fal-ai/flux/dev".
 {
   "provider": "fal",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). `models` is fal's image gallery (Easy uses fal
+  // for images only). No `deprecations`: the model search API marks an endpoint active or deprecated, with no dates.
+  // Training is ruled out in the API Services Terms: "Company will not use Client Content to create, train, develop ...
+  // Company's products or services".
+  "links": {
+    "models": "https://fal.ai/explore/image",
+    "pricing": "https://fal.ai/pricing",
+    "changelog": "https://fal.ai/docs/changelog",
+    "docs": "https://fal.ai/docs/api-reference",
+    "status": "https://status.fal.ai/",
+    "keys": "https://fal.ai/dashboard/keys",
+    "terms": "https://fal.ai/legal/api-services",
+    // "Request inputs and outputs (the JSON data) are stored in the platform for 30 days by default."
+    "dataUse": "https://fal.ai/docs/documentation/model-apis/media-expiration",
+    "modelsEndpoint": { "url": "https://api.fal.ai/v1/models", "auth": "none" },
+  },
   "models": [
     {
       "id": "fal-ai/flux/dev",

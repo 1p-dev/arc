@@ -23,6 +23,21 @@
 // Tokenizers: NVIDIA's pages give no tokenizer facts, so each row is its own family, which fails safe.
 {
   "provider": "nvidia",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). A free trial with no per-token price, so no
+  // `pricing`; no `deprecations` and no changelog. The API Trial Terms are both `terms` and `dataUse`: NVIDIA has no
+  // separate data page for its API catalogue.
+  "links": {
+    "models": "https://build.nvidia.com/models",
+    "docs": "https://docs.api.nvidia.com/nim/reference/llm-apis",
+    "status": "https://status.ngc.nvidia.com/",
+    "keys": "https://build.nvidia.com/settings",
+    // "you may only use the API Service for internal testing and evaluation purposes, not in production" (1.4).
+    "terms": "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf",
+    // NVIDIA may collect "User Content and Generated Content to improve NVIDIA products and services, including AI
+    // models" (3.3).
+    "dataUse": "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf",
+    "modelsEndpoint": { "url": "https://integrate.api.nvidia.com/v1/models", "auth": "none" },
+  },
   "account": {
     "billingNote": "NVIDIA's hosted API is a free trial: for evaluation and prototyping only, not production use, and rate-limited (about 40 requests a minute).",
     // Its billingNote: a free trial for evaluation and prototyping only, not production use, so no pick by need may send it background work.

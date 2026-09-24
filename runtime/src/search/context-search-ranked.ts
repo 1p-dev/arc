@@ -1,0 +1,383 @@
+/**
+ * Ranked context_search: the default for every agent (operator decisions,
+ * 2026-09-24, planning/context-search-ranking).
+ *
+ * The same fan-out raw mode uses, with ranked-mode caps, then: build
+ * candidates from the structured hits, drop what cannot be judged, merge
+ * duplicates, fill the budget, rank, join the ranker's keys back, render the
+ * pointers worth checking and write the drop log. A ranker model reads the
+ * candidates, never the calling agent; the agent receives only the list.
+ *
+ * The ranker calls, the model choice and every other piece of I/O come in as
+ * `RankedSearchDeps`, built by `context-search-ranker.runtime.ts` (loaded only
+ * when a ranked search runs). Parameter validation is here and pure.
+ */
+
+import {
+  buildCandidates,
+  fillCandidateBudget,
+  mergeDuplicateCandidates,
+  mergeRankedBuckets,
+  type Candidate,
+} from "./context-search-candidates.js";
+import { runContextSearchFanOut, type FanOutProfile, type FanOutRan } from "./context-search-fanout.js";
+import { foldProjectSlugFromProvider } from "./context-search-format.js";
+import {
+  assignCandidateKeys,
+  buildRankedSearchLog,
+  joinRankerScores,
+  RANKED_PER_SOURCE_CAP,
+  RANKED_TOTAL_BUDGET,
+  RANKER_THRESHOLDS,
+  renderNothingFound,
+  renderRankedResult,
+  renderRankingFailure,
+  selectShown,
+  type KeyedCandidate,
+  type RankedRow,
+  type RankedSearchLog,
+  type RankerChoice,
+} from "./context-search-rankers.js";
+import { ALL_FTS5_TYPES, type ContextSearchParams } from "./context-search-shared.js";
+
+// ---------------------------------------------------------------------------
+// The call's shape
+// ---------------------------------------------------------------------------
+
+/** Decision 8: the only parameters a ranked search takes. */
+export const RANKED_SEARCH_PARAMETERS = [
+  "brief",
+  "query",
+  "query2",
+  "keywords",
+  "after",
+  "before",
+  "sources",
+  "providers",
+] as const;
+
+const RANKED_ACCEPTED = new Set<string>([...RANKED_SEARCH_PARAMETERS, "raw"]);
+
+export const RANKED_CALL_SHAPE =
+  'Ranked (the default): context_search({ brief: "<what you are working on; what you need to find and what kind of thing it is: a skill or tool to use, a flow, an agent, a past decision, a chat, a job, code, a file; what you already know; exact names or error text>", query: "<natural-language question>", keywords: "<exact words>" })';
+export const RAW_CALL_SHAPE =
+  'Unranked, the full list grouped by source: context_search({ query: "...", keywords: "...", raw: true })';
+
+export type ContextSearchCall =
+  | { mode: "sources" }
+  | { mode: "raw" }
+  | { mode: "ranked"; brief: string }
+  | { mode: "error"; message: string };
+
+function present(value: unknown): boolean {
+  return value !== undefined && value !== null;
+}
+
+function nonEmpty(value: unknown): boolean {
+  return typeof value === "string" ? value.trim().length > 0 : !!value;
+}
+
+function quoteList(names: readonly string[]): string {
+  const quoted = names.map((name) => `\`${name}\``);
+  return quoted.length <= 1 ? (quoted[0] ?? "") : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
+}
+
+function callError(message: string, ...shapes: string[]): { mode: "error"; message: string } {
+  return { mode: "error", message: [`context_search: error | ${message}`, ...shapes].join("\n") };
+}
+
+/**
+ * Which kind of search a call is (a management `action` is handled before
+ * this and never reaches it).
+ *
+ *   raw: true                  today's unranked output, whatever else is sent;
+ *   brief + query or keywords  ranked, and only the ranked parameters;
+ *   neither brief nor raw      an error that shows both shapes (decision 7);
+ *   nothing to search with     the source listing, as a bare call always was.
+ */
+export function classifyContextSearchCall(params: Record<string, unknown>): ContextSearchCall {
+  const retrieves = nonEmpty(params.query) || nonEmpty(params.keywords);
+  if (params.raw === true) {
+    return retrieves ? { mode: "raw" } : { mode: "sources" };
+  }
+  if (present(params.brief) && typeof params.brief !== "string") {
+    return callError("`brief` must be text.", RANKED_CALL_SHAPE);
+  }
+  const brief = typeof params.brief === "string" ? params.brief.trim() : "";
+  if (brief) {
+    const unknown = Object.keys(params).filter((name) => present(params[name]) && !RANKED_ACCEPTED.has(name));
+    if (unknown.length > 0) {
+      return callError(
+        `${quoteList(unknown)} ${unknown.length === 1 ? "is not a" : "are not"} ranked-search parameter${unknown.length === 1 ? "" : "s"}. A ranked search takes ${quoteList(RANKED_SEARCH_PARAMETERS)}. Everything else needs raw: true.`,
+        RANKED_CALL_SHAPE,
+        RAW_CALL_SHAPE,
+      );
+    }
+    if (!retrieves) {
+      return callError(
+        "a ranked search needs `query` or `keywords` to search with; `brief` only ranks what they find.",
+        RANKED_CALL_SHAPE,
+      );
+    }
+    return { mode: "ranked", brief };
+  }
+  if (retrieves) {
+    return callError(
+      "a search needs a `brief` (ranked, the default) or `raw: true` (unranked).",
+      RANKED_CALL_SHAPE,
+      RAW_CALL_SHAPE,
+    );
+  }
+  return { mode: "sources" };
+}
+
+/**
+ * Ranked retrieval: every source on by default, agents and Forge templates
+ * included (decision 9), up to RANKED_PER_SOURCE_CAP rows each (decision 10).
+ * `providers` switches a source off with 0 or caps it lower, never higher.
+ */
+export function rankedFanOutProfile(providers?: ContextSearchParams["providers"]): FanOutProfile {
+  const cap = (value: number | undefined) =>
+    typeof value === "number" && Number.isFinite(value)
+      ? Math.max(0, Math.min(Math.floor(value), RANKED_PER_SOURCE_CAP))
+      : RANKED_PER_SOURCE_CAP;
+  return {
+    limits: {
+      fts5: cap(providers?.fts5),
+      skills: cap(providers?.skills),
+      tools: cap(providers?.tools),
+      flows: cap(providers?.flows),
+      triggers: cap(providers?.triggers),
+      fold: cap(providers?.fold),
+      forge_templates: cap(providers?.forge_templates),
+      agents: cap(providers?.agents),
+    },
+    skillsCeiling: RANKED_PER_SOURCE_CAP,
+    foldCeilings: { rawFetch: RANKED_PER_SOURCE_CAP, hardCeiling: RANKED_PER_SOURCE_CAP },
+    types: ALL_FTS5_TYPES,
+    verbose: false,
+    relaxed: false,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The search
+// ---------------------------------------------------------------------------
+
+export type RankerRun =
+  | {
+      ok: true;
+      scores: ReadonlyMap<string, number>;
+      /** The model that answered, as the ranker names it (`jev-1.13.0`). */
+      model: string;
+      latencyMs: number;
+      inputTokens?: number;
+      outputTokens?: number;
+    }
+  | { ok: false; reason: string; latencyMs: number };
+
+export type RankedSearchDeps = {
+  chooseRanker: () => RankerChoice | null;
+  runRanker: (choice: RankerChoice, brief: string, keyed: readonly KeyedCandidate[]) => Promise<RankerRun>;
+  /** The tools attached to the calling agent now, or null when that cannot be
+   *  told cheaply (then no row is marked). */
+  attachedToolNames: () => Promise<ReadonlySet<string> | null>;
+  /** Workspace id -> its root in Fold's path space, for the ones that resolve. */
+  workspaceFoldRoots: (workspaceIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  log: (entry: RankedSearchLog) => void;
+};
+
+export type RankedSearchContext = {
+  agentId: string;
+  workspaceDir?: string;
+  projectId?: string;
+};
+
+export const NO_RANKER_REASON =
+  "no ranker is available: no judgement provider is connected and no chat model was found";
+
+/** What the fan-out could not search, on one line. */
+export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources">): string | null {
+  const items = [
+    ...new Set([
+      ...fan.buckets.flatMap((bucket) => bucket.errors),
+      ...fan.skipped,
+      ...fan.trimmedSources.map((id) => `${id} (past the source limit)`),
+    ]),
+  ];
+  return items.length > 0 ? `Not searched: ${items.join("; ")}` : null;
+}
+
+function foldRootsOf(fan: FanOutRan): Map<string, string> {
+  const roots = new Map<string, string>(fan.foldRootPathBySlug);
+  for (const [slug, provenance] of fan.resourceSnapshot.memoryProvenanceByFoldSlug) {
+    if (provenance.indexedRoot) {
+      roots.set(slug, provenance.indexedRoot);
+    }
+  }
+  return roots;
+}
+
+/**
+ * A row's label says when a Fold hit came from a Memory Space other than the
+ * caller's own internal one: raw mode's "Memory sources" rule, one row at a
+ * time, because it is a trust boundary.
+ */
+function memorySpaceTag(candidate: Candidate, fan: FanOutRan, agentId: string): string {
+  const slug = candidate.foldSlug ?? foldProjectSlugFromProvider(candidate.source) ?? undefined;
+  const provenance = slug ? fan.resourceSnapshot.memoryProvenanceByFoldSlug.get(slug) : undefined;
+  if (!provenance) {
+    return "";
+  }
+  if (provenance.audience === "internal" && provenance.owners.includes(agentId)) {
+    return "";
+  }
+  return ` [memory space ${provenance.slug}, ${provenance.audience}]`;
+}
+
+export async function handleRankedSearch(
+  ctx: RankedSearchContext,
+  params: ContextSearchParams,
+  brief: string,
+  deps: RankedSearchDeps,
+): Promise<string> {
+  const fan = await runContextSearchFanOut(
+    ctx.agentId,
+    params,
+    rankedFanOutProfile(params.providers),
+    ctx.workspaceDir,
+    ctx.projectId,
+  );
+  if (fan.kind === "refused") {
+    return fan.text;
+  }
+  const results = mergeRankedBuckets(fan.buckets.map((bucket) => bucket.results));
+  const workspaceIds = [
+    ...new Set(
+      results.flatMap((result) =>
+        result.provider === "fts5" && result.type === "workspace_file" && result.rank?.workspaceId
+          ? [result.rank.workspaceId]
+          : [],
+      ),
+    ),
+  ];
+  const workspaceRoots = workspaceIds.length > 0 ? await deps.workspaceFoldRoots(workspaceIds) : new Map();
+  const { candidates, unjudgeable } = buildCandidates(results, { foldRoots: foldRootsOf(fan), workspaceRoots });
+  const { sent, overBudget } = fillCandidateBudget(
+    mergeDuplicateCandidates(candidates),
+    RANKED_PER_SOURCE_CAP,
+    RANKED_TOTAL_BUDGET,
+  );
+  const notSearched = notSearchedNote(fan);
+
+  if (sent.length === 0) {
+    deps.log(buildRankedSearchLog({ outcome: "empty", overBudget, unjudgeable }));
+    return renderNothingFound(notSearched ? [notSearched] : []);
+  }
+
+  const choice = deps.chooseRanker();
+  if (!choice) {
+    deps.log(
+      buildRankedSearchLog({
+        outcome: "failed",
+        reason: NO_RANKER_REASON,
+        sentUnranked: sent,
+        overBudget,
+        unjudgeable,
+      }),
+    );
+    return renderRankingFailure(NO_RANKER_REASON);
+  }
+
+  const keyed = assignCandidateKeys(sent);
+  const run = await deps.runRanker(choice, brief, keyed);
+  if (!run.ok) {
+    deps.log(
+      buildRankedSearchLog({
+        outcome: "failed",
+        reason: run.reason,
+        ranker: choice,
+        latencyMs: run.latencyMs,
+        sentUnranked: sent,
+        overBudget,
+        unjudgeable,
+      }),
+    );
+    return renderRankingFailure(run.reason);
+  }
+
+  const { ranked, unanswered, invented } = joinRankerScores(keyed, run.scores);
+  const ranker = { ...choice, model: run.model };
+  if (ranked.length === 0) {
+    const reason = "the ranker's answer named none of the candidates";
+    deps.log(
+      buildRankedSearchLog({
+        outcome: "failed",
+        reason,
+        ranker,
+        latencyMs: run.latencyMs,
+        inputTokens: run.inputTokens,
+        outputTokens: run.outputTokens,
+        unanswered,
+        overBudget,
+        unjudgeable,
+        invented,
+      }),
+    );
+    return renderRankingFailure(reason);
+  }
+
+  const { shown, notShown } = selectShown(ranked, RANKER_THRESHOLDS[choice.kind]);
+  const attached = shown.some(({ candidate }) => candidate.kind === "tool") ? await deps.attachedToolNames() : null;
+  const rows: RankedRow[] = shown.map(({ candidate, probability }) => ({
+    probability,
+    kind:
+      candidate.kind === "tool" && attached && !attached.has(candidate.id) ? "tool, needs tools_load" : candidate.kind,
+    id: candidate.id,
+    label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
+  }));
+
+  // No "Fold hits are index summaries" line here, unlike raw mode: a ranked
+  // row is a pointer the agent opens anyway, and the line would cost tokens on
+  // every search (coordinator ruling, 2026-09-24).
+  const notes: string[] = [];
+  const shownFold = shown.filter(({ candidate }) => candidate.source.startsWith("fold:"));
+  const unrooted = [
+    ...new Set(
+      shownFold.flatMap(({ candidate }) =>
+        candidate.kind === "file" && !candidate.id.startsWith("/") ? [candidate.source] : [],
+      ),
+    ),
+  ];
+  if (unrooted.length > 0) {
+    notes.push(
+      `Relative paths above are inside a Fold source whose root could not be resolved (${unrooted.join(", ")}); do not guess it.`,
+    );
+  }
+  if (notSearched) {
+    notes.push(notSearched);
+  }
+
+  deps.log(
+    buildRankedSearchLog({
+      outcome: "ranked",
+      ranker,
+      latencyMs: run.latencyMs,
+      inputTokens: run.inputTokens,
+      outputTokens: run.outputTokens,
+      shown,
+      notShown,
+      unanswered,
+      overBudget,
+      unjudgeable,
+      invented,
+    }),
+  );
+  return renderRankedResult({
+    candidateCount: sent.length,
+    model: run.model,
+    latencyMs: run.latencyMs,
+    rows,
+    notes,
+  });
+}

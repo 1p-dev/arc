@@ -35,6 +35,23 @@
 //   the context).
 {
   "provider": "together",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Passthrough models forward prompts upstream,
+  // where "data is handled under that provider's own data policy". Together's API spec names api.together.ai as its
+  // host.
+  "links": {
+    "models": "https://docs.together.ai/docs/serverless/models",
+    "pricing": "https://www.together.ai/pricing",
+    "deprecations": "https://docs.together.ai/docs/deprecations",
+    "changelog": "https://docs.together.ai/docs/changelog",
+    "docs": "https://docs.together.ai/reference/chat-completions",
+    "status": "https://status.together.ai/",
+    "keys": "https://api.together.ai/settings/projects/~current/api-keys",
+    "terms": "https://www.together.ai/terms-of-service",
+    // "By default, Together stores the prompts you send and the responses models return, and may use them for product
+    // improvements." Sharing data to train other models is opt-in.
+    "dataUse": "https://docs.together.ai/docs/privacy-and-security",
+    "modelsEndpoint": { "url": "https://api.together.ai/v1/models", "auth": "key" },
+  },
   "models": [
     // Together's recommended pick for chat and reasoning, and the old onboarding default (Kimi K2.5) brought up to
     // date. https://docs.together.ai/docs/kimi-k3-quickstart: $3/$15, $0.30 cached, "flat across the full context

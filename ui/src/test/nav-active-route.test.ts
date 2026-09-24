@@ -25,6 +25,9 @@ describe("active nav route", () => {
     // Listed in both Models and Memory; the Models group, where it belongs, opens.
     expect(activeNavRoute(ADMIN_NAV, "/admin/memory-models")).toBe("/admin/memory-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/memory-models")).toBe("admin-models");
+    // Voice's Health and agents tab is Voice's own route.
+    expect(activeNavRoute(ADMIN_NAV, "/admin/voice/health")).toBe("/admin/voice");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/voice/health")).toBe("admin-models");
   });
 
   it("applies the same rule to the main menu", () => {

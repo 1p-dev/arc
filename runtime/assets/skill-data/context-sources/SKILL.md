@@ -107,7 +107,7 @@ Moving a chat changes its effective context. Re-run `context_search` and reload 
 
 ## Related skills
 
-- `easy-context-search` explains queries, providers and result shape.
+- `easy-context-search` explains the brief, queries, raw mode and the result shape.
 - `easy-memory-search` explains Memory Space access and recall.
 - `projects` explains project membership and chat moves.
 - `fold-api` covers direct Fold administration when the target is already known.

@@ -43,7 +43,7 @@ If the operator didn't name a target, call `memory_system_list` and ask which on
 
 Use the returned `READ.md` to confirm what belongs in the Space and `WRITE.md` for its intake paths and note requirements. A fresh Space may have only the provisional `new engram space, not slept yet` contract; that is expected and means ordinary captures go to `memory/inbox/`. Never invent a structure to fill the gap.
 
-Briefly scan the target with `context_search` to see what it already covers and what is thin. If it is empty, derive the first question from its purpose rather than from guessed categories. If the system has no Fold binding (`fold_project` is null in the get result), attach one first with `memory_system_attach_fold`; without it the gap scan sees nothing.
+Briefly scan the target with `context_search`, pinned to it with `sources` and with a brief that says you are checking what it already holds on its subject, to see what it covers and what is thin. If it is empty, derive the first question from its purpose rather than from guessed categories. If the system has no Fold binding (`fold_project` is null in the get result), attach one first with `memory_system_attach_fold`; without it the gap scan sees nothing.
 
 ### Phase 2 — Conversation
 

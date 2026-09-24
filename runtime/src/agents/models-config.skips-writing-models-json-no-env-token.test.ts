@@ -123,9 +123,9 @@ describe("models-config", () => {
         envVar: "SYNTHETIC_API_KEY",
         envValue: "sk-synthetic-test",
         providerKey: "synthetic",
-        expectedBaseUrl: "https://api.synthetic.new/anthropic",
+        expectedBaseUrl: "https://api.synthetic.new/openai/v1",
         expectedApiKeyRef: "SYNTHETIC_API_KEY", // pragma: allowlist secret
-        expectedModelIds: ["hf:MiniMaxAI/MiniMax-M2.5"],
+        expectedModelIds: curatedRowsForProvider("synthetic").map((row) => row.id),
       });
     });
   });

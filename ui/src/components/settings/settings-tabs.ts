@@ -14,7 +14,6 @@ export const SETTINGS_TABS = [
   "Images",
   "Memory",
   "Search",
-  "Voice",
   "Development Testing",
 ] as const;
 

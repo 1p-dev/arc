@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Every session is a context window, and it only grows: each turn re-sends everything before it, so a thread that has absorbed a big slice of work gets slower, dearer and less focused, and an agent under that bloat loses the thread and makes mistakes. Delegation is how the platform keeps each session tight: a helper carries the bulk in its own session and hands back a conclusion. A big task is delegated at once, before it starts filling this thread, and a slice stays here only when moving it would cost more than it saves or would ruin the work.
 
-Your `context_search` results include `[fts5:agent]` (team agents). Catalogue templates are off by default; when the work might fit a ready-made specialist who is not on the team yet, ask for them with `providers: { forge_templates: 3 }` and they come back as `[forge_templates:template]`. Skim both before starting domain work: a specialist does their domain better because they accumulate its memories, so don't do badly what one of them would do well.
+`context_search` also searches your team's agents and the Forge catalogue's templates for specialists not yet on the team. When the work might belong to a specialist, say so in the brief ("a teammate or template who could take this") so the ranker keeps them, and skim its `agent` and `template` rows before starting domain work: a specialist does their domain better because they accumulate its memories, so don't do badly what one of them would do well.
 
 ## When
 
@@ -24,7 +24,7 @@ Your `context_search` results include `[fts5:agent]` (team agents). Catalogue te
 ## Who
 
 - Match on **domain, not keywords** ("website builder" fits "build me a landing page"). Narrowest specialist wins; generalists are the fallback. Use `General` as the fallback, not `main`.
-- `oc_agents_list` is the authoritative roster (one line per agent; only `dispatchable: true` can take work). `[fts5:agent]` is a ranked search, so absence there proves nothing.
+- `oc_agents_list` is the authoritative roster (one line per agent; only `dispatchable: true` can take work). `context_search` ranks, so an agent's absence there proves nothing.
 - Agent already warm on this topic? Suggest continuing there. Two good fits? Ask in one line. No good fit? Do it yourself or flag the gap; a bad delegation is worse than none.
 - Template but no agent: offer to forge one (main), or ask main (worker). Coordinators assign only to live agents and never forge mid-job.
 

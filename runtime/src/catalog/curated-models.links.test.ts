@@ -21,7 +21,7 @@ vi.mock("../agents/provider-id.js", async (importOriginal) => {
   };
 });
 
-import { curatedProviderAccount, curatedProviderLinks } from "./curated-models.js";
+import { curatedProviderAccount, curatedProviderLinks, curatedProviderPageLinks } from "./curated-models.js";
 
 useFixtureCatalogue();
 
@@ -70,5 +70,19 @@ describe("a provider's links", () => {
 
   it("leave the account block where it was: a provider with links and no account has no account", () => {
     expect(curatedProviderAccount(links)).toBeUndefined();
+  });
+});
+
+describe("a provider's page links, for the operator's screens", () => {
+  it("are its links without the models endpoint, which is never shown", () => {
+    const { modelsEndpoint: _endpoint, ...pages } = curatedProviderLinks(links) ?? {};
+    expect(curatedProviderPageLinks(links)).toEqual(pages);
+    expect(curatedProviderPageLinks(links)).not.toHaveProperty("modelsEndpoint");
+    expect(curatedProviderPageLinks("easy-fixture-l9-legacy")).toEqual(pages);
+  });
+
+  it("are undefined where the provider declares none", () => {
+    expect(curatedProviderPageLinks(fixtureModel("api-flagship").provider)).toBeUndefined();
+    expect(curatedProviderPageLinks("easy-fixture-l9-coding")).toBeUndefined();
   });
 });

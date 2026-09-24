@@ -3,6 +3,22 @@
 // developers.deepgram.com/docs/models-languages-overview.
 {
   "provider": "deepgram",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). No `deprecations`: the models page's legacy
+  // section carries no dates. Keys belong to a project, so `keys` is the console link Deepgram's key guide gives. The
+  // models endpoint answered without a key, although the reference marks one required.
+  "links": {
+    "models": "https://developers.deepgram.com/docs/models-languages-overview",
+    "pricing": "https://deepgram.com/pricing",
+    "changelog": "https://developers.deepgram.com/changelog",
+    "docs": "https://developers.deepgram.com/reference/deepgram-api-overview",
+    "status": "https://status.deepgram.com/",
+    "keys": "https://console.deepgram.com/signup?jump=keys",
+    "terms": "https://deepgram.com/terms",
+    // "Requests participate in the Model Improvement Program (MIP) by default, and Deepgram retains them." A request
+    // opts out with mip_opt_out=true, which gives zero retention.
+    "dataUse": "https://developers.deepgram.com/trust-security/your-data",
+    "modelsEndpoint": { "url": "https://api.deepgram.com/v1/models", "auth": "none" },
+  },
   "models": [],
   "superseded": {},
   "removed": [],

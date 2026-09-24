@@ -56,7 +56,7 @@ A legacy Space with no `zones` in its settings resolves to the compatibility def
 
 - `memory/inbox` and `memory/library` hold the content, nothing remains under the old route, and the two `.keep` files are gone. The empty directories left behind are harmless.
 - The Space's Fold project reports the **same memory and vector count as before the move**, from a root ending in `memory/`. That count is the proof the index was preserved; a drop to zero means the order went wrong and the Space is re-embedding.
-- A `context_search` you ran before the conversion still returns the same hit.
+- A `raw: true` `context_search` you ran before the conversion still returns the same hit.
 - `engram_status` shows the Space with sleep enabled and its baseline checking clean. Its `faultAt` and `faultReason` stay behind as diagnostic history; they are not a field you clear, and their presence after a good check means nothing.
 
 ## If it stops half way

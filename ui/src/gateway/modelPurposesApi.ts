@@ -33,6 +33,12 @@ export type PurposeRow = {
   realtime?: boolean;
   /** Speech and realtime: the fixed voices it takes. */
   voices?: string[];
+  /**
+   * Speech and realtime: what the provider states about some of those voices
+   * (gender, accent, a description, use cases), by voice id. A voice with no
+   * entry has none stated. Mirrors the catalogue's `VoiceDetail`.
+   */
+  voiceDetails?: Record<string, PurposeVoiceDetail>;
   /** Speech: it takes speaking instructions. */
   instructions?: true;
   /** Embedding: what it embeds. */
@@ -41,6 +47,13 @@ export type PurposeRow = {
   dimensions?: number;
   /** Embedding: the lengths it can be asked for. */
   dimensionOptions?: number[];
+};
+
+export type PurposeVoiceDetail = {
+  gender?: "female" | "male" | "neutral";
+  accent?: string;
+  description?: string;
+  useCases?: string[];
 };
 
 export type PurposeUnusableReason = "not-connected" | "no-key" | "switched-off";

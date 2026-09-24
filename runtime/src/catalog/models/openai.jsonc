@@ -19,6 +19,24 @@
 // effort "none" (the 5.4/5.5 era had no "minimal"). "verbosity" = text.verbosity.
 {
   "provider": "openai",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). openai.com and platform.openai.com refuse
+  // non-browser clients (403): `keys` is the page OpenAI's API reference names ("Use a standard API key"), and `terms`
+  // is confirmed by OpenAI's own search listing (the Services Agreement "applies to use of OpenAI's APIs"). Every
+  // developers.openai.com page answered 200.
+  "links": {
+    "models": "https://developers.openai.com/api/docs/models",
+    "pricing": "https://developers.openai.com/api/docs/pricing",
+    "deprecations": "https://developers.openai.com/api/docs/deprecations",
+    "changelog": "https://developers.openai.com/api/docs/changelog",
+    "docs": "https://developers.openai.com/api/reference/overview",
+    "status": "https://status.openai.com/",
+    "keys": "https://platform.openai.com/settings/organization/api-keys",
+    "terms": "https://openai.com/policies/services-agreement/",
+    // "data sent to the OpenAI API is not used to train or improve OpenAI models (unless you explicitly opt in to share
+    // data with us)"; abuse monitoring logs are "retained for up to 30 days".
+    "dataUse": "https://developers.openai.com/api/docs/guides/your-data",
+    "modelsEndpoint": { "url": "https://api.openai.com/v1/models", "auth": "key" },
+  },
   "models": [
     // Deliberately NOT `recommended`: gpt-6-sol is. Astra is 5x GPT-6 Sol's price, so it must not become the silent
     // default for every session. It stays selectable and routable for work that earns it, which is the same treatment

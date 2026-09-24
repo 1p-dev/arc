@@ -87,6 +87,7 @@ vi.mock("@/gateway/voiceGatewayApi", () => ({
   getPreparedVoiceSession: state.getPreparedVoiceSession,
   prepareVoiceSession: state.prepareVoiceSession,
   primeVoiceSession: state.primeVoiceSession,
+  useVoiceModels: () => null,
 }));
 
 vi.mock("@/gateway/voiceBotApi", () => ({

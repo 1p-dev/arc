@@ -5,6 +5,7 @@ import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { GatewayContext } from "@/gateway/store";
+import { contextSearchHint } from "@/lib/progress-entries";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 
 /**
@@ -177,6 +178,7 @@ function describeToolArgs(toolName: string, args: Record<string, unknown> | unde
     case "web_search":
       return pickString("query", "q");
     case "context_search":
+      return contextSearchHint(args) || null;
     case "skills_search":
     case "tools_search":
       return pickString("query", "q");

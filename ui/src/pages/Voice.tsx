@@ -1,30 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
-import { Activity, Bug, Headphones, KeyRound, Loader2, MessageSquare, Mic, MicOff, Phone, PhoneOff, RefreshCw, Volume2 } from "lucide-react";
+import { Activity, Bug, Headphones, Loader2, MessageSquare, Mic, MicOff, Phone, PhoneOff, RefreshCw, Volume2 } from "lucide-react";
 import { WebSocketVoiceClient } from "@/components/voice/wsClient";
 import { Link } from "react-router-dom";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
+import { VoiceCredentialSetup } from "@/components/voice/VoiceCredentialSetup";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsContext";
-import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { createVaultApi, type VaultRef } from "@/gateway/vaultApi";
 import {
   endPreparedVoiceSession,
   getPreparedVoiceSession,
   prepareVoiceSession,
   primeVoiceSession,
+  useVoiceModels,
+  type VoiceModelCatalogue,
 } from "@/gateway/voiceGatewayApi";
+import { takesAccountVoices, voiceProviderLabel } from "@/lib/voice-providers";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
-import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
-import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 import { endVoiceBotSession, getVoiceBotCall, startPreparedVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
-import { Input } from "@/components/ui/input";
 
 type TranscriptEntry = {
   source: "user" | "bot";
@@ -96,7 +94,7 @@ function formatVoiceError(value: unknown): string {
   const message = extractErrorMessage(value) ?? "Voice client error";
 
   if (/voice_id/i.test(message) && /does not exist/i.test(message)) {
-    return `${message} Update Settings -> Voice with a voice ID that exists in your ElevenLabs account.`;
+    return `${message} Pick a voice that exists in your voice provider's account on this page, or on the agent's page (Advanced > Voice).`;
   }
 
   return message;
@@ -178,7 +176,7 @@ function appendUserTranscript(
   return [...entries, { source: "user", text, final }];
 }
 
-function validateVoiceRequest(request: VoiceStartRequest): string | null {
+function validateVoiceRequest(request: VoiceStartRequest, models: VoiceModelCatalogue | null): string | null {
   if (!request.agentId) {
     return "Agent ID is required.";
   }
@@ -191,139 +189,12 @@ function validateVoiceRequest(request: VoiceStartRequest): string | null {
     return "TTS provider is required.";
   }
 
-  if (request.ttsProvider === "elevenlabs" && !request.ttsVoiceId) {
-    return "ElevenLabs TTS requires a Voice ID. Set one in Settings -> Voice or on this page before starting a call.";
+  // A provider whose voices come from the account's own library has no voice to fall back on.
+  if (takesAccountVoices(models, request.ttsProvider) && !request.ttsVoiceId) {
+    return `${voiceProviderLabel(request.ttsProvider)} TTS requires a Voice ID. Set one on this page before starting a call.`;
   }
 
   return null;
-}
-
-// ---------------------------------------------------------------------------
-// VoiceCredentialSetup -- shown when no credentials are stored yet.
-// ---------------------------------------------------------------------------
-
-function VoiceCredentialSetup({
-  onSaved,
-  api,
-}: {
-  onSaved: () => Promise<void>;
-  api: { upsertCredential: (req: { provider: string; credentialRef: VaultRef }) => Promise<unknown> };
-}) {
-  const gateway = useGateway();
-  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
-  const projectGuard = useProjectActionGuard();
-  const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
-  const vault = useMemo(
-    () => projectId ? createVaultApi(gateway, { projectId }) : null,
-    [gateway, projectId],
-  );
-  const [provider, setProvider] = useState<"elevenlabs" | "openai">("elevenlabs");
-  const [apiKey, setApiKey] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSave() {
-    if (projectGuard.disabled || !vault) return;
-    const key = apiKey.trim();
-    if (!key) {
-      setError("Paste your API key first.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    let capturedRef: VaultRef | undefined;
-    try {
-      const captured = await vault.create(
-        {
-          kind: "api-key",
-          title: `${provider === "elevenlabs" ? "ElevenLabs" : "OpenAI"} voice credential`,
-          description: `Credential used for shared ${provider} voice requests.`,
-          tags: ["voice", provider, "shared"],
-          aliases: [`voice:${provider}:default`, provider, `${provider} voice`],
-          provenance: {
-            sourceType: "voice-ui-capture",
-            sourceId: `voice-credential:voice:${provider}:default`,
-            sourceName: `voice:${provider}:default`,
-            provider,
-            accountHint: "default",
-            consumers: [`voice:${provider}`],
-          },
-        },
-        key,
-      );
-      capturedRef = captured.item.ref;
-      setApiKey("");
-      await api.upsertCredential({ provider, credentialRef: capturedRef });
-      await onSaved();
-    } catch (saveError) {
-      if (capturedRef) await vault.delete(capturedRef).catch(() => {});
-      setError(saveError instanceof Error ? saveError.message : String(saveError));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="space-y-4 rounded-xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] p-4">
-      <div>
-        <h3 className="text-sm font-semibold text-foreground">Voice setup required</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Voice calls need an API key for speech-to-text and text-to-speech.{" "}
-          {provider === "elevenlabs" ? (
-            <>
-              Create a free <a href="https://elevenlabs.io" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">ElevenLabs</a> account, copy your API key from the dashboard, and paste it below.
-            </>
-          ) : (
-            <>
-              Copy your API key from the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">OpenAI dashboard</a> and paste it below.
-            </>
-          )}
-        </p>
-      </div>
-
-      <div className="space-y-2.5">
-        <div className="flex items-center gap-2">
-          <Select value={provider} onValueChange={(v: "elevenlabs" | "openai") => setProvider(v)}>
-            <SelectTrigger disabled={projectGuard.disabled} className="w-[130px] rounded-xl shrink-0">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="elevenlabs">ElevenLabs</SelectItem>
-              <SelectItem value="openai">OpenAI</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Input
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder={provider === "elevenlabs" ? "sk_..." : "sk-..."}
-            onKeyDown={(e) => { if (e.key === "Enter") void handleSave(); }}
-            disabled={projectGuard.disabled}
-            className="flex-1 min-w-0 rounded-xl"
-          />
-        </div>
-
-        <ProjectActionGuardTooltip reason={projectGuard.reason}>
-          <Button
-            onClick={() => void handleSave()}
-            disabled={saving || projectGuard.disabled}
-            size="sm"
-            className="rounded-full"
-          >
-            {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <KeyRound className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
-            Save
-          </Button>
-        </ProjectActionGuardTooltip>
-      </div>
-
-      {error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -334,6 +205,7 @@ export default function VoicePage() {
   const gateway = useGateway();
   const { status: gatewayStatus } = useGatewayStatus();
   const { settings: form, update } = useVoiceSettings();
+  const voiceModels = useVoiceModels();
   const {
     api: voiceCredentialsApi,
     credentials,
@@ -583,7 +455,7 @@ export default function VoicePage() {
       deferPrime: true,
     };
 
-    const validationError = validateVoiceRequest(requestData);
+    const validationError = validateVoiceRequest(requestData, voiceModels);
     if (validationError) {
       setError(validationError);
       return;
@@ -683,7 +555,7 @@ export default function VoicePage() {
     } finally {
       if (callGenerationRef.current === generation) setBusy(false);
     }
-  }, [endCallResources, ensureClient, form, gateway, ready, refreshStatus]);
+  }, [endCallResources, ensureClient, form, gateway, ready, refreshStatus, voiceModels]);
 
   const toggleMute = useCallback(() => {
     const client = clientRef.current;
@@ -726,7 +598,7 @@ export default function VoicePage() {
               <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
                 <div className="font-semibold text-foreground">Saved voice defaults</div>
                 <p className="mt-1">
-                  Edit the call profile below or manage credentials in{" "}
+                  Edit the call profile below. The installation&apos;s voice models and voice health are in{" "}
                   <Link to="/admin/voice" className="font-medium text-primary hover:underline">
                     Admin &rarr; Voice
                   </Link>.

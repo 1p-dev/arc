@@ -47,6 +47,22 @@
 //   catalogue is its only model source; the operator adds more here).
 {
   "provider": "vercel-ai-gateway",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). No `deprecations`: a retiring model shows
+  // `deprecated_at` on the models listing. `changelog` is Vercel's own changelog, where AI Gateway news is posted.
+  // `keys` is the dashboard link Vercel's docs give. Upstream providers' terms apply to what they receive, and the AI
+  // Product Terms promise no training only to Enterprise customers.
+  "links": {
+    "models": "https://vercel.com/ai-gateway/models",
+    "pricing": "https://vercel.com/docs/ai-gateway/pricing",
+    "changelog": "https://vercel.com/changelog",
+    "docs": "https://vercel.com/docs/ai-gateway/sdks-and-apis",
+    "status": "https://www.vercel-status.com/",
+    "keys": "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
+    "terms": "https://vercel.com/legal/ai-product-terms",
+    // "AI Gateway has a ZDR policy and does not retain prompts, outputs, or sensitive data."
+    "dataUse": "https://vercel.com/docs/ai-gateway/security-and-compliance/zdr",
+    "modelsEndpoint": { "url": "https://ai-gateway.vercel.sh/v1/models", "auth": "none" },
+  },
   "models": [
     // Claude. Recommended, as anthropic.jsonc recommends it; it is also the old onboarding default (Claude Opus 4.6)
     // brought up to date. Anthropic, Bedrock, Claude on AWS and Vertex all serve it at Anthropic's price. Vercel lists

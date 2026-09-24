@@ -12,6 +12,23 @@
 // always on; sending disabled errors upstream. Open Platform K3 takes reasoning_effort low/high/max (see its effort).
 {
   "provider": "moonshot",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). The Kimi Open Platform (platform.moonshot.ai
+  // redirects to platform.kimi.ai; the API host stays api.moonshot.ai). No `status`: the international docs link none
+  // (status.moonshot.cn is the China side). `dataUse` is the privacy policy: its zero-data-retention page covers
+  // enterprise customers only.
+  "links": {
+    "models": "https://platform.kimi.ai/docs/models",
+    "pricing": "https://platform.kimi.ai/docs/pricing/chat",
+    "deprecations": "https://platform.kimi.ai/docs/models#deprecated-models",
+    "changelog": "https://platform.kimi.ai/docs/platform-changelog",
+    "docs": "https://platform.kimi.ai/docs/api/overview",
+    "keys": "https://platform.kimi.ai/console/api-keys",
+    "terms": "https://platform.kimi.ai/docs/agreement/modeluse",
+    // Moonshot may train on pay-as-you-go API content: the terms say "Unless otherwise expressly agreed in writing,
+    // Customer Content may be used for the foregoing purposes", which include training.
+    "dataUse": "https://platform.kimi.ai/docs/agreement/userprivacy",
+    "modelsEndpoint": { "url": "https://api.moonshot.ai/v1/models", "auth": "key" },
+  },
   "models": [
     {
       "id": "kimi-k3",

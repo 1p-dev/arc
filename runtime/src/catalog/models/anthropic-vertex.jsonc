@@ -16,6 +16,23 @@
 // supportsDeferredToolUniverse (the declared deferred tool universe is off for every Vertex and Bedrock row).
 {
   "provider": "anthropic-vertex",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Google Cloud's pages: Vertex AI is now the Gemini
+  // Enterprise Agent Platform. No `deprecations`: Google lists no Claude shutdowns, only each model's "not sooner than"
+  // retirement date. No `keys`: Vertex connects with Google Cloud credentials.
+  "links": {
+    "models": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude",
+    "pricing": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing#anthropics-claude-models",
+    "changelog": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes",
+    "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/use-claude",
+    "status": "https://status.cloud.google.com/",
+    "terms": "https://cloud.google.com/terms",
+    // "Google won't use your data to train or fine-tune any AI/ML models without your prior permission or instruction."
+    "dataUse": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/zero-data-retention",
+    "modelsEndpoint": {
+      "url": "https://aiplatform.googleapis.com/v1beta1/publishers/anthropic/models",
+      "auth": "sign-in",
+    },
+  },
   "models": [
     // https://cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/opus-5-5: Claude Opus 5.5
     // (22 Sep 2026): 1,000,000 input and 128,000 output tokens, text, image and PDF in; retirement not sooner than 22

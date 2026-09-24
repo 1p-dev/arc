@@ -31,7 +31,7 @@ import {
   resolveEasyConfigPath as getConfigPath,
   resolveEasyStateDir as getStateDir,
 } from "../../canon/paths.js";
-import type { ProviderAccount } from "../../catalog/catalogue-format.js";
+import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
@@ -292,6 +292,10 @@ export type ProviderInfo = {
    *  row's provider id, so a consumer never re-derives it; absent when the
    *  provider's catalogue file declares none. */
   catalogueAccount?: ProviderAccount;
+  /** The page links of the catalogue provider this row belongs to (status,
+   *  pricing, terms and the rest; never the models endpoint), attached by the
+   *  same handler; absent when the provider's catalogue file declares none. */
+  catalogueLinks?: Omit<ProviderLinks, "modelsEndpoint">;
 };
 
 export type OnboardStatus = {

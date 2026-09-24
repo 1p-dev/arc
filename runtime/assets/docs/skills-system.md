@@ -78,7 +78,7 @@ Example with search:
 
 ```
 User: "Write a literature review on X"
-  --> nano-loop calls context_search("literature review")
+  --> nano-loop calls context_search({ brief: "The operator wants a literature review on X. I need a skill for writing one and any past work on X.", query: "literature review" })
   --> The search result returns literature-review
   --> Agent calls skills_load({ skill: "literature-review" }) and follows it
 ```

@@ -123,6 +123,4 @@ tool is unavailable, report the exact discrepancy and hand the repair to main.
 
 ## Verify
 
-Re-inspect the changed relationship, preview the affected agent's effective
-context, then run a narrow `context_search` in the destination project when the
-fault involved recall. Report the project and resource names in plain language.
+Re-inspect the changed relationship, preview the affected agent's effective context, then run a narrow `context_search` with `raw: true` in the destination project when the fault involved recall: raw mode shows what retrieval found, before a ranker could drop it. Report the project and resource names in plain language.

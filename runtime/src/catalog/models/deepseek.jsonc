@@ -24,6 +24,23 @@
 // tool turns as the docs require.
 {
   "provider": "deepseek",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). DeepSeek lists its models only on its Models &
+  // Pricing page, so `models` and `pricing` are one page. No `deprecations`: retirements are announced in the change
+  // log. DeepSeek has no data page for the API: `dataUse` is its page on training data, which gives no retention
+  // period.
+  "links": {
+    "models": "https://api-docs.deepseek.com/quick_start/pricing/",
+    "pricing": "https://api-docs.deepseek.com/quick_start/pricing/",
+    "changelog": "https://api-docs.deepseek.com/updates/",
+    "docs": "https://api-docs.deepseek.com/api/deepseek-api/",
+    "status": "https://status.deepseek.com/",
+    "keys": "https://platform.deepseek.com/api_keys",
+    "terms": "https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html",
+    // "If user input is used to construct training data, we apply secure encryption, strict de-identification, and
+    // anonymization".
+    "dataUse": "https://cdn.deepseek.com/policies/en-US/model-algorithm-disclosure.html",
+    "modelsEndpoint": { "url": "https://api.deepseek.com/models", "auth": "key" },
+  },
   "models": [
     // DeepSeek-V4.1-Flash, released 10 Sep 2026 (change log and news page): a 552B MoE with native vision, served as
     // deepseek-flash. Peak $0.30 in (cache miss), $0.006 cache hit, $1.20 out. Tools, JSON output and the Responses

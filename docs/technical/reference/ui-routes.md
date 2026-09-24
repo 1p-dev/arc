@@ -79,7 +79,8 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | `/admin/memory-models` | Admin > Models > Memory Models (also Admin > Memory) | none | The model memory search embeds agents' memory notes with; a change rebuilds every agent's memory index. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
-| `/admin/voice` | Admin > Models > Voice | none | Voice health and the default voice assignments. |
+| `/admin/voice` | Admin > Models > Voice | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Full Realtime. |
+| `/admin/voice/health` | Admin > Models > Voice (Health and agents tab) | none | The voice checks and each agent's voice. |
 
 ### Communications
 

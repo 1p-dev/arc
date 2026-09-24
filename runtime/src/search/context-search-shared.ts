@@ -117,6 +117,11 @@ export const ALL_FTS5_TYPES = [
 // ---------------------------------------------------------------------------
 
 export type ContextSearchParams = {
+  /** Ranked mode: what the caller is working on and what it needs to find.
+   *  Drives ranking only; retrieval runs on query, query2 and keywords. */
+  brief?: string;
+  /** Today's unranked output, byte for byte (operator decision 6, 2026-09-24). */
+  raw?: boolean;
   query?: string;
   query2?: string;
   keywords?: string;
@@ -179,6 +184,52 @@ export type UnifiedResult = {
    * these by the canonical session key instead of making agents parse the
    * human citation form. */
   session?: SessionSearchLocator;
+  /** What ranked mode reads off this hit. Raw mode never renders it. */
+  rank?: RankFacts;
+};
+
+/**
+ * The facts a ranked search needs about one hit, carried beside the rendered
+ * `path` and `snippet` so the candidate builders never parse formatted text
+ * back apart (planning/context-search-ranking). Providers fill what they have;
+ * every field is optional because every kind uses a different handful.
+ *
+ * The text fields hold the source's own text, uncut and with any markup the
+ * backend returned: the builders strip and clip it, so raw rendering and ranked
+ * text can never be the same string by accident.
+ */
+export type RankFacts = {
+  /** What the next call takes: a skill, tool, toolset or flow name, an agent
+   *  id, a template id, a trigger's flow, a full-text skill key. */
+  name?: string;
+  /** A name for people where it differs from `name`: an agent's or a
+   *  template's display name. */
+  displayName?: string;
+  /** The full description the snippet was cut from, or Fold's summary. */
+  description?: string;
+  /** Full-text hits: the matched text the index returned (`_formatted.body`). */
+  matchedText?: string;
+  /** A full-text document's title, a Fold chunk's title, a template's title. */
+  title?: string;
+  /** Jobs and tasks. */
+  status?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  /** Fold: the titles of the same-file sections grouped under this hit. */
+  sectionTitles?: string[];
+  /** Full-text workspace files, flows and triggers: the owning workspace. */
+  workspaceId?: string;
+  /** Full-text workspace files: the path inside the workspace. */
+  workspacePath?: string;
+  /** Toolsets: how many tools loading the set attaches. */
+  toolCount?: number;
+  /** Flows without a description are described by their steps. */
+  stepNames?: string[];
+  /** Agents and templates. */
+  domain?: string;
+  category?: string;
+  /** Triggers: the event, schedule or binding that fires it. */
+  event?: string;
 };
 
 export type SessionSearchLocator = {
@@ -290,4 +341,22 @@ export function truncate(str: string, maxLen: number): string {
     return clean;
   }
   return clean.slice(0, maxLen - 3) + "...";
+}
+
+/** The index's match highlight, removed. */
+export function stripHighlight(s: string): string {
+  return s.replace(/<\/?mark>/g, "");
+}
+
+/** The first sentence of a description, whitespace collapsed. */
+export function firstSentence(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) {
+    return "";
+  }
+  const dot = clean.search(/[.!?](\s|$)/);
+  if (dot === -1) {
+    return clean;
+  }
+  return clean.slice(0, dot + 1);
 }

@@ -131,9 +131,10 @@ Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When
 - The live skill catalogue
 - The live tool catalogue
 - Flow matches
+- Team agents and Forge templates
 - Fold (semantic) — across standalone sources connected to the chat's project
 
-Natural-language queries, per-source results, deduplicated and interleaved.
+The caller's `query`, `query2` and `keywords` decide what is found. A ranker then reads the caller's `brief` against the deduplicated candidates and returns one list, best first, with the probability that the caller needs each item; `raw: true` returns the unranked per-source results instead. `easy-context-search` covers writing the brief.
 
 Project-only resources fail closed when no project is resolved. Primary ownership, global connections and legacy direct Memory overlays still work. Automatic sources are ordered primary, global, project, legacy, then standalone and Workspace sources. More than eight automatic Fold sources are trimmed deterministically with a warning; any eligible Memory remains explicitly selectable.
 

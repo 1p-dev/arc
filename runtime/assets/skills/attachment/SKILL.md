@@ -41,7 +41,11 @@ Before you process anything, do a quick `context_search` for tools or info that 
 The common case is a binary you cannot read directly. Route PDFs through `pdf`, PowerPoint files through `presentations`, and other Office formats through `markitdown`. The format routers decide when deterministic extraction, visual inspection, OCR or editing is needed.
 
 ```
-context_search({ query: "read analyse edit uploaded document", keywords: "pdf presentations markitdown" })
+context_search({
+  brief: "The operator uploaded <names and types>. I need the skills or tools that read, convert or edit these formats before I process them. I have only looked at names, sizes and the archive manifest so far.",
+  query: "read analyse edit uploaded document",
+  keywords: "pdf presentations markitdown"
+})
 ```
 
 Plain text (`.txt`, `.md`, source, config, CSV/JSON) needs no conversion -- just read it. Reach for a converter only when the bytes aren't already readable.

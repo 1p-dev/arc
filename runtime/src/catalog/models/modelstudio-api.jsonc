@@ -40,6 +40,21 @@
 // qwen3.8-max-prime is priced for China (Beijing) only.
 {
   "provider": "modelstudio-api",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). No `status`: Alibaba Cloud's status page does not
+  // list Model Studio. The models endpoint is the one Model Studio's List models page names (it returns prices and
+  // context lengths per model).
+  "links": {
+    "models": "https://www.alibabacloud.com/help/en/model-studio/models",
+    "pricing": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+    "deprecations": "https://www.alibabacloud.com/help/en/model-studio/model-depreciation",
+    "changelog": "https://www.alibabacloud.com/help/en/model-studio/model-release-notes",
+    "docs": "https://www.alibabacloud.com/help/en/model-studio/model-api-reference",
+    "keys": "https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key",
+    "terms": "https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-product-terms-of-service-v-3-8-0",
+    // "Alibaba Cloud strictly protects your data privacy and will never use your data for model training."
+    "dataUse": "https://www.alibabacloud.com/help/en/model-studio/privacy-notice",
+    "modelsEndpoint": { "url": "https://dashscope-intl.aliyuncs.com/api/v1/models", "auth": "key" },
+  },
   "models": [
     // https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max (updated 2026-09-11), Singapore: Input 2, Output 6
     // ("Non-Thinking and Thinking modes"), Input (Implicit Cache) 0.25. Function Calling, Structured Outputs and

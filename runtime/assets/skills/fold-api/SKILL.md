@@ -16,7 +16,7 @@ Fold indexes source files, notes and git history so they can be found by meaning
 
 These are the skills for driving Fold **directly over its HTTP API**. Protected calls use the Fold item's immutable command reference through `easy-vault`, so the token stays out of model context and shell text. Pick one child and stop reading; each is self-contained.
 
-## First, decide: the context_search tool or the raw API?
+## First, decide: the context_search tool or the HTTP API?
 
 On Easy, the `context_search` tool is the normal first stop for "where is X?" or "how does Y work?". Reach for these API skills when you need something it does not provide:
 

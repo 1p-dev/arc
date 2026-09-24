@@ -6,7 +6,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
-import { Brain, Bug, Globe, Image as ImageIcon, Mic, Plug, Wrench } from "lucide-react";
+import { Brain, Bug, Globe, Image as ImageIcon, Plug, Wrench } from "lucide-react";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
 import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
@@ -19,8 +19,6 @@ import { RoutingSection } from "@/components/settings/RoutingSection";
 import { ImagesSection } from "@/components/settings/ImagesSection";
 import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
-import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
-import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
 import { DevelopmentTestingSection } from "@/components/settings/DevelopmentTestingSection";
 import { PromptCaptureToggle } from "@/components/settings/PromptCaptureToggle";
 import {
@@ -76,7 +74,7 @@ const SETTINGS_ASSIST = defineAssist({
 });
 
 // Tab-level definitions for the tabs whose content lives in this file (Site
-// and Search). Models/Providers/Voice publish their own from their section
+// and Search). Models and Providers publish their own from their section
 // components. Each overrides SETTINGS_ASSIST while its tab is active; the Site
 // def keeps the auto-open greeter because Site is the default landing tab.
 const SITE_ASSIST_DEF = defineAssist({
@@ -176,7 +174,6 @@ const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
   Images: "Explain image models: which model creates new images, which one describes the images my agents are sent, how they differ from the models my agents chat with, and when to change them.",
   Memory: "Explain memory models: what the embedding model does for my agents' memory search, what changing it rebuilds, and when I would change it.",
-  Voice: "Explain voice: what the default voice is used for, how an agent gets its own, and what to check when voice is not working.",
   Search: "Explain the chat index: what it makes searchable, and when I would rebuild it.",
 };
 
@@ -210,11 +207,6 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
     icon: Brain,
     title: "Memory Models",
     description: "The model your agents' memory search embeds with. Changing it rebuilds every agent's memory index.",
-  },
-  Voice: {
-    icon: Mic,
-    title: "Voice",
-    description: "Voice health and the default voice assignments. A specific agent's voice lives on that agent's page.",
   },
   Search: {
     icon: Globe,
@@ -492,13 +484,6 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
 
         {activeTab === "Models" ? (
           <RoutingSection />
-        ) : null}
-
-        {activeTab === "Voice" ? (
-          <div className="space-y-6">
-            <VoiceHealthSection />
-            <VoiceSettingsSection />
-          </div>
         ) : null}
 
         {activeTab === "Images" ? <ImagesSection /> : null}

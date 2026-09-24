@@ -34,6 +34,21 @@
 // or pinned tool choice (forcedToolChoice false), and a caller's forcing degrades to auto.
 {
   "provider": "xiaomi",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Xiaomi's terms page and console are drawn by
+  // script in the browser; their text was read from the site's own bundles. No `status`: none is published.
+  "links": {
+    "models": "https://mimo.mi.com/docs/en-US/quick-start/summary/model",
+    "pricing": "https://mimo.mi.com/docs/en-US/price/pay-as-you-go",
+    "deprecations": "https://mimo.mi.com/docs/en-US/updates/deprecate",
+    "changelog": "https://mimo.mi.com/docs/en-US/updates/feature/platform",
+    "docs": "https://mimo.mi.com/docs/en-US/api/chat/openai-api",
+    "keys": "https://platform.xiaomimimo.com/console/api-keys",
+    "terms": "https://mimo.mi.com/docs/terms/user-agreement",
+    // The privacy policy, since Xiaomi has no separate data page: "Xiaomi will not use the content you provide for
+    // model training or any other purposes."
+    "dataUse": "https://privacy.mi.com/XiaomiMiMoPlatformos/en_GB/",
+    "modelsEndpoint": { "url": "https://api.xiaomimimo.com/v1/models", "auth": "key" },
+  },
   "models": [
     // https://mimo.mi.com/models/en-US/mimo-v2.6-pro: "Context Window 1M tokens", "Max Output 128K tokens", input
     // "Text, Image, Video, Audio", Deep Thinking, Tool Call, Structured Output, Context Caching, "RPM 100".

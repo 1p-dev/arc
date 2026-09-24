@@ -20,7 +20,7 @@ Read this when:
 - You want better keywords for `context_search` than your first guess
 - You're priming the operator with concrete examples instead of an abstract menu
 
-**The action you take after reading this is almost always `context_search`** with the keywords listed below. That fans out across skills, flows, prior sessions, memory, and Fold and returns what's actually wired up right now.
+**The action you take after reading this is almost always `context_search`**, with a brief naming the capability and the keywords listed below. That fans out across skills, flows, prior sessions, memory, and Fold and returns what's actually wired up right now.
 
 Each row gives you keywords to use, not a literal command -- pick the ones that match the operator's framing, drop or add a word as needed, and search.
 
@@ -289,9 +289,9 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 ## How to use this skill
 
 1. Read the catalogue. Match the operator's request to the closest capability.
-2. **Run `context_search` with the keywords** -- adapt them to the operator's framing if helpful. It returns the live skills, flows, and sessions that implement that capability. Read what it returns before acting.
+2. **Run `context_search` with a brief and the keywords.** The brief names the capability and every kind of thing you would use (a skill, a flow, a past chat, an agent to hand it to), so the ranker keeps them; the keywords, adapted to the operator's framing, drive what is found. It returns the live skills, flows, and sessions that implement that capability. Read what it returns before acting.
 3. **Pick the right agent.** If the work belongs to a specialist, hand off via `job_create` rather than doing it inline.
-4. If nothing in the catalogue matches, run `context_search` with the operator's own words. The catalogue is a starter list, not the full surface.
+4. If nothing in the catalogue matches, run `context_search` with the operator's own words as the `query`, and your own brief. The catalogue is a starter list, not the full surface.
 
 ---
 

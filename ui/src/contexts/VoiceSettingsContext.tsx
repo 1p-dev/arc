@@ -7,6 +7,7 @@ import {
   type AutoSubmitSensitivity,
 } from "@/lib/audio-auto-submit";
 import { isVoiceShortcut, type VoiceShortcut } from "@/lib/voice-shortcut";
+import { callVoicesFor, defaultVoiceFor } from "@/lib/voice-providers";
 
 export interface VoiceSettings {
   agentId: string;
@@ -41,34 +42,24 @@ export interface VoiceSettings {
 }
 
 const STORAGE_KEY = "aa:voice-settings";
-const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
-const DEFAULT_OPENAI_VOICE_ID = "alloy";
 
-/**
- * The OpenAI voices a call may use: the voices of the model catalogue's
- * OpenAI Realtime model, or undefined until the runtime's voice models are in
- * hand.
- */
-function openaiCallVoices(models: VoiceModelCatalogue | null): Set<string> | undefined {
-  const openai = models?.providers.openai;
-  if (!openai) return undefined;
-  const model = openai.defaults["realtime-voice"];
-  const voices = openai.realtime.find((row) => row.id === model)?.voices;
-  return voices ? new Set(voices.map((voice) => voice.toLowerCase())) : undefined;
-}
+// Until the runtime's voice models are in hand, a fresh browser starts on
+// this provider; once they are, a provider they do not list moves to the
+// first one they do (normaliseVoiceProviders).
+const FIRST_RUN_VOICE_PROVIDER = "elevenlabs";
 
 // The models start empty: each is the model catalogue's default for its
 // provider, filled in once the runtime's voice models are in hand (and left
 // to the runtime, which applies the same defaults, until then).
 export const defaultVoiceSettings: VoiceSettings = {
   agentId: "main",
-  sttProvider: "elevenlabs",
+  sttProvider: FIRST_RUN_VOICE_PROVIDER,
   sttModel: "",
   sttLanguage: "en",
   sttCredentialId: "",
-  ttsProvider: "elevenlabs",
+  ttsProvider: FIRST_RUN_VOICE_PROVIDER,
   ttsModel: "",
-  ttsVoiceId: DEFAULT_ELEVENLABS_VOICE_ID,
+  ttsVoiceId: defaultVoiceFor(FIRST_RUN_VOICE_PROVIDER) ?? "",
   ttsInstructions: "",
   ttsSpeed: 1.0,
   ttsCredentialId: "",
@@ -82,6 +73,18 @@ export const defaultVoiceSettings: VoiceSettings = {
   recordingInputDeviceId: "",
   voiceShortcut: null,
 };
+
+/**
+ * Keep the stored providers ones the runtime's voice models list: a provider
+ * they do not name (one the runtime no longer offers for calls) becomes the
+ * first they do. Without the voice models in hand, nothing changes.
+ */
+function normaliseVoiceProviders(patched: VoiceSettings, models: VoiceModelCatalogue | null): void {
+  const listed = Object.keys(models?.providers ?? {});
+  if (listed.length === 0) return;
+  if (!listed.includes(patched.sttProvider)) patched.sttProvider = listed[0];
+  if (!listed.includes(patched.ttsProvider)) patched.ttsProvider = listed[0];
+}
 
 /**
  * Keep the stored models ones the model catalogue has for the chosen
@@ -127,27 +130,26 @@ function normaliseVoiceSettings(
     patched.agentId = "main";
   }
 
+  normaliseVoiceProviders(patched, models);
   normaliseVoiceModels(patched, models);
 
-  if (patched.ttsProvider === "elevenlabs" && !patched.ttsVoiceId.trim()) {
-    patched.ttsVoiceId = DEFAULT_ELEVENLABS_VOICE_ID;
+  // An empty voice becomes the provider's usual one, where the UI has one.
+  const fallbackVoice = defaultVoiceFor(patched.ttsProvider);
+  if (!patched.ttsVoiceId.trim() && fallbackVoice) {
+    patched.ttsVoiceId = fallbackVoice;
   }
 
-  // OpenAI voices for calls are the ones a Realtime session also speaks, as
-  // voice_setup allows, since an agent with fast voice on answers in its own
-  // OpenAI voice. The mode itself is that agent's switch, decided by the
-  // runtime, never these settings. Reset legacy TTS-only voices (Nova, Fable,
-  // Onyx) and foreign IDs to a current Realtime-compatible voice. The voices
-  // are the catalogue's Realtime model's; until they are in hand, only an
-  // empty voice is reset.
-  if (patched.ttsProvider === "openai") {
+  // On a provider with a Realtime model, a call's voice is one a Realtime
+  // session also speaks, as voice_setup allows, since an agent with fast
+  // voice on answers in its own voice (OpenAI's legacy TTS-only voices, Nova,
+  // Fable and Onyx, are not). The mode itself is that agent's switch, decided
+  // by the runtime, never these settings. A voice the Realtime model does not
+  // speak goes back to the provider's usual one. The voices are the
+  // catalogue's; until they are in hand, the stored voice stands.
+  const callVoices = callVoicesFor(models, patched.ttsProvider);
+  if (callVoices) {
     const current = patched.ttsVoiceId.trim().toLowerCase();
-    const voices = openaiCallVoices(models);
-    if (!current || (voices && !voices.has(current))) {
-      patched.ttsVoiceId = DEFAULT_OPENAI_VOICE_ID;
-    } else {
-      patched.ttsVoiceId = current;
-    }
+    patched.ttsVoiceId = callVoices.has(current) ? current : (fallbackVoice ?? "");
   }
 
   if (!Number.isFinite(patched.streamingChunkSec) || patched.streamingChunkSec < 1) {

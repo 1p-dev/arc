@@ -37,16 +37,16 @@ The `flow-runs` toolset -- it gives you `flow_describe`,
 
 ### Step 2 — Resolve workspace + flow name
 
-If the operator named the flow explicitly, use that. If they
-described it ("the scheduler", "my refund flow"), `context_search`
-the `flows` provider first to disambiguate:
+If the operator named the flow explicitly, use that. If they described it ("the scheduler", "my refund flow"), find it with `context_search` first, with a brief that asks for the saved flow:
 
 ```
-context_search({ query: "<operator's description>", providers: { flows: 10 } })
+context_search({
+  brief: "The operator wants to run the flow they call \"<their description>\". I need that saved flow's name to describe and start it.",
+  query: "<operator's description>"
+})
 ```
 
-Then resolve the workspace id via `workspace_list({})` — use the
-real UUID, never a placeholder.
+A `flow` row's identifier is `<flow name> ws:<workspace id>`: the `flowName` and `workspaceId` that `flow_describe` takes. When the operator named the flow instead, resolve the workspace id via `workspace_list({})`: use the real UUID, never a placeholder.
 
 ### Step 3 — Describe the flow (BLOCKING)
 

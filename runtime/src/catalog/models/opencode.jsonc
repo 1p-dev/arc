@@ -29,6 +29,20 @@
 // the deprecated models, and every model not listed here (a curated provider's catalogue is its only model source).
 {
   "provider": "opencode",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). OpenCode Zen's docs are one page, so most links
+  // are its sections. No changelog (opencode.ai/changelog is the app's) and no status page.
+  "links": {
+    "models": "https://opencode.ai/docs/zen/#endpoints",
+    "pricing": "https://opencode.ai/docs/zen/#pricing",
+    "deprecations": "https://opencode.ai/docs/zen/#deprecated-models",
+    "docs": "https://opencode.ai/docs/zen/",
+    "keys": "https://opencode.ai/auth",
+    "terms": "https://opencode.ai/legal/terms-of-service",
+    // "Our providers follow a zero-retention policy and do not use your data for model training, with the following
+    // exceptions" (OpenAI and Anthropic requests are kept 30 days).
+    "dataUse": "https://opencode.ai/docs/zen/#privacy",
+    "modelsEndpoint": { "url": "https://opencode.ai/zen/v1/models", "auth": "none" },
+  },
   "models": [
     // Claude on the Messages API. Recommended, as anthropic.jsonc recommends it; it is also the old onboarding default
     // (Claude Opus 4.6) brought up to date. $4/$20, cache reads $0.20, cache writes $5 (Zen's pricing table; the

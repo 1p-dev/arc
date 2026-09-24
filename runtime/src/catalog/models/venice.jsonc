@@ -37,6 +37,21 @@
 // - Betas (qwen-3-8-27b) and the E2EE variants, which cap output at 8K to 32K.
 {
   "provider": "venice",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Upstream providers see the prompts of Venice's
+  // "Anonymous" models (its Claude and GPT rows).
+  "links": {
+    "models": "https://docs.venice.ai/models/overview",
+    "pricing": "https://docs.venice.ai/overview/pricing",
+    "deprecations": "https://docs.venice.ai/overview/deprecations",
+    "changelog": "https://featurebase.venice.ai/changelog",
+    "docs": "https://docs.venice.ai/api-reference/api-spec",
+    "status": "https://veniceai-status.com/",
+    "keys": "https://venice.ai/settings/api",
+    "terms": "https://venice.ai/legal/tos",
+    // "Venice does not store or log prompt and response content for normal inference".
+    "dataUse": "https://docs.venice.ai/overview/privacy",
+    "modelsEndpoint": { "url": "https://api.venice.ai/api/v1/models", "auth": "none" },
+  },
   "models": [
     // Venice's "default_reasoning" model and the successor of the old onboarding default (kimi-k2-5): private, 1M
     // context, vision, native agentic. Its own default effort is max, which Easy cannot send on this API, so native is

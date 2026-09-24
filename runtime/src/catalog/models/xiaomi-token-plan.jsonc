@@ -19,8 +19,31 @@
 // xiaomi.jsonc. The extension sets the same thinking wire shape on this host.
 {
   "provider": "xiaomi-token-plan",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). The Token Plan's own pages; the Service Agreement
+  // covers the plan (3.13) and sends you to the subscription page's usage restrictions. No `status`: none is published.
+  "links": {
+    "models": "https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription",
+    "pricing": "https://mimo.mi.com/docs/en-US/price/token-plan",
+    "deprecations": "https://mimo.mi.com/docs/en-US/updates/deprecate",
+    "changelog": "https://mimo.mi.com/docs/en-US/updates/feature/platform",
+    "docs": "https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/quick-access",
+    "keys": "https://platform.xiaomimimo.com/console/plan-manage",
+    "terms": "https://mimo.mi.com/docs/terms/user-agreement",
+    // "Xiaomi will not use the content you provide for model training or any other purposes."
+    "dataUse": "https://privacy.mi.com/XiaomiMiMoPlatformos/en_GB/",
+    "modelsEndpoint": { "url": "https://token-plan-sgp.xiaomimimo.com/v1/models", "auth": "key" },
+  },
   "account": {
-    "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance.",
+    // https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription (read 2026-09-24): "only available for use in
+    // programming tools (such as OpenClaw, OpenCode, etc.), and it is prohibited to use it in the form of API calls for
+    // request behaviors in obvious non-coding scenarios such as automated scripts and custom application backends";
+    // misuse may mean "suspending services for the relevant subscription and blocking the API Key". The Service
+    // Agreement (https://mimo.mi.com/docs/terms/user-agreement, 3.13) points to these restrictions.
+    "termsNote": "Xiaomi's Token Plan may be used only in programming tools such as OpenClaw or OpenCode, not for automated scripts or app backends. Breaking this can get the subscription suspended and the API key blocked.",
+    // https://mimo.mi.com/docs/en-US/price/token-plan and the subscription page (read 2026-09-24): "When the monthly total
+    // quota of the package is used up, the system will suspend the service and will not continue to deduct from your
+    // bonus or account balance."
+    "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service; it never charges your bonus or account balance.",
     "plan": "always",
     // Xiaomi's Token Plan page: the quota is "only available for use in programming tools" and API use in "obvious non-coding scenarios such as automated scripts and custom application backends" is prohibited ({L9}'s research, 2026-09-24), so no pick by need may send it background work.
     "unattended": false,

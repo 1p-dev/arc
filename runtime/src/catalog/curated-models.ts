@@ -544,6 +544,24 @@ export function curatedProviderLinks(provider: string): ProviderLinks | undefine
   return links ? copyLinks(links) : undefined;
 }
 
+/** A provider's page links: its links block without the models endpoint. */
+export type ProviderPageLinks = Omit<ProviderLinks, "modelsEndpoint">;
+
+/**
+ * A provider's page links for the operator's screens (the connect card, the
+ * data-terms box, the provider panel): `curatedProviderLinks` without the
+ * models endpoint, which is a drift check's input and is never shown.
+ * Undefined when the provider declares no page link.
+ */
+export function curatedProviderPageLinks(provider: string): ProviderPageLinks | undefined {
+  const links = curatedProviderLinks(provider);
+  if (!links) {
+    return undefined;
+  }
+  const { modelsEndpoint: _endpoint, ...pages } = links;
+  return Object.keys(pages).length > 0 ? pages : undefined;
+}
+
 /**
  * One part of a provider file (its account block, its links), found by the
  * provider id exactly first, then through `normalizeProviderId`, never the auth

@@ -16,6 +16,22 @@
 // tiers always think, so each row carries its own reasoning_effort ladder.
 {
   "provider": "zai",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). No `status`: Z.AI publishes no status page
+  // (status.z.ai does not resolve; status.hellozai.com is an unrelated payments company). No `deprecations` page.
+  "links": {
+    "models": "https://docs.z.ai/guides/overview/overview",
+    "pricing": "https://docs.z.ai/guides/overview/pricing",
+    "changelog": "https://docs.z.ai/release-notes/new-released",
+    "docs": "https://docs.z.ai/api-reference/introduction",
+    "keys": "https://z.ai/manage-apikey/apikey-list",
+    // "For enterprises and developers using API Services, we will not use your User Content for developing or improving
+    // Services unless you explicitly agree to such use."
+    "terms": "https://docs.z.ai/legal-agreement/terms-of-use",
+    // "The Company do not store any of the content the Customer or its End Users provide or generate while using our
+    // Services."
+    "dataUse": "https://docs.z.ai/legal-agreement/privacy-policy#data-processing-addendum-for-api-services",
+    "modelsEndpoint": { "url": "https://api.z.ai/api/paas/v4/models", "auth": "key" },
+  },
   "models": [
     {
       "id": "glm-5.3",

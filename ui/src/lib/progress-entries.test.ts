@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildProgressEntries,
+  contextSearchHint,
   isAnswerStreaming,
   latestReasoningLine,
   progressLogEntries,
@@ -263,6 +264,21 @@ describe("labels", () => {
   it("reads an unknown tool name as plain words, never Title Case", () => {
     expect(toolEntryLabel("workspace_cloud_mkdir", {})).toBe("Workspace cloud mkdir");
     expect(toolEntryLabel("oc_flush_model_caches", {})).toBe("Flush model caches");
+  });
+
+  it("names a context search by its brief, else its query or keywords, and marks a raw one", () => {
+    expect(toolEntryLabel("context_search", { brief: "Setting up Telegram voice notes", query: "telegram voice" })).toBe(
+      "Searching memory · Setting up Telegram voice notes",
+    );
+    expect(contextSearchHint({ query: "telegram voice", keywords: "telegram" })).toBe("telegram voice");
+    expect(contextSearchHint({ keywords: "telegram" })).toBe("telegram");
+    expect(contextSearchHint({ brief: "   ", keywords: "telegram" })).toBe("telegram");
+    expect(contextSearchHint({ keywords: "blog writer", raw: true, verbose: true })).toBe("blog writer (raw)");
+    expect(contextSearchHint({ raw: true })).toBe("");
+    const long = contextSearchHint({ brief: "b".repeat(300), query: "q", raw: true });
+    expect(long.length).toBe(80);
+    expect(long.endsWith("… (raw)")).toBe(true);
+    expect(contextSearchHint({ brief: "line one\n\nline two" })).toBe("line one line two");
   });
 
   it("clips a long hint to one line", () => {

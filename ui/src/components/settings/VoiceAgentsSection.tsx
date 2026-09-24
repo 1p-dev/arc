@@ -1,0 +1,219 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Loader2 } from "lucide-react";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useModelPurposes, type ModelPurposes, type PurposeVoiceDetail } from "@/gateway/modelPurposesApi";
+import { listProviderVoices, listVoiceCredentials } from "@/gateway/voiceGatewayApi";
+import { voiceProviderLabel } from "@/lib/voice-providers";
+import { useAgentList } from "@/monitors/hooks";
+import { advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+
+// Admin > Voice > Health and agents: each agent's own voice, read from
+// `voice.config.get`, as a read-only table. The voice itself is set on the
+// agent's page (Advanced > Voice) or with the assistant's voice setup; the
+// models an agent has not pinned follow the installation's voice models on
+// the Models tab. A voice's gender and accent show where the provider states
+// them: the catalogue's voice details for a fixed voice, the account's own
+// voice labels for an ElevenLabs voice.
+
+type AgentVoice = {
+  ttsProvider?: string;
+  ttsModel?: string;
+  ttsVoiceId?: string;
+  ttsVoiceName?: string;
+  sttProvider?: string;
+  sttModel?: string;
+  narrationModel?: string;
+  realtimeMode?: boolean;
+};
+
+type VoiceLabel = { gender?: string; accent?: string };
+
+const HEALTH_ASSIST_DEF = defineAssist({
+  id: "settings-voice-health",
+  title: "Voice health and agents",
+  coverage: {
+    level: "partial",
+    notes:
+      "The Voice Health checks are read-only diagnostics that run from the page. Each agent's voice is set on the " +
+      "agent's page or with the voice setup tool, not here.",
+  },
+  summary:
+    "Admin → Voice → Health and agents: the checks that trace the call path (tunnel configured, connected, " +
+    "round-trip, stored voice credentials), and a table of each agent's voice, the models it pins, and whether " +
+    "Full Realtime is on.",
+  skills: ["ui-voice"],
+  panel: {
+    autoOpen: true,
+    title: "Voice health and agents",
+    placeholder: "Ask about voice health or an agent's voice…",
+    greeting: "I can read the voice checks with you, and explain or change an agent's voice.",
+  },
+  prompts: [
+    {
+      id: "voice-not-working",
+      label: "Why isn't voice working?",
+      prompt: "Walk through my voice health: which check is failing and what I need to fix to get calls working.",
+    },
+  ],
+});
+
+/** A voice's "female · American", from whichever source states it, or nothing. */
+function labelText(label: VoiceLabel | undefined): string | undefined {
+  const parts = [label?.gender, label?.accent].filter((part): part is string => Boolean(part?.trim()));
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+/** The catalogue's details for a provider's fixed voices, from its speech and realtime rows. */
+function catalogueVoiceLabels(purposes: ModelPurposes | null, provider: string): Record<string, PurposeVoiceDetail> {
+  const rows = [
+    ...(purposes?.purposes.speech.providers ?? []),
+    ...(purposes?.purposes["realtime-voice"].providers ?? []),
+  ]
+    .filter((entry) => entry.provider === provider)
+    .flatMap((entry) => entry.rows);
+  return Object.assign({}, ...rows.map((row) => row.voiceDetails ?? {}));
+}
+
+function PinnedModel({ id }: { id?: string }) {
+  return id ? (
+    <span className="font-mono text-xs">{id}</span>
+  ) : (
+    <span className="text-xs text-muted-foreground">Follows the defaults</span>
+  );
+}
+
+export function VoiceAgentsSection() {
+  useAssistDefinition(HEALTH_ASSIST_DEF, "tab");
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const agents = useAgentList();
+  const { purposes } = useModelPurposes();
+  const [voices, setVoices] = useState<Record<string, AgentVoice> | null>(null);
+  const [accountLabels, setAccountLabels] = useState<Record<string, Record<string, VoiceLabel>>>({});
+
+  const agentIds = useMemo(() => agents.map((agent) => agent.id).join("\n"), [agents]);
+
+  useEffect(() => {
+    if (status !== "connected" || !agentIds) return;
+    let live = true;
+    void Promise.all(
+      agentIds.split("\n").map(async (agentId) => {
+        const res = await gw.request("voice.config.get", { agentId });
+        const config = res.ok ? ((res.payload as { config?: AgentVoice }).config ?? {}) : {};
+        return [agentId, config] as const;
+      }),
+    ).then((entries) => {
+      if (live) setVoices(Object.fromEntries(entries));
+    });
+    return () => {
+      live = false;
+    };
+  }, [agentIds, gw, status]);
+
+  // The account's own labels for its voices (ElevenLabs states gender and accent), best effort.
+  useEffect(() => {
+    if (status !== "connected" || !voices) return;
+    const providers = [...new Set(Object.values(voices).map((voice) => voice.ttsProvider).filter(Boolean))] as string[];
+    let live = true;
+    void listVoiceCredentials(gw)
+      .then(async (credentials) => {
+        const labels: Record<string, Record<string, VoiceLabel>> = {};
+        for (const provider of providers) {
+          const credential = credentials.find((entry) => entry.provider === provider);
+          if (!credential) continue;
+          try {
+            const list = await listProviderVoices(gw, { provider, credentialId: credential.credentialId });
+            labels[provider] = Object.fromEntries(
+              list.map((voice) => [voice.voiceId, { gender: voice.gender, accent: voice.accent }]),
+            );
+          } catch {
+            // No labels for this provider: the table shows the voice without them.
+          }
+        }
+        if (live) setAccountLabels(labels);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [gw, status, voices]);
+
+  return (
+    <section className="space-y-4" aria-labelledby="voice-agents-heading">
+      <div>
+        <h2 id="voice-agents-heading" className="text-lg font-semibold">
+          Agents' voices
+        </h2>
+        <p className="text-sm text-muted-foreground mt-1">
+          The voice each agent speaks with, and the models it has chosen for itself. A model it has not chosen follows
+          the Models tab. Change an agent's voice on its page.
+        </p>
+      </div>
+      {voices === null ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading voices…
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full text-sm" aria-label="Agents' voices">
+            <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="px-3 py-2 font-medium">Agent</th>
+                <th className="px-3 py-2 font-medium">Voice</th>
+                <th className="px-3 py-2 font-medium">Speech model</th>
+                <th className="px-3 py-2 font-medium">Live transcription</th>
+                <th className="px-3 py-2 font-medium">Full Realtime</th>
+              </tr>
+            </thead>
+            <tbody>
+              {agents.map((agent) => {
+                const voice = voices[agent.id] ?? {};
+                const provider = voice.ttsProvider;
+                const voiceId = voice.ttsVoiceId;
+                const label =
+                  provider && voiceId
+                    ? labelText(catalogueVoiceLabels(purposes, provider)[voiceId] ?? accountLabels[provider]?.[voiceId])
+                    : undefined;
+                return (
+                  <tr key={agent.id} className="border-t border-border">
+                    <td className="px-3 py-2">
+                      <Link
+                        to={advancedSubTabPath(agent.id, "voice")}
+                        className="underline underline-offset-2 hover:text-foreground"
+                      >
+                        {agent.name ?? agent.id}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2">
+                      {provider ? (
+                        <span>
+                          {voice.ttsVoiceName ?? voiceId ?? "Default voice"}
+                          {label ? <span className="text-muted-foreground"> · {label}</span> : null}
+                          <span className="block text-xs text-muted-foreground">
+                            {voiceProviderLabel(provider)}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">No voice set</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2">
+                      <PinnedModel id={voice.ttsModel} />
+                    </td>
+                    <td className="px-3 py-2">
+                      <PinnedModel id={voice.sttModel} />
+                    </td>
+                    <td className="px-3 py-2 text-xs">{voice.realtimeMode === true ? "On" : "Off"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

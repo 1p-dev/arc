@@ -4,6 +4,23 @@
 // and console.groq.com/docs/models.
 {
   "provider": "groq",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Groq has no pricing page any more
+  // (groq.com/pricing redirects home): its models page carries the prices, so `models` and `pricing` are one page.
+  // Groq's own status.groq.com redirects to `status`.
+  "links": {
+    "models": "https://console.groq.com/docs/models",
+    "pricing": "https://console.groq.com/docs/models",
+    "deprecations": "https://console.groq.com/docs/deprecations",
+    "changelog": "https://console.groq.com/docs/changelog",
+    "docs": "https://console.groq.com/docs/api-reference",
+    "status": "https://groqstatus.com/",
+    "keys": "https://console.groq.com/keys",
+    "terms": "https://console.groq.com/docs/legal/services-agreement",
+    // "By default, Groq does not retain customer data for inference requests." Logs are kept "for up to 30 days"; the
+    // Services Agreement rules out other use of inputs and outputs.
+    "dataUse": "https://console.groq.com/docs/your-data",
+    "modelsEndpoint": { "url": "https://api.groq.com/openai/v1/models", "auth": "key" },
+  },
   "models": [],
   "superseded": {},
   "removed": [],
