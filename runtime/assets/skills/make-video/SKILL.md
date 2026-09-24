@@ -2,7 +2,7 @@
 name: make-video
 description: "Make a video as an MP4 rendered from code: an animated explainer, promo, social ad, title sequence, lyric or beat-synced clip, or any motion graphic, with its own soundtrack. Activate when the user says: make a video, create an animation, animate this, make a promo or explainer, a short clip for social. Produces an MP4 in the workspace."
 tier: deferred
-tags: [video, mp4, animation, motion-graphics, promo, explainer, social-ad, soundtrack, music, render, pillow, numpy, ffmpeg]
+tags: [video, mp4, animation, motion-graphics, promo, explainer, social-ad, soundtrack, music, voiceover, narration, render, pillow, numpy, ffmpeg]
 metadata: { "easy": { "emoji": "🎥", "requires": { "bins": ["ffmpeg", "python3"] } } }
 ---
 
@@ -23,8 +23,16 @@ Pillow and numpy are often not installed; install them when they are missing, an
 - **Every frame is a function of time.** `frame(t)` depends on nothing but `t`, with any randomness seeded, so any moment renders on its own. That is what makes checking cheap.
 - **Look before the full render.** Render a still from each scene at the moment it is fully on screen, plus one mid-transition, tile them into one grid image and `read` it: it shows you the pixels. Fix what you see with small edits, render the stills again and look again. Render the whole video only when the grid is clean.
 - **Pick the look on purpose.** Without direction the drift is always the same: cream background, serif headline, orange accent, drifting dots.
-- **Sound.** Synthesise the music with numpy and write a WAV. For spoken narration, `audio-respond` covers how speech is generated here; mix the file it produces into the track. You cannot hear the result, so check it with ffmpeg's `volumedetect`: the peak just under 0 dB, no clipping.
+- **Sound.** Synthesise the music with numpy and write a WAV. You cannot hear the result, so check it with ffmpeg's `volumedetect`: the peak just under 0 dB, no clipping.
 - **Encode for the browser.** H.264 with `-pix_fmt yuv420p` and `-movflags +faststart`, so it plays in the preview pane and on phones.
+
+## Voiceover
+
+- Write the script first, then record all of it in one pass through `audio_say`'s narration route (eleven_v3), so every line sounds like the same read.
+- Direct stress with v3 audio tags placed right before the word they shape, using only tags on ElevenLabs' current v3 list. When a line comes out wrong, re-render it; pitch-shifting, time-stretching or boosting a single word sounds processed.
+- Cut the take into phrases at its measured pauses (ffmpeg `silencedetect`) and place each phrase on the scene it describes.
+- Duck the music by about 12 dB under speech.
+- Put only the key words on screen, not full subtitles.
 
 ## Done
 
