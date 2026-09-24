@@ -106,7 +106,9 @@
 
 import { normalizeProviderId } from "../agents/provider-id.js";
 import {
+  type AuthoredModelGrades,
   type CapabilityGrade,
+  costGrade,
   type CuratedFastMode,
   type CuratedImageGeometry,
   type CuratedKindModel,
@@ -121,6 +123,7 @@ import {
   type HarnessNameKey,
   type KindPurpose,
   kindOfPurpose,
+  type ModelGrades,
   type ModelKind,
   type ModelRole,
   NEWS_HISTORY_CAP,
@@ -131,6 +134,7 @@ import {
 import { type CatalogueSnapshot, currentCatalogue, type LoadedKindBlock } from "./catalogue-holder.js";
 
 export type {
+  AuthoredModelGrades,
   CapabilityGrade,
   CuratedFastMode,
   CuratedImageGeometry,
@@ -148,6 +152,7 @@ export type {
   KindPrice,
   KindPurpose,
   KindRow,
+  ModelGrades,
   ModelKind,
   ModelRole,
   NewsItem,
@@ -158,8 +163,11 @@ export type {
   TranscriptionRow,
 } from "./catalogue-format.js";
 export {
+  blendedPricePerMillion,
+  costGrade,
   DEFAULT_PURPOSES,
   EFFORT_LEVEL_ORDER,
+  GRADE_MAX,
   HARNESS_NAME_KEYS,
   KIND_PURPOSES,
   MODEL_KINDS,
@@ -266,6 +274,19 @@ function effectiveCompat(m: CuratedModel): ProjectedModelCompat | undefined {
 }
 
 /**
+ * The grades that ship on the wire: the authored power and speed, and the cost
+ * grade computed from the row's price in hand, never read from a file, so it
+ * cannot disagree with the price. A row with no price carries no cost grade.
+ */
+function effectiveGrades(m: CuratedModel): (AuthoredModelGrades & { cost?: number }) | undefined {
+  if (!m.grades) {
+    return undefined;
+  }
+  const { power, speed } = m.grades;
+  return m.cost ? { power, speed, cost: costGrade(m.cost) } : { power, speed };
+}
+
+/**
  * Generic effort surface for uncurated/discovered models (and a code-built row
  * without an explicit spec). Reasoning models get the base level list with a
  * "medium" platform default; non-reasoning models have no reasoning control at
@@ -349,6 +370,7 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     tagline: m.tagline,
     description: m.description,
     tokenUsage: m.tokenUsage,
+    grades: effectiveGrades(m),
     tokenizerFamily: m.tokenizerFamily,
   };
 }
@@ -371,6 +393,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     tagline: m.tagline,
     description: m.description,
     tokenUsage: m.tokenUsage,
+    grades: effectiveGrades(m),
   };
 }
 
@@ -1487,6 +1510,18 @@ export function curatedTokenizerFamily(provider: string, id: string): string {
 export function curatedContextWindow(provider: string, id: string): number | undefined {
   const window = findCuratedRowFuzzy(provider, id)?.contextWindow;
   return typeof window === "number" && Number.isFinite(window) && window > 0 ? window : undefined;
+}
+
+/**
+ * A curated model's power, speed and cost on the catalogue-wide 0 to 10 scale
+ * (dated snapshot ids resolve to their row). Undefined for a model with no row,
+ * a row not yet graded, or a row with no price, so a caller never mistakes an
+ * unknown for a 0.
+ */
+export function curatedModelGrades(provider: string, id: string): ModelGrades | undefined {
+  const row = findCuratedRowFuzzy(provider, id);
+  const grades = row ? effectiveGrades(row) : undefined;
+  return grades?.cost === undefined ? undefined : { power: grades.power, speed: grades.speed, cost: grades.cost };
 }
 
 /**

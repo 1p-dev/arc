@@ -68,6 +68,56 @@ export const TOKEN_USAGE_TIERS = ["low", "average", "high"] as const;
 export type TokenUsageTier = (typeof TOKEN_USAGE_TIERS)[number];
 
 /**
+ * A row's grades: whole numbers from 0 to 10 on ONE scale across every
+ * provider, 10 the highest (power 10 is the most capable, cost 10 the most
+ * expensive, speed 10 the fastest). Power and speed are authored from public
+ * measurements (dev-skills/models-runbook has the anchors): power at the row's
+ * default effort, speed at its lowest effort rung, the setting a pick for speed
+ * runs it at. Cost is never authored: `costGrade` computes it from the row's
+ * `cost`, and the published file carries the result, so it can never disagree
+ * with the price.
+ */
+export interface ModelGrades {
+  power: number;
+  speed: number;
+  cost: number;
+}
+
+/** The grades a provider file authors. The published file adds `cost`. */
+export type AuthoredModelGrades = Omit<ModelGrades, "cost">;
+
+export const GRADE_MAX = 10;
+const AUTHORED_GRADE_FIELDS = ["power", "speed"] as const;
+const GRADE_FIELDS = [...AUTHORED_GRADE_FIELDS, "cost"] as const;
+
+/**
+ * The blended price the cost grade reads, in USD per 1M tokens: Artificial
+ * Analysis's own blend of 7 parts cached input, 2 parts input and 1 part
+ * output. It is the figure AA's pages publish, so the grade and AA agree, and
+ * it fits Easy's traffic: agent turns resend a long, mostly cached prefix.
+ */
+export function blendedPricePerMillion(cost: { input: number; output: number; cacheRead: number }): number {
+  return (7 * cost.cacheRead + 2 * cost.input + cost.output) / 10;
+}
+
+/** The blended price that grades 1; each point above it doubles the price. */
+const COST_GRADE_ONE_USD = 0.02;
+
+/**
+ * The cost grade of a price: 0 when the row costs nothing per token (a plan
+ * surface, a free trial); otherwise one point per doubling of the blended
+ * price from $0.02 per 1M, rounded and held between 1 and 10. So 1 is under
+ * about $0.03, 5 about $0.32, 8 about $2.56, and 10 is $7.24 and above.
+ */
+export function costGrade(cost: { input: number; output: number; cacheRead: number }): number {
+  const blended = blendedPricePerMillion(cost);
+  if (blended <= 0) {
+    return 0;
+  }
+  return Math.min(GRADE_MAX, Math.max(1, Math.round(1 + Math.log2(blended / COST_GRADE_ONE_USD))));
+}
+
+/**
  * Effort/thinking levels in the platform's unified vocabulary. Structurally
  * identical to auto-reply's ThinkLevel (kept separate so the catalog — which is
  * re-exported through the plugin SDK — stays dependency-free).
@@ -313,6 +363,11 @@ export interface CuratedModelMeta {
   description?: string;
   /** Relative token cost within this provider (see TokenUsageTier). */
   tokenUsage?: TokenUsageTier;
+  /**
+   * Power, speed and cost on the catalogue-wide 0 to 10 scale (ModelGrades).
+   * A provider file authors power and speed; the published file adds cost.
+   */
+  grades?: AuthoredModelGrades & { cost?: number };
 }
 
 export interface CuratedModel extends CuratedModelMeta {
@@ -492,6 +547,14 @@ export interface ProviderAccount {
    * and applying it belongs to the account, not the catalogue.
    */
   accountPlan?: boolean;
+  /**
+   * `false` when the provider's terms or limits rule out unattended work
+   * (background jobs no person is watching): a coding plan whose terms allow
+   * only interactive coding tools, a free trial for evaluation only. A pick by
+   * need never chooses such a provider. Absent means unattended use is fine;
+   * `true` is never written.
+   */
+  unattended?: false;
 }
 
 /** A kind row's price: USD, in the units PRICE_FIELDS describes. At least one rate. */
@@ -837,6 +900,7 @@ const ROW_FIELDS = [
   "forcedToolChoice",
   "releasedAt",
   "tokenUsage",
+  "grades",
   "tagline",
   "description",
 ] as const;
@@ -849,7 +913,7 @@ const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
 const FAST_KINDS = ["service-tier", "model-id"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
-const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan"] as const;
+const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan", "unattended"] as const;
 const REMOVED_FIELDS = ["idPattern", "flags", "anyProvider"] as const;
 const PROVIDER_FILE_FIELDS = [
   "provider",
@@ -1158,11 +1222,85 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
   if (value.tokenUsage !== undefined) {
     checkOneOf(value.tokenUsage, TOKEN_USAGE_TIERS, `${label}.tokenUsage`, errors);
   }
+  if (value.grades !== undefined) {
+    checkGrades(value, label, errors);
+  }
   for (const field of ["tagline", "description"] as const) {
     if (value[field] !== undefined && typeof value[field] !== "string") {
       errors.push(`${label}.${field} must be a string`);
     }
   }
+}
+
+const isGrade = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= GRADE_MAX;
+
+/** A row's cost as the schema checks it: every field a number of at least 0. */
+function isCompleteCost(value: unknown): value is { input: number; output: number; cacheRead: number } {
+  return (
+    isObject(value) &&
+    COST_FIELDS.every((field) => typeof value[field] === "number" && Number.isFinite(value[field]) && value[field] >= 0)
+  );
+}
+
+/**
+ * A row's `grades`: power and speed, each a whole number from 0 to 10, and,
+ * in the published form only, the cost grade `costGrade` gives the row's
+ * `cost`. A cost grade on a row with no cost, or one that disagrees with its
+ * cost, is refused, so a published file can never carry a stale one. A
+ * provider file never authors it (`checkSourceProviderFile`).
+ */
+function checkGrades(row: Record<string, unknown>, label: string, errors: string[]): void {
+  const grades = row.grades;
+  if (!isObject(grades)) {
+    errors.push(`${label}.grades must be an object`);
+    return;
+  }
+  checkKeys(grades, GRADE_FIELDS, AUTHORED_GRADE_FIELDS, `${label}.grades`, errors);
+  for (const field of GRADE_FIELDS) {
+    if (grades[field] !== undefined && !isGrade(grades[field])) {
+      errors.push(`${label}.grades.${field} must be a whole number from 0 to ${GRADE_MAX}`);
+    }
+  }
+  if (grades.cost === undefined) {
+    return;
+  }
+  if (!isCompleteCost(row.cost)) {
+    errors.push(`${label}.grades.cost is computed from cost, and the row has none`);
+  } else if (grades.cost !== costGrade(row.cost)) {
+    errors.push(
+      `${label}.grades.cost must be ${costGrade(row.cost)}, the grade its cost gives, not ${JSON.stringify(grades.cost)}`,
+    );
+  }
+}
+
+/**
+ * The rules only a provider file AS AUTHORED must meet, beyond the schema that
+ * both forms share: its rows never write `grades.cost`, which the published
+ * form computes from the price. The publish gate and the build's check run it
+ * on the JSONC; a published or cached file is never held to it.
+ */
+export function checkSourceProviderFile(provider: string, raw: unknown): string[] {
+  if (!isObject(raw)) {
+    return [];
+  }
+  const errors: string[] = [];
+  for (const field of ["models", "disabled"] as const) {
+    const rows = raw[field];
+    if (!Array.isArray(rows)) {
+      continue;
+    }
+    rows.forEach((row, i) => {
+      if (isObject(row) && isObject(row.grades) && row.grades.cost !== undefined) {
+        const label =
+          typeof row.id === "string" ? `${provider}.${field}[${i}] (${row.id})` : `${provider}.${field}[${i}]`;
+        errors.push(
+          `${label}.grades.cost is computed from the row's cost when the catalogue is published; leave it out`,
+        );
+      }
+    });
+  }
+  return errors;
 }
 
 /** A kind row's `price`: known rates only, at least one, each a number of at least 0. */
@@ -1297,6 +1435,9 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
   }
   if (value.accountPlan !== undefined) {
     checkBoolean(value.accountPlan, `${at}.accountPlan`, errors);
+  }
+  if (value.unattended !== undefined && value.unattended !== false) {
+    errors.push(`${at}.unattended must be false (leave it out when unattended use is allowed)`);
   }
 }
 
@@ -1843,9 +1984,13 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
 //   - a field it does not know, anywhere it reads fields (the index and its
 //     provider entries, a provider file's top level and account block, a row,
 //     a row's cost, capabilities, effort, effort toggles, fast and compat, a
-//     row's harness names and image geometry, a removed entry, a kind block, a
-//     kind row and its price): the field is dropped. A kind block this runtime
-//     does not know is such a field, so its rows never reach it;
+//     row's harness names, image geometry and grades, a removed entry, a kind
+//     block, a kind row and its price): the field is dropped. A kind block this
+//     runtime does not know is such a field, so its rows never reach it, and an
+//     account block left empty goes with its fields;
+//   - a row's grades it cannot use (not whole numbers from 0 to 10, or a
+//     published cost grade that is not the one its own `costGrade` gives): the
+//     grades go, not the row, because grades are optional;
 //   - a member it does not know in a list it knows (a row's `input`,
 //     `defaultFor` or `effort.levels`, a kind row's `defaultFor`, an embedding
 //     row's `input`): the member is dropped;
@@ -1934,6 +2079,39 @@ function unknownValueIn(row: Json): string | undefined {
 }
 
 /**
+ * The lenient read of a row's grades, in place. Grades are optional, so what
+ * this runtime cannot use goes without the row: an unknown grade is dropped, a
+ * malformed `grades` is set aside whole, and a published cost grade that is not
+ * the one this runtime computes from the row's cost is dropped (the runtime
+ * computes its own from the price in hand).
+ */
+function relaxGrades(row: Json, where: string, ignored: string[]): void {
+  if (row.grades === undefined) {
+    return;
+  }
+  if (!isObject(row.grades)) {
+    delete row.grades;
+    ignored.push(`${where}: grades set aside, because they are not an object`);
+    return;
+  }
+  const grades = row.grades;
+  dropUnknownFields(grades, GRADE_FIELDS, where, "grades.", ignored);
+  if (!AUTHORED_GRADE_FIELDS.every((field) => isGrade(grades[field]))) {
+    delete row.grades;
+    ignored.push(
+      `${where}: grades set aside, because power and speed are not both whole numbers from 0 to ${GRADE_MAX}`,
+    );
+    return;
+  }
+  if (grades.cost !== undefined && !(isCompleteCost(row.cost) && grades.cost === costGrade(row.cost))) {
+    delete grades.cost;
+    ignored.push(
+      `${where}: grades.cost dropped, because it is not the grade this runtime computes from the row's cost`,
+    );
+  }
+}
+
+/**
  * Sets aside what this runtime does not know in one row, in place. Returns why
  * the row must be dropped, or undefined to keep it.
  */
@@ -1971,6 +2149,7 @@ function relaxRow(row: Json, where: string, ignored: string[]): string | undefin
       delete row.imageGeometry;
     }
   }
+  relaxGrades(row, where, ignored);
   const unknown = unknownValueIn(row);
   if (unknown !== undefined) {
     return `${unknown} is not a value this runtime knows`;
@@ -2012,6 +2191,11 @@ function relaxProviderFile(
   dropUnknownFields(raw, PROVIDER_FILE_FIELDS, provider, "", ignored);
   if (isObject(raw.account)) {
     dropUnknownFields(raw.account, ACCOUNT_FIELDS, provider, "account.", ignored);
+    // A block that held only fields this runtime does not know is no block at
+    // all here; left empty, the schema would refuse the whole file.
+    if (Object.keys(raw.account).length === 0) {
+      delete raw.account;
+    }
   }
   const dropped = new Set<string>();
   for (const field of ["models", "disabled"] as const) {
@@ -2174,6 +2358,28 @@ export interface PublishedCatalogue {
 }
 
 /**
+ * A provider file as it is published: every row that carries grades and a
+ * cost gains its cost grade, so a reader of the published file (the runtime,
+ * the public models page) sees the number `costGrade` gives. A file already in
+ * the published form comes out unchanged. Anything else is left for the schema
+ * to judge.
+ */
+export function publishedProviderFile(raw: unknown): unknown {
+  if (!isObject(raw)) {
+    return raw;
+  }
+  const withCost = (rows: unknown): unknown =>
+    Array.isArray(rows)
+      ? rows.map((row) =>
+          isObject(row) && isObject(row.grades) && isCompleteCost(row.cost)
+            ? { ...row, grades: { ...row.grades, cost: costGrade(row.cost) } }
+            : row,
+        )
+      : rows;
+  return { ...raw, models: withCost(raw.models), disabled: withCost(raw.disabled) };
+}
+
+/**
  * Builds the published form of a catalogue from its parsed source files: each
  * provider file's canonical bytes and hash, and the index that names them. The
  * signer publishes exactly this, and the runtime builds the same thing from its
@@ -2185,7 +2391,7 @@ export function buildPublishedCatalogue(index: IndexSource, files: ReadonlyMap<s
     if (raw === undefined) {
       throw new Error(`index names provider ${id}, which has no file`);
     }
-    const bytes = canonicalJson(raw);
+    const bytes = canonicalJson(publishedProviderFile(raw));
     const sha256 = sha256Hex(bytes);
     return { id, bytes, sha256, url: publishedProviderFileName(id, sha256) };
   });
@@ -2343,17 +2549,24 @@ export function cataloguePublicKeySourcePath(sourceDir: string): string {
   return join(dirname(resolve(sourceDir)), CATALOGUE_PUBLIC_KEY_FILE);
 }
 
-/** Reads a catalogue source directory: its index and the parsed provider files it names. */
+/**
+ * Reads a catalogue source directory: its index and the parsed provider files
+ * it names, each held to the rules of an authored file
+ * (`checkSourceProviderFile`).
+ */
 export function readCatalogueSourceDir(dir: string): FormatResult<{ index: IndexSource; files: Map<string, unknown> }> {
   const index = readIndexSource(parseJsonc(readFileSync(join(dir, "index.jsonc"), "utf8")));
   if (!index.ok) {
     return { ok: false, errors: index.errors.map((error) => `${dir}: ${error}`) };
   }
   const files = new Map<string, unknown>();
+  const errors: string[] = [];
   for (const provider of index.value.providers) {
-    files.set(provider, parseJsonc(readFileSync(join(dir, `${provider}.jsonc`), "utf8")));
+    const raw = parseJsonc(readFileSync(join(dir, `${provider}.jsonc`), "utf8"));
+    errors.push(...checkSourceProviderFile(provider, raw).map((error) => `${dir}: ${error}`));
+    files.set(provider, raw);
   }
-  return { ok: true, value: { index: index.value, files } };
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { index: index.value, files } };
 }
 
 /**

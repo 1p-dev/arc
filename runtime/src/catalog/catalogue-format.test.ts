@@ -8,6 +8,7 @@ import {
   checkCatalogueRules,
   compileRemovedPattern,
   parseJsonc,
+  publishedProviderFile,
   publishedProviderFileName,
   readIndexSource,
   readProviderFile,
@@ -71,7 +72,8 @@ describe("the bundled catalogue", () => {
     const dir = catalogueSourceDir();
     const snapshot = bundledCatalogue();
     for (const provider of snapshot.providers) {
-      const bytes = canonicalJson(parseJsonc(fs.readFileSync(path.join(dir, `${provider.id}.jsonc`), "utf8")));
+      const source = parseJsonc(fs.readFileSync(path.join(dir, `${provider.id}.jsonc`), "utf8"));
+      const bytes = canonicalJson(publishedProviderFile(source));
       expect(provider.sha256, provider.id).toBe(sha256Hex(bytes));
     }
     expect(readPublishedIndex(JSON.parse(snapshot.indexBytes))).toMatchObject({ ok: true });
@@ -159,6 +161,15 @@ describe("the strict schema", () => {
     ]);
     expect(errorsOf(providerFile({ account: { accountPlan: "yes" } }))).toEqual([
       "fixture-provider.account.accountPlan must be true or false",
+    ]);
+    // `unattended` always travels with a note: a runtime that does not know it drops it,
+    // and the block must not be left empty there.
+    const noUnattended = { termsNote: "the plan's terms allow interactive coding tools only", unattended: false };
+    const withFlag = read(providerFile({ account: noUnattended }));
+    expect(withFlag.ok ? [] : withFlag.errors).toEqual([]);
+    expect(withFlag.ok && withFlag.value.account).toEqual(noUnattended);
+    expect(errorsOf(providerFile({ account: { ...noUnattended, unattended: true } }))).toEqual([
+      "fixture-provider.account.unattended must be false (leave it out when unattended use is allowed)",
     ]);
     expect(errorsOf(providerFile({ account: {} }))).toEqual([
       "fixture-provider.account is empty; leave it out instead",
