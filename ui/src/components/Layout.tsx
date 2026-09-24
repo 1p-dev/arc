@@ -111,6 +111,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/memory-models": { title: "Memory Models", subtitle: "The model memory search embeds with" },
   "/admin/voice": { title: "Voice", subtitle: "The models agents speak, listen and hold calls with" },
   "/admin/voice/health": { title: "Voice", subtitle: "Voice health and each agent's voice" },
+  "/admin/judgement-models": { title: "Large Judgement Models", subtitle: "The model the judge tool answers with" },
   "/admin/search": { title: "Chat Index", subtitle: "Your chat list and what your agents can search" },
   "/admin/development-testing": { title: "Development Testing", subtitle: "Internal test surfaces" },
   "/admin/devices": { title: "Devices", subtitle: "Paired devices and access" },

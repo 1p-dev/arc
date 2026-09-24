@@ -76,6 +76,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 |---|---|---|---|
 | `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible endpoint external apps call for raw model access. |
 | `/admin/images` | Admin > Models > Image Models | none | Image generation (the model that creates new images) and image understanding (the model that describes images agents are sent), separate from the agent chain. |
+| `/admin/judgement-models` | Admin > Models > Large Judgement Models | none | The model the judge tool answers typed questions with when a call names none. |
 | `/admin/memory-models` | Admin > Models > Memory Models (also Admin > Memory) | none | The model memory search embeds agents' memory notes with; a change rebuilds every agent's memory index. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |

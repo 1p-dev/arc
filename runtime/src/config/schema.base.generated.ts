@@ -1597,6 +1597,10 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 additionalProperties: false,
               },
+              judgementModel: {
+                type: "string",
+                pattern: "^[^/\\s]+\\/\\S+$",
+              },
               pdfModel: {
                 anyOf: [
                   {
@@ -15385,6 +15389,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "agents.defaults.voiceModels.realtimeVoice": {
       label: "Realtime Voice Models",
       help: "The speech-to-speech model a Full Realtime call runs on, per voice provider. Full Realtime stays each agent's own switch, off by default; this only chooses its model.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.judgementModel": {
+      label: "Judgement Model",
+      help: "The installation's judgement model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading judgement model. A superseded id runs as its successor. Admin > Large Judgement Models sets it.",
       tags: ["advanced"],
     },
     "agents.defaults.pdfModel.primary": {

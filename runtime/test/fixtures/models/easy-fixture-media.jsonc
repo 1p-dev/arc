@@ -1,4 +1,4 @@
-// A specialist-only provider: image generation and judgment, display-only (no chat api), never chat-dispatched.
+// A specialist-only provider: image generation and judgement, display-only (no chat api), never chat-dispatched.
 {
   "provider": "easy-fixture-media",
   "models": [
@@ -39,7 +39,8 @@
       "tagline": "Fixture judgment model",
     },
   ],
-  "superseded": {},
+  // An older judgement id, for the judge's rule that a chosen model runs as its successor.
+  "superseded": { "fixture-judge-legacy": "media-judge" },
   "removed": [],
   "disabled": [],
 }

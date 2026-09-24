@@ -142,6 +142,12 @@ export type AgentDefaultsConfig = {
    * these; with none, the model catalogue's default for the provider.
    */
   voiceModels?: VoiceModelsConfig;
+  /**
+   * The installation's judgement model (`provider/model`), used by the judge
+   * when a call pins none and its provider is usable; otherwise the model
+   * catalogue's leading judgement model. Admin > Large Judgement Models sets it.
+   */
+  judgementModel?: string;
   /** Optional PDF-capable model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
   pdfModel?: AgentModelConfig;
   /** Maximum PDF file size in megabytes (default: 10). */

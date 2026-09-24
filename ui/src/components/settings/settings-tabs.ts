@@ -13,6 +13,7 @@ export const SETTINGS_TABS = [
   "Models",
   "Images",
   "Memory",
+  "Judgement",
   "Search",
   "Development Testing",
 ] as const;
@@ -23,6 +24,7 @@ const TAB_LABELS: Partial<Record<SettingsTab, string>> = {
   Models: "Agent Models",
   Images: "Image Models",
   Memory: "Memory Models",
+  Judgement: "Large Judgement Models",
   Search: "Chat Index",
 };
 

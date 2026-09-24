@@ -34,7 +34,7 @@ const IMAGE = "easy-fixture-l2"; // two image rows, one marked for image descrip
 const API = "easy-fixture-api"; // image rows, a superseded id and a removed id
 const KINDS = "easy-fixture-l6"; // a speech, transcription, realtime and embedding block
 const SEARCH = "easy-fixture-l3"; // a row marked for web search
-const JUDGE = "easy-fixture-media"; // a judgment row
+const JUDGE = "easy-fixture-media"; // a judgement row
 
 function mediaProvider(id: string, can: Array<"image" | "audio">): MediaUnderstandingProvider {
   return {
@@ -374,7 +374,7 @@ describe("models.purposes", () => {
   });
 
   describe("judgement", () => {
-    it("lists the judgment rows of providers the judge can call, and honours the Providers page switch", () => {
+    it("lists the judgement rows of providers the judge can call, and honours the Providers page switch", () => {
       const payload = modelPurposesPayload(deps());
       expect(provider(payload, "judgement", JUDGE)).toMatchObject({
         rows: [expect.objectContaining({ id: fixtureModel("media-judge").id })],
@@ -383,6 +383,22 @@ describe("models.purposes", () => {
       });
       const off = modelPurposesPayload(deps({ isSwitchedOff: (id) => id === JUDGE }));
       expect(provider(off, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "switched-off" });
+    });
+
+    it("reads the installation's judgement model as the judge does: current, successor, or not offered", () => {
+      const judge = fixtureModel("media-judge");
+      const read = (judgementModel: string) =>
+        provider(modelPurposesPayload(deps({ cfg: { agents: { defaults: { judgementModel } } } })), "judgement", JUDGE)
+          .current;
+      expect(read(judge.ref)).toEqual({ saved: judge.id, row: judge.id, status: "current" });
+      expect(read(`${JUDGE}/fixture-judge-legacy`)).toEqual({
+        saved: "fixture-judge-legacy",
+        row: judge.id,
+        status: "replaced",
+      });
+      expect(read(`${JUDGE}/media-judge-unlisted`)).toEqual({ saved: "media-judge-unlisted", status: "not-offered" });
+      // A choice on another provider says nothing about this one.
+      expect(read("easy-fixture-judge-elsewhere/judge-x")).toBeUndefined();
     });
   });
 });
