@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANTHROPIC_CONTEXT_1M_TOKENS } from "../../agents/context.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import type { EasyConfig } from "../../config/config.js";
 import { resolveContextTokens } from "./model-selection.js";
@@ -70,54 +70,38 @@ describe("resolveContextTokens applies agents.defaults.contextTokens as a cap", 
 
 /**
  * Task #143. This reader asked `lookupContextTokens` for the bare model id, so
- * the per-model `context1m` parameter never reached it: the runner, the session
- * row and the gauge said 1,048,576 while /status and the context report said
- * 200,000 for the same session. It now goes through the model-aware resolver.
+ * a per-model parameter never reached it: the runner, the session row and the
+ * gauge said one window while /status and the context report said another. It
+ * now goes through the model-aware resolver. The context-1m beta that task
+ * found is gone (2026-09-24): every current Claude row with a 1M window serves
+ * it natively, so `context1m` changes nothing, and the cap still bounds.
  */
-describe("resolveContextTokens honours the per-model context1m parameter", () => {
-  const context1mCfg = {
-    agents: {
-      defaults: {
-        models: { "anthropic/claude-opus-4-6": { params: { context1m: true } } },
-      },
-    },
+describe("resolveContextTokens reads the row's own window, and the cap bounds it", () => {
+  const wide = realCatalogue.where(
+    "an anthropic row with a 1M window",
+    (row) => row.provider === "anthropic" && (row.contextWindow ?? 0) >= 1_000_000,
+  );
+  const withContext1m = {
+    agents: { defaults: { models: { [wide.ref]: { params: { context1m: true } } } } },
   } as never as EasyConfig;
 
-  it("a context1m row reports the 1M window", () => {
-    expect(
-      resolveContextTokens({
-        cfg: context1mCfg,
-        agentCfg: {},
-        provider: "anthropic",
-        model: "claude-opus-4-6",
-      }),
-    ).toBe(ANTHROPIC_CONTEXT_1M_TOKENS);
+  it("reports the row's own window, and context1m changes nothing", () => {
+    for (const cfg of [withContext1m, {} as EasyConfig]) {
+      expect(resolveContextTokens({ cfg, agentCfg: {}, provider: wide.provider, model: wide.id })).toBe(
+        wide.row.contextWindow,
+      );
+    }
   });
 
-  it("the cap still bounds a context1m row", () => {
+  it("the cap still bounds the row", () => {
     expect(
       resolveContextTokens({
-        cfg: context1mCfg,
+        cfg: withContext1m,
         agentCfg: { contextTokens: 400_000 },
-        provider: "anthropic",
-        model: "claude-opus-4-6",
+        provider: wide.provider,
+        model: wide.id,
       }),
     ).toBe(400_000);
-  });
-
-  it("a plain row on the same config keeps its own window", () => {
-    const cfg = {
-      ...context1mCfg,
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6", contextWindow: 200_000 }] } } },
-    } as never as EasyConfig;
-    expect(
-      resolveContextTokens({
-        cfg,
-        agentCfg: {},
-        provider: "anthropic",
-        model: "claude-sonnet-4-6",
-      }),
-    ).toBe(200_000);
   });
 });
 

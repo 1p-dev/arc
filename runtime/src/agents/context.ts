@@ -21,10 +21,7 @@ type ModelRegistryLike = {
 type ConfigModelEntry = { id?: string; contextWindow?: number };
 type ProviderConfigEntry = { models?: ConfigModelEntry[] };
 type ModelsConfig = { providers?: Record<string, ProviderConfigEntry | undefined> };
-type AgentModelEntry = { params?: Record<string, unknown> };
 
-const ANTHROPIC_1M_MODEL_PREFIXES = ["claude-opus-4", "claude-sonnet-4"] as const;
-export const ANTHROPIC_CONTEXT_1M_TOKENS = 1_048_576;
 const CONFIG_LOAD_RETRY_POLICY: BackoffPolicy = {
   initialMs: 1_000,
   maxMs: 60_000,
@@ -257,25 +254,6 @@ if (shouldEagerWarmContextWindowCache()) {
   void ensureContextWindowCacheLoaded();
 }
 
-function resolveConfiguredModelParams(
-  cfg: EasyConfig | undefined,
-  provider: string,
-  model: string,
-): Record<string, unknown> | undefined {
-  const models = cfg?.agents?.defaults?.models;
-  if (!models) {
-    return undefined;
-  }
-  const key = `${provider}/${model}`.trim().toLowerCase();
-  for (const [rawKey, entry] of Object.entries(models)) {
-    if (rawKey.trim().toLowerCase() === key) {
-      const params = (entry as AgentModelEntry | undefined)?.params;
-      return params && typeof params === "object" ? params : undefined;
-    }
-  }
-  return undefined;
-}
-
 function resolveProviderModelRef(params: {
   provider?: string;
   model?: string;
@@ -306,7 +284,7 @@ function resolveProviderModelRef(params: {
 // directly from config, without going through the shared discovery cache.
 // This avoids the cache keyspace collision where "provider/model" synthetic
 // keys overlap with raw slash-containing model IDs (e.g. OpenRouter's
-// "google/gemini-2.5-pro" stored as a raw catalog entry).
+// "<upstream>/<model>" stored as a raw catalog entry).
 function resolveConfiguredProviderContextWindow(
   cfg: EasyConfig | undefined,
   provider: string,
@@ -352,15 +330,6 @@ function resolveConfiguredProviderContextWindow(
   // 2. Normalized fallback: covers alias keys such as "qwen" → "qwen-portal".
   const normalizedProvider = normalizeProviderId(provider);
   return findContextWindow((id) => normalizeProviderId(id) === normalizedProvider);
-}
-
-function isAnthropic1MModel(provider: string, model: string): boolean {
-  if (provider !== "anthropic") {
-    return false;
-  }
-  const normalized = model.trim().toLowerCase();
-  const modelId = normalized.includes("/") ? (normalized.split("/").at(-1) ?? normalized) : normalized;
-  return ANTHROPIC_1M_MODEL_PREFIXES.some((prefix) => modelId.startsWith(prefix));
 }
 
 export function resolveContextTokensForModel(params: {
@@ -411,16 +380,12 @@ function resolveContextTokensForModelInner(params: {
     model: params.model,
   });
   if (ref) {
-    const modelParams = resolveConfiguredModelParams(params.cfg, ref.provider, ref.model);
-    if (modelParams?.context1m === true && isAnthropic1MModel(ref.provider, ref.model)) {
-      return ANTHROPIC_CONTEXT_1M_TOKENS;
-    }
     // Only do the config direct scan when the caller explicitly passed a
     // provider. When provider is inferred from a slash in the model string
-    // (e.g. "google/gemini-2.5-pro" → ref.provider = "google"), the model ID
+    // (e.g. "<upstream>/<model>" → ref.provider = "<upstream>"), the model ID
     // may belong to a DIFFERENT provider (e.g. an OpenRouter session). Scanning
-    // cfg.models.providers.google in that case would return Google's configured
-    // window and misreport context limits for the OpenRouter session.
+    // cfg.models.providers.<upstream> in that case would return that provider's
+    // configured window and misreport context limits for the OpenRouter session.
     // See status.ts log-usage fallback which calls with only { model } set.
     if (params.provider) {
       const configuredWindow = resolveConfiguredProviderContextWindow(params.cfg, ref.provider, ref.model);
@@ -453,15 +418,15 @@ function resolveContextTokensForModelInner(params: {
 
   // When provider is explicitly given and the model ID is bare (no slash),
   // try the provider-qualified cache key BEFORE the bare key.  Discovery
-  // entries are stored under qualified IDs (e.g. "google-gemini-cli/
-  // gemini-3.1-pro-preview → 1M"), while the bare key may hold a cross-
+  // entries are stored under qualified IDs ("<provider>/<model>" → that
+  // surface's window), while the bare key may hold a cross-
   // provider minimum (128k).  Returning the qualified entry gives the correct
   // provider-specific window for /status and session context-token persistence.
   //
   // Guard: only when params.provider is explicit (not inferred from a slash in
   // the model string). For model-only callers (e.g. status.ts log-usage
-  // fallback with model="google/gemini-2.5-pro"), the inferred provider would
-  // construct "google/gemini-2.5-pro" as the qualified key which accidentally
+  // fallback with model="<upstream>/<model>"), the inferred provider would
+  // construct "<upstream>/<model>" as the qualified key which accidentally
   // matches OpenRouter's raw discovery entry — the bare lookup is correct there.
   if (params.provider && ref && !ref.model.includes("/")) {
     const qualifiedResult = lookupContextTokens(`${normalizeProviderId(ref.provider)}/${ref.model}`, {
@@ -473,7 +438,7 @@ function resolveContextTokensForModelInner(params: {
   }
 
   // Bare key fallback.  For model-only calls with slash-containing IDs
-  // (e.g. "google/gemini-2.5-pro") this IS the raw discovery cache key.
+  // (e.g. "<upstream>/<model>") this IS the raw discovery cache key.
   const bareResult = lookupContextTokens(params.model, {
     allowAsyncLoad: params.allowAsyncLoad,
   });
@@ -482,7 +447,7 @@ function resolveContextTokensForModelInner(params: {
   }
 
   // When provider is implicit, try qualified as a last resort so inferred
-  // provider/model pairs (e.g. model="google-gemini-cli/gemini-3.1-pro")
+  // provider/model pairs (e.g. model="<provider>/<model>")
   // still find discovery entries stored under that qualified ID.
   if (!params.provider && ref && !ref.model.includes("/")) {
     const qualifiedResult = lookupContextTokens(`${normalizeProviderId(ref.provider)}/${ref.model}`, {

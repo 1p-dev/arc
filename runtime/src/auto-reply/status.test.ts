@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { normalizeTestText } from "../../test/helpers/normalize-text.js";
 import { withTempHome } from "../../test/helpers/temp-home.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
@@ -168,35 +169,27 @@ describe("buildStatusMessage", () => {
     expect(normalized).toContain("channel override");
   });
 
-  it("shows 1M context window when anthropic context1m is enabled", () => {
-    seedRoutingDefaultChain(["anthropic/claude-opus-4-6"]);
-    const text = buildStatusMessage({
-      config: {
-        agents: {
-          defaults: {
-            model: "anthropic/claude-opus-4-6",
-            models: {
-              "anthropic/claude-opus-4-6": {
-                params: { context1m: true },
-              },
-            },
-          },
-        },
-      } as unknown as EasyConfig,
-      agent: {
-        model: "anthropic/claude-opus-4-6",
-      },
-      sessionEntry: {
-        sessionId: "ctx1m",
-        updatedAt: 0,
-        totalTokens: 200_000,
-      },
-      sessionKey: "agent:main:main",
-      sessionScope: "per-sender",
-      queue: { mode: "collect", depth: 0 },
-    });
-
-    expect(normalizeTestText(text)).toContain("Context: 200k/1.0m");
+  // A 1M Claude row serves its window natively (the context-1m beta is gone,
+  // 2026-09-24), so status shows the catalogue's window; context1m changes nothing.
+  it("shows a 1M Claude row's own window, whether or not context1m is set", () => {
+    const row = realCatalogue.where(
+      "an anthropic row with a 1M window",
+      (candidate) => candidate.provider === "anthropic" && (candidate.contextWindow ?? 0) >= 1_000_000,
+    );
+    seedRoutingDefaultChain([row.ref]);
+    for (const params of [{ context1m: true }, {}]) {
+      const text = buildStatusMessage({
+        config: {
+          agents: { defaults: { model: row.ref, models: { [row.ref]: { params } } } },
+        } as unknown as EasyConfig,
+        agent: { model: row.ref },
+        sessionEntry: { sessionId: "ctx1m", updatedAt: 0, totalTokens: 200_000 },
+        sessionKey: "agent:main:main",
+        sessionScope: "per-sender",
+        queue: { mode: "collect", depth: 0 },
+      });
+      expect(normalizeTestText(text)).toContain("Context: 200k/1.0m");
+    }
   });
 
   it("recomputes context window from the active model after switching away from a smaller session override", () => {

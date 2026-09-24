@@ -118,6 +118,7 @@ import {
   type EffortSpec,
   type HarnessNameKey,
   type ModelRole,
+  type OpenAiPayloadNormalization,
   type ProviderAccount,
 } from "./catalogue-format.js";
 import { type CatalogueSnapshot, currentCatalogue } from "./catalogue-holder.js";
@@ -1245,6 +1246,18 @@ export function uncuratedFamilyEffortDefault(provider: string, id: string): Effo
  */
 export function curatedSystemRoleMessages(provider: string, id: string): boolean {
   return findCuratedRowFuzzy(provider, id)?.systemRoleMessages === true;
+}
+
+/**
+ * The payload normalisation a curated row needs on an OpenAI-compatible
+ * endpoint (`compat.openAiPayloadNormalization`; dated snapshot ids resolve to
+ * their row), or undefined when it declares none or is uncurated.
+ */
+export function curatedOpenAiPayloadNormalization(
+  provider: string,
+  id: string,
+): OpenAiPayloadNormalization | undefined {
+  return findCuratedRowFuzzy(provider, id)?.compat?.openAiPayloadNormalization;
 }
 
 /**

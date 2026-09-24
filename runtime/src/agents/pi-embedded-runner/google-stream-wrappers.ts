@@ -3,11 +3,6 @@ import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 
-function isGemini31Model(modelId: string): boolean {
-  const normalized = modelId.toLowerCase();
-  return normalized.includes("gemini-3.1-pro") || normalized.includes("gemini-3.1-flash");
-}
-
 function mapThinkLevelToGoogleThinkingLevel(
   thinkingLevel: ThinkLevel,
 ): "MINIMAL" | "LOW" | "MEDIUM" | "HIGH" | undefined {
@@ -79,9 +74,11 @@ export function sanitizeGoogleThinkingPayload(params: {
     return;
   }
 
-  // Uncurated ids keep the original guard: pi-ai can emit thinkingBudget=-1
-  // for some Gemini 3.1 IDs; a negative budget is invalid for
-  // Google-compatible backends and can lead to malformed handling.
+  // Uncurated ids keep the structural guard: pi-ai can emit thinkingBudget=-1,
+  // and a negative budget is invalid for Google-compatible backends. Their
+  // thinking level is the backend's own default: the catalogue knows nothing
+  // about an operator's model, and a family check on the id (the old
+  // Gemini 3.1 rule) is not ours to guess (2026-09-24).
   const thinkingConfig = configObj.thinkingConfig;
   if (!thinkingConfig || typeof thinkingConfig !== "object") {
     return;
@@ -92,19 +89,6 @@ export function sanitizeGoogleThinkingPayload(params: {
     return;
   }
   delete thinkingConfigObj.thinkingBudget;
-
-  if (
-    typeof params.modelId === "string" &&
-    isGemini31Model(params.modelId) &&
-    params.thinkingLevel &&
-    params.thinkingLevel !== "off" &&
-    thinkingConfigObj.thinkingLevel === undefined
-  ) {
-    const mappedLevel = mapThinkLevelToGoogleThinkingLevel(params.thinkingLevel);
-    if (mappedLevel) {
-      thinkingConfigObj.thinkingLevel = mappedLevel;
-    }
-  }
 }
 
 export function createGoogleThinkingPayloadWrapper(

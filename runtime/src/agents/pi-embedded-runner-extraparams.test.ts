@@ -1,6 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { __testing as extraParamsTesting } from "./pi-embedded-runner/extra-params.js";
 import {
   createOpenRouterSystemCacheWrapper,
@@ -937,6 +938,40 @@ describe("applyExtraParamsToAgent", () => {
     expect(payloads[0]?.thinking).toEqual({ type: "disabled" });
   });
 
+  // A local Ollama serves an Ollama Cloud model as `<id>:cloud`; the cloud row
+  // that declares Moonshot's payload shape is found by that fact, never by id.
+  const ollamaCloudKimiId = () =>
+    `${
+      realCatalogue.where(
+        "a cloud-ollama row that needs Moonshot's payload shape",
+        (row) => row.provider === "cloud-ollama" && row.compat?.openAiPayloadNormalization === "moonshot-thinking",
+      ).id
+    }:cloud`;
+
+  it("leaves an Ollama cloud model whose row declares no Moonshot shape alone", () => {
+    const payloads: Record<string, unknown>[] = [];
+    const baseStreamFn: StreamFn = (_model, _context, options) => {
+      const payload: Record<string, unknown> = { tool_choice: "required" };
+      options?.onPayload?.(payload, _model);
+      payloads.push(payload);
+      return {} as ReturnType<StreamFn>;
+    };
+    const agent = { streamFn: baseStreamFn };
+    const plain = realCatalogue.where(
+      "a cloud-ollama row with no payload normalisation",
+      (row) => row.provider === "cloud-ollama" && row.compat?.openAiPayloadNormalization === undefined,
+    );
+    const id = `${plain.id}:cloud`;
+    applyExtraParamsToAgent(agent, undefined, "ollama", id, undefined, "low");
+    void agent.streamFn?.(
+      { api: "openai-completions", provider: "ollama", id } as Model<"openai-completions">,
+      { messages: [] },
+      {},
+    );
+    expect(payloads[0]?.thinking).toBeUndefined();
+    expect(payloads[0]?.tool_choice).toBe("required");
+  });
+
   it("applies Moonshot payload compatibility to Ollama Kimi cloud models", () => {
     const payloads: Record<string, unknown>[] = [];
     const baseStreamFn: StreamFn = (_model, _context, options) => {
@@ -947,12 +982,12 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(agent, undefined, "ollama", "kimi-k2.5:cloud", undefined, "low");
+    applyExtraParamsToAgent(agent, undefined, "ollama", ollamaCloudKimiId(), undefined, "low");
 
     const model = {
       api: "openai-completions",
       provider: "ollama",
-      id: "kimi-k2.5:cloud",
+      id: ollamaCloudKimiId(),
     } as Model<"openai-completions">;
     const context: Context = { messages: [] };
     void agent.streamFn?.(model, context, {});
@@ -972,12 +1007,12 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(agent, undefined, "ollama", "kimi-k2.5:cloud", undefined, "off");
+    applyExtraParamsToAgent(agent, undefined, "ollama", ollamaCloudKimiId(), undefined, "off");
 
     const model = {
       api: "openai-completions",
       provider: "ollama",
-      id: "kimi-k2.5:cloud",
+      id: ollamaCloudKimiId(),
     } as Model<"openai-completions">;
     const context: Context = { messages: [] };
     void agent.streamFn?.(model, context, {});
@@ -998,12 +1033,12 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(agent, undefined, "ollama", "kimi-k2.5:cloud", undefined, "low");
+    applyExtraParamsToAgent(agent, undefined, "ollama", ollamaCloudKimiId(), undefined, "low");
 
     const model = {
       api: "openai-completions",
       provider: "ollama",
-      id: "kimi-k2.5:cloud",
+      id: ollamaCloudKimiId(),
     } as Model<"openai-completions">;
     const context: Context = { messages: [] };
     void agent.streamFn?.(model, context, {});
@@ -1238,12 +1273,14 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(agent, undefined, "atproxy", "gemini-3.1-pro-high", undefined, "high");
+    // An operator's own model on a Google-compatible proxy: the id is never read
+    // for a family (the old Gemini 3.1 rule went on 2026-09-24).
+    applyExtraParamsToAgent(agent, undefined, "atproxy", "easy-operator-model", undefined, "high");
 
     const model = {
       api: "google-generative-ai",
       provider: "atproxy",
-      id: "gemini-3.1-pro-high",
+      id: "easy-operator-model",
     } as Model<"google-generative-ai">;
     const context: Context = { messages: [] };
     void agent.streamFn?.(model, context, {});
@@ -1251,10 +1288,7 @@ describe("applyExtraParamsToAgent", () => {
     expect(payloads).toHaveLength(1);
     const thinkingConfig = (payloads[0]?.config as { thinkingConfig?: Record<string, unknown> } | undefined)
       ?.thinkingConfig;
-    expect(thinkingConfig).toEqual({
-      includeThoughts: true,
-      thinkingLevel: "HIGH",
-    });
+    expect(thinkingConfig).toEqual({ includeThoughts: true });
     expect(
       (
         payloads[0]?.contents as
@@ -1656,31 +1690,17 @@ describe("applyExtraParamsToAgent", () => {
     expect(calls[0]?.cacheRetention).toBe("long");
   });
 
-  it("adds Anthropic 1M beta header when context1m is enabled for Opus/Sonnet", () => {
-    const { calls, agent } = createOptionsCaptureAgent();
-    const cfg = buildAnthropicModelConfig("anthropic/claude-opus-4-6", { context1m: true });
-
-    applyExtraParamsToAgent(agent, cfg, "anthropic", "claude-opus-4-6");
-
-    const model = {
-      api: "anthropic-messages",
-      provider: "anthropic",
-      id: "claude-opus-4-6",
-    } as Model<"anthropic-messages">;
-    const context: Context = { messages: [] };
-
-    // Simulate pi-agent-core passing apiKey in options (API key, not OAuth token)
-    void agent.streamFn?.(model, context, {
-      apiKey: "sk-ant-api03-test", // pragma: allowlist secret
-      headers: { "X-Custom": "1" },
+  // The context-1m beta and its Opus/Sonnet 4 prefixes are gone (2026-09-24):
+  // every current Claude row with a 1M window serves it natively.
+  it("adds no 1M beta header for context1m, on the provider's recommended row", () => {
+    const row = realCatalogue.recommended("anthropic");
+    const cfg = buildAnthropicModelConfig(row.ref, { context1m: true });
+    const headers = runAnthropicHeaderCase({
+      cfg,
+      modelId: row.id,
+      options: { apiKey: "sk-ant-api03-test", headers: { "X-Custom": "1" } }, // pragma: allowlist secret
     });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.headers).toEqual({
-      "X-Custom": "1",
-      // Includes pi-ai default betas (preserved to avoid overwrite) + context1m
-      "anthropic-beta": "fine-grained-tool-streaming-2025-05-14,interleaved-thinking-2025-05-14,context-1m-2025-08-07",
-    });
+    expect(headers).toEqual({ "X-Custom": "1" });
   });
 
   it("does not add Anthropic 1M beta header when context1m is not enabled", () => {
@@ -1696,20 +1716,22 @@ describe("applyExtraParamsToAgent", () => {
     expect(headers).toEqual({ "X-Custom": "1" });
   });
 
-  it("skips context1m beta for OAuth tokens but preserves OAuth-required betas", () => {
+  it("strips a configured 1M beta for OAuth tokens but preserves OAuth-required betas", () => {
     const calls: Array<SimpleStreamOptions | undefined> = [];
     const baseStreamFn: StreamFn = (_model, _context, options) => {
       calls.push(options);
       return {} as ReturnType<StreamFn>;
     };
     const agent = { streamFn: baseStreamFn };
+    // The operator's own anthropicBeta can still ask for the 1M beta; OAuth refuses it.
+    const row = realCatalogue.recommended("anthropic");
     const cfg = {
       agents: {
         defaults: {
           models: {
-            "anthropic/claude-sonnet-4-6": {
+            [row.ref]: {
               params: {
-                context1m: true,
+                anthropicBeta: "context-1m-2025-08-07",
               },
             },
           },
@@ -1717,12 +1739,12 @@ describe("applyExtraParamsToAgent", () => {
       },
     };
 
-    applyExtraParamsToAgent(agent, cfg, "anthropic", "claude-sonnet-4-6");
+    applyExtraParamsToAgent(agent, cfg, "anthropic", row.id);
 
     const model = {
       api: "anthropic-messages",
       provider: "anthropic",
-      id: "claude-sonnet-4-6",
+      id: row.id,
     } as Model<"anthropic-messages">;
     const context: Context = { messages: [] };
 
@@ -1741,13 +1763,13 @@ describe("applyExtraParamsToAgent", () => {
   });
 
   it("merges existing anthropic-beta headers with configured betas", () => {
-    const cfg = buildAnthropicModelConfig("anthropic/claude-sonnet-4-5", {
-      context1m: true,
+    const row = realCatalogue.recommended("anthropic");
+    const cfg = buildAnthropicModelConfig(row.ref, {
       anthropicBeta: ["files-api-2025-04-14"],
     });
     const headers = runAnthropicHeaderCase({
       cfg,
-      modelId: "claude-sonnet-4-5",
+      modelId: row.id,
       options: {
         apiKey: "sk-ant-api03-test", // pragma: allowlist secret
         headers: { "anthropic-beta": "prompt-caching-2024-07-31" },
@@ -1756,7 +1778,7 @@ describe("applyExtraParamsToAgent", () => {
 
     expect(headers).toEqual({
       "anthropic-beta":
-        "prompt-caching-2024-07-31,fine-grained-tool-streaming-2025-05-14,interleaved-thinking-2025-05-14,files-api-2025-04-14,context-1m-2025-08-07",
+        "prompt-caching-2024-07-31,fine-grained-tool-streaming-2025-05-14,interleaved-thinking-2025-05-14,files-api-2025-04-14",
     });
   });
 

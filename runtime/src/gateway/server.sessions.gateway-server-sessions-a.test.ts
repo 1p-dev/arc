@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
@@ -826,10 +827,15 @@ describe("gateway server sessions", () => {
   });
 
   test("sessions.list surfaces transcript usage fallbacks and parent child relationships", async () => {
+    // A current Claude row with a 1M window, found by what it is; its window is the catalogue's.
+    const row = realCatalogue.where(
+      "an anthropic row with a 1M window",
+      (candidate) => candidate.provider === "anthropic" && (candidate.contextWindow ?? 0) >= 1_000_000,
+    );
     const { dir } = await createSessionStoreDir();
     testState.agentConfig = {
       models: {
-        "anthropic/claude-sonnet-4-6": { params: { context1m: true } },
+        [row.ref]: {},
       },
     };
     await fs.writeFile(
@@ -845,7 +851,7 @@ describe("gateway server sessions", () => {
           message: {
             role: "assistant",
             provider: "anthropic",
-            model: "claude-sonnet-4-6",
+            model: row.id,
             usage: {
               input: 2_000,
               output: 500,
@@ -875,7 +881,7 @@ describe("gateway server sessions", () => {
           sessionId: "sess-child",
           updatedAt: Date.now() - 1_000,
           modelProvider: "anthropic",
-          model: "claude-sonnet-4-6",
+          model: row.id,
           parentSessionKey: "agent:main:main",
           totalTokens: 0,
           totalTokensFresh: false,
@@ -907,7 +913,7 @@ describe("gateway server sessions", () => {
     expect(child?.parentSessionKey).toBe("agent:main:main");
     expect(child?.totalTokens).toBe(3_000);
     expect(child?.totalTokensFresh).toBe(true);
-    expect(child?.contextTokens).toBe(1_048_576);
+    expect(child?.contextTokens).toBe(row.row.contextWindow);
     expect(child?.estimatedCostUsd).toBe(0.0042);
 
     ws.close();

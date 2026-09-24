@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import {
@@ -1187,6 +1188,11 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("falls back to transcript usage for totalTokens and estimatedCostUsd, and derives contextTokens from the resolved model", () => {
+    // A curated row, found by what it is: its window comes from the catalogue.
+    const row = realCatalogue.where(
+      "an anthropic row with a 1M window",
+      (candidate) => candidate.provider === "anthropic" && (candidate.contextWindow ?? 0) >= 1_000_000,
+    );
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-"));
     const storePath = path.join(tmpDir, "sessions.json");
     const cfg = {
@@ -1195,7 +1201,7 @@ describe("listSessionsFromStore search", () => {
         list: [{ id: "main", default: true }],
         defaults: {
           models: {
-            "anthropic/claude-sonnet-4-6": { params: { context1m: true } },
+            [row.ref]: {},
           },
         },
       },
@@ -1208,7 +1214,7 @@ describe("listSessionsFromStore search", () => {
           message: {
             role: "assistant",
             provider: "anthropic",
-            model: "claude-sonnet-4-6",
+            model: row.id,
             usage: {
               input: 2_000,
               output: 500,
@@ -1230,7 +1236,7 @@ describe("listSessionsFromStore search", () => {
             sessionId: "sess-main",
             updatedAt: Date.now(),
             modelProvider: "anthropic",
-            model: "claude-sonnet-4-6",
+            model: row.id,
             totalTokens: 0,
             totalTokensFresh: false,
             inputTokens: 0,
@@ -1244,7 +1250,7 @@ describe("listSessionsFromStore search", () => {
 
       expect(result.sessions[0]?.totalTokens).toBe(3_200);
       expect(result.sessions[0]?.totalTokensFresh).toBe(true);
-      expect(result.sessions[0]?.contextTokens).toBe(1_048_576);
+      expect(result.sessions[0]?.contextTokens).toBe(row.row.contextWindow);
       expect(result.sessions[0]?.estimatedCostUsd).toBeCloseTo(0.007725, 8);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -1252,6 +1258,11 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("uses subagent run model immediately for child sessions while transcript usage fills live totals", () => {
+    // A current Claude row with a 1M window, found by what it is; its window is the catalogue's.
+    const row = realCatalogue.where(
+      "an anthropic row with a 1M window",
+      (candidate) => candidate.provider === "anthropic" && (candidate.contextWindow ?? 0) >= 1_000_000,
+    );
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-subagent-"));
     const storePath = path.join(tmpDir, "sessions.json");
     const now = Date.now();
@@ -1261,7 +1272,7 @@ describe("listSessionsFromStore search", () => {
         list: [{ id: "main", default: true }],
         defaults: {
           models: {
-            "anthropic/claude-sonnet-4-6": { params: { context1m: true } },
+            [row.ref]: {},
           },
         },
       },
@@ -1274,7 +1285,7 @@ describe("listSessionsFromStore search", () => {
           message: {
             role: "assistant",
             provider: "anthropic",
-            model: "claude-sonnet-4-6",
+            model: row.id,
             usage: {
               input: 2_000,
               output: 500,
@@ -1297,7 +1308,7 @@ describe("listSessionsFromStore search", () => {
       cleanup: "keep",
       createdAt: now - 5_000,
       startedAt: now - 4_000,
-      model: "anthropic/claude-sonnet-4-6",
+      model: row.ref,
     });
 
     try {
@@ -1320,10 +1331,10 @@ describe("listSessionsFromStore search", () => {
         key: "agent:main:subagent:child-live",
         status: "running",
         modelProvider: "anthropic",
-        model: "claude-sonnet-4-6",
+        model: row.id,
         totalTokens: 3_200,
         totalTokensFresh: true,
-        contextTokens: 1_048_576,
+        contextTokens: row.row.contextWindow,
       });
       expect(result.sessions[0]?.estimatedCostUsd).toBeCloseTo(0.007725, 8);
     } finally {

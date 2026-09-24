@@ -1,6 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
-import { curatedEffortSpec } from "../../catalog/curated-models.js";
+import { curatedEffortSpec, curatedOpenAiPayloadNormalization } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { usesMoonshotThinkingPayloadCompat } from "../provider-capabilities.js";
 
@@ -80,12 +80,16 @@ export function shouldApplyMoonshotPayloadCompat(params: { provider: string; mod
     return true;
   }
 
-  // Ollama Cloud exposes Kimi variants through OpenAI-compatible model IDs such
-  // as `kimi-k2.5:cloud`, but they still need the same payload normalization as
-  // native Moonshot endpoints when thinking/tool_choice are enabled together.
-  return (
-    normalizedProvider === "ollama" && normalizedModelId.startsWith("kimi-k") && normalizedModelId.includes(":cloud")
-  );
+  // A local Ollama serves an Ollama Cloud model through its OpenAI-compatible
+  // API as `<id>:cloud`. That model's own cloud-ollama row says whether it needs
+  // Moonshot's payload shape (a Kimi model does, when thinking and tool_choice
+  // are enabled together); the id itself is never inspected for a family.
+  const cloudSuffix = ":cloud";
+  if (normalizedProvider === "ollama" && normalizedModelId.endsWith(cloudSuffix)) {
+    const cloudId = params.modelId.trim().slice(0, -cloudSuffix.length);
+    return curatedOpenAiPayloadNormalization("cloud-ollama", cloudId) === "moonshot-thinking";
+  }
+  return false;
 }
 
 export function createSiliconFlowThinkingWrapper(baseStreamFn: StreamFn | undefined): StreamFn {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import {
-  ANTHROPIC_CONTEXT_1M_TOKENS,
   applyConfiguredContextWindows,
   applyDiscoveredContextWindows,
   resolveContextTokensForModel,
@@ -180,69 +180,34 @@ describe("resolveContextTokensForModel", () => {
     ).toBeUndefined();
   });
 
-  it("returns 1M context when anthropic context1m is enabled for opus/sonnet", () => {
-    const result = resolveContextTokensForModel({
-      cfg: {
-        agents: {
-          defaults: {
-            models: {
-              "anthropic/claude-opus-4-6": {
-                params: { context1m: true },
-              },
-            },
-          },
-        },
-      },
-      provider: "anthropic",
-      model: "claude-opus-4-6",
-      fallbackContextTokens: 200_000,
-      allowAsyncLoad: false,
-    });
-
-    expect(result).toBe(ANTHROPIC_CONTEXT_1M_TOKENS);
+  // The context-1m beta and its model prefixes are gone (2026-09-24): every
+  // current Claude row with a 1M window serves it natively, so the per-model
+  // `context1m` parameter changes nothing. Rows are found by what they are.
+  it("answers a curated row's own window, with or without context1m", () => {
+    const row = realCatalogue.where(
+      "an anthropic row with a 1M window",
+      (candidate) => candidate.provider === "anthropic" && (candidate.contextWindow ?? 0) >= 1_000_000,
+    );
+    const resolve = (params: Record<string, unknown>) =>
+      resolveContextTokensForModel({
+        cfg: { agents: { defaults: { models: { [row.ref]: { params } } } } },
+        provider: row.provider,
+        model: row.id,
+        fallbackContextTokens: 200_000,
+        allowAsyncLoad: false,
+      });
+    expect(resolve({ context1m: true })).toBe(row.row.contextWindow);
+    expect(resolve({})).toBe(row.row.contextWindow);
   });
 
-  it("does not force 1M context when context1m is not enabled", () => {
+  it("does not widen an id the catalogue does not know when context1m is set", () => {
     const result = resolveContextTokensForModel({
-      cfg: {
-        agents: {
-          defaults: {
-            models: {
-              "anthropic/claude-opus-4-6": {
-                params: {},
-              },
-            },
-          },
-        },
-      },
+      cfg: { agents: { defaults: { models: { "anthropic/easy-unlisted-model": { params: { context1m: true } } } } } },
       provider: "anthropic",
-      model: "claude-opus-4-6",
+      model: "easy-unlisted-model",
       fallbackContextTokens: 200_000,
       allowAsyncLoad: false,
     });
-
-    expect(result).toBe(200_000);
-  });
-
-  it("does not force 1M context for non-opus/sonnet Anthropic models", () => {
-    const result = resolveContextTokensForModel({
-      cfg: {
-        agents: {
-          defaults: {
-            models: {
-              "anthropic/claude-haiku-3-5": {
-                params: { context1m: true },
-              },
-            },
-          },
-        },
-      },
-      provider: "anthropic",
-      model: "claude-haiku-3-5",
-      fallbackContextTokens: 200_000,
-      allowAsyncLoad: false,
-    });
-
     expect(result).toBe(200_000);
   });
 });
