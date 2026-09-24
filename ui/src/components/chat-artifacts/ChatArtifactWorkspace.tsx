@@ -1,6 +1,6 @@
 import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, MessageSquareText, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, MessageSquareText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
@@ -426,7 +426,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, previewUrl, previewUrlBlock, previewUrlWatchWorkspaceId, openSeq, openForgeGallery, openProviderApproval, forgeSelectedTemplateId } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, previewDownload, flowdownTarget, previewMode, previewUrl, previewUrlBlock, previewUrlWatchWorkspaceId, openSeq, openForgeGallery, openProviderApproval, forgeSelectedTemplateId } = useRightPanel();
 
   // Open the Forge gallery when the parent marks this as a Forge session.
   // This comes from the bootstrap `?forge=gallery` route or from the
@@ -1800,19 +1800,34 @@ function ChatArtifactWorkspaceView({
                         </button>
                       ))}
                     </div>
-                    {/* Inline refresh -- replaces the floating controls pill on
-                        mobile (the pill is hidden in the panes). Reloads the
-                        active file/URL preview via the shared refresh nonce. */}
+                    {/* Inline download and refresh -- replace the floating
+                        controls pill on mobile (the pill is hidden in the
+                        panes). Download is the open file preview's own,
+                        registered in the right-panel context; refresh reloads
+                        the active file/URL preview via the shared nonce. */}
                     {showInlineRefresh && (
-                      <button
-                        type="button"
-                        onClick={refreshPreview}
-                        title="Refresh preview"
-                        aria-label="Refresh preview"
-                        className="shrink-0 flex items-center justify-center px-3 py-2.5 text-muted-foreground transition-colors hover:text-foreground"
-                      >
-                        <RefreshCw className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center">
+                        {previewDownload && (
+                          <button
+                            type="button"
+                            onClick={previewDownload}
+                            title="Download"
+                            aria-label="Download file"
+                            className="shrink-0 flex items-center justify-center px-3 py-2.5 text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            <Download className="h-4 w-4" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={refreshPreview}
+                          title="Refresh preview"
+                          aria-label="Refresh preview"
+                          className="shrink-0 flex items-center justify-center px-3 py-2.5 text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}

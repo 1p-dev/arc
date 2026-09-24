@@ -130,7 +130,7 @@ export default function FilePreviewPane({
   const gateway = useGateway();
   const api = useJobsApi();
   const isMobile = useIsMobile();
-  const { openPreview } = useRightPanel();
+  const { openPreview, setPreviewDownload } = useRightPanel();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -347,6 +347,15 @@ export default function FilePreviewPane({
       setDownloading(false);
     }
   }, [api, fileName, target.workspaceId, target.path, useDirectStream, signedUrl]);
+
+  // Mobile hides the controls pill; the Chat/Preview tab bar offers this same
+  // download instead.
+  useEffect(() => {
+    setPreviewDownload(() => {
+      void handleDownload();
+    });
+    return () => setPreviewDownload(null);
+  }, [handleDownload, setPreviewDownload]);
 
   const handleRename = useCallback(async () => {
     const next = window.prompt("Rename file", fileName)?.trim();

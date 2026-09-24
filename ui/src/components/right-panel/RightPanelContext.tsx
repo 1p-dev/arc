@@ -133,6 +133,14 @@ export interface RightPanelContextValue {
     cacheBust?: boolean,
   ) => void;
   refreshPreview: () => void;
+  /**
+   * The open file preview's download, registered by the pane while it is
+   * mounted. Mobile hides the pane's controls pill, so the Chat/Preview tab
+   * bar offers Download beside Refresh by calling this. Null when no file
+   * preview is open.
+   */
+  previewDownload: (() => void) | null;
+  setPreviewDownload: (download: (() => void) | null) => void;
   setPreviewMode: (mode: PreviewMode) => void;
 
   // --- Flowdown visualiser ---
@@ -200,6 +208,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [previewUrlWatchWorkspaceId, setPreviewUrlWatchWorkspaceId] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
   const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
+  const [previewDownload, setPreviewDownloadState] = useState<(() => void) | null>(null);
   const [flowdownTarget, setFlowdownTarget] = useState<FlowdownTarget | null>(null);
   const [forgeMode, setForgeModeState] = useState<ForgeMode>("gallery");
   const [forgeFilter, setForgeFilterState] = useState<ForgeFilter | null>(null);
@@ -397,6 +406,11 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setPreviewRefreshNonce((current) => current + 1);
   }, []);
 
+  // Wrapped, or useState would call the download as a state updater.
+  const setPreviewDownload = useCallback((download: (() => void) | null) => {
+    setPreviewDownloadState(() => download);
+  }, []);
+
   const value = useMemo<RightPanelContextValue>(() => ({
     state,
     openTool: (tool) => activate({ mode: "active", tool }),
@@ -414,6 +428,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     openPreview,
     openUrlPreview,
     refreshPreview,
+    previewDownload,
+    setPreviewDownload,
     setPreviewMode,
     flowdownTarget,
     openFlowdown,
@@ -448,6 +464,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     openPreview,
     openUrlPreview,
     refreshPreview,
+    previewDownload,
+    setPreviewDownload,
     close,
     flowdownTarget,
     openFlowdown,
