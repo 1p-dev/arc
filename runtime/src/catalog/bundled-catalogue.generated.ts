@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 110,
+  "revision": 111,
   "news": null,
   "providers": [
     {
@@ -103,6 +103,16 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "deepseek",
       "sha256": "152dcf38ca6ca2bc21a465196281401ad93140bcdc917aa8c5ef1467f10e8eeb",
       "url": "deepseek.152dcf38ca6ca2bc.json"
+    },
+    {
+      "id": "modelstudio",
+      "sha256": "a5ddd0b7df850e6ddb6608415f648715df95882ea4dccf4ae9d26f892cbbafd2",
+      "url": "modelstudio.a5ddd0b7df850e6d.json"
+    },
+    {
+      "id": "modelstudio-api",
+      "sha256": "3e67c3e44f01c5f04786e8f5eb0dbc9616f404894fa844704a417acb7e126732",
+      "url": "modelstudio-api.3e67c3e44f01c5f0.json"
     }
   ]
 }
@@ -3850,6 +3860,333 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "deepseek-v4-flash-vision-exp": "deepseek-flash",
     "deepseek-chat": "deepseek-flash",
     "deepseek-reasoner": "deepseek-flash"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  modelstudio: `{
+  "provider": "modelstudio",
+  "account": {
+    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked."
+  },
+  "models": [
+    {
+      "id": "qwen3.7-plus",
+      "name": "Qwen3.7 Plus (Coding Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen3.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "Qwen3.7 Plus on the Coding Plan, the recommended pick",
+      "description": "Qwen3.7 Plus on Alibaba's Coding Plan: Qwen's balanced model, with a 1M-token context, image input and hybrid thinking, billed from the plan's request quota. The plan's terms restrict it to interactive use in coding tools."
+    },
+    {
+      "id": "kimi-k2.5",
+      "name": "Kimi K2.5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "kimi-k2.5",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off."
+      },
+      "tokenUsage": "average",
+      "tagline": "Moonshot's Kimi K2.5, served on Alibaba's Coding Plan",
+      "description": "Kimi K2.5 as served on Alibaba's Coding Plan: Moonshot AI's open coding model, with a 256K-token context and image input, billed from the plan's request quota."
+    },
+    {
+      "id": "glm-5",
+      "name": "GLM-5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 202752,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "glm-5",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off."
+      },
+      "tokenUsage": "average",
+      "tagline": "Z.AI's GLM-5, served on Alibaba's Coding Plan",
+      "description": "GLM-5 as served on Alibaba's Coding Plan: Z.AI's open agentic model, with a 200K-token context and text input, billed from the plan's request quota."
+    },
+    {
+      "id": "MiniMax-M2.5",
+      "name": "MiniMax M2.5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 196608,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "minimax",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
+      },
+      "tokenUsage": "average",
+      "tagline": "MiniMax M2.5, served on Alibaba's Coding Plan",
+      "description": "MiniMax M2.5 as served on Alibaba's Coding Plan: MiniMax's agentic coding model, with a 196K-token context and always-on thinking, billed from the plan's request quota."
+    }
+  ],
+  "superseded": {
+    "qwen3.6-plus": "qwen3.7-plus",
+    "qwen3.5-plus": "qwen3.7-plus",
+    "qwen3-max-2026-01-23": "qwen3.7-plus",
+    "qwen3-coder-plus": "qwen3.7-plus",
+    "qwen3-coder-next": "qwen3.7-plus",
+    "glm-4.7": "glm-5",
+    "qwen3.8-max": "qwen3.7-plus",
+    "qwen3.8-flash-next": "qwen3.7-plus"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "modelstudio-api": `{
+  "provider": "modelstudio-api",
+  "models": [
+    {
+      "id": "qwen3.8-max",
+      "name": "Qwen3.8 Max",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.25,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-08-02",
+      "tokenUsage": "high",
+      "tagline": "Alibaba's 2.4T flagship: 1M context, hybrid thinking",
+      "description": "Qwen3.8 Max (2 Aug 2026): Alibaba's 2.4-trillion-parameter MoE flagship, with a 1M-token context, image and video input and hybrid thinking that is on by default. Built for coding and long agent tasks. Singapore list price $2 in and $6 out per 1M tokens."
+    },
+    {
+      "id": "qwen3.8-flash",
+      "name": "Qwen3.8 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.15,
+        "output": 0.47,
+        "cacheRead": 0.016,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Qwen3.8's fast, low-cost tier with a 1M context",
+      "description": "Qwen3.8 Flash (26 Aug 2026): the cost-efficient tier of the Qwen3.8 line, with a 1M-token context, image and video input and hybrid thinking on by default. $0.15 in and $0.47 out per 1M tokens in Singapore."
+    },
+    {
+      "id": "qwen3.7-plus",
+      "name": "Qwen3.7 Plus",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.4,
+        "output": 1.6,
+        "cacheRead": 0.08,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen3.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "Qwen's balanced Plus tier, 1M context with vision",
+      "description": "Qwen3.7 Plus (1 Jun 2026): Qwen's balanced tier, with a 1M-token context, image and video input and hybrid thinking on by default. $0.40 in and $1.60 out per 1M tokens up to 256K input, and $1.20 / $4.80 beyond."
+    },
+    {
+      "id": "qwen3.7-flash",
+      "name": "Qwen3.7 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.1,
+        "output": 0.4,
+        "cacheRead": 0.02,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen3.7",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-07-21",
+      "tokenUsage": "low",
+      "tagline": "Qwen's cheapest tier, tiered by prompt length",
+      "description": "Qwen3.7 Flash (21 Jul 2026): Qwen's lowest-cost tier, with a 1M-token context, image and video input and hybrid thinking on by default. Priced by prompt length: $0.03 / $0.13 per 1M up to 32K input, $0.10 / $0.40 up to 256K, and $0.20 / $0.80 beyond."
+    }
+  ],
+  "superseded": {
+    "qwen3.7-max": "qwen3.8-max"
   },
   "removed": [],
   "disabled": []

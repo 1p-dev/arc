@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { QWEN_OAUTH_MARKER } from "../../agents/model-auth-markers.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { registerProviders, requireProvider } from "./testkit.js";
 
@@ -558,10 +559,7 @@ describe("provider discovery contract", () => {
         baseUrl: "https://coding.dashscope.aliyuncs.com/v1",
         api: "openai-completions",
         apiKey: "modelstudio-key",
-        models: expect.arrayContaining([
-          expect.objectContaining({ id: "qwen3.5-plus" }),
-          expect.objectContaining({ id: "MiniMax-M2.5" }),
-        ]),
+        models: curatedRowsForProvider("modelstudio").map((row) => expect.objectContaining({ id: row.id })),
       },
     });
   });

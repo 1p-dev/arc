@@ -780,7 +780,7 @@ describe("onboard (non-interactive): provider auth", () => {
       expect(cfg.auth?.profiles?.["modelstudio:default"]?.provider).toBe("modelstudio");
       expect(cfg.auth?.profiles?.["modelstudio:default"]?.mode).toBe("api_key");
       expect(cfg.models?.providers?.modelstudio?.baseUrl).toBe("https://coding-intl.dashscope.aliyuncs.com/v1");
-      expect(cfg.agents?.defaults?.model?.primary).toBe("modelstudio/qwen3.5-plus");
+      expect(cfg.agents?.defaults?.model?.primary).toBe(realCatalogue.recommended("modelstudio").ref);
       await expectApiKeyProfile({
         profileId: "modelstudio:default",
         provider: "modelstudio",

@@ -1,0 +1,172 @@
+// Alibaba Cloud Model Studio (pay as you go). DashScope's OpenAI-compatible API for the International deployment, in
+// the Singapore region: https://dashscope-intl.aliyuncs.com/compatible-mode/v1, with a general Model Studio key
+// (`sk-...`). The Coding Plan is a separate provider (`modelstudio`, modelstudio.jsonc): "The two sets of API keys and
+// base URLs are not interchangeable. Do not mix them."
+// (https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions, updated 2026-09-22.)
+//
+// Region: these rows carry the Singapore (International) USD list price. Beijing and the Global deployment scope
+// publish different price lists, so they are not endpoints of this provider.
+// (https://www.alibabacloud.com/help/en/model-studio/model-pricing, "Last Updated: Sep 24, 2026".)
+//
+// Pricing, per 1M tokens: each model page's Singapore table. cacheRead is the implicit-cache price. Implicit caching
+// charges nothing to write, and the runtime sends no explicit cache_control, so cacheWrite is 0. The implicit cache is
+// "20% of the `input_token` unit price" except for the qwen3.8 series, which has its own printed price
+// (https://www.alibabacloud.com/help/en/model-studio/context-cache, updated 2026-09-18). The pricing page says it "only
+// shows the original pricing ... excluding any limited-time promotions"; these rows carry that list price.
+//
+// Windows: every row's model page gives "Context Window 1000000" and "Max Output Length 131072". Input is "Image",
+// "Text", "Video"; the catalogue's input kinds stop at text and image.
+//
+// Effort: every row is hybrid with thinking "enabled by default"
+// (https://www.alibabacloud.com/help/en/model-studio/deep-thinking, updated 2026-09-22), switched by the top-level
+// `enable_thinking` boolean. The modelstudio extension sets that wire shape for the host (pi's `qwen` thinking format),
+// so each row is a binary off/high pair. The qwen3.8 rows also take reasoning_effort low/medium/xhigh, but that needs
+// enable_thinking and reasoning_effort together, which the adapter does not send yet, so no level is offered for it.
+// The extension also replays reasoning_content on assistant turns: "When using qwen3.8-max/qwen3.8-flash,
+// preserve_thinking defaults to true. You must send back all historical reasoning_content" (Chat Completions
+// reference).
+//
+// Tool choice: "Qwen series models do not support setting `tool_choice` to `"required"`", and "Thinking mode models do
+// not support forcing a specific tool to be called"
+// (https://www.alibabacloud.com/help/en/model-studio/qwen-function-calling, updated 2026-09-21). So every row has
+// forcedToolChoice false.
+//
+// Tokenisers: Qwen's Qwen3.8 open-weight repos (Qwen3.8-27B, Qwen3.8-Flash-Next, Qwen3.8-2.4T-A95B) publish a
+// byte-identical tokenizer.json (LFS sha256 0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3), so the
+// 3.8 rows share "qwen". Qwen3.7 has no open weights to check, so its rows have their own family, "qwen3.7".
+//
+// Not curated: qwen3-max, qwen3-coder-plus and qwen3-coder-next retire at "2026-10-10 00:00:00 (UTC+08)"
+// (https://www.alibabacloud.com/en/notice/model_studio_notice_on_the_postponed_retirement_of_selected_legacy_models_7d0).
+// qwen3.8-max-prime is priced for China (Beijing) only.
+{
+  "provider": "modelstudio-api",
+  "models": [
+    // https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max (updated 2026-09-11), Singapore: Input 2, Output 6
+    // ("Non-Thinking and Thinking modes"), Input (Implicit Cache) 0.25. Function Calling, Structured Outputs and
+    // Context Caching: Supported. Released 2026-08-02 (https://www.alibabacloud.com/help/en/model-studio/newly-released-models).
+    // Since 2026-09-05 the id serves the 0902 snapshot, "billing items and pricing remaining unchanged"
+    // (https://www.alibabacloud.com/en/notice/model_studio_update_notice_for_qwen38max_models_863). A dated snapshot id
+    // (qwen3.8-max-0902) resolves to this row by prefix.
+    {
+      "id": "qwen3.8-max",
+      "name": "Qwen3.8 Max",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 2, "output": 6, "cacheRead": 0.25, "cacheWrite": 0 },
+      "tokenizerFamily": "qwen",
+      // A 2.4T-parameter MoE flagship, positioned by Alibaba for coding and agent work
+      // (https://www.alibabacloud.com/blog/qwen3-8-max-a-new-bar-for-coding-and-cowork_603421). No live probe on this
+      // box (no key).
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default.",
+      },
+      "releasedAt": "2026-08-02",
+      "tokenUsage": "high",
+      "tagline": "Alibaba's 2.4T flagship: 1M context, hybrid thinking",
+      "description": "Qwen3.8 Max (2 Aug 2026): Alibaba's 2.4-trillion-parameter MoE flagship, with a 1M-token context, image and video input and hybrid thinking that is on by default. Built for coding and long agent tasks. Singapore list price $2 in and $6 out per 1M tokens.",
+    },
+    // https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash (updated 2026-09-11), Singapore: Input 0.15,
+    // Output 0.47, Implicit Cache 0.016. Released 2026-08-26 (newly-released-models).
+    {
+      "id": "qwen3.8-flash",
+      "name": "Qwen3.8 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0 },
+      "tokenizerFamily": "qwen",
+      // The cost-efficient tier; no first-party agentic evidence was read, so it is held to the strict bar.
+      "capabilities": { "agentic": "limited" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default.",
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Qwen3.8's fast, low-cost tier with a 1M context",
+      "description": "Qwen3.8 Flash (26 Aug 2026): the cost-efficient tier of the Qwen3.8 line, with a 1M-token context, image and video input and hybrid thinking on by default. $0.15 in and $0.47 out per 1M tokens in Singapore.",
+    },
+    // https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus (updated 2026-09-20): "Currently equivalent to
+    // qwen3.7-plus-2026-05-26". Singapore list price: input <=256K 0.4, output 1.6, implicit cache 0.08; 256K to 1M
+    // 1.2 / 4.8 / 0.24. The row carries the first tier, which covers every window up to 256K. The pricing page shows a
+    // "Limited-time 20% off"; the row carries the list price. Released 2026-06-01.
+    {
+      "id": "qwen3.7-plus",
+      "name": "Qwen3.7 Plus",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0.4, "output": 1.6, "cacheRead": 0.08, "cacheWrite": 0 },
+      "tokenizerFamily": "qwen3.7",
+      // Alibaba's recommended model for its Coding Plan (the coding-tools subscription), so graded for the coding route.
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default.",
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "Qwen's balanced Plus tier, 1M context with vision",
+      "description": "Qwen3.7 Plus (1 Jun 2026): Qwen's balanced tier, with a 1M-token context, image and video input and hybrid thinking on by default. $0.40 in and $1.60 out per 1M tokens up to 256K input, and $1.20 / $4.80 beyond.",
+    },
+    // https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash (updated 2026-09-11): "Currently equivalent to
+    // qwen3.7-flash-2026-07-15". Singapore tiers: input <=32K 0.03 / output 0.13 / implicit 0.006; 32K to 256K 0.1 /
+    // 0.4 / 0.02; 256K to 1M 0.2 / 0.8 / 0.04. The row carries the 32K to 256K tier, because an agent turn's prompt
+    // (system prompt, tools, history) is routinely above 32K ({f3e} ruling M1, 2026-09-24). Released 2026-07-21.
+    {
+      "id": "qwen3.7-flash",
+      "name": "Qwen3.7 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0.1, "output": 0.4, "cacheRead": 0.02, "cacheWrite": 0 },
+      "tokenizerFamily": "qwen3.7",
+      // The cheapest tier; high-volume work rather than an agentic driver.
+      "capabilities": { "agentic": "limited" },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default.",
+      },
+      "releasedAt": "2026-07-21",
+      "tokenUsage": "low",
+      "tagline": "Qwen's cheapest tier, tiered by prompt length",
+      "description": "Qwen3.7 Flash (21 Jul 2026): Qwen's lowest-cost tier, with a 1M-token context, image and video input and hybrid thinking on by default. Priced by prompt length: $0.03 / $0.13 per 1M up to 32K input, $0.10 / $0.40 up to 256K, and $0.20 / $0.80 beyond.",
+    },
+  ],
+  "superseded": {
+    // https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max (updated 2026-09-20): Singapore Input 2.5, Output
+    // 7.5, implicit cache 0.5, 1M context, and the `qwen3.7-max` alias takes text only. qwen3.8-max costs less ($2 / $6
+    // / $0.25) with the same window and output cap, and adds image and video input, so it replaces it.
+    "qwen3.7-max": "qwen3.8-max",
+  },
+  "removed": [],
+  "disabled": [],
+}

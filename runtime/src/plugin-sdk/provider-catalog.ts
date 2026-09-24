@@ -19,11 +19,7 @@ export {
   buildKilocodeProviderWithDiscovery,
 } from "../../extensions/kilocode/provider-catalog.js";
 export { buildMinimaxPortalProvider, buildMinimaxProvider } from "../../extensions/minimax/provider-catalog.js";
-export {
-  MODELSTUDIO_BASE_URL,
-  MODELSTUDIO_DEFAULT_MODEL_ID,
-  buildModelStudioProvider,
-} from "../../extensions/modelstudio/provider-catalog.js";
+export { buildModelStudioProvider } from "../../extensions/modelstudio/provider-catalog.js";
 export { buildMoonshotProvider } from "../../extensions/moonshot/provider-catalog.js";
 export { buildNvidiaProvider } from "../../extensions/nvidia/provider-catalog.js";
 export { buildOpenAICodexProvider } from "../../extensions/openai/openai-codex-catalog.js";

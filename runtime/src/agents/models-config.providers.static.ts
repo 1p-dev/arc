@@ -9,8 +9,6 @@ export {
   buildKilocodeProvider,
   buildMinimaxPortalProvider,
   buildMinimaxProvider,
-  MODELSTUDIO_BASE_URL,
-  MODELSTUDIO_DEFAULT_MODEL_ID,
   buildModelStudioProvider,
   buildMoonshotProvider,
   buildNvidiaProvider,

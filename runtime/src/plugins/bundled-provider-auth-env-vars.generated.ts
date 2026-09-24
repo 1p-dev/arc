@@ -20,6 +20,7 @@ export const BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
   "minimax-portal": ["MINIMAX_OAUTH_TOKEN", "MINIMAX_API_KEY"],
   mistral: ["MISTRAL_API_KEY"],
   modelstudio: ["MODELSTUDIO_API_KEY"],
+  "modelstudio-api": ["DASHSCOPE_API_KEY"],
   moonshot: ["MOONSHOT_API_KEY"],
   nvidia: ["NVIDIA_API_KEY"],
   ollama: ["OLLAMA_API_KEY"],

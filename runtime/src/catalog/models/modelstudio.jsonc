@@ -1,0 +1,172 @@
+// Alibaba Cloud Model Studio Coding Plan (subscription). The plan's own OpenAI-compatible endpoints, international
+// https://coding-intl.dashscope.aliyuncs.com/v1 and China https://coding.dashscope.aliyuncs.com/v1, with a Coding Plan
+// key (`sk-sp-...`). It is billed from the plan, so every row costs 0. Pay-as-you-go keys and base URLs are a separate
+// provider (`modelstudio-api`): "The two sets of API keys and base URLs are not interchangeable. Do not mix them."
+// (https://www.alibabacloud.com/help/en/model-studio/coding-plan, "Last Updated: Sep 11, 2026".)
+//
+// This provider id kept its name when the pay-as-you-go surface moved out ({f3e} ruling Q6, 2026-09-24), because its
+// default endpoint and default key were always the Coding Plan's.
+//
+// Plan: Pro "$ 50/month" (China ¥200 a month). "Up to 6,000 requests per 5 hours", "Up to 45,000 requests per week",
+// "Up to 90,000 requests per month". Lite closed to new subscriptions on 2026-03-20 (the same page).
+//
+// Terms (the same page): "This plan is for interactive use in programming tools such as Claude Code, Qoder, Qoder CN,
+// and OpenClaw. Do not use the plan's API key for automated scripts, application backends, or other non-interactive
+// scenarios. Using the API key outside the permitted scope is a violation that may result in subscription suspension
+// or API key revocation." The China page says the same: "仅限在编程工具（如 Claude Code、Qoder、Qoder CN、OpenClaw
+// 等）中使用，禁止以 API 调用的形式用于自动化脚本、自定义应用程序后端或任何非交互式批量调用场景。"
+// (help.aliyun.com/zh/model-studio/coding-plan). The operator ruled to offer the plan anyway, with this note shown on
+// connect and in the provider panel (PLAN.md, billing caveats 1).
+//
+// Models: the plan page's "Recommended" list is qwen3.7-plus, qwen3.6-plus, kimi-k2.5, glm-5 and MiniMax-M2.5. Its
+// "More models" are qwen3.5-plus, qwen3-max-2026-01-23, qwen3-coder-next, qwen3-coder-plus and glm-4.7. No qwen3.8
+// model is on the plan.
+//
+// Windows: the Coding Plan FAQ's context table (https://www.alibabacloud.com/help/en/model-studio/coding-plan-faq,
+// updated 2026-09-11). The plan pages state no output cap, so each row's maxTokens is the value Alibaba's own OpenClaw
+// guide configures for the plan (https://www.alibabacloud.com/help/en/model-studio/openclaw, updated 2026-09-22).
+//
+// Effort: "Most Coding Plan models that support deep thinking have thinking mode enabled by default" (the FAQ, which
+// names qwen3.7-plus, qwen3.6-plus, kimi-k2.5, glm-5, glm-4.7 and qwen3-max-2026-01-23). The modelstudio extension
+// sends `enable_thinking` on this host, as Alibaba's Qwen Code setup does. qwen3.7-plus is hybrid, so it is a binary
+// off/high pair. For the third-party rows no page documents switching thinking off on this plan, so they offer no off.
+//
+// Tokenisers: qwen3.7 has no open weights to compare, so it has its own family. The third-party rows have row-specific
+// families, because nothing shows that Alibaba's copy tokenises exactly like its vendor's own rows. The exception is
+// MiniMax-M2.5: MiniMax's own M2.5 tokenizer.json is byte-identical to M2.7's, and M2.7 shares M3's vocabulary and
+// merges (https://huggingface.co/MiniMaxAI), so it names the "minimax" family.
+{
+  "provider": "modelstudio",
+  "account": {
+    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked.",
+  },
+  "models": [
+    // FAQ: "qwen3.7-plus | 1,000,000". OpenClaw guide: maxTokens 65536, input text and image. Hybrid thinking, on by
+    // default (https://www.alibabacloud.com/help/en/model-studio/deep-thinking). Released 2026-06-01
+    // (https://www.alibabacloud.com/help/en/model-studio/newly-released-models).
+    {
+      "id": "qwen3.7-plus",
+      "name": "Qwen3.7 Plus (Coding Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 65536,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "qwen3.7",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // "Qwen series models do not support setting `tool_choice` to `"required"`"
+      // (https://www.alibabacloud.com/help/en/model-studio/qwen-function-calling).
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default.",
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "Qwen3.7 Plus on the Coding Plan, the recommended pick",
+      "description": "Qwen3.7 Plus on Alibaba's Coding Plan: Qwen's balanced model, with a 1M-token context, image input and hybrid thinking, billed from the plan's request quota. The plan's terms restrict it to interactive use in coding tools.",
+    },
+    // FAQ: "kimi-k2.5 | 262,144". OpenClaw guide: maxTokens 16384, input text and image.
+    {
+      "id": "kimi-k2.5",
+      "name": "Kimi K2.5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "kimi-k2.5",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off.",
+      },
+      "tokenUsage": "average",
+      "tagline": "Moonshot's Kimi K2.5, served on Alibaba's Coding Plan",
+      "description": "Kimi K2.5 as served on Alibaba's Coding Plan: Moonshot AI's open coding model, with a 256K-token context and image input, billed from the plan's request quota.",
+    },
+    // FAQ: "glm-5 | 202,752". OpenClaw guide: maxTokens 16384, input text.
+    {
+      "id": "glm-5",
+      "name": "GLM-5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 202752,
+      "maxTokens": 16384,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "glm-5",
+      "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off.",
+      },
+      "tokenUsage": "average",
+      "tagline": "Z.AI's GLM-5, served on Alibaba's Coding Plan",
+      "description": "GLM-5 as served on Alibaba's Coding Plan: Z.AI's open agentic model, with a 200K-token context and text input, billed from the plan's request quota.",
+    },
+    // FAQ: "MiniMax-M2.5 | 196,608" (Alibaba's OpenClaw guide configures 204800; the FAQ's served figure is used).
+    // OpenClaw guide: maxTokens 131072, input text. MiniMax's own docs: "Thinking cannot be disabled for M2.x models"
+    // (https://platform.minimax.io/docs/api-reference/text-anthropic-api).
+    {
+      "id": "MiniMax-M2.5",
+      "name": "MiniMax M2.5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 196608,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "minimax",
+      "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off.",
+      },
+      "tokenUsage": "average",
+      "tagline": "MiniMax M2.5, served on Alibaba's Coding Plan",
+      "description": "MiniMax M2.5 as served on Alibaba's Coding Plan: MiniMax's agentic coding model, with a 196K-token context and always-on thinking, billed from the plan's request quota.",
+    },
+  ],
+  "superseded": {
+    // The plan's price is level, so the newer generation replaces an older one where it matches or adds capability.
+    // qwen3.7-plus has the same 1M context and image input as qwen3.6-plus and qwen3.5-plus (FAQ; the plan page marks
+    // all three "vision").
+    "qwen3.6-plus": "qwen3.7-plus",
+    "qwen3.5-plus": "qwen3.7-plus",
+    // Retiring at "2026-10-10 00:00:00 (UTC+08)"
+    // (https://www.alibabacloud.com/en/notice/model_studio_notice_on_the_postponed_retirement_of_selected_legacy_models_7d0),
+    // with no replacement named there. Alibaba's Qwen-Coder page (https://www.alibabacloud.com/help/en/model-studio/qwen-coder,
+    // updated 2026-09-22) says "推荐使用最新的通用模型替代 Qwen-Coder 模型" (use the latest general-purpose models in
+    // place of Qwen-Coder models). qwen3.7-plus beats
+    // each on context (1M against 262,144 for qwen3-max-2026-01-23 and qwen3-coder-next) and adds image input and
+    // thinking (the FAQ lists neither coder model as thinking).
+    "qwen3-max-2026-01-23": "qwen3.7-plus",
+    "qwen3-coder-plus": "qwen3.7-plus",
+    "qwen3-coder-next": "qwen3.7-plus",
+    // Also retiring 2026-10-10 (the same notice); glm-5 is its same-vendor successor on the plan, with the same
+    // 202,752 context.
+    "glm-4.7": "glm-5",
+    // Never on the plan. The pre-catalogue extension listed them here (the "qwen3.8-flash-next" id is Qwen's open-weight
+    // model on Hugging Face, not an API id), so a pin on them moves to the plan's recommended row.
+    "qwen3.8-max": "qwen3.7-plus",
+    "qwen3.8-flash-next": "qwen3.7-plus",
+  },
+  "removed": [],
+  "disabled": [],
+}
