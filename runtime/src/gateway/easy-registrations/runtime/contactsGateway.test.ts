@@ -200,6 +200,23 @@ describe("contacts.list for the People & agents tab", () => {
     });
   });
 
+  it("reads again just the ids a contacts.changed named, under the same filters, ignoring anything but ids", async () => {
+    seed();
+    const handlers = registerAndCapture();
+
+    expect(await ids(handlers, { ids: ["person-e", "agent-a", "nobody"] })).toEqual({
+      ids: ["agent-a", "person-e"],
+      total: 2,
+    });
+    // The page's filter holds: a person is not re-read onto an agents-only page.
+    expect(await ids(handlers, { ids: ["person-e", "agent-a"], isAgent: true })).toEqual({
+      ids: ["agent-a"],
+      total: 1,
+    });
+    expect(await ids(handlers, { ids: [42, "", "agent-d"] })).toEqual({ ids: ["agent-d"], total: 1 });
+    expect(await ids(handlers, { ids: [] })).toEqual({ ids: [], total: 0 });
+  });
+
   it("pages by limit and offset, counting every match on every page", async () => {
     seed();
     const handlers = registerAndCapture();

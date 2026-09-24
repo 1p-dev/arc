@@ -9,7 +9,13 @@ import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { RowAction } from "@/components/connections/RowAction";
 import { Input } from "@/components/ui/input";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
-import { contactsListPage, contactsRename } from "@/gateway/contactsApi";
+import {
+  applyChangedContacts,
+  contactsListPage,
+  contactsRename,
+  onContactsChanged,
+  type ContactsPageQuery,
+} from "@/gateway/contactsApi";
 import { useGateway } from "@/gateway/hooks";
 import { peerName, publicationName, type A2aPeerRow, type A2aPublicationRow } from "@/lib/a2a-connections";
 import {
@@ -78,6 +84,11 @@ const SELECT_CLASS =
  *
  * LAST CHANGED, NOT LAST SEEN. The directory keeps no last-seen time: a
  * speaker's later messages read it and write nothing. The sort says what it is.
+ *
+ * LIVE. `contacts.changed` names the contacts that changed anywhere (a rename
+ * on the Contacts page, a new face at ingress, a merge by an agent); the tab
+ * reads just those again under its own filters (`contacts.list` with `ids`),
+ * and reads the page again only when somebody new belongs on it.
  */
 export function PeopleSection({
   peerById,
@@ -108,12 +119,26 @@ export function PeopleSection({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestSeq = useRef(0);
+  // Bumped when a contacts.changed means the page itself must be read again.
+  const [pageReadSeq, setPageReadSeq] = useState(0);
 
   // As two strings, so the connection lists being read again (they poll) is
   // never a reason to read the page again.
   const connectionFilter = connectionFilterFor(connection, peerById);
   const filterChannel = connectionFilter?.channel;
   const filterPrefix = connectionFilter?.channelAddressPrefix;
+
+  // The page's filters, as the page read and a changed contact's re-read both ask.
+  const pageFilter: Omit<ContactsPageQuery, "limit" | "offset"> = {
+    listId: CONNECTIONS_CONTACT_LIST_ID,
+    query: query.trim() || undefined,
+    isAgent: kind === "all" ? undefined : kind === "agent",
+    connection: filterChannel ? { channel: filterChannel, channelAddressPrefix: filterPrefix } : undefined,
+    verified: verified === "all" ? undefined : verified === "verified",
+    sort,
+  };
+  const shownRef = useRef({ rows, loading, pageFilter });
+  shownRef.current = { rows, loading, pageFilter };
 
   useEffect(() => {
     const seq = ++requestSeq.current;
@@ -143,7 +168,39 @@ export function PeopleSection({
       .finally(() => {
         if (seq === requestSeq.current) setLoading(false);
       });
-  }, [gateway, query, kind, filterChannel, filterPrefix, verified, sort, page]);
+  }, [gateway, query, kind, filterChannel, filterPrefix, verified, sort, page, pageReadSeq]);
+
+  // A contact changed on the runtime (renamed anywhere, given a face, verified,
+  // merged, deleted, or somebody new filed): read again just those ids, under
+  // this page's filters, and fold them in. Only somebody new who belongs on the
+  // page reads the page again.
+  useEffect(
+    () =>
+      onContactsChanged(gateway, (ids) => {
+        const shown = shownRef.current;
+        if (shown.loading) {
+          // A page read already in flight may predate the change.
+          setPageReadSeq((seq) => seq + 1);
+          return;
+        }
+        const seq = requestSeq.current;
+        contactsListPage(gateway, { ...shown.pageFilter, ids: [...ids], limit: ids.size, offset: 0 })
+          .then((result) => {
+            if (seq !== requestSeq.current) return;
+            const applied = applyChangedContacts(shownRef.current.rows, ids, result.contacts);
+            if (applied.readPageAgain) {
+              setPageReadSeq((next) => next + 1);
+              return;
+            }
+            setRows(applied.rows);
+            if (applied.dropped > 0) setTotal((count) => Math.max(0, count - applied.dropped));
+          })
+          .catch(() => {
+            // The rows stand as they were read; the next change or page read corrects them.
+          });
+      }),
+    [gateway],
+  );
 
   // A connection this installation has, by what it calls it; public links by
   // what the roster calls the agent behind them. Only connections that can have

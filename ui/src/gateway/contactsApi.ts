@@ -32,6 +32,11 @@ export type ContactsPageQuery = {
   verified?: boolean;
   /** `updated`: the contact that changed most recently first. */
   sort?: "name" | "updated";
+  /**
+   * Only these contacts, under every filter above: the re-read of the ids a
+   * `contacts.changed` named (`rereadChangedContacts`).
+   */
+  ids?: readonly string[];
   limit: number;
   offset: number;
 };
@@ -52,6 +57,7 @@ export async function contactsListPage(gateway: GatewayClient, query: ContactsPa
       : {}),
     ...(query.verified === undefined ? {} : { verified: query.verified }),
     ...(query.sort ? { sort: query.sort } : {}),
+    ...(query.ids ? { ids: [...query.ids] } : {}),
   });
   const contacts = Array.isArray(data.contacts) ? data.contacts : [];
   return { contacts, total: typeof data.total === "number" ? data.total : contacts.length };
@@ -96,4 +102,59 @@ export async function sessionParticipantsGet(gateway: GatewayClient, sessionKey:
 export async function contactsMerge(gateway: GatewayClient, from: string, into: string): Promise<UiContact> {
   const data = await call<{ contact: UiContact }>(gateway, "contacts.merge", { from, into });
   return data.contact;
+}
+
+/**
+ * `contacts.changed { ids }`: the runtime's word that these contacts were
+ * created, edited, given a picture, verified, merged or deleted
+ * (`runtime/src/gateway/server/contacts-events.ts`). Ids only; a surface reads
+ * again just the contacts it shows.
+ */
+export const CONTACTS_CHANGED_EVENT = "contacts.changed";
+
+/** The ids a `contacts.changed` payload names; none for anything else. */
+export function readContactsChangedIds(payload: unknown): ReadonlySet<string> {
+  const ids = (payload as { ids?: unknown } | null)?.ids;
+  return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string" && id !== "") : []);
+}
+
+/** Call `handler` with the ids of each `contacts.changed`. Answers the unsubscribe. */
+export function onContactsChanged(
+  gateway: Pick<GatewayClient, "on">,
+  handler: (ids: ReadonlySet<string>) => void,
+): () => void {
+  return gateway.on(CONTACTS_CHANGED_EVENT, (payload) => {
+    const ids = readContactsChangedIds(payload);
+    if (ids.size > 0) handler(ids);
+  });
+}
+
+/**
+ * What a page showing `rows` does with the re-read of the ids an event named:
+ * each shown row the re-read returned is replaced by it, each shown row it did
+ * not return is dropped (deleted, merged away, or no longer matching the
+ * page's filters), and a returned contact the page did not show means the page
+ * itself must be read again (somebody new belongs on it). `dropped` is what to
+ * take off the page's total.
+ */
+export function applyChangedContacts<T extends { id: string }>(
+  rows: readonly T[],
+  changed: ReadonlySet<string>,
+  reread: readonly T[],
+): { rows: T[]; dropped: number; readPageAgain: boolean } {
+  const byId = new Map(reread.map((row) => [row.id, row]));
+  const shown = new Set(rows.map((row) => row.id));
+  const next: T[] = [];
+  let dropped = 0;
+  for (const row of rows) {
+    if (!changed.has(row.id)) {
+      next.push(row);
+      continue;
+    }
+    const fresh = byId.get(row.id);
+    if (fresh) next.push(fresh);
+    else dropped += 1;
+  }
+  const readPageAgain = reread.some((row) => !shown.has(row.id));
+  return { rows: next, dropped, readPageAgain };
 }

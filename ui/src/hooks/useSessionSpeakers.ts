@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { sessionParticipantsGet } from "@/gateway/contactsApi";
+import { onContactsChanged, sessionParticipantsGet } from "@/gateway/contactsApi";
 import { useGateway } from "@/gateway/hooks";
 import type { RawChatMessage } from "@/lib/message-converter";
 import { remoteSpeakerKey, speakerContactIndex, type RemoteSpeakerContact } from "@/lib/remoteContacts";
@@ -52,7 +52,9 @@ export type SessionSpeakers = {
  * already on screen when the last read went out: somebody new spoke, or
  * history arrived after the read; and when the runtime says the chat's
  * participants changed (`session.participants.changed`, somebody joined a
- * team room). Never a poll and never per message.
+ * team room); and when a contact the chat draws changed
+ * (`contacts.changed` naming one of them: renamed on the Contacts page, a new
+ * face, merged into somebody else). Never a poll and never per message.
  *
  * WHEN IT READS. A chat another instance started reads when it opens
  * (`readOnOpen`), because it is shared whoever has spoken yet. Any other chat
@@ -134,6 +136,23 @@ export function useSessionSpeakers(params: {
       setSpeakerReadSeq((seq) => seq + 1);
     });
   }, [gateway, active, sessionKey]);
+
+  // A contact this chat draws changed anywhere (`contacts.changed`, ids only):
+  // one more read, so a rename shows without a reload. A change to anybody
+  // else's contact costs this chat nothing.
+  const drawnRef = useRef<ReadonlyMap<string, RemoteSpeakerContact>>(NO_SPEAKERS);
+  drawnRef.current = speakers && speakers.sessionKey === sessionKey ? speakers.contacts : NO_SPEAKERS;
+  useEffect(() => {
+    if (!active) return;
+    return onContactsChanged(gateway, (ids) => {
+      for (const contact of drawnRef.current.values()) {
+        if (ids.has(contact.id)) {
+          setSpeakerReadSeq((seq) => seq + 1);
+          return;
+        }
+      }
+    });
+  }, [gateway, active]);
 
   // A speaker the chat has no participant for, and nobody asked about.
   useEffect(() => {

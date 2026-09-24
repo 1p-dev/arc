@@ -42,6 +42,7 @@ import {
 import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/ContactAvatarEditor";
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { notifyOperatorCardChanged } from "@/contexts/OperatorIdentityContext";
+import { applyChangedContacts, onContactsChanged } from "@/gateway/contactsApi";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { ContactMergeDialog } from "@/components/contacts/ContactMergeDialog";
 import { OperatorCardAgentFields, type OperatorCardFieldRefusal } from "@/components/contacts/OperatorCardAgentFields";
@@ -367,6 +368,77 @@ export default function Contacts() {
 
   useEffect(() => { refreshLists(); }, [refreshLists]);
   useEffect(() => { refreshContacts(); }, [refreshContacts]);
+
+  // A contact changed on the runtime (an agent renamed or merged it, a
+  // connection gave it a face, somebody new was filed): read just those ids
+  // again under this page's list, search and filter (`contacts.list` with
+  // `ids`), and fold them in; the page itself is read again only when somebody
+  // new belongs on it. The card and a linked contact read outside the list are
+  // read again by themselves.
+  const shownRef = useRef({
+    contactRows,
+    requestKey: contactsRequestKey,
+    requestListId,
+    search,
+    partyFilter,
+    loaded: loadedContactsRequestKey === contactsRequestKey && !loading,
+    operatorCardId: operatorCard?.id,
+    linkedContactId: linkedContact?.id,
+    refreshContacts,
+    refreshOperatorCard,
+  });
+  shownRef.current = {
+    contactRows,
+    requestKey: contactsRequestKey,
+    requestListId,
+    search,
+    partyFilter,
+    loaded: loadedContactsRequestKey === contactsRequestKey && !loading,
+    operatorCardId: operatorCard?.id,
+    linkedContactId: linkedContact?.id,
+    refreshContacts,
+    refreshOperatorCard,
+  };
+  useEffect(
+    () =>
+      onContactsChanged(gw, (ids) => {
+        const shown = shownRef.current;
+        if (shown.operatorCardId && ids.has(shown.operatorCardId)) void shown.refreshOperatorCard();
+        if (shown.linkedContactId && ids.has(shown.linkedContactId)) {
+          gwCall<{ contact: Contact }>(gw, "contacts.get", { id: shown.linkedContactId })
+            .then((data) => setLinkedContact(data.contact ?? null))
+            .catch(() => setLinkedContact(null));
+        }
+        if (!shown.requestListId) return;
+        if (!shown.loaded) {
+          // A read already in flight may predate the change.
+          void shown.refreshContacts();
+          return;
+        }
+        const requestedKey = shown.requestKey;
+        gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
+          listId: shown.requestListId,
+          query: shown.search || undefined,
+          ...(shown.partyFilter === "all" ? {} : { isAgent: shown.partyFilter === "agents" }),
+          ids: [...ids],
+          limit: ids.size,
+        })
+          .then((data) => {
+            if (activeContactsRequestKeyRef.current !== requestedKey) return;
+            const applied = applyChangedContacts(
+              shownRef.current.contactRows,
+              ids,
+              Array.isArray(data.contacts) ? data.contacts : [],
+            );
+            if (applied.readPageAgain) void shownRef.current.refreshContacts();
+            else setContactRows(applied.rows);
+          })
+          .catch(() => {
+            // The page stands as it was read; the next change or read corrects it.
+          });
+      }),
+    [gw],
+  );
 
   useEffect(() => {
     if (!projectScopeReady || !projectsEnabled || gw.status !== "connected" || lists.length === 0) return;
@@ -828,6 +900,36 @@ function ContactEditor({
   const [isAgent, setIsAgent] = useState(contact.isAgent === true);
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
   const [tagsInput, setTagsInput] = useState((contact.tags ?? []).join(", "));
+  // The details as last read. The contact is read again while the editor is
+  // open (`contacts.changed`: an agent or another tab renamed it), so a fresh
+  // read is taken up at render time for each draft nobody touched, and a save
+  // after somebody else's rename never writes the old name back. An edited
+  // draft stays the operator's.
+  const incomingMeta = {
+    displayName: contact.displayName,
+    description: contact.description ?? "",
+    kind: contact.kind,
+    isAgent: contact.isAgent === true,
+    isPrimary: contact.isPrimary,
+    tagsInput: (contact.tags ?? []).join(", "),
+  };
+  const [metaBase, setMetaBase] = useState(incomingMeta);
+  if (
+    metaBase.displayName !== incomingMeta.displayName ||
+    metaBase.description !== incomingMeta.description ||
+    metaBase.kind !== incomingMeta.kind ||
+    metaBase.isAgent !== incomingMeta.isAgent ||
+    metaBase.isPrimary !== incomingMeta.isPrimary ||
+    metaBase.tagsInput !== incomingMeta.tagsInput
+  ) {
+    setMetaBase(incomingMeta);
+    if (displayName === metaBase.displayName) setDisplayName(incomingMeta.displayName);
+    if (description === metaBase.description) setDescription(incomingMeta.description);
+    if (kind === metaBase.kind) setKind(incomingMeta.kind);
+    if (isAgent === metaBase.isAgent) setIsAgent(incomingMeta.isAgent);
+    if (isPrimary === metaBase.isPrimary) setIsPrimary(incomingMeta.isPrimary);
+    if (tagsInput === metaBase.tagsInput) setTagsInput(incomingMeta.tagsInput);
+  }
   // The operator card's fields for agents. `cardBase` is what the drafts were
   // read from. Agents write these too, so a fresh read of the card is taken up
   // at render time (ui/AGENTS.md) for each field whose draft is untouched, and

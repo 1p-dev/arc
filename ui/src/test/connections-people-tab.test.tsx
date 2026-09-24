@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,16 +10,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * with the total of the same predicate.
  *
  * What is pinned is the cost as much as the rows: one `contacts.list` call per
- * page or filter, nothing per row, and a rename that updates its own row
- * without reading the page again.
+ * page or filter, nothing per row, a rename that updates its own row
+ * without reading the page again, and a `contacts.changed` that reads again
+ * only the ids it names.
  */
 
 const h = vi.hoisted(() => {
   const request = vi.fn();
+  const handlers = new Map<string, Set<(payload: unknown) => void>>();
+  const on = (event: string, handler: (payload: unknown) => void) => {
+    const set = handlers.get(event) ?? new Set();
+    set.add(handler);
+    handlers.set(event, set);
+    return () => set.delete(handler);
+  };
+  const emit = (event: string, payload: unknown) => {
+    for (const handler of handlers.get(event) ?? []) handler(payload);
+  };
   // One client for the life of the page, as the real context gives.
   return {
     request,
-    gateway: { request },
+    handlers,
+    emit,
+    gateway: { request, on },
     search: "",
     toastError: vi.fn(),
     roster: [] as Array<{ id: string; name?: string; identity?: { name?: string } }>,
@@ -90,6 +103,10 @@ function answer(method: string, params: Record<string, unknown>) {
       const needle = params.query.toLowerCase();
       matched = matched.filter((row) => row.displayName.toLowerCase().includes(needle));
     }
+    if (Array.isArray(params.ids)) {
+      const ids = new Set(params.ids);
+      matched = matched.filter((row) => ids.has(row.id));
+    }
     const offset = Number(params.offset ?? 0);
     const limit = Number(params.limit ?? 100);
     return Promise.resolve({ ok: true, payload: { contacts: matched.slice(offset, offset + limit), total: matched.length } });
@@ -130,6 +147,7 @@ function contactRow(id: string): HTMLElement {
 }
 
 beforeEach(() => {
+  h.handlers.clear();
   h.request.mockReset();
   h.request.mockImplementation(answer);
   h.search = "";
@@ -298,5 +316,75 @@ describe("People & agents", () => {
     await screen.findByText("Betsy (of Max)");
     expect(screen.queryByText("Speaker 01")).toBeNull();
     expect(listCalls()).toEqual([expect.objectContaining({ query: "betsy", offset: 0 })]);
+  });
+
+  describe("live: contacts.changed", () => {
+    it("reads again just the ids it names, under the tab's filters, and redraws them without reading the page", async () => {
+      rows = [remote(1), remote(2), remote(3)];
+      renderTab();
+      await screen.findByText("Speaker 02");
+      expect(listCalls()).toHaveLength(1);
+
+      // Renamed on the Contacts page, in another tab.
+      rows[1] = { ...rows[1], displayName: "Betsy (of Max)" };
+      act(() => h.emit("contacts.changed", { ids: ["contact_02", "contact_elsewhere"] }));
+
+      await within(contactRow("contact_02")).findByText("Betsy (of Max)");
+      expect(listCalls()).toHaveLength(2);
+      expect(listCalls()[1]).toEqual({
+        listId: "list_connections",
+        sort: "name",
+        ids: ["contact_02", "contact_elsewhere"],
+        limit: 2,
+        offset: 0,
+      });
+      expect(screen.getByText("Speaker 01")).toBeInTheDocument();
+    });
+
+    it("drops a contact merged away or deleted, and one that no longer matches the filters", async () => {
+      rows = [remote(1), remote(2, { isAgent: true }), remote(3)];
+      renderTab();
+      await screen.findByText("Speaker 03");
+
+      rows = rows.filter((row) => row.id !== "contact_03");
+      act(() => h.emit("contacts.changed", { ids: ["contact_03"] }));
+      await waitFor(() => expect(screen.queryByText("Speaker 03")).toBeNull());
+      expect(listCalls()).toHaveLength(2);
+
+      fireEvent.change(screen.getByRole("combobox", { name: "Agents or people" }), { target: { value: "person" } });
+      await waitFor(() => expect(screen.queryByText("Speaker 02")).toBeNull());
+      rows[0] = { ...rows[0], isAgent: true };
+      act(() => h.emit("contacts.changed", { ids: ["contact_01"] }));
+      await waitFor(() => expect(screen.queryByText("Speaker 01")).toBeNull());
+      expect(listCalls().at(-1)).toMatchObject({ isAgent: false, ids: ["contact_01"] });
+    });
+
+    it("reads the page again only when somebody new belongs on it", async () => {
+      rows = [remote(1)];
+      renderTab();
+      await screen.findByText("Speaker 01");
+
+      // Filed at ingress: not shown, and matches the tab.
+      rows.push(remote(2));
+      act(() => h.emit("contacts.changed", { ids: ["contact_02"] }));
+      await screen.findByText("Speaker 02");
+      expect(listCalls()).toHaveLength(3);
+      expect(listCalls()[2]).toEqual({ listId: "list_connections", limit: PEOPLE_PAGE_SIZE, offset: 0, sort: "name" });
+
+      // Somebody in another list: one re-read that finds nobody, and no page read.
+      act(() => h.emit("contacts.changed", { ids: ["contact_main_list"] }));
+      await waitFor(() => expect(listCalls()).toHaveLength(4));
+      await Promise.resolve();
+      expect(listCalls()).toHaveLength(4);
+    });
+
+    it("stops listening when the tab closes", async () => {
+      rows = [remote(1)];
+      const { unmount } = renderTab();
+      await screen.findByText("Speaker 01");
+      expect(h.handlers.get("contacts.changed")?.size).toBe(1);
+      unmount();
+      expect(h.handlers.get("contacts.changed")?.size ?? 0).toBe(0);
+    });
   });
 });

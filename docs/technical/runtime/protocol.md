@@ -101,6 +101,8 @@ Two optional fields help a client reason about ordering. `seq` is a counter incr
 
 One event is gated on having asked for it rather than on a subscription or a scope. `instance.overview.changed` reaches an operator as an ordinary broadcast (guarded at READ scope), and reaches a node only once that node has called `instance.overview` on its current connection via the per-watcher fan-out.
 
+Two events say only WHAT changed and leave the reading to the client. `session.participants.changed { sessionKey }` goes to the connections subscribed to that chat's messages, which read `session.participants.get` again. `contacts.changed { ids }` goes to every operator connection with the write scope, coalesced for 200 ms and never more than 500 ids a frame, whenever the contacts store creates, edits, re-pictures, verifies, merges or deletes a contact; a page reads again only the contacts it shows, through `contacts.list` with `ids`.
+
 Backpressure is enforced per connection. A client whose send buffer passes the 50 MiB ceiling is skipped for events marked droppable (`tick` is one) and otherwise closed with code 1008 and the reason `slow consumer`.
 
 ## Where the request and response model leaks

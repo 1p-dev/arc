@@ -27,7 +27,7 @@ Somebody who reached an agent here from another installation or a public link is
 
 ## Acting on this page
 
-The `contacts-manage` skill carries the contact tools (add a contact, find one, edit details, build and manage lists) and the rules for using them. The page reflects what those tools change, so prefer doing the edit over describing it.
+The `contacts-manage` skill carries the contact tools (add a contact, find one, edit details, build and manage lists) and the rules for using them. The page reflects what those tools change as it happens, with no reload, and an editor the operator has open takes up the change for every field they have not touched, so prefer doing the edit over describing it.
 
 The operator can see the directory, so do not recite it: answer "who do I have for X", "add Jane's WhatsApp", "make a list of the sales team", and act.
 

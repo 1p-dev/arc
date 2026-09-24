@@ -29,6 +29,7 @@ import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { CONTACTS_CHANGED_MAX_IDS, emitContactsChanged } from "./contact-events.js";
 import { CONTACT_HANDLE_PATTERN, issueContactHandle } from "./contact-handle.js";
 import {
   type Contact,
@@ -302,8 +303,14 @@ function handleOf(row: Row): string {
   }
   const db = getDb();
   const id = String(row.id);
-  db.prepare("UPDATE contacts SET handle = ? WHERE id = ? AND handle IS NULL").run(issueContactHandle(db), id);
+  const issued = db
+    .prepare("UPDATE contacts SET handle = ? WHERE id = ? AND handle IS NULL")
+    .run(issueContactHandle(db), id);
   const stored = db.prepare("SELECT handle FROM contacts WHERE id = ?").get(id) as { handle?: unknown } | undefined;
+  if (Number(issued.changes) > 0) {
+    // Only the reader that issued it: a page that shows the contact shows the handle.
+    emitContactsChanged([id]);
+  }
   return typeof stored?.handle === "string" ? stored.handle : "";
 }
 
@@ -401,6 +408,7 @@ export function createContact(input: CreateContactInput): Contact {
   if (!created) {
     throw new Error(`createContact: row ${id} not visible after insert`);
   }
+  emitContactsChanged([id]);
   return created;
 }
 
@@ -557,6 +565,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
       .prepare(`UPDATE contacts SET listId = ? WHERE mergedInto = ?`)
       .run(...sqlParams(next.listId, liveId));
   }
+  emitContactsChanged([liveId]);
   return getContact(liveId);
 }
 
@@ -598,6 +607,7 @@ export function deleteContact(id: string): boolean {
     for (const row of uploaded) {
       void removeA2aSharedAvatar(contactAvatarKey(String(row.id))).catch(() => undefined);
     }
+    emitContactsChanged([liveId, ...tombstones.map((row) => String(row.id))]);
   }
   return removed;
 }
@@ -744,6 +754,12 @@ export interface ListContactsFilter {
   /** Contacts with (true) or without (false) a verified channel row. */
   verified?: boolean;
   /**
+   * Only these contacts (row ids), still subject to every other filter: how a
+   * page reads again just the contacts `contacts.changed` named. A merged or
+   * deleted id matches nothing, which is how the page learns to drop it.
+   */
+  ids?: readonly string[];
+  /**
    * `name` (the default): primary first, then by name. `updated`: the contact
    * changed most recently first. There is no last-seen column: a speaker's
    * later messages read the directory and write nothing, so `updated` is when
@@ -754,6 +770,9 @@ export interface ListContactsFilter {
   limit?: number;
   offset?: number;
 }
+
+/** The most ids one `ids` filter reads: what one `contacts.changed` frame names. */
+export const CONTACT_IDS_FILTER_MAX = CONTACTS_CHANGED_MAX_IDS;
 
 /**
  * Build the shared WHERE clause for listContacts / countContacts so the
@@ -808,6 +827,13 @@ function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: un
     clauses.push(
       `${filter.verified ? "" : "NOT "}EXISTS (SELECT 1 FROM contact_channels cv WHERE cv.contactId = contacts.id AND cv.verified = 1)`,
     );
+  }
+  if (filter.ids) {
+    // Bounded by the caller (`contacts.list` takes at most a page); an empty
+    // list matches nothing rather than everything.
+    const ids = [...new Set(filter.ids)].slice(0, CONTACT_IDS_FILTER_MAX);
+    clauses.push(ids.length ? `id IN (${ids.map(() => "?").join(", ")})` : "0");
+    args.push(...ids);
   }
   return { clauses, args };
 }
@@ -1019,6 +1045,7 @@ export function addChannel(input: AddChannelInput): ContactChannel {
   if (!created) {
     throw new Error(`addChannel: row ${id} not visible after insert`);
   }
+  emitContactsChanged([contactId]);
   return created;
 }
 
@@ -1093,12 +1120,18 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
     }
     throw err;
   }
+  emitContactsChanged([current.contactId]);
   return getChannel(id);
 }
 
 export function deleteChannel(id: string): boolean {
+  const held = getDb().prepare("SELECT contactId FROM contact_channels WHERE id = ?").get(id) as Row | undefined;
   const result = getDb().prepare("DELETE FROM contact_channels WHERE id = ?").run(id);
-  return Number(result.changes) > 0;
+  const removed = Number(result.changes) > 0;
+  if (removed) {
+    emitContactsChanged([textFromUnknown(held?.contactId ?? "")]);
+  }
+  return removed;
 }
 
 export function getChannel(id: string): ContactChannel | null {
@@ -1286,10 +1319,12 @@ function ensureConnectionsListInTx(now: string): boolean {
  * back, and answered by a re-read.
  */
 export async function ensureChannelContact(input: EnsureChannelContactInput): Promise<EnsureChannelContactResult> {
-  const { result, listCreated } = await runOrchestrationWrite(
+  const { result, listCreated, changed } = await runOrchestrationWrite(
     (): {
       result: EnsureChannelContactResult;
       listCreated: boolean;
+      /** The contact or its channel was written: created, upgraded or re-keyed. */
+      changed: boolean;
     } => {
       const db = getDb();
       // Taken first and alone, so a busy failure has written nothing and the
@@ -1314,6 +1349,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
               rekeyed: false,
             },
             listCreated: false,
+            changed: upgrade,
           };
         }
         const earlier = input.rekeyFrom ? readChannelContactRef(input.channel, input.rekeyFrom) : null;
@@ -1350,6 +1386,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
               rekeyed: true,
             },
             listCreated: false,
+            changed: true,
           };
         }
         const listCreated = ensureConnectionsListInTx(now);
@@ -1407,13 +1444,14 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             rekeyed: false,
           },
           listCreated,
+          changed: true,
         };
       } catch (err) {
         db.exec("ROLLBACK");
         if (isUniqueViolation(err)) {
           const winner = readChannelContactRef(input.channel, input.address);
           if (winner) {
-            return { result: { ...winner, created: false, rekeyed: false }, listCreated: false };
+            return { result: { ...winner, created: false, rekeyed: false }, listCreated: false, changed: false };
           }
         }
         throw err;
@@ -1429,6 +1467,9 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
     } catch {
       // Best effort, see above.
     }
+  }
+  if (changed) {
+    emitContactsChanged([result.contactId]);
   }
   return result;
 }
@@ -1457,7 +1498,7 @@ export async function setContactAvatarRef(contactId: string, avatarRef: string):
   if (!ref) {
     return false;
   }
-  return await runOrchestrationWrite(() => {
+  const changed = await runOrchestrationWrite(() => {
     const result = getDb()
       .prepare(
         `UPDATE contacts SET avatarRef = ?, avatarSource = 'peer'
@@ -1466,6 +1507,10 @@ export async function setContactAvatarRef(contactId: string, avatarRef: string):
       .run(...sqlParams(ref, contactId, ref));
     return Number(result.changes) > 0;
   });
+  if (changed) {
+    emitContactsChanged([contactId]);
+  }
+  return changed;
 }
 
 /**
@@ -1484,7 +1529,11 @@ export function setOperatorContactAvatarRef(contactId: string, avatarRef: string
   const result = getDb()
     .prepare("UPDATE contacts SET avatarRef = ?, avatarSource = 'operator', updatedAt = ? WHERE id = ?")
     .run(...sqlParams(ref, nowIso(), contactId));
-  return Number(result.changes) > 0 ? getContact(contactId) : null;
+  if (Number(result.changes) === 0) {
+    return null;
+  }
+  emitContactsChanged([contactId]);
+  return getContact(contactId);
 }
 
 /**
@@ -1495,11 +1544,14 @@ export function setOperatorContactAvatarRef(contactId: string, avatarRef: string
  * @returns the contact as it now is, or null when there is no such contact.
  */
 export function clearOperatorContactAvatarRef(contactId: string): Contact | null {
-  getDb()
+  const result = getDb()
     .prepare(
       "UPDATE contacts SET avatarRef = NULL, avatarSource = NULL, updatedAt = ? WHERE id = ? AND avatarSource = 'operator'",
     )
     .run(...sqlParams(nowIso(), contactId));
+  if (Number(result.changes) > 0) {
+    emitContactsChanged([contactId]);
+  }
   return getContact(contactId);
 }
 
@@ -1612,7 +1664,14 @@ function tagsOf(row: Row): string[] {
 export async function mergeContacts(params: { from: string; into: string; by: string }): Promise<MergeContactsResult> {
   const outcome = await runOrchestrationWrite(
     ():
-      | { ok: true; intoId: string; movedChannels: number; droppedChannels: number; orphanedUpload: string | null }
+      | {
+          ok: true;
+          fromId: string;
+          intoId: string;
+          movedChannels: number;
+          droppedChannels: number;
+          orphanedUpload: string | null;
+        }
       | MergeRefusedSignal => {
       const db = getDb();
       db.exec("BEGIN IMMEDIATE");
@@ -1637,6 +1696,8 @@ export async function mergeContacts(params: { from: string; into: string; by: st
     // The operator's upload of `from` that `into` did not take is nobody's now.
     void removeA2aSharedAvatar(contactAvatarKey(outcome.orphanedUpload)).catch(() => undefined);
   }
+  // Both sides: a page showing `from` drops it, one showing `into` reads it again.
+  emitContactsChanged([outcome.fromId, outcome.intoId]);
   const contact = getContact(outcome.intoId);
   if (!contact) {
     throw new Error(`mergeContacts: ${outcome.intoId} not visible after merge`);
@@ -1653,7 +1714,14 @@ function mergeInTx(
   db: ReturnType<typeof getDb>,
   params: { from: string; into: string; by: string },
 ):
-  | { ok: true; intoId: string; movedChannels: number; droppedChannels: number; orphanedUpload: string | null }
+  | {
+      ok: true;
+      fromId: string;
+      intoId: string;
+      movedChannels: number;
+      droppedChannels: number;
+      orphanedUpload: string | null;
+    }
   | MergeRefusedSignal {
   const from = readContactRowByRef(params.from);
   const into = readContactRowByRef(params.into);
@@ -1802,7 +1870,7 @@ function mergeInTx(
   db.prepare("UPDATE contacts SET mergedInto = ?, listId = ? WHERE mergedInto = ?").run(
     ...sqlParams(intoId, intoListId, fromId),
   );
-  return { ok: true, intoId, movedChannels, droppedChannels, orphanedUpload };
+  return { ok: true, fromId, intoId, movedChannels, droppedChannels, orphanedUpload };
 }
 
 // ---------------------------------------------------------------------------

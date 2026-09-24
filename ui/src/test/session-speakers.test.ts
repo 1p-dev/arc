@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RawChatMessage } from "@/lib/message-converter";
@@ -12,17 +12,30 @@ import { remoteSpeakerKey } from "@/lib/remoteContacts";
  * gateway nothing.
  */
 
-const participantsRead = vi.hoisted(() => ({ request: vi.fn(), participants: [] as unknown[] }));
+const participantsRead = vi.hoisted(() => ({
+  request: vi.fn(),
+  participants: [] as unknown[],
+  handlers: new Map<string, Set<(payload: unknown) => void>>(),
+}));
 
 vi.mock("@/gateway/hooks", () => {
   const gateway = {
     status: "connected",
     onStatus: () => () => {},
     request: participantsRead.request,
-    on: () => () => {},
+    on: (event: string, handler: (payload: unknown) => void) => {
+      const set = participantsRead.handlers.get(event) ?? new Set();
+      set.add(handler);
+      participantsRead.handlers.set(event, set);
+      return () => set.delete(handler);
+    },
   };
   return { useGateway: () => gateway };
 });
+
+function emit(event: string, payload: unknown) {
+  for (const handler of participantsRead.handlers.get(event) ?? []) handler(payload);
+}
 
 import { useSessionSpeakers } from "@/hooks/useSessionSpeakers";
 
@@ -45,6 +58,7 @@ function chat(initial: RawChatMessage[]) {
 }
 
 beforeEach(() => {
+  participantsRead.handlers.clear();
   participantsRead.request.mockReset();
   participantsRead.participants = [];
   participantsRead.request.mockImplementation(async (method: string) =>
@@ -88,5 +102,31 @@ describe("an ordinary chat's speakers", () => {
     renderHook(() => useSessionSpeakers({ enabled: false, sessionKey: CHAT, messages: [HARNESS_ROW], readOnOpen: false }));
     await Promise.resolve();
     expect(participantCalls()).toHaveLength(0);
+  });
+});
+
+describe("a drawn contact changing anywhere", () => {
+  const LAPTOP = { id: "contact_laptop", listId: "list_connections", displayName: "Laptop harness", isAgent: true, verified: true };
+
+  it("reads the participants again when contacts.changed names a contact the chat draws, and not for anybody else", async () => {
+    participantsRead.participants = [{ ...HARNESS, conversation: "c0ffee", contact: LAPTOP }];
+    const { result } = chat([OPERATOR_ROW, HARNESS_ROW]);
+    await waitFor(() =>
+      expect(result.current.contacts.get(remoteSpeakerKey(HARNESS))?.displayName).toBe("Laptop harness"),
+    );
+    expect(participantCalls()).toHaveLength(1);
+
+    // Somebody the chat does not draw: nothing is read.
+    act(() => emit("contacts.changed", { ids: ["contact_someone_else"] }));
+    await Promise.resolve();
+    expect(participantCalls()).toHaveLength(1);
+
+    // Renamed on the Contacts page: one more read, and the chat draws the new name.
+    participantsRead.participants = [{ ...HARNESS, conversation: "c0ffee", contact: { ...LAPTOP, displayName: "Work laptop" } }];
+    act(() => emit("contacts.changed", { ids: ["contact_someone_else", "contact_laptop"] }));
+    await waitFor(() =>
+      expect(result.current.contacts.get(remoteSpeakerKey(HARNESS))?.displayName).toBe("Work laptop"),
+    );
+    expect(participantCalls()).toHaveLength(2);
   });
 });
