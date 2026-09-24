@@ -31,6 +31,7 @@ A thin map for making or processing any media asset -- image, video, motion grap
 | Extract frames / clips / thumbnails from a video file | `video-frames` |
 | Find a GIF or pull stills from one | `gifgrep` |
 | Speak text as inline audio in chat | `audio-respond` |
+| Narration or a voiceover where delivery matters (emphasis, emotion, an accented voice) | `voiceover` |
 | Offline / local text-to-speech file | `sherpa-onnx-tts` |
 | Visualise audio as a spectrogram image | `songsee` |
 

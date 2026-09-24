@@ -1,7 +1,7 @@
 ---
 name: audio-respond
-description: "Speak through audio_say: an inline audio reply in webchat, or a narration or voiceover file where delivery matters. Use when asked to say, read out, pronounce, narrate or voice something. No TTS credential: load voice-setup. Never oc_tts for webchat."
-tags: [audio, tts, speak, voice, say, read-aloud, pronounce, audio_say, webchat, player, speech, narration, voiceover, elevenlabs, eleven_v3, audio-tags]
+description: "Reply with inline audio in webchat through the audio_say tool, which renders as a compact player. Use when asked to say it, read this out, pronounce or speak that. Narration or voiceover: voiceover. No TTS credential: voice-setup. Never oc_tts for webchat."
+tags: [audio, tts, speak, voice, say, read-aloud, pronounce, audio_say, webchat, player, speech]
 metadata:
   easy:
     emoji: "🔊"
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Inline Audio Reply
 
-For audio you want the operator to hear **inside the chat bubble**, and for narration or voiceover files, use `audio_say`. It renders an MP3 from text, saves it to the workspace, and returns media metadata that the web UI consumes automatically. The tool result, not model-written HTML, is the authority for when the player appears.
+For audio you want the operator to hear **inside the chat bubble**, use `audio_say`. It renders an MP3 from text, saves it to the workspace, and returns media metadata that the web UI consumes automatically. The tool result, not model-written HTML, is the authority for when the player appears.
 
 ## Speak-back mode
 
@@ -34,7 +34,7 @@ Speak-back mode. Do not call `skills_load` or `tools_load` for them.
   ambience-style response for a casual chat.
 - You want a short voice clip embedded in your normal text reply -- not a
   live voice call.
-- A narration or voiceover: see *Narration and delivery* below.
+- A narration or voiceover: load `voiceover`.
 
 ## When NOT to use this
 
@@ -93,21 +93,9 @@ If the tool returns `error: no_credential`, no TTS provider key is configured. D
 
 Once `voice_setup` reports `validated: true`, retry `audio_say` with the original text.
 
-### 3. Narration and delivery
+### 3. Narration and voiceover
 
-The default model is the agent's fast reply model (ElevenLabs Flash), right for replies where latency matters. When delivery matters (narration, voiceover, emphasis, emotion), pass `model: "narration"`: the agent's narration model, `eleven_v3` on ElevenLabs unless voice setup names another. v3 is slower and costs twice Flash per character.
-
-Before writing a voiceover script, read the provider's current prompting guide for the exact model: context7 `/websites/elevenlabs_io`, or <https://elevenlabs.io/docs/best-practices/prompting/eleven-v3.md>. Syntax differs per model and changes, so the guide is the reference. What stays true:
-
-- v3 takes direction from the text: an audio tag right before the words it shapes (`[whispers] I never knew.`), capitals for stress (`for YOUR neighbourhood`), an ellipsis for a weighted pause. It ignores SSML `<break>`. A tag the guide does not show is a guess that can leave audible gaps.
-- Flash, Turbo and Multilingual v2 take no audio tags; pause with `<break time="0.35s" />`. Capitals did nothing audible on Flash.
-- `stability` is v3's main setting: lower is more expressive, and Robust (1) follows the least direction.
-- A rejected take is rendered again with a changed script or one changed setting, never pitch-shifted, stretched or boosted afterwards.
-- For a cloned or accented voice, check `voice_setup get_voice` `verifiedLanguages` before a v3 narration and render one short line first. Professional Voice Clones are not fully optimised for v3; if the accent drifts, try `eleven_multilingual_v2` or change one setting at a time.
-- The result names the `model` and the `voiceSettings` sent; anything unlisted was the voice's own (`get_voice` shows it). Reuse an approved take's model and settings for the rest of the script.
-- One call takes up to 4000 characters and bills per character. Agree a long script first, then render a section per call, so a rejected take costs only its section. Pass `filename` when another tool will use the file.
-
-Record a new provider lesson with `save_memory({ skill: "audio-respond", lesson })`.
+Narration or a voiceover file where delivery matters (emphasis, emotion, an accented voice) renders through `audio_say`'s narration route: load `voiceover` first.
 
 ### 4. Voice selection (when it matters)
 
