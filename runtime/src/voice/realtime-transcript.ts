@@ -10,9 +10,17 @@
  * Only a live fast-voice call on this exact attempt may write, so a stale or
  * forged line from the tunnel cannot land in a chat. Each line carries the
  * voice-bot's sequence number, which makes a retry append once.
+ *
+ * Every row carries a remote live voice record (`remote-live-voice.ts`): who
+ * spoke, the provider and model that served the call, and when the line began
+ * as the model reads times. The UI draws the voice model's rows as that
+ * provider, and the model's copy heads each line with the speaker and time,
+ * after a reload as much as live.
  */
 
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
+import { formatAgentRequestTime } from "../agents/current-time.js";
+import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
@@ -20,6 +28,7 @@ import {
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { indexTranscriptMessage } from "../sessions/session-index-message.js";
+import { type RemoteLiveVoiceRecord, remoteLiveVoiceOf } from "./remote-live-voice.js";
 import { getVoiceSession } from "./sessions.js";
 
 const log = createSubsystemLogger("voice");
@@ -32,7 +41,22 @@ export type RealtimeTranscriptLine = {
   text: string;
   /** The voice-bot's per-call order number for this line. */
   seq: number;
+  /** When the line began (ms since the epoch): the caller starting to speak, or the reply starting. */
+  at?: number;
 };
+
+/** The earliest a line may be dated before it arrives; anything older is the voice-bot's clock, not the call. */
+const MAX_LINE_AGE_MS = 10 * 60_000;
+/** How far ahead of the gateway the voice-bot's clock may run; such a time is read as now. */
+const MAX_CLOCK_LEAD_MS = 5_000;
+
+/** When the line began, if the voice-bot's time is plausible; else now. */
+function lineTime(at: unknown, now: number): number {
+  if (typeof at !== "number" || !Number.isFinite(at) || at > now + MAX_CLOCK_LEAD_MS || now - at > MAX_LINE_AGE_MS) {
+    return now;
+  }
+  return Math.min(Math.floor(at), now);
+}
 
 export type RealtimeTranscriptResult =
   | { status: "appended"; messageId?: string }
@@ -53,7 +77,8 @@ export function appendRealtimeVoiceTranscript(line: RealtimeTranscriptLine): Rea
     };
   }
   const call = getVoiceSession({ sessionKey: line.sessionKey, callId: line.callId, instanceId: line.instanceId });
-  if (!call?.realtimeMode) {
+  const remote = call ? remoteLiveVoiceOf(call) : undefined;
+  if (!call || !remote) {
     return { status: "refused", reason: "not_realtime_call", detail: "no live fast-voice call for this session" };
   }
 
@@ -64,6 +89,13 @@ export function appendRealtimeVoiceTranscript(line: RealtimeTranscriptLine): Rea
   }
   const agentId = resolveSessionAgentId({ sessionKey: call.sessionKey, config: cfg });
   const idempotencyKey = `voice-realtime:${call.callId}:${call.instanceId}:${line.seq}`;
+  const timestamp = lineTime(line.at, Date.now());
+  const record: RemoteLiveVoiceRecord = {
+    speaker: line.role === "user" ? "operator" : "voice-model",
+    ...remote,
+    callId: call.callId,
+    spokenAt: formatAgentRequestTime(timestamp, operatorTimeZoneForTurn({ agentId, sessionKey: canonicalKey })),
+  };
   const common = {
     sessionId,
     storePath,
@@ -72,6 +104,7 @@ export function appendRealtimeVoiceTranscript(line: RealtimeTranscriptLine): Rea
     easySessionVersion: entry?.easySessionVersion,
     createIfMissing: true,
     idempotencyKey,
+    remoteLiveVoice: record,
   };
   const appended =
     line.role === "user"
@@ -80,9 +113,9 @@ export function appendRealtimeVoiceTranscript(line: RealtimeTranscriptLine): Rea
           message: text,
           savedImages: [],
           sessionKey: canonicalKey,
-          timestamp: Date.now(),
+          timestamp,
         })
-      : appendAssistantTranscriptMessage({ ...common, message: text, broadcastSessionKey: canonicalKey });
+      : appendAssistantTranscriptMessage({ ...common, message: text, broadcastSessionKey: canonicalKey, timestamp });
   if (!appended.ok) {
     return { status: "refused", reason: "write_failed", detail: appended.error ?? "unknown error" };
   }

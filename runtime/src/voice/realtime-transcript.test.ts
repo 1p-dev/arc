@@ -5,12 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * fast-voice call on the same attempt may write, and a retry appends once.
  */
 
-const { sessions, lookup, append, index, scope } = vi.hoisted(() => ({
+const { sessions, lookup, append, index, scope, zone } = vi.hoisted(() => ({
   sessions: { getVoiceSession: vi.fn() },
   lookup: { loadSessionEntry: vi.fn() },
   append: { appendAssistantTranscriptMessage: vi.fn(), appendUserTranscriptMessage: vi.fn() },
   index: { indexTranscriptMessage: vi.fn() },
   scope: { resolveSessionAgentId: vi.fn(() => "ada") },
+  zone: { operatorTimeZoneForTurn: vi.fn(() => "Europe/Malta") },
 }));
 
 vi.mock("./sessions.js", () => sessions);
@@ -18,6 +19,10 @@ vi.mock("../gateway/session-utils.lookup.js", () => lookup);
 vi.mock("../gateway/server-methods/chat-transcript-append.js", () => append);
 vi.mock("../sessions/session-index-message.js", () => index);
 vi.mock("../agents/agent-scope.js", () => scope);
+vi.mock("../agents/prompt/operator-section.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  operatorTimeZoneForTurn: zone.operatorTimeZoneForTurn,
+}));
 
 const { appendRealtimeVoiceTranscript } = await import("./realtime-transcript.js");
 type RealtimeTranscriptLine = Parameters<typeof appendRealtimeVoiceTranscript>[0];
@@ -28,6 +33,8 @@ const call = {
   instanceId: "attempt-1",
   sessionKey: "agent:ada:voice:call-1",
   realtimeMode: true,
+  realtimeProvider: "openai",
+  realtimeModel: "gpt-realtime",
 };
 
 beforeEach(() => {
@@ -77,6 +84,70 @@ describe("a fast-voice call's transcript", () => {
     );
     // Counted in the chat catalogue, as a run's own rows are.
     expect(index.indexTranscriptMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("records on each row who spoke, the provider and model that served the call, and when the line began", () => {
+    // 21:17:50 in Malta (CEST) on the day of the first calls.
+    const at = Date.UTC(2026, 8, 24, 19, 17, 50);
+    vi.useFakeTimers({ now: at + 3_000 });
+    try {
+      appendRealtimeVoiceTranscript({ ...line, role: "user", text: "What do you know about me?", seq: 2, at });
+      appendRealtimeVoiceTranscript({
+        ...line,
+        role: "assistant",
+        text: "Your name is Frank.",
+        seq: 3,
+        at: at + 2_000,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(append.appendUserTranscriptMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        timestamp: at,
+        remoteLiveVoice: {
+          speaker: "operator",
+          provider: "openai",
+          model: "gpt-realtime",
+          callId: "call-1",
+          spokenAt: "9:17:50pm 24/Sep/2026 Europe/Malta",
+        },
+      }),
+    );
+    expect(append.appendAssistantTranscriptMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        timestamp: at + 2_000,
+        remoteLiveVoice: {
+          speaker: "voice-model",
+          provider: "openai",
+          model: "gpt-realtime",
+          callId: "call-1",
+          spokenAt: "9:17:52pm 24/Sep/2026 Europe/Malta",
+        },
+      }),
+    );
+    // The operator's zone for this agent and chat, as every time the model reads.
+    expect(zone.operatorTimeZoneForTurn).toHaveBeenCalledWith({ agentId: "ada", sessionKey: "agent:ada:voice:call-1" });
+  });
+
+  it("dates a line from now when the voice-bot's time is missing, in the future or implausibly old", () => {
+    const now = Date.UTC(2026, 8, 24, 19, 20, 0);
+    vi.useFakeTimers({ now });
+    try {
+      // A voice-bot clock a moment ahead of the gateway's is read as now.
+      for (const at of [undefined, now + 60_000, now - 3_600_000, Number.NaN, now + 2_000]) {
+        appendRealtimeVoiceTranscript({ ...line, role: "user", text: "hi", seq: 0, at });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    for (const [params] of append.appendUserTranscriptMessage.mock.calls) {
+      expect(params).toMatchObject({
+        timestamp: now,
+        remoteLiveVoice: { spokenAt: "9:20:00pm 24/Sep/2026 Europe/Malta" },
+      });
+    }
+    expect(append.appendUserTranscriptMessage).toHaveBeenCalledTimes(5);
   });
 
   it("appends a retried line once", () => {
