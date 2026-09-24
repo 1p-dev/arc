@@ -55,6 +55,8 @@ const mocks = vi.hoisted(() => {
     resolvedConfig,
     loadConfig: vi.fn(),
     loadModelsConfigWithSource: vi.fn(),
+    ensureEasyModelsJson: vi.fn(),
+    shouldSuppressBuiltInModel: vi.fn(),
     ensureAuthProfileStore: vi.fn(),
     loadModelRegistry: vi.fn(),
     loadModelCatalog: vi.fn(),
@@ -75,6 +77,8 @@ function resetMocks() {
     resolvedConfig: mocks.resolvedConfig,
     diagnostics: [],
   });
+  mocks.ensureEasyModelsJson.mockResolvedValue({ agentDir: "/tmp/easy-agent", wrote: false });
+  mocks.shouldSuppressBuiltInModel.mockReturnValue(false);
   mocks.ensureAuthProfileStore.mockReturnValue({ version: 1, profiles: {}, order: {} });
   mocks.loadModelRegistry.mockResolvedValue({
     models: [],
@@ -136,6 +140,30 @@ vi.mock("../../agents/auth-profiles.js", async (importOriginal) => {
     ...actual,
     ensureAuthProfileStore: mocks.ensureAuthProfileStore,
     listProfilesForProvider: mocks.listProfilesForProvider,
+  };
+});
+
+// Two steps of the command load every bundled provider plugin through jiti: the
+// models.json sync (it plans every provider) and the suppression hooks asked about
+// each discovered row. That took 70 to 170 seconds on a busy box (measured
+// 2026-09-24, CPU profile: all of it in the plugin loader), against a 120-second
+// test timeout, and it fell on whichever test ran first. These cases are about the
+// rows the command builds, so both steps are mocks: the persistence case checks the
+// sync is given the source config, and the suppression case checks that a row the
+// hooks suppress is left out. The hooks themselves are the plugins' own tests.
+vi.mock("../../agents/models-config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/models-config.js")>();
+  return {
+    ...actual,
+    ensureEasyModelsJson: mocks.ensureEasyModelsJson,
+  };
+});
+
+vi.mock("../../agents/model-suppression.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/model-suppression.js")>();
+  return {
+    ...actual,
+    shouldSuppressBuiltInModel: mocks.shouldSuppressBuiltInModel,
   };
 });
 
@@ -203,6 +231,7 @@ describe("modelsListCommand forward-compat", () => {
 
       await modelsListCommand({ json: true }, runtime as never);
 
+      expect(mocks.ensureEasyModelsJson).toHaveBeenCalledWith(mocks.sourceConfig);
       expect(mocks.loadModelRegistry).toHaveBeenCalledWith(mocks.resolvedConfig, {
         sourceConfig: mocks.sourceConfig,
       });
@@ -344,48 +373,43 @@ describe("modelsListCommand forward-compat", () => {
       ]);
     });
 
-    it("suppresses direct openai gpt-5.3-codex-spark rows in --all output", async () => {
+    it("leaves out the rows the suppression hooks suppress in --all output", async () => {
+      // An id no provider serves any more, on two surfaces: the hooks suppress it.
+      const spark = {
+        id: "gpt-5.3-codex-spark",
+        name: "GPT-5.3 Codex Spark",
+        input: ["text", "image"],
+        contextWindow: 128000,
+        maxTokens: 32000,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      };
+      const discovered = [
+        { ...spark, provider: "openai", api: "openai-responses", baseUrl: "https://api.openai.com/v1" },
+        {
+          ...spark,
+          provider: "azure-openai-responses",
+          api: "azure-openai-responses",
+          baseUrl: "https://example.openai.azure.com/openai/v1",
+        },
+        { ...OPENAI_CODEX_DISCOVERED_MODEL },
+      ];
       mocks.resolveConfiguredEntries.mockReturnValueOnce({ entries: [] });
       mocks.loadModelRegistry.mockResolvedValueOnce({
-        models: [
-          {
-            provider: "openai",
-            id: "gpt-5.3-codex-spark",
-            name: "GPT-5.3 Codex Spark",
-            api: "openai-responses",
-            baseUrl: "https://api.openai.com/v1",
-            input: ["text", "image"],
-            contextWindow: 128000,
-            maxTokens: 32000,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          },
-          {
-            provider: "azure-openai-responses",
-            id: "gpt-5.3-codex-spark",
-            name: "GPT-5.3 Codex Spark",
-            api: "azure-openai-responses",
-            baseUrl: "https://example.openai.azure.com/openai/v1",
-            input: ["text", "image"],
-            contextWindow: 128000,
-            maxTokens: 32000,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          },
-          { ...OPENAI_CODEX_DISCOVERED_MODEL },
-        ],
-        availableKeys: new Set([
-          "openai/gpt-5.3-codex-spark",
-          "azure-openai-responses/gpt-5.3-codex-spark",
-          `openai-codex/${OPENAI_CODEX_DISCOVERED_MODEL.id}`,
-        ]),
+        models: discovered,
+        availableKeys: new Set(discovered.map((model) => `${model.provider}/${model.id}`)),
         registry: {
-          getAll: () => [{ ...OPENAI_CODEX_DISCOVERED_MODEL }],
+          getAll: () => discovered.map((model) => ({ ...model })),
         },
       });
       mocks.loadModelCatalog.mockResolvedValueOnce([]);
+      mocks.shouldSuppressBuiltInModel.mockImplementation(({ id }: { id?: string }) => id === spark.id);
       const runtime = createRuntime();
 
       await modelsListCommand({ all: true, json: true }, runtime as never);
 
+      expect(mocks.shouldSuppressBuiltInModel).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "azure-openai-responses", id: spark.id }),
+      );
       expect(mocks.printModelTable).toHaveBeenCalled();
       expect(lastPrintedRows<{ key: string }>()).toEqual([
         expect.objectContaining({
