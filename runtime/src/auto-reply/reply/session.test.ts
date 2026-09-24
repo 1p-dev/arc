@@ -1331,6 +1331,57 @@ describe("persistSessionUsageUpdate", () => {
     expect(stored[sessionKey].estimatedCostUsd).toBeCloseTo(0.009225, 8);
   });
 
+  it("adds nothing for a run served by an account on a plan, and remembers the plan", async () => {
+    // The fixture's priced provider with the plan switch, priced in config.
+    const cfg = {
+      models: {
+        providers: {
+          "easy-fixture-l5-plan": {
+            baseUrl: "https://fixture.invalid/v1",
+            models: [
+              {
+                id: "plan-priced",
+                name: "Fixture Plan Priced",
+                reasoning: false,
+                input: ["text"],
+                cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+                contextWindow: 128_000,
+                maxTokens: 8_000,
+              },
+            ],
+          },
+        },
+      },
+    } satisfies EasyConfig;
+    const persist = async (sessionKey: string, storePath: string, accountPlan: boolean | undefined) => {
+      await seedSessionStore({
+        storePath,
+        sessionKey,
+        entry: { sessionId: "s1", updatedAt: Date.now(), estimatedCostUsd: 0.5 },
+      });
+      await persistSessionUsageUpdate({
+        storePath,
+        sessionKey,
+        cfg,
+        usage: { input: 100_000, output: 10_000 },
+        lastCallUsage: { input: 100_000, output: 10_000 },
+        providerUsed: "easy-fixture-l5-plan",
+        modelUsed: "plan-priced",
+        accountPlan,
+        contextTokensUsed: 128_000,
+      });
+      return loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
+    };
+
+    const onPlan = await persist("plan", await createStorePath("easy-usage-plan-"), true);
+    expect(onPlan.estimatedCostUsd).toBe(0.5);
+    expect(onPlan.usageAccountPlan).toBe(true);
+
+    const perToken = await persist("metered", await createStorePath("easy-usage-metered-"), undefined);
+    expect(perToken.estimatedCostUsd).toBeCloseTo(0.5 + 0.3 + 0.15, 8);
+    expect(perToken.usageAccountPlan).toBeUndefined();
+  });
+
   it("persists zero estimatedCostUsd for free priced models", async () => {
     const storePath = await createStorePath("easy-usage-free-cost-");
     const sessionKey = "main";

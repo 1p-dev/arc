@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+
+/**
+ * `models.purposes`, the admin model pages' one read. For each job a model
+ * does besides chatting (a purpose, named as the runtime's model catalogue
+ * names it), the providers the runtime can do it with, their rows, the
+ * catalogue's default, whether each is usable here and why not, and the saved
+ * choice as the runtime reads it. The pages name no model of their own and
+ * re-implement no rule: they draw this answer and write the setting a pick
+ * belongs to. Mirrors runtime/src/gateway/server-methods/model-purposes.ts.
+ */
+
+export type ModelPurpose =
+  | "image-description"
+  | "web-search"
+  | "audio-description"
+  | "transcription"
+  | "realtime-transcription"
+  | "speech"
+  | "narration"
+  | "realtime-voice"
+  | "embedding"
+  | "judgement";
+
+export type PurposeRow = {
+  id: string;
+  name: string;
+  tagline?: string;
+  description?: string;
+  releasedAt?: string;
+  /** Transcription: true when it streams, so a live call can use it. */
+  realtime?: boolean;
+  /** Speech and realtime: the fixed voices it takes. */
+  voices?: string[];
+  /**
+   * Speech and realtime: what the provider states about some of those voices
+   * (gender, accent, a description, use cases), by voice id. A voice with no
+   * entry has none stated. Mirrors the catalogue's `VoiceDetail`.
+   */
+  voiceDetails?: Record<string, PurposeVoiceDetail>;
+  /** Speech: it takes speaking instructions. */
+  instructions?: true;
+  /** Embedding: what it embeds. */
+  input?: string[];
+  /** Embedding: the vector length it returns by default. */
+  dimensions?: number;
+  /** Embedding: the lengths it can be asked for. */
+  dimensionOptions?: number[];
+};
+
+export type PurposeVoiceDetail = {
+  gender?: "female" | "male" | "neutral";
+  accent?: string;
+  description?: string;
+  useCases?: string[];
+};
+
+export type PurposeUnusableReason = "not-connected" | "no-key" | "switched-off";
+
+export type PurposeCurrent = {
+  saved: string;
+  /** The row the runtime uses for the saved choice, when it is one of the rows. */
+  row?: string;
+  status: "current" | "replaced" | "not-offered";
+};
+
+export type PurposeProvider = {
+  /** The catalogue provider id (for a web-search provider that runs no model, its own id). */
+  provider: string;
+  /** The id the setting uses for this provider, when it differs from `provider`. */
+  settingId?: string;
+  /** A display name, for a provider the catalogue has no file for. */
+  label?: string;
+  rows: PurposeRow[];
+  /** The catalogue's default row for this purpose on this provider. */
+  default?: string;
+  usable: boolean;
+  reason?: PurposeUnusableReason;
+  current?: PurposeCurrent;
+};
+
+export type PurposeAnswer = {
+  providers: PurposeProvider[];
+  /** The setting holds something a list cannot show as one pick. */
+  custom?: true;
+  /** Web search: the search provider the config names, when it names one listed. */
+  configured?: string;
+  /** Web search: the search provider in effect, configured or auto-detected. */
+  active?: string;
+};
+
+export type ModelPurposes = {
+  revision: number;
+  purposes: Record<ModelPurpose, PurposeAnswer>;
+};
+
+type GatewayResponse<T> = { ok: boolean; payload?: T; error?: { message?: string } };
+
+export type ModelPurposesState = {
+  purposes: ModelPurposes | null;
+  loading: boolean;
+  error: string | null;
+  /** Ask again, as after a write. */
+  refresh: () => Promise<void>;
+};
+
+/**
+ * The runtime's answer, fetched once the gateway is connected, and again after
+ * a config change (a pick, a provider connected elsewhere) or `refresh()`.
+ */
+export function useModelPurposes(): ModelPurposesState {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const [purposes, setPurposes] = useState<ModelPurposes | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+
+  const refresh = useCallback(async () => {
+    if (status !== "connected") return;
+    const id = ++generation.current;
+    try {
+      const response = (await gateway.request("models.purposes", {})) as GatewayResponse<ModelPurposes>;
+      if (id !== generation.current) return;
+      if (response.ok && response.payload) {
+        setPurposes(response.payload);
+        setError(null);
+      } else {
+        setError(response.error?.message ?? "Couldn't load the model lists");
+      }
+    } catch (err) {
+      if (id !== generation.current) return;
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (id === generation.current) setLoading(false);
+    }
+  }, [gateway, status]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => gateway.on("config.changed", () => void refresh()), [gateway, refresh]);
+
+  return { purposes, loading, error, refresh };
+}

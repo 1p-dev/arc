@@ -13,10 +13,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
-import { isNarrationModelAlias, NARRATION_MODEL_ALIAS, realtimeVoicesFor } from "./voice-speech-models.js";
+import {
+  isNarrationModelAlias,
+  NARRATION_MODEL_ALIAS,
+  realtimeVoiceDetailsFor,
+  realtimeVoicesFor,
+} from "./voice-speech-models.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
@@ -60,6 +65,36 @@ describe("the speech defaults", () => {
   });
 });
 
+describe("what the provider states about its live-call voices", () => {
+  // The fixture's easy-fixture-l8 provider states facts about two of its three
+  // realtime voices; easy-fixture-l6's realtime row states none.
+  useFixtureCatalogue();
+
+  it("reads the realtime default's voiceDetails, keyed by voice, and nothing for a voice it states nothing about", () => {
+    const details = realtimeVoiceDetailsFor("easy-fixture-l8");
+    expect(Object.keys(details ?? {}).toSorted()).toEqual(["voice-one", "voice-two"]);
+    expect(details?.["voice-one"]).toEqual({
+      gender: "female",
+      accent: "Fixture",
+      description: "Bright and quick",
+      useCases: ["Support", "Narration"],
+    });
+    expect(details?.["voice-three"]).toBeUndefined();
+    expect(realtimeVoicesFor("easy-fixture-l8")).toContain("voice-three");
+  });
+
+  it("answers empty for a row that states nothing, and undefined for a provider with no realtime model", () => {
+    expect(realtimeVoiceDetailsFor("easy-fixture-l6")).toEqual({});
+    expect(realtimeVoiceDetailsFor("easy-fixture-api")).toBeUndefined();
+  });
+
+  it("hands out a copy, so a caller cannot change the catalogue's", () => {
+    const first = realtimeVoiceDetailsFor("easy-fixture-l8");
+    first?.["voice-one"]?.useCases?.push("Changed");
+    expect(realtimeVoiceDetailsFor("easy-fixture-l8")?.["voice-one"]?.useCases).toEqual(["Support", "Narration"]);
+  });
+});
+
 describe("one owner", () => {
   // Every speech, transcription and realtime id the catalogue gives the voice
   // providers, and their dropped ids.
@@ -82,9 +117,12 @@ describe("one owner", () => {
     ["runtime/src/voice/setup-tool.ts"],
     ["runtime/src/gateway/server-methods/voice.ts"],
     ["runtime/src/voice/realtime-mode.ts"],
+    ["runtime/src/voice/voice-models.ts"],
   ])("%s reads the defaults instead of spelling them", (file) => {
     const source = read(...file.split("/"));
-    expect(source).toContain("catalog/curated-models.js");
+    // It reads them from the catalogue: directly, through the installation's
+    // voice models (voice-models.ts, which read it), or through the canon's readers.
+    expect(source).toMatch(/catalog\/curated-models\.js|voice-models\.js|canon\/voice-speech-models\.js/);
     for (const id of spelled) {
       expect(source, `${file} spells ${id}`).not.toContain(`"${id}"`);
     }
@@ -103,9 +141,11 @@ describe("one owner", () => {
 
   it("the Voice settings page starts on ElevenLabs, with the catalogue's models", () => {
     const source = read("ui", "src", "contexts", "VoiceSettingsContext.tsx");
+    // The first-run provider is one named constant, used for both directions.
+    expect(source).toMatch(/const FIRST_RUN_VOICE_PROVIDER = "elevenlabs";/);
     const defaults = source.slice(source.indexOf("export const defaultVoiceSettings"));
-    expect(defaults).toMatch(/sttProvider: "elevenlabs",/);
-    expect(defaults).toMatch(/ttsProvider: "elevenlabs",/);
+    expect(defaults).toMatch(/sttProvider: FIRST_RUN_VOICE_PROVIDER,/);
+    expect(defaults).toMatch(/ttsProvider: FIRST_RUN_VOICE_PROVIDER,/);
     // Empty until voice.models fills in the provider's defaults.
     expect(defaults).toContain(`sttModel: "",`);
     expect(defaults).toContain(`ttsModel: "",`);

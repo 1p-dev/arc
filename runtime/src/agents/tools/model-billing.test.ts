@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 import { isSubscriptionServed } from "./model-billing.js";
 
@@ -28,8 +30,10 @@ vi.mock("../auth-profiles/paths.js", () => ({
  * named account could not be seen.
  *
  * The question is asked of the PROVIDER, so every row below is a store shape
- * for one instance and the claim is: any OAuth credential of that provider
- * proves the subscription.
+ * for one instance and the claim is: any OAuth credential of a provider whose
+ * catalogue says an OAuth sign-in is a plan proves the subscription. The
+ * providers are the fixture's, so the claim holds whatever the real catalogue
+ * lists.
  */
 
 let storeDir: string | null = null;
@@ -59,74 +63,99 @@ afterEach(() => {
 const OAUTH = (provider: string) => ({ type: "oauth", provider, access: "x", refresh: "y" });
 const API_KEY = (provider: string) => ({ type: "api_key", provider, key: "sk-test" });
 
-describe("isSubscriptionServed: any OAuth credential of the provider proves the subscription", () => {
+// Fixture providers (test/fixtures/models), one per way the catalogue answers:
+// an OAuth sign-in is a plan; every account is; an account can be marked on
+// one; and none of these (per token).
+const OAUTH_PLAN = () => fixtureModel("oauth-priced").provider;
+const ALWAYS = () => fixtureModel("always-default").provider;
+const SWITCH = () => fixtureModel("plan-priced").provider;
+const PER_TOKEN = () => fixtureModel("api-flagship").provider;
+
+describe('isSubscriptionServed: any OAuth credential of an "oauth" provider proves the subscription', () => {
+  useFixtureCatalogue();
+
   it.each([
     {
-      name: "the Max account is a NAMED account, not :default (the #524 shape)",
-      profiles: { "anthropic:frank": OAUTH("anthropic") },
-      provider: "anthropic",
+      name: "the plan account is a NAMED account, not :default (the #524 shape)",
+      profiles: () => ({ [`${OAUTH_PLAN()}:frank`]: OAUTH(OAUTH_PLAN()) }),
+      provider: OAUTH_PLAN,
       expected: true,
     },
     {
-      name: "mixed instance: an API key holds :default and the Max account sits beside it",
-      profiles: {
-        "anthropic:default": API_KEY("anthropic"),
-        "anthropic:frank": OAUTH("anthropic"),
-      },
-      provider: "anthropic",
+      name: "mixed instance: an API key holds :default and the plan account sits beside it",
+      profiles: () => ({
+        [`${OAUTH_PLAN()}:default`]: API_KEY(OAUTH_PLAN()),
+        [`${OAUTH_PLAN()}:frank`]: OAUTH(OAUTH_PLAN()),
+      }),
+      provider: OAUTH_PLAN,
       expected: true,
     },
     {
-      name: "the only Anthropic credential is an API key",
-      profiles: { "anthropic:default": API_KEY("anthropic") },
-      provider: "anthropic",
+      name: "a static sign-in token (a Claude setup token) proves it too",
+      profiles: () => ({ [`${OAUTH_PLAN()}:setup`]: { type: "token", provider: OAUTH_PLAN(), token: "t" } }),
+      provider: OAUTH_PLAN,
+      expected: true,
+    },
+    {
+      name: "the only credential is an API key",
+      profiles: () => ({ [`${OAUTH_PLAN()}:default`]: API_KEY(OAUTH_PLAN()) }),
+      provider: OAUTH_PLAN,
       expected: false,
     },
     {
       name: "a legacy row with no provider field falls back to its id prefix",
-      profiles: { "anthropic:legacy": { type: "oauth", access: "x" } },
-      provider: "anthropic",
+      profiles: () => ({ [`${OAUTH_PLAN()}:legacy`]: { type: "oauth", access: "x" } }),
+      provider: OAUTH_PLAN,
       expected: true,
     },
     {
-      name: "a row named like Anthropic but belonging to another provider does not count",
-      profiles: { "anthropic:borrowed-id": OAUTH("openai") },
-      provider: "anthropic",
+      name: "a row named like the provider but belonging to another provider does not count",
+      profiles: () => ({ [`${OAUTH_PLAN()}:borrowed-id`]: OAUTH(PER_TOKEN()) }),
+      provider: OAUTH_PLAN,
       expected: false,
     },
     {
       name: "provider ids are matched case- and whitespace-insensitively",
-      profiles: { "anthropic:frank": { type: "OAuth", provider: " Anthropic " } },
-      provider: "ANTHROPIC",
-      expected: true,
-    },
-    {
-      name: "xai is the same rule",
-      profiles: { "xai:default": OAUTH("xai") },
-      provider: "xai",
+      profiles: () => ({ [`${OAUTH_PLAN()}:frank`]: { type: "OAuth", provider: ` ${OAUTH_PLAN().toUpperCase()} ` } }),
+      provider: () => OAUTH_PLAN().toUpperCase(),
       expected: true,
     },
     {
       name: "a per-token provider is never subscription-served, OAuth or not",
-      profiles: { "google:default": OAUTH("google") },
-      provider: "google",
+      profiles: () => ({ [`${PER_TOKEN()}:default`]: OAUTH(PER_TOKEN()) }),
+      provider: PER_TOKEN,
       expected: false,
     },
   ])("$name", ({ profiles, provider, expected }) => {
-    writeStore(profiles);
-    expect(isSubscriptionServed(provider)).toBe(expected);
+    writeStore(profiles());
+    expect(isSubscriptionServed(provider())).toBe(expected);
   });
 
-  it("classifies always-subscription providers without consulting the store at all", () => {
-    for (const provider of ["openai-codex", "cloud-ollama", "kimi", "kimi-code", "kimi-coding"]) {
-      expect(isSubscriptionServed(provider)).toBe(true);
-    }
+  it('classifies an "always" provider without consulting the store at all', () => {
+    expect(isSubscriptionServed(ALWAYS())).toBe(true);
     expect(vi.mocked(resolveAuthStorePathForDisplay)).not.toHaveBeenCalled();
   });
 
-  it("leaves an OAuth-subscription provider unclassified when the store cannot be read", () => {
+  it("counts an account the operator marked on a plan, for a provider with the switch", () => {
+    writeStore({
+      [`${SWITCH()}:metered`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(false) },
+      [`${SWITCH()}:flat`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(true) },
+    });
+    expect(isSubscriptionServed(SWITCH())).toBe(true);
+  });
+
+  it("does not count an unmarked account, nor a marked one on a provider without the switch", () => {
+    writeStore({
+      [`${SWITCH()}:metered`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(false) },
+      [`${PER_TOKEN()}:flat`]: { ...API_KEY(PER_TOKEN()), metadata: accountPlanMetadata(true) },
+    });
+    expect(isSubscriptionServed(SWITCH())).toBe(false);
+    expect(isSubscriptionServed(PER_TOKEN())).toBe(false);
+  });
+
+  it('leaves an "oauth" provider unclassified when the store cannot be read', () => {
     // Unreadable state must read as "not proven", never throw.
-    expect(isSubscriptionServed("anthropic")).toBe(false);
+    expect(isSubscriptionServed(OAUTH_PLAN())).toBe(false);
   });
 
   it("survives a malformed store without throwing", () => {
@@ -134,7 +163,7 @@ describe("isSubscriptionServed: any OAuth credential of the provider proves the 
     const storePath = path.join(storeDir, "auth-profiles.json");
     fs.writeFileSync(storePath, "{not json");
     vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
-    expect(isSubscriptionServed("anthropic")).toBe(false);
+    expect(isSubscriptionServed(OAUTH_PLAN())).toBe(false);
   });
 
   // Added by chunk 11 before the move: the two claims the module's header makes
@@ -146,29 +175,29 @@ describe("isSubscriptionServed: any OAuth credential of the provider proves the 
     // account off for the afternoon has not stopped paying for the plan, and a
     // routing decision that says otherwise sends the turn to a per-token model.
     writeStore({
-      "anthropic:frank": {
-        ...OAUTH("anthropic"),
+      [`${OAUTH_PLAN()}:frank`]: {
+        ...OAUTH(OAUTH_PLAN()),
         disabled: true,
         cooldownUntil: "2099-01-01T00:00:00.000Z",
       },
     });
-    expect(isSubscriptionServed("anthropic")).toBe(true);
+    expect(isSubscriptionServed(OAUTH_PLAN())).toBe(true);
   });
 
   it.each([
-    ["a profiles value that is not an object", { version: 1, profiles: [] }],
-    ["no profiles key at all", { version: 1 }],
-    ["a null credential", { version: 1, profiles: { "anthropic:default": null } }],
-    ["a scalar credential", { version: 1, profiles: { "anthropic:default": "oauth" } }],
+    ["a profiles value that is not an object", () => ({ version: 1, profiles: [] })],
+    ["no profiles key at all", () => ({ version: 1 })],
+    ["a null credential", () => ({ version: 1, profiles: { [`${OAUTH_PLAN()}:default`]: null } })],
+    ["a scalar credential", () => ({ version: 1, profiles: { [`${OAUTH_PLAN()}:default`]: "oauth" } })],
   ])("reads %s as unclassified rather than throwing", (_label, document) => {
     // A malformed STORE was covered; a well-formed store with malformed
     // CONTENTS was not, and the loop walks `Object.entries` of whatever it
     // finds. Each of these reaches a different guard.
     storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "model-billing-"));
     const storePath = path.join(storeDir, "auth-profiles.json");
-    fs.writeFileSync(storePath, JSON.stringify(document));
+    fs.writeFileSync(storePath, JSON.stringify(document()));
     vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
-    expect(() => isSubscriptionServed("anthropic")).not.toThrow();
-    expect(isSubscriptionServed("anthropic")).toBe(false);
+    expect(() => isSubscriptionServed(OAUTH_PLAN())).not.toThrow();
+    expect(isSubscriptionServed(OAUTH_PLAN())).toBe(false);
   });
 });

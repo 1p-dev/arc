@@ -12,8 +12,9 @@ export const SETTINGS_TABS = [
   "Providers",
   "Models",
   "Images",
+  "Memory",
+  "Judgement",
   "Search",
-  "Voice",
   "Development Testing",
 ] as const;
 
@@ -22,6 +23,8 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 const TAB_LABELS: Partial<Record<SettingsTab, string>> = {
   Models: "Agent Models",
   Images: "Image Models",
+  Memory: "Memory Models",
+  Judgement: "Large Judgement Models",
   Search: "Chat Index",
 };
 

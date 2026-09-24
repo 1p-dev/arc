@@ -12,6 +12,7 @@ describe("Agent Models sub-tabs", () => {
       { key: "effort", label: "Effort" },
       { key: "advanced", label: "Advanced Routing" },
       { key: "simulate", label: "Simulate" },
+      { key: "web-search", label: "Web Search" },
     ]);
     expect(modelsSubTabPath("effort")).toBe("/admin/models/effort");
   });
@@ -21,9 +22,11 @@ describe("Agent Models sub-tabs", () => {
     expect(modelsSubTabFromPath("/admin/models/effort")).toBe("effort");
     expect(modelsSubTabFromPath("/admin/models/routing")).toBe("advanced");
     expect(modelsSubTabFromPath("/admin/models/simulate")).toBe("simulate");
+    expect(modelsSubTabFromPath("/admin/models/web-search")).toBe("web-search");
     expect(modelsSubTabFromPath("/admin/models/unknown")).toBe("default");
     expect(modelsSubTabPath("default")).toBe("/admin/models");
     expect(modelsSubTabPath("advanced")).toBe("/admin/models/routing");
     expect(modelsSubTabPath("simulate")).toBe("/admin/models/simulate");
+    expect(modelsSubTabPath("web-search")).toBe("/admin/models/web-search");
   });
 });

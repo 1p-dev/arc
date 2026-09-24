@@ -1555,6 +1555,52 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   },
                 ],
               },
+              voiceModels: {
+                type: "object",
+                properties: {
+                  speech: {
+                    type: "object",
+                    propertyNames: {
+                      type: "string",
+                    },
+                    additionalProperties: {
+                      type: "string",
+                    },
+                  },
+                  narration: {
+                    type: "object",
+                    propertyNames: {
+                      type: "string",
+                    },
+                    additionalProperties: {
+                      type: "string",
+                    },
+                  },
+                  realtimeTranscription: {
+                    type: "object",
+                    propertyNames: {
+                      type: "string",
+                    },
+                    additionalProperties: {
+                      type: "string",
+                    },
+                  },
+                  realtimeVoice: {
+                    type: "object",
+                    propertyNames: {
+                      type: "string",
+                    },
+                    additionalProperties: {
+                      type: "string",
+                    },
+                  },
+                },
+                additionalProperties: false,
+              },
+              judgementModel: {
+                type: "string",
+                pattern: "^[^/\\s]+\\/\\S+$",
+              },
               pdfModel: {
                 anyOf: [
                   {
@@ -15319,6 +15365,36 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Image Generation Model Fallbacks",
       help: "Ordered fallback image-generation models (provider/model).",
       tags: ["reliability", "media"],
+    },
+    "agents.defaults.voiceModels": {
+      label: "Voice Models",
+      help: "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice sets them.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.voiceModels.speech": {
+      label: "Speech Models",
+      help: "Spoken replies, per voice provider: live calls and audio_say's default route, for agents with no speech model of their own.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.voiceModels.narration": {
+      label: "Narration Models",
+      help: "audio_say's expressive narration route, per voice provider, for agents with no narration model of their own.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.voiceModels.realtimeTranscription": {
+      label: "Live Transcription Models",
+      help: "Live-call transcription, per voice provider, for agents with no transcription model of their own. It must be a model that streams; a config write naming one that does not is refused.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.voiceModels.realtimeVoice": {
+      label: "Fast Voice Models",
+      help: "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.judgementModel": {
+      label: "Judgement Model",
+      help: "The installation's judgement model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading judgement model. A superseded id runs as its successor. Admin > Large Judgement Models sets it.",
+      tags: ["advanced"],
     },
     "agents.defaults.pdfModel.primary": {
       label: "PDF Model",

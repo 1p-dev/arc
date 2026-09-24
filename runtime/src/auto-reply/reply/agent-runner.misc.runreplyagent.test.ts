@@ -1526,6 +1526,30 @@ describe("runReplyAgent messaging tool suppression", () => {
     expect(store[sessionKey]?.model).toBe("claude-opus-4-5");
   });
 
+  it("remembers on the session that an account on a plan served the run", async () => {
+    const run = async (accountPlan: true | undefined) => {
+      const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
+      const sessionKey = "main";
+      await saveSessionStore(storePath, { [sessionKey]: { sessionId: "session", updatedAt: Date.now() } });
+      runEmbeddedPiAgentMock.mockResolvedValueOnce({
+        payloads: [{ text: "hello world!" }],
+        meta: {
+          agentMeta: {
+            usage: { input: 10, output: 5 },
+            model: "plan-priced",
+            provider: "easy-fixture-l5-plan",
+            accountPlan,
+          },
+        },
+      });
+      await createRun("slack", { storePath, sessionKey });
+      return loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
+    };
+
+    expect((await run(true))?.usageAccountPlan).toBe(true);
+    expect((await run(undefined))?.usageAccountPlan).toBeUndefined();
+  });
+
   it("persists totalTokens from promptTokens when snapshot is available", async () => {
     const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
     const sessionKey = "main";
@@ -1895,7 +1919,13 @@ describe("runReplyAgent fallback reasoning tags", () => {
 });
 
 describe("runReplyAgent response usage footer", () => {
-  function createRun(params: { responseUsage: "tokens" | "full"; sessionKey: string }) {
+  function createRun(params: {
+    responseUsage: "tokens" | "full";
+    sessionKey: string;
+    config?: Record<string, unknown>;
+    provider?: string;
+    model?: string;
+  }) {
     const typing = createMockTypingController();
     const sessionCtx = {
       Provider: "whatsapp",
@@ -1923,10 +1953,10 @@ describe("runReplyAgent response usage footer", () => {
         messageProvider: "whatsapp",
         sessionFile: "/tmp/session.jsonl",
         workspaceDir: "/tmp",
-        config: {},
+        config: params.config ?? {},
         skillsSnapshot: {},
-        provider: "anthropic",
-        model: "claude",
+        provider: params.provider ?? "anthropic",
+        model: params.model ?? "claude",
         thinkLevel: "low",
         verboseLevel: "off",
         elevatedLevel: "off",
@@ -1980,6 +2010,46 @@ describe("runReplyAgent response usage footer", () => {
     const payload = Array.isArray(res) ? res[0] : res;
     expect(payload?.text ?? "").toContain("Usage:");
     expect(payload?.text ?? "").toContain(`· session \`${sessionKey}\``);
+  });
+
+  it("estimates a run served by an account on a plan at zero, and a per-token run at its price", async () => {
+    // The fixture's priced provider with the plan switch, keyed and priced in config.
+    const config = {
+      models: {
+        providers: {
+          "easy-fixture-l5-plan": {
+            apiKey: "test-key", // secret-scan-ok: test fixture
+            baseUrl: "https://fixture.invalid/v1",
+            models: [{ id: "plan-priced", cost: { input: 3, output: 15, cacheRead: 0, cacheWrite: 0 } }],
+          },
+        },
+      },
+    };
+    const footer = async (accountPlan: true | undefined) => {
+      runEmbeddedPiAgentMock.mockResolvedValueOnce({
+        payloads: [{ text: "ok" }],
+        meta: {
+          agentMeta: {
+            provider: "easy-fixture-l5-plan",
+            model: "plan-priced",
+            usage: { input: 100_000, output: 10_000 },
+            accountPlan,
+          },
+        },
+      });
+      const res = await createRun({
+        responseUsage: "tokens",
+        sessionKey: "agent:main:whatsapp:dm:+1000",
+        config,
+        provider: "easy-fixture-l5-plan",
+        model: "plan-priced",
+      });
+      const payload = Array.isArray(res) ? res[0] : res;
+      return payload?.text ?? "";
+    };
+
+    expect(await footer(true)).toContain("· est $0.0000");
+    expect(await footer(undefined)).toContain("· est $0.45");
   });
 
   it("does not append session key when responseUsage=tokens", async () => {

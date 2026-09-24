@@ -30,6 +30,13 @@ export type EmbeddedPiAgentMeta = {
     cacheWrite?: number;
     total?: number;
   };
+  /**
+   * The account that served the answering attempt is on a plan
+   * (`accountServesOnPlan`), so its messages were priced at zero. A caller that
+   * re-estimates the run's cost from its token counts passes this on, and the
+   * estimate is zero as the messages were.
+   */
+  accountPlan?: true;
 };
 
 export type EmbeddedPiRunMeta = {

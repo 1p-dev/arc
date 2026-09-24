@@ -49,7 +49,11 @@ import { validateTypeSafeProviderCredential } from "../../agents/providers/types
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
-import { curatedProviderAccount } from "../../catalog/curated-models.js";
+import {
+  curatedProviderAccount,
+  curatedProviderPageLinks,
+  type ProviderPageLinks,
+} from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
@@ -201,24 +205,34 @@ function parseDiscoverParams(
 
 /**
  * What a connectable row adds for the connect card: the generic card's copy
- * (KNOWN_PROVIDERS `card`, only where declared) and the account notes and
- * switches the provider's catalogue file declares (`account`). Both are left
- * out when absent, so a row without them is unchanged.
+ * (KNOWN_PROVIDERS `card`, only where declared), the account notes and
+ * switches the provider's catalogue file declares (`account`), and its page
+ * links (`links`: models, pricing, docs, status, keys, terms, data use; never
+ * the models endpoint). The card's key link is the catalogue's `links.keys`
+ * where the file declares one, so the catalogue is the one source of it; the
+ * card's own URL stands only for a provider whose file has none. Each part is
+ * left out when absent, so a row without them is unchanged.
  */
-export function connectCardFields(providerId: string): { card?: KnownProviderCard; account?: ProviderAccount } {
+export function connectCardFields(providerId: string): {
+  card?: KnownProviderCard;
+  account?: ProviderAccount;
+  links?: ProviderPageLinks;
+} {
   const card = getKnownProvider(providerId)?.card;
   const account = curatedProviderAccount(providerId);
+  const links = curatedProviderPageLinks(providerId);
   return {
     ...(card
       ? {
           card: {
             ...card,
-            keyHelp: { ...card.keyHelp },
+            keyHelp: { ...card.keyHelp, url: links?.keys ?? card.keyHelp.url },
             ...(card.endpoints ? { endpoints: card.endpoints.map((endpoint) => ({ ...endpoint })) } : {}),
           },
         }
       : {}),
     ...(account ? { account } : {}),
+    ...(links ? { links } : {}),
   };
 }
 

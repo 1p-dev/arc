@@ -19,6 +19,24 @@
 // effort "none" (the 5.4/5.5 era had no "minimal"). "verbosity" = text.verbosity.
 {
   "provider": "openai",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). openai.com and platform.openai.com refuse
+  // non-browser clients (403): `keys` is the page OpenAI's API reference names ("Use a standard API key"), and `terms`
+  // is confirmed by OpenAI's own search listing (the Services Agreement "applies to use of OpenAI's APIs"). Every
+  // developers.openai.com page answered 200.
+  "links": {
+    "models": "https://developers.openai.com/api/docs/models",
+    "pricing": "https://developers.openai.com/api/docs/pricing",
+    "deprecations": "https://developers.openai.com/api/docs/deprecations",
+    "changelog": "https://developers.openai.com/api/docs/changelog",
+    "docs": "https://developers.openai.com/api/reference/overview",
+    "status": "https://status.openai.com/",
+    "keys": "https://platform.openai.com/settings/organization/api-keys",
+    "terms": "https://openai.com/policies/services-agreement/",
+    // "data sent to the OpenAI API is not used to train or improve OpenAI models (unless you explicitly opt in to share
+    // data with us)"; abuse monitoring logs are "retained for up to 30 days".
+    "dataUse": "https://developers.openai.com/api/docs/guides/your-data",
+    "modelsEndpoint": { "url": "https://api.openai.com/v1/models", "auth": "key" },
+  },
   "models": [
     // Deliberately NOT `recommended`: gpt-6-sol is. Astra is 5x GPT-6 Sol's price, so it must not become the silent
     // default for every session. It stays selectable and routable for work that earns it, which is the same treatment
@@ -274,20 +292,25 @@
     "disabled": [],
   },
   // Speech to text (a kind block). Read 2026-09-24 from developers.openai.com/api/docs: the pricing page, each model's
-  // page, the speech-to-text guide and the Realtime reference. All three stream over the Realtime API's transcription
-  // session: the reference's transcription model list names whisper-1, gpt-4o-mini-transcribe and gpt-4o-transcribe
-  // among its options.
+  // page, the transcription and speech-to-text guides, the realtime transcription and VAD guides, the deprecations
+  // page and the Realtime reference. Both rows stream over the Realtime API's transcription session with server VAD,
+  // which Easy's live paths use (voice-call streaming, and the voice-bot's chained OpenAI transcription).
   //
-  // All three are DEPRECATED: "we notified developers using whisper-1, gpt-4o-transcribe, gpt-4o-mini-transcribe,
-  // and gpt-4o-transcribe-diarize of their deprecation and removal from the API on February 26, 2027"
-  // (deprecations page). The named replacements, gpt-transcribe ($0.0045 a minute) and gpt-live-transcribe ($0.017),
-  // cost more, and the voice-bot's realtime path takes only these three, so moving is its own change
+  // "we notified developers using whisper-1, gpt-4o-transcribe, gpt-4o-mini-transcribe, and gpt-4o-transcribe-diarize
+  // of their deprecation and removal from the API on February 26, 2027", replacement "gpt-live-transcribe or
+  // gpt-transcribe" (deprecations page, notice of 2026-08-26). gpt-live-transcribe gets no row: "The model doesn't
+  // support server_vad or semantic_vad" (realtime transcription guide), so no live path here can drive it
   // (agency-agent#819).
   "transcription": {
     "models": [
       // "gpt-4o-mini-transcribe | Transcription | $1.25 | $5.00 | $0.003 / minute" (pricing page; the model page labels
       // both rates "Audio tokens": the audio in and the transcript out). Released 20 Mar 2025 (changelog); the alias
       // points at the 2025-12-15 snapshot. The default for files (voice notes, audio attachments) and live calls.
+      //
+      // DEPRECATED: shuts down on 26 Feb 2027 (see above). It stays the default for both jobs until then: at about
+      // $0.003 a minute it is the cheapest, and gpt-transcribe ($0.0045) would cost every call and voice note about
+      // half as much again, which fails the same-or-cheaper rule ({f3e} ruling, 2026-09-24). The plan: a revision
+      // before 26 Feb 2027 supersedes it to gpt-transcribe and moves both defaults there (agency-agent#819).
       {
         "id": "gpt-4o-mini-transcribe",
         "name": "GPT-4o mini Transcribe",
@@ -297,26 +320,34 @@
         "releasedAt": "2025-03-20",
         "tagline": "Low-latency transcription, live or from a file",
       },
-      // "gpt-4o-transcribe | Transcription | $2.50 | $10.00 | $0.006 / minute" (pricing page). Released 20 Mar 2025.
+      // "GPT Transcribe is a speech-to-text model for completed audio files, streamed file transcripts, and committed
+      // turns in Realtime sessions over WebSocket" (model page); "Transcription audio duration | Price | $0.0045 |
+      // minute"; the file transcription guide's recommended model. Released 28 Jul 2026 (changelog). It takes
+      // `languages`, a list, "instead of the singular language field".
+      //
+      // Server VAD and the singular `language`, checked live on mai on 2026-09-24 at 20:13Z (build c9b24cf81, mai's
+      // OpenAI voice key, a 2.15 s spoken clip): a Realtime transcription session with turn_detection server_vad
+      // gave speech_started, speech_stopped, committed and completed, as gpt-4o-mini-transcribe did; a file request
+      // with `language=en` returned the transcript, with `languages` [en] and usage by duration.
       {
-        "id": "gpt-4o-transcribe",
-        "name": "GPT-4o Transcribe",
+        "id": "gpt-transcribe",
+        "name": "GPT Transcribe",
         "realtime": true,
-        "price": { "audioInput": 2.5, "textOutput": 10 },
-        "releasedAt": "2025-03-20",
-        "tagline": "Most accurate GPT-4o transcription",
-      },
-      // "Transcription Cost / minute $0.006" (model page). The only one that takes timestamp granularities and the
-      // srt, vtt and verbose_json formats. No release date on OpenAI's pages.
-      {
-        "id": "whisper-1",
-        "name": "Whisper",
-        "realtime": true,
-        "price": { "perMinute": 0.006 },
-        "tagline": "The original Whisper model",
+        "price": { "perMinute": 0.0045 },
+        "releasedAt": "2026-07-28",
+        "tagline": "OpenAI's most accurate transcription, live or from a file",
       },
     ],
-    "superseded": {},
+    "superseded": {
+      // Deprecated (26 Feb 2027, see above). "gpt-4o-transcribe | Transcription | $2.50 | $10.00 | $0.006 / minute"
+      // (pricing page): gpt-transcribe is $0.0045 a minute, newer, and takes server VAD in a live session (checked on
+      // mai, see its row).
+      "gpt-4o-transcribe": "gpt-transcribe",
+      // Deprecated (26 Feb 2027, see above). "Transcription Cost / minute $0.006" (model page): gpt-transcribe is
+      // $0.0045 a minute and newer. whisper-1 alone takes timestamp granularities and the srt, vtt and verbose_json
+      // formats, and translations; Easy uses none of them.
+      "whisper-1": "gpt-transcribe",
+    },
     "removed": [],
     "disabled": [],
   },

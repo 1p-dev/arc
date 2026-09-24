@@ -229,6 +229,11 @@ export type SessionTokenUsageSnapshot = {
    */
   usageModelProvider?: string;
   usageModel?: string;
+  /**
+   * The account that produced this snapshot was on a plan, so the run was
+   * priced at zero; a later estimate from these counts passes it on.
+   */
+  usageAccountPlan?: true;
 };
 
 function normalizeOptionalUsageTokenCount(value: unknown): number | undefined {
@@ -249,7 +254,7 @@ export function deriveSessionTokenUsageSnapshot(params: {
    * about to be compared against. Callers already hold it: this is the model
    * the run actually used, not the session's current selection.
    */
-  measuredOn?: { provider?: string; model?: string };
+  measuredOn?: { provider?: string; model?: string; accountPlan?: boolean };
 }): SessionTokenUsageSnapshot | undefined {
   const hasAccumulatedUsage = hasNonzeroUsage(params.usage);
   const accumulatedPromptTokens = derivePromptTokens(params.usage ?? undefined);
@@ -306,6 +311,7 @@ export function deriveSessionTokenUsageSnapshot(params: {
     cacheWrite: occupancyUnknown ? undefined : (normalizeOptionalUsageTokenCount(promptUsage?.cacheWrite) ?? 0),
     usageModelProvider: normalizeUsageModelField(params.measuredOn?.provider),
     usageModel: normalizeUsageModelField(params.measuredOn?.model),
+    usageAccountPlan: params.measuredOn?.accountPlan === true ? true : undefined,
   };
 }
 

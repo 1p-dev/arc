@@ -84,7 +84,6 @@ import {
   summariseClipboardText,
 } from "./clipboard";
 import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
-import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
 
 /**
  * Drop the composer's attachments while keeping anything typed.
@@ -1050,20 +1049,13 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     }
   }, [isRunning, composerIsEmpty, handleSend]);
 
-  // On-screen keyboard: submit when the keyboard is dismissed (iOS checkmark /
-  // swipe-down). These fire blur with no relatedTarget. Ignore blur when focus
-  // moves to another element inside the composer (attachment button, model
-  // selector, etc.). Gated on the keyboard, not the width: on a desktop a blur
-  // is just a click elsewhere, and sending the draft then fires off a
-  // half-typed message (#756). A blur because the whole page lost focus
-  // (another app or tab) is not the keyboard going away either.
-  const handleComposerBlur = useCallback((e: React.FocusEvent<HTMLTextAreaElement>) => {
-    if (composerIsEmpty) return;
-    if (!hasVirtualKeyboard()) return;
-    if (!document.hasFocus()) return;
-    if (e.relatedTarget && composerRef.current?.contains(e.relatedTarget as Node)) return;
-    handleSend();
-  }, [composerIsEmpty, handleSend]);
+  // Losing focus never sends. Putting a phone's keyboard away, tapping or
+  // clicking outside the input, or switching app all leave the typed text in
+  // the input as it is, to carry on when the operator taps back in. Only the
+  // send button or Enter (on a phone, the keyboard's send key) sends (operator
+  // ruling, 2026-09-25, #756). The input used to send on blur on a device with
+  // an on-screen keyboard, the iOS keyboard-dismiss gesture, which sent every
+  // half-typed draft the moment a phone's user tapped the transcript.
 
   // Convert large plain-text clipboard pastes into a synthetic text-file
   // attachment rather than dumping sprawling text into the composer.
@@ -1605,7 +1597,6 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                     disabled={recorderOpen}
                     enterKeyHint="send"
                     onKeyDown={handleComposerKeyDown}
-                    onBlur={handleComposerBlur}
                     onPaste={handleComposerPaste}
                   />
                 </div>

@@ -12,6 +12,35 @@
 // another tokenizer change, add a NEW family name rather than editing an existing one.
 {
   "provider": "anthropic",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). `terms` and `dataUse` are the API key account's;
+  // the `subscription` pair is the Claude Pro and Max sign-in's.
+  "links": {
+    "models": "https://platform.claude.com/docs/en/models/overview",
+    "pricing": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "deprecations": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+    "changelog": "https://platform.claude.com/docs/en/release-notes/overview",
+    "docs": "https://platform.claude.com/docs/en/api/overview",
+    "status": "https://status.claude.com/",
+    "keys": "https://platform.claude.com/settings/keys",
+    // "They govern Customer's use of Anthropic API keys"; "Anthropic may not train models on Customer Content from
+    // Services."
+    "terms": "https://www.anthropic.com/legal/commercial-terms",
+    // "Retained data is never used for model training without your express permission." On retention Anthropic's pages
+    // differ: this one says conversation content "is not retained by default" (Covered Models need 30 days), and the
+    // Privacy Center says API inputs and outputs are deleted "within 30 days".
+    "dataUse": "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention",
+    "subscriptionTerms": "https://www.anthropic.com/legal/consumer-terms",
+    // For Claude Free, Pro and Max: chats and coding sessions are used to improve the models if "You choose to allow us
+    // to use your chats and coding sessions to improve Claude".
+    "subscriptionDataUse": "https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training",
+    "modelsEndpoint": { "url": "https://api.anthropic.com/v1/models", "auth": "key" },
+  },
+  // Billing: https://support.claude.com/en/articles/11145838 (read 2026-09-24): a Pro or Max sign-in has "usage limits
+  // that are shared across Claude and Claude Code"; with an API key "usage will be billed at standard API rates".
+  "account": {
+    "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
+    "plan": "oauth",
+  },
   "models": [
     // Opus 5.5 replaced Opus 5 on 2026-09-22; the Opus 5 and Opus 4.8 rows were dropped the same day as fully
     // superseded (curation, not retirement: Anthropic still serves both, so they are not in `removed` and stale pins

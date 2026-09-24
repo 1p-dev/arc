@@ -1,11 +1,10 @@
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import { applySyntheticConfig, SYNTHETIC_DEFAULT_MODEL_REF } from "./onboard.js";
-import { buildSyntheticProvider } from "./provider-catalog.js";
-
-const PROVIDER_ID = "synthetic";
+import { applySyntheticConfig, syntheticDefaultModelRef } from "./onboard.js";
+import { buildSyntheticProvider, SYNTHETIC_PROVIDER_ID } from "./provider-catalog.js";
+import { wrapSyntheticStream } from "./stream.js";
 
 export default defineSingleProviderPluginEntry({
-  id: PROVIDER_ID,
+  id: SYNTHETIC_PROVIDER_ID,
   name: "Synthetic Provider",
   description: "Bundled Synthetic provider plugin",
   provider: {
@@ -15,17 +14,19 @@ export default defineSingleProviderPluginEntry({
       {
         methodId: "api-key",
         label: "Synthetic API key",
-        hint: "Anthropic-compatible (multi-model)",
+        hint: "Open-weight models, billed per token or by Subscription Pack",
         optionKey: "syntheticApiKey",
         flagName: "--synthetic-api-key",
         envVar: "SYNTHETIC_API_KEY",
         promptMessage: "Enter Synthetic API key",
-        defaultModel: SYNTHETIC_DEFAULT_MODEL_REF,
+        defaultModel: syntheticDefaultModelRef,
         applyConfig: (cfg) => applySyntheticConfig(cfg),
       },
     ],
     catalog: {
       buildProvider: buildSyntheticProvider,
     },
+    // Each row's own effort level, and no developer role or store field (stream.ts).
+    wrapStreamFn: (ctx) => wrapSyntheticStream(ctx.streamFn, ctx.thinkingLevel),
   },
 });

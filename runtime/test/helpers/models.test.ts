@@ -80,7 +80,13 @@ describe("the fixture files", () => {
       };
       fs.writeFileSync(
         path.join(dir, "easy-fixture-lane.jsonc"),
-        JSON.stringify({ ...media, provider: "easy-fixture-lane", models: [{ ...media.models[0], id: "lane-image" }] }),
+        // Its own rows only: the media file's superseded ids name rows this copy does not have.
+        JSON.stringify({
+          ...media,
+          provider: "easy-fixture-lane",
+          models: [{ ...media.models[0], id: "lane-image" }],
+          superseded: {},
+        }),
       );
       const loaded = loadFixtureCatalogue(dir);
       const ids = loaded.providers.map((provider) => provider.id);

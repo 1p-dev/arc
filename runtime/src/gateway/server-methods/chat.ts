@@ -39,6 +39,7 @@ import { getEasyDb } from "../../easy-db/database.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { getStuckTurnNotice } from "../../logging/diagnostic.js";
+import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import {
@@ -1508,14 +1509,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       // that it cannot hear. Say so instead, on the same terms as the idle
       // send path, and let the operator retry.
       if (audioResult.voiceTranscriptionFailed) {
-        respond(
-          false,
-          undefined,
-          errorShape(
-            ErrorCodes.UNAVAILABLE,
-            "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
-          ),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, RECORDING_TRANSCRIPTION_FAILED));
         return;
       }
       // Only the message is taken back. Reference audio never reached

@@ -18,8 +18,28 @@
 // Row facts (windows, input, tokeniser, thinking) are the same models' facts, with their evidence in minimax.jsonc.
 {
   "provider": "minimax-portal",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). The Token Plan's own pages; its terms are the
+  // Paid Services Agreement its checkout links ("Paid Services include API Services, Token Plan subscriptions,
+  // Credits"). No `deprecations` page.
+  "links": {
+    "models": "https://platform.minimax.io/docs/token-plan/intro",
+    "pricing": "https://platform.minimax.io/docs/guides/pricing-token-plan",
+    "changelog": "https://platform.minimax.io/docs/release-notes/apis",
+    "docs": "https://platform.minimax.io/docs/token-plan/quickstart",
+    "status": "https://status.minimax.io/",
+    "keys": "https://platform.minimax.io/console/plan",
+    "terms": "https://platform.minimax.io/protocol/paid-agreement",
+    "dataUse": "https://platform.minimax.io/protocol/privacy-policy",
+    "modelsEndpoint": { "url": "https://api.minimax.io/v1/models", "auth": "key" },
+  },
   "account": {
+    // https://platform.minimax.io/protocol/terms-of-service (effective 30 March 2026, read 2026-09-24), Intellectual
+    // Property item 3: "We may use the input and generated content to provide, maintain, develop, and improve our
+    // Services, comply with applicable law, enforce our terms and policies, and keep our Services safe." No MiniMax page
+    // offers an opt-out; the privacy policy only rules out profiling.
+    "termsNote": "MiniMax's terms let it use your inputs and generated content \"to provide, maintain, develop, and improve our Services\", and MiniMax offers no way to opt out.",
     "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price.",
+    "plan": "always",
   },
   "models": [
     // Image description, as on pay as you go (minimax.jsonc): M3 describes images in place of MiniMax-VL-01.

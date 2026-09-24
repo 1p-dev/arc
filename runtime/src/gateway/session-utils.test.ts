@@ -1000,6 +1000,50 @@ describe("listSessionsFromStore search", () => {
     expect(missing?.totalTokensFresh).toBe(false);
   });
 
+  test("estimates a session whose last run an account on a plan served at zero", () => {
+    // The fixture's priced provider with the plan switch, priced in config.
+    const cfg = {
+      session: { mainKey: "main" },
+      agents: { list: [{ id: "main", default: true }] },
+      models: {
+        providers: {
+          "easy-fixture-l5-plan": {
+            models: [
+              {
+                id: "plan-priced",
+                label: "Fixture Plan Priced",
+                baseUrl: "https://fixture.invalid/v1",
+                cost: { input: 3, output: 15, cacheRead: 0, cacheWrite: 0 },
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as EasyConfig;
+    const row = (usageAccountPlan: true | undefined) =>
+      listSessionsFromStore({
+        cfg,
+        storePath: "/tmp/sessions.json",
+        store: {
+          "agent:main:main": {
+            sessionId: "sess-main",
+            updatedAt: Date.now(),
+            modelProvider: "easy-fixture-l5-plan",
+            model: "plan-priced",
+            inputTokens: 100_000,
+            outputTokens: 10_000,
+            usageModelProvider: "easy-fixture-l5-plan",
+            usageModel: "plan-priced",
+            usageAccountPlan,
+          } as SessionEntry,
+        },
+        opts: {},
+      }).sessions[0];
+
+    expect(row(true)?.estimatedCostUsd).toBe(0);
+    expect(row(undefined)?.estimatedCostUsd).toBeCloseTo(0.45, 8);
+  });
+
   test("includes estimated session cost when model pricing is configured", () => {
     const cfg = {
       session: { mainKey: "main" },

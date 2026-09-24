@@ -21,6 +21,20 @@
 // Qwen3 235B Thinking 2507, older generations of rows kept here.
 {
   "provider": "chutes",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). No `deprecations` and no changelog. `dataUse` is
+  // the privacy policy: Chutes has no separate data page.
+  "links": {
+    "models": "https://chutes.ai/models",
+    "pricing": "https://chutes.ai/pricing",
+    "docs": "https://chutes.ai/docs/api-reference/overview",
+    "status": "https://status.chutes.ai/",
+    "keys": "https://chutes.ai/app/settings/api-keys",
+    "terms": "https://chutes.ai/terms",
+    // "For public LLM inference, we do not log, store, or persist the content of your API requests or responses." The
+    // terms: "We do not use your API requests, responses, or application content to train AI models."
+    "dataUse": "https://chutes.ai/privacy",
+    "modelsEndpoint": { "url": "https://llm.chutes.ai/v1/models", "auth": "none" },
+  },
   "models": [
     // The old onboarding default (GLM-4.7) brought up to date: GLM-5.2 is the newest GLM Chutes hosts.
     {

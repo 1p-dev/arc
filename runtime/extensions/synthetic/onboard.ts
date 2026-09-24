@@ -1,28 +1,34 @@
-import {
-  buildSyntheticModelDefinition,
-  SYNTHETIC_BASE_URL,
-  SYNTHETIC_DEFAULT_MODEL_REF,
-  SYNTHETIC_MODEL_CATALOG,
-} from "easy/plugin-sdk/provider-models";
-import { createModelCatalogPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { SYNTHETIC_BASE_URL, SYNTHETIC_PROVIDER_ID } from "./provider-catalog.js";
 
-export { SYNTHETIC_DEFAULT_MODEL_REF };
+/** `synthetic/<id>` of Synthetic's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
+export function syntheticDefaultModelRef(): string | undefined {
+  return curatedDefaultModelRef(SYNTHETIC_PROVIDER_ID);
+}
 
-const syntheticPresetAppliers = createModelCatalogPresetAppliers({
-  primaryModelRef: SYNTHETIC_DEFAULT_MODEL_REF,
-  resolveParams: (_cfg: EasyConfig) => ({
-    providerId: "synthetic",
-    api: "anthropic-messages",
+// The connection, and the recommended model in the allowlist. Synthetic's
+// models come from the curated catalogue through the per-run registry, so
+// onboarding writes no model rows into the config: a config row would win
+// resolution over the catalogue and keep its price and window after the
+// catalogue moves on. Rows an older onboarding wrote are kept as they are.
+function applySyntheticPreset(cfg: EasyConfig, primaryModelRef?: string): EasyConfig {
+  const defaultModelRef = syntheticDefaultModelRef();
+  return applyProviderConfigWithModelCatalogPreset(cfg, {
+    providerId: SYNTHETIC_PROVIDER_ID,
+    api: "openai-completions",
     baseUrl: SYNTHETIC_BASE_URL,
-    catalogModels: SYNTHETIC_MODEL_CATALOG.map(buildSyntheticModelDefinition),
-    aliases: [{ modelRef: SYNTHETIC_DEFAULT_MODEL_REF, alias: "MiniMax M2.5" }],
-  }),
-});
+    catalogModels: [],
+    // The recommended model joins the model allowlist, with no label.
+    aliases: defaultModelRef ? [defaultModelRef] : [],
+    primaryModelRef,
+  });
+}
 
 export function applySyntheticProviderConfig(cfg: EasyConfig): EasyConfig {
-  return syntheticPresetAppliers.applyProviderConfig(cfg);
+  return applySyntheticPreset(cfg);
 }
 
 export function applySyntheticConfig(cfg: EasyConfig): EasyConfig {
-  return syntheticPresetAppliers.applyConfig(cfg);
+  return applySyntheticPreset(cfg, syntheticDefaultModelRef());
 }

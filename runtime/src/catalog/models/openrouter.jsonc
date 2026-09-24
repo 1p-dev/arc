@@ -28,6 +28,21 @@
 // source).
 {
   "provider": "openrouter",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). OpenRouter has no model deprecations page: a
+  // model's retirement shows as `expiration_date` on the models listing. What happens to data also depends on the
+  // upstream provider a request lands on: https://openrouter.ai/docs/guides/privacy/provider-logging.
+  "links": {
+    "models": "https://openrouter.ai/models",
+    "pricing": "https://openrouter.ai/pricing",
+    "changelog": "https://openrouter.ai/docs/changelog",
+    "docs": "https://openrouter.ai/docs/api_reference/overview",
+    "status": "https://status.openrouter.ai/",
+    "keys": "https://openrouter.ai/settings/keys",
+    "terms": "https://openrouter.ai/terms",
+    // "Any prompt retention on OpenRouter is always opt-in."
+    "dataUse": "https://openrouter.ai/docs/guides/privacy/data-collection",
+    "modelsEndpoint": { "url": "https://openrouter.ai/api/v1/models", "auth": "none" },
+  },
   "models": [
     // Closed: the Anthropic endpoint at Anthropic's price. Recommended, as anthropic.jsonc recommends it.
     // OpenRouter marks its reasoning mandatory, so there is no off. Like on Anthropic's own API, it refuses a forced
@@ -310,6 +325,33 @@
       "tokenUsage": "average",
       "tagline": "DeepSeek's frontier open coder, from DeepSeek via OpenRouter",
       "description": "DeepSeek V4 Pro 0813 through OpenRouter, routed to DeepSeek's own endpoint: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, with a 1M-token context and 384K output. Text only. $1.32/$3.96 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price.",
+    },
+    // Perplexity Sonar Pro, the model the Perplexity web-search provider runs on when it searches through
+    // chat completions (an OpenRouter key, or a base URL or model override; extensions/perplexity), so it carries
+    // the web-search purpose here. With a direct Perplexity key the provider uses Perplexity's Search API, which runs
+    // no model. Perplexity's own endpoint, from https://openrouter.ai/api/v1/models/perplexity/sonar-pro/endpoints
+    // (read 2026-09-24): a 200,000-token context, 8,000 output tokens, $3/$15 per 1M tokens, no cache price (so
+    // cacheRead equals input), and no tools or reasoning among its parameters. OpenRouter also bills $0.005 per
+    // search request, which a row's per-token cost cannot carry. Its creation date on OpenRouter is 2025-03-07.
+    // A search specialist, not a chat model: `chat: "unsupported"` keeps it out of chat pickers and routing, and
+    // only the Perplexity adapter sends it.
+    {
+      "id": "perplexity/sonar-pro",
+      "name": "Sonar Pro",
+      "defaultFor": ["web-search"],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "contextWindow": 200000,
+      "maxTokens": 8000,
+      "cost": { "input": 3, "output": 15, "cacheRead": 3, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-perplexity",
+      "capabilities": { "agentic": "limited", "chat": "unsupported", "tool-use": "unsupported" },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "releasedAt": "2025-03-07",
+      "tokenUsage": "average",
+      "tagline": "Perplexity's web-grounded answers with citations, via OpenRouter",
+      "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Easy's Perplexity web search runs on it when it searches through OpenRouter.",
     },
     // Image-generation specialists, for the extension's image provider (the first is its default). Display-only:
     // no api or cost, because they never chat; the image provider prices its own requests. Windows are the smaller

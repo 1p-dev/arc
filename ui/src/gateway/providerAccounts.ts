@@ -1,4 +1,5 @@
 import type { GatewayClient } from "./client";
+import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 
 /**
  * Account identity parsed by the runtime for an OAuth provider (Claude /
@@ -142,6 +143,16 @@ export type ProviderAccountsMap = {
    *  header can list several accounts of a provider the same way that page
    *  does; absent on an older runtime. */
   accountOrder?: Record<string, string[]>;
+  /** Each provider's catalogue account block (its notes, and how its accounts
+   *  are billed), provider id (lowercased) -> the block as onboard.status
+   *  attached it. Read by surfaces that know a provider and a credential type
+   *  but hold no row, such as the model-switch divider's account label. */
+  catalogueAccounts?: Record<string, unknown>;
+  /** Each provider's page links from its catalogue file (status, pricing,
+   *  terms and the rest), provider id (lowercased) -> the links, parsed so
+   *  only https URLs remain. Read by the status links (`providerStatusUrl`)
+   *  and the provider panel. */
+  catalogueLinks?: Record<string, ProviderPageLinks>;
 };
 
 type OnboardProvider = {
@@ -157,6 +168,12 @@ type OnboardProvider = {
    *  derivation, alias normalisation included, so it is read rather than
    *  re-derived here. Optional only for an older gateway that predates it. */
   providerSwitchedOff?: boolean;
+  /** The canonical provider id, on env rows (e.g. an env key's provider). */
+  canonicalProvider?: string;
+  /** The provider's catalogue account block, attached by the gateway. */
+  catalogueAccount?: unknown;
+  /** The provider's catalogue page links, attached by the gateway. */
+  catalogueLinks?: unknown;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -225,7 +242,20 @@ export async function loadProviderAccounts(
         const byProvider: Record<string, ProviderAccount> = {};
         const byProfile: Record<string, ProviderAccount> = {};
         const providerIds: string[] = [];
+        const catalogueAccounts: Record<string, unknown> = {};
+        const catalogueLinks: Record<string, ProviderPageLinks> = {};
         for (const p of providers) {
+          if (p.catalogueAccount !== undefined) {
+            for (const id of [p.provider, p.canonicalProvider]) {
+              if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
+            }
+          }
+          const links = parseProviderLinks(p.catalogueLinks);
+          if (links) {
+            for (const id of [p.provider, p.canonicalProvider]) {
+              if (id) catalogueLinks[id.toLowerCase()] = links;
+            }
+          }
           // Record EVERY configured provider id (even keyless/account-less ones),
           // so the header can decide whether a standing indicator is set up here.
           // A provider the operator switched off is dropped from providerIds
@@ -261,6 +291,8 @@ export async function loadProviderAccounts(
           providerIds: providerIds.filter((id) => !switchedOff.has(id.toLowerCase())),
           switchedOffProviders: [...switchedOff],
           accountOrder,
+          catalogueAccounts,
+          catalogueLinks,
         };
         cache = { data, fetchedAt: Date.now() };
         return data;

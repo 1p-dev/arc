@@ -35,8 +35,9 @@ describe("the context_search tool surface", () => {
     // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
     // parameter says so. 3968 from 2026-09-24: `brief` and `raw` joined, the
     // raw-only parameters say so in a few words, and the per-provider
-    // descriptions folded into one on `providers`.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3968);
+    // descriptions folded into one on `providers`. 4026 later the same day:
+    // `providers` names each ranked source's own cap.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4026);
   });
 
   it("pins the parameter names and their order", () => {
@@ -90,7 +91,7 @@ describe("the context_search tool surface", () => {
       after: 157,
       before: 55,
       sources: 192,
-      providers: 273,
+      providers: 331,
       raw: 187,
       limit: 66,
       timeout: 54,

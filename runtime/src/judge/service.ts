@@ -8,19 +8,21 @@ import {
   type JudgementResult,
   type JudgementState,
 } from "../canon/judgement-contract.js";
-import { curatedJudgementChain } from "../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedJudgementChain } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
 
 /**
- * The judge service: one owner for "ask a judgment model", read by the `judge`
+ * The judge service: one owner for "ask a judgement model", read by the `judge`
  * agent tool and (next) the Flowdown judge verb.
  *
- * It names no provider and no model. The catalogue's judgment chain says which
+ * It names no provider and no model. The catalogue's judgement chain says which
  * providers exist and which model each leads with; the first one that is
- * connected, not switched off by the operator, and has an adapter wins. A
- * second vendor is a catalogue group plus one entry in ADAPTERS.
+ * connected, not switched off by the operator, and has an adapter wins, unless
+ * a call pins a model or the operator chose one (`agents.defaults.
+ * judgementModel`, Admin > Large Judgement Models). A second vendor is a
+ * catalogue group plus one entry in ADAPTERS.
  *
  * Every call carries an OVERALL deadline. TypeSafe's own SDK allows ten seconds
  * per attempt with two retries and no total budget, which is thirty seconds a
@@ -29,6 +31,11 @@ import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
  */
 
 const ADAPTERS: readonly JudgementAdapter[] = [typeSafeJudgementAdapter];
+
+/** The catalogue providers the judge can call: the ones with an adapter here. */
+export function judgementAdapterProviders(): string[] {
+  return ADAPTERS.map((adapter) => adapter.provider);
+}
 
 const DEFAULT_DEADLINE_MS = 20_000;
 const RETRY_DELAYS_MS = [300, 900] as const;
@@ -49,6 +56,8 @@ export interface JudgeServiceDeps {
   sleep: (ms: number) => Promise<void>;
   now: () => number;
   fetchFn?: typeof fetch;
+  /** The id to send for a configured `provider/model` (a superseded id runs as its successor). */
+  dispatchModelId?: (provider: string, model: string) => string;
 }
 
 function productionDeps(params: { cfg?: EasyConfig; agentDir?: string }): JudgeServiceDeps {
@@ -72,7 +81,12 @@ function productionDeps(params: { cfg?: EasyConfig; agentDir?: string }): JudgeS
     resolveBaseUrl: (provider) => readStore(provider)?.baseUrl ?? getKnownProvider(provider)?.baseUrl,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
+    dispatchModelId: curatedDispatchModelId,
   };
+}
+
+function keepModel(_provider: string, model: string): string {
+  return model;
 }
 
 function splitRef(ref: string): JudgementTarget {
@@ -81,8 +95,14 @@ function splitRef(ref: string): JudgementTarget {
 }
 
 /**
- * Which judgment model would answer right now, or null when none can. Cheap
+ * Which judgement model would answer right now, or null when none can. Cheap
  * (no network), so callers may ask it to decide what to say.
+ *
+ * The order: the call's own pin; else the operator's choice
+ * (`agents.defaults.judgementModel`) when its provider is usable here; else
+ * the catalogue chain's first usable provider with its leading model. A choice
+ * on a provider that is not connected, switched off or has no adapter falls
+ * to the chain, as if nothing were chosen.
  */
 export function resolveJudgementTarget(
   params: { cfg?: EasyConfig; agentDir?: string; model?: string },
@@ -102,6 +122,12 @@ export function resolveJudgementTarget(
   }
   const pinned = params.model?.trim();
   if (!pinned) {
+    const chosen = params.cfg?.agents?.defaults?.judgementModel?.trim();
+    const choice = chosen?.includes("/") ? splitRef(chosen) : undefined;
+    const host = choice ? usable.find((target) => target.provider === choice.provider) : undefined;
+    if (host && choice?.model) {
+      return { provider: host.provider, model: (deps.dispatchModelId ?? keepModel)(host.provider, choice.model) };
+    }
     return usable[0] ?? null;
   }
   // A caller may pin `provider/model` or a bare model id. The pin must name a
@@ -133,11 +159,11 @@ export async function judge(
   }
   const target = resolveJudgementTarget(params, deps);
   if (!target) {
-    throw new JudgementError("not_connected", "no judgment provider is connected");
+    throw new JudgementError("not_connected", "no judgement provider is connected");
   }
   const adapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
   if (!adapter) {
-    throw new JudgementError("not_connected", `no adapter for judgment provider ${target.provider}`);
+    throw new JudgementError("not_connected", `no adapter for judgement provider ${target.provider}`);
   }
   const unsupported = Object.entries(params.questions).filter(([, q]) => !adapter.supports.includes(q.type));
   if (unsupported.length > 0) {
@@ -196,6 +222,6 @@ export async function judge(
   }
   throw new JudgementError(
     "transient",
-    `the judgment call did not finish in time${lastError instanceof Error ? `: ${lastError.message}` : ""}`,
+    `the judgement call did not finish in time${lastError instanceof Error ? `: ${lastError.message}` : ""}`,
   );
 }

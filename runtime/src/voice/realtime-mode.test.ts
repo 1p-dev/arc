@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { OPENAI_REALTIME_DEFAULT_VOICE } from "../canon/voice-speech-models.js";
+import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
 const { agentScope, instructions, operator, jail, cardFacts, loadConfig } = vi.hoisted(() => ({
   agentScope: { resolveAgentConfig: vi.fn(), resolveAgentWorkspaceDir: vi.fn() },
@@ -108,6 +109,39 @@ describe("which calls run on OpenAI Realtime", () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe("the Realtime model the installation picks", () => {
+  // Fast voice runs only on OpenAI, so the fixture's voice provider is
+  // served under OpenAI's id: its realtime rows and superseded ids are fake.
+  let restore: (() => void) | undefined;
+  beforeEach(() => {
+    restore = installFixtureVoiceProviderAs("openai");
+  });
+  afterEach(() => {
+    restore?.();
+    loadConfig.mockReturnValue({});
+  });
+
+  async function model(realtimeVoice?: Record<string, string>): Promise<string | undefined> {
+    loadConfig.mockReturnValue(realtimeVoice ? { agents: { defaults: { voiceModels: { realtimeVoice } } } } : {});
+    const session = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      credentials: openai,
+    });
+    return session?.model;
+  }
+
+  it("runs on the catalogue's default with nothing set, and on the installation's pick when it names one", async () => {
+    expect(await model()).toBe("am-realtime");
+    expect(await model({ openai: "am-realtime-next" })).toBe("am-realtime-next");
+  });
+
+  it("runs a superseded pick on its successor, and one no longer offered on the default", async () => {
+    expect(await model({ openai: "am-realtime-old" })).toBe("am-realtime-next");
+    expect(await model({ openai: "am-realtime-gone" })).toBe("am-realtime");
   });
 });
 

@@ -101,11 +101,14 @@ function rateLimitThenAnswer() {
 
 type AttemptSeen = { authProfileId?: string; model: { cost: Record<string, number> } };
 
-async function runTurn(start: string, accounts: Record<string, "on" | "off">): Promise<AttemptSeen[]> {
+async function runTurn(
+  start: string,
+  accounts: Record<string, "on" | "off">,
+): Promise<{ attempts: AttemptSeen[]; accountPlan: true | undefined }> {
   return await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
     await writeStore(agentDir, accounts);
     rateLimitThenAnswer();
-    await runEmbeddedPiAgentInline({
+    const result = await runEmbeddedPiAgentInline({
       sessionId: "session:test",
       sessionKey: `agent:test:plan-cost-${start}`,
       sessionFile: path.join(workspaceDir, "session.jsonl"),
@@ -120,24 +123,39 @@ async function runTurn(start: string, accounts: Record<string, "on" | "off">): P
       timeoutMs: 5_000,
       runId: `run:plan-cost-${start}`,
     });
-    return runEmbeddedAttemptMock.mock.calls.map(([raw]) => raw as AttemptSeen);
+    return {
+      attempts: runEmbeddedAttemptMock.mock.calls.map(([raw]) => raw as AttemptSeen),
+      accountPlan: result.meta.agentMeta?.accountPlan,
+    };
   });
 }
 
 describe("the embedded runner prices each attempt for the account serving it", () => {
   it("zeroes the plan account's attempt and prices the per-token account it fails over to", async () => {
-    const attempts = await runTurn("flat", { flat: "on", metered: "off" });
+    const { attempts, accountPlan } = await runTurn("flat", { flat: "on", metered: "off" });
 
     expect(attempts.map((a) => a.authProfileId)).toEqual([`${provider}:flat`, `${provider}:metered`]);
     expect(attempts[0].model.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
     expect(attempts[1].model.cost).toEqual(LISTED);
+    // The answer came from the per-token account, so the run is not a plan run.
+    expect(accountPlan).toBeUndefined();
   });
 
   it("prices the per-token account, then zeroes the plan account it fails over to", async () => {
-    const attempts = await runTurn("metered", { metered: "off", flat: "on" });
+    const { attempts, accountPlan } = await runTurn("metered", { metered: "off", flat: "on" });
 
     expect(attempts.map((a) => a.authProfileId)).toEqual([`${provider}:metered`, `${provider}:flat`]);
     expect(attempts[0].model.cost).toEqual(LISTED);
     expect(attempts[1].model.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+    // The plan account answered: the run result says so, for the re-estimates.
+    expect(accountPlan).toBe(true);
+  });
+
+  it("hands the attempt the listed price, for the compaction safeguard to price its own accounts from", async () => {
+    const { attempts } = await runTurn("flat", { flat: "on", metered: "off" });
+
+    for (const attempt of attempts) {
+      expect((attempt as AttemptSeen & { listedModelCost?: unknown }).listedModelCost).toEqual(LISTED);
+    }
   });
 });

@@ -314,6 +314,15 @@ export type SessionEntry = {
    */
   usageModelProvider?: string;
   usageModel?: string;
+  /**
+   * The account that produced the usage snapshot above was on a plan
+   * (agents/account-plan-cost.ts), so that run cost nothing per token. An
+   * estimate from the snapshot's counts (the status card's cost) passes it
+   * on and prices zero, as the run's messages were. Travels with the snapshot:
+   * cleared and copied where `usageModel` is. Not in the portable backup keys,
+   * which leave account state behind.
+   */
+  usageAccountPlan?: true;
   modelProvider?: string;
   model?: string;
   /**
@@ -617,6 +626,24 @@ export function resolveSessionThreadMeasurement(
   return provider && model ? { tokens, measuredOn: { provider, model } } : { tokens };
 }
 
+/**
+ * True when the session's usage snapshot was produced by an account on a plan,
+ * on this provider: an estimate from the snapshot's counts is then zero, as the
+ * run was priced. A snapshot measured on another provider says nothing about
+ * this one's account, so it does not count.
+ */
+export function sessionUsageOnAccountPlan(
+  entry: Pick<SessionEntry, "usageAccountPlan" | "usageModelProvider"> | null | undefined,
+  provider: string | undefined,
+): boolean {
+  if (entry?.usageAccountPlan !== true) {
+    return false;
+  }
+  const measured = normalizeRuntimeField(entry.usageModelProvider)?.toLowerCase();
+  const asked = normalizeRuntimeField(provider)?.toLowerCase();
+  return measured === undefined || asked === undefined || measured === asked;
+}
+
 /** Clear transcript occupancy while preserving cost, model and routing metadata. */
 export function invalidateSessionTokenUsage<T extends Partial<SessionEntry>>(entry: T): T & Partial<SessionEntry> {
   return {
@@ -630,6 +657,7 @@ export function invalidateSessionTokenUsage<T extends Partial<SessionEntry>>(ent
     cacheWrite: undefined,
     usageModelProvider: undefined,
     usageModel: undefined,
+    usageAccountPlan: undefined,
   };
 }
 
@@ -670,6 +698,7 @@ export function createConservativeSessionTokenUsage(
     // rewind or fork until the snapshot is recalculated for real.
     usageModelProvider: undefined,
     usageModel: undefined,
+    usageAccountPlan: undefined,
   };
 }
 
@@ -687,6 +716,7 @@ export function copySessionTokenUsage(
   | "cacheWrite"
   | "usageModelProvider"
   | "usageModel"
+  | "usageAccountPlan"
 > {
   return {
     inputTokens: entry.inputTokens,
@@ -700,6 +730,7 @@ export function copySessionTokenUsage(
     // valid and must keep the model that took it.
     usageModelProvider: entry.usageModelProvider,
     usageModel: entry.usageModel,
+    usageAccountPlan: entry.usageAccountPlan,
   };
 }
 

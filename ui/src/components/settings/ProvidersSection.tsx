@@ -42,6 +42,7 @@ import {
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
 import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConnectCards";
+import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
 
@@ -96,6 +97,8 @@ type ProviderInfo = {
   /** The catalogue's terms and billing notes for this row's provider,
    *  resolved runtime-side (onboard.status) so the UI never maps ids. */
   catalogueAccount?: ProviderAccountNotes;
+  /** The catalogue's links to the provider's own pages, parsed so only https URLs remain. */
+  catalogueLinks?: ProviderPageLinks;
 };
 
 type TestResult = {
@@ -529,9 +532,10 @@ export function ProvidersSection({
         accountOrder?: Record<string, string[]>;
       };
       const list = (statusPayload.providers ?? []).map((row) => {
-        const { catalogueAccount, ...rest } = row;
+        const { catalogueAccount, catalogueLinks, ...rest } = row;
         const notes = parseAccountNotes(catalogueAccount);
-        return notes ? { ...rest, catalogueAccount: notes } : rest;
+        const links = parseProviderLinks(catalogueLinks);
+        return { ...rest, ...(notes ? { catalogueAccount: notes } : {}), ...(links ? { catalogueLinks: links } : {}) };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
 
@@ -2019,6 +2023,7 @@ export function ProvidersSection({
           account={detailProvider.account ?? null}
           customName={detailProvider.customName}
           catalogueAccount={detailProvider.catalogueAccount}
+          catalogueLinks={detailProvider.catalogueLinks}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           onRename={
             detailProvider.source === "profile"

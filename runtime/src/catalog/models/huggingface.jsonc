@@ -27,6 +27,21 @@
 // here (a curated provider's catalogue is its only model source).
 {
   "provider": "huggingface",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). No `deprecations` and no changelog for Inference
+  // Providers. `keys` opens a new fine-grained token with the Inference Providers permission, as Hugging Face's docs
+  // describe. Each upstream provider's own data policy also applies.
+  "links": {
+    "models": "https://huggingface.co/inference/models",
+    "pricing": "https://huggingface.co/docs/inference-providers/pricing",
+    "docs": "https://huggingface.co/docs/inference-providers/tasks/chat-completion",
+    "status": "https://status.huggingface.co/",
+    "keys": "https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained",
+    "terms": "https://huggingface.co/terms-of-service",
+    // "Hugging Face does not store any user data for training purposes. We do not store the request body or response
+    // when routing requests through Hugging Face." Logs are kept up to 30 days.
+    "dataUse": "https://huggingface.co/docs/inference-providers/security",
+    "modelsEndpoint": { "url": "https://router.huggingface.co/v1/models", "auth": "none" },
+  },
   "models": [
     // Recommended: the old onboarding default (DeepSeek R1) brought up to date, as deepseek.jsonc moves DeepSeek's
     // reasoner to V4.1 Flash. Pinned to Novita, the first priced provider with tools: $0.30/$1.20, 1M context.

@@ -2,13 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Play, RefreshCw, Save, Search, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
+import { useVoiceModels } from "@/gateway/voiceGatewayApi";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
+import type { VoiceCredentialRecord, VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
+import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
 
 // ---------------------------------------------------------------------------
 // Types (mirrors runtime/src/voice/config.ts AgentVoiceConfig)
@@ -55,6 +57,11 @@ function collectFilterOptions(voices: VoiceProviderVoiceRecord[], key: FilterKey
   return [...set].sort();
 }
 
+/** A credential that can list and speak voices (not one kept for transcription only). */
+function speaksWith(credential: VoiceCredentialRecord, provider: string): boolean {
+  return credential.provider === provider && (!credential.kind || credential.kind === "shared" || credential.kind === "tts");
+}
+
 function voiceMatchesLabel(voice: VoiceProviderVoiceRecord, q: string): boolean {
   return (
     voice.name.toLowerCase().includes(q) ||
@@ -80,7 +87,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   const [serverConfig, setServerConfig] = useState<AgentVoiceConfig>({});
   const [draftVoiceId, setDraftVoiceId] = useState<string>("");
 
-  // ElevenLabs voice list
+  // The voice list of the agent's voice provider
   const [voices, setVoices] = useState<VoiceProviderVoiceRecord[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
 
@@ -92,15 +99,28 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  // Auto-resolve first available ElevenLabs credential
-  const elevenLabsCredential = useMemo(
-    () => credentials.find((c) => c.provider === "elevenlabs" && (!c.kind || c.kind === "shared" || c.kind === "tts")),
-    [credentials],
+  // The voices are the agent's own voice provider's. An agent with none set
+  // gets the first voice provider (in the runtime's order, voice.models) with
+  // a key that speaks, and a saved voice then sets that provider too.
+  // Follow-up: switching an agent to another provider needs voice.config.set
+  // to drop the old provider's model pins, which it cannot yet.
+  const voiceModels = useVoiceModels();
+  const agentProvider = serverConfig.ttsProvider?.trim().toLowerCase() || undefined;
+  const provider = useMemo(() => {
+    if (agentProvider) return agentProvider;
+    const order = voiceProviderIds(voiceModels, ...credentials.map((c) => c.provider));
+    return order.find((id) => credentials.some((c) => speaksWith(c, id)));
+  }, [agentProvider, credentials, voiceModels]);
+  const providerLabel = provider ? voiceProviderLabel(provider) : undefined;
+  const credential = useMemo(
+    () => (provider ? credentials.find((c) => speaksWith(c, provider)) : undefined),
+    [credentials, provider],
   );
 
   const [voiceEnabled, setVoiceEnabled] = useState(true);
 
-  // Fast voice runs a call on OpenAI Realtime, so it needs OpenAI connected for voice.
+  // Fast voice runs a call on OpenAI Realtime (the runtime's realtime mode is
+  // OpenAI's alone for now), so it needs OpenAI connected for voice.
   const openAiVoiceConnected = useMemo(() => credentials.some((c) => c.provider === "openai"), [credentials]);
   const [fastVoiceSaving, setFastVoiceSaving] = useState(false);
 
@@ -121,14 +141,17 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
     return () => { cancelled = true; };
   }, [agentId, gw]);
 
-  // Load ElevenLabs voices
+  // Load the provider's voices
   const refreshVoices = useCallback(async () => {
-    if (!elevenLabsCredential) return;
+    if (!provider || !credential) {
+      setVoices([]);
+      return;
+    }
     setVoicesLoading(true);
     try {
       const result = await api.listProviderVoices({
-        provider: "elevenlabs",
-        credentialId: elevenLabsCredential.credentialId,
+        provider,
+        credentialId: credential.credentialId,
       });
       setVoices(result);
     } catch {
@@ -136,7 +159,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
     } finally {
       setVoicesLoading(false);
     }
-  }, [api, elevenLabsCredential]);
+  }, [api, credential, provider]);
 
   useEffect(() => {
     void refreshVoices();
@@ -220,6 +243,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
     try {
       const voiceName = voices.find((v) => v.voiceId === draftVoiceId)?.name;
       const patch: Partial<AgentVoiceConfig> = {
+        // A voice belongs to its provider: an agent with no provider set gets the one these voices are from.
+        ...(agentProvider || !provider || !draftVoiceId ? {} : { ttsProvider: provider }),
         ttsVoiceId: draftVoiceId || undefined,
         ttsVoiceName: voiceName || undefined,
       };
@@ -234,7 +259,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
     } finally {
       setSaving(false);
     }
-  }, [agentId, gw, draftVoiceId, voices]);
+  }, [agentId, agentProvider, gw, draftVoiceId, provider, voices]);
 
   const handleFastVoice = useCallback(async (enabled: boolean) => {
     setFastVoiceSaving(true);
@@ -336,9 +361,10 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
         />
       </div>
 
-      {!elevenLabsCredential ? (
+      {!credential ? (
         <div className="rounded-lg border border-border/70 bg-muted/30 p-3 text-sm text-muted-foreground">
-          No ElevenLabs credential found. Add one in Settings &gt; Voice to pick a voice.
+          {providerLabel ? `No ${providerLabel} credential found.` : "No voice credential found."} Ask the assistant to
+          set up voice, or add a key on the Voice Harness page, to pick a voice.
         </div>
       ) : voices.length === 0 ? (
         <div className="flex items-center gap-2">
@@ -361,7 +387,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={`Search ${voices.length} voices...`}
+                placeholder={`Search ${voices.length} ${providerLabel ? `${providerLabel} ` : ""}voices...`}
                 className="pl-9 h-8 text-xs"
               />
             </div>

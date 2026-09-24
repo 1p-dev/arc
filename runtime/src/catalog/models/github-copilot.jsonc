@@ -51,8 +51,39 @@
 //   generations are superseded below.
 {
   "provider": "github-copilot",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). No `keys`: Copilot connects with GitHub's device
+  // login. GitHub withdrew its Copilot Product Specific Terms on 5 March 2026: an individual plan is governed by
+  // Section J (AI Features) of the GitHub Terms of Service, and Business and Enterprise plans bought from GitHub by the
+  // GitHub Generative AI Services Terms (https://github.com/customer-terms/github-generative-ai-services-terms).
+  // Per-token rates past the allowance:
+  // https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing.
+  "links": {
+    "models": "https://docs.github.com/en/copilot/reference/ai-models/supported-models",
+    "pricing": "https://github.com/features/copilot/plans",
+    "deprecations": "https://docs.github.com/en/copilot/reference/ai-models/supported-models#model-retirement-history",
+    "changelog": "https://github.blog/changelog/label/copilot/",
+    "docs": "https://docs.github.com/en/copilot",
+    "status": "https://www.githubstatus.com/",
+    "terms": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#j-ai-features-training-and-your-data",
+    // "Starting on April 24, 2026, if you have a Copilot Free, Copilot Pro, Copilot Pro+, or Copilot Max plan, GitHub
+    // may use your interactions ... to train and improve AI models." Business and Enterprise data is not used to train.
+    "dataUse": "https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies#model-training-and-improvements",
+    "modelsEndpoint": { "url": "https://api.githubcopilot.com/models", "auth": "sign-in" },
+  },
   "account": {
-    "billingNote": "Usage draws your Copilot plan's GitHub AI Credits allowance; past it, GitHub bills each request per token at its published rates.",
+    // https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies#model-training-and-improvements
+    // (read 2026-09-24): "Starting on April 24, 2026, if you have a Copilot Free, Copilot Pro, Copilot Pro+, or Copilot
+    // Max plan, GitHub may use your interactions ... to train and improve AI models"; "You can opt-out from allowing
+    // your data to be used for training in your personal settings for GitHub Copilot"; "GitHub does not use Copilot
+    // Business or Copilot Enterprise customer data to train AI models."
+    "termsNote": "Since 24 April 2026, GitHub may train AI models on your Copilot Free, Pro, Pro+ and Max interactions (inputs, outputs and code context) unless you opt out in your GitHub Copilot settings. It doesn't train on Copilot Business or Enterprise data.",
+    // https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing and
+    // https://github.com/features/copilot/plans (read 2026-09-24): past the included allowances, "additional usage is
+    // billed in GitHub AI Credits at the per-token rates"; "Set a dollar budget for additional usage and Copilot
+    // continues without interruption"; for Business and Enterprise, admins "decide whether additional paid usage is
+    // allowed. If it isn't, Copilot pauses until the next cycle."
+    "billingNote": "Usage draws on your Copilot plan's allowance. Past it, usage is billed per token only within a budget you set, or that your admins allow; otherwise Copilot pauses until the next cycle.",
+    "plan": "always",
   },
   "models": [
     // Models page: GA, 1M context and configurable reasoning. Rates: $2 in, $0.20 cached, $2.50 cache write, $10 out.

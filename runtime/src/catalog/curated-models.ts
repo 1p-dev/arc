@@ -95,14 +95,15 @@
 //   - A row without image input carries `vision: "unsupported"`.
 //
 // SUBSCRIPTION BILLING is deliberately NOT a row field: whether a model is
-// plan-billed depends on the provider AND the connected credential
-// (anthropic/xai are subscriptions via OAuth but per-token via API key;
-// openai-codex and cloud-ollama are inherently plan-billed; openai/google/
-// openrouter are per-token). The flag is DERIVED at read time -- see
-// plugin/src/tools/model-billing.ts (tools) and ui modelProviders
-// isSubscriptionServed (display); keep those two tables in step. Routing and
-// suggestions must STRONGLY prefer subscription-served models: a per-token
-// route costs real dollars per message and needs explicit operator consent.
+// plan-billed depends on the provider AND the connected credential. The
+// provider file's `account` block says which (`plan: "always"`, `plan:
+// "oauth"`, or the per-account `accountPlan` switch), and the answer is
+// DERIVED at read time from it and the credential -- see
+// agents/tools/model-billing.ts (tools), agents/account-plan-cost.ts (a turn a
+// plan serves costs $0) and ui modelProviders isSubscriptionServed (display),
+// which all read the same fields. Routing and suggestions must STRONGLY prefer
+// subscription-served models: a per-token route costs real dollars per message
+// and needs explicit operator consent.
 
 import { normalizeProviderId } from "../agents/provider-id.js";
 import {
@@ -519,6 +520,24 @@ export function curatedProviderLinks(provider: string): ProviderLinks | undefine
   return links ? copyLinks(links) : undefined;
 }
 
+/** A provider's page links: its links block without the models endpoint. */
+export type ProviderPageLinks = Omit<ProviderLinks, "modelsEndpoint">;
+
+/**
+ * A provider's page links for the operator's screens (the connect card, the
+ * data-terms box, the provider panel): `curatedProviderLinks` without the
+ * models endpoint, which is a drift check's input and is never shown.
+ * Undefined when the provider declares no page link.
+ */
+export function curatedProviderPageLinks(provider: string): ProviderPageLinks | undefined {
+  const links = curatedProviderLinks(provider);
+  if (!links) {
+    return undefined;
+  }
+  const { modelsEndpoint: _endpoint, ...pages } = links;
+  return Object.keys(pages).length > 0 ? pages : undefined;
+}
+
 /**
  * One part of a provider file (its account block, its links), found by the
  * provider id exactly first, then through `normalizeProviderId`, never the auth
@@ -536,6 +555,14 @@ function providerFilePart<T>(provider: string, part: (entry: LoadedProvider) => 
 /** The catalogue in hand's revision (a whole number that goes up with every published change). */
 export function curatedCatalogueRevision(): number {
   return currentCatalogue().revision;
+}
+
+/**
+ * Every provider the catalogue in hand has a file for, in the index's order
+ * (the order the media, image and capability chains lead with), chat or not.
+ */
+export function curatedProviderIds(): string[] {
+  return currentCatalogue().providers.map((entry) => entry.id);
 }
 
 /**

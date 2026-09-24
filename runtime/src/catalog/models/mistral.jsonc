@@ -37,6 +37,23 @@
 // first-party; the OCR, audio, embedding, moderation and Lean models are not chat models.
 {
   "provider": "mistral",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Retention is in the privacy policy
+  // (legal.mistral.ai/terms/privacy-policy/): input and output are kept "for thirty (30) rolling days to monitor abuse"
+  // unless zero data retention is on.
+  "links": {
+    "models": "https://docs.mistral.ai/models",
+    "pricing": "https://mistral.ai/pricing/api/",
+    "deprecations": "https://docs.mistral.ai/models#legacy-models",
+    "changelog": "https://docs.mistral.ai/resources/changelogs",
+    "docs": "https://docs.mistral.ai/api",
+    "status": "https://status.mistral.ai/",
+    "keys": "https://console.mistral.ai/home?profile_dialog=api-keys",
+    "terms": "https://legal.mistral.ai/terms/commercial-terms-of-service/",
+    // On the free Studio mode Mistral "may use your data (input and output) to train" its models; pay-as-you-go
+    // customers "have the right to opt out at any time".
+    "dataUse": "https://help.mistral.ai/en/articles/347617-do-you-use-my-user-data-to-train-your-artificial-intelligence-models",
+    "modelsEndpoint": { "url": "https://api.mistral.ai/v1/models", "auth": "key" },
+  },
   "models": [
     // https://docs.mistral.ai/models/mistral-medium-3-5-26-04: "Our frontier-class multimodal model optimized for
     // agentic and coding use cases", 28 Apr 2026, ids mistral-medium-3-5 / mistral-medium-3 / mistral-medium-latest,

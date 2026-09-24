@@ -7,20 +7,13 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { VoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceModels, type VoiceModelRow } from "@/gateway/voiceGatewayApi";
+import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
 
 type VoiceConfigurationFormProps = {
   value: VoiceSettings;
   onChange: (patch: Partial<VoiceSettings>) => void;
 };
 
-const STT_PROVIDERS = [
-  { value: "elevenlabs", label: "ElevenLabs" },
-  { value: "openai", label: "OpenAI" },
-] as const;
-const TTS_PROVIDERS = [
-  { value: "elevenlabs", label: "ElevenLabs" },
-  { value: "openai", label: "OpenAI" },
-] as const;
 type ModelOption = { value: string; label: string; description: string };
 
 /** A catalogue row as a model choice, its tagline as the description, the provider's default marked. */
@@ -72,6 +65,9 @@ export function VoiceConfigurationForm({
   // The models are the runtime's model catalogue's. A live call streams, so
   // speech to text lists only the provider's realtime transcription models.
   const models = useVoiceModels();
+  // The providers are the runtime's voice call providers, as voice.models lists them.
+  const sttProviders = useMemo(() => voiceProviderIds(models, value.sttProvider), [models, value.sttProvider]);
+  const ttsProviders = useMemo(() => voiceProviderIds(models, value.ttsProvider), [models, value.ttsProvider]);
   const sttModels = useMemo(() => {
     const provider = models?.providers[value.sttProvider];
     return (provider?.transcription ?? [])
@@ -105,9 +101,9 @@ export function VoiceConfigurationForm({
                 <SelectValue placeholder="Provider" />
               </SelectTrigger>
               <SelectContent>
-                {STT_PROVIDERS.map((provider) => (
-                  <SelectItem key={provider.value} value={provider.value}>
-                    {provider.label}
+                {sttProviders.map((provider) => (
+                  <SelectItem key={provider} value={provider}>
+                    {voiceProviderLabel(provider)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -163,9 +159,9 @@ export function VoiceConfigurationForm({
                 <SelectValue placeholder="Provider" />
               </SelectTrigger>
               <SelectContent>
-                {TTS_PROVIDERS.map((provider) => (
-                  <SelectItem key={provider.value} value={provider.value}>
-                    {provider.label}
+                {ttsProviders.map((provider) => (
+                  <SelectItem key={provider} value={provider}>
+                    {voiceProviderLabel(provider)}
                   </SelectItem>
                 ))}
               </SelectContent>

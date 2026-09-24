@@ -13,6 +13,31 @@
 // values mirror the extension's connection (openai-completions).
 {
   "provider": "xai",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). x.ai, console.x.ai and status.x.ai refuse
+  // non-browser clients (403): those links are the ones xAI's own docs name. No `deprecations`: xAI announces each
+  // retirement in its own migration guide and in the release notes. `terms` and `dataUse` are the API account's; the
+  // `subscription` pair is SuperGrok's (X Premium is billed by X, whose own terms also apply).
+  "links": {
+    "models": "https://docs.x.ai/developers/models",
+    "pricing": "https://docs.x.ai/developers/pricing",
+    "changelog": "https://docs.x.ai/developers/release-notes",
+    "docs": "https://docs.x.ai/developers/rest-api-reference/inference",
+    "status": "https://status.x.ai/",
+    "keys": "https://console.x.ai/team/default/api-keys",
+    "terms": "https://x.ai/legal/terms-of-service-enterprise",
+    // "xAI never trains on your API inputs or outputs without your explicit permission." Requests and responses are
+    // kept 30 days for auditing.
+    "dataUse": "https://docs.x.ai/developers/faq/security",
+    "subscriptionTerms": "https://x.ai/legal/terms-of-service",
+    "subscriptionDataUse": "https://x.ai/legal/faq",
+    "modelsEndpoint": { "url": "https://api.x.ai/v1/models", "auth": "key" },
+  },
+  // Billing: xAI sells a SuperGrok or X Premium+ subscription, which the OAuth sign-in uses, and a per-token developer
+  // API (api.x.ai) billed against prepaid API credits; the two are separate billing buckets.
+  "account": {
+    "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
+    "plan": "oauth",
+  },
   "models": [
     // grok-4.7 (21 Sep 2026, x.ai/news/grok-4-7): "served at the same price and speed as Grok 4.6" on a new, larger
     // base model with a longer RL run, so it superseded 4.6 and 4.5 on 2026-09-23 (see `superseded`). Specs from
@@ -278,6 +303,59 @@
           "rex",
           "sal",
         ],
+        // What xAI states about each voice: its "Tone & Use Cases" column (description and use cases) and the
+        // accent it names for four, from the voice table on docs.x.ai/developers/model-capabilities/audio/
+        // text-to-speech (read 2026-09-24). xAI states no gender for any built-in voice, so none is given.
+        "voiceDetails": {
+          "carina": { "description": "Soft, empathetic, and soothing", "useCases": ["Wellness", "Support"] },
+          "zagan": { "description": "Powerful, dramatic, and unmistakable", "useCases": ["Characters", "Narration"] },
+          "helix": { "description": "Bold, dynamic, and adrenaline-fueled", "useCases": ["Commentary", "Podcast"] },
+          "orion": { "description": "Rich, cinematic, and resonant", "useCases": ["Narration", "Audiobooks"] },
+          "luna": { "description": "Gentle, patient, and deeply nurturing", "useCases": ["Education", "Assistant"] },
+          "iris": { "description": "Friendly, upbeat, and naturally charming", "useCases": ["Sales", "Support"] },
+          "altair": {
+            "description": "Elegant, refined, and effortlessly premium",
+            "useCases": ["Advertising", "Narration"],
+          },
+          "zenith": { "description": "Sharp, focused, and driven", "useCases": ["Sales", "Advertising"] },
+          "perseus": { "description": "Strong, confident, and trustworthy", "useCases": ["Advertising", "Narration"] },
+          "helios": {
+            "description": "Upbeat, energetic, and endlessly versatile",
+            "useCases": ["Assistant", "Wellness"],
+          },
+          "lux": { "description": "Grounded, calm, and quietly wise", "useCases": ["Wellness", "Narration"] },
+          "kepler": {
+            "description": "Inventive, forward-thinking, and charismatic",
+            "useCases": ["Advertising", "Podcast"],
+          },
+          "rigel": {
+            "description": "Precise, professional, and calmly confident",
+            "accent": "Australian",
+            "useCases": ["Assistant", "Support"],
+          },
+          "cosmo": { "description": "Bright, curious, and easy to follow", "useCases": ["Education", "Podcast"] },
+          "celeste": {
+            "description": "Compassionate, confident, and reassuring",
+            "useCases": ["Support", "Assistant"],
+          },
+          "ursa": { "description": "Friendly, warm, and steadfast", "useCases": ["Assistant", "Podcast"] },
+          "sirius": { "description": "Quick-witted, clever, and playful", "useCases": ["Commentary", "Characters"] },
+          "lumen": { "description": "Warm, articulate, and engaging", "useCases": ["Education", "Advertising"] },
+          "castor": { "description": "Charismatic, down-to-earth, and easygoing", "useCases": ["Sales", "Support"] },
+          "naksh": {
+            "description": "Warm, thoughtful, and wise",
+            "accent": "Indian",
+            "useCases": ["Assistant", "Support"],
+          },
+          "atlas": { "description": "Confident, commanding, and reassuring", "useCases": ["Sales", "Assistant"] },
+          "aurora": { "description": "Serene, steady, and radiant", "useCases": ["Support", "Assistant"] },
+          "liora": { "description": "Calm, grounded, and luminous", "useCases": ["Wellness", "Assistant"] },
+          "ara": { "description": "Warm and friendly" },
+          "eve": { "description": "Energetic and upbeat", "accent": "British" },
+          "leo": { "description": "Authoritative and strong", "accent": "British" },
+          "rex": { "description": "Confident and clear" },
+          "sal": { "description": "Smooth and balanced" },
+        },
         "price": { "perMillionCharacters": 15 },
         "tagline": "Expressive speech with inline speech tags",
       },
@@ -358,6 +436,59 @@
           "rex",
           "sal",
         ],
+        // What xAI states about each voice: its "Tone & Use Cases" column (description and use cases) and the
+        // accent it names for four, from the voice table on docs.x.ai/developers/model-capabilities/audio/
+        // text-to-speech (read 2026-09-24). xAI states no gender for any built-in voice, so none is given.
+        "voiceDetails": {
+          "carina": { "description": "Soft, empathetic, and soothing", "useCases": ["Wellness", "Support"] },
+          "zagan": { "description": "Powerful, dramatic, and unmistakable", "useCases": ["Characters", "Narration"] },
+          "helix": { "description": "Bold, dynamic, and adrenaline-fueled", "useCases": ["Commentary", "Podcast"] },
+          "orion": { "description": "Rich, cinematic, and resonant", "useCases": ["Narration", "Audiobooks"] },
+          "luna": { "description": "Gentle, patient, and deeply nurturing", "useCases": ["Education", "Assistant"] },
+          "iris": { "description": "Friendly, upbeat, and naturally charming", "useCases": ["Sales", "Support"] },
+          "altair": {
+            "description": "Elegant, refined, and effortlessly premium",
+            "useCases": ["Advertising", "Narration"],
+          },
+          "zenith": { "description": "Sharp, focused, and driven", "useCases": ["Sales", "Advertising"] },
+          "perseus": { "description": "Strong, confident, and trustworthy", "useCases": ["Advertising", "Narration"] },
+          "helios": {
+            "description": "Upbeat, energetic, and endlessly versatile",
+            "useCases": ["Assistant", "Wellness"],
+          },
+          "lux": { "description": "Grounded, calm, and quietly wise", "useCases": ["Wellness", "Narration"] },
+          "kepler": {
+            "description": "Inventive, forward-thinking, and charismatic",
+            "useCases": ["Advertising", "Podcast"],
+          },
+          "rigel": {
+            "description": "Precise, professional, and calmly confident",
+            "accent": "Australian",
+            "useCases": ["Assistant", "Support"],
+          },
+          "cosmo": { "description": "Bright, curious, and easy to follow", "useCases": ["Education", "Podcast"] },
+          "celeste": {
+            "description": "Compassionate, confident, and reassuring",
+            "useCases": ["Support", "Assistant"],
+          },
+          "ursa": { "description": "Friendly, warm, and steadfast", "useCases": ["Assistant", "Podcast"] },
+          "sirius": { "description": "Quick-witted, clever, and playful", "useCases": ["Commentary", "Characters"] },
+          "lumen": { "description": "Warm, articulate, and engaging", "useCases": ["Education", "Advertising"] },
+          "castor": { "description": "Charismatic, down-to-earth, and easygoing", "useCases": ["Sales", "Support"] },
+          "naksh": {
+            "description": "Warm, thoughtful, and wise",
+            "accent": "Indian",
+            "useCases": ["Assistant", "Support"],
+          },
+          "atlas": { "description": "Confident, commanding, and reassuring", "useCases": ["Sales", "Assistant"] },
+          "aurora": { "description": "Serene, steady, and radiant", "useCases": ["Support", "Assistant"] },
+          "liora": { "description": "Calm, grounded, and luminous", "useCases": ["Wellness", "Assistant"] },
+          "ara": { "description": "Warm and friendly" },
+          "eve": { "description": "Energetic and upbeat", "accent": "British" },
+          "leo": { "description": "Authoritative and strong", "accent": "British" },
+          "rex": { "description": "Confident and clear" },
+          "sal": { "description": "Smooth and balanced" },
+        },
         "price": { "perMinute": 0.08 },
         "releasedAt": "2026-07-29",
         "tagline": "Grok live voice, reasoning while it speaks",

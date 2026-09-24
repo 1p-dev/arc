@@ -14,6 +14,22 @@
 // 32k state-plus-longest-question limit.
 {
   "provider": "typesafe",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). TypeSafe publishes its one price on its models
+  // page, so `models` and `pricing` are one page. No `deprecations` and no API changelog (only SDK changelogs).
+  // `status` is on TypeSafe's own subdomain, though neither its site nor its docs link it. `keys` is the page
+  // TypeSafe's docs name.
+  "links": {
+    "models": "https://docs.typesafe.ai/models",
+    "pricing": "https://docs.typesafe.ai/models",
+    "docs": "https://docs.typesafe.ai/api",
+    "status": "https://status.typesafe.ai/",
+    "keys": "https://console.typesafe.ai/keys",
+    "terms": "https://typesafe.ai/legal/mca",
+    // The privacy policy, since TypeSafe has no separate data page: "We will not train or fine tune any artificial
+    // intelligence or machine learning models on your prompts or other Input."
+    "dataUse": "https://typesafe.ai/legal/privacy-policy",
+    "modelsEndpoint": { "url": "https://api.typesafe.ai/v1/models", "auth": "key" },
+  },
   "models": [
     {
       "id": "jev-1.13.0",

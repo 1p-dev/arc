@@ -1877,6 +1877,20 @@
       "hasChildren": false
     },
     {
+      "path": "agents.defaults.judgementModel",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Judgement Model",
+      "help": "The installation's judgement model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading judgement model. A superseded id runs as its successor. Admin > Large Judgement Models sets it.",
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.maxConcurrent",
       "kind": "core",
       "type": "integer",
@@ -4266,6 +4280,116 @@
     },
     {
       "path": "agents.defaults.verboseDefault",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.voiceModels",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Voice Models",
+      "help": "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice sets them.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.voiceModels.narration",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Narration Models",
+      "help": "audio_say's expressive narration route, per voice provider, for agents with no narration model of their own.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.voiceModels.narration.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.voiceModels.realtimeTranscription",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Live Transcription Models",
+      "help": "Live-call transcription, per voice provider, for agents with no transcription model of their own. It must be a model that streams; a config write naming one that does not is refused.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.voiceModels.realtimeTranscription.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.voiceModels.realtimeVoice",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Fast Voice Models",
+      "help": "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.voiceModels.realtimeVoice.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.voiceModels.speech",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Speech Models",
+      "help": "Spoken replies, per voice provider: live calls and audio_say's default route, for agents with no speech model of their own.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.voiceModels.speech.*",
       "kind": "core",
       "type": "string",
       "required": false,

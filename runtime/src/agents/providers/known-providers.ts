@@ -722,6 +722,33 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       logo: "chutes.svg",
     },
   },
+  // Synthetic: an OpenAI-compatible host for open-weight models, billed per
+  // token or covered by a Subscription Pack. Its models are the curated
+  // catalogue's synthetic rows (curated:true keeps the live /models scan off),
+  // and the card asks whether the account is on a pack (the catalogue's
+  // account.accountPlan). The API key shows only once signed in
+  // (https://dev.synthetic.new/docs/api/getting-started, "Log in to see your API key").
+  synthetic: {
+    id: "synthetic",
+    displayName: "Synthetic",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.synthetic.new/openai/v1",
+    curated: true,
+    envVars: ["SYNTHETIC_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Open-weight models, billed per token or covered by a Subscription Pack",
+      keyPlaceholder: "Synthetic API key",
+      keyHelp: {
+        url: "https://dev.synthetic.new/docs/api/getting-started",
+        linkText: "Find your Synthetic API key",
+        hint: "sign in to Synthetic first; the page then shows your key.",
+      },
+      docsUrl: "https://synthetic.new/pricing",
+      logo: "synthetic.svg",
+    },
+  },
 };
 
 /**

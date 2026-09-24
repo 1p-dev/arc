@@ -1300,6 +1300,9 @@ export async function compactEmbeddedPiSessionDirect(
             provider,
             modelId,
             model,
+            // The resolved model, before the account-plan wrap: the safeguard
+            // prices each account it compacts under from this.
+            listedCost: model.cost,
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: apiKeyInfo?.profileId ?? authProfileId,

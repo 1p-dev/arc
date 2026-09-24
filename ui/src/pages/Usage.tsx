@@ -43,8 +43,9 @@ function EstimateNotice() {
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-foreground">These numbers are estimates only.</p>
           <p className="text-xs text-muted-foreground mt-0.5">
-            If you've connected via a subscription (Anthropic, ChatGPT, etc.) you can disregard
-            these figures. For real usage and billing, check your provider's usage page directly.
+            Turns a subscription or plan serves (a Claude or ChatGPT sign-in, a coding plan) are
+            recorded at $0 from this version on; earlier figures for them are API-equivalent
+            estimates. For real usage and billing, check your provider's usage page directly.
           </p>
         </div>
         <button

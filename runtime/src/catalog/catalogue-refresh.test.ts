@@ -39,7 +39,10 @@ type Sources = { index: IndexSource; files: Map<string, unknown> };
 
 function sourcesAt(revision: number): Sources {
   const sources = readCatalogueSources(catalogueSourceDir());
-  return { ...sources, index: { ...sources.index, revision } };
+  // A catalogue at an older revision cannot carry news published at or after it:
+  // the index check reads a history item at its own revision as that revision's news.
+  const newsHistory = sources.index.newsHistory?.filter((item) => item.revision < revision);
+  return { ...sources, index: { ...sources.index, revision, ...(newsHistory ? { newsHistory } : {}) } };
 }
 
 /** Drops one row nothing depends on from `provider` (or the first provider that has one); returns the row id. */

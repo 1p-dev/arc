@@ -31,6 +31,32 @@
 // /backend-api/codex/models supported_reasoning_levels). Every current row declares low..max.
 {
   "provider": "openai-codex",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Codex's docs moved to learn.chatgpt.com
+  // (developers.openai.com/codex redirects there). No `keys`: this surface is a ChatGPT sign-in. openai.com and
+  // help.openai.com refuse non-browser clients (403): `terms` is the Terms of Use the Codex docs link ("All users
+  // remain subject to the Usage Policies and Terms of Use"), and `dataUse` is confirmed by OpenAI's search listing. A
+  // ChatGPT Business or Enterprise workspace falls under the Services Agreement instead
+  // (https://openai.com/policies/services-agreement/).
+  "links": {
+    "models": "https://learn.chatgpt.com/docs/models",
+    "pricing": "https://learn.chatgpt.com/docs/pricing",
+    "deprecations": "https://learn.chatgpt.com/docs/models#deprecated-codex-models",
+    "changelog": "https://learn.chatgpt.com/docs/changelog",
+    "docs": "https://learn.chatgpt.com/docs",
+    "status": "https://status.openai.com/",
+    "terms": "https://openai.com/policies/row-terms-of-use/",
+    // On personal plans, ChatGPT conversations and Codex tasks train OpenAI's models unless "Improve the model for
+    // everyone" is turned off; Business, Enterprise and Edu data is not used for training by default.
+    "dataUse": "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance",
+    "modelsEndpoint": { "url": "https://chatgpt.com/backend-api/codex/models", "auth": "sign-in" },
+  },
+  // Billing: https://learn.chatgpt.com/docs/pricing (read 2026-09-24): "Codex [is] included in your ChatGPT Free, Go,
+  // Plus, Pro, Business, Edu, or Enterprise plan"; "ChatGPT Plus and Pro users who reach their usage limit can purchase
+  // additional credits".
+  "account": {
+    "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
+    "plan": "always",
+  },
   "models": [
     // GPT-6 Astra on the ChatGPT subscription surface (operator request, 2026-09-04: the subscription is what mai
     // runs on). Deliberately NOT `recommended`: gpt-6-sol is the codex default. This tier burns subscription credit

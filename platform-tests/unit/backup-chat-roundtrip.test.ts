@@ -593,6 +593,49 @@ describe("chat export and import", () => {
     expect(getTrashItem("chat", SESSION_KEY)).not.toBeNull();
   });
 
+  // A title with no recorded source is protected from machine writes. Import
+  // saved it as `system`, which the auto-titler replaces once a chat passes a
+  // hundred words, so an exported and imported chat lost the title the
+  // operator had kept (#825).
+  it("keeps a title the archive recorded no source for protected from the auto-titler (#825)", async () => {
+    const storePath = sessionStorePathForAgent(AGENT_ID);
+    const key = "agent:main:web:chat-export-no-source";
+    await restoreChatSession({
+      agentId: AGENT_ID,
+      sessionKey: key,
+      sessionId: "77777777-6666-4555-8444-333333333333",
+      sourceTranscriptPath: FIXTURE,
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Budget",
+    });
+    expect(SessionStore.get(storePath, key)).toMatchObject({ title: "Budget", titleSource: null });
+
+    const auto = await SessionStore.setTitle(storePath, key, "A generated summary", "auto");
+
+    expect(auto.state).toBe("unchanged");
+    expect(SessionStore.get(storePath, key)).toMatchObject({ title: "Budget", titleSource: null });
+    expect(getChat(key)?.title).toBe("Budget");
+  });
+
+  it("keeps an archived machine source replaceable, as it was where it came from", async () => {
+    const storePath = sessionStorePathForAgent(AGENT_ID);
+    const key = "agent:main:web:chat-export-derived";
+    await restoreChatSession({
+      agentId: AGENT_ID,
+      sessionKey: key,
+      sessionId: "77777777-6666-4555-8444-222222222222",
+      sourceTranscriptPath: FIXTURE,
+      projectId: DEFAULT_PROJECT_ID,
+      title: "first message words",
+      titleSource: "derived",
+    });
+
+    const auto = await SessionStore.setTitle(storePath, key, "A generated summary", "auto");
+
+    expect(auto.state).toBe("changed");
+    expect(SessionStore.get(storePath, key)).toMatchObject({ title: "A generated summary", titleSource: "auto" });
+  });
+
   it("undo removes the transcript, the runtime row and the catalogue row", async () => {
     const secondKey = "agent:main:web:chat-export-undo";
     const restored = await restoreChatSession({

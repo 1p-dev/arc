@@ -340,8 +340,9 @@ export function buildPluginLoaderJitiOptions(aliasMap: Record<string, string>) {
     extensions: [".ts", ".tsx", ".mts", ".cts", ".mtsx", ".ctsx", ".js", ".mjs", ".cjs", ".json"],
     // [G1 patch] Jiti's compiled output goes to node_modules/.cache/jiti, the
     // one directory the warm-up instrument watches. Nothing primes it any more:
-    // bundled extensions ship compiled and load natively (tryNative above), so
-    // it fills only when a tenant adds a TypeScript extension of their own.
+    // bundled extensions ship compiled and the loader requires them without
+    // jiti (#824), so it fills only when a plugin loads from TypeScript source
+    // (a tenant's own extension, or a load path pointing at a source checkout).
     fsCache: path.join(path.dirname(import.meta.url.replace("file://", "")), "..", "node_modules", ".cache", "jiti"),
     ...(Object.keys(aliasMap).length > 0
       ? {

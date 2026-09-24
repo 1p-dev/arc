@@ -30,6 +30,7 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
+import { dataTermsLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import {
   connectionKindForAuthMethod,
   customEndpointProviderId,
@@ -103,6 +104,9 @@ interface ProviderDef {
   /** The catalogue's account notes. A generic card carries its own; a
    *  hand-written card reads them by the id it connects as. */
   account?: ProviderAccountNotes;
+  /** The catalogue's links to the provider's own pages (key, pricing, docs,
+   *  terms, data use), carried and read the same way as `account`. */
+  links?: ProviderPageLinks;
   /** The provider's docs or pricing page, linked under the key form. */
   docsUrl?: string;
   /** A logo file for a provider the brand map does not know. */
@@ -255,9 +259,10 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     apiKeyWarning:
       "Each Z.AI API key can be used on one installation only. Use a separate key for each installation you connect.",
     apiKeyHelp: {
+      // The catalogue's `links.keys` (the API keys page) replaces this URL.
       url: "https://z.ai",
-      linkText: "Create a Z.AI account",
-      hint: "then click the API link in the top right of the page to create your key.",
+      linkText: "Open your Z.AI API keys",
+      hint: "sign in or create an account, then create a key.",
     },
   },
   {
@@ -401,6 +406,7 @@ function genericProviderDefs(rows: readonly ConnectableProvider[]): ProviderDef[
         connect: { type: row.id },
         generic: true,
         ...(row.account ? { account: row.account } : {}),
+        ...(row.links ? { links: row.links } : {}),
         ...(card.docsUrl ? { docsUrl: card.docsUrl } : {}),
         ...(card.logo ? { logoSrc: providerLogoSrc(card.logo) } : {}),
         ...(card.endpoints
@@ -496,6 +502,20 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   );
   const selectedAccount = selected
     ? (selected.account ?? accountNotesById.get((selected.connect?.providerId ?? selected.id).toLowerCase()))
+    : undefined;
+  // The provider's own pages, by the catalogue id the card connects as (a
+  // sign-in card names it as its OAuth provider).
+  const linksById = useMemo(
+    () => new Map(connectable.flatMap((row) => (row.links ? [[row.id, row.links] as const] : []))),
+    [connectable],
+  );
+  const selectedLinks = selected
+    ? (selected.links ??
+      linksById.get((selected.connect?.providerId ?? selected.oauthProvider ?? selected.id).toLowerCase()))
+    : undefined;
+  // The key page: the catalogue's, where it has one, else the card's own.
+  const selectedKeyHelp = selected?.apiKeyHelp
+    ? { ...selected.apiKeyHelp, url: selectedLinks?.keys ?? selected.apiKeyHelp.url }
     : undefined;
   // Surface the current selection's name to an embedding modal for its title.
   useEffect(() => {
@@ -1114,6 +1134,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   kind={dataTermsKind}
                   checked={dataTermsConfirmed}
                   onChange={handleDataTermsChange}
+                  links={dataTermsLinks(selectedLinks, dataTermsKind)}
                 />
               )}
 
@@ -1167,6 +1188,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   kind={dataTermsKind}
                   checked={dataTermsConfirmed}
                   onChange={handleDataTermsChange}
+                  links={dataTermsLinks(selectedLinks, dataTermsKind)}
                 />
               )}
 
@@ -1401,18 +1423,18 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 </div>
               )}
 
-              {selected.apiKeyHelp && (
+              {selectedKeyHelp && (
                 <p className="text-sm text-muted-foreground leading-relaxed">
                   <a
-                    href={selected.apiKeyHelp.url}
+                    href={selectedKeyHelp.url}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                   >
-                    {selected.apiKeyHelp.linkText}
+                    {selectedKeyHelp.linkText}
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
-                  {selected.apiKeyHelp.hint && <>{" "}{selected.apiKeyHelp.hint}</>}
+                  {selectedKeyHelp.hint && <>{" "}{selectedKeyHelp.hint}</>}
                 </p>
               )}
 
@@ -1496,6 +1518,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   kind={dataTermsKind}
                   checked={dataTermsConfirmed}
                   onChange={handleDataTermsChange}
+                  links={dataTermsLinks(selectedLinks, dataTermsKind)}
                 />
               )}
 
@@ -1517,16 +1540,43 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 </ProjectActionGuardTooltip>
               </div>
 
-              {selected.docsUrl && (
-                <a
-                  href={selected.docsUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  {selected.name} documentation
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+              {selectedLinks?.pricing || selectedLinks?.docs ? (
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {selectedLinks.pricing && (
+                    <a
+                      href={selectedLinks.pricing}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      {selected.name} pricing
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                  {selectedLinks.docs && (
+                    <a
+                      href={selectedLinks.docs}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      {selected.name} API reference
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              ) : (
+                selected.docsUrl && (
+                  <a
+                    href={selected.docsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    {selected.name} documentation
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )
               )}
             </div>
           )}
@@ -1692,6 +1742,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   kind={dataTermsKind}
                   checked={dataTermsConfirmed}
                   onChange={handleDataTermsChange}
+                  links={dataTermsLinks(selectedLinks, dataTermsKind)}
                 />
               )}
 

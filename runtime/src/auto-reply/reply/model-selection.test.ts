@@ -19,6 +19,7 @@ vi.mock("../../agents/model-catalog.js", () => ({
     { provider: "openai", id: "gpt-4o", name: "GPT-4o" },
     { provider: "xai", id: "grok-4", name: "Grok 4" },
     { provider: "xai", id: "grok-4.20-reasoning", name: "Grok 4.20 (Reasoning)" },
+    { provider: "easy-test-harness", id: "chat-128k", name: "Test harness chat 128k" },
   ]),
 }));
 
@@ -348,7 +349,7 @@ describe("createModelSelectionState parent inheritance", () => {
     expect(state.model).toBe("claude-test-opus");
   });
 
-  it("ignores parent override when disallowed", async () => {
+  it("ignores a parent override that neither the catalogue nor the allowlist admits", async () => {
     const cfg = {
       agents: {
         defaults: {
@@ -362,7 +363,7 @@ describe("createModelSelectionState parent inheritance", () => {
     const sessionKey = "agent:main:slack:channel:c1:thread:123";
     const parentEntry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-test-opus",
+      modelOverride: "claude-unlisted-test",
     });
     const state = await resolveStateWithParent({
       cfg,
@@ -546,7 +547,72 @@ describe("createModelSelectionState respects session model override", () => {
     expect(state.model).toBe(superseded.successor.id);
   });
 
-  it("clears disallowed model overrides and falls back to the default", async () => {
+  // chat.send checked a pin against the models config names, the agent RPC
+  // against the full catalogue. A pin on a catalogue model config does not name
+  // (the test harness, in the report) was cleared on chat.send and the turn ran
+  // on the paid default, while the agent RPC kept it (#815).
+  it("keeps a pin on a catalogue model that config does not name, as the agent RPC does (#815)", async () => {
+    const cfg = {
+      agents: {
+        defaults: {
+          model: { primary: "openai/gpt-4o" },
+          models: {
+            "openai/gpt-4o": {},
+          },
+        },
+      },
+    } as EasyConfig;
+    const sessionKey = "agent:main:main";
+    const sessionEntry = makeEntry({
+      providerOverride: "easy-test-harness",
+      modelOverride: "chat-128k",
+    });
+    const sessionStore = { [sessionKey]: sessionEntry };
+
+    const state = await createModelSelectionState({
+      cfg,
+      agentCfg: cfg.agents?.defaults,
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      defaultProvider: "openai",
+      defaultModel: "gpt-4o",
+      provider: "openai",
+      model: "gpt-4o",
+      hasModelDirective: false,
+    });
+
+    expect(state.provider).toBe("easy-test-harness");
+    expect(state.model).toBe("chat-128k");
+    expect(state.resetModelOverride).toBe(false);
+    expect(sessionStore[sessionKey]?.providerOverride).toBe("easy-test-harness");
+    expect(sessionStore[sessionKey]?.modelOverride).toBe("chat-128k");
+  });
+
+  it("keeps a pin the catalogue does not list when there is no allowlist, as the agent RPC does", async () => {
+    const sessionKey = "agent:main:main";
+    const sessionEntry = makeEntry({ providerOverride: "openai", modelOverride: "gpt-custom-foo" });
+    const sessionStore = { [sessionKey]: sessionEntry };
+
+    const state = await createModelSelectionState({
+      cfg: {} as EasyConfig,
+      agentCfg: undefined,
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      defaultProvider: "openai",
+      defaultModel: "gpt-4o",
+      provider: "openai",
+      model: "gpt-4o",
+      hasModelDirective: false,
+    });
+
+    expect(state.provider).toBe("openai");
+    expect(state.model).toBe("gpt-custom-foo");
+    expect(state.resetModelOverride).toBe(false);
+  });
+
+  it("clears a pin that neither the catalogue nor the allowlist admits and falls back to the default", async () => {
     const cfg = {
       agents: {
         defaults: {
@@ -560,7 +626,7 @@ describe("createModelSelectionState respects session model override", () => {
     const sessionKey = "agent:main:telegram:direct:1";
     const sessionEntry = makeEntry({
       providerOverride: "openai",
-      modelOverride: "gpt-4o-mini",
+      modelOverride: "gpt-unlisted-test",
     });
     const sessionStore = { [sessionKey]: sessionEntry };
 

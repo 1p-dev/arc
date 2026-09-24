@@ -17,9 +17,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { canChatWithAgent, composerControlsForAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent, resolveChatAgent } from "@/lib/agent-detail-policy";
+import { canChatWithAgent, composerAgentChip, composerControlsForAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent, resolveChatAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { composerPlaceholder } from "@/lib/composer-placeholder";
 import { passthroughModelLabel } from "@/lib/passthrough-model-label";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import {
@@ -115,17 +116,6 @@ function AcpHarnessBadge({ sessionKey }: { sessionKey: string }) {
   );
 }
 
-const AGENT_COLOURS = [
-  "bg-sky-100 text-[hsl(var(--status-running))]", "bg-teal-100 text-teal-700",
-  "bg-purple-100 text-brand-icon", "bg-amber-100 text-[hsl(var(--status-warn))]",
-  "bg-rose-100 text-rose-700", "bg-emerald-100 text-[hsl(var(--status-done))]",
-  "bg-indigo-100 text-indigo-700", "bg-orange-100 text-[hsl(var(--status-warn))]",
-];
-
-function agentColor(index: number): string {
-  return AGENT_COLOURS[index % AGENT_COLOURS.length];
-}
-
 function agentDisplayName(agent: AgentEntry): string {
   return agent.name || agent.id;
 }
@@ -147,11 +137,14 @@ function agentSubtitle(agent: AgentEntry): string {
 function AgentSelector({
   agents,
   selectedIndex,
+  chatAgent,
   onSelect,
   usage,
 }: {
   agents: AgentEntry[];
   selectedIndex: number;
+  /** The agent the open chat talks to, from the whole roster (#826). */
+  chatAgent?: AgentEntry;
   onSelect: (index: number) => void;
   usage: AgentUsageMap;
 }) {
@@ -163,8 +156,7 @@ function AgentSelector({
   const inputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
 
-  const selected = agents[selectedIndex];
-  const color = agentColor(selectedIndex);
+  const { shown: selected, currentId } = composerAgentChip({ scoped: agents, selectedIndex, chatAgent });
   const name = selected ? agentDisplayName(selected) : "?";
 
   const filtered = useMemo(() => {
@@ -238,7 +230,7 @@ function AgentSelector({
     <div className="py-1">
       {filtered.map(({ agent, index }) => {
         const aName = agentDisplayName(agent);
-        const isSelected = index === selectedIndex;
+        const isSelected = agent.id === currentId;
         const profile = agent.profile;
         return (
           <button
@@ -1167,7 +1159,8 @@ export default function Dashboard() {
   // The composer's controls answer for the agent this chat talks to, read from
   // the whole roster, never the project-scoped selection: that can hold another
   // agent, and its scope is stored per browser (#747).
-  const composerControls = composerControlsForAgent(resolveChatAgent(allAgents, effectiveAgentId, selected));
+  const chatAgent = resolveChatAgent(allAgents, effectiveAgentId, selected);
+  const composerControls = composerControlsForAgent(chatAgent);
   const composerDraftId = chatComposerDraftId({
     // Use the route, not a possibly stale activeSession, as the identity
     // boundary. Blank chats are partitioned by their canonical agent URL and
@@ -1438,24 +1431,18 @@ export default function Dashboard() {
             acpChatSession && renderSessionKey ? (
               <AcpHarnessBadge sessionKey={renderSessionKey} />
             ) : (
-              <AgentSelector agents={agents} selectedIndex={safeIndex} onSelect={handleAgentSelect} usage={usage} />
+              <AgentSelector agents={agents} selectedIndex={safeIndex} chatAgent={chatAgent} onSelect={handleAgentSelect} usage={usage} />
             )
           }
-          placeholder={
-            isForgeSession
-              ? "Write to the forge..."
-              : flowEditTarget
-                ? "Edit this flow..."
-                : acpChatSession && renderSessionKey
-                  ? `Message ${acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))}...`
-                  // Names the agent you are writing to. Not for passthrough: it
-                  // is a bare relay to the model rather than an agent, and its
-                  // own id means nothing to the operator -- the greeting above
-                  // already names the model it relays to.
-                  : isPassthrough
-                    ? "Write here..."
-                    : `Write to ${name}...`
-          }
+          placeholder={composerPlaceholder({
+            forge: Boolean(isForgeSession),
+            flowEdit: Boolean(flowEditTarget),
+            acpHarnessName:
+              acpChatSession && renderSessionKey
+                ? acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))
+                : null,
+            agent: chatAgent,
+          })}
         />
       ) : selected ? (
         <ChatPageLoadingState openedChat={false} />

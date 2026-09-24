@@ -40,6 +40,7 @@ useFixtureCatalogue();
 const plan = fixtureModel("plan-default").provider;
 const notes = fixtureModel("notes-default").provider;
 const api = fixtureModel("api-flagship").provider;
+const linked = fixtureModel("links-default").provider;
 
 const apiKey = (provider: string, metadata?: Record<string, string>) => ({
   type: "api_key",
@@ -102,6 +103,21 @@ describe("onboard.status rows, for the provider panel", () => {
       billingNote: "The fixture bills each request at list price.",
     });
     expect(rows.get(`${api}:default`)).not.toHaveProperty("catalogueAccount");
+  });
+
+  it("carry the catalogue's page links, never its models endpoint, and none where the file declares none", async () => {
+    state.store.profiles = {
+      [`${linked}:default`]: apiKey(linked),
+      [`${notes}:default`]: apiKey(notes),
+    };
+    const rows = new Map((await status()).map((row) => [row.id, row]));
+    const links = rows.get(`${linked}:default`)?.catalogueLinks;
+    expect(links?.status).toBe("https://status.easy-fixture-l9.example/");
+    expect(links?.terms).toBe("https://easy-fixture-l9.example/terms/api");
+    expect(links).not.toHaveProperty("modelsEndpoint");
+    // A provider with links and no account block carries only the links.
+    expect(rows.get(`${linked}:default`)).not.toHaveProperty("catalogueAccount");
+    expect(rows.get(`${notes}:default`)).not.toHaveProperty("catalogueLinks");
   });
 
   it("resolve an env row by its canonical provider, not the name it was found under", () => {

@@ -1004,20 +1004,34 @@ export function runSessionCompactionReportPruneSlice(): CompactionReportPruneSli
       const result = db
         .prepare("DELETE FROM compaction_reports WHERE sessionKey = ? AND rowid <= ?")
         .run(sessionKey, throughRowId);
-      // Leaving the row at 'pruning' would strand the session: the repair sweep
-      // only considers NULL, 'unindexed' and 'failed', so a chat that came back
-      // could never rebuild its reports. 'unindexed' hands it to that sweep and
-      // clears the cursor so this slice does not revisit it.
-      db.prepare(
-        `UPDATE session_locator_state
-            SET reportState = 'unindexed',
-                reportUpdatedAt = ?,
-                reportAttempts = 0,
-                reportLastError = NULL,
-                reportPruneSessionId = NULL,
-                reportPruneThroughRowId = NULL
-          WHERE sessionKey = ?`,
-      ).run(new Date().toISOString(), sessionKey);
+      const chatRemains =
+        db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?").get(sessionKey) !== undefined ||
+        db.prepare("SELECT 1 FROM trash_index WHERE entityType = 'chat' AND entityKey = ?").get(sessionKey) !==
+          undefined;
+      if (chatRemains) {
+        // A newer generation survived the purge, or the key came back. Leaving
+        // the row at 'pruning' would strand it: the repair sweep only considers
+        // NULL, 'unindexed' and 'failed', so the chat could never rebuild its
+        // reports. 'unindexed' hands it to that sweep and clears the cursor so
+        // this slice does not revisit it.
+        db.prepare(
+          `UPDATE session_locator_state
+              SET reportState = 'unindexed',
+                  reportUpdatedAt = ?,
+                  reportAttempts = 0,
+                  reportLastError = NULL,
+                  reportPruneSessionId = NULL,
+                  reportPruneThroughRowId = NULL
+            WHERE sessionKey = ?`,
+        ).run(new Date().toISOString(), sessionKey);
+      } else {
+        // The chat is gone for good, so is everything this database keeps per
+        // chat. Every permanent removal seeds this slice, so it is where the
+        // chat's locator row and its turn-number latch go too; the latch had no
+        // delete at all and every deleted chat left one behind (#784).
+        db.prepare("DELETE FROM session_locator_state WHERE sessionKey = ?").run(sessionKey);
+        db.prepare("DELETE FROM session_turn_state WHERE sessionKey = ?").run(sessionKey);
+      }
       db.exec("COMMIT");
       const pruned = typeof result.changes === "number" ? result.changes : 0;
       return { status: "pruned", sessionKey, pruned };

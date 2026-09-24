@@ -2,29 +2,20 @@
 //
 // Whether a model is served under a SUBSCRIPTION plan (flat-rate: using it
 // costs plan quota, not per-token dollars) is a property of the provider AND
-// the connected credential, not of the model row:
-//   - openai-codex only works against a ChatGPT subscription;
-//   - cloud-ollama is Ollama's flat monthly plan (catalogue cost is zero);
-//   - kimi is the Kimi Code coding subscription (plan quota, catalogue cost zero);
-//   - xiaomi-token-plan is the Xiaomi MiMo Token Plan (monthly Credits,
-//     catalogue cost zero);
-//   - modelstudio is Alibaba's Model Studio Coding Plan (request quota,
-//     catalogue cost zero; pay as you go is modelstudio-api);
-//   - volcengine-plan is Volcengine's Ark Coding Plan (plan quota, catalogue
-//     cost zero);
-//   - minimax-portal is the MiniMax Token Plan (plan quota, catalogue cost
-//     zero; usage past the quota draws purchased Credits);
-//   - qianfan-token-plan is Baidu Qianfan's Token Plan Personal (plan quota,
-//     catalogue cost zero);
-//   - opencode-go is the OpenCode Go subscription (per-model usage limits,
-//     catalogue cost zero; per token is opencode, OpenCode Zen);
-//   - github-copilot is a GitHub Copilot plan (monthly AI Credits, catalogue
-//     cost zero; usage past the allowance is billed per token);
-//   - anthropic / xai are subscriptions when connected via OAuth (Claude
-//     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
-//   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
-// Mirrors ui/src/components/modelProviders.ts isSubscriptionServed -- keep the
-// two tables in step.
+// the connected credential, not of the model row. The catalogue says which, in
+// the provider file's `account` block (curatedProviderAccount):
+//   - `plan: "always"`: every account is on a plan (ChatGPT Codex, Ollama Cloud,
+//     Kimi Code, the coding and token plans, GitHub Copilot);
+//   - `plan: "oauth"`: a sign-in is a plan (Claude Pro or Max, SuperGrok),
+//     an API key is per token. A sign-in is an OAuth credential or a static
+//     sign-in token (a Claude setup token);
+//   - `accountPlan: true`: an account the operator marked on a plan when
+//     connecting it is one;
+//   - otherwise (openai, google, openrouter, moonshot, ...) per token.
+// The same answer prices a turn at $0 (agents/account-plan-cost.ts), and the
+// UI reads the same catalogue fields off each onboard.status row
+// (ui/src/components/modelProviders.ts isSubscriptionServed). No list of
+// provider ids lives here.
 //
 // The question is asked of the PROVIDER, so it must be answered from every
 // credential the provider has, not from a representative one (#524, Zendesk
@@ -35,32 +26,18 @@
 // account still proves the instance HAS the subscription.
 
 import * as fs from "node:fs";
+import { authProfileOnPlan, isSignInCredentialType } from "../../canon/account-plan.js";
+import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 
-const ALWAYS_SUBSCRIPTION = new Set([
-  "openai-codex",
-  "cloud-ollama",
-  "kimi",
-  "kimi-code",
-  "kimi-coding",
-  "xiaomi-token-plan",
-  "modelstudio",
-  "volcengine-plan",
-  "minimax-portal",
-  "qianfan-token-plan",
-  "opencode-go",
-  "github-copilot",
-]);
-const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
-
-type StoredCredentialShape = { type?: unknown; provider?: unknown };
+type StoredCredentialShape = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
 
 function normalizeProviderKey(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
 /**
- * True when ANY credential stored for this provider is an OAuth one.
+ * True when ANY credential stored for this provider answers `proves`.
  *
  * The credential's own `provider` field decides which provider a row belongs
  * to; the profile-id prefix is only a fallback for legacy rows that carry no
@@ -68,7 +45,7 @@ function normalizeProviderKey(value: unknown): string {
  * resolve. Env and config credentials never appear here and so can neither
  * establish nor deny a subscription: they carry no credential type.
  */
-function hasOAuthProfile(provider: string): boolean {
+function hasStoredCredential(provider: string, proves: (credential: StoredCredentialShape) => boolean): boolean {
   const target = normalizeProviderKey(provider);
   if (!target) {
     return false;
@@ -82,10 +59,7 @@ function hasOAuthProfile(provider: string): boolean {
       return false;
     }
     for (const [profileId, credential] of Object.entries(profiles)) {
-      if (!credential || typeof credential !== "object") {
-        continue;
-      }
-      if (normalizeProviderKey(credential.type) !== "oauth") {
+      if (!credential || typeof credential !== "object" || !proves(credential)) {
         continue;
       }
       const credentialProvider = normalizeProviderKey(credential.provider);
@@ -105,14 +79,19 @@ function hasOAuthProfile(provider: string): boolean {
   return false;
 }
 
+const isStoredSignIn = (credential: StoredCredentialShape) =>
+  isSignInCredentialType(normalizeProviderKey(credential.type));
+const isMarkedOnPlan = (credential: StoredCredentialShape) => authProfileOnPlan(credential);
+
 /** True when models of this provider are plan-billed on this instance. */
 export function isSubscriptionServed(provider: string): boolean {
   const normalized = normalizeProviderKey(provider);
-  if (ALWAYS_SUBSCRIPTION.has(normalized)) {
+  const account = curatedProviderAccount(normalized);
+  if (account?.plan === "always") {
     return true;
   }
-  if (!OAUTH_SUBSCRIPTION.has(normalized)) {
-    return false;
+  if (account?.plan === "oauth" && hasStoredCredential(normalized, isStoredSignIn)) {
+    return true;
   }
-  return hasOAuthProfile(normalized);
+  return account?.accountPlan === true && hasStoredCredential(normalized, isMarkedOnPlan);
 }

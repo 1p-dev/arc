@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
+import { curatedDispatchModelId } from "../catalog/curated-models.js";
+import type { EasyConfig } from "../config/config.js";
 import { judge, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
@@ -32,12 +35,12 @@ function deps(overrides: Partial<JudgeServiceDeps> = {}): JudgeServiceDeps {
   };
 }
 
-describe("resolving which judgment model answers", () => {
+describe("resolving which judgement model answers", () => {
   it("takes the catalogue's lead for the first connected provider", () => {
     expect(resolveJudgementTarget({}, deps())).toEqual({ provider: "typesafe", model: "jev-1.13.0" });
   });
 
-  it("answers nobody when no judgment provider is connected", () => {
+  it("answers nobody when no judgement provider is connected", () => {
     expect(resolveJudgementTarget({}, deps({ isConnected: () => false }))).toBeNull();
   });
 
@@ -122,5 +125,69 @@ describe("judge", () => {
     ).rejects.toMatchObject({ kind: "transient" });
     // The first back-off (300 ms) would cross a 200 ms deadline, so there is no second attempt.
     expect(down).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The operator's choice, Admin > Large Judgement Models: `agents.defaults.judgementModel`.
+// Two fixture judgement providers, each with an adapter, so the choice has somewhere to go.
+describe("the installation's judgement model", () => {
+  const LEAD = "easy-fixture-judge-a";
+  const OTHER = "easy-fixture-judge-b";
+  const two = (overrides: Partial<JudgeServiceDeps> = {}) =>
+    deps({
+      chain: () => [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`],
+      adapters: [adapter({ provider: LEAD }), adapter({ provider: OTHER })],
+      ...overrides,
+    });
+  const chosen = (ref: string): EasyConfig => ({ agents: { defaults: { judgementModel: ref } } });
+
+  it("answers with the chosen model when a call pins none and its provider is usable", () => {
+    expect(resolveJudgementTarget({ cfg: chosen(`${OTHER}/judge-b-other`) }, two())).toEqual({
+      provider: OTHER,
+      model: "judge-b-other",
+    });
+  });
+
+  it("lets a call's own pin win over it", () => {
+    expect(
+      resolveJudgementTarget({ cfg: chosen(`${OTHER}/judge-b-other`), model: `${LEAD}/judge-a-pinned` }, two()),
+    ).toEqual({ provider: LEAD, model: "judge-a-pinned" });
+  });
+
+  it("falls to the chain's lead when the chosen provider is not connected, switched off or has no adapter", () => {
+    const lead = { provider: LEAD, model: "judge-a-lead" };
+    const choice = { cfg: chosen(`${OTHER}/judge-b-other`) };
+    expect(resolveJudgementTarget(choice, two({ isConnected: (provider) => provider !== OTHER }))).toEqual(lead);
+    expect(resolveJudgementTarget(choice, two({ isSwitchedOff: (provider) => provider === OTHER }))).toEqual(lead);
+    expect(resolveJudgementTarget(choice, two({ adapters: [adapter({ provider: LEAD })] }))).toEqual(lead);
+    expect(resolveJudgementTarget({ cfg: chosen("easy-fixture-judge-gone/judge-x") }, two())).toEqual(lead);
+  });
+
+  it("runs a superseded choice as its successor", () => {
+    const restore = installFixtureCatalogue();
+    try {
+      const judge = fixtureModel("media-judge");
+      const target = resolveJudgementTarget(
+        { cfg: chosen(`${judge.provider}/fixture-judge-legacy`) },
+        deps({
+          // A lead that differs from the successor, so only the choice can land on it.
+          chain: () => [`${judge.provider}/fixture-judge-lead`],
+          adapters: [adapter({ provider: judge.provider })],
+          dispatchModelId: curatedDispatchModelId,
+        }),
+      );
+      expect(target).toEqual({ provider: judge.provider, model: judge.id });
+    } finally {
+      restore();
+    }
+  });
+
+  it("is what the judge calls", async () => {
+    const other = adapter({ provider: OTHER });
+    const result = await judge(
+      { state, questions, cfg: chosen(`${OTHER}/judge-b-other`) },
+      two({ adapters: [adapter({ provider: LEAD }), other] }),
+    );
+    expect(result).toMatchObject({ provider: OTHER, model: "judge-b-other" });
   });
 });

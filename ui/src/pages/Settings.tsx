@@ -6,7 +6,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
-import { Bug, Globe, Image as ImageIcon, Mic, Plug, Wrench } from "lucide-react";
+import { Brain, Bug, Globe, Image as ImageIcon, Plug, Scale, Wrench } from "lucide-react";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
 import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
@@ -17,9 +17,9 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { ImagesSection } from "@/components/settings/ImagesSection";
+import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
+import { JudgementModelsSection } from "@/components/settings/JudgementModelsSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
-import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
-import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
 import { DevelopmentTestingSection } from "@/components/settings/DevelopmentTestingSection";
 import { PromptCaptureToggle } from "@/components/settings/PromptCaptureToggle";
 import {
@@ -65,7 +65,7 @@ const SETTINGS_ASSIST = defineAssist({
   },
   summary:
     "Admin: installation configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
-    "Models, Image Models, Voice, Chat Index and Development Testing). The on-screen markers name " +
+    "Models, Image Models, Memory Models, Voice, Large Judgement Models, Chat Index and Development Testing). The on-screen markers name " +
     "the active page. Most settings map to runtime config or dedicated tools.",
   panel: {
     autoOpen: true,
@@ -75,7 +75,7 @@ const SETTINGS_ASSIST = defineAssist({
 });
 
 // Tab-level definitions for the tabs whose content lives in this file (Site
-// and Search). Models/Providers/Voice publish their own from their section
+// and Search). Models and Providers publish their own from their section
 // components. Each overrides SETTINGS_ASSIST while its tab is active; the Site
 // def keeps the auto-open greeter because Site is the default landing tab.
 const SITE_ASSIST_DEF = defineAssist({
@@ -173,8 +173,9 @@ const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Runtime: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
-  Images: "Explain image models: what this model is used for, how it differs from the models my agents chat with, and when to change it.",
-  Voice: "Explain voice: what the default voice is used for, how an agent gets its own, and what to check when voice is not working.",
+  Images: "Explain image models: which model creates new images, which one describes the images my agents are sent, how they differ from the models my agents chat with, and when to change them.",
+  Memory: "Explain memory models: what the embedding model does for my agents' memory search, what changing it rebuilds, and when I would change it.",
+  Judgement: "Explain large judgement models: what the judge tool asks them, when an agent or a flow would use one instead of reasoning itself, and which one my installation uses.",
   Search: "Explain the chat index: what it makes searchable, and when I would rebuild it.",
 };
 
@@ -202,12 +203,17 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Images: {
     icon: ImageIcon,
     title: "Image Models",
-    description: "The model used for image generation, separate from the agent model chain.",
+    description: "Image generation, the model that creates new images, and image understanding, the model that describes the images your agents are sent. Both are separate from the agent model chain.",
   },
-  Voice: {
-    icon: Mic,
-    title: "Voice",
-    description: "Voice health and the default voice assignments. A specific agent's voice lives on that agent's page.",
+  Memory: {
+    icon: Brain,
+    title: "Memory Models",
+    description: "The model your agents' memory search embeds with. Changing it rebuilds every agent's memory index.",
+  },
+  Judgement: {
+    icon: Scale,
+    title: "Large Judgement Models",
+    description: "The model the judge tool asks typed questions with, answered with probabilities, when a call names none.",
   },
   Search: {
     icon: Globe,
@@ -487,14 +493,11 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           <RoutingSection />
         ) : null}
 
-        {activeTab === "Voice" ? (
-          <div className="space-y-6">
-            <VoiceHealthSection />
-            <VoiceSettingsSection />
-          </div>
-        ) : null}
-
         {activeTab === "Images" ? <ImagesSection /> : null}
+
+        {activeTab === "Memory" ? <MemoryModelsSection /> : null}
+
+        {activeTab === "Judgement" ? <JudgementModelsSection /> : null}
 
         {activeTab === "Development Testing" ? (
           <DevelopmentTestingSection />

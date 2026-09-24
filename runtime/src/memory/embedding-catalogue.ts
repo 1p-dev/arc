@@ -13,6 +13,14 @@ import {
  * takes a task type) and the id to send.
  */
 
+/**
+ * The remote providers memory search can embed with, by memory's own ids, in
+ * the order `provider: "auto"` tries them. Ollama is left out on purpose, so
+ * "auto" never assumes a local Ollama is running; it and `local` are chosen
+ * by name and have no catalogue rows.
+ */
+export const MEMORY_REMOTE_EMBEDDING_PROVIDERS = ["openai", "gemini", "voyage", "mistral"] as const;
+
 /** The catalogue provider whose embedding block a memory embedding provider reads: memory calls Google `gemini`. */
 export function embeddingCatalogueProvider(provider: string): string {
   const id = provider.trim().toLowerCase();

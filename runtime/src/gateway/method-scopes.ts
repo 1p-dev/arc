@@ -132,6 +132,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "models.list",
     "models.get",
     "models.news",
+    // The admin model pages' lists: catalogue rows per purpose, whether a
+    // provider is usable for it, and the saved choice. Config-derived like
+    // `models.list`'s `connected`, and carries no secret, so a read.
+    "models.purposes",
     // The model catalogue's voice models for the Voice settings page: catalogue
     // facts only, no credential or agent state, so a read like `models.list`.
     "voice.models",

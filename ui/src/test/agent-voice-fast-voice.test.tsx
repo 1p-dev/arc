@@ -20,7 +20,10 @@ const state = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
 vi.mock("@/hooks/useVoiceCredentials", () => ({
   useVoiceCredentials: () => ({
     credentials: state.credentials,
@@ -37,6 +40,7 @@ beforeEach(() => {
   state.config = {};
   state.request.mockImplementation(async (method: string, params: { config?: Record<string, unknown> }) => {
     if (method === "voice.config.get") return { ok: true, payload: { config: state.config, voiceEnabled: true } };
+    if (method === "voice.models") return { ok: true, payload: { revision: 1, providers: {} } };
     if (method === "voice.config.set") {
       state.config = { ...state.config, ...params.config };
       return { ok: true, payload: { config: state.config } };

@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 138,
-  "news": null,
+  "revision": 143,
+  "news": "## Synthetic joins the model catalogue\\n\\nConnect Synthetic under Settings, Providers, More providers for Kimi K3 (recommended), GLM 5.3 Flash and five more open-weight models, billed per token or covered by a Synthetic Subscription Pack. If your account has a pack, tick \\"This account is on a plan\\" when you connect it, and its turns are recorded at $0.",
   "newsHistory": [
     {
       "revision": 137,
@@ -38,183 +38,188 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "55a9149c611bc409dadb63224936831364ebd08e077f945bd3f61331ad7a5eab",
-      "url": "anthropic.55a9149c611bc409.json"
+      "sha256": "b2d0e704561a219ed7d7cfebecd1f8ddcc4c8b9c141e1327d445762ebc17bb74",
+      "url": "anthropic.b2d0e704561a219e.json"
     },
     {
       "id": "openai",
-      "sha256": "a4ebddf9fafd81e051c082016e14b6c84f7952669bdc00b1cd6347e69de68ed0",
-      "url": "openai.a4ebddf9fafd81e0.json"
+      "sha256": "eb46e52f41ba21d2840738e4ce2ee4b2a85365fcf4f3174be2a14b033c398484",
+      "url": "openai.eb46e52f41ba21d2.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "38d6132f23366394afd25280b9dfb3ec5025907c6d6a64539afdd5350dd9a30f",
-      "url": "openai-codex.38d6132f23366394.json"
+      "sha256": "d26cb2698280724762c0977f35a7ab7f5167faf7380c1ebacc86b926947add93",
+      "url": "openai-codex.d26cb26982807247.json"
     },
     {
       "id": "xai",
-      "sha256": "8f23f3db3dbd625642c1b61436986d2d5a3dc9f9acb0a66f7daf2377b5d84093",
-      "url": "xai.8f23f3db3dbd6256.json"
+      "sha256": "50823e453560df9a670811a318ec1f8bc7b4b4e1a3683176b08b3ddfb9b09956",
+      "url": "xai.50823e453560df9a.json"
     },
     {
       "id": "google",
-      "sha256": "abd7ef459b5bbe4955393cdcb53ebb2543ff227595fbe77dbcf449365ed07cf7",
-      "url": "google.abd7ef459b5bbe49.json"
+      "sha256": "b267b8fa3138027a8c22e69d30bdc4d456580b08c04e2f137485fd5b754ed071",
+      "url": "google.b267b8fa3138027a.json"
     },
     {
       "id": "cloud-ollama",
-      "sha256": "7f5dfd9cc0f26df84f395294e2d2c3c91027529d3ac34f626d7f7d4f556bd96b",
-      "url": "cloud-ollama.7f5dfd9cc0f26df8.json"
+      "sha256": "f276a3b7baa26224b153fe2b542c34a8f5dba8df0d8dc2aade5e30b307744546",
+      "url": "cloud-ollama.f276a3b7baa26224.json"
     },
     {
       "id": "zai",
-      "sha256": "585c869dd7c068452fab8525da8bcfa9320ccaa36d74361a54dcd363c46d93d6",
-      "url": "zai.585c869dd7c06845.json"
+      "sha256": "b15932d22e68e27c9e5e2bb9834fa4764edaf258d3213f53d8476161999761a0",
+      "url": "zai.b15932d22e68e27c.json"
     },
     {
       "id": "moonshot",
-      "sha256": "844b0b89df5cd288a3da7f31b1585c5e56fbd19c111084f80deb9fce78d8974a",
-      "url": "moonshot.844b0b89df5cd288.json"
+      "sha256": "bee5d72924bfa488ed46400c468c4718d052b35529a783a74a9d8887e8d0829d",
+      "url": "moonshot.bee5d72924bfa488.json"
     },
     {
       "id": "kimi",
-      "sha256": "1909ce43683c4af7f8880db7c410ce793f55c961743162dca52307b11c714941",
-      "url": "kimi.1909ce43683c4af7.json"
+      "sha256": "4ba4d7cc0c256b6e5e30f1305522cad997f88ec59116a1afc71759c6f54292d2",
+      "url": "kimi.4ba4d7cc0c256b6e.json"
     },
     {
       "id": "fal",
-      "sha256": "e6a372e4984cf7ec9b5a68e4a34c9ca9d940d75bd6d098ab62aaa7d67e5b477e",
-      "url": "fal.e6a372e4984cf7ec.json"
+      "sha256": "42537c2e34f843c1080ea9a875485a361bbc18eab40ab7a2ae3e6e8e121af5cd",
+      "url": "fal.42537c2e34f843c1.json"
     },
     {
       "id": "typesafe",
-      "sha256": "63bc9f3981bd52bebf8b31affd982a489b657e2cbeb9d8241198265a04a3bd3c",
-      "url": "typesafe.63bc9f3981bd52be.json"
+      "sha256": "cf4ff632086f2cfd9d916a3a88736c01e812e9f93186f85b29dac434d52812b4",
+      "url": "typesafe.cf4ff632086f2cfd.json"
     },
     {
       "id": "venice",
-      "sha256": "3746f4dc43e5b5d3f0cd10db836a23500c9244d408e28e9372114cd819bc7cd5",
-      "url": "venice.3746f4dc43e5b5d3.json"
+      "sha256": "38fd9f2931ee2cc26d492d84b6b5c91c2cc0305ba24ddb5fe785c19ad5d09a69",
+      "url": "venice.38fd9f2931ee2cc2.json"
     },
     {
       "id": "xiaomi",
-      "sha256": "8418a41a0db77b120e224daed3dc8f8b73987b16bede945b21cb46cc0bed2920",
-      "url": "xiaomi.8418a41a0db77b12.json"
+      "sha256": "71eebff28cc82c9444d3ce9a085252359ea3deed967b23670756a00bc99a927a",
+      "url": "xiaomi.71eebff28cc82c94.json"
     },
     {
       "id": "xiaomi-token-plan",
-      "sha256": "eb3ddb5d58262be27fef5f18866aac64a0c72cbb244eb304a360f83067b7504d",
-      "url": "xiaomi-token-plan.eb3ddb5d58262be2.json"
+      "sha256": "690535bab8e9c07a5b35bfa75f037bc7419f76ecc810feaedb8e61622a14cfa6",
+      "url": "xiaomi-token-plan.690535bab8e9c07a.json"
     },
     {
       "id": "together",
-      "sha256": "1a7ec5c1866fcecfe92a3be0992295da8cc8c939892a3d7c21b2d1a56a5b071d",
-      "url": "together.1a7ec5c1866fcecf.json"
+      "sha256": "d0467eb71674712a522310472e49375efb6912e388464aee29e09bfd1a2a579b",
+      "url": "together.d0467eb71674712a.json"
     },
     {
       "id": "chutes",
-      "sha256": "040bab5ab70c2587038550a1b9fa5643c12a47e6230900328ac6f31c45adaab5",
-      "url": "chutes.040bab5ab70c2587.json"
+      "sha256": "a9efb5af599be18f6a76f9aa7072df1ab6a134a6441b4ac723ab91b472ff49f7",
+      "url": "chutes.a9efb5af599be18f.json"
     },
     {
       "id": "mistral",
-      "sha256": "0a1cdb3d4a4a3278a9aca4145bd0a6cf0bc2a70ef086a9d96304dc494f3a498f",
-      "url": "mistral.0a1cdb3d4a4a3278.json"
+      "sha256": "67c91bbc9ed59745b3ba9a594a871a703580121173cb0cf56b5101f898415199",
+      "url": "mistral.67c91bbc9ed59745.json"
     },
     {
       "id": "deepseek",
-      "sha256": "152dcf38ca6ca2bc21a465196281401ad93140bcdc917aa8c5ef1467f10e8eeb",
-      "url": "deepseek.152dcf38ca6ca2bc.json"
+      "sha256": "0f693ef5241bc0f04553aee52d9988a25497c2560f723d11904243759f2ec06e",
+      "url": "deepseek.0f693ef5241bc0f0.json"
     },
     {
       "id": "modelstudio",
-      "sha256": "a5ddd0b7df850e6ddb6608415f648715df95882ea4dccf4ae9d26f892cbbafd2",
-      "url": "modelstudio.a5ddd0b7df850e6d.json"
+      "sha256": "7dbbb451e27a6974c38f24020a11b58165b315389db24c523717346a21a77efd",
+      "url": "modelstudio.7dbbb451e27a6974.json"
     },
     {
       "id": "modelstudio-api",
-      "sha256": "3e67c3e44f01c5f04786e8f5eb0dbc9616f404894fa844704a417acb7e126732",
-      "url": "modelstudio-api.3e67c3e44f01c5f0.json"
+      "sha256": "43ef1bea2e301504ff9e706f5a174a2d8b4739b72b35abe6c050dd47e735b8ce",
+      "url": "modelstudio-api.43ef1bea2e301504.json"
     },
     {
       "id": "nvidia",
-      "sha256": "3c380582f39cdf1af8e74db170367e2869d1bd777d4a5e50b8db79652c0a71a0",
-      "url": "nvidia.3c380582f39cdf1a.json"
+      "sha256": "f19eca0271b532c3e2cdd91ec7299973b07ba1a9f3f959cf647a8cf591dffeb1",
+      "url": "nvidia.f19eca0271b532c3.json"
     },
     {
       "id": "openrouter",
-      "sha256": "95303133e1943733fa8e66bf20249e4253f3291432b53a089bba683e49fd9aaf",
-      "url": "openrouter.95303133e1943733.json"
+      "sha256": "f2ff66e2ae5304fab555ddc9346213e3bff0de135e9de219fc7bafcd76c16e5e",
+      "url": "openrouter.f2ff66e2ae5304fa.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "f963b742031561ca230c4253c336952205a5448d851016446fd8574849f4d32d",
-      "url": "anthropic-vertex.f963b742031561ca.json"
+      "sha256": "44c5fa7059fb87f60b658c390a5512b52a16b707c59f3d0074054b986844ceea",
+      "url": "anthropic-vertex.44c5fa7059fb87f6.json"
     },
     {
       "id": "volcengine-plan",
-      "sha256": "8675318eb8b50eeabb5f2a1242f5dbde615f105972dd7d5ef050faa8a21093c9",
-      "url": "volcengine-plan.8675318eb8b50eea.json"
+      "sha256": "36d2b548ca6d56ac43c1a0e1baf2dda0fcb213e3a5d2b4dd971df062787a6d29",
+      "url": "volcengine-plan.36d2b548ca6d56ac.json"
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "49e834776377d311eb1a2f6a7a913e0e2a0e872969ab4c4d6e3cea7fc53da8c5",
-      "url": "vercel-ai-gateway.49e834776377d311.json"
+      "sha256": "3bee0d17177238053a03bf8c8d443bfbdb473676562105d149db11979680ff7d",
+      "url": "vercel-ai-gateway.3bee0d1717723805.json"
     },
     {
       "id": "minimax",
-      "sha256": "f599f3ce0993bba3b85b8c5b7ea6e2303a4ab67d341a087d47a9bc501155dd6d",
-      "url": "minimax.f599f3ce0993bba3.json"
+      "sha256": "1f427371c804f54c2ed9a7db6709665e4dc7653e400a6f59d2009a3c78b4e90d",
+      "url": "minimax.1f427371c804f54c.json"
     },
     {
       "id": "minimax-portal",
-      "sha256": "4c8ce0ba96ee03ab5ef5e41d53ac2caf9e240ec202346e38f12a93531601ac3f",
-      "url": "minimax-portal.4c8ce0ba96ee03ab.json"
+      "sha256": "6824b0638019d1d25ec13b86851ffcecec1c83360b8c5bce784af13fb6a90240",
+      "url": "minimax-portal.6824b0638019d1d2.json"
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "638726cfbabbceceb3a02811b3212a7da2c847bcd97ab7fdc8c96bb179571672",
-      "url": "qianfan-token-plan.638726cfbabbcece.json"
+      "sha256": "fec1aa6411fae262794986e1b2536a8cccee8fec340df0c205dcb53c5472de33",
+      "url": "qianfan-token-plan.fec1aa6411fae262.json"
     },
     {
       "id": "opencode",
-      "sha256": "cab1dfd3502ac977afe292e0d41bc7e451d0a6ca53d176b0f29ca56c948dd32c",
-      "url": "opencode.cab1dfd3502ac977.json"
+      "sha256": "f2acc251baa65d2f4b3cff0543c4301a1b39b66a8f45f44aeb37c9ba9df3759f",
+      "url": "opencode.f2acc251baa65d2f.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "80119c60e7cf9f775267a698c52b7aadbcf846e007dd3ed40f513b33177f1a80",
-      "url": "opencode-go.80119c60e7cf9f77.json"
+      "sha256": "4e43743149d5410446741f2970c9b95abc972acb2da37e9b265c31ba86b9dfb4",
+      "url": "opencode-go.4e43743149d54104.json"
     },
     {
       "id": "huggingface",
-      "sha256": "c0258e9a1ccfdc81a5794ed386d6550065c6219fe3669595065e365312d9e3c4",
-      "url": "huggingface.c0258e9a1ccfdc81.json"
+      "sha256": "88bd29c9079340d69ac2826217c06a8c727e3d1420b41301de534985ff183648",
+      "url": "huggingface.88bd29c9079340d6.json"
     },
     {
       "id": "github-copilot",
-      "sha256": "64ac0374c7e5a53a4a7bc20d5348e3e2469c9c98b74b11206ac0bca81b556634",
-      "url": "github-copilot.64ac0374c7e5a53a.json"
+      "sha256": "972f9e8cd167861ea6c40d91d236baa4544c0af074edb4d2382e28ca33b5ac22",
+      "url": "github-copilot.972f9e8cd167861e.json"
     },
     {
       "id": "elevenlabs",
-      "sha256": "0b86a8af56cea70dad666c5f0289e9b514e40eab58a11f7dd4478ec54413a096",
-      "url": "elevenlabs.0b86a8af56cea70d.json"
+      "sha256": "2feb4015142a52946d8395601c07a160895c218a340d8c0ba45ce02cddcd47b8",
+      "url": "elevenlabs.2feb4015142a5294.json"
     },
     {
       "id": "deepgram",
-      "sha256": "512bd7064a937827321a077bc3b6b60cfb7d803a6cae1bb09c57d7cb124c3533",
-      "url": "deepgram.512bd7064a937827.json"
+      "sha256": "d6e0e350f31eea5e7db16a2b3f5c99d422150125b292ab645f97039c16b5cafa",
+      "url": "deepgram.d6e0e350f31eea5e.json"
     },
     {
       "id": "groq",
-      "sha256": "2c53482f332aa9449ed8238093d726d867051e64bc17be1698140ff0c242d0b4",
-      "url": "groq.2c53482f332aa944.json"
+      "sha256": "c4fee2f0933a050b1b64ea97b82216d4c9ce7396375254c21e3c3d2481575377",
+      "url": "groq.c4fee2f0933a050b.json"
     },
     {
       "id": "voyage",
-      "sha256": "83fadf875eb7acdf318420aa8361550d8021e407b8e1744b45e26ecaf596f786",
-      "url": "voyage.83fadf875eb7acdf.json"
+      "sha256": "57512c0a0032297cdb607636176775ad1357adbd2220222ca0ca185e578f267c",
+      "url": "voyage.57512c0a0032297c.json"
+    },
+    {
+      "id": "synthetic",
+      "sha256": "80cd29832e348a5cd3e56e7845f18e2a2b4a098f939c5bd273fbd118ce4fd737",
+      "url": "synthetic.80cd29832e348a5c.json"
     }
   ]
 }
@@ -223,6 +228,27 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
 export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> = {
   anthropic: `{
   "provider": "anthropic",
+  "links": {
+    "models": "https://platform.claude.com/docs/en/models/overview",
+    "pricing": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "deprecations": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+    "changelog": "https://platform.claude.com/docs/en/release-notes/overview",
+    "docs": "https://platform.claude.com/docs/en/api/overview",
+    "status": "https://status.claude.com/",
+    "keys": "https://platform.claude.com/settings/keys",
+    "terms": "https://www.anthropic.com/legal/commercial-terms",
+    "dataUse": "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention",
+    "subscriptionTerms": "https://www.anthropic.com/legal/consumer-terms",
+    "subscriptionDataUse": "https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training",
+    "modelsEndpoint": {
+      "url": "https://api.anthropic.com/v1/models",
+      "auth": "key"
+    }
+  },
+  "account": {
+    "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
+    "plan": "oauth"
+  },
   "models": [
     {
       "id": "claude-opus-5-5",
@@ -534,6 +560,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   openai: `{
   "provider": "openai",
+  "links": {
+    "models": "https://developers.openai.com/api/docs/models",
+    "pricing": "https://developers.openai.com/api/docs/pricing",
+    "deprecations": "https://developers.openai.com/api/docs/deprecations",
+    "changelog": "https://developers.openai.com/api/docs/changelog",
+    "docs": "https://developers.openai.com/api/reference/overview",
+    "status": "https://status.openai.com/",
+    "keys": "https://platform.openai.com/settings/organization/api-keys",
+    "terms": "https://openai.com/policies/services-agreement/",
+    "dataUse": "https://developers.openai.com/api/docs/guides/your-data",
+    "modelsEndpoint": {
+      "url": "https://api.openai.com/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "gpt-6-astra",
@@ -857,27 +898,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tagline": "Low-latency transcription, live or from a file"
       },
       {
-        "id": "gpt-4o-transcribe",
-        "name": "GPT-4o Transcribe",
+        "id": "gpt-transcribe",
+        "name": "GPT Transcribe",
         "realtime": true,
         "price": {
-          "audioInput": 2.5,
-          "textOutput": 10
+          "perMinute": 0.0045
         },
-        "releasedAt": "2025-03-20",
-        "tagline": "Most accurate GPT-4o transcription"
-      },
-      {
-        "id": "whisper-1",
-        "name": "Whisper",
-        "realtime": true,
-        "price": {
-          "perMinute": 0.006
-        },
-        "tagline": "The original Whisper model"
+        "releasedAt": "2026-07-28",
+        "tagline": "OpenAI's most accurate transcription, live or from a file"
       }
     ],
-    "superseded": {},
+    "superseded": {
+      "gpt-4o-transcribe": "gpt-transcribe",
+      "whisper-1": "gpt-transcribe"
+    },
     "removed": [],
     "disabled": []
   },
@@ -1005,6 +1039,24 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "openai-codex": `{
   "provider": "openai-codex",
+  "links": {
+    "models": "https://learn.chatgpt.com/docs/models",
+    "pricing": "https://learn.chatgpt.com/docs/pricing",
+    "deprecations": "https://learn.chatgpt.com/docs/models#deprecated-codex-models",
+    "changelog": "https://learn.chatgpt.com/docs/changelog",
+    "docs": "https://learn.chatgpt.com/docs",
+    "status": "https://status.openai.com/",
+    "terms": "https://openai.com/policies/row-terms-of-use/",
+    "dataUse": "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance",
+    "modelsEndpoint": {
+      "url": "https://chatgpt.com/backend-api/codex/models",
+      "auth": "sign-in"
+    }
+  },
+  "account": {
+    "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
+    "plan": "always"
+  },
   "models": [
     {
       "id": "gpt-6-astra",
@@ -1200,6 +1252,26 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   xai: `{
   "provider": "xai",
+  "links": {
+    "models": "https://docs.x.ai/developers/models",
+    "pricing": "https://docs.x.ai/developers/pricing",
+    "changelog": "https://docs.x.ai/developers/release-notes",
+    "docs": "https://docs.x.ai/developers/rest-api-reference/inference",
+    "status": "https://status.x.ai/",
+    "keys": "https://console.x.ai/team/default/api-keys",
+    "terms": "https://x.ai/legal/terms-of-service-enterprise",
+    "dataUse": "https://docs.x.ai/developers/faq/security",
+    "subscriptionTerms": "https://x.ai/legal/terms-of-service",
+    "subscriptionDataUse": "https://x.ai/legal/faq",
+    "modelsEndpoint": {
+      "url": "https://api.x.ai/v1/models",
+      "auth": "key"
+    }
+  },
+  "account": {
+    "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
+    "plan": "oauth"
+  },
   "models": [
     {
       "id": "grok-4.7",
@@ -1491,6 +1563,188 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "rex",
           "sal"
         ],
+        "voiceDetails": {
+          "carina": {
+            "description": "Soft, empathetic, and soothing",
+            "useCases": [
+              "Wellness",
+              "Support"
+            ]
+          },
+          "zagan": {
+            "description": "Powerful, dramatic, and unmistakable",
+            "useCases": [
+              "Characters",
+              "Narration"
+            ]
+          },
+          "helix": {
+            "description": "Bold, dynamic, and adrenaline-fueled",
+            "useCases": [
+              "Commentary",
+              "Podcast"
+            ]
+          },
+          "orion": {
+            "description": "Rich, cinematic, and resonant",
+            "useCases": [
+              "Narration",
+              "Audiobooks"
+            ]
+          },
+          "luna": {
+            "description": "Gentle, patient, and deeply nurturing",
+            "useCases": [
+              "Education",
+              "Assistant"
+            ]
+          },
+          "iris": {
+            "description": "Friendly, upbeat, and naturally charming",
+            "useCases": [
+              "Sales",
+              "Support"
+            ]
+          },
+          "altair": {
+            "description": "Elegant, refined, and effortlessly premium",
+            "useCases": [
+              "Advertising",
+              "Narration"
+            ]
+          },
+          "zenith": {
+            "description": "Sharp, focused, and driven",
+            "useCases": [
+              "Sales",
+              "Advertising"
+            ]
+          },
+          "perseus": {
+            "description": "Strong, confident, and trustworthy",
+            "useCases": [
+              "Advertising",
+              "Narration"
+            ]
+          },
+          "helios": {
+            "description": "Upbeat, energetic, and endlessly versatile",
+            "useCases": [
+              "Assistant",
+              "Wellness"
+            ]
+          },
+          "lux": {
+            "description": "Grounded, calm, and quietly wise",
+            "useCases": [
+              "Wellness",
+              "Narration"
+            ]
+          },
+          "kepler": {
+            "description": "Inventive, forward-thinking, and charismatic",
+            "useCases": [
+              "Advertising",
+              "Podcast"
+            ]
+          },
+          "rigel": {
+            "description": "Precise, professional, and calmly confident",
+            "accent": "Australian",
+            "useCases": [
+              "Assistant",
+              "Support"
+            ]
+          },
+          "cosmo": {
+            "description": "Bright, curious, and easy to follow",
+            "useCases": [
+              "Education",
+              "Podcast"
+            ]
+          },
+          "celeste": {
+            "description": "Compassionate, confident, and reassuring",
+            "useCases": [
+              "Support",
+              "Assistant"
+            ]
+          },
+          "ursa": {
+            "description": "Friendly, warm, and steadfast",
+            "useCases": [
+              "Assistant",
+              "Podcast"
+            ]
+          },
+          "sirius": {
+            "description": "Quick-witted, clever, and playful",
+            "useCases": [
+              "Commentary",
+              "Characters"
+            ]
+          },
+          "lumen": {
+            "description": "Warm, articulate, and engaging",
+            "useCases": [
+              "Education",
+              "Advertising"
+            ]
+          },
+          "castor": {
+            "description": "Charismatic, down-to-earth, and easygoing",
+            "useCases": [
+              "Sales",
+              "Support"
+            ]
+          },
+          "naksh": {
+            "description": "Warm, thoughtful, and wise",
+            "accent": "Indian",
+            "useCases": [
+              "Assistant",
+              "Support"
+            ]
+          },
+          "atlas": {
+            "description": "Confident, commanding, and reassuring",
+            "useCases": [
+              "Sales",
+              "Assistant"
+            ]
+          },
+          "aurora": {
+            "description": "Serene, steady, and radiant",
+            "useCases": [
+              "Support",
+              "Assistant"
+            ]
+          },
+          "liora": {
+            "description": "Calm, grounded, and luminous",
+            "useCases": [
+              "Wellness",
+              "Assistant"
+            ]
+          },
+          "ara": {
+            "description": "Warm and friendly"
+          },
+          "eve": {
+            "description": "Energetic and upbeat",
+            "accent": "British"
+          },
+          "leo": {
+            "description": "Authoritative and strong",
+            "accent": "British"
+          },
+          "rex": {
+            "description": "Confident and clear"
+          },
+          "sal": {
+            "description": "Smooth and balanced"
+          }
+        },
         "price": {
           "perMillionCharacters": 15
         },
@@ -1564,6 +1818,188 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "rex",
           "sal"
         ],
+        "voiceDetails": {
+          "carina": {
+            "description": "Soft, empathetic, and soothing",
+            "useCases": [
+              "Wellness",
+              "Support"
+            ]
+          },
+          "zagan": {
+            "description": "Powerful, dramatic, and unmistakable",
+            "useCases": [
+              "Characters",
+              "Narration"
+            ]
+          },
+          "helix": {
+            "description": "Bold, dynamic, and adrenaline-fueled",
+            "useCases": [
+              "Commentary",
+              "Podcast"
+            ]
+          },
+          "orion": {
+            "description": "Rich, cinematic, and resonant",
+            "useCases": [
+              "Narration",
+              "Audiobooks"
+            ]
+          },
+          "luna": {
+            "description": "Gentle, patient, and deeply nurturing",
+            "useCases": [
+              "Education",
+              "Assistant"
+            ]
+          },
+          "iris": {
+            "description": "Friendly, upbeat, and naturally charming",
+            "useCases": [
+              "Sales",
+              "Support"
+            ]
+          },
+          "altair": {
+            "description": "Elegant, refined, and effortlessly premium",
+            "useCases": [
+              "Advertising",
+              "Narration"
+            ]
+          },
+          "zenith": {
+            "description": "Sharp, focused, and driven",
+            "useCases": [
+              "Sales",
+              "Advertising"
+            ]
+          },
+          "perseus": {
+            "description": "Strong, confident, and trustworthy",
+            "useCases": [
+              "Advertising",
+              "Narration"
+            ]
+          },
+          "helios": {
+            "description": "Upbeat, energetic, and endlessly versatile",
+            "useCases": [
+              "Assistant",
+              "Wellness"
+            ]
+          },
+          "lux": {
+            "description": "Grounded, calm, and quietly wise",
+            "useCases": [
+              "Wellness",
+              "Narration"
+            ]
+          },
+          "kepler": {
+            "description": "Inventive, forward-thinking, and charismatic",
+            "useCases": [
+              "Advertising",
+              "Podcast"
+            ]
+          },
+          "rigel": {
+            "description": "Precise, professional, and calmly confident",
+            "accent": "Australian",
+            "useCases": [
+              "Assistant",
+              "Support"
+            ]
+          },
+          "cosmo": {
+            "description": "Bright, curious, and easy to follow",
+            "useCases": [
+              "Education",
+              "Podcast"
+            ]
+          },
+          "celeste": {
+            "description": "Compassionate, confident, and reassuring",
+            "useCases": [
+              "Support",
+              "Assistant"
+            ]
+          },
+          "ursa": {
+            "description": "Friendly, warm, and steadfast",
+            "useCases": [
+              "Assistant",
+              "Podcast"
+            ]
+          },
+          "sirius": {
+            "description": "Quick-witted, clever, and playful",
+            "useCases": [
+              "Commentary",
+              "Characters"
+            ]
+          },
+          "lumen": {
+            "description": "Warm, articulate, and engaging",
+            "useCases": [
+              "Education",
+              "Advertising"
+            ]
+          },
+          "castor": {
+            "description": "Charismatic, down-to-earth, and easygoing",
+            "useCases": [
+              "Sales",
+              "Support"
+            ]
+          },
+          "naksh": {
+            "description": "Warm, thoughtful, and wise",
+            "accent": "Indian",
+            "useCases": [
+              "Assistant",
+              "Support"
+            ]
+          },
+          "atlas": {
+            "description": "Confident, commanding, and reassuring",
+            "useCases": [
+              "Sales",
+              "Assistant"
+            ]
+          },
+          "aurora": {
+            "description": "Serene, steady, and radiant",
+            "useCases": [
+              "Support",
+              "Assistant"
+            ]
+          },
+          "liora": {
+            "description": "Calm, grounded, and luminous",
+            "useCases": [
+              "Wellness",
+              "Assistant"
+            ]
+          },
+          "ara": {
+            "description": "Warm and friendly"
+          },
+          "eve": {
+            "description": "Energetic and upbeat",
+            "accent": "British"
+          },
+          "leo": {
+            "description": "Authoritative and strong",
+            "accent": "British"
+          },
+          "rex": {
+            "description": "Confident and clear"
+          },
+          "sal": {
+            "description": "Smooth and balanced"
+          }
+        },
         "price": {
           "perMinute": 0.08
         },
@@ -1581,6 +2017,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   google: `{
   "provider": "google",
+  "links": {
+    "models": "https://ai.google.dev/gemini-api/docs/models",
+    "pricing": "https://ai.google.dev/gemini-api/docs/pricing",
+    "deprecations": "https://ai.google.dev/gemini-api/docs/deprecations",
+    "changelog": "https://ai.google.dev/gemini-api/docs/changelog",
+    "docs": "https://ai.google.dev/api",
+    "status": "https://aistudio.google.com/status",
+    "keys": "https://aistudio.google.com/apikey",
+    "terms": "https://ai.google.dev/gemini-api/terms",
+    "dataUse": "https://ai.google.dev/gemini-api/terms#data-use-unpaid",
+    "modelsEndpoint": {
+      "url": "https://generativelanguage.googleapis.com/v1beta/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "gemini-3.8-flash",
@@ -2070,6 +2521,22 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "cloud-ollama": `{
   "provider": "cloud-ollama",
+  "links": {
+    "models": "https://ollama.com/search?c=cloud",
+    "pricing": "https://ollama.com/pricing",
+    "docs": "https://docs.ollama.com/api/introduction",
+    "keys": "https://ollama.com/settings/keys",
+    "terms": "https://ollama.com/terms",
+    "dataUse": "https://docs.ollama.com/cloud#data-handling",
+    "modelsEndpoint": {
+      "url": "https://ollama.com/api/tags",
+      "auth": "none"
+    }
+  },
+  "account": {
+    "billingNote": "Usage draws on your Ollama Cloud plan's included usage, which resets each month. Credits you add are billed as you go.",
+    "plan": "always"
+  },
   "models": [
     {
       "id": "deepseek-v4-pro",
@@ -2487,6 +2954,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   zai: `{
   "provider": "zai",
+  "links": {
+    "models": "https://docs.z.ai/guides/overview/overview",
+    "pricing": "https://docs.z.ai/guides/overview/pricing",
+    "changelog": "https://docs.z.ai/release-notes/new-released",
+    "docs": "https://docs.z.ai/api-reference/introduction",
+    "keys": "https://z.ai/manage-apikey/apikey-list",
+    "terms": "https://docs.z.ai/legal-agreement/terms-of-use",
+    "dataUse": "https://docs.z.ai/legal-agreement/privacy-policy#data-processing-addendum-for-api-services",
+    "modelsEndpoint": {
+      "url": "https://api.z.ai/api/paas/v4/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "glm-5.3",
@@ -2586,6 +3066,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   moonshot: `{
   "provider": "moonshot",
+  "links": {
+    "models": "https://platform.kimi.ai/docs/models",
+    "pricing": "https://platform.kimi.ai/docs/pricing/chat",
+    "deprecations": "https://platform.kimi.ai/docs/models#deprecated-models",
+    "changelog": "https://platform.kimi.ai/docs/platform-changelog",
+    "docs": "https://platform.kimi.ai/docs/api/overview",
+    "keys": "https://platform.kimi.ai/console/api-keys",
+    "terms": "https://platform.kimi.ai/docs/agreement/modeluse",
+    "dataUse": "https://platform.kimi.ai/docs/agreement/userprivacy",
+    "modelsEndpoint": {
+      "url": "https://api.moonshot.ai/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "kimi-k3",
@@ -2727,6 +3221,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   kimi: `{
   "provider": "kimi",
+  "account": {
+    "billingNote": "Usage draws on your Kimi Code plan's quota, which refreshes on a rolling window across all your keys and devices. Extra Usage, if you turn it on, is billed per use.",
+    "plan": "always"
+  },
   "models": [
     {
       "id": "kimi-for-coding",
@@ -2886,6 +3384,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   fal: `{
   "provider": "fal",
+  "links": {
+    "models": "https://fal.ai/explore/image",
+    "pricing": "https://fal.ai/pricing",
+    "changelog": "https://fal.ai/docs/changelog",
+    "docs": "https://fal.ai/docs/api-reference",
+    "status": "https://status.fal.ai/",
+    "keys": "https://fal.ai/dashboard/keys",
+    "terms": "https://fal.ai/legal/api-services",
+    "dataUse": "https://fal.ai/docs/documentation/model-apis/media-expiration",
+    "modelsEndpoint": {
+      "url": "https://api.fal.ai/v1/models",
+      "auth": "none"
+    }
+  },
   "models": [
     {
       "id": "fal-ai/flux/dev",
@@ -2922,6 +3434,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   typesafe: `{
   "provider": "typesafe",
+  "links": {
+    "models": "https://docs.typesafe.ai/models",
+    "pricing": "https://docs.typesafe.ai/models",
+    "docs": "https://docs.typesafe.ai/api",
+    "status": "https://status.typesafe.ai/",
+    "keys": "https://console.typesafe.ai/keys",
+    "terms": "https://typesafe.ai/legal/mca",
+    "dataUse": "https://typesafe.ai/legal/privacy-policy",
+    "modelsEndpoint": {
+      "url": "https://api.typesafe.ai/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "jev-1.13.0",
@@ -2965,6 +3490,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   venice: `{
   "provider": "venice",
+  "links": {
+    "models": "https://docs.venice.ai/models/overview",
+    "pricing": "https://docs.venice.ai/overview/pricing",
+    "deprecations": "https://docs.venice.ai/overview/deprecations",
+    "changelog": "https://featurebase.venice.ai/changelog",
+    "docs": "https://docs.venice.ai/api-reference/api-spec",
+    "status": "https://veniceai-status.com/",
+    "keys": "https://venice.ai/settings/api",
+    "terms": "https://venice.ai/legal/tos",
+    "dataUse": "https://docs.venice.ai/overview/privacy",
+    "modelsEndpoint": {
+      "url": "https://api.venice.ai/api/v1/models",
+      "auth": "none"
+    }
+  },
   "models": [
     {
       "id": "kimi-k3",
@@ -3361,6 +3901,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   xiaomi: `{
   "provider": "xiaomi",
+  "links": {
+    "models": "https://mimo.mi.com/docs/en-US/quick-start/summary/model",
+    "pricing": "https://mimo.mi.com/docs/en-US/price/pay-as-you-go",
+    "deprecations": "https://mimo.mi.com/docs/en-US/updates/deprecate",
+    "changelog": "https://mimo.mi.com/docs/en-US/updates/feature/platform",
+    "docs": "https://mimo.mi.com/docs/en-US/api/chat/openai-api",
+    "keys": "https://platform.xiaomimimo.com/console/api-keys",
+    "terms": "https://mimo.mi.com/docs/terms/user-agreement",
+    "dataUse": "https://privacy.mi.com/XiaomiMiMoPlatformos/en_GB/",
+    "modelsEndpoint": {
+      "url": "https://api.xiaomimimo.com/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "mimo-v2.6-pro",
@@ -3489,8 +4043,24 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "xiaomi-token-plan": `{
   "provider": "xiaomi-token-plan",
+  "links": {
+    "models": "https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription",
+    "pricing": "https://mimo.mi.com/docs/en-US/price/token-plan",
+    "deprecations": "https://mimo.mi.com/docs/en-US/updates/deprecate",
+    "changelog": "https://mimo.mi.com/docs/en-US/updates/feature/platform",
+    "docs": "https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/quick-access",
+    "keys": "https://platform.xiaomimimo.com/console/plan-manage",
+    "terms": "https://mimo.mi.com/docs/terms/user-agreement",
+    "dataUse": "https://privacy.mi.com/XiaomiMiMoPlatformos/en_GB/",
+    "modelsEndpoint": {
+      "url": "https://token-plan-sgp.xiaomimimo.com/v1/models",
+      "auth": "key"
+    }
+  },
   "account": {
-    "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance."
+    "termsNote": "Xiaomi's Token Plan may be used only in programming tools such as OpenClaw or OpenCode, not for automated scripts or app backends. Breaking this can get the subscription suspended and the API key blocked.",
+    "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service; it never charges your bonus or account balance.",
+    "plan": "always"
   },
   "models": [
     {
@@ -3580,6 +4150,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   together: `{
   "provider": "together",
+  "links": {
+    "models": "https://docs.together.ai/docs/serverless/models",
+    "pricing": "https://www.together.ai/pricing",
+    "deprecations": "https://docs.together.ai/docs/deprecations",
+    "changelog": "https://docs.together.ai/docs/changelog",
+    "docs": "https://docs.together.ai/reference/chat-completions",
+    "status": "https://status.together.ai/",
+    "keys": "https://api.together.ai/settings/projects/~current/api-keys",
+    "terms": "https://www.together.ai/terms-of-service",
+    "dataUse": "https://docs.together.ai/docs/privacy-and-security",
+    "modelsEndpoint": {
+      "url": "https://api.together.ai/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "moonshotai/Kimi-K3",
@@ -3786,6 +4371,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   chutes: `{
   "provider": "chutes",
+  "links": {
+    "models": "https://chutes.ai/models",
+    "pricing": "https://chutes.ai/pricing",
+    "docs": "https://chutes.ai/docs/api-reference/overview",
+    "status": "https://status.chutes.ai/",
+    "keys": "https://chutes.ai/app/settings/api-keys",
+    "terms": "https://chutes.ai/terms",
+    "dataUse": "https://chutes.ai/privacy",
+    "modelsEndpoint": {
+      "url": "https://llm.chutes.ai/v1/models",
+      "auth": "none"
+    }
+  },
   "models": [
     {
       "id": "zai-org/GLM-5.2-TEE",
@@ -4084,6 +4682,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   mistral: `{
   "provider": "mistral",
+  "links": {
+    "models": "https://docs.mistral.ai/models",
+    "pricing": "https://mistral.ai/pricing/api/",
+    "deprecations": "https://docs.mistral.ai/models#legacy-models",
+    "changelog": "https://docs.mistral.ai/resources/changelogs",
+    "docs": "https://docs.mistral.ai/api",
+    "status": "https://status.mistral.ai/",
+    "keys": "https://console.mistral.ai/home?profile_dialog=api-keys",
+    "terms": "https://legal.mistral.ai/terms/commercial-terms-of-service/",
+    "dataUse": "https://help.mistral.ai/en/articles/347617-do-you-use-my-user-data-to-train-your-artificial-intelligence-models",
+    "modelsEndpoint": {
+      "url": "https://api.mistral.ai/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "mistral-medium-3-5",
@@ -4449,6 +5062,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   deepseek: `{
   "provider": "deepseek",
+  "links": {
+    "models": "https://api-docs.deepseek.com/quick_start/pricing/",
+    "pricing": "https://api-docs.deepseek.com/quick_start/pricing/",
+    "changelog": "https://api-docs.deepseek.com/updates/",
+    "docs": "https://api-docs.deepseek.com/api/deepseek-api/",
+    "status": "https://status.deepseek.com/",
+    "keys": "https://platform.deepseek.com/api_keys",
+    "terms": "https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html",
+    "dataUse": "https://cdn.deepseek.com/policies/en-US/model-algorithm-disclosure.html",
+    "modelsEndpoint": {
+      "url": "https://api.deepseek.com/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "deepseek-flash",
@@ -4503,8 +5130,23 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   modelstudio: `{
   "provider": "modelstudio",
+  "links": {
+    "models": "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+    "pricing": "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+    "deprecations": "https://www.alibabacloud.com/help/en/model-studio/model-depreciation",
+    "changelog": "https://www.alibabacloud.com/help/en/model-studio/model-release-notes",
+    "docs": "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+    "keys": "https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/coding-plan",
+    "terms": "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+    "dataUse": "https://www.alibabacloud.com/help/en/model-studio/privacy-notice",
+    "modelsEndpoint": {
+      "url": "https://coding-intl.dashscope.aliyuncs.com/v1/models",
+      "auth": "none"
+    }
+  },
   "account": {
-    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked."
+    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked. On the China region, the plan's terms also let Alibaba use your inputs and outputs to improve its models.",
+    "plan": "always"
   },
   "models": [
     {
@@ -4668,6 +5310,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "modelstudio-api": `{
   "provider": "modelstudio-api",
+  "links": {
+    "models": "https://www.alibabacloud.com/help/en/model-studio/models",
+    "pricing": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+    "deprecations": "https://www.alibabacloud.com/help/en/model-studio/model-depreciation",
+    "changelog": "https://www.alibabacloud.com/help/en/model-studio/model-release-notes",
+    "docs": "https://www.alibabacloud.com/help/en/model-studio/model-api-reference",
+    "keys": "https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key",
+    "terms": "https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-product-terms-of-service-v-3-8-0",
+    "dataUse": "https://www.alibabacloud.com/help/en/model-studio/privacy-notice",
+    "modelsEndpoint": {
+      "url": "https://dashscope-intl.aliyuncs.com/api/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [
     {
       "id": "qwen3.8-max",
@@ -4830,6 +5486,18 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   nvidia: `{
   "provider": "nvidia",
+  "links": {
+    "models": "https://build.nvidia.com/models",
+    "docs": "https://docs.api.nvidia.com/nim/reference/llm-apis",
+    "status": "https://status.ngc.nvidia.com/",
+    "keys": "https://build.nvidia.com/settings",
+    "terms": "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf",
+    "dataUse": "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf",
+    "modelsEndpoint": {
+      "url": "https://integrate.api.nvidia.com/v1/models",
+      "auth": "none"
+    }
+  },
   "account": {
     "billingNote": "NVIDIA's hosted API is a free trial: for evaluation and prototyping only, not production use, and rate-limited (about 40 requests a minute)."
   },
@@ -5165,6 +5833,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   openrouter: `{
   "provider": "openrouter",
+  "links": {
+    "models": "https://openrouter.ai/models",
+    "pricing": "https://openrouter.ai/pricing",
+    "changelog": "https://openrouter.ai/docs/changelog",
+    "docs": "https://openrouter.ai/docs/api_reference/overview",
+    "status": "https://status.openrouter.ai/",
+    "keys": "https://openrouter.ai/settings/keys",
+    "terms": "https://openrouter.ai/terms",
+    "dataUse": "https://openrouter.ai/docs/guides/privacy/data-collection",
+    "modelsEndpoint": {
+      "url": "https://openrouter.ai/api/v1/models",
+      "auth": "none"
+    }
+  },
   "models": [
     {
       "id": "anthropic/claude-opus-5.5",
@@ -5613,6 +6295,44 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "DeepSeek V4 Pro 0813 through OpenRouter, routed to DeepSeek's own endpoint: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, with a 1M-token context and 384K output. Text only. $1.32/$3.96 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price."
     },
     {
+      "id": "perplexity/sonar-pro",
+      "name": "Sonar Pro",
+      "defaultFor": [
+        "web-search"
+      ],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 200000,
+      "maxTokens": 8000,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "openrouter-perplexity",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2025-03-07",
+      "tokenUsage": "average",
+      "tagline": "Perplexity's web-grounded answers with citations, via OpenRouter",
+      "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Easy's Perplexity web search runs on it when it searches through OpenRouter."
+    },
+    {
       "id": "google/gemini-3.1-flash-image",
       "name": "Gemini 3.1 Flash Image (Nano Banana 2)",
       "reasoning": true,
@@ -5737,6 +6457,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "anthropic-vertex": `{
   "provider": "anthropic-vertex",
+  "links": {
+    "models": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude",
+    "pricing": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing#anthropics-claude-models",
+    "changelog": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes",
+    "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/use-claude",
+    "status": "https://status.cloud.google.com/",
+    "terms": "https://cloud.google.com/terms",
+    "dataUse": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/zero-data-retention",
+    "modelsEndpoint": {
+      "url": "https://aiplatform.googleapis.com/v1beta1/publishers/anthropic/models",
+      "auth": "sign-in"
+    }
+  },
   "models": [
     {
       "id": "claude-opus-5-5",
@@ -5982,8 +6715,25 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "volcengine-plan": `{
   "provider": "volcengine-plan",
+  "links": {
+    "models": "https://docs.volcengine.com/docs/ark/coding-plan-personal-plan-overview?lang=zh",
+    "pricing": "https://www.volcengine.com/activity/codingplan",
+    "deprecations": "https://docs.volcengine.com/docs/ark/coding-plan-personal-model-deprecation?lang=zh",
+    "changelog": "https://docs.volcengine.com/docs/ark/coding-plan-personal-feature-release?lang=zh",
+    "docs": "https://docs.volcengine.com/docs/ark/chat-api?lang=zh",
+    "status": "https://status.volcengine.com/",
+    "keys": "https://ark.volcengine.com/region:cn-beijing/apikey",
+    "terms": "https://docs.volcengine.com/docs/ark/coding-plan-personal-plan-overview?lang=zh",
+    "dataUse": "https://docs.volcengine.com/docs/ark/volcengine-data-authorization-agreement?lang=zh",
+    "modelsEndpoint": {
+      "url": "https://ark.cn-beijing.volces.com/api/coding/v3/models",
+      "auth": "key"
+    }
+  },
   "account": {
-    "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned."
+    "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned. Buying the plan also grants Volcengine a perpetual, free licence to use the plan's prompts and outputs to develop and improve its models; stopping the plan stops new data only.",
+    "billingNote": "Usage draws on your Coding Plan's quota, which has 5-hour, weekly and monthly limits. When it runs out, Volcengine waits for the next period to refill it; it never draws on your other packages or account balance.",
+    "plan": "always"
   },
   "models": [
     {
@@ -6461,6 +7211,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "vercel-ai-gateway": `{
   "provider": "vercel-ai-gateway",
+  "links": {
+    "models": "https://vercel.com/ai-gateway/models",
+    "pricing": "https://vercel.com/docs/ai-gateway/pricing",
+    "changelog": "https://vercel.com/changelog",
+    "docs": "https://vercel.com/docs/ai-gateway/sdks-and-apis",
+    "status": "https://www.vercel-status.com/",
+    "keys": "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
+    "terms": "https://vercel.com/legal/ai-product-terms",
+    "dataUse": "https://vercel.com/docs/ai-gateway/security-and-compliance/zdr",
+    "modelsEndpoint": {
+      "url": "https://ai-gateway.vercel.sh/v1/models",
+      "auth": "none"
+    }
+  },
   "models": [
     {
       "id": "anthropic/claude-opus-5.5",
@@ -6915,6 +7679,23 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   minimax: `{
   "provider": "minimax",
+  "links": {
+    "models": "https://platform.minimax.io/docs/guides/models-intro",
+    "pricing": "https://platform.minimax.io/docs/guides/pricing-paygo",
+    "changelog": "https://platform.minimax.io/docs/release-notes/apis",
+    "docs": "https://platform.minimax.io/docs/api-reference/api-overview",
+    "status": "https://status.minimax.io/",
+    "keys": "https://platform.minimax.io/console/access",
+    "terms": "https://platform.minimax.io/protocol/terms-of-service",
+    "dataUse": "https://platform.minimax.io/protocol/privacy-policy",
+    "modelsEndpoint": {
+      "url": "https://api.minimax.io/v1/models",
+      "auth": "key"
+    }
+  },
+  "account": {
+    "termsNote": "MiniMax's terms let it use your inputs and generated content \\"to provide, maintain, develop, and improve our Services\\", and MiniMax offers no way to opt out."
+  },
   "models": [
     {
       "id": "MiniMax-M3",
@@ -7044,8 +7825,24 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "minimax-portal": `{
   "provider": "minimax-portal",
+  "links": {
+    "models": "https://platform.minimax.io/docs/token-plan/intro",
+    "pricing": "https://platform.minimax.io/docs/guides/pricing-token-plan",
+    "changelog": "https://platform.minimax.io/docs/release-notes/apis",
+    "docs": "https://platform.minimax.io/docs/token-plan/quickstart",
+    "status": "https://status.minimax.io/",
+    "keys": "https://platform.minimax.io/console/plan",
+    "terms": "https://platform.minimax.io/protocol/paid-agreement",
+    "dataUse": "https://platform.minimax.io/protocol/privacy-policy",
+    "modelsEndpoint": {
+      "url": "https://api.minimax.io/v1/models",
+      "auth": "key"
+    }
+  },
   "account": {
-    "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price."
+    "termsNote": "MiniMax's terms let it use your inputs and generated content \\"to provide, maintain, develop, and improve our Services\\", and MiniMax offers no way to opt out.",
+    "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price.",
+    "plan": "always"
   },
   "models": [
     {
@@ -7141,9 +7938,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "qianfan-token-plan": `{
   "provider": "qianfan-token-plan",
+  "links": {
+    "models": "https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6",
+    "pricing": "https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6",
+    "deprecations": "https://cloud.baidu.com/doc/qianfan/s/zmh4stou3",
+    "changelog": "https://cloud.baidu.com/doc/qianfan/s/Mmh8l4qwj",
+    "docs": "https://cloud.baidu.com/doc/qianfan/s/qmh4sv5vi",
+    "keys": "https://console.bce.baidu.com/qianfan/resource/token-plan",
+    "terms": "https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6",
+    "dataUse": "https://cloud.baidu.com/doc/qianfan/s/Cmh4stmpy"
+  },
   "account": {
     "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
-    "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance."
+    "billingNote": "Usage draws on your Token Plan's monthly quota first, then on any credit packs you have bought, which work only while the plan is active. When they run out, Qianfan waits for the next period to refill the quota; it never charges your account balance.",
+    "plan": "always"
   },
   "models": [
     {
@@ -7300,6 +8108,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   opencode: `{
   "provider": "opencode",
+  "links": {
+    "models": "https://opencode.ai/docs/zen/#endpoints",
+    "pricing": "https://opencode.ai/docs/zen/#pricing",
+    "deprecations": "https://opencode.ai/docs/zen/#deprecated-models",
+    "docs": "https://opencode.ai/docs/zen/",
+    "keys": "https://opencode.ai/auth",
+    "terms": "https://opencode.ai/legal/terms-of-service",
+    "dataUse": "https://opencode.ai/docs/zen/#privacy",
+    "modelsEndpoint": {
+      "url": "https://opencode.ai/zen/v1/models",
+      "auth": "none"
+    }
+  },
   "models": [
     {
       "id": "claude-opus-5-5",
@@ -7742,9 +8563,22 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "opencode-go": `{
   "provider": "opencode-go",
+  "links": {
+    "models": "https://opencode.ai/docs/go/#endpoints",
+    "pricing": "https://opencode.ai/docs/go/#usage-limits",
+    "docs": "https://opencode.ai/docs/go/",
+    "keys": "https://opencode.ai/auth",
+    "terms": "https://opencode.ai/legal/terms-of-service",
+    "dataUse": "https://opencode.ai/docs/go/#privacy",
+    "modelsEndpoint": {
+      "url": "https://opencode.ai/zen/go/v1/models",
+      "auth": "none"
+    }
+  },
   "account": {
     "termsNote": "OpenCode Go is designed for OpenCode and other coding agents that send similar requests, and OpenCode monitors its traffic for abuse.",
-    "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price."
+    "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price.",
+    "plan": "always"
   },
   "models": [
     {
@@ -8095,6 +8929,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   huggingface: `{
   "provider": "huggingface",
+  "links": {
+    "models": "https://huggingface.co/inference/models",
+    "pricing": "https://huggingface.co/docs/inference-providers/pricing",
+    "docs": "https://huggingface.co/docs/inference-providers/tasks/chat-completion",
+    "status": "https://status.huggingface.co/",
+    "keys": "https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained",
+    "terms": "https://huggingface.co/terms-of-service",
+    "dataUse": "https://huggingface.co/docs/inference-providers/security",
+    "modelsEndpoint": {
+      "url": "https://router.huggingface.co/v1/models",
+      "auth": "none"
+    }
+  },
   "models": [
     {
       "id": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
@@ -8295,8 +9142,24 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "github-copilot": `{
   "provider": "github-copilot",
+  "links": {
+    "models": "https://docs.github.com/en/copilot/reference/ai-models/supported-models",
+    "pricing": "https://github.com/features/copilot/plans",
+    "deprecations": "https://docs.github.com/en/copilot/reference/ai-models/supported-models#model-retirement-history",
+    "changelog": "https://github.blog/changelog/label/copilot/",
+    "docs": "https://docs.github.com/en/copilot",
+    "status": "https://www.githubstatus.com/",
+    "terms": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#j-ai-features-training-and-your-data",
+    "dataUse": "https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies#model-training-and-improvements",
+    "modelsEndpoint": {
+      "url": "https://api.githubcopilot.com/models",
+      "auth": "sign-in"
+    }
+  },
   "account": {
-    "billingNote": "Usage draws your Copilot plan's GitHub AI Credits allowance; past it, GitHub bills each request per token at its published rates."
+    "termsNote": "Since 24 April 2026, GitHub may train AI models on your Copilot Free, Pro, Pro+ and Max interactions (inputs, outputs and code context) unless you opt out in your GitHub Copilot settings. It doesn't train on Copilot Business or Enterprise data.",
+    "billingNote": "Usage draws on your Copilot plan's allowance. Past it, usage is billed per token only within a budget you set, or that your admins allow; otherwise Copilot pauses until the next cycle.",
+    "plan": "always"
   },
   "models": [
     {
@@ -8737,6 +9600,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   elevenlabs: `{
   "provider": "elevenlabs",
+  "links": {
+    "models": "https://elevenlabs.io/docs/overview/models",
+    "pricing": "https://elevenlabs.io/pricing/api",
+    "deprecations": "https://elevenlabs.io/docs/overview/models#deprecated-models",
+    "changelog": "https://elevenlabs.io/docs/changelog",
+    "docs": "https://elevenlabs.io/docs/api-reference/introduction",
+    "status": "https://status.elevenlabs.io/",
+    "keys": "https://elevenlabs.io/app/developers/api-keys",
+    "terms": "https://elevenlabs.io/elevenapi-terms",
+    "dataUse": "https://elevenlabs.io/docs/help-center/legal/is-my-data-used-to-improve-eleven-labs-ai-models",
+    "modelsEndpoint": {
+      "url": "https://api.elevenlabs.io/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [],
   "superseded": {},
   "removed": [],
@@ -8823,6 +9701,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   deepgram: `{
   "provider": "deepgram",
+  "links": {
+    "models": "https://developers.deepgram.com/docs/models-languages-overview",
+    "pricing": "https://deepgram.com/pricing",
+    "changelog": "https://developers.deepgram.com/changelog",
+    "docs": "https://developers.deepgram.com/reference/deepgram-api-overview",
+    "status": "https://status.deepgram.com/",
+    "keys": "https://console.deepgram.com/signup?jump=keys",
+    "terms": "https://deepgram.com/terms",
+    "dataUse": "https://developers.deepgram.com/trust-security/your-data",
+    "modelsEndpoint": {
+      "url": "https://api.deepgram.com/v1/models",
+      "auth": "none"
+    }
+  },
   "models": [],
   "superseded": {},
   "removed": [],
@@ -8854,6 +9746,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   groq: `{
   "provider": "groq",
+  "links": {
+    "models": "https://console.groq.com/docs/models",
+    "pricing": "https://console.groq.com/docs/models",
+    "deprecations": "https://console.groq.com/docs/deprecations",
+    "changelog": "https://console.groq.com/docs/changelog",
+    "docs": "https://console.groq.com/docs/api-reference",
+    "status": "https://groqstatus.com/",
+    "keys": "https://console.groq.com/keys",
+    "terms": "https://console.groq.com/docs/legal/services-agreement",
+    "dataUse": "https://console.groq.com/docs/your-data",
+    "modelsEndpoint": {
+      "url": "https://api.groq.com/openai/v1/models",
+      "auth": "key"
+    }
+  },
   "models": [],
   "superseded": {},
   "removed": [],
@@ -8881,6 +9788,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   voyage: `{
   "provider": "voyage",
+  "links": {
+    "models": "https://docs.voyageai.com/docs/embeddings",
+    "pricing": "https://docs.voyageai.com/docs/pricing",
+    "docs": "https://docs.voyageai.com/reference/embeddings-api",
+    "status": "https://voyageai-status.statuspage.io/",
+    "keys": "https://dashboard.voyageai.com/organization/api-keys",
+    "terms": "https://www.voyageai.com/tos",
+    "dataUse": "https://docs.voyageai.com/docs/faq"
+  },
   "models": [],
   "superseded": {},
   "removed": [],
@@ -8986,6 +9902,306 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "removed": [],
     "disabled": []
   }
+}
+`,
+  synthetic: `{
+  "provider": "synthetic",
+  "links": {
+    "pricing": "https://synthetic.new/pricing",
+    "docs": "https://dev.synthetic.new/docs/api/overview",
+    "status": "https://status.synthetic.new/",
+    "terms": "https://synthetic.new/policies/terms-of-service",
+    "dataUse": "https://synthetic.new/policies/privacy",
+    "modelsEndpoint": {
+      "url": "https://api.synthetic.new/openai/v1/models",
+      "auth": "none"
+    }
+  },
+  "account": {
+    "billingNote": "Billed per token at the listed rates, unless the account has a Subscription Pack, which covers every model here for a flat monthly price within its rate limits. Mark the account as on a plan when you connect it if it has a pack.",
+    "accountPlan": true
+  },
+  "models": [
+    {
+      "id": "hf:moonshotai/Kimi-K3",
+      "name": "Kimi K3",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.45,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is reasoning_effort low, high or max, and Kimi K3's own default is max."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's open-weight flagship, on Synthetic",
+      "description": "Kimi K3 on Synthetic: Moonshot AI's open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads."
+    },
+    {
+      "id": "hf:zai-org/GLM-5.3-Flash",
+      "name": "GLM 5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.04,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-zai-glm-5.3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is reasoning_effort low, high or max, and GLM-5.3 Flash's own default is max."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Cheap, strong GLM with vision, on Synthetic",
+      "description": "GLM-5.3 Flash on Synthetic: Z.ai's efficient GLM with vision and always-on reasoning, strong on coding and agentic work at a low price, served with a 512K-token context and 64K output. $0.15/$0.50 per 1M tokens, $0.04 cache reads."
+    },
+    {
+      "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+      "name": "DeepSeek V4.1 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.6,
+        "output": 1.2,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-deepseek-v4.1",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Thinks by default; effort is reasoning_effort low, high, xhigh or max, and DeepSeek's own default is high."
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's fast reasoning model, beta on Synthetic",
+      "description": "DeepSeek V4.1 Flash on Synthetic, where it is a beta: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads."
+    },
+    {
+      "id": "hf:Qwen/Qwen3.8-27B",
+      "name": "Qwen 3.8 27B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.45,
+        "output": 2.2,
+        "cacheRead": 0.09,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-qwen3.8",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "xhigh"
+        ],
+        "native": "medium",
+        "default": "xhigh",
+        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Easy starts at xhigh."
+      },
+      "tokenUsage": "average",
+      "tagline": "Small Qwen for coding and vision, on Synthetic",
+      "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads."
+    },
+    {
+      "id": "hf:zai-org/GLM-4.7-Flash",
+      "name": "GLM 4.7 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 196608,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.02,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-zai-glm-4.7",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+      },
+      "tokenUsage": "low",
+      "tagline": "Small, fast GLM, on Synthetic",
+      "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads."
+    },
+    {
+      "id": "hf:openai/gpt-oss-120b",
+      "name": "GPT-OSS 120B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 131072,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.1,
+        "output": 0.1,
+        "cacheRead": 0.02,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-openai-oss",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+      },
+      "tokenUsage": "low",
+      "tagline": "OpenAI's open-weight reasoning model, on Synthetic",
+      "description": "GPT-OSS 120B on Synthetic: OpenAI's largest open-weight model, a text-only reasoning model with good support for agentic tasks, served with a 128K-token context and 64K output. $0.10/$0.10 per 1M tokens, $0.02 cache reads."
+    },
+    {
+      "id": "hf:nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
+      "name": "Nemotron 3 Super 120B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.3,
+        "output": 1,
+        "cacheRead": 0.06,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-nemotron-3",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+      },
+      "releasedAt": "2026-03-11",
+      "tokenUsage": "low",
+      "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
+      "description": "Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads."
+    }
+  ],
+  "superseded": {
+    "hf:moonshotai/Kimi-K2-Thinking": "hf:moonshotai/Kimi-K3",
+    "hf:moonshotai/Kimi-K2-Instruct-0905": "hf:moonshotai/Kimi-K3",
+    "hf:moonshotai/Kimi-K2.5": "hf:moonshotai/Kimi-K3",
+    "hf:zai-org/GLM-4.5": "hf:zai-org/GLM-5.3-Flash",
+    "hf:zai-org/GLM-4.6": "hf:zai-org/GLM-5.3-Flash",
+    "hf:zai-org/GLM-4.7": "hf:zai-org/GLM-5.3-Flash",
+    "hf:zai-org/GLM-5": "hf:zai-org/GLM-5.3-Flash",
+    "hf:deepseek-ai/DeepSeek-R1-0528": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3-0324": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3.1": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3.1-Terminus": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3.2": "hf:deepseek-ai/DeepSeek-V4.1-Flash"
+  },
+  "removed": [
+    {
+      "idPattern": "hf:MiniMaxAI/MiniMax-M2\\\\.5|hf:meta-llama/Llama-3\\\\.3-70B-Instruct|hf:meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8|hf:Qwen/Qwen3-235B-A22B-Instruct-2507|hf:Qwen/Qwen3-235B-A22B-Thinking-2507|hf:Qwen/Qwen3-Coder-480B-A35B-Instruct|hf:Qwen/Qwen3-VL-235B-A22B-Instruct",
+      "flags": "i"
+    }
+  ],
+  "disabled": []
 }
 `,
 };

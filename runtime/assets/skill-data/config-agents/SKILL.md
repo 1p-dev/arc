@@ -57,7 +57,7 @@ The per-modality model knobs are NOT routing and DO still live in config (they
 pick a helper model when the chosen chat model lacks that input type):
 
 ```
-agents.defaults.imageModel.primary / .fallbacks            -- when the chat model lacks image input
+agents.defaults.imageModel.primary / .fallbacks            -- when the chat model lacks image input; set, it goes before the chat provider's own describer (Admin > Image Models)
 agents.defaults.imageGenerationModel.primary / .fallbacks
 agents.defaults.pdfModel.primary / .fallbacks              -- defaults to imageModel, then session model
 ```
@@ -95,7 +95,7 @@ memorySearch.multimodal.enabled               -- requires Gemini embedding-2
 memorySearch.multimodal.modalities            -- "image" | "audio" | "all"
 memorySearch.provider                         -- "openai" | "gemini" | "voyage" | "mistral" | "ollama" | "local"
 memorySearch.fallback                         -- same enum + "none"
-memorySearch.model
+memorySearch.model                            -- provider and model are set on Admin > Memory Models; a change rebuilds every agent's index
 memorySearch.outputDimensionality             -- Gemini embedding-2 only: 768 | 1536 | 3072
 memorySearch.remote.baseUrl / apiKey / headers
 memorySearch.remote.batch.enabled / wait / concurrency / pollIntervalMs / timeoutMinutes

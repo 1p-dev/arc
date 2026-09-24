@@ -14,11 +14,14 @@ vi.mock("./auth-profiles.js", async (importOriginal) => ({
   },
 }));
 
-const { accountPlanZeroesCost, applyAccountPlanCost } = await import("./account-plan-cost.js");
+const { accountPlanZeroesCost, accountServesOnPlan, applyAccountPlanCost } = await import("./account-plan-cost.js");
 
 // The fixture's priced provider with the plan switch, and one without the switch.
 const PLAN = () => fixtureModel("plan-priced");
 const NO_SWITCH = () => fixtureModel("notes-default");
+// A priced provider whose OAuth sign-in is a plan, and one every account of which is.
+const OAUTH_PLAN = () => fixtureModel("oauth-priced");
+const ALWAYS = () => fixtureModel("always-default");
 
 function modelFor(handle: ModelHandle): Model<Api> {
   const { row } = handle;
@@ -34,6 +37,15 @@ function modelFor(handle: ModelHandle): Model<Api> {
     contextWindow: row.contextWindow!,
     maxTokens: row.maxTokens!,
   } as Model<Api>;
+}
+
+/** A store of credentials of the given types, one per label. */
+function storeOfTypes(provider: string, accounts: Record<string, "oauth" | "api_key" | "token">): AuthProfileStore {
+  const profiles: AuthProfileStore["profiles"] = {};
+  for (const [label, type] of Object.entries(accounts)) {
+    profiles[`${provider}:${label}`] = { type, provider } as AuthProfileStore["profiles"][string];
+  }
+  return { version: 1, profiles };
 }
 
 function storeWith(provider: string, accounts: Record<string, "on" | "off" | undefined>): AuthProfileStore {
@@ -128,5 +140,62 @@ describe("an account on a plan costs nothing per token", () => {
     const model = modelFor(PLAN());
     storeLoads.store = undefined;
     expect(applyAccountPlanCost(model, { profileId: `${model.provider}:work` }, { agentDir: "/x" })).toBe(model);
+  });
+});
+
+describe("a provider's plan kind prices its turns at $0 (operator ruling: record $0)", () => {
+  useFixtureCatalogue();
+  beforeEach(() => {
+    storeLoads.calls = 0;
+    storeLoads.store = undefined;
+  });
+
+  it('a sign-in on an "oauth" provider costs nothing; an API key pays', () => {
+    const provider = OAUTH_PLAN().provider;
+    expect(accountPlanZeroesCost(provider, { type: "oauth" })).toBe(true);
+    // A static sign-in token (a Claude setup token) draws on the subscription too.
+    expect(accountPlanZeroesCost(provider, { type: "token" })).toBe(true);
+    expect(accountPlanZeroesCost(provider, { type: "api_key" })).toBe(false);
+    expect(accountPlanZeroesCost(provider, undefined)).toBe(false);
+    // An OAuth credential proves nothing on a provider whose catalogue says no plan.
+    expect(accountPlanZeroesCost(NO_SWITCH().provider, { type: "oauth" })).toBe(false);
+    // Nor does the per-account answer, on a provider that does not ask for one.
+    expect(accountPlanZeroesCost(provider, { type: "api_key", metadata: accountPlanMetadata(true) })).toBe(false);
+  });
+
+  it('prices each account of an "oauth" provider as itself, across a failover', () => {
+    const model = modelFor(OAUTH_PLAN());
+    const store = storeOfTypes(model.provider, { signin: "oauth", key: "api_key", pat: "token" });
+
+    const signin = applyAccountPlanCost(model, { profileId: `${model.provider}:signin` }, { store });
+    expect(signin.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+    expect(calculateCost(signin, usage()).total).toBe(0);
+    expect(applyAccountPlanCost(model, { profileId: `${model.provider}:key` }, { store })).toBe(model);
+    // A setup token is stored as `type: "token"`: a sign-in, so its turns cost nothing.
+    expect(applyAccountPlanCost(model, { profileId: `${model.provider}:pat` }, { store }).cost.output).toBe(0);
+    // An environment key has no stored account, so it is per token.
+    expect(applyAccountPlanCost(model, { profileId: undefined }, { store })).toBe(model);
+  });
+
+  it('"always": every account is on a plan, with no account and no store read needed', () => {
+    // The provider's own rows cost zero; a priced copy shows the zeroing.
+    const handle = ALWAYS();
+    const model = { ...modelFor(handle), cost: { input: 5, output: 5, cacheRead: 5, cacheWrite: 5 } } as Model<Api>;
+    expect(accountPlanZeroesCost(model.provider, undefined)).toBe(true);
+    expect(accountServesOnPlan(model.provider, undefined, { agentDir: "/x" })).toBe(true);
+    expect(applyAccountPlanCost(model, { profileId: undefined }, { agentDir: "/x" }).cost.input).toBe(0);
+    expect(applyAccountPlanCost(model, { profileId: `${model.provider}:any` }, { agentDir: "/x" }).cost.output).toBe(0);
+    expect(storeLoads.calls).toBe(0);
+  });
+
+  it('reads the store for an "oauth" provider only when there is an account to ask about', () => {
+    const model = modelFor(OAUTH_PLAN());
+    storeLoads.store = storeOfTypes(model.provider, { signin: "oauth" });
+    expect(applyAccountPlanCost(model, { profileId: undefined }, { agentDir: "/x" })).toBe(model);
+    expect(storeLoads.calls).toBe(0);
+    expect(applyAccountPlanCost(model, { profileId: `${model.provider}:signin` }, { agentDir: "/x" }).cost.input).toBe(
+      0,
+    );
+    expect(storeLoads.calls).toBe(1);
   });
 });

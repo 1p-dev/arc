@@ -2163,6 +2163,44 @@ export async function setSessionStoreTitle(params: SetSessionStoreTitleParams): 
 }
 
 /**
+ * Put back a restored chat's title whose archive recorded no source.
+ *
+ * A title with no recorded source is protected: only `user` replaces it. A
+ * chat import used to save such a title as `system`, which the auto-titler may
+ * replace once the chat passes a hundred words, so a title the operator had
+ * kept lost its protection by being exported and imported (#825). This keeps
+ * the provenance as the archive has it, none, and lands like the operator's own
+ * write does, since the import is the operator's act. No event and no mirror:
+ * the restore imports the catalogue row and announces the chat itself.
+ */
+export async function importSessionStoreTitleWithoutSource(
+  storePath: string,
+  sessionKey: string,
+  title: string,
+): Promise<SessionTitleWriteResult> {
+  dbActiveFor(storePath);
+  return await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    if (!resolved.existing) {
+      return { state: "missing", previous: null, current: null } satisfies SessionTitleWriteResult;
+    }
+    const previous = {
+      title: resolved.existing.title ?? null,
+      titleSource: resolved.existing.titleSource ?? null,
+      titleUpdatedAt: resolved.existing.titleUpdatedAt ?? null,
+    };
+    if (!title.trim()) {
+      return { state: "unchanged", previous, current: previous } satisfies SessionTitleWriteResult;
+    }
+    const current = { title, titleSource: null, titleUpdatedAt: new Date().toISOString() };
+    if (!dbRestoreTitle(storePath, resolved.normalizedKey, current)) {
+      return { state: "missing", previous: null, current: null } satisfies SessionTitleWriteResult;
+    }
+    return { state: "changed", previous, current } satisfies SessionTitleWriteResult;
+  });
+}
+
+/**
  * Import a pristine cache-only seed once its runtime session row exists. This
  * is intentionally narrower than a normal machine write: unknown provenance is
  * retained as null and becomes protected.

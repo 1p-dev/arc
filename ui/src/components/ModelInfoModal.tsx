@@ -123,8 +123,8 @@ export function ModelInfoModal({
 }: {
   model: ModelChoice;
   /** Served under a connected subscription plan -- no per-token API cost.
-   *  Derived by the caller from provider + credential type
-   *  (isSubscriptionServed in modelProviders). */
+   *  Derived by the caller from the provider's onboard.status row and its
+   *  catalogue account block (isSubscriptionServed in modelProviders). */
   subscription?: boolean;
   onClose: () => void;
   /**

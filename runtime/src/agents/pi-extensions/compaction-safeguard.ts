@@ -13,6 +13,7 @@ import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { extractKeywords, isQueryStopWordToken } from "../../memory/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
+import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
 import {
   EASY_COMPACTION_CHECKPOINT_HEADINGS,
@@ -1273,7 +1274,17 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         attempt: (binding) =>
           compactionSafeguardDeps.summarizeInStagesV2({
             messages: summaryMessages,
-            model: binding.baseUrl ? { ...model, baseUrl: binding.baseUrl } : model,
+            // Priced as THIS binding's account, from the listed price: a
+            // rotation off a plan account onto a per-token one records the
+            // listed price, and the other way round records zero.
+            model: applyAccountPlanCost(
+              {
+                ...(binding.baseUrl ? { ...model, baseUrl: binding.baseUrl } : model),
+                cost: runtime?.listedCost ?? model.cost,
+              },
+              binding,
+              { agentDir: runtime?.agentDir },
+            ),
             apiKey: binding.apiKey ?? apiKey, // secret-scan-ok -- rotated credential for this attempt
             headers: withTestHarnessContext(binding.headers, model, runtime),
             signal,

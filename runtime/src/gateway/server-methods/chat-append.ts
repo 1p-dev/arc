@@ -22,6 +22,7 @@ import { A2A_CAPTURE_CHAT_OWNER_REFUSAL, a2aHostedCrossing } from "../../a2a/con
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
+import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import {
   appendAttachmentManifestToText,
@@ -258,8 +259,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             if (hasAudioAttachment && transcripts.length === 0) {
               respond(false, {
                 error: "transcription_failed",
-                message:
-                  "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
+                message: RECORDING_TRANSCRIPTION_FAILED,
               });
               return;
             }

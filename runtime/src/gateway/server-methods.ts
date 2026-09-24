@@ -46,6 +46,7 @@ import { inboxHandlers } from "./server-methods/inbox.js";
 import { instanceOverviewHandlers } from "./server-methods/instance-overview.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
+import { modelPurposesHandlers } from "./server-methods/model-purposes.js";
 import { modelsHandlers } from "./server-methods/models.js";
 import { nodePendingHandlers } from "./server-methods/nodes-pending.js";
 import { nodeUnpairHandlers } from "./server-methods/nodes-unpair.js";
@@ -194,6 +195,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...execApprovalsHandlers,
   ...webHandlers,
   ...modelsHandlers,
+  ...modelPurposesHandlers,
   ...routingHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,

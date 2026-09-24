@@ -42,12 +42,6 @@ export { resolveCloudflareAiGatewayBaseUrl } from "../agents/cloudflare-ai-gatew
 export { resolveAnthropicVertexRegion } from "../agents/anthropic-vertex-provider.js";
 export { discoverKilocodeModels } from "../agents/kilocode-models.js";
 export { resolveOllamaApiBase } from "../agents/ollama-models.js";
-export {
-  buildSyntheticModelDefinition,
-  SYNTHETIC_BASE_URL,
-  SYNTHETIC_DEFAULT_MODEL_REF,
-  SYNTHETIC_MODEL_CATALOG,
-} from "../agents/synthetic-models.js";
 export { DEEPSEEK_BASE_URL } from "../agents/deepseek-models.js";
 export {
   BYTEPLUS_BASE_URL,

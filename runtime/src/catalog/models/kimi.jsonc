@@ -14,6 +14,11 @@
 // not a genuine disable.
 {
   "provider": "kimi",
+  // Billing: the quota and Extra Usage wording is from www.kimi.com/code/docs (verified 2026-08-12, above).
+  "account": {
+    "billingNote": "Usage draws on your Kimi Code plan's quota, which refreshes on a rolling window across all your keys and devices. Extra Usage, if you turn it on, is billed per use.",
+    "plan": "always",
+  },
   "models": [
     {
       "id": "kimi-for-coding",

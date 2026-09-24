@@ -24,9 +24,11 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin > User (`/admin/user`) | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was a tab on Branding | partial | `ui-site` |
 | Admin > Runtime (`/admin/gateway`) | The running runtime: connection and live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime, and read-only component versions | partial | `ui-gateway` |
 | Admin > Providers (`/admin/providers`) | Connected AI services, signed-in accounts, provider order | partial | `ui-providers` |
-| Admin > Agent Models (`/admin/models`) | Model routing: Default, Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`), each its own route | full | `ui-models` |
-| Admin > Image Models (`/admin/images`) | The default image-generation model | partial | `ui-images` |
-| Admin > Voice (`/admin/voice`) | Voice defaults and health; per-agent voice is on the agent page | partial | `ui-voice` |
+| Admin > Agent Models (`/admin/models`) | Model routing: Default, Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`), each its own route | full | `ui-models` |
+| Admin > Image Models (`/admin/images`) | The image-generation model and the image-understanding model | partial | `ui-images` |
+| Admin > Memory Models (`/admin/memory-models`) | The model memory search embeds with; a change rebuilds every agent's memory index | partial | `ui-memory-models` |
+| Admin > Voice (`/admin/voice`) | The installation's voice models, one pick per voice provider; Health and agents (`/admin/voice/health`) holds the voice checks and each agent's voice, which is set on the agent's page | partial | `ui-voice` |
+| Admin > Large Judgement Models (`/admin/judgement-models`) | The model the judge tool answers with when a call names none | partial | `ui-judgement-models` |
 | Admin > Phone lines (`/admin/phone-lines`) | The telephone lines agents answer and call from, with the provider URLs, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one; a line is registered by asking the assistant | partial | `ui-phone-lines` |
 | Admin > Chat Index (`/admin/search`) | Session and full-text index diagnostics and rebuilds, with a running rebuild followed live while the page is open; behind Advanced | info | `ui-search-index` |
 | Admin > Devices (`/admin/devices`) | Every paired browser and Easy Rider computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping. Approving, revoking and renaming are the operator's on the page; listing and forgetting Easy Rider computers is the `oc_nodes` tool's | partial | `ui-devices` |

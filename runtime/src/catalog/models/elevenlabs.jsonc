@@ -11,6 +11,23 @@
 // Voices come from the account's own voice library, so no speech row lists fixed voices.
 {
   "provider": "elevenlabs",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). `deprecations` is the models page's deprecated
+  // section, which ElevenLabs' changelog links to; the removal dates are in the changelog entries. `terms` is the API
+  // supplement to ElevenLabs' terms of use.
+  "links": {
+    "models": "https://elevenlabs.io/docs/overview/models",
+    "pricing": "https://elevenlabs.io/pricing/api",
+    "deprecations": "https://elevenlabs.io/docs/overview/models#deprecated-models",
+    "changelog": "https://elevenlabs.io/docs/changelog",
+    "docs": "https://elevenlabs.io/docs/api-reference/introduction",
+    "status": "https://status.elevenlabs.io/",
+    "keys": "https://elevenlabs.io/app/developers/api-keys",
+    "terms": "https://elevenlabs.io/elevenapi-terms",
+    // ElevenLabs trains on API data by default, except for Enterprise customers: it "uses certain data you provide to
+    // us to improve the quality of our audio models for everyone"; an account can opt out.
+    "dataUse": "https://elevenlabs.io/docs/help-center/legal/is-my-data-used-to-improve-eleven-labs-ai-models",
+    "modelsEndpoint": { "url": "https://api.elevenlabs.io/v1/models", "auth": "key" },
+  },
   "models": [],
   "superseded": {},
   "removed": [],

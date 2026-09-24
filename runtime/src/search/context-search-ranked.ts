@@ -14,10 +14,12 @@
  */
 
 import {
+  applyCatalogueGates,
   buildCandidates,
   fillCandidateBudget,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
+  prioritiseNameMatches,
   type Candidate,
 } from "./context-search-candidates.js";
 import { runContextSearchFanOut, type FanOutProfile, type FanOutRan } from "./context-search-fanout.js";
@@ -25,9 +27,11 @@ import { foldProjectSlugFromProvider } from "./context-search-format.js";
 import {
   assignCandidateKeys,
   buildRankedSearchLog,
+  CHAT_RANKER_FLOOR,
   joinRankerScores,
-  RANKED_PER_SOURCE_CAP,
+  RANKED_SOURCE_CAPS,
   RANKED_TOTAL_BUDGET,
+  rankedSourceCap,
   RANKER_THRESHOLDS,
   renderNothingFound,
   renderRankedResult,
@@ -133,27 +137,28 @@ export function classifyContextSearchCall(params: Record<string, unknown>): Cont
 
 /**
  * Ranked retrieval: every source on by default, agents and Forge templates
- * included (decision 9), up to RANKED_PER_SOURCE_CAP rows each (decision 10).
+ * included (decision 9), each up to its own cap (RANKED_SOURCE_CAPS).
  * `providers` switches a source off with 0 or caps it lower, never higher.
+ * Forge matching stays strict (raw mode's primary-field gate, never relaxed).
  */
 export function rankedFanOutProfile(providers?: ContextSearchParams["providers"]): FanOutProfile {
-  const cap = (value: number | undefined) =>
+  const cap = (value: number | undefined, sourceCap: number) =>
     typeof value === "number" && Number.isFinite(value)
-      ? Math.max(0, Math.min(Math.floor(value), RANKED_PER_SOURCE_CAP))
-      : RANKED_PER_SOURCE_CAP;
+      ? Math.max(0, Math.min(Math.floor(value), sourceCap))
+      : sourceCap;
   return {
     limits: {
-      fts5: cap(providers?.fts5),
-      skills: cap(providers?.skills),
-      tools: cap(providers?.tools),
-      flows: cap(providers?.flows),
-      triggers: cap(providers?.triggers),
-      fold: cap(providers?.fold),
-      forge_templates: cap(providers?.forge_templates),
-      agents: cap(providers?.agents),
+      fts5: cap(providers?.fts5, RANKED_SOURCE_CAPS.fts5),
+      skills: cap(providers?.skills, RANKED_SOURCE_CAPS.skills),
+      tools: cap(providers?.tools, RANKED_SOURCE_CAPS.tools),
+      flows: cap(providers?.flows, RANKED_SOURCE_CAPS.flows),
+      triggers: cap(providers?.triggers, RANKED_SOURCE_CAPS.triggers),
+      fold: cap(providers?.fold, RANKED_SOURCE_CAPS.fold),
+      forge_templates: cap(providers?.forge_templates, RANKED_SOURCE_CAPS.forge_templates),
+      agents: cap(providers?.agents, RANKED_SOURCE_CAPS.agents),
     },
-    skillsCeiling: RANKED_PER_SOURCE_CAP,
-    foldCeilings: { rawFetch: RANKED_PER_SOURCE_CAP, hardCeiling: RANKED_PER_SOURCE_CAP },
+    skillsCeiling: RANKED_SOURCE_CAPS.skills,
+    foldCeilings: { rawFetch: RANKED_SOURCE_CAPS.fold, hardCeiling: RANKED_SOURCE_CAPS.fold },
     types: ALL_FTS5_TYPES,
     verbose: false,
     relaxed: false,
@@ -251,7 +256,7 @@ export async function handleRankedSearch(
   if (fan.kind === "refused") {
     return fan.text;
   }
-  const results = mergeRankedBuckets(fan.buckets.map((bucket) => bucket.results));
+  const results = applyCatalogueGates(mergeRankedBuckets(fan.buckets.map((bucket) => bucket.results)));
   const workspaceIds = [
     ...new Set(
       results.flatMap((result) =>
@@ -264,8 +269,8 @@ export async function handleRankedSearch(
   const workspaceRoots = workspaceIds.length > 0 ? await deps.workspaceFoldRoots(workspaceIds) : new Map();
   const { candidates, unjudgeable } = buildCandidates(results, { foldRoots: foldRootsOf(fan), workspaceRoots });
   const { sent, overBudget } = fillCandidateBudget(
-    mergeDuplicateCandidates(candidates),
-    RANKED_PER_SOURCE_CAP,
+    prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
+    rankedSourceCap,
     RANKED_TOTAL_BUDGET,
   );
   const notSearched = notSearchedNote(fan);
@@ -306,9 +311,12 @@ export async function handleRankedSearch(
     return renderRankingFailure(run.reason);
   }
 
-  const { ranked, unanswered, invented } = joinRankerScores(keyed, run.scores);
+  // The chat ranker lists only what reaches its floor; what it leaves out is
+  // below the floor, not unanswered, and `{}` is its answer that nothing is.
+  const omittedBelow = choice.kind === "chat" ? CHAT_RANKER_FLOOR : undefined;
+  const { ranked, unanswered, belowFloor, invented } = joinRankerScores(keyed, run.scores, omittedBelow);
   const ranker = { ...choice, model: run.model };
-  if (ranked.length === 0) {
+  if (ranked.length === 0 && (omittedBelow === undefined || run.scores.size > 0)) {
     const reason = "the ranker's answer named none of the candidates";
     deps.log(
       buildRankedSearchLog({
@@ -368,6 +376,8 @@ export async function handleRankedSearch(
       shown,
       notShown,
       unanswered,
+      belowFloor,
+      belowFloorLimit: omittedBelow,
       overBudget,
       unjudgeable,
       invented,

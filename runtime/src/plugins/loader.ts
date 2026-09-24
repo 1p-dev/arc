@@ -71,6 +71,11 @@ export type PluginLoadOptions = {
   logger?: PluginLogger;
   coreGatewayHandlers?: Record<string, GatewayRequestHandler>;
   runtimeOptions?: CreatePluginRuntimeOptions;
+  /**
+   * `false`: do not keep this load's result. From an activating caller it also
+   * rediscovers plugins and rereads their manifests; a snapshot
+   * (`activate: false`, which requires it) keeps those caches (#824).
+   */
   cache?: boolean;
   mode?: "full" | "validate";
   onlyPluginIds?: string[];
@@ -216,11 +221,12 @@ export function clearPluginLoaderCache(): void {
 
 const defaultLogger = () => createSubsystemLogger("plugins");
 
-// Native require for .cjs plugin entries. A .cjs entry is CommonJS by
-// definition and Node (>=22.12) requires its transitive ESM deps directly, so
-// there is nothing for jiti to do — and routing it through jiti regresses
-// badly where the fsCache is cold (k8s images): every transitive ESM chunk of
-// the runtime dist falls into the babel transform, ~30s and ~700MB per boot.
+// Native require for compiled plugin entries: every .cjs entry, and a bundled
+// entry that is already JavaScript (dist/extensions/<id>/index.js). Node
+// (>=22.12) requires CommonJS and ESM graphs alike, so there is nothing for
+// jiti to do -- and routing a .cjs entry through jiti regressed badly where the
+// fsCache is cold (k8s images): every transitive ESM chunk of the runtime dist
+// fell into the babel transform, ~30s and ~700MB per boot.
 const nativeRequire = createRequire(import.meta.url);
 
 export const __testing = {
@@ -1267,7 +1273,18 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
 
     let mod: EasyPluginModule | null = null;
     try {
-      if (safeSource.endsWith(".cjs")) {
+      if (candidate.origin === "bundled" && shouldPreferNativeJiti(safeSource)) {
+        // A bundled entry that ships compiled is Node's to load, with no jiti
+        // and no jiti fallback (#824). jiti's tryNative only handed it to this
+        // same require, after building the whole SDK alias map for it on every
+        // load pass, and it put Node's module loading under `jitiRequire` in
+        // the boot profile. When Node refuses the entry (a top-level await),
+        // jiti's fallback transpiled it and the runtime dist chunks it imports
+        // into a second module graph, then failed anyway: Node's own error is
+        // the useful one. Source (.ts) entries and installed plugins, which do
+        // need the aliases and the transform, keep the jiti path below.
+        mod = nativeRequire(safeSource) as EasyPluginModule;
+      } else if (safeSource.endsWith(".cjs")) {
         try {
           mod = nativeRequire(safeSource) as EasyPluginModule;
         } catch {
@@ -1557,16 +1574,23 @@ function buildRegistryView(
  */
 function discoverForGeneration(options: PluginLoadOptions, cfg: EasyConfig, env: NodeJS.ProcessEnv) {
   const normalized = normalizePluginsConfig(cfg.plugins);
+  // `cache: false` asks for fresh discovery only from a caller that ACTIVATES
+  // (a plugin installed since the last build). A snapshot must pass it (see
+  // loadEasyPlugins), and there it means only "do not keep this load's
+  // result": discovery and the manifest registry keep their caches, whose
+  // freshness the explicit clears own. Passing it through made every provider
+  // lookup re-walk every plugin root and re-read every manifest (#824).
+  const discoveryCache = options.cache === false && options.activate !== false ? false : undefined;
   const discovery = discoverEasyPlugins({
     workspaceDir: options.workspaceDir,
     extraPaths: normalized.loadPaths,
-    cache: options.cache,
+    cache: discoveryCache,
     env,
   });
   const manifestRegistry = loadPluginManifestRegistry({
     config: cfg,
     workspaceDir: options.workspaceDir,
-    cache: options.cache,
+    cache: discoveryCache,
     env,
     candidates: discovery.candidates,
     diagnostics: discovery.diagnostics,

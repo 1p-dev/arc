@@ -27,6 +27,26 @@
 // (https://huggingface.co/MiniMaxAI, read 2026-09-24). Plain text tokenises the same, so every row is "minimax".
 {
   "provider": "minimax",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). No `deprecations` page. `dataUse` is the privacy
+  // policy: MiniMax has no separate data page, and its terms say more (see the account block).
+  "links": {
+    "models": "https://platform.minimax.io/docs/guides/models-intro",
+    "pricing": "https://platform.minimax.io/docs/guides/pricing-paygo",
+    "changelog": "https://platform.minimax.io/docs/release-notes/apis",
+    "docs": "https://platform.minimax.io/docs/api-reference/api-overview",
+    "status": "https://status.minimax.io/",
+    "keys": "https://platform.minimax.io/console/access",
+    "terms": "https://platform.minimax.io/protocol/terms-of-service",
+    "dataUse": "https://platform.minimax.io/protocol/privacy-policy",
+    "modelsEndpoint": { "url": "https://api.minimax.io/v1/models", "auth": "key" },
+  },
+  "account": {
+    // https://platform.minimax.io/protocol/terms-of-service (effective 30 March 2026, read 2026-09-24), Intellectual
+    // Property item 3: "We may use the input and generated content to provide, maintain, develop, and improve our
+    // Services, comply with applicable law, enforce our terms and policies, and keep our Services safe." No MiniMax page
+    // offers an opt-out; the privacy policy only rules out profiling.
+    "termsNote": "MiniMax's terms let it use your inputs and generated content \"to provide, maintain, develop, and improve our Services\", and MiniMax offers no way to opt out.",
+  },
   "models": [
     // https://platform.minimax.io/docs/api-reference/text-anthropic-api: "MiniMax-M3 | 1,000,000"; "`MiniMax-M3` supports
     // text, image, video, tool use, tool result, and thinking blocks"; "Thinking is off by default for MiniMax-M3 and can

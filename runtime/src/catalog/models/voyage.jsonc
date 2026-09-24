@@ -7,6 +7,20 @@
 // free for every account, and the Batch API is 33% off; the rows carry the list rate.
 {
   "provider": "voyage",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Voyage's own platform (api.voyageai.com), not
+  // MongoDB Atlas's separate Voyage service. No `deprecations` (older models are marked deprecated with no dates), no
+  // changelog (releases are announced on its blog) and no models endpoint (GET /v1/models answers 404).
+  "links": {
+    "models": "https://docs.voyageai.com/docs/embeddings",
+    "pricing": "https://docs.voyageai.com/docs/pricing",
+    "docs": "https://docs.voyageai.com/reference/embeddings-api",
+    "status": "https://voyageai-status.statuspage.io/",
+    "keys": "https://dashboard.voyageai.com/organization/api-keys",
+    "terms": "https://www.voyageai.com/tos",
+    // Voyage keeps API data and may train on it unless the account opts out: "customers can opt-out from Voyage storing
+    // and using their data for future model training". Its terms add that opting out may void free-usage credits.
+    "dataUse": "https://docs.voyageai.com/docs/faq",
+  },
   "models": [],
   "superseded": {},
   "removed": [],

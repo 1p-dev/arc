@@ -24,6 +24,7 @@
  * `voice-speech-models.test.ts`.
  */
 
+import type { VoiceDetail } from "../catalog/catalogue-format.js";
 import { curatedDefaultFor, curatedKindModel } from "../catalog/curated-models.js";
 
 /**
@@ -33,6 +34,13 @@ import { curatedDefaultFor, curatedKindModel } from "../catalog/curated-models.j
  * (`realtimeVoicesFor`).
  */
 export const OPENAI_REALTIME_DEFAULT_VOICE = "marin";
+
+/**
+ * The providers a live call can listen and speak with: the ones the voice-bot
+ * and the voice credential store support. Their `speech`, `transcription` and
+ * `realtime` rows are the ones a call, `audio_say` and the Voice page use.
+ */
+export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai"];
 
 /** The `audio_say` `model` value that asks for the agent's narration model. */
 export const NARRATION_MODEL_ALIAS = "narration";
@@ -65,4 +73,25 @@ export function realtimeVoicesFor(provider: string): string[] | undefined {
   const model = curatedDefaultFor(provider, "realtime-voice");
   const voices = model ? curatedKindModel("realtime", provider, model)?.voices : undefined;
   return voices ? [...voices] : undefined;
+}
+
+/**
+ * What the provider states about each of those voices (the same row's
+ * `voiceDetails`: gender, accent, description, use cases), keyed by voice id
+ * and read when asked. A voice the provider states nothing about has no
+ * entry; nothing is ever inferred from a voice's name. Empty when the row
+ * states nothing, undefined when the provider has no realtime model.
+ */
+export function realtimeVoiceDetailsFor(provider: string): Record<string, VoiceDetail> | undefined {
+  const model = curatedDefaultFor(provider, "realtime-voice");
+  const row = model ? curatedKindModel("realtime", provider, model) : undefined;
+  if (!row) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    Object.entries(row.voiceDetails ?? {}).map(([voice, detail]) => [
+      voice,
+      { ...detail, ...(detail.useCases ? { useCases: [...detail.useCases] } : {}) },
+    ]),
+  );
 }

@@ -49,9 +49,9 @@ vi.mock("../../plugins/loader.js", () => ({
   loadEasyPlugins: vi.fn(),
 }));
 
-const clearPluginDiscoveryCache = vi.fn();
-vi.mock("../../plugins/discovery.js", () => ({
-  clearPluginDiscoveryCache: () => clearPluginDiscoveryCache(),
+const clearPluginManifestRegistryCache = vi.fn();
+vi.mock("../../plugins/manifest-registry.js", () => ({
+  clearPluginManifestRegistryCache: () => clearPluginManifestRegistryCache(),
 }));
 
 import fs from "node:fs";
@@ -326,7 +326,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
     expect(runtime.error).not.toHaveBeenCalled();
   });
 
-  it("clears discovery cache before reloading the setup plugin registry", () => {
+  it("clears the manifest registry cache, and with it discovery, before reloading the setup plugin registry", () => {
     const runtime = makeRuntime();
     const cfg: EasyConfig = {};
 
@@ -336,7 +336,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
       workspaceDir: "/tmp/openclaw-workspace",
     });
 
-    expect(clearPluginDiscoveryCache).toHaveBeenCalledTimes(1);
+    expect(clearPluginManifestRegistryCache).toHaveBeenCalledTimes(1);
     expect(loadEasyPlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config: cfg,
@@ -345,7 +345,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
         includeSetupOnlyChannelPlugins: true,
       }),
     );
-    expect(clearPluginDiscoveryCache.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(clearPluginManifestRegistryCache.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(loadEasyPlugins).mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
   });

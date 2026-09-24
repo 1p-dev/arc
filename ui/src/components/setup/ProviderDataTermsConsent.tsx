@@ -1,10 +1,15 @@
 import { useId } from "react";
+import { ExternalLink } from "lucide-react";
 import { providerDataTermsCopy, type ProviderConnectionKind } from "@/lib/provider-data-terms";
+import { safeExternalUrl } from "@/lib/provider-links";
 
 /**
  * The box a customer ticks before a provider is connected: the provider has
  * its own data terms, and it is the customer who has checked them. The connect
  * action beside it stays disabled until it is ticked (the caller owns that).
+ * Where the provider's catalogue file links its terms and its data-use page
+ * (lib/provider-links.ts `dataTermsLinks`, picked for this kind of
+ * connection), the box links them, so the check it asks for is one click away.
  */
 export function ProviderDataTermsConsent({
   providerName,
@@ -12,15 +17,21 @@ export function ProviderDataTermsConsent({
   checked,
   onChange,
   disabled,
+  links,
 }: {
   providerName: string;
   kind: ProviderConnectionKind;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** The provider's terms and data-use pages for this kind of connection. */
+  links?: { terms?: string; dataUse?: string };
 }) {
   const id = useId();
   const copy = providerDataTermsCopy(providerName, kind);
+  // A custom endpoint's copy has no link words: it has no catalogue provider.
+  const terms = copy.links ? safeExternalUrl(links?.terms) : undefined;
+  const dataUse = copy.links ? safeExternalUrl(links?.dataUse) : undefined;
   return (
     <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2" data-provider-data-terms>
       <div className="flex items-start gap-2.5">
@@ -40,6 +51,32 @@ export function ProviderDataTermsConsent({
       <p id={`${id}-detail`} className="pl-[1.625rem] text-xs leading-relaxed text-muted-foreground">
         {copy.detail}
       </p>
+      {(terms || dataUse) && (
+        <p className="flex flex-wrap gap-x-4 gap-y-1 pl-[1.625rem] text-xs" data-provider-data-terms-links>
+          {terms && (
+            <a
+              href={terms}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            >
+              {copy.links?.terms}
+              <ExternalLink aria-hidden="true" className="h-3 w-3" />
+            </a>
+          )}
+          {dataUse && (
+            <a
+              href={dataUse}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            >
+              {copy.links?.dataUse}
+              <ExternalLink aria-hidden="true" className="h-3 w-3" />
+            </a>
+          )}
+        </p>
+      )}
     </div>
   );
 }

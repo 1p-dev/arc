@@ -279,7 +279,7 @@ export function ModelPickerModal({
 
   const matchesCapabilityFilters = (m: ModelChoice): boolean => {
     for (const key of capabilityFilters) {
-      if (key === "subscription" && !isSubscriptionServed(m.provider, providerRow(providerMetaMap, m.provider)?.type)) return false;
+      if (key === "subscription" && !isSubscriptionServed(providerRow(providerMetaMap, m.provider))) return false;
       if (key === "agentic" && m.capabilities?.agentic !== "native") return false;
       if (key === "coding" && m.capabilities?.coding !== "native") return false;
       if (key === "vision" && m.capabilities?.vision !== "native" && !(m.input ?? []).includes("image")) return false;
@@ -704,7 +704,7 @@ export function ModelPickerModal({
                       // here feed chat sessions and routing chains, so the
                       // "+" column is disabled -- row click (info) still works.
                       const notChat = m.capabilities?.chat === "unsupported";
-                      const subscription = isSubscriptionServed(m.provider, providerRow(providerMetaMap, m.provider)?.type);
+                      const subscription = isSubscriptionServed(providerRow(providerMetaMap, m.provider));
                       const meta = m;
                       // Ruling 23: this picker NAMES an off state but never
                       // enforces it. It configures routing chains and admin
@@ -884,7 +884,7 @@ export function ModelPickerModal({
       {infoModel && (
         <ModelInfoModal
           model={infoModel}
-          subscription={isSubscriptionServed(infoModel.provider, providerRow(providerMetaMap, infoModel.provider)?.type)}
+          subscription={isSubscriptionServed(providerRow(providerMetaMap, infoModel.provider))}
           onClose={() => setInfoModel(null)}
         />
       )}

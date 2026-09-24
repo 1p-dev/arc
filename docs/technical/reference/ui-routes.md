@@ -75,10 +75,13 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible endpoint external apps call for raw model access. |
-| `/admin/images` | Admin > Models > Image Models | none | The model used for image generation, separate from the agent chain. |
+| `/admin/images` | Admin > Models > Image Models | none | Image generation (the model that creates new images) and image understanding (the model that describes images agents are sent), separate from the agent chain. |
+| `/admin/judgement-models` | Admin > Models > Large Judgement Models | none | The model the judge tool answers typed questions with when a call names none. |
+| `/admin/memory-models` | Admin > Models > Memory Models (also Admin > Memory) | none | The model memory search embeds agents' memory notes with; a change rebuilds every agent's memory index. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
-| `/admin/voice` | Admin > Models > Voice | none | Voice health and the default voice assignments. |
+| `/admin/voice` | Admin > Models > Voice | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Fast voice. |
+| `/admin/voice/health` | Admin > Models > Voice (Health and agents tab) | none | The voice checks and each agent's voice. |
 
 ### Communications
 
@@ -136,6 +139,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/models/effort` | A tab on Admin > Models > Agent Models. | Thinking effort defaults, global and per model. |
 | `/admin/models/routing` | A tab on Admin > Models > Agent Models. | First-match rules sending particular work to particular models. |
 | `/admin/models/simulate` | A tab on Admin > Models > Agent Models. | Try a request without sending it and see which rule and model would take it. |
+| `/admin/models/web-search` | A tab on Admin > Models > Agent Models. | The model agents search the web with, one per search provider that runs a model. |
 | `/admin/observe/conversations` | A tab on Admin > Developer > Observe. | Conversation-level diagnostics inside Observe. Behind `diagnostics.promptCapture` with the rest of the page; the same raw-transcript viewer is at `/debug/sessions`. |
 | `/admin/search/index` | A tab on Admin > Memory > Chat Index. | What agents can search through, and the rebuild for it. |
 | `/admin/search/runs` | A tab on Admin > Memory > Chat Index. | The last fifty indexing runs with outcome, duration and counts. |

@@ -10,15 +10,10 @@ import { applyMoonshotConfig } from "../../extensions/moonshot/onboard.js";
 import { applyOpencodeGoConfig, applyOpencodeGoProviderConfig } from "../../extensions/opencode-go/onboard.js";
 import { applyOpencodeZenConfig, applyOpencodeZenProviderConfig } from "../../extensions/opencode/onboard.js";
 import { applyOpenrouterConfig, applyOpenrouterProviderConfig } from "../../extensions/openrouter/onboard.js";
-import {
-  applySyntheticConfig,
-  applySyntheticProviderConfig,
-  SYNTHETIC_DEFAULT_MODEL_REF,
-} from "../../extensions/synthetic/onboard.js";
+import { applySyntheticConfig } from "../../extensions/synthetic/onboard.js";
 import { applyXaiConfig, applyXaiProviderConfig } from "../../extensions/xai/onboard.js";
 import { applyZaiConfig, applyZaiProviderConfig } from "../../extensions/zai/onboard.js";
 import { realCatalogue } from "../../test/helpers/models.js";
-import { SYNTHETIC_DEFAULT_MODEL_ID } from "../agents/synthetic-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { ModelApi } from "../config/types.models.js";
@@ -477,31 +472,6 @@ describe("applyZaiConfig", () => {
   });
 });
 
-describe("applySyntheticConfig", () => {
-  it("adds synthetic provider with correct settings", () => {
-    const cfg = applySyntheticConfig({});
-    expect(cfg.models?.providers?.synthetic).toMatchObject({
-      baseUrl: "https://api.synthetic.new/anthropic",
-      api: "anthropic-messages",
-    });
-  });
-
-  it("merges existing synthetic provider models", () => {
-    const cfg = applySyntheticProviderConfig(
-      createLegacyProviderConfig({
-        providerId: "synthetic",
-        api: "openai-completions",
-      }),
-    );
-    expect(cfg.models?.providers?.synthetic?.baseUrl).toBe("https://api.synthetic.new/anthropic");
-    expect(cfg.models?.providers?.synthetic?.api).toBe("anthropic-messages");
-    expect(cfg.models?.providers?.synthetic?.apiKey).toBe("old-key");
-    const ids = cfg.models?.providers?.synthetic?.models.map((m) => m.id);
-    expect(ids).toContain("old-model");
-    expect(ids).toContain(SYNTHETIC_DEFAULT_MODEL_ID);
-  });
-});
-
 describe("primary model defaults", () => {
   it("sets correct primary model", () => {
     const configCases = [
@@ -515,7 +485,7 @@ describe("primary model defaults", () => {
       },
       {
         getConfig: () => applySyntheticConfig({}),
-        primaryModel: SYNTHETIC_DEFAULT_MODEL_REF,
+        primaryModel: realCatalogue.recommended("synthetic").ref,
       },
     ] as const;
     for (const { getConfig, primaryModel } of configCases) {

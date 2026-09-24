@@ -31,12 +31,26 @@
 // and stealth models, and every older generation (see `superseded`).
 {
   "provider": "opencode-go",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). OpenCode Go's docs are one page, so most links
+  // are its sections; `pricing` is its usage-limits table. No `deprecations`, changelog or status page. OpenCode's
+  // terms do not name Go: the termsNote's restriction to coding agents is in the Go docs (#where-can-i-use-it).
+  "links": {
+    "models": "https://opencode.ai/docs/go/#endpoints",
+    "pricing": "https://opencode.ai/docs/go/#usage-limits",
+    "docs": "https://opencode.ai/docs/go/",
+    "keys": "https://opencode.ai/auth",
+    "terms": "https://opencode.ai/legal/terms-of-service",
+    // A per-model table of training and retention (for example "Kimi K3 | Not used | 0 days").
+    "dataUse": "https://opencode.ai/docs/go/#privacy",
+    "modelsEndpoint": { "url": "https://opencode.ai/zen/go/v1/models", "auth": "none" },
+  },
   "account": {
     // https://opencode.ai/docs/go.md, "Where can I use it?": "OpenCode Go is designed for OpenCode and other coding
     // agents that produce similar types of requests. Traffic is monitored for abuse that degrades the experience for
     // other users." ({f3e} ruling, 2026-09-24.)
     "termsNote": "OpenCode Go is designed for OpenCode and other coding agents that send similar requests, and OpenCode monitors its traffic for abuse.",
     "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price.",
+    "plan": "always",
   },
   "models": [
     // Recommended. It is the old onboarding default (Kimi K2.5) brought up to date, and Go gives it a $60 monthly

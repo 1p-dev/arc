@@ -112,8 +112,12 @@ describe("the shipped catalogue", () => {
     // The dangerous direction. A row with `api` and `cost` is served to real
     // chats, so grading it unsupported would strip its entire tool surface --
     // exactly the #283 failure, self-inflicted. Weak-but-working models are
-    // `limited`; `unsupported` means genuinely cannot.
-    for (const model of all.filter((m) => m.api && m.cost)) {
+    // `limited`; `unsupported` means genuinely cannot. Exempt: a row graded
+    // `chat: "unsupported"`, a specialist sent only by its own adapter (such as
+    // Perplexity's Sonar, sent by the web-search adapter), never by a chat, so
+    // no tools ever reach it. curated-models.chat-specialists.test.ts pins that
+    // no chat picker, implicit default or role chain reaches such a row.
+    for (const model of all.filter((m) => m.api && m.cost && m.capabilities?.chat !== "unsupported")) {
       expect(
         toModelDefinition(model).compat?.supportsTools,
         `${model.provider}/${model.id} is dispatchable for chat and must keep its tools`,

@@ -15,6 +15,8 @@ import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { Input } from "@/components/ui/input";
 import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
+import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
+import { PROVIDER_PANEL_LINKS, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
@@ -52,33 +54,18 @@ function prettify(s?: string): string | undefined {
 const isClaude = (p: string) => /claude|anthropic/i.test(p);
 const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
 
-// Official provider status / health pages, keyed by runtime provider id. Surfaced
-// in the detail panel so an operator can check upstream health when a provider
-// misbehaves (failed test, 5xx, slow). Ollama Cloud has no official status page,
-// so it is intentionally absent -- a missing entry simply hides the link rather
-// than pointing at a dead URL. URLs verified June 2026.
-export const PROVIDER_STATUS_URL: Record<string, string> = {
-  anthropic: "https://status.claude.com/",
-  openai: "https://status.openai.com/",
-  "openai-codex": "https://status.openai.com/",
-  openrouter: "https://status.openrouter.ai/",
-  google: "https://aistudio.google.com/status",
-  gemini: "https://aistudio.google.com/status",
-  "google-vertex": "https://status.cloud.google.com/",
-  mistral: "https://status.mistral.ai/",
-  cohere: "https://status.cohere.com/",
-  together: "https://status.together.ai/",
-  deepseek: "https://status.deepseek.com/",
-  groq: "https://groqstatus.com/",
-  xai: "https://status.x.ai/",
-  zai: "https://status.hellozai.com/",
-  "z-ai": "https://status.hellozai.com/",
-  fal: "https://status.fal.ai/",
-};
-
-/** Status page URL for a runtime provider id, or undefined if none is published. */
-export function providerStatusUrl(providerId: string): string | undefined {
-  return PROVIDER_STATUS_URL[providerId.trim().toLowerCase()];
+/**
+ * A provider's official status page, from its model catalogue file (the
+ * `status` link). The caller passes the links it already holds (an
+ * `onboard.status` row's `catalogueLinks`); without them it reads the shared
+ * provider-accounts cache, which holds every connected provider's links, so the
+ * header, the status bar and the usage menu ask the same one source. Undefined
+ * when the provider publishes none (Ollama Cloud, Z.AI): the link is hidden
+ * rather than pointing at a guess.
+ */
+export function providerStatusUrl(providerId: string, links?: ProviderPageLinks): string | undefined {
+  const known = links ?? getCachedProviderAccounts()?.catalogueLinks?.[providerId.trim().toLowerCase()];
+  return safeExternalUrl(known?.status);
 }
 
 // ---------------------------------------------------------------------------
@@ -297,6 +284,7 @@ export function ProviderDetailModal({
   customName,
   onRename,
   catalogueAccount,
+  catalogueLinks,
   onPlan,
 }: {
   open: boolean;
@@ -321,6 +309,9 @@ export function ProviderDetailModal({
   onRename?: (name: string) => Promise<void>;
   /** The catalogue's terms and billing notes for this provider. */
   catalogueAccount?: ProviderAccountNotes;
+  /** The catalogue's links to this provider's own pages; without them the
+   *  panel reads the shared provider-accounts cache for the status page. */
+  catalogueLinks?: ProviderPageLinks;
   /** Whether the operator marked this account as on a plan; left out where the
    *  account is not a saved connection. */
   onPlan?: boolean;
@@ -331,7 +322,11 @@ export function ProviderDetailModal({
   const sections = account ? buildSections(account) : buildCredentialSections(credential);
   const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
-  const statusUrl = providerStatusUrl(providerId);
+  const statusUrl = providerStatusUrl(providerId, catalogueLinks);
+  const pageLinks = PROVIDER_PANEL_LINKS.flatMap(({ key, label }) => {
+    const href = safeExternalUrl(catalogueLinks?.[key]);
+    return href ? [{ key, label, href }] : [];
+  });
   const statusHost = statusUrl ? statusUrl.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
   const resolvedCustomName = customName ?? account?.customName;
   const subtitle =
@@ -492,6 +487,27 @@ export function ProviderDetailModal({
                 <ExternalLink className="h-3 w-3 shrink-0" />
               </span>
             </a>
+          )}
+          {pageLinks.length > 0 && (
+            <div data-provider-links>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1.5">
+                Links
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-lg border border-border px-3 py-2">
+                {pageLinks.map((link) => (
+                  <a
+                    key={link.key}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    {link.label}
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                ))}
+              </div>
+            </div>
           )}
           {synced && <p className="text-[10px] text-muted-foreground/60">Last synced {synced}</p>}
         </div>

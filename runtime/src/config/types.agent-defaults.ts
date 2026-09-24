@@ -117,6 +117,18 @@ export type CliBackendConfig = {
   };
 };
 
+/** The installation's voice models: for each purpose, a model id per voice provider. */
+export type VoiceModelsConfig = {
+  /** Spoken replies: live calls and audio_say's default route. */
+  speech?: Record<string, string>;
+  /** audio_say's expressive route. */
+  narration?: Record<string, string>;
+  /** Live-call transcription: a model that streams. */
+  realtimeTranscription?: Record<string, string>;
+  /** The speech-to-speech model a Fast voice call runs on. */
+  realtimeVoice?: Record<string, string>;
+};
+
 export type AgentDefaultsConfig = {
   /** Primary model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
   model?: AgentModelConfig;
@@ -124,6 +136,18 @@ export type AgentDefaultsConfig = {
   imageModel?: AgentModelConfig;
   /** Optional image-generation model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
   imageGenerationModel?: AgentModelConfig;
+  /**
+   * The installation's voice models, per purpose and voice provider
+   * (`{ [provider]: model id }`). An agent's own voice setting wins; with none,
+   * these; with none, the model catalogue's default for the provider.
+   */
+  voiceModels?: VoiceModelsConfig;
+  /**
+   * The installation's judgement model (`provider/model`), used by the judge
+   * when a call pins none and its provider is usable; otherwise the model
+   * catalogue's leading judgement model. Admin > Large Judgement Models sets it.
+   */
+  judgementModel?: string;
   /** Optional PDF-capable model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
   pdfModel?: AgentModelConfig;
   /** Maximum PDF file size in megabytes (default: 10). */

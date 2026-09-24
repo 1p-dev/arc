@@ -124,11 +124,15 @@ export async function serveAcpGateway(opts: AcpServerOptions = {}): Promise<void
   const output = Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>;
   const stream = ndJsonStream(input, output);
 
-  new AgentSideConnection((conn: AgentSideConnection) => {
+  const acpConnection = new AgentSideConnection((conn: AgentSideConnection) => {
     agent = new AcpGatewayAgent(conn, gateway, opts);
     agent.start();
     return agent;
   }, stream);
+  // ACP is framed over stdio, so the end of stdin means the client has gone.
+  // Without this the bridge kept its gateway connection and never exited when
+  // a client died without killing it (#785).
+  void acpConnection.closed.then(shutdown, shutdown);
 
   return closed;
 }

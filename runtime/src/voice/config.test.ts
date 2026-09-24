@@ -176,6 +176,14 @@ describe("per-agent voice config", () => {
     expect(merged.sttProvider).toBeUndefined();
   });
 
+  it("removes only the fields a write names for removal", () => {
+    setAgentVoiceConfig("support", { ttsProvider: "elevenlabs", ttsModel: "stored-speech", ttsVoiceId: "voice-1" });
+    const next = setAgentVoiceConfig("support", { ttsProvider: "openai" }, undefined, { remove: ["ttsModel"] });
+    expect(next).toMatchObject({ ttsProvider: "openai", ttsVoiceId: "voice-1" });
+    expect(next.ttsModel).toBeUndefined();
+    expect(getAgentVoiceConfig("support")?.ttsModel).toBeUndefined();
+  });
+
   it("refuses to configure the Engram agent, by name and by message", () => {
     expect(() => setAgentVoiceConfig("engram", { ttsProvider: "openai" })).toThrow(
       "protected_system_agent: Engram voice configuration is fixed",

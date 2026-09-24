@@ -1,5 +1,6 @@
 import { Squiggle } from "./CompactionDivider";
 import { providerAccountTypeLabel } from "@/components/modelProviders";
+import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 
 interface ModelSwitchDividerProps {
   provider?: string;
@@ -32,7 +33,15 @@ interface ModelSwitchDividerProps {
 export function ModelSwitchDivider({ provider, modelId, credentialType, initiatedBy, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
   const label = modelId ?? provider;
   if (!label) return null;
-  const accountType = provider ? providerAccountTypeLabel(provider, credentialType) : undefined;
+  // How the provider's accounts are billed comes from its catalogue account
+  // block, which the header's account read (onboard.status, loaded on every
+  // page) already holds: no request of its own.
+  const accountType = provider
+    ? providerAccountTypeLabel(provider, {
+        type: credentialType,
+        catalogueAccount: getCachedProviderAccounts()?.catalogueAccounts?.[provider.toLowerCase()],
+      })
+    : undefined;
   const effort = thinkingLevel ? (EFFORT_LABELS[thinkingLevel] ?? thinkingLevel) : undefined;
   const byAgent = initiatedBy === "agent";
   return (

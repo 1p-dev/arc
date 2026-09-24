@@ -831,6 +831,8 @@ const SUBTAB_TO_ASSIST_ID: Record<ModelsSubTab, string> = {
   effort: "settings-models-effort",
   advanced: "settings-models-routing",
   simulate: "settings-models-simulate",
+  // Web Search renders WebSearchSection, which publishes its own definition.
+  "web-search": "settings-models-web-search",
 };
 
 // ── Section ─────────────────────────────────────────────────────────────────
