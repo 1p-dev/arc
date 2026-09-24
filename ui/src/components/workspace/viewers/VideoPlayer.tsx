@@ -159,7 +159,13 @@ export default function VideoPlayer({
   return (
     <div className="flex h-full w-full items-center justify-center p-4">
       <div ref={wrapperRef} className="plyr-workspace-video w-full max-w-5xl mx-auto relative">
-        <Plyr key={src} source={plyrSource} options={plyrOptions} />
+        {/* The key sits on a div React owns, not on <Plyr>: Plyr moves React's
+            <video> into its own wrapper, so remounting <Plyr> itself (a new
+            signed URL on every refresh, or a hot reload) makes React remove the
+            <video> from a parent it no longer has, and throw. */}
+        <div key={src}>
+          <Plyr source={plyrSource} options={plyrOptions} />
+        </div>
 
         {/* YouTube-style play/pause flash overlay -- always mounted, animated via CSS class toggle. */}
         <div className="plyr-flash-overlay pointer-events-none absolute inset-0 flex items-center justify-center">
