@@ -1,6 +1,9 @@
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
+import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
+import { accountPlanMetadata } from "../canon/account-plan.js";
 
 const mocks = vi.hoisted(() => ({
   applyLocalNoAuthHeaderOverride: vi.fn((model: unknown) => model),
@@ -11,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getApiKeyForModel: vi.fn(),
   getBuiltInApiProvider: vi.fn(),
   resolveModelAuthMode: vi.fn(),
+  authStore: undefined as AuthProfileStore | undefined,
 }));
 
 vi.mock("../agents/agent-paths.js", () => ({
@@ -21,6 +25,13 @@ vi.mock("../agents/model-auth.js", () => ({
   applyLocalNoAuthHeaderOverride: mocks.applyLocalNoAuthHeaderOverride,
   getApiKeyForModel: mocks.getApiKeyForModel,
   resolveModelAuthMode: mocks.resolveModelAuthMode,
+}));
+
+// The account-plan cost seam reads the auth store for a provider whose
+// catalogue declares the plan switch; everything else here never reaches it.
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => mocks.authStore,
 }));
 
 vi.mock("../agents/pi-api-registry.js", () => ({
@@ -228,5 +239,64 @@ describe("raw protocol model resolution", () => {
       temperature: 0.2,
       apiKey: "provider-secret",
     });
+  });
+});
+
+describe("the proxy prices an account on a plan at zero", () => {
+  useFixtureCatalogue();
+
+  const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const LISTED = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.discoverModels.mockResolvedValue({ find: mocks.find, getAll: mocks.getAll });
+    mocks.getBuiltInApiProvider.mockImplementation((api: Api) =>
+      api === "openai-completions" ? { stream: vi.fn(), streamSimple: vi.fn() } : undefined,
+    );
+    mocks.resolveModelAuthMode.mockReturnValue("api-key");
+  });
+
+  it("hands the upstream call a zero-cost model when the resolved account is on a plan, and the listed one otherwise", async () => {
+    // The fixture's priced provider with the plan switch.
+    const plan = fixtureModel("plan-priced");
+    const planModel = { ...model(plan.provider, plan.id), cost: { ...LISTED } };
+    mocks.getAll.mockReturnValue([planModel]);
+    mocks.find.mockImplementation((provider: string, id: string) =>
+      provider === plan.provider && id === plan.id ? planModel : null,
+    );
+    mocks.authStore = {
+      version: 1,
+      profiles: {
+        [`${plan.provider}:flat`]: { type: "api_key", provider: plan.provider, metadata: accountPlanMetadata(true) },
+        [`${plan.provider}:metered`]: {
+          type: "api_key",
+          provider: plan.provider,
+          metadata: accountPlanMetadata(false),
+        },
+      } as AuthProfileStore["profiles"],
+    };
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    for (const [account, cost] of [
+      ["flat", ZERO],
+      ["metered", LISTED],
+    ] as const) {
+      mocks.getApiKeyForModel.mockResolvedValue({
+        apiKey: "provider-secret", // secret-scan-ok: test fixture
+        source: `profile:${plan.provider}:${account}`,
+        mode: "api-key",
+        profileId: `${plan.provider}:${account}`,
+      });
+      const resolved = await resolveProtocolProxyModel({ requested: `${plan.provider}/${plan.id}` });
+      expect(resolved?.model.cost, account).toEqual(cost);
+      const listed = await listProtocolProxyModels();
+      expect(
+        listed.map((entry) => entry.model.cost),
+        account,
+      ).toEqual([cost]);
+    }
+    // The registry's own row is never changed: the next resolution starts from the listed price.
+    expect(planModel.cost).toEqual(LISTED);
   });
 });

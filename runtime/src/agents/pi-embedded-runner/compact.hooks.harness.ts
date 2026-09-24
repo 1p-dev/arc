@@ -100,6 +100,20 @@ export const truncateSessionAfterCompactionMock = vi.fn(async () => ({
   truncated: true,
   entriesRemoved: 1,
 }));
+/**
+ * The account compaction resolves. Today's default (an env key, no profile)
+ * unless a suite sets one: the account-plan cost suite resolves a profile to
+ * check that compaction under an account on a plan is priced zero.
+ */
+const defaultApiKeyForModel = async (
+  _params?: unknown,
+): Promise<{
+  apiKey?: string;
+  mode: string;
+  profileId?: string;
+  source?: string;
+}> => ({ apiKey: "test", mode: "env" });
+export const getApiKeyForModelMock = vi.fn(defaultApiKeyForModel);
 export const createEasyCodingToolsMock = vi.fn(() => []);
 export const resolveBootstrapContextForRunMock = vi.fn(async () => ({ contextFiles: [] }));
 export const createBundleMcpToolRuntimeMock = vi.fn(async () => ({
@@ -193,6 +207,9 @@ export function resetCompactHooksHarnessMocks(): void {
     reason: undefined,
     result: { summary: "engine-summary", tokensAfter: 50 },
   });
+
+  getApiKeyForModelMock.mockReset();
+  getApiKeyForModelMock.mockImplementation(defaultApiKeyForModel);
 
   resolveModelMock.mockReset();
   resolveModelMock.mockReturnValue({
@@ -411,7 +428,7 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../model-auth.js", () => ({
     applyLocalNoAuthHeaderOverride: vi.fn((model: unknown) => model),
-    getApiKeyForModel: vi.fn(async () => ({ apiKey: "test", mode: "env" })),
+    getApiKeyForModel: getApiKeyForModelMock,
     resolveModelAuthMode: vi.fn(() => "env"),
   }));
 

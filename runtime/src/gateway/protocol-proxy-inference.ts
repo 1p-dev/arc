@@ -1,4 +1,5 @@
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
+import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
@@ -112,7 +113,9 @@ async function resolveEligibleModel(params: {
   if (!auth?.apiKey) {
     return undefined;
   }
-  const model = applyLocalNoAuthHeaderOverride(params.model, auth);
+  const model = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(params.model, auth), auth, {
+    agentDir: params.agentDir,
+  });
   return {
     id: `${model.provider}/${model.id}`,
     model,
@@ -145,7 +148,7 @@ export async function listProtocolProxyModels(cfg?: EasyConfig): Promise<Protoco
     if (!auth?.apiKey || !provider) {
       continue;
     }
-    const resolvedModel = applyLocalNoAuthHeaderOverride(model, auth);
+    const resolvedModel = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(model, auth), auth, { agentDir });
     eligible.push({
       id,
       model: resolvedModel,
