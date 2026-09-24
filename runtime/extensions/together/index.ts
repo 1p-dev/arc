@@ -1,5 +1,5 @@
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import { applyTogetherConfig, TOGETHER_DEFAULT_MODEL_REF } from "./onboard.js";
+import { applyTogetherConfig, togetherDefaultModelRef } from "./onboard.js";
 import { buildTogetherProvider } from "./provider-catalog.js";
 
 const PROVIDER_ID = "together";
@@ -20,7 +20,7 @@ export default defineSingleProviderPluginEntry({
         flagName: "--together-api-key",
         envVar: "TOGETHER_API_KEY",
         promptMessage: "Enter Together AI API key",
-        defaultModel: TOGETHER_DEFAULT_MODEL_REF,
+        defaultModel: togetherDefaultModelRef,
         applyConfig: (cfg) => applyTogetherConfig(cfg),
         wizard: {
           groupLabel: "Together AI",

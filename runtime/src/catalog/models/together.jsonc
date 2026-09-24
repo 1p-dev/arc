@@ -1,0 +1,198 @@
+// Together AI (together.ai). An OpenAI-compatible host for open-weight models at https://api.together.xyz/v1 (the
+// docs also show https://api.together.ai/v1), billed per token in USD with no plan.
+//
+// Facts come from Together's own docs, read on 2026-09-24:
+//   https://docs.together.ai/docs/serverless-models (the serverless catalogue: API string, context length, input,
+//     cached-input and output price per 1M tokens, function calling, and the vision list)
+//   https://docs.together.ai/docs/inference/chat/reasoning (which models reason, and how)
+//   https://docs.together.ai/docs/inference/recommended-models (Together's own picks per use case)
+// and the per-model quickstarts cited above each row. A model the catalogue marks without a cached price bills every
+// input token at the standard rate (https://docs.together.ai/docs/serverless/overview), so its cacheRead equals its
+// input price.
+// Together publishes no cache-write price; cacheWrite is 0 throughout.
+//
+// OUTPUT CAP: Together publishes none (its docs show max_tokens only in examples), so each row takes the model maker's
+// own documented cap, from the maker's row in this catalogue where there is one, never above Together's served context
+// ({f3e} ruling, 2026-09-24). The source is named above each maxTokens.
+//
+// EFFORT: pi recognises this host and speaks Together's own reasoning shape: `reasoning: {"enabled": true|false}`,
+// and no reasoning_effort (pi turns Together's effort field off). So on a hybrid model "off" genuinely switches
+// thinking off (Together: "No thinking tokens are generated or billed"), and any other level switches it on at the
+// model's own default depth. A hybrid row is therefore a binary off/on pair; a model that always thinks offers one
+// level and no off.
+//
+// TOKENISER: Together-scoped families. The same weights behind another host's chat template can count a prompt
+// differently, so nothing here shares a family with another provider.
+//
+// Left out on purpose (2026-09-24):
+// - Qwen3.8 2.4T A95B and Qwen3.7 Max: the catalogue gives no context length.
+// - Qwen3.6 Plus, Qwen3.7 Plus, Qwen3.8 Flash, Muse Glimmer 30B and Ternary Bonsai 27B: function calling is not
+//   marked, so their tool use is unknown.
+// - DeepSeek V4 Flash 0731, DeepSeek V4.1 Flash and Inkling: Together's reasoning guide does not list them, so how
+//   `reasoning.enabled` behaves on them is undocumented.
+// - GPT-OSS 120B: Together documents only `reasoning_effort` for it, which pi does not send here.
+// - MiniMax M3: neither Together nor MiniMax publishes its output cap (MiniMax's API reference and model page give only
+//   the context).
+{
+  "provider": "together",
+  "models": [
+    // Together's recommended pick for chat and reasoning, and the old onboarding default (Kimi K2.5) brought up to
+    // date. https://docs.together.ai/docs/kimi-k3-quickstart: $3/$15, $0.30 cached, "flat across the full context
+    // window"; thinks by default at reasoning_effort "max"; `reasoning={"enabled": False}` skips thinking entirely.
+    {
+      "id": "moonshotai/Kimi-K3",
+      "name": "Kimi K3",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      // Listed under Vision models in the serverless catalogue.
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      // Moonshot's own cap, as moonshot.jsonc records it (Together publishes none).
+      "maxTokens": 131072,
+      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
+      "tokenizerFamily": "together-moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "max"],
+        "native": "max",
+        "default": "max",
+        "binary": true,
+        "note": "On thinks at Kimi K3's own default depth (max); off skips thinking.",
+      },
+      // Kimi K3's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship on Together",
+      "description": "Kimi K3 on Together: Moonshot AI's 2.8T-parameter open-weight flagship with a 1M-token context and vision, built for long-horizon coding, knowledge work and deep reasoning. Together's recommended pick for chat and reasoning. $3/$15 per 1M tokens, $0.30 cached, flat across the window.",
+    },
+    // Together's recommended pick for coding agents. https://docs.together.ai/docs/glm-5.3-quickstart: "Thinking
+    // cannot be disabled entirely on GLM-5.3"; reasoning_effort exists but is not sent on this host.
+    {
+      "id": "zai-org/GLM-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1048575,
+      // Z.ai's own cap, as zai.jsonc records it (Together publishes none).
+      "maxTokens": 131072,
+      "cost": { "input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0 },
+      "tokenizerFamily": "together-zai",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the model's own depth; cannot be disabled.",
+      },
+      // GLM-5.3's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship, Together's coding-agent pick",
+      "description": "GLM-5.3 on Together: Z.ai's flagship MoE for long-horizon coding and agentic work, with a 1M-token context, tool calling with reasoning between steps, and thinking always on. Together's recommended pick for coding agents. $1.40/$4.40 per 1M tokens, $0.26 cached.",
+    },
+    // Together's recommended pick for function calling. Same quickstart as GLM-5.3 ("Swap in zai-org/GLM-5.3-Flash"),
+    // so the same always-on thinking. Not in Together's vision list, so text only here.
+    {
+      "id": "zai-org/GLM-5.3-Flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1048575,
+      // Z.ai's own cap, as zai.jsonc records it (Together publishes none).
+      "maxTokens": 131072,
+      "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
+      "tokenizerFamily": "together-zai",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the model's own depth; cannot be disabled.",
+      },
+      // GLM-5.3 Flash's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Fast, cheap GLM-5.3 for tool calls, on Together",
+      "description": "GLM-5.3 Flash on Together: the fast GLM-5.3 tier, Together's recommended pick for function calling and other high-volume calls, with a 1M-token context and thinking always on. $0.15/$0.50 per 1M tokens, $0.03 cached.",
+    },
+    // https://docs.together.ai/docs/deepseek-v4-quickstart: $1.32/$3.96, $0.13 cached; a thinking-by-default hybrid
+    // at reasoning_effort "high"; `reasoning={"enabled": False}` disables it.
+    {
+      "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+      "name": "DeepSeek V4 Pro 0813",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1048576,
+      // DeepSeek's own cap, "MAXIMUM: 384K" at https://api-docs.deepseek.com/quick_start/pricing, read as 384,000, the
+      // smaller reading (Together publishes none).
+      "maxTokens": 384000,
+      "cost": { "input": 1.32, "output": 3.96, "cacheRead": 0.13, "cacheWrite": 0 },
+      "tokenizerFamily": "together-deepseek-v4",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["off", "high"],
+        "native": "high",
+        "default": "high",
+        "binary": true,
+        "note": "On thinks at DeepSeek's default depth (high); off skips thinking.",
+      },
+      // DeepSeek V4 Pro's GA build date, as cloud-ollama.jsonc records it (the 0813 in the id).
+      "releasedAt": "2026-08-13",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's frontier open coder on Together",
+      "description": "DeepSeek V4 Pro 0813 on Together: the GA build of DeepSeek's 1.6T-parameter MoE (49B active) for reasoning, long-context and tool-using work, with a 1M-token context. Hybrid thinking, on by default. Text only. $1.32/$3.96 per 1M tokens, $0.13 cached.",
+    },
+    // Together's recommended small and fast model, and its first pick for vision. Hybrid, on by default.
+    {
+      "id": "Qwen/Qwen3.5-9B",
+      "name": "Qwen3.5 9B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      // Qwen's own figure: "We recommend using an output length of 32,768 tokens for most queries"
+      // (https://huggingface.co/Qwen/Qwen3.5-9B). Together publishes no cap.
+      "maxTokens": 32768,
+      "cost": { "input": 0.17, "output": 0.25, "cacheRead": 0.17, "cacheWrite": 0 },
+      "tokenizerFamily": "together-qwen3.5",
+      "capabilities": { "agentic": "limited", "tool-use": "limited", "reasoning": "limited", "chat": "native" },
+      "effort": {
+        "levels": ["off", "high"],
+        "native": "high",
+        "default": "high",
+        "binary": true,
+        "note": "On thinks at the model's own depth; off skips thinking.",
+      },
+      "tokenUsage": "low",
+      "tagline": "Small, fast Qwen with vision on Together",
+      "description": "Qwen3.5 9B on Together: a small dense Qwen model with a 262K-token context, vision, function calling and hybrid thinking, on by default. Together's recommended small and fast model. $0.17/$0.25 per 1M tokens.",
+    },
+  ],
+  "superseded": {
+    // Still served: Llama 3.3 70B Instruct Turbo is $1.04/$1.04 with a 131K context and no reasoning. GLM-5.3 Flash
+    // is $0.15/$0.50 with a 1M context, reasoning and tool calling.
+    "meta-llama/Llama-3.3-70B-Instruct-Turbo": "zai-org/GLM-5.3-Flash",
+    // Withdrawn from Together's serverless catalogue on 2026-09-24, each moved to its maker's named replacement:
+    // Z.ai's GLM-4.7 moves to GLM-5.3 Flash as it does on Z.ai itself (zai.jsonc); Moonshot named Kimi K3 the
+    // replacement for its K2 line (moonshot.jsonc).
+    "zai-org/GLM-4.7": "zai-org/GLM-5.3-Flash",
+    "moonshotai/Kimi-K2.5": "moonshotai/Kimi-K3",
+    "moonshotai/Kimi-K2-Instruct-0905": "moonshotai/Kimi-K3",
+  },
+  "removed": [
+    // Withdrawn from Together's serverless catalogue on 2026-09-24 with no replacement named
+    // (https://docs.together.ai/docs/serverless-models; DeepSeek V3.1 and R1 are dedicated-only now, per
+    // https://docs.together.ai/docs/inference/chat/reasoning).
+    {
+      "idPattern": "meta-llama/Llama-4-Scout-17B-16E-Instruct|meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8|deepseek-ai/DeepSeek-V3\\.1|deepseek-ai/DeepSeek-R1",
+      "flags": "i",
+    },
+  ],
+  "disabled": [],
+}

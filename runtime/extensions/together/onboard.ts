@@ -1,27 +1,31 @@
-import {
-  buildTogetherModelDefinition,
-  TOGETHER_BASE_URL,
-  TOGETHER_MODEL_CATALOG,
-} from "easy/plugin-sdk/provider-models";
-import { createModelCatalogPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { TOGETHER_BASE_URL, TOGETHER_PROVIDER_ID } from "./provider-catalog.js";
 
-export const TOGETHER_DEFAULT_MODEL_REF = "together/moonshotai/Kimi-K2.5";
+/** `together/<id>` of Together's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
+export function togetherDefaultModelRef(): string | undefined {
+  return curatedDefaultModelRef(TOGETHER_PROVIDER_ID);
+}
 
-const togetherPresetAppliers = createModelCatalogPresetAppliers({
-  primaryModelRef: TOGETHER_DEFAULT_MODEL_REF,
-  resolveParams: (_cfg: EasyConfig) => ({
-    providerId: "together",
+// The connection only. Together's models come from the curated catalogue
+// through the per-run registry, so onboarding writes no model rows into the
+// config: a config row would win resolution over the catalogue and keep its
+// price and window after the catalogue moves on. Rows an older onboarding wrote
+// are kept as they are.
+function applyTogetherPreset(cfg: EasyConfig, primaryModelRef?: string): EasyConfig {
+  return applyProviderConfigWithModelCatalogPreset(cfg, {
+    providerId: TOGETHER_PROVIDER_ID,
     api: "openai-completions",
     baseUrl: TOGETHER_BASE_URL,
-    catalogModels: TOGETHER_MODEL_CATALOG.map(buildTogetherModelDefinition),
-    aliases: [{ modelRef: TOGETHER_DEFAULT_MODEL_REF, alias: "Together AI" }],
-  }),
-});
+    catalogModels: [],
+    primaryModelRef,
+  });
+}
 
 export function applyTogetherProviderConfig(cfg: EasyConfig): EasyConfig {
-  return togetherPresetAppliers.applyProviderConfig(cfg);
+  return applyTogetherPreset(cfg);
 }
 
 export function applyTogetherConfig(cfg: EasyConfig): EasyConfig {
-  return togetherPresetAppliers.applyConfig(cfg);
+  return applyTogetherPreset(cfg, togetherDefaultModelRef());
 }

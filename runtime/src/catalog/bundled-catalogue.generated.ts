@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 106,
+  "revision": 107,
   "news": null,
   "providers": [
     {
@@ -83,6 +83,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "xiaomi-token-plan",
       "sha256": "eb3ddb5d58262be27fef5f18866aac64a0c72cbb244eb304a360f83067b7504d",
       "url": "xiaomi-token-plan.eb3ddb5d58262be2.json"
+    },
+    {
+      "id": "together",
+      "sha256": "1a7ec5c1866fcecfe92a3be0992295da8cc8c939892a3d7c21b2d1a56a5b071d",
+      "url": "together.1a7ec5c1866fcecf.json"
     }
   ]
 }
@@ -2960,6 +2965,212 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "mimo-v2.5": "mimo-v2.6-flash"
   },
   "removed": [],
+  "disabled": []
+}
+`,
+  together: `{
+  "provider": "together",
+  "models": [
+    {
+      "id": "moonshotai/Kimi-K3",
+      "name": "Kimi K3",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "together-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "binary": true,
+        "note": "On thinks at Kimi K3's own default depth (max); off skips thinking."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship on Together",
+      "description": "Kimi K3 on Together: Moonshot AI's 2.8T-parameter open-weight flagship with a 1M-token context and vision, built for long-horizon coding, knowledge work and deep reasoning. Together's recommended pick for chat and reasoning. $3/$15 per 1M tokens, $0.30 cached, flat across the window."
+    },
+    {
+      "id": "zai-org/GLM-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048575,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "together-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the model's own depth; cannot be disabled."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship, Together's coding-agent pick",
+      "description": "GLM-5.3 on Together: Z.ai's flagship MoE for long-horizon coding and agentic work, with a 1M-token context, tool calling with reasoning between steps, and thinking always on. Together's recommended pick for coding agents. $1.40/$4.40 per 1M tokens, $0.26 cached."
+    },
+    {
+      "id": "zai-org/GLM-5.3-Flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048575,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "together-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the model's own depth; cannot be disabled."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Fast, cheap GLM-5.3 for tool calls, on Together",
+      "description": "GLM-5.3 Flash on Together: the fast GLM-5.3 tier, Together's recommended pick for function calling and other high-volume calls, with a 1M-token context and thinking always on. $0.15/$0.50 per 1M tokens, $0.03 cached."
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+      "name": "DeepSeek V4 Pro 0813",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 384000,
+      "cost": {
+        "input": 1.32,
+        "output": 3.96,
+        "cacheRead": 0.13,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "together-deepseek-v4",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "binary": true,
+        "note": "On thinks at DeepSeek's default depth (high); off skips thinking."
+      },
+      "releasedAt": "2026-08-13",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's frontier open coder on Together",
+      "description": "DeepSeek V4 Pro 0813 on Together: the GA build of DeepSeek's 1.6T-parameter MoE (49B active) for reasoning, long-context and tool-using work, with a 1M-token context. Hybrid thinking, on by default. Text only. $1.32/$3.96 per 1M tokens, $0.13 cached."
+    },
+    {
+      "id": "Qwen/Qwen3.5-9B",
+      "name": "Qwen3.5 9B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": {
+        "input": 0.17,
+        "output": 0.25,
+        "cacheRead": 0.17,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "together-qwen3.5",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "binary": true,
+        "note": "On thinks at the model's own depth; off skips thinking."
+      },
+      "tokenUsage": "low",
+      "tagline": "Small, fast Qwen with vision on Together",
+      "description": "Qwen3.5 9B on Together: a small dense Qwen model with a 262K-token context, vision, function calling and hybrid thinking, on by default. Together's recommended small and fast model. $0.17/$0.25 per 1M tokens."
+    }
+  ],
+  "superseded": {
+    "meta-llama/Llama-3.3-70B-Instruct-Turbo": "zai-org/GLM-5.3-Flash",
+    "zai-org/GLM-4.7": "zai-org/GLM-5.3-Flash",
+    "moonshotai/Kimi-K2.5": "moonshotai/Kimi-K3",
+    "moonshotai/Kimi-K2-Instruct-0905": "moonshotai/Kimi-K3"
+  },
+  "removed": [
+    {
+      "idPattern": "meta-llama/Llama-4-Scout-17B-16E-Instruct|meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8|deepseek-ai/DeepSeek-V3\\\\.1|deepseek-ai/DeepSeek-R1",
+      "flags": "i"
+    }
+  ],
   "disabled": []
 }
 `,

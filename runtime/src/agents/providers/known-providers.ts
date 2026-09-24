@@ -295,6 +295,29 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       logo: "venice.png",
     },
   },
+  // Together AI: an OpenAI-compatible host for open-weight models. Its models
+  // are the curated catalogue's together rows (curated:true keeps the live
+  // /models scan off). Key help: https://docs.together.ai/docs/quickstart.
+  together: {
+    id: "together",
+    displayName: "Together AI",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.together.xyz/v1",
+    curated: true,
+    envVars: ["TOGETHER_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Open-weight models, billed per token",
+      keyPlaceholder: "Together API key",
+      keyHelp: {
+        url: "https://api.together.ai/settings/projects/~current/api-keys",
+        linkText: "Create a Together API key",
+        hint: "keys belong to a project; create one on your project's API keys page.",
+      },
+      docsUrl: "https://docs.together.ai/docs/serverless-models",
+    },
+  },
 };
 
 /**
