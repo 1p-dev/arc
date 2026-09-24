@@ -46,7 +46,9 @@ import {
   SessionSearchLocator,
   SourceNotSearchedError,
   UnifiedResult,
+  firstSentence,
   projectScopeIncludesRuntimeHit,
+  stripHighlight,
   truncate,
   MAX_SKILLS_LIMIT,
 } from "./context-search-shared.js";
@@ -508,18 +510,6 @@ export function toRfc3339(value?: string): string | undefined {
   return v; // already RFC 3339 (or unknown) -> pass through
 }
 
-export function firstSentence(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (!clean) {
-    return "";
-  }
-  const dot = clean.search(/[.!?](\s|$)/);
-  if (dot === -1) {
-    return clean;
-  }
-  return clean.slice(0, dot + 1);
-}
-
 /** Format a Fold hit's line span as a `:start-end` (or `:start`) suffix. */
 export function foldLineRange(r: { line_start?: number; line_end?: number }): string {
   if (r.line_start != null && r.line_end != null) {
@@ -704,10 +694,6 @@ export async function searchFoldSource(
 // ---------------------------------------------------------------------------
 // FTS5 path + snippet builders
 // ---------------------------------------------------------------------------
-
-export function stripHighlight(s: string): string {
-  return s.replace(/<\/?mark>/g, "");
-}
 
 export function nonEmptyHitString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;

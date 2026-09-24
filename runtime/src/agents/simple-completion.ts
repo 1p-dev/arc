@@ -46,6 +46,8 @@ export type SimpleCompletionParams = {
   throwOnProviderError?: boolean;
   /** Prefix for the verbose log line, so a silent failure names its caller. */
   logLabel: string;
+  /** Called with the provider's token counts, when the answer carries them. */
+  onUsage?: (usage: { input: number; output: number }) => void;
 };
 
 function isTextContentBlock(block: { type: string }): block is TextContent {
@@ -96,6 +98,10 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         signal: controller.signal,
       },
     );
+
+    if (params.onUsage && result.usage) {
+      params.onUsage({ input: result.usage.input, output: result.usage.output });
+    }
 
     if (params.throwOnProviderError && (result.stopReason === "error" || result.stopReason === "aborted")) {
       throw new Error(result.errorMessage || `the provider answered with ${result.stopReason} and no text`);

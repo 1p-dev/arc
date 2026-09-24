@@ -342,3 +342,21 @@ export function truncate(str: string, maxLen: number): string {
   }
   return clean.slice(0, maxLen - 3) + "...";
 }
+
+/** The index's match highlight, removed. */
+export function stripHighlight(s: string): string {
+  return s.replace(/<\/?mark>/g, "");
+}
+
+/** The first sentence of a description, whitespace collapsed. */
+export function firstSentence(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) {
+    return "";
+  }
+  const dot = clean.search(/[.!?](\s|$)/);
+  if (dot === -1) {
+    return clean;
+  }
+  return clean.slice(0, dot + 1);
+}

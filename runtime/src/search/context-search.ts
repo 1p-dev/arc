@@ -9,6 +9,7 @@
  * may be narrowed by explicit selection.
  */
 
+import type { EasyConfig } from "../config/config.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { runContextSearchFanOut, type ContextSearchCallerPolicy } from "./context-search-fanout.js";
 import { formatError, formatResults } from "./context-search-format.js";
@@ -23,6 +24,7 @@ import {
   orderAndCapFoldResults,
   orderAndCapForgeTemplateResults,
 } from "./context-search-rank.js";
+import { classifyContextSearchCall, handleRankedSearch } from "./context-search-ranked.js";
 /**
  * The project scope and source policy live beside this file
  * (`context-search-scope.ts`). They were split out of it so the callers that
@@ -107,29 +109,57 @@ export type { ContextSearchParams } from "./context-search-shared.js";
 // Tool factory
 // ---------------------------------------------------------------------------
 
-export function createContextSearchTool(agentId: string, workspaceDir?: string, sessionKey?: string) {
+/** What the ranker needs from the calling turn, beyond the agent itself. */
+export type ContextSearchToolOptions = {
+  config?: EasyConfig;
+  agentDir?: string;
+  /** The provider serving the calling agent's turn: the chat ranker's
+   *  fallback runs on the cheapest model of this provider. */
+  modelProvider?: string;
+};
+
+export function createContextSearchTool(
+  agentId: string,
+  workspaceDir?: string,
+  sessionKey?: string,
+  options: ContextSearchToolOptions = {},
+) {
   return {
     name: "context_search",
     label: "Context Search",
     description:
-      "Default discovery search across Fold, project-scoped indexed content, skills, tools, Flowdown and Forge templates. Results are grouped by provider and carry the path or identifier for the next read or call; skill rows include their full descriptions and are load candidates only when relevant. Dynamic semantic sources follow the current project, explicit global connections, legacy direct Memory grants, the caller's primary Memory, and Fold-bound Workspaces.",
+      "Default discovery search across skills, tools, flows, triggers, agents, Forge templates, chats, jobs, tasks, workspace files and Fold memory. Give a `brief` and a ranker model reads every result against it: you get back only the items worth checking, best first, each with the probability that you need it and the identifier your next call takes. `query`, `query2` and `keywords` decide what is found; `brief` decides what is kept. `raw: true` returns the unranked list grouped by source instead.",
     parameters: {
       type: "object",
       properties: {
+        brief: {
+          type: "string",
+          description:
+            "What you are working on, what you need to find and what kind of thing it is (a skill or tool to use, a flow, an agent to hand work to, a past decision, a chat, a job, code, a file), what you already know, and any exact names or error text. Name every kind you would use: the ranker reads the brief literally and drops kinds it does not ask for. Nothing else from the chat reaches it.",
+        },
         query: {
           type: "string",
           description:
-            "Natural language query for semantic/vector search (Fold). If keywords is omitted, also used for keyword backends.",
+            "Natural-language question for semantic search (Fold). Without keywords it also drives the keyword sources.",
         },
         query2: {
           type: "string",
           description:
-            'Optional second query from a GENUINELY DIFFERENT angle. Highest-value use: concrete task + meta/catalogue ("upload telegram voice note and transcribe" + "skill for channel file handling") -- hits live skill/tool/flow catalogues directly. Also: literal-vs-symptom, implementation-vs-concept, your-phrasing-vs-operator-phrasing. Skip when the first query is the only obvious framing -- do NOT add a paraphrase.',
+            'Optional second query from a GENUINELY DIFFERENT angle, e.g. the concrete task plus the catalogue it belongs to ("upload telegram voice note and transcribe" + "skill for channel file handling"). Never a paraphrase.',
         },
         keywords: {
           type: "string",
           description:
-            "Keywords for text search (FTS5, skills, flows). If omitted, falls back to query. If provided without query, semantic sources are skipped.",
+            "Exact words for the full-text, skill, tool and flow sources. Falls back to query. Without query, Fold is not searched.",
+        },
+        after: {
+          type: "string",
+          description:
+            'ISO date or RFC 3339 datetime, e.g. "2026-04-01" (a bare date is 00:00 UTC). Only timestamped results on or after it; sources without timestamps are skipped.',
+        },
+        before: {
+          type: "string",
+          description: "Same form as after. Only timestamped results before it.",
         },
         sources: {
           type: "array",
@@ -137,95 +167,53 @@ export function createContextSearchTool(agentId: string, workspaceDir?: string, 
           description:
             'Dynamic source IDs to search (e.g. ["fold:agency-agent"]). Narrows this call to available sources within project, Memory and Workspace access; it never widens access. Max 8 -- more fails fast.',
         },
+        providers: {
+          type: "object",
+          properties: {
+            fold: { type: "number" },
+            fts5: { type: "number" },
+            skills: { type: "number" },
+            flows: { type: "number" },
+            triggers: { type: "number" },
+            tools: { type: "number" },
+            forge_templates: { type: "number" },
+            agents: { type: "number" },
+          },
+          description:
+            "Per-source switches: 0 turns a source off. Ranked, a number caps that source (15 at most, the default). With raw: true it is that source's result limit (defaults: fold 5 per source, fts5 5, skills 3 and at most 5, tools 2, flows 2, triggers 2, agents 5, forge_templates 0).",
+        },
+        raw: {
+          type: "boolean",
+          description:
+            "true returns the unranked list grouped by source, as before ranking: for when ranking failed or you need the whole list. Only raw takes limit, timeout, types, verbose, detail and relaxed.",
+        },
         limit: {
           type: "number",
-          description:
-            "Top-level result cap across all providers. A matching chat counts as one result and starts " +
-            "with its best two message matches; unused capacity can expand chat groups to four matches.",
+          description: "raw: true only. Top-level result cap; a chat counts as one result.",
         },
         timeout: {
           type: "number",
-          description:
-            "Override all provider timeouts in ms. Defaults: 2000 (in-process providers), 3500 (Fold sources), 5000 (fts5). Fold/fts5 deadlines are measured after backend admission, not queue wait.",
+          description: "raw: true only. Override every source's timeout in ms.",
         },
         types: {
           type: "array",
           items: { type: "string" },
           description:
-            'FTS5 document types to search. Default: all. Options: "job", "task", "session", "session_message", "compaction_report", "workspace_file", "agent", "skill".',
-        },
-        after: {
-          type: "string",
-          description:
-            'ISO date, e.g. "2026-04-01" (a full RFC 3339 datetime also works). Only return timestamped FTS5 and Fold results on or after this date; a bare date is read as 00:00 UTC, so the named day is included. Catalogue providers without timestamps are skipped.',
-        },
-        before: {
-          type: "string",
-          description:
-            'ISO date, e.g. "2026-04-01" (a full RFC 3339 datetime also works). Only return timestamped FTS5 and Fold results before this date; a bare date is read as 00:00 UTC, so the named day onward is excluded. Catalogue providers without timestamps are skipped.',
-        },
-        providers: {
-          type: "object",
-          properties: {
-            fold: {
-              type: "number",
-              description: "Max results per Fold source (0 = skip). Default: 3.",
-            },
-            fts5: {
-              type: "number",
-              description: "Max top-level FTS5 results (0 = skip). A session chat group counts as one. Default: 5.",
-            },
-            skills: {
-              type: "number",
-              description: "Max skill results (0 = skip). Default: 3, at most 5; ordered by relevance.",
-            },
-            flows: {
-              type: "number",
-              description: "Max Flowdown flow results (0 = skip). Default: 2. Workspace-local only.",
-            },
-            triggers: {
-              type: "number",
-              description:
-                "Max Flowdown runtime hits (registered event providers + trigger subscriptions) (0 = skip). Default: 2.",
-            },
-            tools: {
-              type: "number",
-              description: "Max agent-tool matches (0 = skip). Default: 2.",
-            },
-            forge_templates: {
-              type: "number",
-              description:
-                "Max Forge gallery template results. Off by default (0): pass a number to include " +
-                "catalogue templates, e.g. 3 when the work might fit a ready-made agent. " +
-                "The Forge matching flow asks for 10-20 together with verbose + relaxed.",
-            },
-            agents: {
-              type: "number",
-              description:
-                "Max existing-team-agent matches (0 = skip). Default: 5. " +
-                "Dial down or set 0 to cut agent-suggestion noise from a regular search.",
-            },
-          },
-          description: "Per-provider result limit overrides.",
+            'raw: true only. Full-text document types, default all: "job", "task", "session", "session_message", "compaction_report", "workspace_file", "agent", "skill".',
         },
         verbose: {
           type: "boolean",
           description:
-            "Expand each forge_templates hit to its full catalogue section (description, strengths, " +
-            "capabilities, will-nots, skills) instead of a one-line snippet. Use when matching an operator's " +
-            "intent to agent templates (the Forge flow); leave off for regular searches.",
+            "raw: true only. Expand each forge_templates hit to its full catalogue section (the Forge matching flow).",
         },
         detail: {
           type: "boolean",
-          description:
-            "Include low-level diagnostic metadata such as session transcript lineage. " +
-            "Leave off for normal discovery and transcript inspection.",
+          description: "raw: true only. Include diagnostic metadata such as transcript lineage.",
         },
         relaxed: {
           type: "boolean",
           description:
-            "Loosen forge_templates matching so weaker (secondary-field / synonym-only) matches surface. " +
-            "Use with `verbose` in the Forge matching flow; regular searches stay strict.",
+            "raw: true only. Loosen forge_templates matching so weaker matches surface (the Forge matching flow, with verbose).",
         },
         action: {
           type: "string",
@@ -251,7 +239,8 @@ export function createContextSearchTool(agentId: string, workspaceDir?: string, 
 
         const projectId = sessionKey ? getSessionProjectId(sessionKey) : undefined;
 
-        // Management actions
+        // Management actions stay exactly as they were: parameter validation
+        // below is for searches only.
         if (p.action === "sources") {
           return handleSources(agentId, projectId);
         }
@@ -268,12 +257,25 @@ export function createContextSearchTool(agentId: string, workspaceDir?: string, 
           return handleRemoveDefaults(agentId, projectId, p.sourceIds ?? []);
         }
 
-        // Search mode -- need at least query or keywords
-        if (!p.query && !p.keywords) {
-          return handleSources(agentId, projectId);
+        const call = classifyContextSearchCall(params);
+        switch (call.mode) {
+          case "error":
+            return call.message;
+          case "sources":
+            return handleSources(agentId, projectId);
+          case "raw":
+            // Today's search, byte for byte (context-search.raw-pin.test.ts).
+            return handleSearch(agentId, p, workspaceDir, projectId, { kind: "agent" });
+          case "ranked": {
+            const { createRankedSearchDeps } = await import("./context-search-ranker.runtime.js");
+            return await handleRankedSearch(
+              { agentId, workspaceDir, projectId },
+              p,
+              call.brief,
+              createRankedSearchDeps({ agentId, workspaceDir, sessionKey, ...options }),
+            );
+          }
         }
-
-        return handleSearch(agentId, p, workspaceDir, projectId, { kind: "agent" });
       } catch (error) {
         return formatError((error as Error).message);
       }
