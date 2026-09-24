@@ -11,6 +11,7 @@ vi.mock("@/monitors/hooks", () => ({
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelOptional: () => ({}),
   useChatModelSendRef: () => ({ current: vi.fn() }),
+  useChatModelSessionKeyRef: () => ({ current: null }),
 }));
 
 describe("SystemNoticeCard provider failures", () => {

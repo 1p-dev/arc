@@ -161,6 +161,15 @@ describe("the visitor author", () => {
   });
 });
 
+/** An author without the server-made contact id the ingress files it under. */
+function withoutContact<T extends { contactId?: string }>(author: T | undefined): Omit<T, "contactId"> | undefined {
+  if (!author) {
+    return undefined;
+  }
+  const { contactId: _contactId, ...rest } = author;
+  return rest;
+}
+
 describe("the ingress, given an explicit author", () => {
   it("attributes a stranger to the visitor even when a complete Easy envelope says otherwise", async () => {
     const link = await openTheLink(harness);
@@ -186,11 +195,13 @@ describe("the ingress, given an explicit author", () => {
     );
 
     expect(outcome.state.status).toBe("delivered");
-    expect(outcome.author).toEqual(visitor);
+    expect(withoutContact(outcome.author)).toEqual(visitor);
 
     const provenance = deliveredProvenance(0);
     expect(provenance?.kind).toBe("remote_peer");
-    expect(provenance?.remoteAuthor).toEqual(visitor);
+    // The ingress adds the contact it filed the visitor under (a server-made
+    // id); everything else is exactly the visitor, never the envelope's claim.
+    expect(withoutContact(provenance?.remoteAuthor)).toEqual(visitor);
     // The two things the envelope was trying to buy, named rather than implied.
     expect(provenance?.remoteAuthor?.displayName).not.toBe("Acme Support");
     expect(provenance?.remoteAuthor?.displayName).not.toBe(harness.agentId);

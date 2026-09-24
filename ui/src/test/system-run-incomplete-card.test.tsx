@@ -11,6 +11,7 @@ const { send } = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelOptional: () => ({}),
   useChatModelSendRef: () => ({ current: send }),
+  useChatModelSessionKeyRef: () => ({ current: null }),
 }));
 
 describe("SystemNoticeCard run incomplete", () => {

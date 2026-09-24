@@ -198,6 +198,8 @@ function isSuccessfulResult(result: { content: Array<{ text: string }> }): boole
   }
 }
 
+const AUDIO_SAY_TOOL_NAME = "audio_say";
+
 /**
  * The tool, with the same words spoken at most once per run (#748).
  *
@@ -215,6 +217,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
   const claimed = new Set<string>();
   return {
     ...tool,
+    name: AUDIO_SAY_TOOL_NAME,
     async execute(id: string, params: Record<string, unknown>) {
       const key = typeof params.text === "string" ? spokenKey(params.text) : "";
       if (key && claimed.has(key)) {
@@ -242,7 +245,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
 
 function createSpeaker(context: WorkspaceCallerContext) {
   return {
-    name: "audio_say",
+    name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
     description:
       "Generate a short TTS audio clip and save it as an MP3 in the workspace. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success, put the exact spoken wording in your normal reply text. Use for pronunciations, short voice replies, and ambience-style answers. The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a `user_prompt` secret field, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
