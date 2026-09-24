@@ -16,7 +16,9 @@ async function makeStorePath() {
   return {
     storePath: path.join(dir, "cron", "jobs.json"),
     cleanup: async () => {
-      await fs.rm(dir, { recursive: true, force: true });
+      // cron.stop() does not wait for a store write already in flight, so the
+      // rm can race it and hit ENOTEMPTY; retrying lets that write finish.
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     },
   };
 }
