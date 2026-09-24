@@ -2,20 +2,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({ order: [] as string[] }));
 
-vi.mock("../agents/model-provider-cache.js", () => ({
+// Partial mocks: each module keeps every real export and only the functions
+// the reload calls are stubbed, so a sibling sharing the fork (the unit lane
+// runs --isolate=false) never finds an export missing.
+vi.mock("../agents/model-provider-cache.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/model-provider-cache.js")>()),
   flushModelProviderCaches: vi.fn(() => {
     calls.order.push("flushModelProviderCaches");
     return { cleared: ["model-catalog"], failed: [] };
   }),
 }));
-vi.mock("../agents/routing/router.js", () => ({
+vi.mock("../agents/routing/router.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/routing/router.js")>()),
   flushRouterCaches: vi.fn(() => calls.order.push("flushRouterCaches")),
   primeRouterCatalog: vi.fn(async () => {
     calls.order.push("primeRouterCatalog");
   }),
 }));
-vi.mock("../config/config.js", () => ({ loadConfig: vi.fn(() => ({})) }));
-vi.mock("./model-routing-check.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: vi.fn(() => ({})),
+}));
+vi.mock("./model-routing-check.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./model-routing-check.js")>()),
   checkAndFixModelRouting: vi.fn(async () => {
     calls.order.push("checkAndFixModelRouting");
     return { scanned: true, edits: [] };
