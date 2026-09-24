@@ -112,6 +112,7 @@ describe("operator_notes", () => {
       revision: agentNotesRevision(null),
       sections: [],
       timezone: null,
+      language: null,
       maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
     });
   });
@@ -171,25 +172,48 @@ describe("operator_notes", () => {
     expect((await call({ action: "read" })).timezone).toBe("Europe/Malta");
   });
 
+  it("sets only an ISO 639-1 code the transcriber accepts, refusing the rest with suggestions and storing nothing", async () => {
+    for (const language of ["English", "Maltese", "EN", "en-GB", "eng", "xx", "", undefined]) {
+      const refused = await call({ action: "set_language", language });
+      expect(refused).toMatchObject({ status: "error", error: "invalid_language" });
+      expect(refused.expected).toEqual(expect.stringContaining("ISO 639-1"));
+      expect(Array.isArray(refused.suggestions)).toBe(true);
+    }
+    const named = await call({ action: "set_language", language: "Maltese" });
+    expect((named.suggestions as string[])[0]).toBe("mt");
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("language");
+    expect(await call({ action: "set_language", language: "mt" })).toEqual({
+      status: "ok",
+      language: "mt",
+      name: "Maltese",
+    });
+    expect(getContact(ensureOperatorCard().id)?.language).toBe("mt");
+    expect((await call({ action: "read" })).language).toBe("mt");
+    // A later switch for good replaces it.
+    expect(await call({ action: "set_language", language: "en" })).toMatchObject({ status: "ok", language: "en" });
+    expect(getContact(ensureOperatorCard().id)?.language).toBe("en");
+  });
+
   it("shows the browser's hint on a read while the card has no zone", async () => {
     setOperatorTimeZoneHint("Asia/Tokyo");
     expect(await call({ action: "read" })).toMatchObject({ timezone: null, timezoneHint: "Asia/Tokyo" });
   });
 
   it("is refused to a jailed agent and in a chat another instance started, whatever the action", async () => {
-    for (const action of ["read", "append", "set_timezone"]) {
+    for (const action of ["read", "append", "set_timezone", "set_language"]) {
       const jailed = await call(
-        { action, content: "x", revision: "r", timezone: "Europe/Malta" },
+        { action, content: "x", revision: "r", timezone: "Europe/Malta", language: "mt" },
         { agentId: "jailed" },
       );
       expect(jailed).toMatchObject({ status: "error", error: "access_denied" });
       const hosted = await call(
-        { action, content: "x", revision: "r", timezone: "Europe/Malta" },
+        { action, content: "x", revision: "r", timezone: "Europe/Malta", language: "mt" },
         { agentId: "main", sessionKey: "agent:main:a2a:abc123" },
       );
       expect(hosted).toMatchObject({ status: "error", error: "access_denied" });
     }
     expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("timezone");
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("language");
     expect(readOperatorCardNotes(ensureOperatorCard().id)?.agentNotes).toBeNull();
   });
 

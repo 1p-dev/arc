@@ -1,6 +1,7 @@
 /**
  * What an agent's turn is told about the operator, read from their card: the
- * name, the notes for agents and the time zone.
+ * name, the notes for agents, the time zone and the language their voice notes
+ * are transcribed in.
  *
  * LIGHT ON PURPOSE. The prompt and the per-turn time line are built on every
  * turn by modules far from the contacts store, so this module imports no
@@ -19,6 +20,8 @@ export type OperatorCardFacts = {
   agentNotes?: string;
   /** The card's canonical IANA time zone, or undefined. */
   timezone?: string;
+  /** The language the operator speaks with their agents (ISO 639-1), or undefined. */
+  language?: string;
 };
 
 type OperatorCardFactsState = { reader?: () => OperatorCardFacts | undefined };

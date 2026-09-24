@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveAgentDir } from "../agents/agent-scope.js";
+import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
 import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
 import type { EasyConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
@@ -44,6 +45,8 @@ export type WorkspaceAttachmentReference = {
   fileName: string;
   mimeType: string;
   size: number;
+  /** A recording made with the voice recorder, sent beside an uploaded file. */
+  origin?: "voice-recorder";
 };
 
 export type PreparedWorkspaceImageAttachment = {
@@ -97,6 +100,8 @@ type AudioTranscriber = (params: {
   cfg: EasyConfig;
   agentDir: string;
   mime: string;
+  /** The provider's language hint; absent, the provider detects it. */
+  language?: string;
   signal?: AbortSignal;
 }) => Promise<{ text?: string }>;
 
@@ -296,6 +301,7 @@ async function defaultTranscribeAudio(params: {
   cfg: EasyConfig;
   agentDir: string;
   mime: string;
+  language?: string;
 }): Promise<{ text?: string }> {
   return await transcribeAudioFileWithProvider({
     filePath: params.filePath,
@@ -304,6 +310,7 @@ async function defaultTranscribeAudio(params: {
     mime: params.mime,
     provider: "groq",
     model: "whisper-large-v3-turbo",
+    ...(params.language ? { language: params.language } : {}),
   });
 }
 
@@ -379,6 +386,7 @@ async function prepareDirectAudio(params: {
   source: ResolvedWorkspaceAttachment;
   cfg: EasyConfig;
   agentDir: string;
+  language?: string;
   signal?: AbortSignal;
   dependencies: WorkspaceAttachmentPreprocessorDependencies;
 }): Promise<string> {
@@ -388,6 +396,7 @@ async function prepareDirectAudio(params: {
     cfg: params.cfg,
     agentDir: params.agentDir,
     mime: normalizeMime(params.source.reference.mimeType),
+    ...(params.language ? { language: params.language } : {}),
     signal: params.signal,
   });
   await assertSourceUnchanged(params.source);
@@ -401,6 +410,7 @@ async function prepareLongAudio(params: {
   probe: AudioSourceProbe;
   cfg: EasyConfig;
   agentDir: string;
+  language?: string;
   scratchDir: string;
   signal?: AbortSignal;
   dependencies: WorkspaceAttachmentPreprocessorDependencies;
@@ -455,6 +465,7 @@ async function prepareLongAudio(params: {
         cfg: params.cfg,
         agentDir: params.agentDir,
         mime: "audio/flac",
+        ...(params.language ? { language: params.language } : {}),
         signal: params.signal,
       });
       await assertSourceUnchanged(params.source);
@@ -605,6 +616,9 @@ export async function prepareWorkspaceAttachmentInput(params: {
     config: params.cfg,
   });
   const agentDir = resolveAgentDir(params.cfg, runWorkspace.agentId);
+  // A voice recording is the operator speaking in their own chat; an uploaded
+  // audio file can be anybody in any language, so it is left to detection.
+  const voiceLanguage = operatorLanguageForTurn({ agentId: runWorkspace.agentId, sessionKey: params.sessionKey });
   const transcripts: Array<{ attachmentIndex: number; text: string }> = [];
   const imageAttachments: PreparedWorkspaceImageAttachment[] = [];
   let scratchDir: string | undefined;
@@ -643,12 +657,14 @@ export async function prepareWorkspaceAttachmentInput(params: {
         );
       }
 
+      const language = reference.origin === "voice-recorder" ? voiceLanguage : undefined;
       let transcript: string;
       if (source.size <= DEFAULT_MAX_BYTES.audio) {
         transcript = await prepareDirectAudio({
           source,
           cfg: params.cfg,
           agentDir,
+          language,
           signal: params.signal,
           dependencies,
         });
@@ -664,6 +680,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
           probe,
           cfg: params.cfg,
           agentDir,
+          language,
           scratchDir,
           signal: params.signal,
           dependencies,

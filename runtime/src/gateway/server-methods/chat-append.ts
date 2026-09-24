@@ -55,7 +55,8 @@ import type { GatewayRequestHandlers } from "./types.js";
  */
 const sessionInput = createPluginRuntime({ allowGatewaySessionInputBinding: true }).sessionInput;
 
-type DurableChatAttachmentRef = Omit<ChatAttachmentManifestRef, "origin">;
+/** An attachment the durable queue carries: the manifest's reference, a voice recording's origin included. */
+type DurableChatAttachmentRef = ChatAttachmentManifestRef;
 
 export const chatAppendHandlers: GatewayRequestHandlers = {
   "chat.deliveryStatus": async ({ params, respond }: any) => {
@@ -240,6 +241,9 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
               fileName: attachment.fileName,
               mimeType: attachment.mimeType,
               size: attachment.size,
+              // A voice note sent beside an uploaded file stays a voice note, so
+              // the preprocessor transcribes it in the operator's language.
+              ...(attachment.origin === "voice-recorder" ? { origin: attachment.origin } : {}),
             }));
           } else {
             const hasAudioAttachment = extracted.attachments.some((attachment) =>
@@ -248,6 +252,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, {
               config: loadConfig(),
               agentId,
+              sessionKey,
               logger: context.logGateway,
             });
             if (hasAudioAttachment && transcripts.length === 0) {

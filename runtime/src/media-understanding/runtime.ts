@@ -148,6 +148,11 @@ export async function transcribeAudioFile(params: {
  * Transcribe one file through exactly one provider. Unlike the general media
  * helper, this does not auto-detect local CLIs or try another provider. It is
  * intended for product paths with a defined speech-to-text provider contract.
+ *
+ * `language` is the provider's language hint (ISO 639-1). A voice-note route
+ * passes the operator's (`operatorLanguageForTurn`); without one the
+ * configured `tools.media.audio.language` applies, and without that the
+ * provider detects the language itself.
  */
 export async function transcribeAudioFileWithProvider(params: {
   filePath: string;
@@ -156,6 +161,7 @@ export async function transcribeAudioFileWithProvider(params: {
   mime?: string;
   provider: string;
   model?: string;
+  language?: string;
 }): Promise<RunMediaUnderstandingFileResult> {
   const ctx = buildFileContext(params);
   const attachments = normalizeMediaAttachments(ctx);
@@ -175,6 +181,7 @@ export async function transcribeAudioFileWithProvider(params: {
         type: "provider",
         provider: params.provider,
         model: params.model,
+        ...(params.language ? { language: params.language } : {}),
       },
       cfg: params.cfg,
       ctx,

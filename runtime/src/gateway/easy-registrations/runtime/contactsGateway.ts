@@ -65,6 +65,7 @@ import {
   readOperatorTimeZoneHint,
   setOperatorTimeZoneHint,
 } from "../../../infra/operator-time-zone.js";
+import { checkSpeechLanguage } from "../../../infra/speech-language.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 
@@ -320,6 +321,18 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       } else if (params?.timezone !== undefined) {
         // Not a name at all (a number, an object): the same refusal a wrong name gets.
         const check = checkIanaTimeZone(params.timezone);
+        if (!check.ok) {
+          return fail(respond, check.code, check.message, {
+            expected: check.expected,
+            suggestions: check.suggestions,
+          });
+        }
+      }
+      if (params?.language === null || typeof params?.language === "string") {
+        patch.language = params.language;
+      } else if (params?.language !== undefined) {
+        // Not a code at all (a number, an object): the same refusal a wrong code gets.
+        const check = checkSpeechLanguage(params.language);
         if (!check.ok) {
           return fail(respond, check.code, check.message, {
             expected: check.expected,

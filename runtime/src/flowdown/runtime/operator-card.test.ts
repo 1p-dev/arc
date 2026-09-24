@@ -372,3 +372,68 @@ describe("the card's notes for agents and time zone", () => {
     expect((await call(handlers, "contacts.operator.get", {})).data.timezoneHint).toBe("Asia/Tokyo");
   });
 });
+
+describe("the card's language", () => {
+  it("is written through contacts.update on the card and read back with the card, cleared by null or empty", async () => {
+    const handlers = registerAndCapture();
+    const card = ensureOperatorCard();
+    const written = await call(handlers, "contacts.update", { id: card.id, language: "mt" });
+    expect(written).toMatchObject({ ok: true, data: { contact: { operatorCard: true, language: "mt" } } });
+    expect((await call(handlers, "contacts.operator.get", {})).data.contact).toMatchObject({ language: "mt" });
+    expect(getContact(card.id)?.language).toBe("mt");
+    // A name edit leaves it alone.
+    updateContact(card.id, { displayName: "Ada Example" });
+    expect(getContact(card.id)?.language).toBe("mt");
+    for (const cleared of [null, ""]) {
+      updateContact(card.id, { language: "en" });
+      await call(handlers, "contacts.update", { id: card.id, language: cleared });
+      expect(getContact(card.id)).not.toHaveProperty("language");
+    }
+  });
+
+  it("is refused on any other contact, storing nothing", async () => {
+    const handlers = registerAndCapture();
+    ensureOperatorCard();
+    const other = createContact({ displayName: "Bo Example", kind: "team" });
+    const refused = await call(handlers, "contacts.update", { id: other.id, displayName: "Changed", language: "en" });
+    expect(refused).toMatchObject({ ok: false, data: { error: "invalid_params" } });
+    expect(getContact(other.id)).toMatchObject({ displayName: "Bo Example" });
+    expect(getContact(other.id)).not.toHaveProperty("language");
+  });
+
+  it("refuses anything but an accepted ISO 639-1 code with the form and suggestions, storing nothing from the update", async () => {
+    const handlers = registerAndCapture();
+    const card = ensureOperatorCard();
+    updateContact(card.id, { language: "mt" });
+    for (const language of ["English", "EN", "en-GB", "eng", "xx", 2, { code: "en" }]) {
+      const refused = await call(handlers, "contacts.update", {
+        id: card.id,
+        displayName: "Should Not Land",
+        timezone: "Europe/Malta",
+        language,
+      });
+      expect(refused.ok).toBe(false);
+      expect(refused.data).toMatchObject({ error: "invalid_language" });
+      expect(refused.data.expected).toEqual(expect.stringContaining("ISO 639-1"));
+      expect(Array.isArray(refused.data.suggestions)).toBe(true);
+    }
+    const named = await call(handlers, "contacts.update", { id: card.id, language: "English" });
+    expect(named.data.suggestions).toEqual(expect.arrayContaining(["en"]));
+    expect(() => updateContact(card.id, { language: "en-GB" })).toThrow(OperatorCardFieldRefusal);
+    expect(getContact(card.id)).toMatchObject({ displayName: OPERATOR_CARD_PLACEHOLDER_NAME, language: "mt" });
+    expect(getContact(card.id)).not.toHaveProperty("timezone");
+  });
+
+  it("reaches every agent's turn through the card's facts", () => {
+    const card = ensureOperatorCard();
+    registerAndCapture();
+    updateContact(card.id, { displayName: "Ada Example", language: "mt" });
+    expect(readOperatorCardFacts()).toEqual({ name: "Ada Example", language: "mt" });
+  });
+
+  it("reads a stored code this runtime no longer accepts as unset", () => {
+    const card = ensureOperatorCard();
+    getOrchestrationDb().prepare("UPDATE contacts SET language = ? WHERE id = ?").run("jw", card.id);
+    expect(getContact(card.id)).not.toHaveProperty("language");
+  });
+});

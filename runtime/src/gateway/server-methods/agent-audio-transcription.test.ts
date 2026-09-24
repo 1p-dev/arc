@@ -1,9 +1,57 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+}));
+
 import type { EasyConfig } from "../../config/config.js";
+import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
+
+describe("transcribeAudioAttachments: the operator's language", () => {
+  afterEach(() => {
+    resetOperatorCardFactsForTests();
+  });
+
+  const clip = {
+    content: Buffer.from("voice note").toString("base64"),
+    mimeType: "audio/webm",
+    fileName: "recording.webm",
+  };
+
+  async function languagesSent(params: { agentId: string; sessionKey: string }): Promise<unknown[]> {
+    const transcribeFile = vi.fn(async (_params: Record<string, unknown>) => ({ text: "Hello." }));
+    await transcribeAudioAttachments({
+      message: "",
+      attachments: [clip, clip],
+      cfg: {} as EasyConfig,
+      agentDir: "/tmp/agent",
+      transcribeFile: transcribeFile as never,
+      ...params,
+    });
+    expect(transcribeFile).toHaveBeenCalledTimes(2);
+    return transcribeFile.mock.calls.map(([call]) => ("language" in call ? call.language : "(none)"));
+  }
+
+  it("hands every voice note the card's language as the provider's hint", async () => {
+    registerOperatorCardFacts(() => ({ language: "mt" }));
+    expect(await languagesSent({ agentId: "main", sessionKey: "agent:main:main" })).toEqual(["mt", "mt"]);
+  });
+
+  it("sends no language while the card has none, so the provider detects it as before", async () => {
+    registerOperatorCardFacts(() => ({}));
+    expect(await languagesSent({ agentId: "main", sessionKey: "agent:main:main" })).toEqual(["(none)", "(none)"]);
+  });
+
+  it("sends no language where the speaker is not the operator: a sandboxed agent's chat", async () => {
+    registerOperatorCardFacts(() => ({ language: "mt" }));
+    expect(await languagesSent({ agentId: "jailbot", sessionKey: "agent:jailbot:aa:k" })).toEqual(["(none)", "(none)"]);
+  });
+});
 
 describe("transcribeAudioAttachments", () => {
   it("uses the shared media transcriber, preserves order, and removes temp files", async () => {

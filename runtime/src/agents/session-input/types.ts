@@ -19,6 +19,8 @@ export type SessionInputAttachmentReference = {
   fileName: string;
   mimeType: string;
   size: number;
+  /** A recording made with the voice recorder: the operator speaking, not an uploaded file. */
+  origin?: "voice-recorder";
 };
 
 export type SessionUserInput = {

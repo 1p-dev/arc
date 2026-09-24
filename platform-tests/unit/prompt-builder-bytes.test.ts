@@ -971,13 +971,18 @@ describe("custom mode: every section, in order, byte for byte", () => {
     const NOTES_BLOCK = [
       "## About the operator",
       "",
-      "The operator is Ada Example. These notes about them are on their contact card and shared by every agent here; keep them current with `operator_notes`.",
+      "The operator is Ada Example. These notes about them are on their contact card and shared by every agent here; keep them current with `operator_notes`. The operator's voice notes are transcribed as Maltese (`mt`); if you and they switch to another language for good, change it with `operator_notes` (`set_language`).",
       "",
       "- Prefers short answers.",
     ].join("\n");
     const NAME_BLOCK = "## Operator\n\nThe operator of this instance is Ada Example.";
     const ZONE_LINE = "Please use local times for the operator: Europe/Malta";
-    registerOperatorCardFacts(() => ({ name: "Ada Example", agentNotes: "- Prefers short answers.\n", timezone: "Europe/Malta" }));
+    registerOperatorCardFacts(() => ({
+      name: "Ada Example",
+      agentNotes: "- Prefers short answers.\n",
+      timezone: "Europe/Malta",
+      language: "mt",
+    }));
     fullFixture();
 
     const own = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
@@ -997,6 +1002,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
       ["## ROLE.md\n\n# ROLE.md\n\nYou are Helper.", NAME_BLOCK, "## MEMORY.md\n\nRemember X."].join(FILE_RULE),
     );
     expect(hosted.appendFinalSystemContext).not.toContain("Prefers short answers");
+    expect(`${hosted.systemPrompt}\n\n${hosted.appendFinalSystemContext}`).not.toContain("set_language");
     // No zone either: where the operator is would tell whoever is typing where
     // they live (the coordinator's ruling of 2026-09-24).
     expect(`${hosted.systemPrompt}\n\n${hosted.appendFinalSystemContext}`).not.toContain("Please use local times");
@@ -1011,6 +1017,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     const jailed = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
     expect(jailed.appendFinalSystemContext).toContain(NAME_BLOCK);
     expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("Prefers short answers");
+    expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("set_language");
     expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("Please use local times");
   });
 

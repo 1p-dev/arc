@@ -42,6 +42,17 @@ vi.mock("../../runtime/src/agents/agent-scope.js", async (importOriginal) => ({
   resolveAgentDir: mocks.resolveAgentDir,
 }));
 
+// Who is sandboxed, without reading this machine's agent list.
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+}));
+
+import {
+  registerOperatorCardFacts,
+  resetOperatorCardFactsForTests,
+} from "../../runtime/src/infra/operator-card-facts.js";
+
 import {
   appendAttachmentManifestToText,
   buildAppendedTranscriptMessage,
@@ -168,8 +179,8 @@ describe("transcribeAudioAttachmentRefs", () => {
   let root: string;
   const logger = { info: vi.fn(), warn: vi.fn() };
 
-  function options() {
-    return { config: {} as never, agentId: "ada", logger };
+  function options(agentId = "ada") {
+    return { config: {} as never, agentId, sessionKey: `agent:${agentId}:main`, logger };
   }
 
   beforeEach(() => {
@@ -187,6 +198,7 @@ describe("transcribeAudioAttachmentRefs", () => {
 
   afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
+    resetOperatorCardFactsForTests();
   });
 
   it("transcribes an audio reference with the pinned provider and model", async () => {
@@ -205,6 +217,40 @@ describe("transcribeAudioAttachmentRefs", () => {
     expect(logger.info).toHaveBeenCalledWith(
       "chat.appendMessage: transcribed audio attachment note.webm -> 11 chars",
     );
+  });
+
+  describe("the operator's language", () => {
+    const voice = () =>
+      ref({ mimeType: "audio/webm", path: "media/note.webm", fileName: "recording.webm", origin: "voice-recorder" });
+    const upload = () => ref({ mimeType: "audio/webm", path: "media/note.webm", fileName: "meeting.webm" });
+    const languagesSent = () =>
+      mocks.transcribeAudioFileWithProvider.mock.calls.map((call) => {
+        const params = (call as unknown[])[0] as Record<string, unknown>;
+        return "language" in params ? params.language : "(none)";
+      });
+
+    it("hands a voice note the card's language as the provider's hint", async () => {
+      registerOperatorCardFacts(() => ({ language: "mt" }));
+      await transcribeAudioAttachmentRefs([voice()], options());
+      expect(languagesSent()).toEqual(["mt"]);
+    });
+
+    it("sends no language while the card has none, so the provider detects it as before", async () => {
+      registerOperatorCardFacts(() => ({}));
+      await transcribeAudioAttachmentRefs([voice()], options());
+      expect(languagesSent()).toEqual(["(none)"]);
+    });
+
+    it("leaves an uploaded audio file and a sandboxed agent's voice note to detection", async () => {
+      registerOperatorCardFacts(() => ({ language: "mt" }));
+      // An uploaded recording can be anybody speaking anything; a hint in the
+      // operator's language would make the provider translate it.
+      await transcribeAudioAttachmentRefs([upload(), voice()], options());
+      expect(languagesSent()).toEqual(["(none)", "mt"]);
+      mocks.transcribeAudioFileWithProvider.mockClear();
+      await transcribeAudioAttachmentRefs([voice()], options("jailbot"));
+      expect(languagesSent()).toEqual(["(none)"]);
+    });
   });
 
   it("skips every non-audio reference without touching the provider", async () => {

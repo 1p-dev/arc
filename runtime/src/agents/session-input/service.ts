@@ -134,6 +134,9 @@ function assertInput(input: unknown): asserts input is SessionInput {
         if (typeof attachment.size !== "number" || !Number.isSafeInteger(attachment.size) || attachment.size <= 0) {
           throw new Error(`session input attachment ${index + 1} size must be a positive integer`);
         }
+        if (attachment.origin !== undefined && attachment.origin !== "voice-recorder") {
+          throw new Error(`session input attachment ${index + 1} origin must be voice-recorder when present`);
+        }
       }
     }
     if (input.extraSystemPrompt !== undefined) {

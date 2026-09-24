@@ -218,6 +218,12 @@ export type Contact = {
    * (`Europe/Malta`), or absent when not set (`infra/iana-time-zone.ts`).
    */
   timezone?: string;
+  /**
+   * The operator card only: the language the operator speaks with their
+   * agents, an ISO 639-1 code the voice-note transcriber accepts (`mt`), or
+   * absent when not set (`infra/speech-language.ts`).
+   */
+  language?: string;
   metadata: Record<string, unknown> | null;
   /** Free-form labels for ad-hoc filtering within a list. */
   tags: string[];

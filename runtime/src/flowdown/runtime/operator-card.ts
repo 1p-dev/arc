@@ -147,5 +147,6 @@ export function readOperatorCardFactsFromStore(): OperatorCardFacts | undefined 
     ...(name ? { name } : {}),
     ...(agentNotes ? { agentNotes } : {}),
     ...(card.timezone ? { timezone: card.timezone } : {}),
+    ...(card.language ? { language: card.language } : {}),
   };
 }

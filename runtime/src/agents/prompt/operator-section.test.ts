@@ -24,9 +24,15 @@ import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../t
 import {
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
+  operatorLanguageForTurn,
   operatorTimeZoneForTurn,
   withholdsOperatorFacts,
 } from "./operator-section.js";
+
+const UNSET_LANGUAGE =
+  "The operator's language is not on their card yet: once you know which language you speak together, set it with `operator_notes` (`set_language`) so their voice notes are transcribed in it.";
+const MALTESE =
+  "The operator's voice notes are transcribed as Maltese (`mt`); if you and they switch to another language for good, change it with `operator_notes` (`set_language`).";
 
 let snapshot: ReturnType<typeof snapshotStateDirEnv>;
 let stateDir: string;
@@ -64,7 +70,7 @@ describe("buildOperatorPromptBlock", () => {
   it("gives the operator's own chats the notes, and everywhere else the name alone", () => {
     registerOperatorCardFacts(() => ({ name: "Ada Example", agentNotes: "## Style\n\nShort answers.\n" }));
     expect(buildOperatorPromptBlock("notes")).toBe(
-      "## About the operator\n\nThe operator is Ada Example. These notes about them are on their contact card and shared by every agent here; keep them current with `operator_notes`.\n\n## Style\n\nShort answers.",
+      `## About the operator\n\nThe operator is Ada Example. These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${UNSET_LANGUAGE}\n\n## Style\n\nShort answers.`,
     );
     const nameOnly = buildOperatorPromptBlock("name-only");
     expect(nameOnly).toBe("## Operator\n\nThe operator of this instance is Ada Example.");
@@ -74,10 +80,22 @@ describe("buildOperatorPromptBlock", () => {
   it("points at the tool while there are no notes, and gives the notes without a name", () => {
     registerOperatorCardFacts(() => ({ name: "Ada Example" }));
     expect(buildOperatorPromptBlock("notes")).toBe(
-      "## About the operator\n\nThe operator is Ada Example. Keep what they tell you about themselves with `operator_notes`.",
+      `## About the operator\n\nThe operator is Ada Example. Keep what they tell you about themselves with \`operator_notes\`. ${UNSET_LANGUAGE}`,
     );
     registerOperatorCardFacts(() => ({ agentNotes: "- Short answers." }));
     expect(buildOperatorPromptBlock("notes")).toContain("\n\n- Short answers.");
+    expect(buildOperatorPromptBlock("name-only")).toBe("");
+  });
+
+  it("names the card's language in the operator's own chats, and never elsewhere", () => {
+    registerOperatorCardFacts(() => ({ name: "Ada Example", agentNotes: "- Short answers.", language: "mt" }));
+    const notes = buildOperatorPromptBlock("notes");
+    expect(notes).toContain(MALTESE);
+    expect(notes).not.toContain(UNSET_LANGUAGE);
+    expect(buildOperatorPromptBlock("name-only")).toBe("## Operator\n\nThe operator of this instance is Ada Example.");
+    // A card with only a language still says it; an empty card still says nothing.
+    registerOperatorCardFacts(() => ({ language: "mt" }));
+    expect(buildOperatorPromptBlock("notes")).toBe(`## About the operator\n\n${MALTESE}`);
     expect(buildOperatorPromptBlock("name-only")).toBe("");
   });
 });
@@ -114,5 +132,19 @@ describe("who is told the operator's zone and notes", () => {
     setOperatorTimeZoneHint("Asia/Tokyo");
     expect(operatorTimeZoneForTurn({ agentId: "main" })).toBe("Asia/Tokyo");
     expect(operatorTimeZoneForTurn({ agentId: "jailbot" })).toBeUndefined();
+  });
+
+  it("hands a turn's voice notes the operator's language only where it is not withheld", () => {
+    expect(operatorLanguageForTurn({ agentId: "main", sessionKey: "agent:main:main" })).toBeUndefined();
+    registerOperatorCardFacts(() => ({ language: "mt" }));
+    expect(operatorLanguageForTurn({ agentId: "main", sessionKey: "agent:main:main" })).toBe("mt");
+    expect(operatorLanguageForTurn({ sessionKey: "agent:main:aa:k" })).toBe("mt");
+    // Whoever talks to a sandboxed agent, or in a chat another instance
+    // started, is not the operator: their speech is detected, not assumed.
+    expect(operatorLanguageForTurn({ agentId: "jailbot", sessionKey: "agent:jailbot:aa:k" })).toBeUndefined();
+    expect(operatorLanguageForTurn({ sessionKey: "agent:jailbot:aa:k" })).toBeUndefined();
+    expect(operatorLanguageForTurn({ agentId: "main", sessionKey: "agent:main:a2a:abc123" })).toBeUndefined();
+    registerOperatorCardFacts(() => ({}));
+    expect(operatorLanguageForTurn({ agentId: "main", sessionKey: "agent:main:main" })).toBeUndefined();
   });
 });
