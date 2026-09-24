@@ -28,6 +28,11 @@ import { listTools } from "./catalog.js";
  * Re-measured 2026-09-17 for `judge` (97d6b8f7b), added to both tables at once
  * in the same way: 34, 34 and 28 shared, every list unchanged. The commit that
  * added it did not run this lane, so the full battery before 0.3.248 found it.
+ *
+ * Re-measured 2026-09-24 for `permission_request` (planning/exec-approvals/
+ * agent-permission-modes.md, section 9), added to the mirror only, like
+ * `channel_inbound` and `connections` beside it: 35 in the mirror, one more
+ * only-mirror name, every other count and list unchanged.
  */
 
 function measure() {
@@ -54,9 +59,17 @@ function measure() {
 describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", () => {
   it("differs exactly as measured", () => {
     expect(measure()).toEqual({
-      mirrorCount: 34,
+      mirrorCount: 35,
       coreCount: 34,
-      onlyMirror: ["channel_inbound", "channel_pairing", "connections", "oc_pdf", "oc_resource_status", "teammate"],
+      onlyMirror: [
+        "channel_inbound",
+        "channel_pairing",
+        "connections",
+        "oc_pdf",
+        "oc_resource_status",
+        "permission_request",
+        "teammate",
+      ],
       onlyCore: ["apply_patch", "memory_search", "memory_get", "sessions_send", "agent_chat", "sessions_yield"],
       sharedCount: 28,
       sameDescription: ["read", "write"],
