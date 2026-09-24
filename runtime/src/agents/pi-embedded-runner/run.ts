@@ -24,6 +24,7 @@ import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
+import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolveEasyCodingAgentDir } from "../agent-paths.js";
 import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
@@ -1611,7 +1612,11 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   disableTools: params.disableTools,
                   provider,
                   modelId,
-                  model: applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
+                  // Priced for the account serving THIS attempt, so a failover
+                  // onto another account is priced as that account.
+                  model: applyAccountPlanCost(applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo), apiKeyInfo, {
+                    store: authStore,
+                  }),
                   authProfileId: lastProfileId,
                   credentialType,
                   authProfileIdSource:

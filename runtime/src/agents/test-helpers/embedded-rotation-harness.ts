@@ -104,6 +104,17 @@ export const computeBackoffMock = vi.fn(
 );
 export const sleepWithAbortMock = vi.fn(async (_ms: number, _abortSignal?: AbortSignal) => undefined);
 
+/**
+ * The listed cost the mocked model resolution gives every model, read at each
+ * resolution. Zero unless a suite sets it: a suite that checks how a turn is
+ * priced (the account-plan cost seam) needs a model that costs something, and
+ * restores `{ ...ZERO_MODEL_COST }` after.
+ */
+export const ZERO_MODEL_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
+export const harnessModelCost: { input: number; output: number; cacheRead: number; cacheWrite: number } = {
+  ...ZERO_MODEL_COST,
+};
+
 /** Install the module mocks the runner needs; call after `vi.resetModules()`. */
 export const installRunEmbeddedMocks = () => {
   vi.doMock("../../plugins/hook-runner-global.js", () => ({
@@ -128,7 +139,7 @@ export const installRunEmbeddedMocks = () => {
         baseUrl: provider === "github-copilot" ? "https://api.copilot.example" : "https://example.com",
         reasoning: false,
         input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        cost: { ...harnessModelCost },
         contextWindow: 16_000,
         maxTokens: 2048,
       },
