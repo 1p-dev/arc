@@ -36,6 +36,20 @@ export type SessionStdin = {
  */
 export type RemoteSessionKill = () => Promise<{ ok: boolean; message?: string }>;
 
+/**
+ * Why a run ended when the runtime, not the command, decided it: the memory
+ * guard, a timeout, a cancel, or a signal from outside.
+ *
+ * `reason` is the sentence exec already gives a foreground result, without the
+ * command's output. A background run is only ever reported through `process`,
+ * and without this it could say no more than the signal the tree kill sent
+ * (SIGTERM, whoever asked for it).
+ */
+export type ProcessExitFailure = {
+  kind: string;
+  reason: string;
+};
+
 export interface ProcessSession {
   id: string;
   command: string;
@@ -60,6 +74,8 @@ export interface ProcessSession {
   tail: string;
   exitCode?: number | null;
   exitSignal?: NodeJS.Signals | number | null;
+  /** Set when the runtime classified the exit as a failure it can explain. */
+  exitFailure?: ProcessExitFailure;
   exited: boolean;
   truncated: boolean;
   backgrounded: boolean;
@@ -89,6 +105,7 @@ export interface FinishedSession {
   status: ProcessStatus;
   exitCode?: number | null;
   exitSignal?: NodeJS.Signals | number | null;
+  exitFailure?: ProcessExitFailure;
   aggregated: string;
   tail: string;
   truncated: boolean;
@@ -200,10 +217,16 @@ export function markExited(
   exitCode: number | null,
   exitSignal: NodeJS.Signals | number | null,
   status: ProcessStatus,
+  exitFailure?: ProcessExitFailure,
 ) {
   session.exited = true;
   session.exitCode = exitCode;
   session.exitSignal = exitSignal;
+  // Only ever set, never cleared: `process poll` marks an exited session again
+  // from its code and signal alone, and must not erase the reason exec gave.
+  if (exitFailure) {
+    session.exitFailure = exitFailure;
+  }
   session.tail = tail(session.aggregated, 2000);
   moveToFinished(session, status);
 }
@@ -261,6 +284,7 @@ function moveToFinished(session: ProcessSession, status: ProcessStatus) {
     status,
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
+    exitFailure: session.exitFailure,
     aggregated: session.aggregated,
     tail: session.tail,
     truncated: session.truncated,

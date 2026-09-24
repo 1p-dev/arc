@@ -129,6 +129,29 @@ function resolvePollWaitMs(value: unknown) {
   return 0;
 }
 
+type ProcessExitRecord = Pick<ProcessSession, "exitCode" | "exitSignal" | "exitFailure">;
+
+/**
+ * The last line of a poll on a run that has ended. The signal alone says
+ * nothing about who sent it: the runtime's own tree kill sends SIGTERM first
+ * for the memory guard, a timeout and a cancel alike. So when exec explained
+ * the exit, the explanation follows the signal.
+ */
+function describeProcessExit(record: ProcessExitRecord): string {
+  const ended = `Process exited with ${
+    record.exitSignal ? `signal ${record.exitSignal}` : `code ${record.exitCode ?? 0}`
+  }.`;
+  const reason = record.exitFailure?.reason.trim();
+  return reason ? `${ended} ${reason}` : ended;
+}
+
+function processExitFailureDetails(record: ProcessExitRecord) {
+  return {
+    ...(record.exitSignal ? { exitSignal: record.exitSignal } : {}),
+    ...(record.exitFailure ? { failureKind: record.exitFailure.kind, reason: record.exitFailure.reason } : {}),
+  };
+}
+
 function failText(text: string): AgentToolResult<unknown> {
   return {
     content: [
@@ -450,17 +473,14 @@ export function createProcessTool(
                     text:
                       (scopedFinished.tail ||
                         `(no output recorded${scopedFinished.truncated ? " — truncated to cap" : ""})`) +
-                      `\n\nProcess exited with ${
-                        scopedFinished.exitSignal
-                          ? `signal ${scopedFinished.exitSignal}`
-                          : `code ${scopedFinished.exitCode ?? 0}`
-                      }.`,
+                      `\n\n${describeProcessExit(scopedFinished)}`,
                   },
                 ],
                 details: {
                   status: scopedFinished.status === "completed" ? "completed" : "failed",
                   sessionId: params.sessionId,
                   exitCode: scopedFinished.exitCode ?? undefined,
+                  ...processExitFailureDetails(scopedFinished),
                   aggregated: scopedFinished.aggregated,
                   name: deriveSessionName(scopedFinished.command),
                 },
@@ -483,11 +503,16 @@ export function createProcessTool(
           const exited = scopedSession.exited;
           const exitCode = scopedSession.exitCode ?? 0;
           const exitSignal = scopedSession.exitSignal ?? undefined;
+          const exitedCleanly = exitCode === 0 && exitSignal == null && !scopedSession.exitFailure;
           if (exited) {
-            const status = exitCode === 0 && exitSignal == null ? "completed" : "failed";
-            markExited(scopedSession, scopedSession.exitCode ?? null, scopedSession.exitSignal ?? null, status);
+            markExited(
+              scopedSession,
+              scopedSession.exitCode ?? null,
+              scopedSession.exitSignal ?? null,
+              exitedCleanly ? "completed" : "failed",
+            );
           }
-          const status = exited ? (exitCode === 0 && exitSignal == null ? "completed" : "failed") : "running";
+          const status = exited ? (exitedCleanly ? "completed" : "failed") : "running";
           const output = [stdout.trimEnd(), stderr.trimEnd()].filter(Boolean).join("\n").trim();
           const hasNewOutput = output.length > 0;
           const retryInMs = exited ? undefined : recordPollRetrySuggestion(params.sessionId, hasNewOutput);
@@ -500,15 +525,16 @@ export function createProcessTool(
                 type: "text",
                 text:
                   (output || "(no new output)") +
-                  (exited
-                    ? `\n\nProcess exited with ${exitSignal ? `signal ${exitSignal}` : `code ${exitCode}`}.`
-                    : "\n\nProcess still running."),
+                  (exited ? `\n\n${describeProcessExit(scopedSession)}` : "\n\nProcess still running."),
               },
             ],
             details: {
               status,
               sessionId: params.sessionId,
-              exitCode: exited ? exitCode : undefined,
+              // A run the runtime stopped has no exit code, and reporting the
+              // missing one as 0 read as a clean exit.
+              exitCode: exited ? (scopedSession.exitCode ?? undefined) : undefined,
+              ...(exited ? processExitFailureDetails(scopedSession) : {}),
               aggregated: scopedSession.aggregated,
               name: deriveSessionName(scopedSession.command),
               ...(typeof retryInMs === "number" ? { retryInMs } : {}),
