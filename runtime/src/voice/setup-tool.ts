@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
+import { isNarrationModelAlias, VOICE_SPEECH_MODELS } from "../canon/voice-speech-models.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
@@ -30,12 +31,12 @@ type VoiceProviderDefaults = {
 
 const PROVIDER_DEFAULTS: Record<"elevenlabs" | "openai", VoiceProviderDefaults> = {
   elevenlabs: {
-    sttModel: "scribe_v2_realtime",
-    ttsModel: "eleven_flash_v2_5",
+    sttModel: VOICE_SPEECH_MODELS.elevenlabs.stt,
+    ttsModel: VOICE_SPEECH_MODELS.elevenlabs.reply,
   },
   openai: {
-    sttModel: "gpt-4o-mini-transcribe",
-    ttsModel: "gpt-4o-mini-tts",
+    sttModel: VOICE_SPEECH_MODELS.openai.stt,
+    ttsModel: VOICE_SPEECH_MODELS.openai.reply,
     ttsVoiceId: "alloy",
     ttsVoiceName: "Alloy",
   },
@@ -374,6 +375,10 @@ const VoiceSetupInput = {
     ttsModel: { type: "string" },
     ttsInstructions: { type: "string" },
     ttsSpeed: { type: "number", description: "TTS speed (0.7-1.2). set_voice only." },
+    narrationModel: {
+      type: "string",
+      description: `Model id audio_say renders with for model "narration", on the agent's own provider. set_voice only; no provider needed. Unset: ${VOICE_SPEECH_MODELS.elevenlabs.narration} on ElevenLabs.`,
+    },
   },
 } as const;
 
@@ -468,6 +473,16 @@ export function createVoiceCredentialSaveTool(
                 `No ${provider} credential is connected. Link and validate a captured credential first.`,
               );
             }
+            // Stored as given, like ttsModel: the provider refuses an id it does
+            // not know when audio_say renders. Only the alias itself is refused,
+            // because a stored "narration" would name no model at all.
+            const narrationModel = typeof params.narrationModel === "string" ? params.narrationModel.trim() : "";
+            if (isNarrationModelAlias(narrationModel)) {
+              return fail(
+                "invalid_model",
+                `narrationModel must be a model id such as ${VOICE_SPEECH_MODELS.elevenlabs.narration}, not the alias itself.`,
+              );
+            }
             const rawVoiceId = typeof params.ttsVoiceId === "string" ? params.ttsVoiceId.trim() : "";
             // OpenAI's built-in IDs are lowercase names. ElevenLabs IDs are
             // opaque and case-sensitive, so never normalise those values.
@@ -493,6 +508,7 @@ export function createVoiceCredentialSaveTool(
               ttsModel: (params.ttsModel as string | undefined) || defaults?.ttsModel,
               ttsInstructions: params.ttsInstructions as string | undefined,
               ttsSpeed: params.ttsSpeed != null ? Number(params.ttsSpeed) : undefined,
+              narrationModel: narrationModel || undefined,
             });
             return ok({ agentId, config });
           }

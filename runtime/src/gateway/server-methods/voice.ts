@@ -1,4 +1,5 @@
 import { resolveEasyStateDir } from "../../canon/paths.js";
+import { defaultVoiceSpeechModel } from "../../canon/voice-speech-models.js";
 /**
  * The voice chunk's runtime methods.
  *
@@ -97,13 +98,7 @@ function inferConfiguredVoiceProvider(
 }
 
 function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | undefined {
-  if (provider === "openai") {
-    return kind === "stt" ? "gpt-4o-mini-transcribe" : "gpt-4o-mini-tts";
-  }
-  if (provider === "elevenlabs") {
-    return kind === "stt" ? "scribe_v2_realtime" : "eleven_flash_v2_5";
-  }
-  return undefined;
+  return defaultVoiceSpeechModel(provider, kind === "stt" ? "stt" : "reply");
 }
 
 /**

@@ -101,6 +101,10 @@ export type AgentVoiceConfig = {
   ttsVoiceName?: string;
   ttsInstructions?: string;
   ttsSpeed?: number;
+  /** The model `audio_say` uses for `model: "narration"`, on `ttsProvider`. */
+  narrationModel?: string;
+  /** The ElevenLabs stability (0 to 1) `audio_say` sends for `model: "narration"` when the call sets none. */
+  narrationStability?: number;
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;

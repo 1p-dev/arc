@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Doubled at the modules the tool imports, not at a seam: it is runtime code
  * now and reaches workspaces, domain events and the voice modules directly.
  */
+import { VOICE_SPEECH_MODELS } from "../canon/voice-speech-models.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 
 const { ws, files, manager, events, config, credentials } = vi.hoisted(() => ({
@@ -168,11 +169,11 @@ describe("which provider, voice and model it picks", () => {
     });
   });
 
-  it("falls back to the provider's house voice and model", async () => {
+  it("falls back to the provider's house voice and reply model", async () => {
     stubFetch();
     expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
       voiceId: "21m00Tcm4TlvDq8ikWAM",
-      model: "eleven_turbo_v2_5",
+      model: VOICE_SPEECH_MODELS.elevenlabs.reply,
     });
     expect(await run({ text: "hi", provider: "openai" })).toMatchObject({
       voiceId: "alloy",
@@ -212,6 +213,72 @@ describe("which provider, voice and model it picks", () => {
   });
 });
 
+describe("which model it renders with (#802)", () => {
+  // The order: an explicit model id, then the narration alias (the agent's
+  // narrationModel, else the provider's narration default), then the agent's
+  // ttsModel, then the provider's reply default. Stored values are
+  // provider-specific and count only on the agent's own provider.
+  const stored = {
+    ttsProvider: "elevenlabs",
+    ttsVoiceId: "stored-voice",
+    ttsModel: "stored-reply-model",
+    narrationModel: "stored-narration-model",
+  };
+
+  beforeEach(() => {
+    credentials.listVoiceCredentials.mockReturnValue([{ provider: "elevenlabs" }, { provider: "openai" }]);
+  });
+
+  it("walks explicit id > narration alias > agent ttsModel > reply default", async () => {
+    stubFetch();
+    config.getAgentVoiceConfig.mockReturnValue(stored);
+    expect(await run({ text: "hi", model: "eleven_multilingual_v2" })).toMatchObject({
+      model: "eleven_multilingual_v2",
+    });
+    expect(await run({ text: "hi", model: "narration" })).toMatchObject({ model: "stored-narration-model" });
+    expect(await run({ text: "hi" })).toMatchObject({ model: "stored-reply-model" });
+    config.getAgentVoiceConfig.mockReturnValue(null);
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
+      model: VOICE_SPEECH_MODELS.elevenlabs.reply,
+    });
+  });
+
+  it("sends the resolved narration model, never the alias", async () => {
+    const fetchMock = stubFetch();
+    config.getAgentVoiceConfig.mockReturnValue({ ...stored, narrationModel: undefined });
+    const result = await run({ text: "[whispers] Not a word.", model: " Narration " });
+    expect(result).toMatchObject({ model: VOICE_SPEECH_MODELS.elevenlabs.narration, voiceId: "stored-voice" });
+    expect(JSON.parse(textFromUnknown(fetchMock.mock.calls[0][1]!.body))).toEqual({
+      text: "[whispers] Not a word.",
+      model_id: VOICE_SPEECH_MODELS.elevenlabs.narration,
+    });
+  });
+
+  it("keeps an ElevenLabs narration model off OpenAI", async () => {
+    stubFetch();
+    config.getAgentVoiceConfig.mockReturnValue(stored);
+    expect(await run({ text: "hi", provider: "openai", model: "narration" })).toMatchObject({
+      provider: "openai",
+      model: VOICE_SPEECH_MODELS.openai.narration,
+    });
+  });
+
+  it("tells the agent the order it will actually get", () => {
+    // The description named Turbo while every configured agent rendered on the
+    // Flash that voice_setup stores. It now names the real order.
+    const tool = createAudioSayTool({ agentId: "main" });
+    const props = tool.parameters.properties;
+    expect(props.model.description).toContain('"narration"');
+    expect(props.model.description).toContain("ttsModel from voice setup");
+    expect(props.model.description).toContain(VOICE_SPEECH_MODELS.elevenlabs.reply);
+    expect(props.model.description).toContain(VOICE_SPEECH_MODELS.elevenlabs.narration);
+    expect(props.model.description).not.toContain("turbo");
+    expect(props.text.description).not.toMatch(/short|sentence or two/i);
+    expect(tool.description).toContain('model: "narration"');
+    expect(tool.description).toMatch(/narration or voiceover/);
+  });
+});
+
 describe("the provider requests", () => {
   it("calls ElevenLabs with the voice in the path and the key in its own header", async () => {
     const fetchMock = stubFetch();
@@ -223,7 +290,7 @@ describe("the provider requests", () => {
     expect(headers.Authorization).toBeUndefined();
     expect(JSON.parse(textFromUnknown(init!.body))).toEqual({
       text: "hello there",
-      model_id: "eleven_turbo_v2_5",
+      model_id: VOICE_SPEECH_MODELS.elevenlabs.reply,
     });
   });
 

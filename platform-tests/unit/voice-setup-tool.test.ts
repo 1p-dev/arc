@@ -30,6 +30,7 @@ vi.mock("../../runtime/src/voice/config.js", () => ({
   setAgentVoiceConfig,
 }));
 
+import { VOICE_SPEECH_MODELS } from "../../runtime/src/canon/voice-speech-models.js";
 import { createVoiceCredentialSaveTool } from "../../runtime/src/voice/setup-tool.js";
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
@@ -171,7 +172,44 @@ describe("voice_setup", () => {
       sttProvider: "elevenlabs",
       ttsProvider: "elevenlabs",
       ttsVoiceId: "AbC123VoiceId",
+      // The fast reply model, which is what audio_say renders with by default.
+      ttsModel: VOICE_SPEECH_MODELS.elevenlabs.reply,
     }));
+  });
+
+  it("stores a narration model on its own, without a provider, as given", async () => {
+    // Like ttsModel, the id is not checked against a list: ElevenLabs refuses
+    // an id it does not know when audio_say renders, and says so.
+    await expect(run({
+      action: "set_voice",
+      agentId: "main",
+      narrationModel: " eleven_v4_whatever ",
+    })).resolves.toMatchObject({ agentId: "main" });
+
+    expect(setAgentVoiceConfig).toHaveBeenCalledWith("main", expect.objectContaining({
+      narrationModel: "eleven_v4_whatever",
+    }));
+    const patch = setAgentVoiceConfig.mock.calls[0][1] as Record<string, unknown>;
+    // Setting it touches nothing else the agent already has.
+    expect(patch.ttsProvider).toBeUndefined();
+    expect(patch.ttsModel).toBeUndefined();
+    expect(patch.ttsVoiceId).toBeUndefined();
+  });
+
+  it("refuses the narration alias as a stored narration model", async () => {
+    await expect(run({
+      action: "set_voice",
+      agentId: "main",
+      narrationModel: "Narration",
+    })).resolves.toMatchObject({ error: "invalid_model" });
+    expect(setAgentVoiceConfig).not.toHaveBeenCalled();
+  });
+
+  it("describes narrationModel with the real narration default", () => {
+    const tool = createVoiceCredentialSaveTool({ linkCredential });
+    expect(tool.parameters.properties.narrationModel.description).toContain(
+      VOICE_SPEECH_MODELS.elevenlabs.narration,
+    );
   });
 
   it("requires an ElevenLabs voice ID when switching providers", async () => {
