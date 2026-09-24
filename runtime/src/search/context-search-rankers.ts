@@ -426,11 +426,6 @@ export function selectShown(
 
 export const RAW_FALLBACK_LINE = "Unranked full list: the same call with raw: true.";
 
-/** The one line a result set carries when it shows a Fold hit: raw mode's
- *  rule (operator ruling 2026-09-12), in the same words. */
-export const RANKED_FOLD_NOTE =
-  "Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.";
-
 export type RankedRow = {
   probability: number;
   kind: string;
@@ -456,7 +451,7 @@ export function renderRankedResult(params: {
   model: string;
   latencyMs: number;
   rows: readonly RankedRow[];
-  /** Lines after the list: the roots, the Fold note, what was not searched. */
+  /** Lines after the list: an unresolved Fold root, what was not searched. */
   notes: readonly string[];
 }): string {
   const { candidateCount, rows } = params;

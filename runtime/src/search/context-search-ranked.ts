@@ -26,7 +26,6 @@ import {
   assignCandidateKeys,
   buildRankedSearchLog,
   joinRankerScores,
-  RANKED_FOLD_NOTE,
   RANKED_PER_SOURCE_CAP,
   RANKED_TOTAL_BUDGET,
   RANKER_THRESHOLDS,
@@ -338,11 +337,11 @@ export async function handleRankedSearch(
     label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
   }));
 
+  // No "Fold hits are index summaries" line here, unlike raw mode: a ranked
+  // row is a pointer the agent opens anyway, and the line would cost tokens on
+  // every search (coordinator ruling, 2026-09-24).
   const notes: string[] = [];
   const shownFold = shown.filter(({ candidate }) => candidate.source.startsWith("fold:"));
-  if (shownFold.length > 0) {
-    notes.push(RANKED_FOLD_NOTE);
-  }
   const unrooted = [
     ...new Set(
       shownFold.flatMap(({ candidate }) =>

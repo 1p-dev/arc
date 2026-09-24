@@ -299,15 +299,13 @@ beforeEach(() => {
     { name: "telegram_send", source: "plugin", description: "Send a message through the Telegram bot." },
     { name: "transcribe", source: "openclaw", description: "Turn an audio file into text." },
   ]);
-  stubs.searchToolsets
-    .mockReset()
-    .mockReturnValue([
-      {
-        id: "channels",
-        tools: ["telegram_send", "telegram_edit", "whatsapp_send"],
-        description: "Messaging channel tools.",
-      },
-    ]);
+  stubs.searchToolsets.mockReset().mockReturnValue([
+    {
+      id: "channels",
+      tools: ["telegram_send", "telegram_edit", "whatsapp_send"],
+      description: "Messaging channel tools.",
+    },
+  ]);
   stubs.searchFlows.mockReset().mockReturnValue([]);
   stubs.searchFlowRuntime.mockReset().mockResolvedValue([]);
   stubs.searchForgeTemplates.mockReset().mockResolvedValue([
@@ -548,13 +546,15 @@ describe("a ranked search", () => {
         "0.60  tool                    transcribe                    Turn an audio file into text.",
         "0.55  job                     job:job-17                    Telegram onboarding [active]",
         "",
-        "Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.",
-        "",
         "Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)",
         "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
     );
+
+    // Raw mode's "Fold hits are index summaries" line stays out of ranked
+    // output: the rows are pointers the agent opens anyway.
+    expect(out).not.toContain("index summaries");
 
     // The ranker saw the brief and nothing else. Each thing once: the skill
     // found by the catalogue, the index and as its SKILL.md in Fold is the
