@@ -113,7 +113,7 @@ export type NodeStreamCut = {
  * than resuming inside it. Overlapping one line is the honest side to err on:
  * the alternative silently drops the half the result never showed.
  */
-function linesConsumedBy(text: string): number {
+export function linesConsumedBy(text: string): number {
   let lines = 0;
   let at = text.indexOf("\n");
   while (at !== -1) {

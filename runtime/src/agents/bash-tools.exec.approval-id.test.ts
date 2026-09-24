@@ -536,6 +536,59 @@ describe("exec approvals", () => {
   });
 
   /**
+   * #791. An approved command never returns a tool result, so this follow-up
+   * is the only copy of its output the model sees. It used to be the last 400
+   * characters with every newline flattened to a space, and nothing said so: a
+   * five-line `echo "BOOT: ..."; ps ... | head -5` on mai arrived starting
+   * mid-line, four times, with its first line gone.
+   */
+  async function runApprovedGatewayCommand(command: string) {
+    mockAcceptedApprovalFlow({});
+    const tool = createExecTool({
+      attended: true,
+      host: "gateway",
+      ask: "always",
+      approvalRunningNoticeMs: 0,
+      sessionKey: "agent:main:main",
+      elevated: { enabled: true, allowed: true, defaultLevel: "ask" },
+    });
+    const result = await tool.execute("call-gw-output", { command, workdir: process.cwd() });
+    expect(result.details.status).toBe("approval-pending");
+    await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 5_000, interval: 20 }).toBe(1);
+    const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as { input?: { text?: string } } | undefined;
+    return delivered?.input?.text ?? "";
+  }
+
+  it("shows an approved command's output from its first line, with its lines intact", async () => {
+    const text = await runApprovedGatewayCommand("printf 'BOOT: first line\\n'; seq 1 150");
+
+    expect(text).toContain("Command output:\nBOOT: first line\n1\n2\n3\n");
+    expect(text).toContain("\n149\n150");
+    expect(text).not.toContain("output truncated");
+  });
+
+  it("cuts a long approved output at the shown budget and names the process log that holds the rest", async () => {
+    // 28,893 characters: over the 20,000-character budget.
+    const text = await runApprovedGatewayCommand("seq 1 6000");
+
+    const marker = text.match(
+      /\[output truncated: showing first 20,000 of 28,893 chars; process log sessionId=(\S+) offset=(\d+) reads the rest \(offset and limit count lines, not chars\), retained for 30 min\]/,
+    );
+    expect(marker).not.toBeNull();
+    expect(text).toContain("Command output:\n1\n2\n3\n");
+    const [, sessionId, offset] = marker ?? [];
+    // The id is real: the run is in the registry, whole, and the offset
+    // resumes at the first line the follow-up did not show in full.
+    const { getFinishedSession } = await import("./bash-process-registry.js");
+    const finished = getFinishedSession(sessionId ?? "");
+    expect(finished?.aggregated.length).toBe(28_893);
+    const lines = finished?.aggregated.split("\n") ?? [];
+    const shownLines = lines.slice(0, Number(offset));
+    expect(text).toContain(`Command output:\n${shownLines.join("\n")}\n`);
+    expect(text).not.toContain(`\n${lines[Number(offset) + 1]}\n`);
+  });
+
+  /**
    * Finding 2 of the 0.3.206 integration probe. The card an operator came back
    * to read `Command not run` with its buttons gone -- byte-identical to a deny
    * they had made themselves -- because the runtime stamped a timeout as

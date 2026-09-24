@@ -24,7 +24,8 @@ import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { logInfo } from "../logger.js";
 import { checkAgentExecProcessInspection, findVaultReferenceOccurrences } from "../vault/agent-exec-use.js";
-import { markBackgrounded, tail } from "./bash-process-registry.js";
+import { markBackgrounded, resolveSessionRetainMs } from "./bash-process-registry.js";
+import { renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
   buildExecApprovalTurnSourceContext,
@@ -42,12 +43,7 @@ import {
   resolveExecHostApprovalContext,
   sendExecApprovalFollowupResult,
 } from "./bash-tools.exec-host-shared.js";
-import {
-  DEFAULT_NOTIFY_TAIL_CHARS,
-  createApprovalSlug,
-  normalizeNotifyOutput,
-  runExecProcess,
-} from "./bash-tools.exec-runtime.js";
+import { createApprovalSlug, runExecProcess } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
@@ -989,7 +985,14 @@ export async function processGatewayAllowlist(
       markBackgrounded(run.session);
 
       const processOutcome = await run.promise;
-      const output = normalizeNotifyOutput(tail(processOutcome.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS));
+      // From the session, not the outcome: the outcome's copy is trimmed, and
+      // the line offset in the marker has to land in the text `process log`
+      // pages, which is this one.
+      const output = renderApprovedRunOutput({
+        text: run.session.aggregated,
+        page: { sessionId: run.session.id, retainMs: resolveSessionRetainMs(run.session) },
+        startDropped: run.session.truncated,
+      });
       const exitCode = processOutcome.exitCode ?? undefined;
       await sendExecApprovalFollowupResult(
         followupTarget,
