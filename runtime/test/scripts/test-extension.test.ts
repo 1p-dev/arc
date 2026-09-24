@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -16,6 +17,25 @@ function readPlan(args: string[], cwd = process.cwd()) {
     encoding: "utf8",
   });
   return JSON.parse(stdout) as ReturnType<typeof resolveExtensionTestPlan>;
+}
+
+/** An extension with no test files, found on disk, so the case never pins one that gains tests. */
+function extensionWithoutTests(): string {
+  const hasTest = (dir: string): boolean =>
+    fs
+      .readdirSync(dir, { withFileTypes: true })
+      .some((entry) =>
+        entry.isDirectory()
+          ? entry.name !== "node_modules" && hasTest(path.join(dir, entry.name))
+          : /\.test\.tsx?$/.test(entry.name),
+      );
+  const id = listAvailableExtensionIds().find(
+    (candidate) => !hasTest(path.join(process.cwd(), "extensions", candidate)),
+  );
+  if (!id) {
+    throw new Error("every extension has tests, so there is none to exercise the no-tests path");
+  }
+  return id;
 }
 
 function runScript(args: string[], cwd = process.cwd()) {
@@ -88,16 +108,18 @@ describe("scripts/test-extension.mjs", () => {
   });
 
   it("dry-run still reports a plan for extensions without tests", () => {
-    const plan = readPlan(["copilot-proxy"]);
+    const extensionId = extensionWithoutTests();
+    const plan = readPlan([extensionId]);
 
-    expect(plan.extensionId).toBe("copilot-proxy");
+    expect(plan.extensionId).toBe(extensionId);
     expect(plan.testFiles).toEqual([]);
   });
 
   it("treats extensions without tests as a no-op by default", () => {
-    const stdout = runScript(["copilot-proxy"]);
+    const extensionId = extensionWithoutTests();
+    const stdout = runScript([extensionId]);
 
-    expect(stdout).toContain("No tests found for extensions/copilot-proxy.");
+    expect(stdout).toContain(`No tests found for extensions/${extensionId}.`);
     expect(stdout).toContain("Skipping.");
   });
 });

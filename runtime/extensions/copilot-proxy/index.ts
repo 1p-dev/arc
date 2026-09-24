@@ -4,21 +4,6 @@ const DEFAULT_BASE_URL = "http://localhost:3000/v1";
 const DEFAULT_API_KEY = "n/a";
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 8192;
-const DEFAULT_MODEL_IDS = [
-  "gpt-5.2",
-  "gpt-5.2-codex",
-  "gpt-5.1",
-  "gpt-5.1-codex",
-  "gpt-5.1-codex-max",
-  "gpt-5-mini",
-  "claude-opus-4.6",
-  "claude-opus-4.5",
-  "claude-sonnet-4.5",
-  "claude-haiku-4.5",
-  "gemini-3-pro",
-  "gemini-3-flash",
-  "grok-code-fast-1",
-] as const;
 
 function normalizeBaseUrl(value: string): string {
   const trimmed = value.trim();
@@ -88,17 +73,19 @@ export default definePluginEntry({
               validate: validateBaseUrl,
             });
 
+            // No ids are suggested: the proxy is the operator's own, and the
+            // models it serves depend on their Copilot plan and VS Code.
             const modelInput = await ctx.prompter.text({
-              message: "Model IDs (comma-separated)",
-              initialValue: DEFAULT_MODEL_IDS.join(", "),
+              message: "Model IDs (comma-separated), as your Copilot Proxy lists them",
+              placeholder: "<model id>, <model id>",
               validate: (value: string) =>
                 parseModelIds(value).length > 0 ? undefined : "Enter at least one model id",
             });
 
             const baseUrl = normalizeBaseUrl(baseUrlInput);
             const modelIds = parseModelIds(modelInput);
-            const defaultModelId = modelIds[0] ?? DEFAULT_MODEL_IDS[0];
-            const defaultModelRef = `copilot-proxy/${defaultModelId}`;
+            // The prompt refuses an empty list, so the first id is the operator's own pick.
+            const defaultModelRef = modelIds[0] ? `copilot-proxy/${modelIds[0]}` : undefined;
 
             return {
               profiles: [
@@ -129,7 +116,7 @@ export default definePluginEntry({
                   },
                 },
               },
-              defaultModel: defaultModelRef,
+              ...(defaultModelRef ? { defaultModel: defaultModelRef } : {}),
               notes: [
                 "Start the Copilot Proxy VS Code extension before using these models.",
                 "Copilot Proxy serves /v1/chat/completions; base URL must include /v1.",
