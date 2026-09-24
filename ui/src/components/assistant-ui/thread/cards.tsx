@@ -1407,6 +1407,10 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   // has not read the notice yet. The conversation is intact.
   recoveryStopped:
     "The runtime kept restarting while it resumed this response, so it stopped resuming it automatically. The conversation is kept. Send a message to continue.",
+  // #813: the installation came back more than a day after the turn was cut
+  // short, so boot recovery started no turn.
+  resumeExpired:
+    "The installation was down for more than a day after this response was cut short, so it was not resumed automatically. The conversation is kept. Send a message to continue.",
 } as const;
 
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
@@ -1417,6 +1421,7 @@ const GATEWAY_RESTART_NOTICE_TEXT =
 
 function gatewayInterruptionText(data: Record<string, unknown> | undefined): string {
   if (data?.recoveryStopped === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStopped;
+  if (data?.resumeExpired === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumeExpired;
   const interruptedBy = data?.interruptedBy;
   // "restart" is reserved and not emitted yet -- only the abort path sets
   // "stop" today. Kept because the distinction is the point of the field, and

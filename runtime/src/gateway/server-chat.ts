@@ -695,9 +695,8 @@ export function createAgentEventHandler({
     sessionKey?: string;
     terminal: boolean;
     /**
-     * A run the shutdown drain aborted keeps its marker, so the next boot reads
-     * it and resumes the run. noteGatewayInterruptedRun clears it only where no
-     * boot will: an in-process restart, which keeps its instance id.
+     * A run the shutdown drain aborted keeps its marker, so the next start
+     * reads it and resumes the run, unless it is more than a day old (#813).
      */
     keepMarker?: boolean;
   }) => {

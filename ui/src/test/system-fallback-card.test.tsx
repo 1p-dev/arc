@@ -398,6 +398,16 @@ describe("a turn the installation took away", () => {
     expect(screen.queryByText(/the agent is aware/)).not.toBeInTheDocument();
   });
 
+  // #813: the installation came back more than a day later, so recovery
+  // started no turn and the agent has not seen the notice either.
+  it("says a response cut short more than a day ago was not resumed", () => {
+    interruption({ restartCount: 1, resumeExpired: true });
+
+    expect(screen.getByText(/was not resumed automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/Send a message to continue/)).toBeInTheDocument();
+    expect(screen.queryByText(/the agent is aware/)).not.toBeInTheDocument();
+  });
+
   // The server's model-facing text is replaced either way -- that is
   // pre-existing behaviour and the branch must not have leaked it back.
   it("never shows the model-facing text", () => {

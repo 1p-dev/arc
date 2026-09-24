@@ -267,10 +267,14 @@ describe("gateway session input startup order", () => {
     const contextAt = source.lastIndexOf("setFallbackGatewayContextResolver(() => gatewayRequestContext);");
     const recoveryAt = source.indexOf("const restartRecovery = await recoverInterruptedRuns({");
     const startAt = source.indexOf("sessionInputService.start();");
+    // #813: a new instance id before anything can start a run, an in-process
+    // restart included, or the sweep reads a cut-short turn as current.
+    const instanceAt = source.indexOf("  beginGatewayInstance();");
 
-    for (const position of [constructAt, connectionAt, listenerAt, contextAt, recoveryAt, startAt]) {
+    for (const position of [instanceAt, constructAt, connectionAt, listenerAt, contextAt, recoveryAt, startAt]) {
       expect(position).toBeGreaterThanOrEqual(0);
     }
+    expect(instanceAt).toBeLessThan(constructAt);
     expect(constructAt).toBeLessThan(connectionAt);
     expect(connectionAt).toBeLessThan(listenerAt);
     expect(listenerAt).toBeLessThan(contextAt);

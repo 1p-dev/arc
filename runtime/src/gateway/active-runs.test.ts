@@ -13,6 +13,7 @@ const systemEntryMocks = vi.hoisted(() => ({
 vi.mock("./system-entry.js", () => systemEntryMocks);
 
 import {
+  beginGatewayInstance,
   countActiveAgentsForInstance,
   noteGatewayInterruptedRun,
   isGatewayRestartRecoveryRunSuperseded,
@@ -23,6 +24,11 @@ import {
   registerGatewayRestartRecoveryRun,
   surfaceInterruptedRun,
 } from "./active-runs.js";
+
+// Fixtures sit at the time the file loads: boot recovery ignores a marker
+// older than a day (#813), and a fixed epoch timestamp would be.
+const NOW = Date.now();
+const HOUR_MS = 60 * 60 * 1000;
 
 let stateDir: string;
 let previousStateDir: string | undefined;
@@ -48,7 +54,7 @@ function seedInterruptedRun(sessionKey: string): void {
       sessionKey,
       runId: "interrupted-run",
       instanceId: "previous-gateway",
-      startedAt: 123,
+      startedAt: NOW + 123,
     },
   ]);
 }
@@ -110,19 +116,19 @@ describe("gateway restart notices", () => {
         sessionKey: "agent:main:chat-a",
         runId: "interrupted-a",
         instanceId: "previous-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
       },
       {
         sessionKey: "agent:main:chat-a",
         runId: "older-a",
         instanceId: "previous-gateway",
-        startedAt: 100,
+        startedAt: NOW + 100,
       },
       {
         sessionKey: "agent:main:chat-b",
         runId: "interrupted-b",
         instanceId: "previous-gateway",
-        startedAt: 456,
+        startedAt: NOW + 456,
       },
     ]);
     const deliver = vi.fn((params: { idempotencyKey: string }) => ({
@@ -156,7 +162,7 @@ describe("gateway restart notices", () => {
           "actions, and continue the unfinished work.",
         data: {
           runId: "interrupted-a",
-          interruptedAt: 123,
+          interruptedAt: NOW + 123,
           restartId: "previous-gateway",
           restartCount: 1,
           rootRunId: "interrupted-a",
@@ -173,7 +179,7 @@ describe("gateway restart notices", () => {
         sessionKey: "agent:main:trusted",
         runId: "trusted-run",
         instanceId: "previous-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
         runAuthority: "owner",
       },
     ]);
@@ -207,7 +213,7 @@ describe("gateway restart notices", () => {
         sessionKey: "agent:main:malformed",
         runId: "malformed-run",
         instanceId: "previous-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
         runAuthority: "forged",
       },
     ]);
@@ -326,13 +332,13 @@ describe("gateway restart notices", () => {
         sessionKey: "agent:engram:sleep:general-mem:53ba1532",
         runId: "interrupted-sleep",
         instanceId: "previous-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
       },
       {
         sessionKey: "agent:main:chat-a",
         runId: "interrupted-chat",
         instanceId: "previous-gateway",
-        startedAt: 456,
+        startedAt: NOW + 456,
       },
     ]);
     const deliver = vi.fn((params: { sessionKey: string }) => ({
@@ -412,7 +418,7 @@ describe("gateway restart notices", () => {
         sessionKey: "agent:main:main",
         runId: "interrupted-run:gateway-restart:first-gateway",
         instanceId: "second-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
         recovery: "gateway-restart",
         recoveryRootRunId: "interrupted-run",
         recoveryRestartCount: 1,
@@ -452,7 +458,7 @@ describe("gateway restart notices", () => {
         sessionKey: "agent:main:main",
         runId: "interrupted-run:gateway-restart:second-gateway",
         instanceId: "third-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
         recovery: "gateway-restart",
         recoveryRootRunId: "interrupted-run",
         recoveryRestartCount: 2,
@@ -485,7 +491,7 @@ describe("gateway restart notices", () => {
         sessionKey,
         runId: "interrupted-run:gateway-restart:third-gateway",
         instanceId: "fourth-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
         recovery: "gateway-restart",
         recoveryRootRunId: "interrupted-run",
         recoveryRestartCount: 3,
@@ -514,7 +520,7 @@ describe("gateway restart notices", () => {
         sessionKey: "agent:main:main",
         runId: "interrupted-run:gateway-restart:third-gateway",
         instanceId: "fourth-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
         recovery: "gateway-restart",
         recoveryRootRunId: "interrupted-run",
         recoveryRestartCount: 3,
@@ -584,7 +590,7 @@ describe("gateway restart notices", () => {
         sessionKey: "agent:main:main",
         runId: "ordinary-run:gateway-restart",
         instanceId: "previous-gateway",
-        startedAt: 123,
+        startedAt: NOW + 123,
       },
     ]);
     const deliver = vi.fn(() => ({ deliveryId: "delivery", status: "queued" as const }));
@@ -699,11 +705,17 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([]);
   });
 
-  it("clears the marker once the notice lands for a restart, which may not be a new process", async () => {
-    // A restart can be in-process (EASY_NO_RESPAWN on Kubernetes), where the
-    // instance id does not change and no boot sweep will ever read the marker.
+  // #813: on Kubernetes a SIGUSR1 restart is in-process (EASY_NO_RESPAWN), and
+  // the process used to keep its instance id, so no boot sweep ever read the
+  // marker of a turn the restart cut short. The process-local supersession set
+  // survived too, so an operator message sent before the restart would have
+  // turned the resumed turn into a no-op.
+  it("resumes a turn an in-process restart cut short: each start is a new instance", async () => {
     const sessionKey = "agent:main:aa:video-work";
     markRunActive({ sessionKey, runId: "aborted-by-restart" });
+    const [{ instanceId: restartedInstanceId }] = readStoredRuns() as Array<{ instanceId: string }>;
+    // The operator wrote in this chat earlier in the same process.
+    prepareGatewayRestartRecoveryForOperatorTurn({ sessionKey, chatAbortControllers: new Map() });
 
     noteGatewayInterruptedRun({
       sessionKey,
@@ -713,8 +725,100 @@ describe("gateway restart notices", () => {
       resumeAtNextBoot: true,
     });
     await new Promise((resolve) => setImmediate(resolve));
+    expect(readStoredRuns()).toEqual([expect.objectContaining({ sessionKey, runId: "aborted-by-restart" })]);
 
+    beginGatewayInstance();
+    const deliver = vi.fn((_params: Parameters<RecoveryDelivery>[0]) => ({
+      deliveryId: "resume",
+      status: "queued" as const,
+    }));
+    const summary = await recoverWith(deliver);
+
+    expect(summary).toEqual({ found: 1, queued: 1, alreadyOwned: 0, suppressed: 0, failed: 0 });
+    const [queued] = deliver.mock.calls[0];
+    expect(queued.idempotencyKey).toBe(`aborted-by-restart:gateway-restart:${restartedInstanceId}`);
+    registerGatewayRestartRecoveryRun({
+      deliveryId: "resume",
+      sessionKey,
+      idempotencyKey: queued.idempotencyKey,
+      inputKind: "system",
+      payload: { version: 1, runDispatchId: queued.idempotencyKey, input: queued.input, consumeOnClaim: true },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      consumedOnClaim: true,
+    } as Parameters<typeof registerGatewayRestartRecoveryRun>[0]);
+    expect(isGatewayRestartRecoveryRunSuperseded(queued.idempotencyKey)).toBe(false);
+  });
+
+  // #813, operator ruling: a turn cut short more than a day before the boot is
+  // not resumed. Its transcript says so, and the next message continues it.
+  it("does not resume a turn interrupted more than 24 hours before the boot", async () => {
+    const sessionKey = "agent:main:main";
+    seedActiveRuns([
+      { sessionKey, runId: "interrupted-run", instanceId: "previous-gateway", startedAt: NOW - 25 * HOUR_MS },
+    ]);
+    const deliver = vi.fn(() => ({ deliveryId: "never", status: "queued" as const }));
+
+    const summary = await recoverWith(deliver);
+
+    expect(deliver).not.toHaveBeenCalled();
+    expect(summary).toEqual({ found: 1, queued: 0, alreadyOwned: 0, suppressed: 1, failed: 0 });
+    expect(systemEntryMocks.appendSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey,
+        type: "gateway-restart",
+        idempotencyKey: "interrupted-run:gateway-restart:previous-gateway",
+        data: expect.objectContaining({ resumeExpired: true }),
+      }),
+    );
     expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("keeps a too-old marker for the next boot when its notice cannot be written", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:main",
+        runId: "interrupted-run",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 25 * HOUR_MS,
+      },
+    ]);
+    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({ ok: false, error: "transcript unavailable" } as never);
+    const deliver = vi.fn(() => ({ deliveryId: "never", status: "queued" as const }));
+
+    const summary = await recoverWith(deliver);
+
+    expect(deliver).not.toHaveBeenCalled();
+    expect(summary.failed).toBe(1);
+    expect(readStoredRuns()).toHaveLength(1);
+  });
+
+  it("dates the interruption from the stop, not from the start of a long turn", async () => {
+    const sessionKey = "agent:main:aa:video-work";
+    markRunActive({ sessionKey, runId: "long-turn" });
+    // The turn has been running for more than a day when the stop lands.
+    const [marker] = readStoredRuns() as Array<Record<string, unknown>>;
+    fs.writeFileSync(
+      path.join(stateDir, "active-runs.json"),
+      JSON.stringify([{ ...marker, startedAt: NOW - 30 * HOUR_MS }]),
+    );
+
+    noteGatewayInterruptedRun({
+      sessionKey,
+      runId: "long-turn",
+      interruptedBy: "stop",
+      deliveredChars: 0,
+      resumeAtNextBoot: true,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    beginGatewayInstance();
+    const deliver = vi.fn(() => ({ deliveryId: "resume", status: "queued" as const }));
+    const summary = await recoverWith(deliver);
+
+    expect(summary.queued).toBe(1);
   });
 
   it("appends synchronously when surfaced before dispatch", () => {
