@@ -28,6 +28,11 @@ const LOGO_DIR = join(PUBLIC_DIR, "provider-logos");
 
 /** Providers that show initials on purpose. */
 const NO_LOGO: Record<string, string> = {
+  // AWS allows its Architecture Icons "to create architecture diagrams" and in
+  // materials such as whitepapers and presentations, not in a product's
+  // interface, and its trademark guidelines need written permission for any
+  // other use of the AWS Marks.
+  "amazon-bedrock": "AWS's terms do not cover its marks in a product interface",
   "copilot-proxy": "the operator's own local proxy, with no brand of its own",
   "easy-dev-fake": "a development fixture",
 };

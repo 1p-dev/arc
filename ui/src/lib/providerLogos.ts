@@ -88,7 +88,6 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   "opencode-go": OPENCODE,
   huggingface: file("huggingface.svg"),
   "github-copilot": file("github-copilot.svg"),
-  "amazon-bedrock": file("amazon-bedrock.svg"),
   "cloudflare-ai-gateway": file("cloudflare-ai-gateway.svg"),
   synthetic: file("synthetic.svg"),
   byteplus: BYTEPLUS,
