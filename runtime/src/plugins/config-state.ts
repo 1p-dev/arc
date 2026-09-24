@@ -279,6 +279,48 @@ export function isAlwaysAllowedBundledExtension(id: string): boolean {
   return ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS.includes(id);
 }
 
+/**
+ * The plugin settings that keep a plugin from loading, by the stable code a
+ * client reads and the reason the loader records (`PluginRecord.error` on a
+ * disabled record). `channels.status` reports the code on a channel whose
+ * plugin one of these keeps out (#760).
+ */
+const PLUGIN_GATE_REASONS = {
+  plugins_disabled: "plugins disabled",
+  denylist: "blocked by denylist",
+  disabled_in_config: "disabled in config",
+  not_in_allowlist: "not in allowlist",
+} as const;
+
+export type PluginGateCode = keyof typeof PLUGIN_GATE_REASONS;
+
+/** The gate code for a disabled plugin's recorded reason; undefined for any
+ *  other reason (disabled by default, overridden, a memory slot). */
+export function pluginGateCode(reason: string | undefined): PluginGateCode | undefined {
+  for (const [code, text] of Object.entries(PLUGIN_GATE_REASONS)) {
+    if (reason === text) {
+      return code as PluginGateCode;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The channel whose `channels.<id>.enabled: true` lifts this gate, or null when
+ * setting up the channel cannot: only a bundled channel plugin kept out by the
+ * allowlist alone, the case `resolveEffectiveEnableState` lets through.
+ */
+export function channelIdLiftingPluginGate(params: {
+  id: string;
+  origin: PluginRecord["origin"];
+  code: PluginGateCode;
+}): string | null {
+  if (params.origin !== "bundled" || params.code !== "not_in_allowlist") {
+    return null;
+  }
+  return normalizeChatChannelId(params.id);
+}
+
 export function resolveEnableState(
   id: string,
   origin: PluginRecord["origin"],
@@ -286,14 +328,14 @@ export function resolveEnableState(
   enabledByDefault?: boolean,
 ): { enabled: boolean; reason?: string } {
   if (!config.enabled) {
-    return { enabled: false, reason: "plugins disabled" };
+    return { enabled: false, reason: PLUGIN_GATE_REASONS.plugins_disabled };
   }
   if (config.deny.includes(id)) {
-    return { enabled: false, reason: "blocked by denylist" };
+    return { enabled: false, reason: PLUGIN_GATE_REASONS.denylist };
   }
   const entry = config.entries[id];
   if (entry?.enabled === false) {
-    return { enabled: false, reason: "disabled in config" };
+    return { enabled: false, reason: PLUGIN_GATE_REASONS.disabled_in_config };
   }
   const explicitlyAllowed = config.allow.includes(id);
   if (origin === "workspace" && !explicitlyAllowed && entry?.enabled !== true) {
@@ -303,7 +345,7 @@ export function resolveEnableState(
     return { enabled: true };
   }
   if (config.allow.length > 0 && !explicitlyAllowed) {
-    return { enabled: false, reason: "not in allowlist" };
+    return { enabled: false, reason: PLUGIN_GATE_REASONS.not_in_allowlist };
   }
   if (entry?.enabled === true) {
     return { enabled: true };
@@ -348,7 +390,7 @@ export function resolveEffectiveEnableState(params: {
   // made again with the id allowed rather than forced on.
   if (
     !base.enabled &&
-    base.reason === "not in allowlist" &&
+    base.reason === PLUGIN_GATE_REASONS.not_in_allowlist &&
     params.origin === "bundled" &&
     isAlwaysAllowedBundledExtension(params.id)
   ) {
@@ -371,7 +413,7 @@ export function resolveEffectiveEnableState(params: {
   if (
     !base.enabled &&
     params.origin === "bundled" &&
-    (base.reason === "bundled (disabled by default)" || base.reason === "not in allowlist") &&
+    (base.reason === "bundled (disabled by default)" || base.reason === PLUGIN_GATE_REASONS.not_in_allowlist) &&
     isBundledChannelEnabledByChannelConfig(params.rootConfig, params.id)
   ) {
     return { enabled: true };

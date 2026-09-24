@@ -23,6 +23,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { getChannelActivity } from "../../infra/channel-activity.js";
 import { formatErrorMessage } from "../../infra/errors.js";
+import { channelIdLiftingPluginGate, type PluginGateCode, pluginGateCode } from "../../plugins/config-state.js";
 import { getActivePluginRegistry } from "../../plugins/runtime.js";
 import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -319,7 +320,27 @@ export const channelsHandlers: GatewayRequestHandlers = {
       string,
       NonNullable<ReturnType<typeof getActivePluginRegistry>>["plugins"][number]
     >();
+    // A channel whose plugin a setting keeps out, and the config change that
+    // lets it in when setting the channel up can make it (#760). Without this
+    // the card read as an ordinary "not set up" one whose setup could not work.
+    const gatedChannels = new Map<string, { code: PluginGateCode; enablePatch?: Record<string, unknown> }>();
     for (const record of getActivePluginRegistry()?.plugins ?? []) {
+      if (record.status === "disabled") {
+        const code = pluginGateCode(record.error);
+        if (!code) {
+          continue;
+        }
+        const liftingChannelId = channelIdLiftingPluginGate({ id: record.id, origin: record.origin, code });
+        for (const channelId of record.declaredChannelIds ?? []) {
+          if (channelId.trim()) {
+            gatedChannels.set(channelId.trim().toLowerCase(), {
+              code,
+              ...(liftingChannelId ? { enablePatch: { channels: { [liftingChannelId]: { enabled: true } } } } : {}),
+            });
+          }
+        }
+        continue;
+      }
       if (record.status !== "error") {
         continue;
       }
@@ -549,6 +570,20 @@ export const channelsHandlers: GatewayRequestHandlers = {
         configured: false,
         available: false,
         lastError: concisePluginError(record.error),
+      };
+    }
+
+    // Only a card the catalogue already offers, and only while nothing serves
+    // the channel: a loaded or failed plugin for it has the say.
+    for (const [channelId, gate] of gatedChannels) {
+      if (!(channelId in channelsMap) || pluginMap.has(channelId) || failedChannelPlugins.has(channelId)) {
+        continue;
+      }
+      channelsMap[channelId] = {
+        ...(channelsMap[channelId] as Record<string, unknown>),
+        available: false,
+        disabledReason: gate.code,
+        ...(gate.enablePatch ? { enablePatch: gate.enablePatch } : {}),
       };
     }
 

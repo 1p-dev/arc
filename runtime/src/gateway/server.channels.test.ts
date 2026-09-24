@@ -258,6 +258,98 @@ describe("gateway server channels", () => {
     }
   });
 
+  /**
+   * #760: a channel kept out by plugin settings read as a plain "not set up"
+   * card, so the page offered a Set up that could never work. The loader's
+   * reason reaches the card as a code, and only the gate setup can lift carries
+   * the config change that lifts it.
+   */
+  test("channels.status says which plugin setting keeps a channel off, and names the change that lifts it", async () => {
+    const disabledRecord = (
+      id: string,
+      origin: "bundled" | "global",
+      reason: string,
+    ): NonNullable<ReturnType<typeof createRegistry>>["plugins"][number] => ({
+      id,
+      name: id,
+      source: `test/${id}/index.js`,
+      origin,
+      enabled: false,
+      status: "disabled",
+      error: reason,
+      toolNames: [],
+      hookNames: [],
+      declaredChannelIds: [id],
+      channelIds: [],
+      providerIds: [],
+      speechProviderIds: [],
+      mediaUnderstandingProviderIds: [],
+      imageGenerationProviderIds: [],
+      webSearchProviderIds: [],
+      gatewayMethods: [],
+      cliCommands: [],
+      services: [],
+      commands: [],
+      httpRoutes: 0,
+      hookCount: 0,
+      configSchema: true,
+    });
+    const gatedRegistry = createRegistry([
+      {
+        pluginId: "whatsapp",
+        source: "test",
+        plugin: createStubChannelPlugin({ id: "whatsapp", label: "WhatsApp" }),
+      },
+    ]);
+    gatedRegistry.plugins.push(
+      disabledRecord("telegram", "bundled", "not in allowlist"),
+      disabledRecord("signal", "bundled", "blocked by denylist"),
+      disabledRecord("discord", "bundled", "disabled in config"),
+      disabledRecord("slack", "bundled", "plugins disabled"),
+      disabledRecord("googlechat", "global", "not in allowlist"),
+      // The ordinary state of a bundled channel nobody has set up yet: setup
+      // itself switches it on, so it is no gate.
+      disabledRecord("irc", "bundled", "bundled (disabled by default)"),
+      // A loaded plugin serves this channel, so a second, disabled copy says nothing.
+      disabledRecord("whatsapp", "bundled", "not in allowlist"),
+    );
+    setRegistry(gatedRegistry);
+
+    try {
+      const res = await rpcReq<{ channels?: Record<string, Record<string, unknown>> }>(ws, "channels.status", {
+        probe: false,
+        timeoutMs: 2000,
+      });
+
+      expect(res.ok).toBe(true);
+      const channels = res.payload?.channels ?? {};
+      expect(channels.telegram).toEqual({
+        configured: false,
+        available: false,
+        disabledReason: "not_in_allowlist",
+        enablePatch: { channels: { telegram: { enabled: true } } },
+      });
+      expect(channels.signal).toEqual({ configured: false, available: false, disabledReason: "denylist" });
+      expect(channels.discord).toEqual({
+        configured: false,
+        available: false,
+        disabledReason: "disabled_in_config",
+      });
+      expect(channels.slack).toEqual({ configured: false, available: false, disabledReason: "plugins_disabled" });
+      // channels.<id>.enabled lifts the allowlist for a bundled channel only.
+      expect(channels.googlechat).toEqual({
+        configured: false,
+        available: false,
+        disabledReason: "not_in_allowlist",
+      });
+      expect(channels.irc).toEqual({ configured: false });
+      expect(channels.whatsapp?.disabledReason).toBeUndefined();
+      expect(channels.whatsapp?.available).not.toBe(false);
+    } finally {
+      setRegistry(defaultRegistry);
+    }
+  });
+
   test("channels.logout reports no session when missing", async () => {
     setRegistry(defaultRegistry);
     const res = await rpcReq<{ cleared?: boolean; channel?: string }>(ws, "channels.logout", {

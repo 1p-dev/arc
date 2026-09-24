@@ -5,20 +5,25 @@ import {
   useSiteAssist,
 } from "@/site-assist/SiteAssistContext";
 
+const outcomes: string[] = [];
+
 function PromptProbe() {
   const { openWithPrompt, pendingPrompt } = useSiteAssist();
   const prompt = "Fix this repeated routing failure.";
 
   return (
     <>
-      <button type="button" onClick={() => openWithPrompt(prompt)}>
+      <button type="button" onClick={() => outcomes.push(openWithPrompt(prompt))}>
         Normal send
       </button>
       <button
         type="button"
-        onClick={() => openWithPrompt(prompt, { forceSend: true })}
+        onClick={() => outcomes.push(openWithPrompt(prompt, { forceSend: true }))}
       >
         Forced send
+      </button>
+      <button type="button" onClick={() => outcomes.push(openWithPrompt("   "))}>
+        Empty send
       </button>
       <output data-testid="prompt-sequence">{pendingPrompt?.seq ?? "none"}</output>
     </>
@@ -42,5 +47,21 @@ describe("Site Assist forced opening prompts", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Forced send" }));
     expect(screen.getByTestId("prompt-sequence").textContent).not.toBe(firstSequence);
+  });
+
+  // #760: a caller tells the operator when a click only reopened the panel.
+  it("says what each call did", () => {
+    outcomes.length = 0;
+    render(
+      <SiteAssistProvider>
+        <PromptProbe />
+      </SiteAssistProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Forced send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Normal send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Empty send" }));
+
+    expect(outcomes).toEqual(["queued", "already-sent", "none"]);
   });
 });
