@@ -4,6 +4,7 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from voice_bot.speech_models import ELEVENLABS_REPLY_TTS, ELEVENLABS_STT
 from voice_bot.wire import EASY_CHAT_TARGET, gateway_token, normalise_chat_target
 
 
@@ -121,10 +122,10 @@ def load_config() -> AppConfig:
         llm_provider=os.getenv("VOICE_DEFAULT_LLM_PROVIDER", "openai-compatible").strip().lower(),
         llm_model=(os.getenv("VOICE_DEFAULT_LLM_MODEL") or "").strip() or None,
         stt_provider=os.getenv("VOICE_DEFAULT_STT_PROVIDER", "elevenlabs").strip().lower(),
-        stt_model=os.getenv("VOICE_DEFAULT_STT_MODEL", "scribe_v2_realtime"),
+        stt_model=os.getenv("VOICE_DEFAULT_STT_MODEL", ELEVENLABS_STT),
         stt_language=os.getenv("VOICE_DEFAULT_STT_LANGUAGE", "en").strip().lower(),
         tts_provider=os.getenv("VOICE_DEFAULT_TTS_PROVIDER", "elevenlabs").strip().lower(),
-        tts_model=os.getenv("VOICE_DEFAULT_TTS_MODEL", "eleven_flash_v2_5"),
+        tts_model=os.getenv("VOICE_DEFAULT_TTS_MODEL", ELEVENLABS_REPLY_TTS),
         tts_voice_id=(os.getenv("VOICE_DEFAULT_TTS_VOICE_ID") or "").strip() or None,
         tts_instructions=(os.getenv("VOICE_DEFAULT_TTS_INSTRUCTIONS") or "").strip() or None,
     )
