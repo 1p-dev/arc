@@ -1,24 +1,16 @@
-import { EventEmitter } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
-import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
-import type {
-  issueLocalRuntimeGatewayCapability,
-  revokeLocalRuntimeGatewayCapability,
-} from "../plugin-sdk/gateway-runtime.js";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
 import {
-  attachAcpRuntimeCapabilityLifecycle,
-  prepareAcpClientRuntime,
+  resolveAcpBridgeSpawnEnv,
   resolveAcpClientSpawnEnv,
   resolveAcpClientSpawnInvocation,
   resolvePermissionRequest,
 } from "./client.js";
 import { extractAttachmentsFromPrompt, extractTextFromPrompt } from "./event-mapper.js";
-import { ACP_RUNTIME_GATEWAY_METHODS, readAcpRuntimeGatewayCapability } from "./runtime-capability.js";
 
 function makePermissionRequest(overrides: Partial<RequestPermissionRequest> = {}): RequestPermissionRequest {
   const { toolCall: toolCallOverride, options: optionsOverride, ...restOverrides } = overrides;
@@ -48,8 +40,8 @@ const createTempDir = () => tempDirs.make("openclaw-acp-client-test-");
 
 // buildAgentRuntimeBaseEnv forwards the whole environment minus platform
 // credentials under the legacy-compatible profile, which is the deliberate
-// compatibility runtime for installs that predate the vault. The spawn-env and
-// runtime-capability cases here assert the strict allowlist, so they have to pin
+// compatibility runtime for installs that predate the vault. The spawn-env
+// cases here assert the strict allowlist, so they have to pin
 // the profile: getVaultInstallationProfile reads the process env when no marker
 // file exists, and the isolated test home has none. Without this the suite
 // silently measures legacy behaviour. Stubbed rather than assigned at module
@@ -126,7 +118,7 @@ describe("resolveAcpClientSpawnEnv", () => {
     expect(env.EASY_SHELL).toBe("acp-client");
   });
 
-  it("uses the clean boundary for custom ACP servers too", () => {
+  it("is the clean boundary a custom ACP server gets", () => {
     const env = resolveAcpClientSpawnEnv({
       OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
       EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
@@ -138,154 +130,27 @@ describe("resolveAcpClientSpawnEnv", () => {
   });
 });
 
-describe("ACP runtime capability boundary", () => {
-  it("binds exact gateway methods to the gateway's own uid and revokes on child exit", async () => {
-    const issueGatewayCapability = vi.fn((input) => ({
-      token: "elrc_acp_test",
-      capability: {
-        capabilityId: "acp-capability-1",
-        agentId: input.agentId,
-        allowedMethods: input.allowedMethods ?? [],
-        allowedHttpOperations: [],
-        issuedAtMs: 1,
-        expiresAtMs: 300_001,
-        runtimeIdentity: input.runtimeIdentity,
-        runtimeUid: input.runtimeUid,
-      },
-    }));
-    const revokeGatewayCapability = vi.fn(() => true);
-    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => {
-      const env = input.augmentEnvironment
-        ? await input.augmentEnvironment({ env: input.env, runtimeIdentity: "uid:1000", runtimeUid: 1000 })
-        : input.env;
-      return {
-        command: input.command,
-        argv: [input.shell.command, ...input.shell.args, input.command],
-        workdir: input.workdir,
-        env,
-        usePty: false,
-        runtimeIdentity: "uid:1000",
-        runtimeUid: 1000,
-      };
-    });
-    const env = resolveAcpClientSpawnEnv({
+describe("resolveAcpBridgeSpawnEnv", () => {
+  it("gives the default bridge the CLI's own environment and the ACP marker (#781)", () => {
+    const baseEnv: NodeJS.ProcessEnv = {
       PATH: "/usr/bin",
-      EASY_GATEWAY_TOKEN: "broad-gateway-secret", // pragma: allowlist secret
-      OPENAI_API_KEY: "provider-secret", // pragma: allowlist secret
-    }) as Record<string, string>;
+      EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      EASY_CONFIG_PATH: "/srv/easy/openclaw.json",
+      EASY_GATEWAY_URL: "ws://127.0.0.1:18789",
+      UNSET_VALUE: undefined,
+    };
+    const env = resolveAcpBridgeSpawnEnv(baseEnv);
 
-    const prepared = await prepareAcpClientRuntime(
-      {
-        command: "openclaw",
-        args: ["acp"],
-        cwd: "/workspaces/alpha",
-        env,
-        gatewayAccess: true,
-      },
-      {
-        prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
-        issueGatewayCapability: issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
-        revokeGatewayCapability: revokeGatewayCapability as typeof revokeLocalRuntimeGatewayCapability,
-      },
-    );
-
-    expect(prepareRuntime).toHaveBeenCalledWith(
-      expect.objectContaining({
-        command: "'openclaw' 'acp'",
-        workdir: "/workspaces/alpha",
-        env: expect.not.objectContaining({
-          EASY_GATEWAY_TOKEN: expect.anything(),
-          OPENAI_API_KEY: expect.anything(),
-        }),
-      }),
-    );
-    expect(issueGatewayCapability).toHaveBeenCalledWith({
-      // A label keyed by the workspace, not an OS user.
-      agentId: expect.stringMatching(/^acp-client:[a-f0-9]{16}$/u),
-      allowedMethods: ACP_RUNTIME_GATEWAY_METHODS,
-      ttlMs: 300_000,
-      runtimeIdentity: "uid:1000",
-      runtimeUid: 1000,
+    expect(env).toMatchObject({
+      PATH: "/usr/bin",
+      EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      EASY_CONFIG_PATH: "/srv/easy/openclaw.json",
+      EASY_GATEWAY_URL: "ws://127.0.0.1:18789",
+      EASY_SHELL: "acp-client",
+      [requireEasyEnvAlias("EASY_SHELL").legacy]: "acp-client",
     });
-    // The client is spawned as the gateway from the resolved invocation, with
-    // the capability in its environment and nothing else in front of it.
-    expect(prepared).toMatchObject({
-      command: "openclaw",
-      args: ["acp"],
-      cwd: "/workspaces/alpha",
-      capabilityId: "acp-capability-1",
-    });
-    expect(prepared.env.EASY_GATEWAY_TOKEN).toBeUndefined();
-    expect(prepared.env.OPENAI_API_KEY).toBeUndefined();
-    expect(readAcpRuntimeGatewayCapability(prepared.env)).toMatchObject({ token: "elrc_acp_test" });
-
-    const child = new EventEmitter();
-    attachAcpRuntimeCapabilityLifecycle(
-      child as unknown as Pick<import("node:child_process").ChildProcess, "once">,
-      prepared.revokeCapability,
-    );
-    child.emit("exit", 0, null);
-    child.emit("error", new Error("late error"));
-    expect(revokeGatewayCapability).toHaveBeenCalledTimes(1);
-    expect(revokeGatewayCapability).toHaveBeenCalledWith("acp-capability-1");
-  });
-
-  it("fails gateway access closed where the gateway has no runtime identity", async () => {
-    const issueGatewayCapability = vi.fn();
-
-    await expect(
-      prepareAcpClientRuntime(
-        {
-          command: "openclaw",
-          args: ["acp"],
-          cwd: "/workspaces/alpha",
-          env: { PATH: "/usr/bin" },
-          gatewayAccess: true,
-        },
-        {
-          // The real runtime, on a platform where the broker can validate no peer.
-          prepareRuntime: (input) => prepareAgentExecRuntime({ ...input, platform: "win32" }),
-          issueGatewayCapability: issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
-        },
-      ),
-    ).rejects.toThrow(/no runtime identity on win32/u);
-    expect(issueGatewayCapability).not.toHaveBeenCalled();
-  });
-
-  it("spawns a custom server without a capability and without an identity requirement", async () => {
-    const issueGatewayCapability = vi.fn();
-
-    const prepared = await prepareAcpClientRuntime(
-      {
-        command: "/opt/custom-acp",
-        args: ["--stdio"],
-        cwd: "/workspaces/alpha",
-        env: { PATH: "/usr/bin" },
-        gatewayAccess: false,
-      },
-      {
-        prepareRuntime: (input) => prepareAgentExecRuntime({ ...input, platform: "win32" }),
-        issueGatewayCapability: issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
-      },
-    );
-
-    expect(prepared).toMatchObject({ command: "/opt/custom-acp", args: ["--stdio"], env: { PATH: "/usr/bin" } });
-    expect(prepared.capabilityId).toBeUndefined();
-    expect(issueGatewayCapability).not.toHaveBeenCalled();
-  });
-
-  it("rejects incomplete or non-loopback runtime capability transport", () => {
-    expect(() =>
-      readAcpRuntimeGatewayCapability({
-        EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_acp_test",
-      }),
-    ).toThrow(/requires both token and URL/u);
-    expect(() =>
-      readAcpRuntimeGatewayCapability({
-        EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_acp_test",
-        EASY_RUNTIME_GATEWAY_URL: "ws://gateway.example.test:18789",
-      }),
-    ).toThrow(/loopback-only/u);
+    expect("UNSET_VALUE" in env).toBe(false);
+    expect(baseEnv.EASY_SHELL).toBeUndefined();
   });
 });
 

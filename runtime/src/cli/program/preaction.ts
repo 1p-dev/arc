@@ -8,7 +8,7 @@ import { defaultRuntime } from "../../runtime.js";
 import { getCommandPathWithRootOptions, getVerboseFlag, hasHelpOrVersion } from "../argv.js";
 import { emitCliBanner } from "../banner.js";
 import { resolveCliName } from "../cli-name.js";
-import { isCommandJsonOutputMode } from "./json-mode.js";
+import { isCommandJsonOutputMode, isCommandStdoutProtocol } from "./json-mode.js";
 
 function setProcessTitleForCommand(actionCommand: Command) {
   let current: Command = actionCommand;
@@ -110,10 +110,14 @@ export function registerPreActionHooks(program: Command, programVersion: string)
     }
     const commandPath = getCommandPathWithRootOptions(argv, 2);
     const jsonOutputMode = isCommandJsonOutputMode(actionCommand, argv);
-    if (jsonOutputMode) {
+    // Keyed on the command commander chose, not the path: the path reads an
+    // option's value as a positional (`acp --url ws://...`).
+    const stdoutProtocol = isCommandStdoutProtocol(actionCommand);
+    if (jsonOutputMode || stdoutProtocol) {
       routeLogsToStderr();
     }
     const hideBanner =
+      stdoutProtocol ||
       isTruthyEnvValue(process.env.EASY_HIDE_BANNER) ||
       commandPath[0] === "update" ||
       commandPath[0] === "completion" ||
@@ -137,7 +141,7 @@ export function registerPreActionHooks(program: Command, programVersion: string)
     await ensureConfigReady({
       runtime: defaultRuntime,
       commandPath,
-      ...(jsonOutputMode ? { suppressDoctorStdout: true } : {}),
+      ...(jsonOutputMode ? { suppressDoctorStdout: true } : stdoutProtocol ? { doctorStdoutToStderr: true } : {}),
     });
     // Load plugins for commands that need channel access.
     // When --json output is active, temporarily route logs to stderr so plugin

@@ -183,11 +183,13 @@ Runtime streaming events are translated into ACP `message` and `tool_call` updat
 
 - `--url` / `--token` / `--password` take precedence.
 - Otherwise use configured `gateway.remote.*` settings.
+- `openclaw acp client` starts `openclaw acp` with the CLI's own environment, so the bridge finds the same config and reaches the Runtime with the same URL and credential as the CLI's other commands. A custom `--server` gets a clean environment with no Runtime credential.
 
 ## Operational Notes
 
 - ACP sessions are stored in memory for the bridge process lifetime.
 - Runtime session state is persisted by the Runtime itself.
+- stdout carries ACP frames and nothing else. The CLI banner is not printed, and the startup config panels (config warnings, channel accounts) and all logs go to stderr.
 - `--verbose` logs ACP/Gateway bridge events to stderr (never stdout).
 - ACP runs can be canceled and the active run id is tracked per session.
 

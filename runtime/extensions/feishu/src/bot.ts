@@ -655,10 +655,6 @@ export async function handleFeishuMessage(params: {
       isGroup &&
       (groupSession?.groupSessionScope === "group_topic" || groupSession?.groupSessionScope === "group_topic_sender");
 
-    const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(cfg, {
-      agentId: route.agentId,
-      sessionKey: route.sessionKey,
-    });
     const messageBody = buildFeishuAgentBody({
       ctx,
       quotedContent,
@@ -671,23 +667,36 @@ export async function handleFeishuMessage(params: {
       log(`feishu[${account.accountId}]: appending permission error notice to message body`);
     }
 
-    const body = core.channel.reply.formatAgentEnvelope({
-      channel: "Feishu",
-      from: envelopeFrom,
-      timestamp: new Date(),
-      envelope: envelopeOptions,
-      body: messageBody,
-    });
-
-    let combinedBody = body;
+    // The envelope's times are printed in the zone the rule gives the route that
+    // reads them (the operator's for their own agents, UTC for a sandboxed one),
+    // so a broadcast formats it once per recipient, never once for the primary
+    // route (#782). What it says is fixed here, at receipt: the time, and the
+    // pending group history as it stands now.
+    type EnvelopeOptions = ReturnType<typeof core.channel.reply.resolveEnvelopeFormatOptions>;
+    const envelopeOptionsForRoute = (agentId: string, sessionKey: string): EnvelopeOptions =>
+      core.channel.reply.resolveEnvelopeFormatOptions(cfg, { agentId, sessionKey });
+    const receivedAt = new Date();
     const historyKey = groupHistoryKey;
-
-    if (isGroup && historyKey && chatHistories) {
-      combinedBody = buildPendingHistoryContextFromMap({
-        historyMap: chatHistories,
+    const pendingHistory =
+      isGroup && historyKey && chatHistories
+        ? new Map([[historyKey, [...(chatHistories.get(historyKey) ?? [])]]])
+        : undefined;
+    const buildCombinedBody = (envelopeOptions: EnvelopeOptions) => {
+      const body = core.channel.reply.formatAgentEnvelope({
+        channel: "Feishu",
+        from: envelopeFrom,
+        timestamp: receivedAt,
+        envelope: envelopeOptions,
+        body: messageBody,
+      });
+      if (!pendingHistory || !historyKey) {
+        return body;
+      }
+      return buildPendingHistoryContextFromMap({
+        historyMap: pendingHistory,
         historyKey,
         limit: historyLimit,
-        currentMessage: combinedBody,
+        currentMessage: body,
         formatEntry: (entry) =>
           core.channel.reply.formatAgentEnvelope({
             channel: "Feishu",
@@ -698,7 +707,7 @@ export async function handleFeishuMessage(params: {
             envelope: envelopeOptions,
           }),
       });
-    }
+    };
 
     const inboundHistory =
       isGroup && historyKey && historyLimit > 0 && chatHistories
@@ -742,7 +751,11 @@ export async function handleFeishuMessage(params: {
       }
       return rootMessageInfo ?? null;
     };
-    const resolveThreadContextForAgent = async (agentId: string, agentSessionKey: string) => {
+    const resolveThreadContextForAgent = async (
+      agentId: string,
+      agentSessionKey: string,
+      envelopeOptions: EnvelopeOptions,
+    ) => {
       const cached = threadContextBySessionKey.get(agentSessionKey);
       if (cached) {
         return cached;
@@ -842,7 +855,9 @@ export async function handleFeishuMessage(params: {
       agentAccountId: string,
       wasMentioned: boolean,
     ) => {
-      const threadContext = await resolveThreadContextForAgent(agentId, agentSessionKey);
+      const envelopeOptions = envelopeOptionsForRoute(agentId, agentSessionKey);
+      const combinedBody = buildCombinedBody(envelopeOptions);
+      const threadContext = await resolveThreadContextForAgent(agentId, agentSessionKey, envelopeOptions);
       return core.channel.reply.finalizeInboundContext({
         Body: combinedBody,
         BodyForAgent: messageBody,

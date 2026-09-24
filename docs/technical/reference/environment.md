@@ -394,9 +394,9 @@ How the runtime finds the search, voice, memory and flow components.
 | `EASY_FOLD_SEARCH_CONCURRENCY` |  | Concurrent searches against one semantic index endpoint. | the built-in width | `runtime/src/knowledge/fold-client.ts` |
 | `EASY_RESUME_EVENT_JSON` |  | Event a paused flow resumes with, inline. |  | `runtime/src/flowdown/runtime/artifact-runner.ts` |
 | `EASY_RESUME_EVENT_PATH` |  | Event a paused flow resumes with, as a file. |  | `runtime/src/flowdown/runtime/artifact-runner.ts` |
-| `EASY_RUNTIME_GATEWAY_CAPABILITY` |  | Capability token that ACP session presents. |  | `runtime/src/acp/runtime-capability.ts` |
+| `EASY_RUNTIME_GATEWAY_CAPABILITY` |  | Capability token a flow provider process presents to the runtime. |  | `runtime/src/flowdown/runtime/provider-supervisor.ts` |
 | `EASY_RUNTIME_GATEWAY_TOKEN` |  | Listener token for that session, recognised as a platform credential name. |  | `runtime/src/vault/platform-credential-env.ts` |
-| `EASY_RUNTIME_GATEWAY_URL` |  | Loopback runtime URL an ACP session is given. | loopback on the configured port | `runtime/src/acp/runtime-capability.ts` |
+| `EASY_RUNTIME_GATEWAY_URL` |  | Loopback runtime URL a flow provider process is given. | loopback on the configured port | `runtime/src/flowdown/runtime/provider-supervisor.ts` |
 | `FLOWDOWN_ACCEPTANCE_SMOKE` |  | Acceptance smoke mode for the flow channel sender. | off | `runtime/src/channels/runtime-channel-send.ts` |
 | `FLOWDOWN_AGENT_GATEWAY_TOKEN` |  | Token the flow runtime presents on that connection. |  | `runtime/src/gateway/loopback/client.ts` |
 | `FLOWDOWN_AGENT_GATEWAY_WS_URL` |  | WebSocket the flow runtime uses to reach the runtime. | loopback on the configured port | `runtime/src/gateway/loopback/subagent-backend.ts` |
