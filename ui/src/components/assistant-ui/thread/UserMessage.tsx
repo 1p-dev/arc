@@ -671,7 +671,7 @@ export const UserMessage = memo(function UserMessage() {
         </div>
       )}
       <div
-        className="group/message-copy relative mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
+        className="group/message-copy relative mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-[15px] [&_.prose]:text-[15px] leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
       >
         <MessageCopyButton
           text={textContent}
