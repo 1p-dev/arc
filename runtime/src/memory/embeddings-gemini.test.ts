@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import * as authModule from "../agents/model-auth.js";
+import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
 
 vi.mock("../agents/model-auth.js", async () => {
@@ -40,9 +42,6 @@ function magnitude(values: number[]) {
 let buildGeminiEmbeddingRequest: typeof import("./embeddings-gemini.js").buildGeminiEmbeddingRequest;
 let buildGeminiTextEmbeddingRequest: typeof import("./embeddings-gemini.js").buildGeminiTextEmbeddingRequest;
 let createGeminiEmbeddingProvider: typeof import("./embeddings-gemini.js").createGeminiEmbeddingProvider;
-let DEFAULT_GEMINI_EMBEDDING_MODEL: typeof import("./embeddings-gemini.js").DEFAULT_GEMINI_EMBEDDING_MODEL;
-let GEMINI_EMBEDDING_2_MODELS: typeof import("./embeddings-gemini.js").GEMINI_EMBEDDING_2_MODELS;
-let isGeminiEmbedding2Model: typeof import("./embeddings-gemini.js").isGeminiEmbedding2Model;
 let resolveGeminiOutputDimensionality: typeof import("./embeddings-gemini.js").resolveGeminiOutputDimensionality;
 
 beforeEach(async () => {
@@ -53,9 +52,6 @@ beforeEach(async () => {
     buildGeminiEmbeddingRequest,
     buildGeminiTextEmbeddingRequest,
     createGeminiEmbeddingProvider,
-    DEFAULT_GEMINI_EMBEDDING_MODEL,
-    GEMINI_EMBEDDING_2_MODELS,
-    isGeminiEmbedding2Model,
     resolveGeminiOutputDimensionality,
   } = await import("./embeddings-gemini.js"));
 });
@@ -104,14 +100,23 @@ describe("buildGeminiTextEmbeddingRequest", () => {
       buildGeminiTextEmbeddingRequest({
         text: "hello",
         taskType: "RETRIEVAL_DOCUMENT",
-        modelPath: "models/gemini-embedding-2-preview",
+        modelPath: "models/fixture-embed",
         outputDimensionality: 1536,
       }),
     ).toEqual({
-      model: "models/gemini-embedding-2-preview",
+      model: "models/fixture-embed",
       content: { parts: [{ text: "hello" }] },
       taskType: "RETRIEVAL_DOCUMENT",
       outputDimensionality: 1536,
+    });
+  });
+});
+
+describe("buildGeminiTextEmbeddingRequest without a task type", () => {
+  it("leaves the task type out, for a model that takes none", () => {
+    expect(buildGeminiTextEmbeddingRequest({ text: "hello", modelPath: "models/fixture-embed" })).toEqual({
+      model: "models/fixture-embed",
+      content: { parts: [{ text: "hello" }] },
     });
   });
 });
@@ -128,11 +133,11 @@ describe("buildGeminiEmbeddingRequest", () => {
           ],
         },
         taskType: "RETRIEVAL_DOCUMENT",
-        modelPath: "models/gemini-embedding-2-preview",
+        modelPath: "models/fixture-embed",
         outputDimensionality: 1536,
       }),
     ).toEqual({
-      model: "models/gemini-embedding-2-preview",
+      model: "models/fixture-embed",
       content: {
         parts: [{ text: "Image file: diagram.png" }, { inlineData: { mimeType: "image/png", data: "abc123" } }],
       },
@@ -142,64 +147,64 @@ describe("buildGeminiEmbeddingRequest", () => {
   });
 });
 
-// ---------- Model detection ----------
+// ---------- The catalogue's Gemini embedding rows, by what each is ----------
 
-describe("isGeminiEmbedding2Model", () => {
-  it("returns true for gemini-embedding-2-preview", () => {
-    expect(isGeminiEmbedding2Model("gemini-embedding-2-preview")).toBe(true);
-  });
-
-  it("returns false for gemini-embedding-001", () => {
-    expect(isGeminiEmbedding2Model("gemini-embedding-001")).toBe(false);
-  });
-
-  it("returns false for text-embedding-004", () => {
-    expect(isGeminiEmbedding2Model("text-embedding-004")).toBe(false);
-  });
-});
-
-describe("GEMINI_EMBEDDING_2_MODELS", () => {
-  it("contains gemini-embedding-2-preview", () => {
-    expect(GEMINI_EMBEDDING_2_MODELS.has("gemini-embedding-2-preview")).toBe(true);
-  });
-});
-
-// ---------- Dimension resolution ----------
+// The text default takes task types; the multimodal row embeds images and
+// audio and takes no task type. Both list the output lengths they can be asked
+// for. Each fact below is read from the row, never written here.
+const geminiDefault = () => realCatalogue.kindDefault("embedding", "google", "embedding");
+const geminiMultimodal = () => {
+  const row = realCatalogue
+    .kindRows("embedding", "google")
+    .find((candidate) => candidate.row.input.includes("image") && candidate.row.input.includes("audio"));
+  if (!row) {
+    throw new Error("the real catalogue has no multimodal Gemini embedding row");
+  }
+  return row;
+};
+const supersededGemini = (): [string, string] => {
+  const superseded = bundledCatalogue().providers.find((entry) => entry.id === "google")?.kinds?.embedding?.superseded;
+  const [entry] = Object.entries(superseded ?? {});
+  if (!entry) {
+    throw new Error("the real catalogue supersedes no Gemini embedding model");
+  }
+  return entry;
+};
 
 describe("resolveGeminiOutputDimensionality", () => {
-  it("returns undefined for non-v2 models", () => {
-    expect(resolveGeminiOutputDimensionality("gemini-embedding-001")).toBeUndefined();
-    expect(resolveGeminiOutputDimensionality("text-embedding-004")).toBeUndefined();
+  it("asks for no length unless one is configured, so the model's default applies", () => {
+    expect(resolveGeminiOutputDimensionality(geminiDefault().id)).toBeUndefined();
+    expect(resolveGeminiOutputDimensionality(geminiMultimodal().id)).toBeUndefined();
   });
 
-  it("returns 3072 by default for v2 models", () => {
-    expect(resolveGeminiOutputDimensionality("gemini-embedding-2-preview")).toBe(3072);
+  it("accepts each length a row lists", () => {
+    for (const { id, row } of [geminiDefault(), geminiMultimodal()]) {
+      expect(row.dimensionOptions?.length, id).toBeGreaterThan(0);
+      for (const length of row.dimensionOptions ?? []) {
+        expect(resolveGeminiOutputDimensionality(id, length), `${id} ${length}`).toBe(length);
+      }
+    }
   });
 
-  it("accepts valid dimension values", () => {
-    expect(resolveGeminiOutputDimensionality("gemini-embedding-2-preview", 768)).toBe(768);
-    expect(resolveGeminiOutputDimensionality("gemini-embedding-2-preview", 1536)).toBe(1536);
-    expect(resolveGeminiOutputDimensionality("gemini-embedding-2-preview", 3072)).toBe(3072);
-  });
-
-  it("throws for invalid dimension values", () => {
-    expect(() => resolveGeminiOutputDimensionality("gemini-embedding-2-preview", 512)).toThrow(
-      /Invalid outputDimensionality 512/,
+  it("throws for a length the row does not list, naming the ones it does", () => {
+    const { id, row } = geminiMultimodal();
+    expect(() => resolveGeminiOutputDimensionality(id, 512)).toThrow(/Invalid outputDimensionality 512/);
+    expect(() => resolveGeminiOutputDimensionality(id, 1024)).toThrow(
+      `Valid values: ${(row.dimensionOptions ?? []).join(", ")}`,
     );
-    expect(() => resolveGeminiOutputDimensionality("gemini-embedding-2-preview", 1024)).toThrow(
-      /Valid values: 768, 1536, 3072/,
-    );
+  });
+
+  it("asks for no length for a model the catalogue does not list", () => {
+    expect(resolveGeminiOutputDimensionality("custom-embedding-model", 768)).toBeUndefined();
   });
 });
 
-// ---------- Provider: gemini-embedding-001 (backward compat) ----------
+// ---------- Provider: the text default ----------
 
-describe("gemini-embedding-001 provider (backward compat)", () => {
-  it("does NOT include outputDimensionality in embedQuery", async () => {
+describe("the Gemini text embedding default", () => {
+  it("sends a task type and no length", async () => {
     const fetchMock = createGeminiFetchMock();
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-001",
-    });
+    const provider = await createProviderWithFetch(fetchMock, { model: geminiDefault().id });
 
     await provider.embedQuery("test query");
 
@@ -209,77 +214,85 @@ describe("gemini-embedding-001 provider (backward compat)", () => {
     expect(body.content).toEqual({ parts: [{ text: "test query" }] });
   });
 
-  it("does NOT include outputDimensionality in embedBatch", async () => {
+  it("sends no length in a batch", async () => {
     const fetchMock = createGeminiBatchFetchMock(2);
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-001",
-    });
+    const provider = await createProviderWithFetch(fetchMock, { model: geminiDefault().id });
 
     await provider.embedBatch(["text1", "text2"]);
 
     const body = parseFetchBody(fetchMock);
     expect(body).not.toHaveProperty("outputDimensionality");
   });
-});
 
-// ---------- Provider: gemini-embedding-2-preview ----------
+  it("sends a configured length the row lists", async () => {
+    const fetchMock = createGeminiFetchMock();
+    const [length] = geminiDefault().row.dimensionOptions ?? [];
+    const provider = await createProviderWithFetch(fetchMock, {
+      model: geminiDefault().id,
+      outputDimensionality: length,
+    });
 
-describe("gemini-embedding-2-preview provider", () => {
-  it("includes outputDimensionality in embedQuery request", async () => {
+    await provider.embedQuery("test");
+
+    expect(parseFetchBody(fetchMock).outputDimensionality).toBe(length);
+  });
+
+  it("sends a task type override", async () => {
     const fetchMock = createGeminiFetchMock();
     const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
+      model: geminiDefault().id,
+      taskType: "SEMANTIC_SIMILARITY",
+    });
+
+    await provider.embedQuery("test");
+
+    expect(parseFetchBody(fetchMock).taskType).toBe("SEMANTIC_SIMILARITY");
+  });
+});
+
+// ---------- Provider: the multimodal row ----------
+
+describe("the Gemini multimodal embedding model", () => {
+  it("sends no task type, and no length unless one is configured", async () => {
+    const fetchMock = createGeminiFetchMock();
+    const provider = await createProviderWithFetch(fetchMock, {
+      model: geminiMultimodal().id,
+      taskType: "SEMANTIC_SIMILARITY",
     });
 
     await provider.embedQuery("test query");
 
     const body = parseFetchBody(fetchMock);
-    expect(body.outputDimensionality).toBe(3072);
-    expect(body.taskType).toBe("RETRIEVAL_QUERY");
+    expect(body).not.toHaveProperty("taskType");
+    expect(body).not.toHaveProperty("outputDimensionality");
     expect(body.content).toEqual({ parts: [{ text: "test query" }] });
   });
 
   it("normalizes embedQuery response vectors", async () => {
     const fetchMock = createGeminiFetchMock([3, 4]);
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-    });
+    const provider = await createProviderWithFetch(fetchMock, { model: geminiMultimodal().id });
 
     const embedding = await provider.embedQuery("test query");
 
     expectNormalizedThreeFourVector(embedding);
   });
 
-  it("includes outputDimensionality in embedBatch request", async () => {
+  it("builds batch requests with its model and no task type", async () => {
     const fetchMock = createGeminiBatchFetchMock(2);
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-    });
+    const { id } = geminiMultimodal();
+    const provider = await createProviderWithFetch(fetchMock, { model: id });
 
     await provider.embedBatch(["text1", "text2"]);
 
-    const body = parseFetchBody(fetchMock);
-    expect(body.requests).toEqual([
-      {
-        model: "models/gemini-embedding-2-preview",
-        content: { parts: [{ text: "text1" }] },
-        taskType: "RETRIEVAL_DOCUMENT",
-        outputDimensionality: 3072,
-      },
-      {
-        model: "models/gemini-embedding-2-preview",
-        content: { parts: [{ text: "text2" }] },
-        taskType: "RETRIEVAL_DOCUMENT",
-        outputDimensionality: 3072,
-      },
+    expect(parseFetchBody(fetchMock).requests).toEqual([
+      { model: `models/${id}`, content: { parts: [{ text: "text1" }] } },
+      { model: `models/${id}`, content: { parts: [{ text: "text2" }] } },
     ]);
   });
 
   it("normalizes embedBatch response vectors", async () => {
     const fetchMock = createGeminiBatchFetchMock(2, [3, 4]);
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-    });
+    const provider = await createProviderWithFetch(fetchMock, { model: geminiMultimodal().id });
 
     const embeddings = await provider.embedBatch(["text1", "text2"]);
 
@@ -289,49 +302,45 @@ describe("gemini-embedding-2-preview provider", () => {
     }
   });
 
-  it("respects custom outputDimensionality", async () => {
+  it("respects a configured outputDimensionality", async () => {
     const fetchMock = createGeminiFetchMock();
+    const [length] = geminiMultimodal().row.dimensionOptions ?? [];
     const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-      outputDimensionality: 768,
+      model: geminiMultimodal().id,
+      outputDimensionality: length,
     });
 
     await provider.embedQuery("test");
 
-    const body = parseFetchBody(fetchMock);
-    expect(body.outputDimensionality).toBe(768);
+    expect(parseFetchBody(fetchMock).outputDimensionality).toBe(length);
   });
 
   it("sanitizes and normalizes embedQuery responses", async () => {
     const fetchMock = createGeminiFetchMock([3, 4, Number.NaN]);
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-    });
+    const provider = await createProviderWithFetch(fetchMock, { model: geminiMultimodal().id });
 
     await expect(provider.embedQuery("test")).resolves.toEqual([0.6, 0.8, 0]);
   });
 
-  it("uses custom outputDimensionality for each embedBatch request", async () => {
+  it("uses a configured outputDimensionality for each embedBatch request", async () => {
     const fetchMock = createGeminiBatchFetchMock(2);
+    const [length] = geminiMultimodal().row.dimensionOptions ?? [];
     const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-      outputDimensionality: 768,
+      model: geminiMultimodal().id,
+      outputDimensionality: length,
     });
 
     await provider.embedBatch(["text1", "text2"]);
 
-    const body = parseFetchBody(fetchMock);
-    expect(body.requests).toEqual([
-      expect.objectContaining({ outputDimensionality: 768 }),
-      expect.objectContaining({ outputDimensionality: 768 }),
+    expect(parseFetchBody(fetchMock).requests).toEqual([
+      expect.objectContaining({ outputDimensionality: length }),
+      expect.objectContaining({ outputDimensionality: length }),
     ]);
   });
 
   it("sanitizes and normalizes structured batch responses", async () => {
     const fetchMock = createGeminiBatchFetchMock(1, [0, Number.POSITIVE_INFINITY, 5]);
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-    });
+    const provider = await createProviderWithFetch(fetchMock, { model: geminiMultimodal().id });
 
     await expect(
       provider.embedBatchInputs?.([
@@ -348,9 +357,8 @@ describe("gemini-embedding-2-preview provider", () => {
 
   it("supports multimodal embedBatchInputs requests", async () => {
     const fetchMock = createGeminiBatchFetchMock(2);
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-    });
+    const { id } = geminiMultimodal();
+    const provider = await createProviderWithFetch(fetchMock, { model: id });
 
     expect(provider.embedBatchInputs).toBeDefined();
     await provider.embedBatchInputs?.([
@@ -370,35 +378,30 @@ describe("gemini-embedding-2-preview provider", () => {
       },
     ]);
 
-    const body = parseFetchBody(fetchMock);
-    expect(body.requests).toEqual([
+    expect(parseFetchBody(fetchMock).requests).toEqual([
       {
-        model: "models/gemini-embedding-2-preview",
+        model: `models/${id}`,
         content: {
           parts: [{ text: "Image file: diagram.png" }, { inlineData: { mimeType: "image/png", data: "img" } }],
         },
-        taskType: "RETRIEVAL_DOCUMENT",
-        outputDimensionality: 3072,
       },
       {
-        model: "models/gemini-embedding-2-preview",
+        model: `models/${id}`,
         content: {
           parts: [{ text: "Audio file: note.wav" }, { inlineData: { mimeType: "audio/wav", data: "aud" } }],
         },
-        taskType: "RETRIEVAL_DOCUMENT",
-        outputDimensionality: 3072,
       },
     ]);
   });
 
-  it("throws for invalid outputDimensionality", async () => {
+  it("throws for an outputDimensionality the row does not list", async () => {
     mockResolvedProviderKey();
 
     await expect(
       createGeminiEmbeddingProvider({
         config: {} as never,
         provider: "gemini",
-        model: "gemini-embedding-2-preview",
+        model: geminiMultimodal().id,
         fallback: "none",
         outputDimensionality: 512,
       }),
@@ -407,102 +410,54 @@ describe("gemini-embedding-2-preview provider", () => {
 
   it("sanitizes non-finite values before normalization", async () => {
     const fetchMock = createGeminiFetchMock([1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]);
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-    });
+    const provider = await createProviderWithFetch(fetchMock, { model: geminiMultimodal().id });
 
     const embedding = await provider.embedQuery("test");
 
     expect(embedding).toEqual([1, 0, 0, 0]);
   });
 
-  it("uses correct endpoint URL", async () => {
+  it("uses its own endpoint URL", async () => {
     const fetchMock = createGeminiFetchMock();
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-    });
+    const { id } = geminiMultimodal();
+    const provider = await createProviderWithFetch(fetchMock, { model: id });
 
     await provider.embedQuery("test");
 
     const { url } = readFirstFetchRequest(fetchMock);
-    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2-preview:embedContent");
-  });
-
-  it("allows taskType override via options", async () => {
-    const fetchMock = createGeminiFetchMock();
-    const provider = await createProviderWithFetch(fetchMock, {
-      model: "gemini-embedding-2-preview",
-      taskType: "SEMANTIC_SIMILARITY",
-    });
-
-    await provider.embedQuery("test");
-
-    const body = parseFetchBody(fetchMock);
-    expect(body.taskType).toBe("SEMANTIC_SIMILARITY");
+    expect(url).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${id}:embedContent`);
   });
 });
 
 // ---------- Model normalization ----------
 
 describe("gemini model normalization", () => {
-  it("handles models/ prefix for v2 model", async () => {
+  it.each([["models/"], ["gemini/"], ["google/"]])("strips a %s prefix", async (prefix) => {
     const fetchMock = createGeminiFetchMock();
-    vi.stubGlobal("fetch", fetchMock);
-    mockPublicPinnedHostname();
-    mockResolvedProviderKey();
-
-    const { provider } = await createGeminiEmbeddingProvider({
-      config: {} as never,
-      provider: "gemini",
-      model: "models/gemini-embedding-2-preview",
-      fallback: "none",
-    });
+    const { id } = geminiMultimodal();
+    const provider = await createProviderWithFetch(fetchMock, { model: `${prefix}${id}` });
 
     await provider.embedQuery("test");
 
-    const body = parseFetchBody(fetchMock);
-    expect(body.outputDimensionality).toBe(3072);
+    expect(readFirstFetchRequest(fetchMock).url).toBe(
+      `https://generativelanguage.googleapis.com/v1beta/models/${id}:embedContent`,
+    );
   });
 
-  it("handles gemini/ prefix for v2 model", async () => {
+  it("sends a superseded model as the row that replaced it", async () => {
     const fetchMock = createGeminiFetchMock();
-    vi.stubGlobal("fetch", fetchMock);
-    mockPublicPinnedHostname();
-    mockResolvedProviderKey();
-
-    const { provider } = await createGeminiEmbeddingProvider({
-      config: {} as never,
-      provider: "gemini",
-      model: "gemini/gemini-embedding-2-preview",
-      fallback: "none",
-    });
+    const [dropped, successor] = supersededGemini();
+    const provider = await createProviderWithFetch(fetchMock, { model: dropped });
 
     await provider.embedQuery("test");
 
-    const body = parseFetchBody(fetchMock);
-    expect(body.outputDimensionality).toBe(3072);
+    expect(provider.model).toBe(successor);
+    expect(readFirstFetchRequest(fetchMock).url).toBe(
+      `https://generativelanguage.googleapis.com/v1beta/models/${successor}:embedContent`,
+    );
   });
 
-  it("handles google/ prefix for v2 model", async () => {
-    const fetchMock = createGeminiFetchMock();
-    vi.stubGlobal("fetch", fetchMock);
-    mockPublicPinnedHostname();
-    mockResolvedProviderKey();
-
-    const { provider } = await createGeminiEmbeddingProvider({
-      config: {} as never,
-      provider: "gemini",
-      model: "google/gemini-embedding-2-preview",
-      fallback: "none",
-    });
-
-    await provider.embedQuery("test");
-
-    const body = parseFetchBody(fetchMock);
-    expect(body.outputDimensionality).toBe(3072);
-  });
-
-  it("defaults to gemini-embedding-001 when model is empty", async () => {
+  it("defaults to the catalogue's Gemini embedding default when model is empty", async () => {
     const fetchMock = createGeminiFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     mockResolvedProviderKey();
@@ -514,8 +469,8 @@ describe("gemini model normalization", () => {
       fallback: "none",
     });
 
-    expect(client.model).toBe(DEFAULT_GEMINI_EMBEDDING_MODEL);
-    expect(provider.model).toBe(DEFAULT_GEMINI_EMBEDDING_MODEL);
+    expect(client.model).toBe(geminiDefault().id);
+    expect(provider.model).toBe(geminiDefault().id);
   });
 
   it("returns empty array for blank query text", async () => {
@@ -524,7 +479,7 @@ describe("gemini model normalization", () => {
     const { provider } = await createGeminiEmbeddingProvider({
       config: {} as never,
       provider: "gemini",
-      model: "gemini-embedding-2-preview",
+      model: geminiMultimodal().id,
       fallback: "none",
     });
 
@@ -538,7 +493,7 @@ describe("gemini model normalization", () => {
     const { provider } = await createGeminiEmbeddingProvider({
       config: {} as never,
       provider: "gemini",
-      model: "gemini-embedding-2-preview",
+      model: geminiMultimodal().id,
       fallback: "none",
     });
 

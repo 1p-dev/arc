@@ -34,7 +34,6 @@ export function googleDefaultModelRef(): string | undefined {
 
 // The TTS model is the catalogue's: curatedDefaultFor("openai", "speech"). This is a voice, not a model.
 export const OPENAI_DEFAULT_TTS_VOICE = "alloy";
-export const OPENAI_DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 export function applyGoogleGeminiModelDefault(cfg: EasyConfig): {
   next: EasyConfig;
   changed: boolean;

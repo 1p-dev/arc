@@ -1,5 +1,5 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
-import { normalizeEmbeddingModelWithPrefixes } from "./embeddings-model-normalize.js";
+import { resolveEmbeddingModel } from "./embedding-catalogue.js";
 import { resolveRemoteEmbeddingBearerClient } from "./embeddings-remote-client.js";
 import { fetchRemoteEmbeddingVectors } from "./embeddings-remote-fetch.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
@@ -11,20 +11,10 @@ export type VoyageEmbeddingClient = {
   model: string;
 };
 
-export const DEFAULT_VOYAGE_EMBEDDING_MODEL = "voyage-4-large";
 const DEFAULT_VOYAGE_BASE_URL = "https://api.voyageai.com/v1";
-const VOYAGE_MAX_INPUT_TOKENS: Record<string, number> = {
-  "voyage-3": 32000,
-  "voyage-3-lite": 16000,
-  "voyage-code-3": 32000,
-};
-
+/** The configured model (as the catalogue's current id), else the catalogue's Voyage embedding default. */
 export function normalizeVoyageModel(model: string): string {
-  return normalizeEmbeddingModelWithPrefixes({
-    model,
-    defaultModel: DEFAULT_VOYAGE_EMBEDDING_MODEL,
-    prefixes: ["voyage/"],
-  });
+  return resolveEmbeddingModel({ provider: "voyage", model, prefixes: ["voyage/"] });
 }
 
 export async function createVoyageEmbeddingProvider(
@@ -58,7 +48,6 @@ export async function createVoyageEmbeddingProvider(
     provider: {
       id: "voyage",
       model: client.model,
-      maxInputTokens: VOYAGE_MAX_INPUT_TOKENS[client.model],
       embedQuery: async (text) => {
         const [vec] = await embed([text], "query");
         return vec ?? [];

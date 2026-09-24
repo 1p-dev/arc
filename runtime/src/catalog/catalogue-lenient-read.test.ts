@@ -290,6 +290,7 @@ describe("the lenient read of the kind blocks", () => {
       `${KINDS}.transcription: superseded transcribe-old dropped with its successor transcribe-file`,
       `${KINDS}.embedding/embed-text: unknown input member "smell"`,
       `${KINDS}.embedding/embed-text: row dropped, because it embeds no input this runtime knows`,
+      `${KINDS}.embedding: superseded embed-old dropped with its successor embed-text`,
     ]);
     expect(read.ok && read.value.transcription?.models.map((candidate) => candidate.id)).toEqual(["transcribe-live"]);
     expect(read.ok && read.value.transcription?.superseded).toEqual({});

@@ -10,8 +10,8 @@
     },
     "embedding.model": {
       "label": "Embedding Model",
-      "placeholder": "text-embedding-3-small",
-      "help": "OpenAI embedding model to use"
+      "placeholder": "the model catalogue's OpenAI default",
+      "help": "OpenAI embedding model to use. Leave unset for the model catalogue's OpenAI embedding default."
     },
     "embedding.baseUrl": {
       "label": "Base URL",

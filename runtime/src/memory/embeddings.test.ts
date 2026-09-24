@@ -1,7 +1,18 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_GEMINI_EMBEDDING_MODEL } from "./embeddings-gemini.js";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
+
+/** A Gemini embedding id the catalogue superseded, and the row that replaced it. */
+function supersededGemini(): [string, string] {
+  const superseded = bundledCatalogue().providers.find((entry) => entry.id === "google")?.kinds?.embedding?.superseded;
+  const [entry] = Object.entries(superseded ?? {});
+  if (!entry) {
+    throw new Error("the real catalogue supersedes no Gemini embedding model");
+  }
+  return entry;
+}
 
 const createFetchMock = () =>
   vi.fn(async (_input?: unknown, _init?: unknown) => ({
@@ -205,7 +216,8 @@ describe("embedding provider remote overrides", () => {
       remote: {
         apiKey: "gemini-key",
       },
-      model: "text-embedding-004",
+      // A model the catalogue superseded goes as the row that replaced it.
+      model: supersededGemini()[0],
       fallback: "openai",
     });
 
@@ -213,7 +225,7 @@ describe("embedding provider remote overrides", () => {
     await provider.embedQuery("hello");
 
     const { url, init } = readFirstFetchRequest(fetchMock);
-    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent");
+    expect(url).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${supersededGemini()[1]}:embedContent`);
     const headers = (init?.headers ?? {}) as Record<string, string>;
     expect(headers["x-goog-api-key"]).toBe("gemini-key");
     expect(headers["Content-Type"]).toBe("application/json");
@@ -366,7 +378,7 @@ describe("embedding provider auto selection", () => {
           }
           throw new Error(`Unexpected provider ${provider}`);
         },
-        expectedUrl: `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_GEMINI_EMBEDDING_MODEL}:embedContent`,
+        expectedUrl: `https://generativelanguage.googleapis.com/v1beta/models/${realCatalogue.kindDefault("embedding", "google", "embedding").id}:embedContent`,
       },
       {
         name: "mistral after earlier misses",

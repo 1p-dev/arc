@@ -43,6 +43,17 @@ describe("embeddings-ollama", () => {
     expect(v[1]).toBeCloseTo(0.8, 5);
   });
 
+  it("refuses an unset model: Ollama is self-hosted, so the catalogue names no default", async () => {
+    await expect(
+      createOllamaEmbeddingProvider({
+        config: {} as unknown as EasyConfig,
+        provider: "ollama",
+        model: "",
+        fallback: "none",
+      }),
+    ).rejects.toThrow(/set agents\.defaults\.memorySearch\.model/);
+  });
+
   it("resolves baseUrl/apiKey/headers from models.providers.ollama and strips /v1", async () => {
     const fetchMock = vi.fn(
       async () =>
@@ -68,7 +79,7 @@ describe("embeddings-ollama", () => {
         },
       } as unknown as EasyConfig,
       provider: "ollama",
-      model: "",
+      model: "local-embed-model",
       fallback: "none",
     });
 

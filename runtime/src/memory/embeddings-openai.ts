@@ -1,6 +1,5 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
-import { OPENAI_DEFAULT_EMBEDDING_MODEL } from "../plugins/provider-model-defaults.js";
-import { normalizeEmbeddingModelWithPrefixes } from "./embeddings-model-normalize.js";
+import { resolveEmbeddingModel } from "./embedding-catalogue.js";
 import { createRemoteEmbeddingProvider, resolveRemoteEmbeddingClient } from "./embeddings-remote-provider.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
 
@@ -12,19 +11,9 @@ export type OpenAiEmbeddingClient = {
 };
 
 const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
-export const DEFAULT_OPENAI_EMBEDDING_MODEL = OPENAI_DEFAULT_EMBEDDING_MODEL;
-const OPENAI_MAX_INPUT_TOKENS: Record<string, number> = {
-  "text-embedding-3-small": 8192,
-  "text-embedding-3-large": 8192,
-  "text-embedding-ada-002": 8191,
-};
-
+/** The configured model (as the catalogue's current id), else the catalogue's OpenAI embedding default. */
 export function normalizeOpenAiModel(model: string): string {
-  return normalizeEmbeddingModelWithPrefixes({
-    model,
-    defaultModel: DEFAULT_OPENAI_EMBEDDING_MODEL,
-    prefixes: ["openai/"],
-  });
+  return resolveEmbeddingModel({ provider: "openai", model, prefixes: ["openai/"] });
 }
 
 export async function createOpenAiEmbeddingProvider(
@@ -37,7 +26,6 @@ export async function createOpenAiEmbeddingProvider(
       id: "openai",
       client,
       errorPrefix: "openai embeddings failed",
-      maxInputTokens: OPENAI_MAX_INPUT_TOKENS[client.model],
     }),
     client,
   };

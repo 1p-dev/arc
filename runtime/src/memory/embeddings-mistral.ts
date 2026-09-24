@@ -1,5 +1,5 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
-import { normalizeEmbeddingModelWithPrefixes } from "./embeddings-model-normalize.js";
+import { resolveEmbeddingModel } from "./embedding-catalogue.js";
 import { createRemoteEmbeddingProvider, resolveRemoteEmbeddingClient } from "./embeddings-remote-provider.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
 
@@ -10,15 +10,11 @@ export type MistralEmbeddingClient = {
   model: string;
 };
 
-export const DEFAULT_MISTRAL_EMBEDDING_MODEL = "mistral-embed";
 const DEFAULT_MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 
+/** The configured model (as the catalogue's current id), else the catalogue's Mistral embedding default. */
 export function normalizeMistralModel(model: string): string {
-  return normalizeEmbeddingModelWithPrefixes({
-    model,
-    defaultModel: DEFAULT_MISTRAL_EMBEDDING_MODEL,
-    prefixes: ["mistral/"],
-  });
+  return resolveEmbeddingModel({ provider: "mistral", model, prefixes: ["mistral/"] });
 }
 
 export async function createMistralEmbeddingProvider(

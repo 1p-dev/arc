@@ -355,4 +355,51 @@
     "removed": [],
     "disabled": [],
   },
+  // Embeddings (a kind block) for memory search. Read 2026-09-24 from developers.openai.com/api/docs: the pricing
+  // page and its model data (batch rates), the embeddings guide and the embeddings reference: "The input must not
+  // exceed the max input tokens for the model (8192 tokens for all embedding models)". The text-embedding-3 models
+  // take a `dimensions` parameter (any length up to the default); nothing in Easy sends one, so no row lists options.
+  // No deprecation entry for any of them.
+  "embedding": {
+    "models": [
+      // $0.02 per 1M tokens ($0.01 batch); "the length of the embedding vector is 1536 for text-embedding-3-small".
+      // Released 25 Jan 2024 (changelog). Memory search's OpenAI default.
+      {
+        "id": "text-embedding-3-small",
+        "name": "Text Embedding 3 Small",
+        "defaultFor": ["embedding"],
+        "input": ["text"],
+        "dimensions": 1536,
+        "maxInputTokens": 8192,
+        "price": { "textInput": 0.02 },
+        "releasedAt": "2024-01-25",
+        "tagline": "Cheap, capable text embeddings",
+      },
+      // $0.13 per 1M tokens ($0.065 batch); "3072 for text-embedding-3-large". Released 25 Jan 2024.
+      {
+        "id": "text-embedding-3-large",
+        "name": "Text Embedding 3 Large",
+        "input": ["text"],
+        "dimensions": 3072,
+        "maxInputTokens": 8192,
+        "price": { "textInput": 0.13 },
+        "releasedAt": "2024-01-25",
+        "tagline": "OpenAI's most capable text embeddings",
+      },
+      // $0.10 per 1M tokens ($0.05 batch); "an unshortened text-embedding-ada-002 embedding with a size of 1536". Still
+      // served ("Older embedding model"). No release date on OpenAI's current pages.
+      {
+        "id": "text-embedding-ada-002",
+        "name": "Text Embedding Ada 002",
+        "input": ["text"],
+        "dimensions": 1536,
+        "maxInputTokens": 8192,
+        "price": { "textInput": 0.1 },
+        "tagline": "OpenAI's older embedding model",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
 }

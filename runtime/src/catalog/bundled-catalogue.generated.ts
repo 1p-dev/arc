@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 133,
+  "revision": 134,
   "news": "## More providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue:\\n\\n- MiniMax, pay as you go and the Token Plan\\n- OpenCode Zen and OpenCode Go\\n- Hugging Face, each model pinned to one serving provider\\n- GitHub Copilot, on your Copilot plan\\n- Vercel AI Gateway\\n- The Volcengine Coding Plan and the Qianfan Token Plan\\n- Anthropic on Vertex\\n\\nModels a provider has retired now move to their successor, so a saved choice keeps working.\\n\\nConnect them under Settings, Providers, More providers.",
   "newsHistory": [
     {
@@ -31,8 +31,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "8ccea8baf9f96b05c64ee2e9caaf3a1738094cc3d4c1fda02279e1ff53276bef",
-      "url": "openai.8ccea8baf9f96b05.json"
+      "sha256": "39a871fe2f9d96ecc015210799990689c44ebb9904621eae36454efcf27a7e3f",
+      "url": "openai.39a871fe2f9d96ec.json"
     },
     {
       "id": "openai-codex",
@@ -46,8 +46,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "b91d60fde1be828c78a9a50ecb7ce9b2e5100b9fc0ca4838819469593bc412de",
-      "url": "google.b91d60fde1be828c.json"
+      "sha256": "abd7ef459b5bbe4955393cdcb53ebb2543ff227595fbe77dbcf449365ed07cf7",
+      "url": "google.abd7ef459b5bbe49.json"
     },
     {
       "id": "cloud-ollama",
@@ -106,8 +106,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "mistral",
-      "sha256": "aa46d4c6778ca07696c280256360f3e9b9225ed635979b721333740ad09be68d",
-      "url": "mistral.aa46d4c6778ca076.json"
+      "sha256": "0a1cdb3d4a4a3278a9aca4145bd0a6cf0bc2a70ef086a9d96304dc494f3a498f",
+      "url": "mistral.0a1cdb3d4a4a3278.json"
     },
     {
       "id": "deepseek",
@@ -198,6 +198,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "groq",
       "sha256": "2c53482f332aa9449ed8238093d726d867051e64bc17be1698140ff0c242d0b4",
       "url": "groq.2c53482f332aa944.json"
+    },
+    {
+      "id": "voyage",
+      "sha256": "83fadf875eb7acdf318420aa8361550d8021e407b8e1744b45e26ecaf596f786",
+      "url": "voyage.83fadf875eb7acdf.json"
     }
   ]
 }
@@ -895,6 +900,57 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         },
         "releasedAt": "2025-08-28",
         "tagline": "Speech-to-speech live calls"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  },
+  "embedding": {
+    "models": [
+      {
+        "id": "text-embedding-3-small",
+        "name": "Text Embedding 3 Small",
+        "defaultFor": [
+          "embedding"
+        ],
+        "input": [
+          "text"
+        ],
+        "dimensions": 1536,
+        "maxInputTokens": 8192,
+        "price": {
+          "textInput": 0.02
+        },
+        "releasedAt": "2024-01-25",
+        "tagline": "Cheap, capable text embeddings"
+      },
+      {
+        "id": "text-embedding-3-large",
+        "name": "Text Embedding 3 Large",
+        "input": [
+          "text"
+        ],
+        "dimensions": 3072,
+        "maxInputTokens": 8192,
+        "price": {
+          "textInput": 0.13
+        },
+        "releasedAt": "2024-01-25",
+        "tagline": "OpenAI's most capable text embeddings"
+      },
+      {
+        "id": "text-embedding-ada-002",
+        "name": "Text Embedding Ada 002",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1536,
+        "maxInputTokens": 8192,
+        "price": {
+          "textInput": 0.1
+        },
+        "tagline": "OpenAI's older embedding model"
       }
     ],
     "superseded": {},
@@ -1781,7 +1837,66 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "flags": "i"
     }
   ],
-  "disabled": []
+  "disabled": [],
+  "embedding": {
+    "models": [
+      {
+        "id": "gemini-embedding-001",
+        "name": "Gemini Embedding",
+        "defaultFor": [
+          "embedding"
+        ],
+        "input": [
+          "text"
+        ],
+        "dimensions": 3072,
+        "dimensionOptions": [
+          768,
+          1536,
+          3072
+        ],
+        "maxInputTokens": 2048,
+        "taskTypes": true,
+        "price": {
+          "textInput": 0.15
+        },
+        "releasedAt": "2025-07-14",
+        "tagline": "Google's text embeddings"
+      },
+      {
+        "id": "gemini-embedding-2",
+        "name": "Gemini Embedding 2",
+        "input": [
+          "text",
+          "image",
+          "audio",
+          "video",
+          "document"
+        ],
+        "dimensions": 3072,
+        "dimensionOptions": [
+          768,
+          1536,
+          3072
+        ],
+        "maxInputTokens": 8192,
+        "price": {
+          "textInput": 0.2,
+          "imageInput": 0.45,
+          "audioInput": 6.5,
+          "videoInput": 12
+        },
+        "releasedAt": "2026-04-22",
+        "tagline": "Multimodal embeddings: text, images, audio, video and PDF"
+      }
+    ],
+    "superseded": {
+      "gemini-embedding-2-preview": "gemini-embedding-2",
+      "text-embedding-004": "gemini-embedding-2"
+    },
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
   "cloud-ollama": `{
@@ -4132,6 +4247,32 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "superseded": {
       "voxtral-mini-2507": "voxtral-mini-2602"
     },
+    "removed": [],
+    "disabled": []
+  },
+  "embedding": {
+    "models": [
+      {
+        "id": "mistral-embed",
+        "name": "Mistral Embed",
+        "otherIds": [
+          "mistral-embed-2312"
+        ],
+        "defaultFor": [
+          "embedding"
+        ],
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 8000,
+        "price": {
+          "textInput": 0.1
+        },
+        "tagline": "Mistral's text embeddings"
+      }
+    ],
+    "superseded": {},
     "removed": [],
     "disabled": []
   }
@@ -8561,6 +8702,115 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "perHour": 0.04
         },
         "tagline": "Fast multilingual Whisper on Groq"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
+}
+`,
+  voyage: `{
+  "provider": "voyage",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "embedding": {
+    "models": [
+      {
+        "id": "voyage-4-large",
+        "name": "Voyage 4 Large",
+        "defaultFor": [
+          "embedding"
+        ],
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.12
+        },
+        "tagline": "Voyage's best general-purpose retrieval"
+      },
+      {
+        "id": "voyage-4",
+        "name": "Voyage 4",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.06
+        },
+        "tagline": "Balanced Voyage retrieval"
+      },
+      {
+        "id": "voyage-4-lite",
+        "name": "Voyage 4 Lite",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.02
+        },
+        "tagline": "Low-cost Voyage retrieval"
+      },
+      {
+        "id": "voyage-code-4",
+        "name": "Voyage Code 4",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.12
+        },
+        "tagline": "Voyage retrieval for code"
+      },
+      {
+        "id": "voyage-3",
+        "name": "Voyage 3",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.06
+        },
+        "tagline": "Earlier Voyage retrieval"
+      },
+      {
+        "id": "voyage-3-lite",
+        "name": "Voyage 3 Lite",
+        "input": [
+          "text"
+        ],
+        "dimensions": 512,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.02
+        },
+        "tagline": "Earlier low-cost Voyage retrieval"
+      },
+      {
+        "id": "voyage-code-3",
+        "name": "Voyage Code 3",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.18
+        },
+        "tagline": "Earlier Voyage retrieval for code"
       }
     ],
     "superseded": {},
