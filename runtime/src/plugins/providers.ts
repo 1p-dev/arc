@@ -1,4 +1,5 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
+import { ownsConnectableProviderType } from "./catalogue-hook-providers.js";
 import { hasExplicitPluginConfig } from "./config-state.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
@@ -101,6 +102,33 @@ export function resolveNonBundledProviderPluginIds(params: {
           config: normalizedConfig,
           rootConfig: params.config,
         }).enabled,
+    )
+    .map((plugin) => plugin.id)
+    .toSorted((left, right) => left.localeCompare(right));
+}
+
+/**
+ * The plugins whose catalogue-level hooks (`suppressBuiltInModel`,
+ * `augmentModelCatalog`) can apply (#824): the bundled hook-only plugins, whose
+ * declared providers are all catalogue-hook ids (easy-models), and every plugin
+ * that is not bundled. A bundled plugin that owns a provider type implements
+ * neither hook (`catalogue-hook-owners.contract.test.ts`), so the catalogue
+ * build no longer loads every bundled provider plugin to ask them.
+ */
+export function resolveCatalogueHookPluginIds(params: {
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): string[] {
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  return registry.plugins
+    .filter(
+      (plugin) =>
+        plugin.origin !== "bundled" || (plugin.providers.length > 0 && !ownsConnectableProviderType(plugin.providers)),
     )
     .map((plugin) => plugin.id)
     .toSorted((left, right) => left.localeCompare(right));

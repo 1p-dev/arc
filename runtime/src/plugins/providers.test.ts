@@ -12,6 +12,7 @@ vi.mock("./manifest-registry.js", () => ({
 }));
 
 let resolveOwningPluginIdsForProvider: typeof import("./providers.js").resolveOwningPluginIdsForProvider;
+let resolveCatalogueHookPluginIds: typeof import("./providers.js").resolveCatalogueHookPluginIds;
 let resolvePluginProviders: typeof import("./providers.runtime.js").resolvePluginProviders;
 
 describe("resolvePluginProviders", () => {
@@ -32,7 +33,7 @@ describe("resolvePluginProviders", () => {
       ],
       diagnostics: [],
     });
-    ({ resolveOwningPluginIdsForProvider } = await import("./providers.js"));
+    ({ resolveOwningPluginIdsForProvider, resolveCatalogueHookPluginIds } = await import("./providers.js"));
     ({ resolvePluginProviders } = await import("./providers.runtime.js"));
   });
 
@@ -172,5 +173,22 @@ describe("resolvePluginProviders", () => {
     expect(resolveOwningPluginIdsForProvider({ provider: "minimax-portal" })).toEqual(["minimax"]);
     expect(resolveOwningPluginIdsForProvider({ provider: "openai-codex" })).toEqual(["openai"]);
     expect(resolveOwningPluginIdsForProvider({ provider: "gemini-cli" })).toBeUndefined();
+  });
+
+  // #824: the catalogue-level hooks (suppress, augment) ask the bundled
+  // hook-only plugins and every plugin that is not bundled, and nothing else.
+  it("names the hook-only bundled plugins and every non-bundled plugin for the catalogue hooks", () => {
+    loadPluginManifestRegistryMock.mockReturnValue({
+      plugins: [
+        { id: "google", providers: ["google"], origin: "bundled" },
+        { id: "easy-models", providers: ["easy-curated-anthropic", "easy-curated-openai"], origin: "bundled" },
+        { id: "memory-core", providers: [], origin: "bundled" },
+        { id: "workspace-provider", providers: ["workspace-provider"], origin: "workspace" },
+        { id: "workspace-tools", providers: [], origin: "workspace" },
+      ],
+      diagnostics: [],
+    });
+
+    expect(resolveCatalogueHookPluginIds({})).toEqual(["easy-models", "workspace-provider", "workspace-tools"]);
   });
 });

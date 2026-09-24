@@ -6,6 +6,7 @@ import { requireProviderContractProvider } from "./registry.js";
 type ResolvePluginProviders = typeof import("../providers.runtime.js").resolvePluginProviders;
 type ResolveOwningPluginIdsForProvider = typeof import("../providers.js").resolveOwningPluginIdsForProvider;
 type ResolveNonBundledProviderPluginIds = typeof import("../providers.js").resolveNonBundledProviderPluginIds;
+type ResolveCatalogueHookPluginIds = typeof import("../providers.js").resolveCatalogueHookPluginIds;
 
 const resolvePluginProvidersMock = vi.hoisted(() => vi.fn<ResolvePluginProviders>(() => []));
 const resolveOwningPluginIdsForProviderMock = vi.hoisted(() =>
@@ -14,10 +15,12 @@ const resolveOwningPluginIdsForProviderMock = vi.hoisted(() =>
 const resolveNonBundledProviderPluginIdsMock = vi.hoisted(() =>
   vi.fn<ResolveNonBundledProviderPluginIds>((_) => [] as string[]),
 );
+const resolveCatalogueHookPluginIdsMock = vi.hoisted(() => vi.fn<ResolveCatalogueHookPluginIds>((_) => [] as string[]));
 
 vi.mock("../providers.js", () => ({
   resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
   resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
+  resolveCatalogueHookPluginIds: (params: unknown) => resolveCatalogueHookPluginIdsMock(params as never),
 }));
 
 vi.mock("../providers.runtime.js", () => ({
@@ -28,6 +31,7 @@ let augmentModelCatalogWithProviderPlugins: typeof import("../provider-runtime.j
 let resetProviderRuntimeHookCacheForTest: typeof import("../provider-runtime.js").resetProviderRuntimeHookCacheForTest;
 let resolveProviderBuiltInModelSuppression: typeof import("../provider-runtime.js").resolveProviderBuiltInModelSuppression;
 let resolveProviderContractPluginIdsForProvider: typeof import("./registry.js").resolveProviderContractPluginIdsForProvider;
+let providerContractPluginIds: typeof import("./registry.js").providerContractPluginIds;
 let resolveProviderContractProvidersForPluginIds: typeof import("./registry.js").resolveProviderContractProvidersForPluginIds;
 let uniqueProviderContractProviders: typeof import("./registry.js").uniqueProviderContractProviders;
 
@@ -39,6 +43,7 @@ let uniqueProviderContractProviders: typeof import("./registry.js").uniqueProvid
 describe("provider catalog contract", { timeout: 600_000 }, () => {
   beforeAll(async () => {
     ({
+      providerContractPluginIds,
       resolveProviderContractPluginIdsForProvider,
       resolveProviderContractProvidersForPluginIds,
       uniqueProviderContractProviders,
@@ -69,6 +74,13 @@ describe("provider catalog contract", { timeout: 600_000 }, () => {
 
     resolveNonBundledProviderPluginIdsMock.mockReset();
     resolveNonBundledProviderPluginIdsMock.mockReturnValue([]);
+
+    // The catalogue hooks now ask only the plugins that can carry them (#824).
+    // This file asks every bundled provider plugin anyway, so the two checks
+    // below still cover all of them; catalogue-hook-owners.contract.test.ts
+    // pins the premise the narrower scope rests on.
+    resolveCatalogueHookPluginIdsMock.mockReset();
+    resolveCatalogueHookPluginIdsMock.mockImplementation(() => [...providerContractPluginIds]);
   });
 
   it("keeps codex-only missing-auth hints wired through the provider runtime", () => {

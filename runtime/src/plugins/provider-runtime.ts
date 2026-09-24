@@ -1,7 +1,7 @@
 import type { AuthProfileCredential, ResolvedOAuthCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { EasyConfig } from "../config/config.js";
-import { resolveOwningPluginIdsForProvider } from "./providers.js";
+import { resolveCatalogueHookPluginIds, resolveOwningPluginIdsForProvider } from "./providers.js";
 import { resolvePluginProviders } from "./providers.runtime.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import type {
@@ -119,15 +119,29 @@ function resolveProviderPluginsForCatalogHooks(params: {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): ProviderPlugin[] {
-  // No plugin-id filter: every loaded plugin that registered a provider
-  // via api.registerProvider may contribute augmentModelCatalog,
-  // suppressBuiltInModel, supportsXHighThinking, and isModernModelRef.
-  // This lets workspace plugins (like agency-agent's team-orchestration)
-  // own catalogue display + capability marking without needing to be a
-  // dedicated bundled provider package. The result is cached per
-  // (workspaceDir, env) by the wrapper, so the cost is paid once per
-  // boot, not per call.
-  return resolveProviderPluginsForHooks(params);
+  // Only the plugins that can carry augmentModelCatalog or
+  // suppressBuiltInModel: the bundled hook-only plugins and every plugin that
+  // is not bundled (resolveCatalogueHookPluginIds). Unscoped, the first
+  // catalogue build loaded every bundled provider plugin to ask them, one
+  // synchronous stretch that held a 1-CPU tenant's boot for seconds (#824).
+  // Cached per (config, env, workspace) like every hook lookup, and the scope
+  // is worked out only on a miss: the catalogue asks once per row.
+  const env = params.env ?? process.env;
+  const cacheBucket = resolveHookProviderCacheBucket({ config: params.config, env });
+  const cacheKey = `${buildHookProviderCacheKey({ workspaceDir: params.workspaceDir, env })}::catalogue-hooks`;
+  const cached = cacheBucket.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+  const onlyPluginIds = resolveCatalogueHookPluginIds({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env,
+  });
+  // An empty scope would read as none, and load every plugin.
+  const resolved = onlyPluginIds.length > 0 ? resolveProviderPluginsForHooks({ ...params, env, onlyPluginIds }) : [];
+  cacheBucket.set(cacheKey, resolved);
+  return resolved;
 }
 
 export function resolveProviderRuntimePlugin(params: {

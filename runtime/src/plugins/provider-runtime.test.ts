@@ -11,12 +11,14 @@ import type { ProviderPlugin, ProviderRuntimeModel } from "./types.js";
 type ResolvePluginProviders = typeof import("./providers.runtime.js").resolvePluginProviders;
 type ResolveNonBundledProviderPluginIds = typeof import("./providers.js").resolveNonBundledProviderPluginIds;
 type ResolveOwningPluginIdsForProvider = typeof import("./providers.js").resolveOwningPluginIdsForProvider;
+type ResolveCatalogueHookPluginIds = typeof import("./providers.js").resolveCatalogueHookPluginIds;
 
 const resolvePluginProvidersMock = vi.fn<ResolvePluginProviders>((_) => [] as ProviderPlugin[]);
 const resolveNonBundledProviderPluginIdsMock = vi.fn<ResolveNonBundledProviderPluginIds>((_) => [] as string[]);
 const resolveOwningPluginIdsForProviderMock = vi.fn<ResolveOwningPluginIdsForProvider>(
   (_) => undefined as string[] | undefined,
 );
+const resolveCatalogueHookPluginIdsMock = vi.fn<ResolveCatalogueHookPluginIds>((_) => ["easy-models"]);
 
 let augmentModelCatalogWithProviderPlugins: typeof import("./provider-runtime.js").augmentModelCatalogWithProviderPlugins;
 let buildProviderAuthDoctorHintWithPlugin: typeof import("./provider-runtime.js").buildProviderAuthDoctorHintWithPlugin;
@@ -60,6 +62,7 @@ describe("provider-runtime", () => {
     vi.doMock("./providers.js", () => ({
       resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
       resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
+      resolveCatalogueHookPluginIds: (params: unknown) => resolveCatalogueHookPluginIdsMock(params as never),
     }));
     vi.doMock("./providers.runtime.js", () => ({
       resolvePluginProviders: (params: unknown) => resolvePluginProvidersMock(params as never),
@@ -95,6 +98,8 @@ describe("provider-runtime", () => {
     resolveNonBundledProviderPluginIdsMock.mockReturnValue([]);
     resolveOwningPluginIdsForProviderMock.mockReset();
     resolveOwningPluginIdsForProviderMock.mockReturnValue(undefined);
+    resolveCatalogueHookPluginIdsMock.mockReset();
+    resolveCatalogueHookPluginIdsMock.mockReturnValue(["easy-models"]);
   });
 
   it("matches providers by alias for runtime hook lookup", () => {
@@ -522,5 +527,35 @@ describe("provider-runtime", () => {
         bundledProviderVitestCompat: true,
       }),
     );
+  });
+
+  // #824: the catalogue-level hooks ask only the plugins that can carry them.
+  // Unscoped, the first catalogue build registered every bundled provider
+  // plugin in one synchronous stretch.
+  it("scopes the catalogue hooks to the plugins that can carry them, once per config and env", () => {
+    resolveCatalogueHookPluginIdsMock.mockReturnValue(["easy-models", "workspace-plugin"]);
+    const config = {};
+    const env = {} as NodeJS.ProcessEnv;
+    const context = { env, provider: "demo", modelId: "demo-model" };
+
+    resolveProviderBuiltInModelSuppression({ config, env, context });
+    resolveProviderBuiltInModelSuppression({ config, env, context });
+
+    expect(resolveCatalogueHookPluginIdsMock).toHaveBeenCalledTimes(1);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledWith(
+      expect.objectContaining({ onlyPluginIds: ["easy-models", "workspace-plugin"], activate: false }),
+    );
+  });
+
+  it("loads no plugin for the catalogue hooks when none can carry one", async () => {
+    resolveCatalogueHookPluginIdsMock.mockReturnValue([]);
+    const env = {} as NodeJS.ProcessEnv;
+
+    expect(
+      resolveProviderBuiltInModelSuppression({ env, context: { env, provider: "demo", modelId: "demo-model" } }),
+    ).toBeUndefined();
+    await expect(augmentModelCatalogWithProviderPlugins({ env, context: { env, entries: [] } })).resolves.toEqual([]);
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
   });
 });
