@@ -24,7 +24,7 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     id: "engram",
     label: "Engram memory maintenance",
     description:
-      "Long, autonomous, tool-using memory maintenance. Choose a strong agentic model at least comparable to Claude Sonnet 5.",
+      "Long, autonomous, tool-using memory maintenance. Choose a strong agentic model, such as a provider's recommended one.",
     when: [{ provider: "agent", value: "engram" }],
     role: "agentic",
   },

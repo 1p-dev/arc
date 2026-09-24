@@ -3,9 +3,9 @@
  *
  * A model id is not a key; provider + id is. `models.list` legitimately
  * carries the same id under more than one provider with different context
- * windows (`gpt-5.6-terra`: openai at 1,050,000, openai-codex at 372,000),
- * because two services offering the same model is the catalogue being
- * accurate, not a duplicate (#573). A reference spelled `provider/id` is
+ * windows (the same model on a per-token API and on a subscription surface,
+ * each serving its own window), because two services offering the same model
+ * is the catalogue being accurate, not a duplicate (#573). A reference spelled `provider/id` is
  * unambiguous. A bare id may match several rows, and the old code took the
  * first in list order -- right about half the time and never obviously wrong,
  * which is the shape a test suite quietly passes.

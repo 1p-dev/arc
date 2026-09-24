@@ -26,23 +26,29 @@ vi.mock("@/monitors/hooks", async (importOriginal) => ({
 }));
 
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
+import { fixtureModel } from "@/test/helpers/models";
 
-const CATALOGUE = [
-  { id: "gpt-5.6-terra", name: "GPT-5.6 Terra", provider: "openai-codex", contextWindow: 200000 },
-  { id: "grok-4.6", name: "Grok", provider: "xai", contextWindow: 128000 },
-];
+const ref = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Fixture models (runtime/test/fixtures/models), each in the part it plays.
+const FAILED = fixtureModel("api-flagship"); // the model the run left
+const SERVED = fixtureModel("plan-default"); // where it landed; its name is not its id
+const CHOSEN = fixtureModel("api-mini"); // where an operator's own displacement lands
+const CATALOGUE = [SERVED, CHOSEN];
 
 function fallback(data: Record<string, unknown>, text: string) {
   return <SystemNoticeCard system={{ type: "model-fallback", severity: "warn", data }} text={text} />;
 }
 
 const FAILURE = {
-  fromProvider: "openai",
-  fromModel: "gpt-5.6-luna",
-  toProvider: "openai-codex",
-  toModel: "gpt-5.6-terra",
+  fromProvider: FAILED.provider,
+  fromModel: FAILED.id,
+  toProvider: SERVED.provider,
+  toModel: SERVED.id,
   reason: "Context window too small for this thread",
 };
+const FAILURE_TEXT = `Attempting model fallback from ${ref(FAILED)} to ${ref(SERVED)}.`;
 
 beforeEach(() => {
   mocks.models = CATALOGUE;
@@ -51,25 +57,22 @@ afterEach(cleanup);
 
 describe("a displacement names the model it landed on", () => {
   it("says 'Fallen back to' and the catalogue's name for the served model", () => {
-    render(fallback(FAILURE, "Attempting model fallback from openai/gpt-5.6-luna to openai-codex/gpt-5.6-terra."));
+    render(fallback(FAILURE, FAILURE_TEXT));
 
-    // "GPT 5.6 Terra", not the catalogue's "GPT-5.6 Terra": displayModelName
-    // derives OpenAI/Codex titles from the id on purpose, because their
-    // catalogue names are inconsistently cased and hyphenated. Using the shared
-    // formatter is what "the same name the provider rows show" means, so the
-    // card matches the picker rather than the raw catalogue string.
-    expect(screen.getByText("Fallen back to GPT 5.6 Terra")).toBeInTheDocument();
+    // The catalogue's name, through the same shared formatter the provider
+    // rows use (displayModelName), so the card matches the picker.
+    expect(screen.getByText(`Fallen back to ${SERVED.name}`)).toBeInTheDocument();
     // Not the wire id, on the card the operator was looking at when they asked
     // for the friendly name everywhere else in the product.
-    expect(screen.queryByText(/gpt-5\.6-terra$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(`${escapeRegExp(SERVED.id)}$`))).not.toBeInTheDocument();
   });
 
   it("falls back to the plain id when the catalogue does not carry the model", () => {
     mocks.models = [];
 
-    render(fallback(FAILURE, "Attempting model fallback from openai/gpt-5.6-luna to openai-codex/gpt-5.6-terra."));
+    render(fallback(FAILURE, FAILURE_TEXT));
 
-    expect(screen.getByText("Fallen back to gpt-5.6-terra")).toBeInTheDocument();
+    expect(screen.getByText(`Fallen back to ${SERVED.id}`)).toBeInTheDocument();
   });
 
   // REGRESSION GUARD on e2999abaf. That commit set `reason: ""` on this path to
@@ -77,7 +80,7 @@ describe("a displacement names the model it landed on", () => {
   // off the card entirely. The title is a constant now, so the reason can be
   // where it is read. If this fails, the card has gone quiet again.
   it("says what went wrong, on the face, not only behind a disclosure", () => {
-    render(fallback(FAILURE, "Attempting model fallback from openai/gpt-5.6-luna to openai-codex/gpt-5.6-terra."));
+    render(fallback(FAILURE, FAILURE_TEXT));
 
     expect(screen.getByText("Context window too small for this thread")).toBeInTheDocument();
   });
@@ -90,66 +93,69 @@ describe("a displacement names the model it landed on", () => {
     render(
       fallback(
         {
-          fromProvider: "openai-codex",
-          fromModel: "gpt-5.6-terra",
-          toProvider: "xai",
-          toModel: "grok-4.6",
+          fromProvider: SERVED.provider,
+          fromModel: SERVED.id,
+          toProvider: CHOSEN.provider,
+          toModel: CHOSEN.id,
           reason: "Ignored by you",
           cause: "operator_intent",
-          detail: "Ignored by you: openai-codex/gpt-5.6-terra",
+          detail: `Ignored by you: ${ref(SERVED)}`,
         },
-        "Serving from xai/grok-4.6.",
+        `Serving from ${ref(CHOSEN)}.`,
       ),
     );
 
-    expect(screen.getByText("Serving from Grok")).toBeInTheDocument();
+    expect(screen.getByText(`Serving from ${CHOSEN.name}`)).toBeInTheDocument();
     expect(screen.queryByText(/Fallen back/)).not.toBeInTheDocument();
   });
 });
 
 /**
- * The live case that started this, using {9a2}'s fixture verbatim from their
- * table test. The bug the operator saw: the card blamed an incidental skip
- * (kimi/k3 not in the catalogue) and never mentioned the model that actually
- * failed (gpt-5.6-luna, context_too_small).
+ * The live case that started this, in the shape of {9a2}'s table test, on
+ * fixture models. The bug the operator saw: the card blamed an incidental skip
+ * (a model not in the catalogue) and never mentioned the model that actually
+ * failed (context_too_small).
  */
+const TOO_SMALL = fixtureModel("api-thinker"); // the model that actually failed
+const LANDED = fixtureModel("api-flagship"); // the model that served
+const UNLISTED = "easy-fixture-api/api-unlisted"; // a ref the catalogue does not carry
 const LIVE_CASE = {
-  fromProvider: "openai-codex",
-  fromModel: "gpt-5.6-luna",
-  toProvider: "anthropic",
-  toModel: "claude-opus-5",
+  fromProvider: TOO_SMALL.provider,
+  fromModel: TOO_SMALL.id,
+  toProvider: LANDED.provider,
+  toModel: LANDED.id,
   reason: "context_too_small",
   trace: [
-    { ref: "kimi/k3", outcome: "skipped", reason: "not_in_catalog" },
+    { ref: UNLISTED, outcome: "skipped", reason: "not_in_catalog" },
     {
-      ref: "openai-codex/gpt-5.6-luna",
+      ref: ref(TOO_SMALL),
       outcome: "skipped",
       reason: "context_too_small",
       note: "context window 400k can't hold this thread (~620k tokens)",
     },
-    { ref: "anthropic/claude-opus-5", outcome: "served" },
+    { ref: ref(LANDED), outcome: "served" },
   ],
   errors: [
     {
-      ref: "openai-codex/gpt-5.6-luna",
+      ref: ref(TOO_SMALL),
       reason: "context_too_small",
-      text: "openai-codex/gpt-5.6-luna: too large for its context window (compaction) — context window 400k can't hold this thread (~620k tokens)",
+      text: `${ref(TOO_SMALL)}: too large for its context window (compaction) — context window 400k can't hold this thread (~620k tokens)`,
       cause: true,
     },
-    { ref: "kimi/k3", reason: "not_in_catalog", text: "kimi/k3: not in the model catalogue", cause: false },
+    { ref: UNLISTED, reason: "not_in_catalog", text: `${UNLISTED}: not in the model catalogue`, cause: false },
   ],
-  why: "Why: openai-codex/gpt-5.6-luna: too large for its context window (compaction) — context window 400k can't hold this thread (~620k tokens); kimi/k3: not in the model catalogue. To: kimi/k3 → openai-codex/gpt-5.6-luna → anthropic/claude-opus-5 (serving). What you can do: compact the conversation or start a new chat, or pick another model.",
+  why: `Why: ${ref(TOO_SMALL)}: too large for its context window (compaction) — context window 400k can't hold this thread (~620k tokens); ${UNLISTED}: not in the model catalogue. To: ${UNLISTED} → ${ref(TOO_SMALL)} → ${ref(LANDED)} (serving). What you can do: compact the conversation or start a new chat, or pick another model.`,
 };
 
 describe("the explainer answers why, and to what", () => {
   function openExplainer(data: Record<string, unknown>) {
-    render(fallback(data, "Fallen back to anthropic/claude-opus-5."));
+    render(fallback(data, `Fallen back to ${ref(LANDED)}.`));
     fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
   }
 
   // The defect itself: the model that actually failed must lead, and must be
   // present at all. Asserting ORDER, not just presence -- presence alone passed
-  // on the broken card too, since kimi/k3 was there.
+  // on the broken card too, since the incidental skip was there.
   it("leads with the model that failed, not with an incidental skip", () => {
     openExplainer(LIVE_CASE);
 
@@ -187,12 +193,12 @@ describe("the explainer answers why, and to what", () => {
     const rows = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
     const walk = rows.filter((r) => /skipped|served/.test(r));
     expect(walk).toHaveLength(3);
-    expect(walk[0]).toContain("kimi/k3");
-    expect(walk[2]).toContain("anthropic/claude-opus-5");
+    expect(walk[0]).toContain(UNLISTED);
+    expect(walk[2]).toContain(ref(LANDED));
     expect(walk[2]).toContain("served");
   });
 
-  // The operator's screenshot: "moonshot/kimi-k3 failed (unknown)". With the
+  // The operator's screenshot: "<provider>/<model> failed (unknown)". With the
   // newer reasons that line reads "(no_usable_account)" -- code-speak on a line
   // a person reads.
   it("says the walk's reasons in words, never as a reason code", () => {
@@ -222,15 +228,15 @@ describe("the explainer answers why, and to what", () => {
     openExplainer({
       ...LIVE_CASE,
       trace: [
-        { ref: "moonshot/kimi-k3", outcome: "failed", reason: "no_usable_account" },
-        { ref: "anthropic/claude-opus-5", outcome: "served" },
+        { ref: ref(CHOSEN), outcome: "failed", reason: "no_usable_account" },
+        { ref: ref(LANDED), outcome: "served" },
       ],
       errors: [],
       why: "Why: something went wrong. What you can do: try again.",
     });
 
     expect(screen.queryByText(/no_usable_account/)).not.toBeInTheDocument();
-    const row = screen.getByText("moonshot/kimi-k3").closest("li");
+    const row = screen.getByText(ref(CHOSEN)).closest("li");
     expect(row?.textContent).toContain("failed");
     // Reachable, not printed: nothing is lost, it is just not shouted at
     // someone reading the walk.
@@ -265,7 +271,7 @@ describe("the explainer answers why, and to what", () => {
 
     expect(screen.getByText(/compact the conversation or start a new chat/)).toBeInTheDocument();
     // Said once: the whole `why` paragraph must not render beside the rows.
-    expect(screen.queryByText(/^Why: openai-codex/)).not.toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(`^Why: ${escapeRegExp(ref(TOO_SMALL))}`))).not.toBeInTheDocument();
   });
 
   // The field is documented as the complete sentence; whether it carries the
@@ -292,6 +298,6 @@ describe("the explainer answers why, and to what", () => {
     void remedy;
     openExplainer(older);
 
-    expect(screen.getByText(/Why: openai-codex\/gpt-5\.6-luna/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Why: ${escapeRegExp(ref(TOO_SMALL))}`))).toBeInTheDocument();
   });
 });

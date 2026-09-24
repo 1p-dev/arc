@@ -177,7 +177,7 @@ function buildAnthropicQuickstart(
           `{`,
           `  "modelPicker": {`,
           `    "options": [`,
-          `      { "model": "<provider/model>", "behavesAs": "claude-sonnet-4-6" }`,
+          `      { "model": "<provider/model>", "behavesAs": "<claude-model-id>" }`,
           `    ]`,
           `  }`,
           `}`,

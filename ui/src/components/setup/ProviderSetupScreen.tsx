@@ -224,7 +224,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     // provider (that path discovers all of /models).
     id: "zai",
     name: "Z.AI (GLM)",
-    description: "Built-in Z.AI — curated GLM models (GLM-5, GLM-4.x)",
+    description: "Built-in Z.AI -- curated GLM models",
     color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]",
     auth: "api-key",
     placeholder: "Z.AI API key",

@@ -125,7 +125,7 @@ export type RawChatMessage = {
   toolResultOmission?: ToolResultOmission;
   /** Structured display state for a non-tool message omitted from bounded history. */
   historyOmission?: ChatHistoryOmission;
-  /** Model name used for this assistant message (e.g. "claude-opus-4-6"). */
+  /** Model id used for this assistant message (e.g. "<model>"). */
   model?: string;
   /** Provider used for this assistant message (e.g. "anthropic", "openai-codex"). */
   provider?: string;
@@ -1520,7 +1520,7 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       }
 
       case "image": {
-        // Native image output from multimodal models (GPT-4o, Gemini).
+        // Native image output from multimodal models.
         // Handles the same formats as user image blocks.
         const imageUrl = extractImageDataUrl(block);
         // Also handle OpenAI chat completions format: { type: "image", image_url: { url } }

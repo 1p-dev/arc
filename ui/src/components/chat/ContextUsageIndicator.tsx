@@ -417,8 +417,8 @@ export function ContextUsageIndicator({
       // The MEASURED model owns the denominator, because it owns the numerator.
       // This used to prefer `activeModel?.contextWindow` -- the composer's
       // selected model -- which produced the operator's "621k / 372k = 100%":
-      // a count taken on Opus (1M window) divided by the window of an override
-      // model (gpt-5.6-luna, 372k). Two different models, one fraction.
+      // a count taken on one model (1M window) divided by the window of an
+      // override model (372k). Two different models, one fraction.
       //
       // Worse than wrong: not convertible. Anthropic and o200k tokenise the
       // same text to different counts, so no correction factor rescues that

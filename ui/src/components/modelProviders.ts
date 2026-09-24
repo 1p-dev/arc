@@ -28,8 +28,8 @@ export interface ProviderFamily {
 // the Google variants into "Gemini" -- operators think of each set as one thing.
 // OpenAI is deliberately TWO families: the direct API key (`openai`, per-token
 // billing) and the ChatGPT subscription (`openai-codex`, OAuth/plan-billed) are
-// different provider types, so they get separate groups (they also share gpt-5.x
-// model ids, so merging them hid which one serves a pick).
+// different provider types, so they get separate groups (they also serve the
+// same model ids, so merging them hid which one serves a pick).
 export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "anthropic", label: "Claude", providers: ["anthropic"], logo: "/claude-logo.png" },
   { id: "openai", label: "OpenAI", providers: ["openai"], logo: "/chatgpt-logo.png" },
@@ -230,26 +230,15 @@ export function providerAccountTypeLabel(provider: string, credentialType?: stri
 /* Model name display                                                         */
 /* -------------------------------------------------------------------------- */
 
-// Tokens that render fully uppercase when prettifying a raw model id.
-const KNOWN_ACRONYMS = /^(gpt|oss|glm|llm|api|hf|ai|m)$/i;
-
 /**
- * Turn a raw model id into a human title:
- *   gemma3:12b        -> Gemma 3 12B
- *   gpt-5.3-codex     -> GPT 5.3 Codex
- *   kimi-k2-thinking  -> Kimi k2 Thinking
- *   claude-fable-5-1  -> Claude Fable 5.1
- * Used when the catalogue gives no curated name (or only a raw id-like one).
- */
-/**
- * Rejoin a version that the hyphen split into two: "claude-fable-5-1" is Fable
- * 5.1, not Fable 5 1.
+ * Rejoin a version that the hyphen split into two: "<family>-5-1" is version
+ * 5.1, not 5 and 1.
  *
  * Deliberately narrow. It fires once, on the FIRST pair of short number
  * tokens, and only when nothing numeric came before them -- so a dated
- * snapshot id ("o1-2024-12-17") is left exactly as it was rather than being
- * read as a release number. A run of three or more numbers is a date or a
- * build stamp, never a version, so it is left alone too.
+ * snapshot id ("<family>-2024-12-17") is left exactly as it was rather than
+ * being read as a release number. A run of three or more numbers is a date or
+ * a build stamp, never a version, so it is left alone too.
  */
 function joinVersionParts(words: string[]): string[] {
   const isShort = (w: string) => /^\d{1,2}$/.test(w);
@@ -266,16 +255,23 @@ function joinVersionParts(words: string[]): string[] {
   ];
 }
 
+/**
+ * Turn a raw model id into a human title, for a row with no name of its own
+ * (a model a provider's live listing returned, whose name is its id):
+ *   family3:12b      -> Family 3 12B
+ *   abc-5.3-coder    -> ABC 5.3 Coder
+ *   family-name-5-1  -> Family Name 5.1
+ * A word of up to three letters renders uppercase, as an initialism would.
+ */
 export function prettifyModelId(id: string): string {
   const [base, size] = id.split(":");
   const words = base
-    // Space between a trailing letter and a leading digit ("gemma3" -> "Gemma 3").
+    // Space between a trailing letter and a leading digit ("family3" -> "family 3").
     .replace(/([a-z])(\d)/gi, "$1 $2")
     .replace(/-/g, " ")
     .split(/\s+/)
     .filter(Boolean)
     .map((w) => {
-      if (KNOWN_ACRONYMS.test(w)) return w.toUpperCase();
       // Version markers (v4, k2) stay lowercase so they read as semver tags.
       if (/^[vk]\d/i.test(w)) return w.toLowerCase();
       // Pure short tokens (<= 3 letters, no digits) usually want uppercase.
@@ -287,17 +283,13 @@ export function prettifyModelId(id: string): string {
 }
 
 /**
- * Display title for a model row, shared by both pickers. Trusts a hand-curated
- * catalogue `name` (e.g. "Claude Opus 4.8", "Gemini 3 Pro Preview") because it
- * carries dots/spacing the id can't reconstruct. EXCEPT OpenAI / Codex: their
- * catalogue names are inconsistently cased and hyphenated ("gpt-5.5" vs
- * "GPT-5.4"), so we derive a clean "GPT 5.5" / "GPT 5.3 Codex" from the id
- * instead -- the raw id is still shown beneath the title in the picker.
+ * Display title for a model row, shared by both pickers. The catalogue's
+ * `name` is the title: it carries the dots and spacing an id cannot
+ * reconstruct, and the catalogue owns how a model is named. A row whose name
+ * is only its id gets a title derived from the id; the raw id is still shown
+ * beneath the title in the picker.
  */
 export function displayModelName(model: { id: string; name?: string; provider?: string }): string {
-  if (model.provider === "openai" || model.provider === "openai-codex" || /^gpt[-.]/i.test(model.id)) {
-    return prettifyModelId(model.id);
-  }
   if (model.name && model.name.trim() && model.name !== model.id) {
     return model.name;
   }
@@ -305,79 +297,53 @@ export function displayModelName(model: { id: string; name?: string; provider?: 
 }
 
 /* -------------------------------------------------------------------------- */
-/* Ollama (catalogue-driven) sort                                             */
+/* Ollama sort                                                                */
 /* -------------------------------------------------------------------------- */
 
-/** The model number in an ollama id: the last numeric token before any `:size`
- *  suffix. "kimi-k2.6" -> 2.6, "glm-5.1" -> 5.1, "qwen3.5:397b" -> 3.5,
- *  "deepseek-v4-pro" -> 4, "ministral-3:14b" -> 3. */
-function ollamaModelNumber(id: string): number {
-  const base = id.split(":")[0];
-  const matches = base.match(/\d+(?:\.\d+)?/g);
-  return matches && matches.length ? Number(matches[matches.length - 1]) : 0;
-}
-
 /**
- * Sort comparator for catalogue-driven providers (Ollama Cloud), where there's
- * no curated tier so operators pick by capacity/recency: largest context window
- * first, then highest model number (kimi-k2.6 before k2.5, glm-5.1 before glm-5),
- * then id as a stable tiebreak.
+ * Sort comparator for the Ollama family (local Ollama and Ollama Cloud), where
+ * operators pick by capacity: largest context window first, then the
+ * catalogue's release date (newest first), then id as a stable tiebreak.
  */
 export function compareOllamaModels(
-  a: { id: string; contextWindow?: number },
-  b: { id: string; contextWindow?: number },
+  a: { id: string; contextWindow?: number; releasedAt?: string },
+  b: { id: string; contextWindow?: number; releasedAt?: string },
 ): number {
   const ca = a.contextWindow ?? 0;
   const cb = b.contextWindow ?? 0;
   if (cb !== ca) return cb - ca; // largest context first
-  const va = ollamaModelNumber(a.id);
-  const vb = ollamaModelNumber(b.id);
-  if (vb !== va) return vb - va; // highest model number next
+  const byRelease = compareModelsByRelease(a, b);
+  if (byRelease !== 0) return byRelease;
   return a.id.localeCompare(b.id);
 }
 
 /* -------------------------------------------------------------------------- */
-/* Curated-tier (Claude / GPT / Gemini / ...) sort                            */
+/* Release-date sort                                                          */
 /* -------------------------------------------------------------------------- */
 
-function extractModelIdVersion(id: string): number {
-  // Claude pattern: "*-MAJOR-MINOR" (e.g. claude-opus-4-8, claude-haiku-4-5-20251001).
-  const claudeMatch = id.match(/-(\d+)-(\d+)(?:-|$)/);
-  if (claudeMatch) {
-    return Number(claudeMatch[1]) + Number(claudeMatch[2]) / 100;
-  }
-  // GPT / Gemma / others: "*-MAJOR.MINOR" (e.g. gpt-5.5, gpt-5.4-pro, glm-4.6).
-  const dottedMatch = id.match(/-(\d+(?:\.\d+)?)/);
-  if (dottedMatch) {
-    return Number(dottedMatch[1]);
-  }
-  return 0;
-}
-
 /**
- * Newest-first within a curated family. Prefer the catalogue's `releasedAt`
- * (ISO YYYY-MM-DD), then fall back to a version-from-id heuristic so models
- * without an explicit date still sort sensibly. Shared by the chat picker
- * (`ModelMenuPopover`) and the failure escape-hatch chips (`ErrorBubbleCard`)
- * so both rank a family identically -- the model at index 0 is the family's
- * flagship/top row in either surface.
+ * Newest-first within a family, by the catalogue's `releasedAt` (ISO
+ * YYYY-MM-DD). A dated row sorts before an undated one, and two undated rows
+ * keep the order the gateway sent them in: the catalogue's own order for a
+ * curated provider, the provider's listing order otherwise. The id is never
+ * read. A release date is a catalogue fact, and guessing one from the shape
+ * of an id is model knowledge in code.
  *
- *   compareModelsByRelease(opus48, opus47) -> negative (4.8 first)
- *   compareModelsByRelease(gpt55,  gpt54)  -> negative (5.5 first)
- *   compareModelsByRelease(opus47, haiku45)-> negative (4-7 > 4-5)
+ * Shared by the chat picker (`ModelMenuPopover`), the settings picker
+ * (`ModelPickerModal`) and the failure escape-hatch chips (`ErrorBubbleCard`)
+ * so all three rank a family identically: the model at index 0 is the
+ * family's newest row in each surface.
  */
 export function compareModelsByRelease(
-  a: { id: string; releasedAt?: string },
-  b: { id: string; releasedAt?: string },
+  a: { releasedAt?: string },
+  b: { releasedAt?: string },
 ): number {
   if (a.releasedAt && b.releasedAt) {
     return b.releasedAt.localeCompare(a.releasedAt);
   }
   if (a.releasedAt && !b.releasedAt) return -1;
   if (!a.releasedAt && b.releasedAt) return 1;
-  const diff = extractModelIdVersion(b.id) - extractModelIdVersion(a.id);
-  if (diff !== 0) return diff;
-  return 0; // stable
+  return 0; // stable: the gateway's order
 }
 
 // ---------------------------------------------------------------------------

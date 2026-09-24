@@ -6,7 +6,7 @@
  * Why this exists: LLM error responses come back as free-form strings ("⚠️
  * API rate limit reached", "You're out of extra usage. Add more at...", etc).
  * The chat just renders them inline with no path forward. With a classifier,
- * the surface can attach action chips ("Switch to Sonnet 4.6") that turn a
+ * the surface can attach action chips ("Switch to <model>") that turn a
  * dead-end error into a one-click recovery.
  *
  * Pure: no React, no fetch, no side effects. Easy to unit-test and reuse.

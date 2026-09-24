@@ -58,8 +58,8 @@ function credTypeBadge(meta: ProviderMeta): string {
  * Inline badge shown next to a model name in the picker. Driven by the
  * catalogue's `recommended` flag (one row per provider, over the wire) -- NEVER
  * a hardcoded model id. Pinning a specific id here is exactly the drift that
- * left this badge stuck on Opus 4.8 after Opus 5 shipped as the recommended
- * default: the runtime curated-models.ts is the sole source of the default pick.
+ * once left this badge stuck on an old flagship after its successor became the
+ * recommended default: the catalogue is the sole source of the default pick.
  */
 export function getRecommendation(
   model: Pick<ModelChoice, "recommended" | "tagline">,
@@ -92,7 +92,7 @@ export type ModelFitStatus = "fits" | "too-small" | "unknown" | "cross-family";
  * `currentSessionTokens` is the session_index `inputTokens` column, which is
  * the CUMULATIVE input tokens across every turn of the session. It is NOT the
  * current outgoing prompt size (which is what actually has to fit the target
- * model's window). On a long Claude 1M session this cumulative figure can
+ * model's window). On a long session in a 1M window this cumulative figure can
  * easily exceed 300k while the actual sendable prompt -- after compaction
  * trims the transcript -- is well under 100k.
  *
@@ -116,9 +116,10 @@ export function getModelFitStatus(
 ): ModelFitStatus {
   if (currentSessionTokens === undefined || currentSessionTokens <= 0) return "fits";
   // A size comparison across tokeniser families is meaningless, so refuse to
-  // make one. Anthropic changed tokeniser at Opus 4.7 and the same thread
-  // measures roughly 44% larger on the newer side; a thread sized on one side
-  // would be flagged "too small" for a model that would hold it comfortably.
+  // make one. A provider can change tokeniser between two of its own models
+  // (Anthropic has), and the same thread then measures much larger on the
+  // newer side; a thread sized on one side would be flagged "too small" for a
+  // model that would hold it comfortably.
   // This outranks the numeric verdict rather than adjusting it, because there
   // is no correction factor we trust. The runtime admits the switch and the
   // provider decides; the picker's job is to warn, not to block.
@@ -160,86 +161,16 @@ export function formatContextWindow(n: number | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
-// Model sorting -- family + tier heuristic
+// Model sorting
 // ---------------------------------------------------------------------------
 
-/** Higher = shown first. Tested against model id and name. */
-const TIER_HINTS: [RegExp, number][] = [
-  // Anthropic family. Fable shares the Opus tier, then its release date puts
-  // it directly after Opus 5.5 and ahead of Opus 4.8.
-  [/fable/i, 100],
-  [/opus/i, 100],
-  [/sonnet/i, 90],
-  [/haiku/i, 80],
-
-  // OpenAI family (by tier)
-  [/o[34]-(?:pro|max)/i, 99],
-  [/o[34]-(?:mini|high)/i, 95],
-  [/o[34]-/i, 93],
-  [/gpt-?5/i, 92],
-  [/gpt-?4.?1/i, 88],
-  [/gpt-?4o(?!-mini)/i, 85],
-  [/gpt-?4o-mini/i, 75],
-  [/gpt-?4(?!o)/i, 70],
-  [/gpt-?3/i, 40],
-
-  // Google family
-  [/gemini.*ultra/i, 98],
-  [/gemini.*2.?\d.*pro/i, 90],
-  [/gemini.*pro/i, 85],
-  [/gemini.*2.?\d.*flash.*thinking/i, 82],
-  [/gemini.*2.?\d.*flash/i, 78],
-  [/gemini.*flash/i, 72],
-  [/gemini.*nano/i, 50],
-
-  // DeepSeek
-  [/deepseek.*r1/i, 90],
-  [/deepseek.*v3/i, 85],
-  [/deepseek.*coder/i, 75],
-  [/deepseek.*chat/i, 70],
-
-  // Mistral
-  [/mistral.*large/i, 88],
-  [/mistral.*medium/i, 75],
-  [/mistral.*small/i, 65],
-  [/codestral/i, 80],
-
-  // Generic tier hints (fallback)
-  [/\bpro\b/i, 70],
-  [/\blarge\b/i, 68],
-  [/\bmedium\b/i, 55],
-  [/\bsmall\b/i, 45],
-  [/\bmini\b/i, 42],
-  [/\bflash\b/i, 40],
-  [/\bnano\b/i, 35],
-  [/\blite\b/i, 32],
-];
-
-function modelTier(m: ModelChoice): number {
-  for (const [re, score] of TIER_HINTS) {
-    if (re.test(m.id) || re.test(m.name)) return score;
-  }
-  if (m.reasoning) return 70;
-  return 50;
-}
-
-/** Extract a version-like number from the id (higher = newer). Used for
- *  newest-first sorting in the picker and oldest-first selection in the
- *  provider connectivity test. Only reads `m.id`. */
-export function modelVersion(m: { id: string }): number {
-  // Match patterns like 4.6, 5.3, 2.5, 3.5, etc.
-  const verMatch = m.id.match(/(\d+)[.-](\d+)/);
-  if (verMatch) return Number(verMatch[1]) * 100 + Number(verMatch[2]);
-  // Match date-based versions like 20250301
-  const dateMatch = m.id.match(/(\d{8})/);
-  if (dateMatch) return Number(dateMatch[1]) / 100000;
-  // Single-segment version (e.g. `claude-opus-5`): major only, no minor. Scale
-  // as MAJOR.0 (5 -> 500) so it slots correctly against MAJOR-MINOR ids
-  // (`claude-opus-4-8` -> 408). Without this it fell through to 0 and read as
-  // the OLDEST row in ProvidersSection's oldest-first connectivity-test pick.
-  const majorMatch = m.id.match(/(\d+)/);
-  if (majorMatch) return Number(majorMatch[1]) * 100;
-  return 0;
+/**
+ * Newest release first, by the catalogue's `releasedAt`: the same comparator
+ * the chat popover uses, so the two pickers order a family identically. The
+ * id is never read, because which model is newer is a catalogue fact.
+ */
+export function sortModels(models: ModelChoice[]): ModelChoice[] {
+  return [...models].sort(compareModelsByRelease);
 }
 
 // ---------------------------------------------------------------------------
@@ -265,21 +196,6 @@ export function isModelFresh(m: { id: string; provider: string }): boolean {
     }
   }
   return true;
-}
-
-export function sortModels(models: ModelChoice[]): ModelChoice[] {
-  return [...models].sort((a, b) => {
-    const tierDiff = modelTier(b) - modelTier(a);
-    if (tierDiff !== 0) return tierDiff;
-    // Within a tier, order by catalogue release date (newest first) -- the same
-    // canonical sorter the chat popover uses (compareModelsByRelease reads the
-    // `releasedAt` that travels over the wire). The previous id-parsing
-    // tie-break (modelVersion) returned 0 for single-segment versions like
-    // `claude-opus-5`, sinking the newest Opus below `claude-opus-4-8` (408).
-    const relDiff = compareModelsByRelease(a, b);
-    if (relDiff !== 0) return relDiff;
-    return a.name.localeCompare(b.name);
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -468,16 +384,16 @@ export function ModelPickerModal({
   // ones so the user sees viable options first.
   const grouped = useMemo(() => {
     return groupModelsByFamily(filtered).map(({ family, models: famModels }) => {
-      // Ollama (catalogue-driven, no curated tier) sorts by largest context
-      // then highest model number; curated providers use the tier heuristic.
-      const tierSorted =
+      // Ollama sorts by largest context window first; every other family by
+      // release date, newest first.
+      const sorted =
         family.id === "ollama" ? [...famModels].sort(compareOllamaModels) : sortModels(famModels);
       if (currentSessionTokens === undefined || currentSessionTokens <= 0) {
-        return { family, models: tierSorted };
+        return { family, models: sorted };
       }
       const fits: ModelChoice[] = [];
       const tooSmall: ModelChoice[] = [];
-      for (const m of tierSorted) {
+      for (const m of sorted) {
         if (
           getModelFitStatus(m, currentSessionTokens, sourceContextWindow, activeTokenizerFamily) ===
           "too-small"

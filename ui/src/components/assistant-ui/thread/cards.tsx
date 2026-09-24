@@ -504,14 +504,11 @@ export function failedProviderOf(
  *  useful escape from a rate-limited / out-of-credit model). Sourced from the
  *  operator's actually-connected models so every chip is a model they can run.
  *
- *  Ranking mirrors the model picker exactly: enrich each model with the
- *  UI-side `releasedAt` (the raw catalogue entries often omit it, which made
- *  the old date-only sort a no-op and surfaced whatever small model happened
- *  to be listed first), then group by family and take the top row of each --
- *  the same flagship that sits at the top of that family's picker column
- *  (Claude Opus, GPT-5.5, ...), not a random newest-but-tiny preview. One per
- *  family keeps the row short and avoids offering the same quota pool twice
- *  (e.g. openai + openai-codex collapse to a single ChatGPT chip). */
+ *  Ranking mirrors the model picker exactly: group by family, sort each with
+ *  the picker's own comparator (the catalogue's `releasedAt`, newest first),
+ *  and take the top row -- the row that sits at the top of that family's
+ *  picker column. One per family keeps the row short and avoids offering the
+ *  same quota pool twice. */
 function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): ModelChoice[] {
   const failedFamilies = new Set(
     failedProviders.map((provider) => resolveProviderFamily(provider).id),
@@ -1450,7 +1447,7 @@ function readFallbackDataString(data: Record<string, unknown> | undefined, key: 
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** `provider/model` in the catalogue's words ("Claude Opus 4.8"), falling back
+/** `provider/model` in the catalogue's words (the row's name), falling back
  *  to the bare id when the catalogue does not carry it. Read from the model
  *  list the client already holds -- no lookup, nothing new on the wire. */
 function friendlyModelRef(ref: string, catalogue: ModelChoice[]): string {
@@ -1495,7 +1492,7 @@ function splitModelFallbackNotice(
     // wording and told the operator something untrue about their own action.
     //
     // Rows written before that field fall back to the structured reason, which
-    // stays honest across causes ("Switched off by you: openai-codex/gpt-5.6-terra").
+    // stays honest across causes ("Switched off by you: <provider>/<model>").
     // Never reinstate a default sentence here: a row whose cause is intent but
     // whose reason is something other than an ignore must not be narrated as one.
     const detail = readFallbackDataString(data, "detail");
@@ -1509,7 +1506,7 @@ function splitModelFallbackNotice(
       reason: detail || (structuredReason ? `${structuredReason}: ${from}` : from),
       served: to,
       // Nothing demoted on this path: an intent reason is a sentence about the
-      // operator's own action ("Switched off by you: openai-codex/gpt-5.6-terra"),
+      // operator's own action ("Switched off by you: <provider>/<model>"),
       // composed in canon, not a provider fault code.
       technical: "",
     };

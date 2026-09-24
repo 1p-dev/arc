@@ -248,7 +248,7 @@ function formatDate(isoDate: string): string {
 
 function modelLabel(provider?: string, model?: string): string {
   const m = model ?? "unknown";
-  // Strip provider prefix if model already contains it (e.g. "anthropic/claude-opus-4-6")
+  // Strip provider prefix if model already contains it (e.g. "<provider>/<model>")
   if (m.includes("/")) return m.split("/").slice(1).join("/");
   return m;
 }

@@ -14,7 +14,10 @@ describe("routing scenarios", () => {
       when: [{ provider: "agent", value: "engram" }],
       role: "agentic",
     });
-    expect(scenario?.description).toContain("Claude Sonnet 5");
+    // The bar is a kind of model, never a named one: a named model goes stale
+    // the day the catalogue moves on.
+    expect(scenario?.description).toContain("strong agentic model");
+    expect(scenario?.description).toContain("recommended");
     expect(scenario?.description).toContain("autonomous");
     expect(scenario && matchScenario(scenario.when)).toBe(scenario);
   });
