@@ -114,9 +114,11 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
     patched.ttsVoiceId = DEFAULT_ELEVENLABS_VOICE_ID;
   }
 
-  // Live calls use OpenAI Realtime whenever both speech directions are
-  // OpenAI. Reset legacy TTS-only voices (Nova, Fable, Onyx) and foreign IDs
-  // to a current Realtime-compatible voice.
+  // OpenAI voices for calls are the ones a Realtime session also speaks, as
+  // voice_setup allows, since an agent with fast voice on answers in its own
+  // OpenAI voice. The mode itself is that agent's switch, decided by the
+  // runtime, never these settings. Reset legacy TTS-only voices (Nova, Fable,
+  // Onyx) and foreign IDs to a current Realtime-compatible voice.
   if (patched.ttsProvider === "openai") {
     const current = patched.ttsVoiceId.trim().toLowerCase();
     if (!current || !OPENAI_TTS_VOICES.has(current)) {

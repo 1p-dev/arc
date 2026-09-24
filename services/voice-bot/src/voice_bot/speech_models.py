@@ -1,19 +1,22 @@
 """Every speech model id the voice-bot uses when a session names none.
 
-The runtime owns these facts in ``runtime/src/canon/voice-speech-models.ts``.
-Python cannot import it, so ``runtime/src/canon/voice-speech-models.test.ts``
-pins each value below to the canon, and no other module in the voice-bot may
-spell a model id. When the model catalogue carries the speech rows, the
-functions at the bottom are the one place to read it instead.
+The model catalogue owns these facts: each provider's speech,
+realtime-transcription and realtime-voice defaults, and the openai
+transcription rows with ``realtime: true``. Python cannot read it, so
+``runtime/src/canon/voice-speech-models.test.ts`` pins each value below to the
+catalogue by purpose, and no other module in the voice-bot may spell a model
+id. The functions at the bottom are the one place to read the catalogue
+instead, once the runtime sends it.
 """
 
 # ElevenLabs, the default provider for both directions of a chained call.
 ELEVENLABS_STT = "scribe_v2_realtime"
 ELEVENLABS_REPLY_TTS = "eleven_flash_v2_5"
 
-# OpenAI Realtime transcription for a chained call. The session uses server
-# VAD, which gpt-live-transcribe does not support, so only these are taken;
-# anything else falls back to OPENAI_STT.
+# OpenAI Realtime transcription for a chained call: the catalogue's openai
+# transcription rows with ``realtime: true``. The session uses server VAD,
+# which gpt-live-transcribe does not support, so a realtime row without server
+# VAD stays out of this set; anything else falls back to OPENAI_STT.
 OPENAI_STT = "gpt-4o-mini-transcribe"
 OPENAI_STT_SERVER_VAD = frozenset({"gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"})
 

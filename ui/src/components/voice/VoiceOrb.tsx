@@ -1027,12 +1027,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
       };
-      const effectiveSttProvider = String(preparedPayload.sttProvider ?? "").toLowerCase();
-      const effectiveTtsProvider = String(preparedPayload.ttsProvider ?? "").toLowerCase();
-      if (effectiveSttProvider === "openai" && effectiveTtsProvider === "openai") {
-        preparedPayload.realtimeMode = true;
-        preparedPayload.realtimeVoice = preparedPayload.ttsVoiceId ?? "alloy";
-      }
       // Tell the voice bot this call resumes an existing conversation. Local
       // TTS connection cues are not agent turns and are never persisted.
       if (resumedRef.current) preparedPayload.resumed = true;

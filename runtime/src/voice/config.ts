@@ -105,6 +105,12 @@ export type AgentVoiceConfig = {
   narrationModel?: string;
   /** The ElevenLabs stability (0 to 1) `audio_say` sends for `model: "narration"` when the call sets none. */
   narrationStability?: number;
+  /**
+   * Fast voice (beta): a live call runs wholly on OpenAI Realtime, which hears,
+   * thinks and speaks itself, instead of this agent's own model. Off unless the
+   * operator turns it on; it takes effect only while OpenAI is connected for voice.
+   */
+  realtimeMode?: boolean;
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;

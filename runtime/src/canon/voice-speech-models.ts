@@ -12,8 +12,9 @@
  *   agent has no stored `narrationModel`;
  * - `realtime-transcription`: live-call transcription (`voice_setup` stores it
  *   as the agent's `sttModel`);
- * - `realtime-voice`: a live call whose two directions are one provider's runs
- *   speech to speech on it (the voice-bot's realtime mode).
+ * - `realtime-voice`: the speech-to-speech model a fast-voice call runs on
+ *   (OpenAI Realtime, the agent's own switch, #821). Any other call only
+ *   carries it as the model it could run on; it never chooses the mode.
  *
  * The reply default used to be spelled in three places that disagreed:
  * `voice_setup` and the live-call start wrote Flash, while `audio_say` fell
@@ -24,6 +25,14 @@
  */
 
 import { curatedDefaultFor, curatedKindModel } from "../catalog/curated-models.js";
+
+/**
+ * The voice a fast-voice call speaks with when the agent has no OpenAI voice
+ * its Realtime model takes. OpenAI recommends marin and cedar for its current
+ * Realtime models; the voices themselves are the model's catalogue row's
+ * (`realtimeVoicesFor`).
+ */
+export const OPENAI_REALTIME_DEFAULT_VOICE = "marin";
 
 /** The `audio_say` `model` value that asks for the agent's narration model. */
 export const NARRATION_MODEL_ALIAS = "narration";
@@ -47,10 +56,10 @@ export const ELEVENLABS_STABILITY_PRESETS = { creative: 0, natural: 0.5, robust:
 
 /**
  * The built-in voices a provider's live calls take: the voices of its realtime
- * model (the catalogue's `realtime-voice` default), read when asked. A call
- * whose two directions are one provider's runs on that model, so these are the
- * voices it can speak with. Undefined for a provider with no realtime model or
- * no fixed voices (ElevenLabs voices come from the account's own library).
+ * model (the catalogue's `realtime-voice` default), read when asked. An agent
+ * with fast voice on answers in its own voice from these, so they are the
+ * voices its calls can speak with. Undefined for a provider with no realtime
+ * model or no fixed voices (ElevenLabs voices come from the account's own library).
  */
 export function realtimeVoicesFor(provider: string): string[] | undefined {
   const model = curatedDefaultFor(provider, "realtime-voice");

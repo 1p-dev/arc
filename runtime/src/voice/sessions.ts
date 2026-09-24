@@ -56,11 +56,19 @@ export type VoiceSessionRecord = {
   ttsSpeed?: number;
   ttsCredentialId?: string;
   /**
-   * The speech-to-speech model a call runs on when both of its directions are
-   * one provider's (the model catalogue's `realtime-voice` default). The
-   * voice-bot reads it in realtime mode.
+   * Fast voice: the call runs wholly on OpenAI Realtime. Decided by the
+   * gateway from the agent's setting when the call is prepared, and kept on
+   * reconnect, so the voice-bot reads it from here rather than the browser.
+   */
+  realtimeMode?: boolean;
+  /**
+   * The model catalogue's speech-to-speech model: the one a fast-voice call
+   * runs on, and on any other call the one it could. Never the mode itself.
    */
   realtimeModel?: string;
+  realtimeVoice?: string;
+  /** The Realtime session's instructions. Tunnel-only: never returned to the browser. */
+  realtimeInstructions?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -81,7 +89,10 @@ export type VoiceSessionStartInput = {
   ttsInstructions?: string;
   ttsSpeed?: number;
   ttsCredentialId?: string;
+  realtimeMode?: boolean;
   realtimeModel?: string;
+  realtimeVoice?: string;
+  realtimeInstructions?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -317,9 +328,35 @@ function buildRecord(
     ttsInstructions: cleanString(input.ttsInstructions) ?? existing?.ttsInstructions,
     ttsSpeed: input.ttsSpeed ?? existing?.ttsSpeed,
     ttsCredentialId: cleanString(input.ttsCredentialId) ?? existing?.ttsCredentialId,
-    realtimeModel: cleanString(input.realtimeModel) ?? existing?.realtimeModel,
+    // The voice-bot's own start (a reconnect over the tunnel) carries none of
+    // these, so the mode the gateway decided survives it.
+    ...realtimeFields(input, existing),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
   };
+}
+
+function realtimeFields(
+  input: VoiceSessionStartInput,
+  existing: VoiceSessionRecord | undefined,
+): Pick<VoiceSessionRecord, "realtimeMode" | "realtimeModel" | "realtimeVoice" | "realtimeInstructions"> {
+  // Each kept on its own: a Realtime model on the session says the call COULD
+  // run speech to speech; only `realtimeMode`, from the agent's switch, says it does.
+  const realtimeMode = input.realtimeMode === true ? true : existing?.realtimeMode;
+  const realtimeModel = cleanString(input.realtimeModel) ?? existing?.realtimeModel;
+  const realtimeVoice = cleanString(input.realtimeVoice) ?? existing?.realtimeVoice;
+  const realtimeInstructions = cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions;
+  return {
+    ...(realtimeMode === undefined ? {} : { realtimeMode }),
+    ...(realtimeModel === undefined ? {} : { realtimeModel }),
+    ...(realtimeVoice === undefined ? {} : { realtimeVoice }),
+    ...(realtimeInstructions === undefined ? {} : { realtimeInstructions }),
+  };
+}
+
+/** A voice session as the browser may see it: without the Realtime instructions, which carry the operator's notes. */
+export function browserVoiceSession(session: VoiceSessionRecord): VoiceSessionRecord {
+  const { realtimeInstructions: _instructions, ...rest } = session;
+  return rest;
 }
 
 function storeVoiceSession(record: VoiceSessionRecord, previousCallId?: string): VoiceSessionRecord {

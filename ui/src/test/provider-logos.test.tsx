@@ -7,16 +7,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_FAMILIES, resolveProviderFamily } from "@/components/modelProviders";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
-import { providerLogoSrc } from "@/lib/providerConnectCards";
 import { MENU_LOGO_PLATES, PROVIDER_LOGOS } from "@/lib/providerLogos";
 import { parseJsonc } from "@/test/helpers/models";
-import { KNOWN_PROVIDERS } from "../../../runtime/src/agents/providers/known-providers";
 
 /**
  * Every provider the UI can show has its own logo, and every logo is square.
  *
  * The providers come from where they are declared: the curated catalogue's
- * index, the KNOWN_PROVIDERS connect cards, the model families, the provider
+ * index, the model families, the provider
  * plugins' manifests and the hand-written cards on the setup screen. A
  * provider added to any of them without a logo fails here. Square matters
  * because each surface trims, rounds and rings the image itself.
@@ -94,14 +92,6 @@ describe("every provider has a logo", () => {
   it.each(pluginProviders().filter((id) => !(id in NO_LOGO)))("plugin provider %s", (provider) => {
     expect(PROVIDER_LOGOS[provider], `${provider} has a plugin but no entry in PROVIDER_LOGOS`).toBeDefined();
   });
-
-  it.each(Object.values(KNOWN_PROVIDERS).filter((known) => known.card).map((known) => [known.id, known.card?.logo]))(
-    "connect card %s names its provider's logo",
-    (provider, logo) => {
-      expect(logo, `${provider}'s card names no logo`).toBeDefined();
-      expect(providerLogoSrc(logo as string)).toBe(PROVIDER_LOGOS[provider]?.src);
-    },
-  );
 
   it.each(PROVIDER_FAMILIES.filter((family) => !(family.id in NO_LOGO)).map((family) => [family.id, family]))(
     "model family %s shows its providers' logo",
@@ -199,10 +189,24 @@ vi.mock("@/contexts/ProjectContext", () => ({
   }),
 }));
 
-/** The providers.available rows for the real connect cards, as the gateway sends them. */
-const cardRows = Object.values(KNOWN_PROVIDERS)
-  .filter((known) => known.card)
-  .map((known) => ({ id: known.id, label: known.displayName, baseUrl: known.baseUrl, card: known.card }));
+/**
+ * Two providers.available rows for generic connect cards, as the gateway sends
+ * them. The UI image carries no runtime, so this test cannot read the real
+ * KNOWN_PROVIDERS cards; platform-tests/unit/provider-card-logos.test.ts holds
+ * every real card to its logo.
+ */
+const cardRows = ["mistral", "deepseek"].map((id) => ({
+  id,
+  label: id,
+  baseUrl: "https://example.invalid/v1",
+  card: {
+    auth: "api_key" as const,
+    description: "A fixture card",
+    keyPlaceholder: "key",
+    keyHelp: { url: "https://example.invalid", linkText: "Get a key" },
+    logo: PROVIDER_LOGOS[id]?.src.replace(/^\/provider-logos\//u, ""),
+  },
+}));
 
 beforeEach(() => {
   mocks.request.mockReset();
