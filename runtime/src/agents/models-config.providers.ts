@@ -595,16 +595,13 @@ function mergeImplicitProviderSet(
   }
 }
 
+type DiscoveryProvidersByOrder = ReturnType<typeof groupPluginDiscoveryProvidersByOrder>;
+
 async function resolvePluginImplicitProviders(
   ctx: ImplicitProviderContext,
+  byOrder: DiscoveryProvidersByOrder,
   order: import("../plugins/types.js").ProviderDiscoveryOrder,
 ): Promise<Record<string, ProviderConfig> | undefined> {
-  const providers = resolvePluginDiscoveryProviders({
-    config: ctx.config,
-    workspaceDir: ctx.workspaceDir,
-    env: ctx.env,
-  });
-  const byOrder = groupPluginDiscoveryProvidersByOrder(providers);
   const discovered: Record<string, ProviderConfig> = {};
   const catalogConfig =
     ctx.explicitProviders && Object.keys(ctx.explicitProviders).length > 0
@@ -732,10 +729,21 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
     resolveProviderAuth,
   };
 
-  mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, "simple"));
-  mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, "profile"));
-  mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, "paired"));
-  mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, "late"));
+  // One provider resolution per build (#824). It used to run once per order,
+  // four plugin snapshots for one answer, and each walked the plugin roots
+  // again. The orders still run in sequence, so a later order still overrides
+  // an earlier one for the same provider key.
+  const byOrder = groupPluginDiscoveryProvidersByOrder(
+    resolvePluginDiscoveryProviders({
+      config: context.config,
+      workspaceDir: context.workspaceDir,
+      env: context.env,
+    }),
+  );
+  mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "simple"));
+  mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "profile"));
+  mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "paired"));
+  mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "late"));
 
   const implicitBedrock = await resolveImplicitBedrockProvider({
     agentDir: params.agentDir,
