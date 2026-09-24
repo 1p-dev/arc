@@ -23,6 +23,8 @@
     {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      // The short name a config labels this row with and an operator types (`/model gemini`); it moves with the tier.
+      "alias": "gemini",
       "recommended": true,
       // Grounding with Google Search lists Gemini 3.8 Flash as supported; Gemini 3 bills each search query the model
       // runs (https://ai.google.dev/gemini-api/docs/google-search, read 2026-09-24).
@@ -78,6 +80,8 @@
     {
       "id": "gemini-3.5-flash-lite",
       "name": "Gemini 3.5 Flash-Lite",
+      // The short name a config labels this row with and an operator types (`/model gemini-flash-lite`); it moves with the tier.
+      "alias": "gemini-flash-lite",
       "api": "google-generative-ai",
       "reasoning": true,
       "input": ["text", "image", "document"],

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 127,
+  "revision": 128,
   "news": null,
   "newsHistory": [
     {
@@ -26,13 +26,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "b30059a2341f29e78768064f5c178ce70800a12878ad71d7d9117c2bebaa54dc",
-      "url": "anthropic.b30059a2341f29e7.json"
+      "sha256": "55a9149c611bc409dadb63224936831364ebd08e077f945bd3f61331ad7a5eab",
+      "url": "anthropic.55a9149c611bc409.json"
     },
     {
       "id": "openai",
-      "sha256": "f4d6ad5685477d745f6262b50c275d622aae8505d8173c8d319ff18636b5e38b",
-      "url": "openai.f4d6ad5685477d74.json"
+      "sha256": "a2f162c882c5c8ddd5a2c7a3e4749713455b5973e252e2455400894339475a91",
+      "url": "openai.a2f162c882c5c8dd.json"
     },
     {
       "id": "openai-codex",
@@ -46,8 +46,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "4ba7f1c6c80c1a2f72e27fc830d7d35724f9b81630d106b79b9c2da99c388f5a",
-      "url": "google.4ba7f1c6c80c1a2f.json"
+      "sha256": "d067b15d057a6a7400530c5ba1ab4b9b95b7bfce96749f5d72b4f244f08e2e4d",
+      "url": "google.d067b15d057a6a74.json"
     },
     {
       "id": "cloud-ollama",
@@ -190,6 +190,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      "alias": "opus",
       "harnessNames": {
         "claude": "opus",
         "claude-cli": "opus"
@@ -305,6 +306,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "alias": "sonnet",
       "harnessNames": {
         "claude": "default",
         "claude-cli": "sonnet"
@@ -544,6 +546,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "alias": "gpt",
       "recommended": true,
       "api": "openai-responses",
       "reasoning": true,
@@ -594,6 +597,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "alias": "gpt-mini",
       "defaultFor": [
         "image-description"
       ],
@@ -1181,6 +1185,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "alias": "gemini",
       "recommended": true,
       "defaultFor": [
         "web-search"
@@ -1265,6 +1270,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.5-flash-lite",
       "name": "Gemini 3.5 Flash-Lite",
+      "alias": "gemini-flash-lite",
       "api": "google-generative-ai",
       "reasoning": true,
       "input": [

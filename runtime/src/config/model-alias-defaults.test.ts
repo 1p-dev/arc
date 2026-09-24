@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { applyModelDefaults } from "./defaults.js";
 import type { EasyConfig } from "./types.js";
@@ -55,55 +55,61 @@ describe("applyModelDefaults", () => {
     } satisfies EasyConfig;
   }
 
-  it("adds default aliases when models are present", () => {
+  it("labels an allowlisted row with the alias the catalogue gives it", () => {
+    const aliased = realCatalogue.where("a row with an alias", (row) => row.alias !== undefined);
     const cfg = {
-      agents: {
-        defaults: {
-          models: {
-            "anthropic/claude-opus-5-5": {},
-            "openai/gpt-6-sol": {},
-          },
-        },
-      },
+      agents: { defaults: { models: { [aliased.ref]: {} } } },
     } satisfies EasyConfig;
+
     const next = applyModelDefaults(cfg);
 
-    expect(next.agents?.defaults?.models?.["anthropic/claude-opus-5-5"]?.alias).toBe("opus");
-    expect(next.agents?.defaults?.models?.["openai/gpt-6-sol"]?.alias).toBe("gpt");
+    expect(next.agents?.defaults?.models?.[aliased.ref]?.alias).toBe(aliased.row.alias);
   });
 
   it("does not override existing aliases", () => {
+    const aliased = realCatalogue.where("a row with an alias", (row) => row.alias !== undefined);
     const cfg = {
-      agents: {
-        defaults: {
-          models: {
-            "anthropic/claude-opus-4-5": { alias: "Opus" },
-          },
-        },
-      },
+      agents: { defaults: { models: { [aliased.ref]: { alias: "Mine" } } } },
     } satisfies EasyConfig;
 
     const next = applyModelDefaults(cfg);
 
-    expect(next.agents?.defaults?.models?.["anthropic/claude-opus-4-5"]?.alias).toBe("Opus");
+    expect(next.agents?.defaults?.models?.[aliased.ref]?.alias).toBe("Mine");
   });
 
   it("respects explicit empty alias disables", () => {
+    const aliased = realCatalogue.where("a row with an alias", (row) => row.alias !== undefined);
     const cfg = {
-      agents: {
-        defaults: {
-          models: {
-            "google/gemini-3.6-flash": { alias: "" },
-            "google/gemini-3.5-flash-lite": {},
-          },
-        },
-      },
+      agents: { defaults: { models: { [aliased.ref]: { alias: "" } } } },
     } satisfies EasyConfig;
 
     const next = applyModelDefaults(cfg);
 
-    expect(next.agents?.defaults?.models?.["google/gemini-3.6-flash"]?.alias).toBe("");
-    expect(next.agents?.defaults?.models?.["google/gemini-3.5-flash-lite"]?.alias).toBe("gemini-flash-lite");
+    expect(next.agents?.defaults?.models?.[aliased.ref]?.alias).toBe("");
+  });
+
+  describe("on the fixture", () => {
+    useFixtureCatalogue();
+
+    it("reads the alias from the catalogue in hand, not a table in code", () => {
+      const flagship = fixtureModel("l2-flagship");
+      const describer = fixtureModel("l2-describer");
+      const cfg = {
+        agents: {
+          defaults: {
+            models: { [flagship.ref]: {}, [describer.ref]: {}, "not-curated/some-model": {} },
+          },
+        },
+      } satisfies EasyConfig;
+
+      const next = applyModelDefaults(cfg);
+      const models = next.agents?.defaults?.models;
+
+      expect(models?.[flagship.ref]?.alias).toBe("fixture-l2-top");
+      // A row the catalogue gives no alias, and a key it does not curate, stay unlabelled.
+      expect(models?.[describer.ref]?.alias).toBeUndefined();
+      expect(models?.["not-curated/some-model"]?.alias).toBeUndefined();
+    });
   });
 
   it("fills missing model provider defaults", () => {

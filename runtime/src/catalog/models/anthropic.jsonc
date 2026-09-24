@@ -25,6 +25,8 @@
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      // The short name a config labels this row with and an operator types (`/model opus`); it moves with the tier.
+      "alias": "opus",
       // The acpx Claude adapter and the Claude CLI both call the Opus tier `opus`.
       "harnessNames": { "claude": "opus", "claude-cli": "opus" },
       "recommended": true,
@@ -102,6 +104,8 @@
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      // The short name a config labels this row with and an operator types (`/model sonnet`); it moves with the tier.
+      "alias": "sonnet",
       // acpx exposes the plain Sonnet tier as `default`; the Claude CLI calls it `sonnet`.
       "harnessNames": { "claude": "default", "claude-cli": "sonnet" },
       "api": "anthropic-messages",

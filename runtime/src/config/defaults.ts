@@ -1,6 +1,6 @@
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
-import { curatedRowIdForSpelling, curatedRowsForProvider } from "../catalog/curated-models.js";
+import { curatedAliasFor, curatedRowIdForSpelling, curatedRowsForProvider } from "../catalog/curated-models.js";
 import { DEFAULT_AGENT_MAX_CONCURRENT, DEFAULT_SUBAGENT_MAX_CONCURRENT } from "./agent-limits.js";
 import {
   DEFAULT_TALK_PROVIDER,
@@ -17,21 +17,6 @@ type WarnState = { warned: boolean };
 let defaultWarnState: WarnState = { warned: false };
 
 type AnthropicAuthDefaultsMode = "api_key" | "oauth";
-
-const DEFAULT_MODEL_ALIASES: Readonly<Record<string, string>> = {
-  // Anthropic (pi-ai catalog uses the current dateless snapshot ids)
-  opus: "anthropic/claude-opus-5-5",
-  sonnet: "anthropic/claude-sonnet-5",
-
-  // OpenAI
-  gpt: "openai/gpt-6-sol",
-  "gpt-mini": "openai/gpt-5-mini",
-
-  // Google Gemini
-  gemini: "google/gemini-3.8-flash",
-  "gemini-flash": "google/gemini-3.8-flash",
-  "gemini-flash-lite": "google/gemini-3.5-flash-lite",
-};
 
 const DEFAULT_MODEL_COST: ModelDefinitionConfig["cost"] = {
   input: 0,
@@ -321,15 +306,20 @@ export function applyModelDefaults(cfg: EasyConfig): EasyConfig {
     ...existingModels,
   };
 
-  for (const [alias, target] of Object.entries(DEFAULT_MODEL_ALIASES)) {
-    const entry = nextModels[target];
-    if (!entry) {
+  // The short name the catalogue gives a row (its `alias`, read from the
+  // catalogue in hand), labelled onto the allowlist key that names that row
+  // exactly, unless the operator labelled it already. The catalogue moves an
+  // alias to the new row of its tier, so no model is named here.
+  for (const [key, entry] of Object.entries(nextModels)) {
+    if (!entry || entry.alias !== undefined) {
       continue;
     }
-    if (entry.alias !== undefined) {
+    const slash = key.indexOf("/");
+    const alias = slash > 0 ? curatedAliasFor(key.slice(0, slash), key.slice(slash + 1)) : undefined;
+    if (!alias) {
       continue;
     }
-    nextModels[target] = { ...entry, alias };
+    nextModels[key] = { ...entry, alias };
     mutated = true;
   }
 
