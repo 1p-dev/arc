@@ -23,6 +23,7 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
+import { authProfileOnPlan } from "../../canon/account-plan.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { CONFIG_FILENAME, EASY_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
 import {
@@ -30,6 +31,7 @@ import {
   resolveEasyConfigPath as getConfigPath,
   resolveEasyStateDir as getStateDir,
 } from "../../canon/paths.js";
+import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
@@ -281,6 +283,15 @@ export type ProviderInfo = {
    *  store -- a real env value is present AND no auth-profile for the canonical
    *  provider exists yet (false once already migrated). */
   migratable?: boolean;
+  /** profile rows only: the operator marked this account as on a plan when
+   *  connecting it (canon/account-plan.ts). Present only when on. */
+  accountPlan?: true;
+  /** The account notes and switches of the catalogue provider this row belongs
+   *  to (terms note, billing note, whether an account can be on a plan).
+   *  Attached by the gateway's onboard.status handler, which resolves the
+   *  row's provider id, so a consumer never re-derives it; absent when the
+   *  provider's catalogue file declares none. */
+  catalogueAccount?: ProviderAccount;
 };
 
 export type OnboardStatus = {
@@ -530,6 +541,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
           typeof metadata?.displayName === "string" && metadata.displayName.trim()
             ? metadata.displayName.trim()
             : undefined,
+        ...(authProfileOnPlan({ metadata }) ? { accountPlan: true as const } : {}),
         disabled: operatorDisable
           ? {
               until: operatorDisable.until ?? null,

@@ -12,7 +12,7 @@
  * - WRITE precedence (#445): "a writer that states the key wins; only an
  *   absent one is filled in" — `carryForwardOperatorMetadata`, applied at the
  *   deliberate-upsert seam so every credential replacement (reconnect,
- *   upsert, migration) preserves the only human-authored field in the store.
+ *   upsert, migration) preserves the operator's own fields in the store.
  *   An intentional CLEAR is never resurrected because the clear path writes
  *   the profile directly rather than through the carry.
  * - RECONNECT intent (#485, ruling 8b): the name follows the operator's SLOT
@@ -27,6 +27,7 @@
  */
 
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
+import { ACCOUNT_PLAN_METADATA_KEY } from "./account-plan.js";
 
 export const PROVIDER_ACCOUNT_NAME_MAX_LENGTH = 64;
 const PROVIDER_ACCOUNT_NAME_METADATA_KEY = "displayName";
@@ -68,11 +69,12 @@ export function withAuthProfileDisplayName(
  *
  * A provider mints a fresh credential with no knowledge of these, so every
  * credential replacement -- reconnect, upsert, migration -- would otherwise
- * discard the only human-authored field in the store. Reconnecting is also
+ * discard the human-authored fields in the store. Reconnecting is also
  * exactly when someone is looking at the provider list, which makes it the
- * most visible moment to lose a name.
+ * most visible moment to lose a name. The account name is one; whether the
+ * account is on a plan (canon/account-plan.ts) is the other.
  */
-export const OPERATOR_AUTHORED_METADATA_KEYS = ["displayName"] as const;
+export const OPERATOR_AUTHORED_METADATA_KEYS = ["displayName", ACCOUNT_PLAN_METADATA_KEY] as const;
 
 export function carryForwardOperatorMetadata(
   previous: AuthProfileCredential | undefined, // secret-scan-ok: credential shape only

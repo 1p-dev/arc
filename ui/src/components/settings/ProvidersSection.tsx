@@ -40,6 +40,7 @@ import {
   SWITCHED_OFF_LOGO_CLASSES,
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
+import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
 
@@ -89,6 +90,11 @@ type ProviderInfo = {
   envSource?: "config" | "process";
   /** env rows: true when this legacy env credential can be migrated to the store. */
   migratable?: boolean;
+  /** The operator marked this account as on a plan when connecting it. */
+  accountPlan?: true;
+  /** The catalogue's terms and billing notes for this row's provider,
+   *  resolved runtime-side (onboard.status) so the UI never maps ids. */
+  catalogueAccount?: ProviderAccountNotes;
 };
 
 type TestResult = {
@@ -513,7 +519,11 @@ export function ProvidersSection({
         providers?: ProviderInfo[];
         accountOrder?: Record<string, string[]>;
       };
-      const list = statusPayload.providers ?? [];
+      const list = (statusPayload.providers ?? []).map((row) => {
+        const { catalogueAccount, ...rest } = row;
+        const notes = parseAccountNotes(catalogueAccount);
+        return notes ? { ...rest, catalogueAccount: notes } : rest;
+      });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
 
       // Detect custom models.providers entries not in onboard.status.
@@ -1983,6 +1993,8 @@ export function ProvidersSection({
           title={providerDisplayName(detailProvider.provider)}
           account={detailProvider.account ?? null}
           customName={detailProvider.customName}
+          catalogueAccount={detailProvider.catalogueAccount}
+          onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           onRename={
             detailProvider.source === "profile"
               ? (name) => handleRenameAccount(detailProvider.id, name)

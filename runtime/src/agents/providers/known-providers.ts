@@ -53,6 +53,38 @@ export interface KnownProvider {
    * own auth methods are the truth.
    */
   agentConnectableAuth?: "api_key";
+  /**
+   * The generic connect card's copy. Set it and the Providers page offers this
+   * provider under "Add a provider" with an API-key form, built from these
+   * fields and `displayName`; leave it out and no generic card is shown. A
+   * provider with a hand-written card in the UI never sets it. Caveats about
+   * terms or billing do not go here: they are the catalogue's `account` notes,
+   * which the same card shows and which ship without a release.
+   */
+  card?: KnownProviderCard;
+}
+
+/** What the generic connect card shows for one provider (see `KnownProvider.card`). */
+export interface KnownProviderCard {
+  /** How the account connects. Only an API key for now: a sign-in flow needs a hand-written card. */
+  auth: "api_key";
+  /** The one line under the name, e.g. "Pay as you go, billed by the provider". */
+  description: string;
+  /** The key field's placeholder, showing the key's format ("sk-..."). A hint only, never a validation pattern. */
+  keyPlaceholder: string;
+  /** Where the operator creates a key: the page, the link's text, and an optional hint read after the link. */
+  keyHelp: { url: string; linkText: string; hint?: string };
+  /** The provider's own docs or pricing page, linked under the form. */
+  docsUrl?: string;
+  /** A logo file under ui/public/provider-logos/ (e.g. "example.svg"). Left out, the card shows initials. */
+  logo?: string;
+  /**
+   * Regional endpoints, for a provider whose keys are bound to a region. The
+   * card then asks which one, and the chosen `baseUrl` is what connects. One of
+   * them is the entry's own `baseUrl`, which the card chooses by default.
+   * Left out, the card asks nothing and the entry's `baseUrl` connects.
+   */
+  endpoints?: ReadonlyArray<{ label: string; baseUrl: string }>;
 }
 
 export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
@@ -191,9 +223,10 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
 
 /**
  * The `providers.available` rows for known providers that no plugin registered:
- * runtime-native providers that declare `agentConnectableAuth`. `seen` holds the
- * ids the plugin pass already listed, so a provider is never listed twice and a
- * plugin's own auth methods always win.
+ * runtime-native providers that declare `agentConnectableAuth`, and any that
+ * declare a generic connect `card` (which connects with an API key). `seen`
+ * holds the ids the plugin pass already listed, so a provider is never listed
+ * twice and a plugin's own auth methods always win.
  */
 export function knownProvidersWithoutPlugin(seen: ReadonlySet<string>): Array<{
   id: string;
@@ -203,14 +236,42 @@ export function knownProvidersWithoutPlugin(seen: ReadonlySet<string>): Array<{
   baseUrl: string;
 }> {
   return Object.values(KNOWN_PROVIDERS)
-    .filter((known) => known.agentConnectableAuth !== undefined && !seen.has(known.id))
+    .filter((known) => (known.agentConnectableAuth !== undefined || known.card !== undefined) && !seen.has(known.id))
     .map((known) => ({
       id: known.id,
       label: known.displayName,
-      authKinds: [known.agentConnectableAuth as string],
+      authKinds: [known.agentConnectableAuth ?? known.card?.auth ?? "api_key"],
       connectableByAgent: true,
       baseUrl: known.baseUrl,
     }));
+}
+
+/**
+ * What is wrong with an entry's connect card, as sentences; empty when nothing
+ * is. A card's endpoints must include the entry's own `baseUrl` (the card
+ * chooses it by default), every endpoint must be https, and no two may share
+ * a label, since the label is all the operator chooses by.
+ */
+export function knownProviderCardProblems(known: KnownProvider): string[] {
+  const endpoints = known.card?.endpoints;
+  if (!endpoints) {
+    return [];
+  }
+  const problems: string[] = [];
+  if (!endpoints.some((endpoint) => endpoint.baseUrl === known.baseUrl)) {
+    problems.push(`${known.id}: card.endpoints does not include the entry's own baseUrl ${known.baseUrl}`);
+  }
+  for (const endpoint of endpoints) {
+    if (!endpoint.baseUrl.startsWith("https://")) {
+      problems.push(`${known.id}: endpoint "${endpoint.label}" is not https (${endpoint.baseUrl})`);
+    }
+  }
+  const labels = endpoints.map((endpoint) => endpoint.label.trim().toLowerCase());
+  const repeated = labels.filter((label, index) => labels.indexOf(label) !== index);
+  for (const label of new Set(repeated)) {
+    problems.push(`${known.id}: two endpoints are labelled "${label}"`);
+  }
+  return problems;
 }
 
 /** Look up a known built-in provider by id (case-insensitive). */

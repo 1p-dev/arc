@@ -26,7 +26,11 @@ import {
   KimiCredentialValidationUnavailableError,
   validateKimiProviderCredential,
 } from "../../agents/providers/kimi-credential-validation.js";
-import { getKnownProvider, knownProvidersWithoutPlugin } from "../../agents/providers/known-providers.js";
+import {
+  getKnownProvider,
+  type KnownProviderCard,
+  knownProvidersWithoutPlugin,
+} from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import {
   ProviderCredentialValidationError,
@@ -42,7 +46,10 @@ import {
   upsertProvider,
 } from "../../agents/providers/store.js";
 import { validateTypeSafeProviderCredential } from "../../agents/providers/typesafe-credential-validation.js";
+import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
+import type { ProviderAccount } from "../../catalog/catalogue-format.js";
+import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
@@ -145,7 +152,7 @@ const RAW_PROVIDER_CREDENTIAL_FIELDS = new Set([
   "token",
   "value",
 ]);
-const PROVIDER_CONNECT_FIELDS = new Set(["credentialRef", "profileLabel", "projectId", "provider"]);
+const PROVIDER_CONNECT_FIELDS = new Set(["accountPlan", "credentialRef", "profileLabel", "projectId", "provider"]);
 
 function hasRawProviderCredentialField(params: Record<string, unknown>): boolean {
   return Object.keys(params).some((key) => RAW_PROVIDER_CREDENTIAL_FIELDS.has(key));
@@ -192,9 +199,32 @@ function parseDiscoverParams(
   }
 }
 
+/**
+ * What a connectable row adds for the connect card: the generic card's copy
+ * (KNOWN_PROVIDERS `card`, only where declared) and the account notes and
+ * switches the provider's catalogue file declares (`account`). Both are left
+ * out when absent, so a row without them is unchanged.
+ */
+export function connectCardFields(providerId: string): { card?: KnownProviderCard; account?: ProviderAccount } {
+  const card = getKnownProvider(providerId)?.card;
+  const account = curatedProviderAccount(providerId);
+  return {
+    ...(card
+      ? {
+          card: {
+            ...card,
+            keyHelp: { ...card.keyHelp },
+            ...(card.endpoints ? { endpoints: card.endpoints.map((endpoint) => ({ ...endpoint })) } : {}),
+          },
+        }
+      : {}),
+    ...(account ? { account } : {}),
+  };
+}
+
 function parseConnectParams(
   params: Record<string, unknown>,
-): { ok: true; credentialRef: VaultRef; projectId?: string } | { ok: false; message: string } {
+): { ok: true; credentialRef: VaultRef; projectId?: string; accountPlan?: boolean } | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
     return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
   }
@@ -205,7 +235,7 @@ function parseConnectParams(
       message: `invalid providers.connect params: unexpected field ${unexpectedField}`,
     };
   }
-  const { credentialRef, profileLabel, projectId } = params;
+  const { accountPlan, credentialRef, profileLabel, projectId } = params;
   if (credentialRef === undefined) {
     return { ok: false, message: "credentialRef is required" };
   }
@@ -218,6 +248,9 @@ function parseConnectParams(
       message: "profileLabel must be a non-empty string",
     };
   }
+  if (accountPlan !== undefined && typeof accountPlan !== "boolean") {
+    return { ok: false, message: "accountPlan must be true or false" };
+  }
   const parsedProject = parseProjectId(projectId);
   if (!parsedProject.ok) {
     return parsedProject;
@@ -227,6 +260,7 @@ function parseConnectParams(
       ok: true,
       credentialRef: parseProviderVaultRef(credentialRef),
       projectId: parsedProject.value,
+      ...(accountPlan !== undefined ? { accountPlan } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -743,6 +777,21 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
       return;
     }
+    // Whether the account is on a plan is asked only where the provider's
+    // catalogue file offers the question (`account.accountPlan`), and is
+    // checked before anything is linked, so a refused answer leaves nothing
+    // half-connected.
+    if (credentialInput.accountPlan !== undefined && curatedProviderAccount(parsed.value.id)?.accountPlan !== true) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `accountPlan is not offered for provider ${parsed.value.id}: its catalogue file does not declare it`,
+        ),
+      );
+      return;
+    }
     try {
       const providerId = normalizeProviderId(parsed.value.id);
       const known = getKnownProvider(providerId);
@@ -799,6 +848,9 @@ export const providersHandlers: GatewayRequestHandlers = {
           vaultCutoverMode: "secure",
           vaultMigrationSource: storedCredential.sourceId,
           vaultManaged: "provider-link-v2",
+          // Stated only when the operator answered; unstated, a reconnect
+          // keeps the earlier answer (canon/account-plan.ts).
+          ...(credentialInput.accountPlan !== undefined ? accountPlanMetadata(credentialInput.accountPlan) : {}),
         }),
         agentDir: resolveEasyCodingAgentDir(),
       });
@@ -904,6 +956,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool answers "unknown_provider" for a brand the Providers
       // page connects happily.
       available.push(...knownProvidersWithoutPlugin(seen));
+      for (const row of available) {
+        Object.assign(row, connectCardFields(String(row.id)));
+      }
       available.sort((a, b) => String(a.label).localeCompare(String(b.label)));
       // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + captured ref.
       available.push({

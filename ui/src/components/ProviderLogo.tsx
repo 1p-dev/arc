@@ -32,18 +32,26 @@ function providerInitials(name: string): string {
 
 export function ProviderLogo({
   providerId,
+  src,
   name,
   className,
   fallback,
   fallbackClassName,
 }: {
   providerId?: string;
+  /** A logo file to show instead of the brand map's, e.g. a generic connect
+   *  card's file under /provider-logos/. */
+  src?: string;
   name: string;
   className?: string;
   fallback?: ReactNode;
   fallbackClassName?: string;
 }) {
-  const logo = providerId ? PROVIDER_LOGOS[providerId] : undefined;
+  const logo: { src: string; backgroundClassName?: string } | undefined = src
+    ? { src }
+    : providerId
+      ? PROVIDER_LOGOS[providerId]
+      : undefined;
 
   return (
     <span

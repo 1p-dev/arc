@@ -7,12 +7,14 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { ProviderAccountNotesBox } from "@/components/ProviderAccountNotes";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { useProviderUsage, type ProviderAccount } from "@/gateway/jobsApi";
 import { formatProviderUsageBalance } from "@/gateway/providerUsage";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { Input } from "@/components/ui/input";
+import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
@@ -294,6 +296,8 @@ export function ProviderDetailModal({
   credential,
   customName,
   onRename,
+  catalogueAccount,
+  onPlan,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -315,6 +319,11 @@ export function ProviderDetailModal({
   customName?: string;
   /** Present on the Settings surface, where account names can be edited. */
   onRename?: (name: string) => Promise<void>;
+  /** The catalogue's terms and billing notes for this provider. */
+  catalogueAccount?: ProviderAccountNotes;
+  /** Whether the operator marked this account as on a plan; left out where the
+   *  account is not a saved connection. */
+  onPlan?: boolean;
 }) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -441,6 +450,7 @@ export function ProviderDetailModal({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
           {/* First in the body: it is what the operator opened this for. */}
           {profileId && <AccountUsageSection profileId={profileId} />}
+          <ProviderAccountNotesBox notes={catalogueAccount} onPlan={onPlan} />
           {sections.length === 0 ? (
             <p className="text-xs text-muted-foreground">No additional details available.</p>
           ) : (

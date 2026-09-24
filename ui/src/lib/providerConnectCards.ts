@@ -1,0 +1,147 @@
+/**
+ * The generic connect card's data, read from `providers.available` (C3).
+ *
+ * A provider the catalogue curates can be connected from the Providers page
+ * without a hand-written card: its KNOWN_PROVIDERS entry declares a `card`
+ * (the copy below), and its catalogue file may declare an `account` block
+ * (terms and billing notes, and whether an account can be on a plan). The
+ * runtime puts both on the provider's `providers.available` row; this module
+ * only reads them, defensively, so a malformed row shows no card rather than a
+ * broken one.
+ */
+
+/** A provider's account notes and switches, as its catalogue file declares them. */
+export interface ProviderAccountNotes {
+  /** Plain text: what the provider's terms allow, e.g. interactive coding tools only. */
+  termsNote?: string;
+  /** Plain text: how usage is billed, e.g. usage past the quota at list price. */
+  billingNote?: string;
+  /** The connect card asks whether this account is on a plan. */
+  accountPlan?: boolean;
+}
+
+/** A regional endpoint the card offers when the provider's keys are bound to a region. */
+export interface ConnectEndpoint {
+  label: string;
+  baseUrl: string;
+}
+
+/** What the generic connect card shows (runtime `KnownProviderCard`). */
+export interface ConnectCardCopy {
+  auth: "api_key";
+  description: string;
+  keyPlaceholder: string;
+  keyHelp: { url: string; linkText: string; hint?: string };
+  docsUrl?: string;
+  /** A file under /provider-logos/. */
+  logo?: string;
+  endpoints?: ConnectEndpoint[];
+}
+
+/** One `providers.available` row, as far as the connect flow reads it. */
+export interface ConnectableProvider {
+  id: string;
+  label: string;
+  /** The endpoint a connect uses when the card asks for none. */
+  baseUrl?: string;
+  card?: ConnectCardCopy;
+  account?: ProviderAccountNotes;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** A catalogue account block, or undefined when there is nothing in it to show or ask. */
+export function parseAccountNotes(value: unknown): ProviderAccountNotes | undefined {
+  if (!isRecord(value)) return undefined;
+  const termsNote = text(value.termsNote);
+  const billingNote = text(value.billingNote);
+  const accountPlan = value.accountPlan === true;
+  if (!termsNote && !billingNote && !accountPlan) return undefined;
+  return {
+    ...(termsNote ? { termsNote } : {}),
+    ...(billingNote ? { billingNote } : {}),
+    ...(accountPlan ? { accountPlan } : {}),
+  };
+}
+
+function parseEndpoints(value: unknown): ConnectEndpoint[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const endpoints = value.flatMap((entry) => {
+    if (!isRecord(entry)) return [];
+    const label = text(entry.label);
+    const baseUrl = text(entry.baseUrl);
+    return label && baseUrl ? [{ label, baseUrl }] : [];
+  });
+  // One endpoint is not a choice.
+  return endpoints.length > 1 ? endpoints : undefined;
+}
+
+/** A logo file name, never a path: the card only ever loads from /provider-logos/. */
+function logoFile(value: unknown): string | undefined {
+  const file = text(value);
+  return file && /^[a-z0-9][a-z0-9._-]*\.(svg|png|webp)$/i.test(file) ? file : undefined;
+}
+
+function parseCard(value: unknown): ConnectCardCopy | undefined {
+  if (!isRecord(value) || value.auth !== "api_key") return undefined;
+  const description = text(value.description);
+  const keyPlaceholder = text(value.keyPlaceholder);
+  const help = isRecord(value.keyHelp) ? value.keyHelp : undefined;
+  const helpUrl = text(help?.url);
+  const helpLinkText = text(help?.linkText);
+  if (!description || !keyPlaceholder || !helpUrl || !helpLinkText) return undefined;
+  const hint = text(help?.hint);
+  const docsUrl = text(value.docsUrl);
+  const logo = logoFile(value.logo);
+  const endpoints = parseEndpoints(value.endpoints);
+  return {
+    auth: "api_key",
+    description,
+    keyPlaceholder,
+    keyHelp: { url: helpUrl, linkText: helpLinkText, ...(hint ? { hint } : {}) },
+    ...(docsUrl ? { docsUrl } : {}),
+    ...(logo ? { logo } : {}),
+    ...(endpoints ? { endpoints } : {}),
+  };
+}
+
+/** The `providers.available` payload's rows, keeping only what the connect flow reads. */
+export function parseConnectableProviders(payload: unknown): ConnectableProvider[] {
+  const rows = isRecord(payload) && Array.isArray(payload.providers) ? payload.providers : [];
+  return rows.flatMap((row) => {
+    if (!isRecord(row)) return [];
+    const id = text(row.id)?.toLowerCase();
+    if (!id) return [];
+    const card = parseCard(row.card);
+    const account = parseAccountNotes(row.account);
+    const baseUrl = text(row.baseUrl);
+    return [
+      {
+        id,
+        label: text(row.label) ?? id,
+        ...(baseUrl ? { baseUrl } : {}),
+        ...(card ? { card } : {}),
+        ...(account ? { account } : {}),
+      },
+    ];
+  });
+}
+
+/** Where a card's logo file is served from. */
+export function providerLogoSrc(file: string): string {
+  return `/provider-logos/${file}`;
+}
+
+/**
+ * The endpoint a card starts on: the provider's own one when it is among the
+ * choices (the registry test holds every card to that), else the first.
+ */
+export function defaultEndpoint(endpoints: readonly ConnectEndpoint[], baseUrl: string | undefined): string {
+  return endpoints.find((endpoint) => endpoint.baseUrl === baseUrl)?.baseUrl ?? endpoints[0]?.baseUrl ?? "";
+}

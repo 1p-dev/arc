@@ -1,0 +1,38 @@
+/**
+ * Canon fact: an account the operator marked as on a plan.
+ *
+ * A provider's catalogue file may declare `account.accountPlan`: the provider
+ * sells a plan (a flat fee with a quota) alongside per-token billing, through
+ * the same kind of key, so only the operator knows which one an account is.
+ * The connect card then asks, and the answer is stored here.
+ *
+ * The DATA lives where the account name lives: `metadata.accountPlan` on the
+ * credential, non-secret and operator-authored, so it follows the exact
+ * credential. It is written as "on" or "off": a connect that states it wins,
+ * and a reconnect that does not state it keeps the earlier answer
+ * (`OPERATOR_AUTHORED_METADATA_KEYS` in account-name.ts carries it). "off" is
+ * stored rather than the key deleted, because an absent key is exactly what the
+ * carry fills in.
+ *
+ * Only "on" reads as on. Applying it (zeroing the cost of the turns the account
+ * serves) is the runner's job, not this module's.
+ */
+
+export const ACCOUNT_PLAN_METADATA_KEY = "accountPlan";
+
+/** True when the operator marked this account as on a plan. */
+export function authProfileOnPlan(
+  credential: { metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): boolean {
+  return credential?.metadata?.[ACCOUNT_PLAN_METADATA_KEY] === "on";
+}
+
+/**
+ * The metadata entry a connect writes for the operator's answer. An answer of
+ * no is written as "off", never by deleting the key: under the carry rule an
+ * absent key is filled in from the previous credential, so a deleted key would
+ * bring an earlier "on" back on the next reconnect.
+ */
+export function accountPlanMetadata(onPlan: boolean): Record<string, string> {
+  return { [ACCOUNT_PLAN_METADATA_KEY]: onPlan ? "on" : "off" };
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -14,6 +14,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { ProviderAccountNotesBox } from "@/components/ProviderAccountNotes";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
 import { GateScreen } from "@/components/setup/GateScreen";
@@ -38,6 +39,15 @@ import {
   setProviderDataTermsConfirmed,
 } from "@/lib/provider-data-terms";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
+import { Switch } from "@/components/ui/switch";
+import {
+  type ConnectableProvider,
+  type ConnectEndpoint,
+  defaultEndpoint,
+  parseConnectableProviders,
+  type ProviderAccountNotes,
+  providerLogoSrc,
+} from "@/lib/providerConnectCards";
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -87,6 +97,19 @@ interface ProviderDef {
    * never clobbers a same-provider subscription's `:default` OAuth profile.
    */
   connect?: { type: string; providerId?: string; label?: string };
+  /** A generic card (C3): built from the provider's `providers.available` row,
+   *  not written in this file. See genericProviderDefs. */
+  generic?: true;
+  /** The catalogue's account notes. A generic card carries its own; a
+   *  hand-written card reads them by the id it connects as. */
+  account?: ProviderAccountNotes;
+  /** The provider's docs or pricing page, linked under the key form. */
+  docsUrl?: string;
+  /** A logo file for a provider the brand map does not know. */
+  logoSrc?: string;
+  /** Regional endpoints to choose between, and the one chosen first. */
+  endpoints?: ConnectEndpoint[];
+  defaultBaseUrl?: string;
 }
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
@@ -333,6 +356,47 @@ type Phase =
 
 const ALL_PROVIDER_DEFS = [...PROVIDERS, ...API_KEY_PROVIDERS];
 
+/** Every id a hand-written card connects or signs in as. A generic card never
+ *  doubles one; the registry never gives such a provider a card anyway. */
+const HAND_WRITTEN_PROVIDER_IDS = new Set(
+  ALL_PROVIDER_DEFS.flatMap((p) => [p.id, p.connect?.providerId, p.oauthProvider, p.tokenProvider]).filter(
+    (id): id is string => Boolean(id),
+  ),
+);
+
+/**
+ * The generic cards: one per connectable provider whose KNOWN_PROVIDERS entry
+ * declares a card, in the gateway's order. Each connects with an API key
+ * through the same path as the hand-written API-key cards.
+ */
+function genericProviderDefs(rows: readonly ConnectableProvider[]): ProviderDef[] {
+  return rows.flatMap((row): ProviderDef[] => {
+    const card = row.card;
+    if (!card || HAND_WRITTEN_PROVIDER_IDS.has(row.id)) return [];
+    return [
+      {
+        id: row.id,
+        name: row.label,
+        description: card.description,
+        color: "bg-muted text-muted-foreground",
+        auth: "api-key",
+        placeholder: card.keyPlaceholder,
+        apiKeyHelp: card.keyHelp,
+        // The providers store's `type` is a free-form tag the runtime fills in
+        // nothing from; like the agent's providers tool, tag it with the id.
+        connect: { type: row.id },
+        generic: true,
+        ...(row.account ? { account: row.account } : {}),
+        ...(card.docsUrl ? { docsUrl: card.docsUrl } : {}),
+        ...(card.logo ? { logoSrc: providerLogoSrc(card.logo) } : {}),
+        ...(card.endpoints
+          ? { endpoints: card.endpoints, defaultBaseUrl: defaultEndpoint(card.endpoints, row.baseUrl) }
+          : {}),
+      },
+    ];
+  });
+}
+
 // Strip trailing slashes and a trailing API-version segment so URL composition
 // stays correct whether the operator pastes the base with or without it.
 // OpenAI-compatible: tolerates a trailing `/v1`. Ollama: tolerates a trailing `/api`.
@@ -388,11 +452,47 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
   const [phase, setPhase] = useState<Phase>("select");
   const [selected, setSelected] = useState<ProviderDef | null>(null);
+
+  // The connectable list (providers.available): the generic cards, and the
+  // catalogue's account notes for every provider. Read once per mount (the
+  // screen mounts afresh each time the add dialog opens), so a client object
+  // that changes identity between renders cannot re-read it in a loop. A
+  // failed read shows the hand-written cards alone.
+  const [connectable, setConnectable] = useState<ConnectableProvider[]>([]);
+  const gwRef = useRef(gw);
+  gwRef.current = gw;
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await gwRef.current.request("providers.available", {});
+        if (!cancelled && res?.ok) setConnectable(parseConnectableProviders(res.payload));
+      } catch {
+        // Keep the hand-written cards.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const genericDefs = useMemo(() => genericProviderDefs(connectable), [connectable]);
+  const accountNotesById = useMemo(
+    () => new Map(connectable.flatMap((row) => (row.account ? [[row.id, row.account] as const] : []))),
+    [connectable],
+  );
+  const selectedAccount = selected
+    ? (selected.account ?? accountNotesById.get((selected.connect?.providerId ?? selected.id).toLowerCase()))
+    : undefined;
   // Surface the current selection's name to an embedding modal for its title.
   useEffect(() => {
     onSelectedNameChange?.(selected?.name ?? null);
   }, [selected, onSelectedNameChange]);
   const [apiKey, setApiKey] = useState("");
+  // The generic card's two questions: which regional endpoint, and whether
+  // the account is on a plan (asked only where the catalogue offers it).
+  const [endpointBaseUrl, setEndpointBaseUrl] = useState("");
+  const [onPlan, setOnPlan] = useState(false);
+  const planSwitchId = useId();
   const [tokenValue, setTokenValue] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -523,6 +623,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const proceedSelect = (provider: ProviderDef) => {
     setSelected(provider);
     setApiKey("");
+    setEndpointBaseUrl(provider.defaultBaseUrl ?? "");
+    setOnPlan(false);
     setTokenValue("");
     setCallbackUrl("");
     setErrorMsg(null);
@@ -588,10 +690,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         title: `${selected.name} credential`,
       });
       const connectRes = await gw.request("providers.connect", {
-        provider: { id: providerId, type: selected.connect.type },
+        provider: {
+          id: providerId,
+          type: selected.connect.type,
+          ...(selected.endpoints && endpointBaseUrl ? { baseUrl: endpointBaseUrl } : {}),
+        },
         credentialRef: capturedRef,
         projectId,
         ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
+        ...(selectedAccount?.accountPlan ? { accountPlan: onPlan } : {}),
       });
       if (!connectRes.ok) {
         // Only a pre-link validation rejection is guaranteed not to have
@@ -609,7 +716,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [apiKey, canSaveKey, captureProviderCredential, gw, projectGuard.disabled, projectId, selected, vault]);
+  }, [apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, onPlan, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, vault]);
 
   // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && dataTermsConfirmed;
@@ -800,14 +907,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   }, [gw, initialProfileId]);
 
   // Auto-select on mount when initialProviderId is provided.
+  // A generic card's id resolves once the connectable list has loaded.
   useEffect(() => {
     if (!initialProviderId || autoSelectedRef.current) return;
-    const match = ALL_PROVIDER_DEFS.find((p) => p.id === initialProviderId);
+    const match = [...ALL_PROVIDER_DEFS, ...genericDefs].find((p) => p.id === initialProviderId);
     if (match) {
       autoSelectedRef.current = true;
       handleSelect(match);
     }
-  }, [initialProviderId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initialProviderId, genericDefs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Complete browser OAuth flow by sending the callback URL to the plugin.
   const handleOAuthComplete = useCallback(async (urlOverride?: string) => {
@@ -916,6 +1024,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
             <div className="space-y-2">
               <CostWarning />
               {API_KEY_PROVIDERS.map((p) => (
+                <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
+              ))}
+              {genericDefs.map((p) => (
                 <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
               ))}
               <ProviderCard
@@ -1291,6 +1402,32 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 </p>
               )}
 
+              <ProviderAccountNotesBox notes={selectedAccount} />
+
+              {selected.endpoints && (
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium text-foreground">Region</legend>
+                  <p className="text-xs text-muted-foreground">Choose the region your key was created in.</p>
+                  <div className="space-y-1.5">
+                    {selected.endpoints.map((endpoint) => (
+                      <label key={endpoint.baseUrl} className="flex min-w-0 items-center gap-2.5 text-sm text-foreground">
+                        <input
+                          type="radio"
+                          name="provider-endpoint"
+                          value={endpoint.baseUrl}
+                          checked={endpointBaseUrl === endpoint.baseUrl}
+                          disabled={projectGuard.disabled}
+                          onChange={() => setEndpointBaseUrl(endpoint.baseUrl)}
+                          className="h-4 w-4 shrink-0 accent-foreground"
+                        />
+                        <span className="shrink-0">{endpoint.label}</span>
+                        <span className="truncate font-mono text-xs text-muted-foreground">{endpoint.baseUrl}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">
                   API key
@@ -1320,6 +1457,25 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 </p>
               </div>
 
+              {selectedAccount?.accountPlan && (
+                <div className="flex items-start justify-between gap-3 rounded-lg border border-border px-3.5 py-3">
+                  <div className="space-y-0.5">
+                    <label htmlFor={planSwitchId} className="text-sm font-medium text-foreground">
+                      This account is on a plan
+                    </label>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Turn this on if this {selected.name} account is paid by a flat fee rather than per use.
+                    </p>
+                  </div>
+                  <Switch
+                    id={planSwitchId}
+                    checked={onPlan}
+                    disabled={projectGuard.disabled}
+                    onCheckedChange={setOnPlan}
+                  />
+                </div>
+              )}
+
               {dataTermsKind && (
                 <ProviderDataTermsConsent
                   providerName={selected.name}
@@ -1331,7 +1487,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
               <div className="flex gap-3">
                 <button
-                  onClick={selected.id && API_KEY_PROVIDERS.some((p) => p.id === selected.id) ? handleBackToMore : handleBack}
+                  onClick={selected.generic || API_KEY_PROVIDERS.some((p) => p.id === selected.id) ? handleBackToMore : handleBack}
                   className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
                 >
                   Back
@@ -1346,6 +1502,18 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   </button>
                 </ProjectActionGuardTooltip>
               </div>
+
+              {selected.docsUrl && (
+                <a
+                  href={selected.docsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  {selected.name} documentation
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
             </div>
           )}
 
@@ -1644,7 +1812,7 @@ function ProviderCard({
   icon,
   onClick,
 }: {
-  provider: Pick<ProviderDef, "id" | "name" | "description" | "color">;
+  provider: Pick<ProviderDef, "id" | "name" | "description" | "color" | "logoSrc">;
   icon?: React.ReactNode;
   onClick: () => void;
 }) {
@@ -1658,6 +1826,7 @@ function ProviderCard({
       <div className="flex items-center gap-3 min-w-0">
         <ProviderLogo
           providerId={provider.id}
+          src={provider.logoSrc}
           name={provider.name}
           className="w-9 h-9"
           fallbackClassName={provider.color}

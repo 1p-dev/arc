@@ -3,12 +3,31 @@ import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refre
 import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
-import { checkOnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
+import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
+
+/**
+ * Each row with the account notes of the catalogue provider it belongs to.
+ *
+ * Resolved here, from the row's canonical id when it has one, so the provider
+ * panel shows a provider's terms and billing notes without re-deriving which
+ * catalogue file a stored spelling belongs to. Read at call time, so a
+ * refreshed catalogue's notes show on the next status read.
+ */
+export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
+  return {
+    ...status,
+    providers: status.providers.map((row) => {
+      const account = curatedProviderAccount(row.canonicalProvider ?? row.provider);
+      return account ? { ...row, catalogueAccount: account } : row;
+    }),
+  };
+}
 
 /**
  * Tell every listening UI that provider auth changed.
@@ -190,7 +209,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(true, result);
+      respond(true, withCatalogueAccounts(result));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

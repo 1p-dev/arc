@@ -1,0 +1,295 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ProviderDetailModal } from "@/components/ProviderDetailModal";
+import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
+import { parseAccountNotes, parseConnectableProviders } from "@/lib/providerConnectCards";
+import { fixtureModel, fixtureProviderAccount } from "@/test/helpers/models";
+
+/**
+ * The generic connect card (C3): a provider with no hand-written card is
+ * connected from the card its `providers.available` row describes, and the
+ * catalogue's account notes show on the card and on the provider panel as
+ * plain text. The providers are the fixture's, and their account blocks are
+ * the fixture files' own.
+ */
+
+const mocks = vi.hoisted(() => ({ request: vi.fn(), rows: [] as unknown[] }));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => ({ request: mocks.request, httpBaseUrl: "https://gateway.example.test", token: "test-token" }),
+  useGatewayStatus: () => ({ status: "connected" }),
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    scope: { kind: "project", projectId: "test-project" },
+    scopeProjectId: "test-project",
+    requireProjectId: () => "test-project",
+    lastProjectId: "test-project",
+    selectedProjectId: "test-project",
+  }),
+}));
+
+const VAULT_REF = { source: "vault", provider: "easy", id: "captured-item" };
+
+vi.mock("@/gateway/vaultApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/vaultApi")>()),
+  createVaultApi: () => ({
+    create: async () => ({ item: { ref: VAULT_REF } }),
+    delete: async () => {},
+  }),
+}));
+
+const plan = fixtureModel("plan-default").provider;
+const notes = fixtureModel("notes-default").provider;
+const api = fixtureModel("api-flagship").provider;
+const planAccount = fixtureProviderAccount(plan) as { termsNote: string; billingNote: string };
+const notesAccount = fixtureProviderAccount(notes) as { termsNote: string; billingNote: string };
+
+const REGION_ONE = "https://plan.fixture.invalid/v1";
+const REGION_TWO = "https://plan-two.fixture.invalid/v1";
+
+/** A card as the gateway sends it; each test overrides what it is about. */
+const card = (overrides: Record<string, unknown> = {}) => ({
+  auth: "api_key",
+  description: "A fixture provider",
+  keyPlaceholder: "fixture-...",
+  keyHelp: { url: "https://fixture.invalid/keys", linkText: "Create a fixture key" },
+  ...overrides,
+});
+
+/** The providers.available rows: two card-bearing fixture providers, one without a card. */
+function fixtureRows(): unknown[] {
+  return [
+    {
+      id: plan,
+      label: "Fixture Plan",
+      authKinds: ["api_key"],
+      baseUrl: REGION_ONE,
+      card: card({
+        description: "The fixture's plan-billed provider",
+        // The provider's own endpoint is listed second, so starting on it is
+        // the card's choice and not the list's order.
+        endpoints: [
+          { label: "Region two", baseUrl: REGION_TWO },
+          { label: "Region one", baseUrl: REGION_ONE },
+        ],
+      }),
+      account: fixtureProviderAccount(plan),
+    },
+    {
+      id: notes,
+      label: "Fixture Notes",
+      authKinds: ["api_key"],
+      baseUrl: "https://notes.fixture.invalid/v1",
+      card: card({
+        description: "The fixture's provider with account notes",
+        keyPlaceholder: "fixture-notes-...",
+        docsUrl: "https://notes.fixture.invalid/docs",
+        logo: "easy-fixture-l5.svg",
+      }),
+      account: fixtureProviderAccount(notes),
+    },
+    { id: api, label: "Fixture API", authKinds: ["api_key"] },
+  ];
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  mocks.rows = fixtureRows();
+  mocks.request.mockReset();
+  mocks.request.mockImplementation(async (method: string) => {
+    if (method === "providers.available") return { ok: true, payload: { providers: mocks.rows } };
+    if (method === "providers.connect") return { ok: true, payload: { ok: true } };
+    if (method === "models.flushCaches") return { ok: true, payload: {} };
+    throw new Error(`Unexpected request: ${method}`);
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+async function openMoreProviders() {
+  render(<ProviderSetupScreen embedded recheck={() => {}} />);
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
+  fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
+}
+
+async function openCard(name: RegExp) {
+  await openMoreProviders();
+  fireEvent.click(await screen.findByRole("button", { name }));
+  await screen.findByRole("button", { name: "Save provider" });
+}
+
+function typeKeyAndConsent() {
+  fireEvent.change(document.querySelector("input[type=password]") as HTMLInputElement, {
+    target: { value: "fixture-key" },
+  });
+  fireEvent.click(screen.getByRole("checkbox"));
+}
+
+function connectParams(): Record<string, unknown> {
+  const call = mocks.request.mock.calls.find(([method]) => method === "providers.connect");
+  return (call?.[1] ?? {}) as Record<string, unknown>;
+}
+
+describe("reading the connectable list", () => {
+  it("keeps a whole card, and drops one missing its copy, a logo that is a path, and a lone endpoint", () => {
+    const [whole, partial, pathLogo] = parseConnectableProviders({
+      providers: [
+        { id: "Easy-Fixture-A", label: "A", card: card({ logo: "a.svg", docsUrl: "https://a.invalid" }) },
+        { id: "easy-fixture-b", label: "B", card: { auth: "api_key", description: "no key copy" } },
+        {
+          id: "easy-fixture-c",
+          label: "C",
+          card: card({ logo: "../../secret.svg", endpoints: [{ label: "Only", baseUrl: REGION_ONE }] }),
+        },
+      ],
+    });
+    expect(whole).toMatchObject({ id: "easy-fixture-a", card: { logo: "a.svg", docsUrl: "https://a.invalid" } });
+    expect(partial).not.toHaveProperty("card");
+    expect(pathLogo.card).not.toHaveProperty("logo");
+    expect(pathLogo.card).not.toHaveProperty("endpoints");
+  });
+
+  it("reads an account block with nothing to show or ask as none", () => {
+    expect(parseAccountNotes({ termsNote: "  ", accountPlan: false })).toBeUndefined();
+    expect(parseAccountNotes(fixtureProviderAccount(plan))).toEqual({ ...planAccount, accountPlan: true });
+  });
+});
+
+describe("the generic connect card", () => {
+  it("is offered for each provider whose row carries a card, and for no other", async () => {
+    await openMoreProviders();
+    expect(await screen.findByRole("button", { name: /Fixture Plan/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Fixture Notes/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Fixture API/ })).not.toBeInTheDocument();
+    expect(document.querySelector('img[src="/provider-logos/easy-fixture-l5.svg"]')).not.toBeNull();
+  });
+
+  it("never doubles a provider that has a hand-written card", async () => {
+    mocks.rows = [...fixtureRows(), { id: "zai", label: "Z.AI generic", authKinds: ["api_key"], card: card() }];
+    await openMoreProviders();
+    await screen.findByRole("button", { name: /Fixture Plan/ });
+    expect(screen.queryByRole("button", { name: /Z\.AI generic/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the terms and billing notes as plain text, and asks nothing about a plan the catalogue does not offer", async () => {
+    await openCard(/Fixture Notes/);
+    const terms = screen.getByText(notesAccount.termsNote);
+    expect(terms.textContent).toBe(`Terms: ${notesAccount.termsNote}`);
+    expect(screen.getByText(notesAccount.billingNote).textContent).toBe(`Billing: ${notesAccount.billingNote}`);
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create a fixture key" })).toHaveAttribute("href", "https://fixture.invalid/keys");
+    expect(screen.getByRole("link", { name: /Fixture Notes documentation/ })).toHaveAttribute(
+      "href",
+      "https://notes.fixture.invalid/docs",
+    );
+    expect(document.querySelector("input[type=password]")).toHaveAttribute("placeholder", "fixture-notes-...");
+  });
+
+  it("renders a note's Markdown characters as they are", async () => {
+    mocks.rows = [
+      {
+        id: notes,
+        label: "Fixture Notes",
+        card: card(),
+        account: { termsNote: "Use it **only** for [evaluation](https://x.invalid)." },
+      },
+    ];
+    await openCard(/Fixture Notes/);
+    expect(screen.getByText("Use it **only** for [evaluation](https://x.invalid).")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "evaluation" })).not.toBeInTheDocument();
+  });
+
+  it("connects with the key alone for a provider that asks nothing more", async () => {
+    await openCard(/Fixture Notes/);
+    typeKeyAndConsent();
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    await waitFor(() => expect(connectParams()).toMatchObject({ credentialRef: VAULT_REF }));
+    expect(connectParams().provider).toEqual({ id: notes, type: notes });
+    expect(connectParams()).not.toHaveProperty("accountPlan");
+  });
+});
+
+describe("a card whose catalogue offers the plan switch, with regional endpoints", () => {
+  it("starts on the provider's own endpoint, with the plan switch off", async () => {
+    await openCard(/Fixture Plan/);
+    expect(screen.getByRole("radio", { name: /Region one/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Region two/ })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "This account is on a plan" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText(planAccount.termsNote)).toBeInTheDocument();
+  });
+
+  it("sends the chosen region and the operator's answer", async () => {
+    await openCard(/Fixture Plan/);
+    fireEvent.click(screen.getByRole("radio", { name: /Region two/ }));
+    fireEvent.click(screen.getByRole("switch", { name: "This account is on a plan" }));
+    typeKeyAndConsent();
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+
+    await waitFor(() => expect(connectParams()).toMatchObject({ accountPlan: true }));
+    expect(connectParams().provider).toEqual({ id: plan, type: plan, baseUrl: REGION_TWO });
+  });
+
+  it("sends a no when the switch is left off, since the catalogue asked", async () => {
+    await openCard(/Fixture Plan/);
+    typeKeyAndConsent();
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+
+    await waitFor(() => expect(connectParams()).toMatchObject({ accountPlan: false }));
+    expect(connectParams().provider).toEqual({ id: plan, type: plan, baseUrl: REGION_ONE });
+  });
+});
+
+describe("a hand-written card", () => {
+  it("shows its provider's catalogue notes, found by the id it connects as", async () => {
+    mocks.rows = [{ id: "zai", label: "Z.AI", account: { billingNote: "Billed by the fixture." } }];
+    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    expect(await screen.findByText("Billed by the fixture.")).toBeInTheDocument();
+  });
+});
+
+describe("the provider panel", () => {
+  const panel = (props: { catalogueAccount?: ReturnType<typeof parseAccountNotes>; onPlan?: boolean }) =>
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId={plan}
+        title="Fixture Plan"
+        credential={{ authType: "API key", keyPreview: "fixt...-key", source: "Saved profile" }}
+        {...props}
+      />,
+    );
+
+  it("shows the notes as plain text, and whether this account is on a plan", () => {
+    panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)), onPlan: true });
+    expect(screen.getByText(planAccount.termsNote).textContent).toBe(`Terms: ${planAccount.termsNote}`);
+    expect(screen.getByText(planAccount.billingNote)).toBeInTheDocument();
+    expect(screen.getByText("yes").textContent).toBe("On a plan: yes");
+  });
+
+  it("answers no for an account left off the plan, and says nothing of a plan the provider does not offer", () => {
+    panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)), onPlan: false });
+    expect(screen.getByText("no").textContent).toBe("On a plan: no");
+    cleanup();
+
+    panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(notes)), onPlan: false });
+    expect(screen.getByText(notesAccount.termsNote)).toBeInTheDocument();
+    expect(screen.queryByText(/On a plan/)).not.toBeInTheDocument();
+  });
+
+  it("shows nothing extra for a provider whose catalogue declares no notes", () => {
+    panel({});
+    expect(document.querySelector("[data-provider-account-notes]")).toBeNull();
+  });
+});

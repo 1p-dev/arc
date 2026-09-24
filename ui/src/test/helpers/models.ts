@@ -89,7 +89,7 @@ export function parseJsonc(text: string): unknown {
 }
 
 type FixtureRow = Omit<ModelChoice, "provider"> & Record<string, unknown>;
-type FixtureFile = { provider: string; models: FixtureRow[] };
+type FixtureFile = { provider: string; models: FixtureRow[]; account?: Record<string, unknown> };
 
 function readFixtureFile(provider: string): FixtureFile {
   const file = parseJsonc(readFileSync(join(FIXTURE_CATALOGUE_DIR, `${provider}.jsonc`), "utf8")) as FixtureFile;
@@ -174,6 +174,16 @@ export function fixtureModel(name: string): ModelChoice {
   throw new Error(
     `the fixture has no model named ${name}; it has ${rows.map((m) => `${m.provider}/${m.id}`).join(", ")}`,
   );
+}
+
+/**
+ * A fixture provider's account block (terms and billing notes, and whether an
+ * account can be on a plan), as its file declares it and as the gateway sends
+ * it on `providers.available` and `onboard.status`; undefined when it has none.
+ */
+export function fixtureProviderAccount(provider: string): Record<string, unknown> | undefined {
+  const account = readFixtureFile(provider).account;
+  return account ? { ...account } : undefined;
 }
 
 /** `provider/id` for a fixture model, the form a model ref takes on the wire. */

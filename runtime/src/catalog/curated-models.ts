@@ -104,6 +104,7 @@
 // suggestions must STRONGLY prefer subscription-served models: a per-token
 // route costs real dollars per message and needs explicit operator consent.
 
+import { normalizeProviderId } from "../agents/provider-id.js";
 import {
   type CapabilityGrade,
   type CuratedFastMode,
@@ -475,10 +476,21 @@ export function curatedRowsForProvider(provider: string): readonly CuratedModel[
  * A provider's account notes and switches (terms and billing notes for the
  * connect flow and the provider panel, and whether the account can be marked
  * as on a plan), or undefined when its file declares none.
+ *
+ * The id is matched exactly first, then through `normalizeProviderId`, so a
+ * connected account stored under an older spelling (`kimi-coding`) finds its
+ * provider's file (`kimi`). Deliberately not the auth fold
+ * (`normalizeProviderIdForAuth`): that folds a coding plan into its base
+ * provider (`volcengine-plan` -> `volcengine`), and a plan's terms must never
+ * land on the plain API account, nor the reverse.
  */
 export function curatedProviderAccount(provider: string): ProviderAccount | undefined {
-  const id = provider.trim();
-  const account = currentCatalogue().providers.find((entry) => entry.id === id)?.account;
+  const providers = currentCatalogue().providers;
+  const exact = provider.trim().toLowerCase();
+  const normalized = normalizeProviderId(provider);
+  const account =
+    providers.find((entry) => entry.id === exact)?.account ??
+    providers.find((entry) => entry.id === normalized)?.account;
   return account ? { ...account } : undefined;
 }
 
