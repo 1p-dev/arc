@@ -9,6 +9,15 @@ import type {
 import { cn } from "@/lib/utils";
 import { formatEngramTime } from "@/lib/engram-format";
 
+/** Amber, because a Space pauses itself: nobody chose this state. */
+export function EngramPausedBadge({ until }: { until: number }) {
+  return (
+    <span className="inline-flex rounded-full bg-[hsl(var(--status-warn)/0.12)] px-2 py-0.5 text-[10px] font-semibold text-[hsl(var(--status-warn))]">
+      Paused until {formatEngramTime(until)}
+    </span>
+  );
+}
+
 export function EngramStateBadge({
   status,
 }: {

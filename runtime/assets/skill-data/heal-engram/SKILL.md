@@ -16,13 +16,13 @@ Start with `engram_status`. It is read-only and reports the coordinator pause re
 ## Read the status correctly
 
 - `cooldown` is a global safety pause after a failed run. It resumes through the coordinator after the reported deadline.
-- A Memory Space with its own `cooldownUntil` is paused alone: its run ended cleanly without the verified-completion call, so only that space waits for the deadline while the others keep sleeping. The operator's cooldown clear lifts both kinds.
+- A Memory Space with its own `cooldownUntil` is paused alone: its run ended without the verified-completion call, or with a transient or unknown fault confined to it (`faultCode` says which). Only that space waits for the deadline while the others keep sleeping. `consecutiveParks` above 1 means it failed again after its last pause, so it waits longer each time, up to a week. When four Memory Spaces share a `parkSignature` (the fault's category and code), or six are paused whatever their signatures, within two days, Engram treats the fault as shared and takes the global `cooldown`. The operator's cooldown clear lifts both kinds and starts that count again; **Resume now** beside one paused Memory Space lifts that one alone.
 - `circuit_disabled` means repeated failures have stopped Engram globally. `disabled` means the coordinator setting is off.
 - `resource_pressure` and `low_capacity` are capacity gates. Preserve the work and let the platform retry when capacity returns.
 - `runtime_unavailable` points to the Engram runtime adapter rather than a Memory Space filing fault.
 - A Memory Space's `faultAt` and `faultReason` are diagnostic history. They do not by themselves mean that Memory Space was disabled.
 
-Only the operator may clear a cooldown or re-enable the global circuit, on the Engram page's **Settings** tab. Overview reports the cooldown but cannot lift it, so send the operator to Settings by name: pointing at the page alone leaves them hunting on the tab that shows the state. No agent tool may perform either action.
+Only the operator may clear a cooldown, resume a paused Memory Space or re-enable the global circuit, on the Engram page's **Settings** tab. Overview reports the cooldown but cannot lift it, so send the operator to Settings by name: pointing at the page alone leaves them hunting on the tab that shows the state. No agent tool may perform either action.
 
 ## Trace the affected layer
 

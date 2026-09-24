@@ -34,6 +34,12 @@ describe("Engram operator fault notices", () => {
         reason: "The run ended without calling memory_system_sleep_complete.",
         remediation: "Check the run's transcript.",
       },
+      consecutiveParks: 1,
+      sameFailureSpaces: 1,
+      systemicLimit: 4,
+      parkedSpaces: 1,
+      anyFailureLimit: 6,
+      windowMs: 48 * 60 * 60_000,
     });
 
     expect(notice).toContain('[ENGRAM_MEMORY_COOLDOWN] Engram paused Memory Space "affiliate-websites"');
@@ -41,7 +47,118 @@ describe("Engram operator fault notices", () => {
     expect(notice).toContain(
       "Only this Memory Space is paused, until 2026-09-08T12:00:00.000Z; other Memory Spaces keep running.",
     );
+    expect(notice).toContain(
+      "Within 48 hours, 1 Memory Space has failed this way and 1 has been paused for any reason. Engram pauses every Memory Space at 4 failing the same way or 6 in all.",
+    );
+    expect(notice).not.toContain("in a row");
     expect(notice).not.toContain("[ENGRAM_COOLDOWN]");
+  });
+
+  it("says when a parked Space has failed several times in a row (#775)", () => {
+    const notice = formatEngramOperatorFaultNotice({
+      kind: "memory_cooldown",
+      slug: "legal-memory",
+      reason: "The workspace guard rejected memory/library/inbox.",
+      cooldownUntil: Date.parse("2026-09-28T12:00:00.000Z"),
+      failure: {
+        scope: "memory_space",
+        permanence: "transient",
+        category: "target_access",
+        code: "library_deposit_route_rejected",
+        reason: "The workspace guard rejected memory/library/inbox.",
+        remediation: "Check the Memory Space's zone policy.",
+      },
+      consecutiveParks: 3,
+      sameFailureSpaces: 2,
+      systemicLimit: 4,
+      parkedSpaces: 5,
+      anyFailureLimit: 6,
+      windowMs: 48 * 60 * 60_000,
+    });
+
+    expect(notice).toContain("This is its 3rd pause in a row without a successful run, so it waits longer each time.");
+    expect(notice).toContain(
+      "Within 48 hours, 2 Memory Spaces have failed this way and 5 have been paused for any reason.",
+    );
+  });
+
+  it("names the shared signature and every Space when sleep pauses everywhere (#775)", () => {
+    const failure = {
+      scope: "memory_space" as const,
+      permanence: "transient" as const,
+      category: "target_access",
+      code: "library_deposit_route_rejected",
+      reason: "The workspace guard rejected memory/library/inbox.",
+      remediation: "Check the Memory Space's zone policy.",
+    };
+    const notice = formatEngramOperatorFaultNotice({
+      kind: "systemic_fault",
+      basis: "same_failure",
+      slug: "d",
+      reason: "4 Memory Spaces failed the same way.",
+      signature: "target_access/library_deposit_route_rejected",
+      spaces: ["a", "b", "c", "d"].map((slug) => ({ slug, signature: "target_access/library_deposit_route_rejected" })),
+      windowMs: 48 * 60 * 60_000,
+      cooldownUntil: Date.parse("2026-09-25T12:00:00.000Z"),
+      consecutiveFailures: 1,
+      globallyDisabled: false,
+      failure,
+    });
+
+    expect(notice).toContain(
+      "[ENGRAM_SYSTEMIC_PAUSE] Engram paused sleep for every Memory Space: 4 Memory Spaces failed the same way (target_access/library_deposit_route_rejected) within 48 hours.",
+    );
+    expect(notice).toContain('Memory Spaces: "a", "b", "c", "d".');
+    expect(notice).toContain('Latest, in "d": The workspace guard rejected memory/library/inbox.');
+    expect(notice).toContain("New runs are paused until 2026-09-25T12:00:00.000Z. Consecutive failures: 1.");
+
+    const locked = formatEngramOperatorFaultNotice({
+      kind: "systemic_fault",
+      basis: "same_failure",
+      slug: "d",
+      reason: "4 Memory Spaces failed the same way.",
+      signature: "target_access/library_deposit_route_rejected",
+      spaces: ["a", "b", "c", "d"].map((slug) => ({ slug, signature: "target_access/library_deposit_route_rejected" })),
+      windowMs: 48 * 60 * 60_000,
+      cooldownUntil: Date.parse("2026-09-25T12:00:00.000Z"),
+      consecutiveFailures: 7,
+      globallyDisabled: true,
+      failure,
+    });
+    expect(locked).toContain(
+      "The circuit is disabled after 7 consecutive failures and requires operator re-enablement.",
+    );
+    expect(locked).not.toContain("New runs are paused until");
+  });
+
+  it("says Spaces that failed in different ways may share a cause, and names each with its signature (#775)", () => {
+    const notice = formatEngramOperatorFaultNotice({
+      kind: "systemic_fault",
+      basis: "mixed_failures",
+      slug: "f",
+      reason: "6 Memory Spaces failed within 48 hours in different ways.",
+      signature: null,
+      spaces: ["a", "b", "c", "d", "e", "f"].map((slug) => ({ slug, signature: `target_access/rejected_${slug}` })),
+      windowMs: 48 * 60 * 60_000,
+      cooldownUntil: Date.parse("2026-09-25T12:00:00.000Z"),
+      consecutiveFailures: 1,
+      globallyDisabled: false,
+      failure: {
+        scope: "memory_space",
+        permanence: "unknown",
+        category: "target_access",
+        code: "rejected_f",
+        reason: "The workspace guard rejected the write.",
+        remediation: "Check the zone policy.",
+      },
+    });
+
+    expect(notice).toContain(
+      "[ENGRAM_SYSTEMIC_PAUSE] Engram paused sleep for every Memory Space: 6 Memory Spaces failed within 48 hours in different ways, so the cause may be shared.",
+    );
+    expect(notice).toContain('"a" (target_access/rejected_a), "b" (target_access/rejected_b)');
+    expect(notice).toContain('"f" (target_access/rejected_f).');
+    expect(notice).not.toContain("failed the same way");
   });
 
   it.each([

@@ -67,7 +67,7 @@ const ENGRAM_ASSIST_DEFINITIONS = [
     title: "Engram settings",
     coverage: {
       level: "partial",
-      notes: "The assistant can explain the controls, but clearing a safety cooldown and re-enabling a locked coordinator require the operator on this page.",
+      notes: "The assistant can explain the controls, but clearing a safety cooldown, resuming a paused Memory Space early and re-enabling a locked coordinator require the operator on this page.",
     },
     summary: "Engram settings control scheduling, concurrency, health checks, resource pauses and per-Memory-Space sleep thresholds. Safety recovery is deliberately operator-only.",
     skills: ["ui-engram"],

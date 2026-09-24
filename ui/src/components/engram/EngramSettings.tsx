@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   clearEngramCooldown,
   reenableEngram,
+  resumeEngramMemorySpace,
   updateEngramCoordinatorSettings,
   updateEngramMemorySettings,
   type EngramCoordinatorSettings,
@@ -28,8 +29,15 @@ import {
 } from "@/gateway/engramCoordinatorApi";
 import { useGateway } from "@/gateway/hooks";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
-import { formatEngramMemoryFaultGuidance, formatEngramTime } from "@/lib/engram-format";
+import {
+  formatEngramMemoryFaultGuidance,
+  formatEngramPauseDetail,
+  formatEngramTime,
+  isEngramMemorySpacePaused,
+  nextEngramPauseDeadline,
+} from "@/lib/engram-format";
 import { cn } from "@/lib/utils";
+import { useRerenderAt } from "@/hooks/useRerenderAt";
 import { EngramSection } from "./EngramPrimitives";
 
 function errorMessage(reason: unknown): string {
@@ -344,10 +352,35 @@ function SafetyControls({
   refresh: () => void;
 }) {
   const gateway = useGateway();
-  const [working, setWorking] = useState<"cooldown" | "reenable" | null>(null);
+  const [working, setWorking] = useState<"cooldown" | "reenable" | `resume:${string}` | null>(null);
   const { settings } = snapshot;
   const cooldownActive = settings.cooldownUntil !== null && settings.cooldownUntil > Date.now();
   const circuitDisabled = settings.circuitDisabledAt !== null;
+  const pausedSpaces = snapshot.memorySpaces.items.filter((space) => isEngramMemorySpacePaused(space));
+  useRerenderAt(
+    nextEngramPauseDeadline([
+      ...snapshot.memorySpaces.items,
+      { cooldownUntil: settings.cooldownUntil, parkSignature: null, consecutiveParks: 0 },
+    ]),
+  );
+
+  const resumeSpace = async (space: EngramMemorySpaceSnapshot) => {
+    const name = space.title || space.slug;
+    setWorking(`resume:${space.slug}`);
+    try {
+      await resumeEngramMemorySpace(gateway, space.slug);
+      toast.success(
+        cooldownActive
+          ? `${name} is no longer paused on its own. Engram's safety cooldown still applies to every Memory Space.`
+          : `${name} is no longer paused. It can sleep again at its next eligible check.`,
+      );
+      refresh();
+    } catch (reason) {
+      toast.error(`Could not resume ${name}: ${errorMessage(reason)}`, { duration: Infinity });
+    } finally {
+      setWorking(null);
+    }
+  };
 
   const clearCooldown = async () => {
     setWorking("cooldown");
@@ -422,7 +455,8 @@ function SafetyControls({
                   <AlertDialogTitle>Clear the safety cooldown?</AlertDialogTitle>
                   <AlertDialogDescription>
                     This resets the failure streak and allows one probationary run to start early.
-                    That run starts alone, and another unverified run will stop Engram again.
+                    That run starts alone, and another unverified run will stop Engram again. It
+                    also lifts every Memory Space that is paused on its own.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -433,6 +467,72 @@ function SafetyControls({
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+          ) : null}
+        </div>
+
+        <div className="py-4">
+          <p className="text-sm font-medium text-foreground">Paused Memory Spaces</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {pausedSpaces.length === 0
+              ? "No Memory Space is paused on its own."
+              : "Each of these failed on its own and waits alone while the others keep sleeping. Four failing the same way, or six in all within two days, pause every Memory Space."}
+          </p>
+          {pausedSpaces.length > 0 ? (
+            <ul aria-label="Paused Memory Spaces" className="mt-3 space-y-2">
+              {pausedSpaces.map((space) => {
+                const name = space.title || space.slug;
+                return (
+                  <li
+                    key={space.slug}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border-l-4 border-l-amber-400 bg-[hsl(var(--status-warn)/0.06)] px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <Link
+                        to={`/manage/memories/${encodeURIComponent(space.slug)}`}
+                        className="block max-w-full truncate text-sm font-medium text-foreground hover:underline"
+                      >
+                        {name}
+                      </Link>
+                      <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                        {formatEngramPauseDetail(space)}
+                      </p>
+                    </div>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={working !== null}
+                          aria-label={`Resume ${name} now`}
+                        >
+                          Resume now
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Resume {name} now?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            It can sleep again at its next eligible check, and it no longer
+                            counts towards pausing every Memory Space. If the cause is still
+                            there, it will pause itself again.
+                            {cooldownActive
+                              ? " Engram's safety cooldown still applies until it is cleared."
+                              : ""}
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Keep paused</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => void resumeSpace(space)}>
+                            Resume now
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </li>
+                );
+              })}
+            </ul>
           ) : null}
         </div>
 

@@ -141,6 +141,15 @@ export const engramHandlers: GatewayRequestHandlers = {
     }
   },
 
+  // Lifts one parked Memory Space early (#775). Admin, like the global clear.
+  "engram.memory.cooldown.clear": ({ params, respond }) => {
+    try {
+      respond(true, { settings: getEngramCoordinator().resumeMemorySpace(text(params.slug, "slug")) });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
   "engram.memory.settings.update": ({ params, respond }) => {
     try {
       respond(true, {

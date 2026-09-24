@@ -141,6 +141,57 @@ describe("Engram UI links", () => {
     );
   });
 
+  it("shows a paused Memory Space with why and until when, and does not offer to queue it (#775)", async () => {
+    const until = Date.now() + 86_400_000;
+    const space = {
+      slug: "legal-memory",
+      title: "Legal memory",
+      sleepEnabled: true,
+      thresholdFiles: 15,
+      thresholdMinutes: 2_880,
+      discoveredAt: null,
+      lastSleepAt: null,
+      lastStartedAt: null,
+      faultAt: "2026-09-24T09:00:00.000Z",
+      faultReason: "The workspace guard rejected memory/library/inbox.",
+      faultScope: "memory_space" as const,
+      faultPermanence: "transient" as const,
+      faultCategory: "target_access",
+      faultCode: "library_deposit_route_rejected",
+      cooldownUntil: until,
+      parkSignature: "target_access/library_deposit_route_rejected",
+      parkedAt: Date.now(),
+      consecutiveParks: 1,
+      successfulRunsSinceCleanup: 0,
+      lastCleanupAttemptAt: null,
+      lastCleanupCompletedAt: null,
+      queueStatus: null,
+    };
+    const awake = { ...space, slug: "travel-memory", title: "Travel memory", cooldownUntil: null, parkSignature: null };
+    render(
+      <MemoryRouter>
+        <EngramOverview
+          snapshot={{
+            ...snapshot,
+            memorySpaces: { items: [space, awake], total: 2, hasMore: false, limit: 200, offset: 0 },
+          }}
+          refresh={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByRole("link", { name: "Legal memory" })).closest("div.grid") as HTMLElement;
+    expect(within(row).getByText(/^Paused until /)).toBeInTheDocument();
+    expect(
+      within(row).getByText(/Failed with target_access\/library_deposit_route_rejected\. Resume it early on Settings\./),
+    ).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: /Queue now/ })).toBeDisabled();
+
+    const awakeRow = screen.getByRole("link", { name: "Travel memory" }).closest("div.grid") as HTMLElement;
+    expect(within(awakeRow).queryByText(/^Paused until /)).not.toBeInTheDocument();
+    expect(within(awakeRow).getByRole("button", { name: /Queue now/ })).toBeEnabled();
+  });
+
   it("warns before durably overriding a low-capacity pause", async () => {
     const refresh = vi.fn();
     const lowCapacitySnapshot: EngramCoordinatorSnapshot = {

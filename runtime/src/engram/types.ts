@@ -62,10 +62,23 @@ export type EngramMemorySettings = {
   faultCode: string | null;
   /**
    * This Memory Space's own safety cooldown (epoch ms), set when one of its
-   * runs ends without verified completion (agency-agent#710). Only this
-   * space waits; the coordinator's global cooldown is untouched.
+   * runs ends with a fault confined to it that is not certainly permanent,
+   * including a run that ended without verified completion
+   * (agency-agent#710, #775). Only this space waits; the coordinator's
+   * global cooldown is untouched.
    */
   cooldownUntil: number | null;
+  /**
+   * The failure signature (`category/code`) of this Space's latest park, and
+   * when it happened. Together they are this Space's entry in the systemic
+   * counter: enough distinct Spaces with the same signature inside the window
+   * pause sleep everywhere (#775). Cleared by a useful run of this Space and
+   * by the operator's cooldown clear.
+   */
+  parkSignature: string | null;
+  parkedAt: number | null;
+  /** Parks in a row without a useful run between them; drives the backoff. */
+  consecutiveParks: number;
   successfulRunsSinceCleanup: number;
   lastCleanupAttemptAt: string | null;
   lastCleanupCompletedAt: string | null;
@@ -126,8 +139,9 @@ export type EngramFailurePermanence = (typeof ENGRAM_FAILURE_PERMANENCE)[number]
 
 /**
  * A failure classification supplied at the boundary that detected the fault.
- * Only an explicitly permanent, Memory-Space-scoped value may bypass the
- * coordinator's global safety circuit.
+ * Only a Memory-Space-scoped value may bypass the coordinator's global safety
+ * circuit: a permanent one disables that Space, a transient or unknown one
+ * parks it, and enough Spaces parked the same way are global again (#775).
  */
 export type EngramFailureClassification = {
   scope: EngramFailureScope;
@@ -416,11 +430,47 @@ export type EngramOperatorFaultNotice =
       remediation: string;
     }
   | {
-      /** One Memory Space parked after its run ended unverified (#710). */
+      /**
+       * One Memory Space parked after a fault confined to it that is not
+       * certainly permanent (#710, #775). Only this space waits.
+       */
       kind: "memory_cooldown";
       slug: string;
       reason: string;
       cooldownUntil: number;
+      failure: EngramFailureClassification;
+      /** This park's place in the Space's run of parks; 2 and up means backoff. */
+      consecutiveParks: number;
+      /** Distinct Spaces parked with this signature inside the window, this one included. */
+      sameFailureSpaces: number;
+      /** How many distinct Spaces failing the same way pause sleep everywhere. */
+      systemicLimit: number;
+      /** Distinct Spaces parked for any reason inside the window, this one included. */
+      parkedSpaces: number;
+      /** How many distinct Spaces parked for any reason pause sleep everywhere. */
+      anyFailureLimit: number;
+      /** How far back a park still counts towards those limits. */
+      windowMs: number;
+    }
+  | {
+      /**
+       * Enough distinct Memory Spaces were parked inside the window that the
+       * fault is treated as shared, and sleep is paused for every Space
+       * (#775): four with the same signature, or six whatever their
+       * signatures.
+       */
+      kind: "systemic_fault";
+      basis: "same_failure" | "mixed_failures";
+      /** The Space whose failure reached the limit. */
+      slug: string;
+      reason: string;
+      /** The shared signature; null when the Spaces failed in different ways. */
+      signature: string | null;
+      spaces: Array<{ slug: string; signature: string }>;
+      windowMs: number;
+      cooldownUntil: number | null;
+      consecutiveFailures: number;
+      globallyDisabled: boolean;
       failure: EngramFailureClassification;
     }
   | {
@@ -472,6 +522,10 @@ export type EngramMemorySpaceSnapshot = Pick<
   | "faultPermanence"
   | "faultCategory"
   | "faultCode"
+  | "cooldownUntil"
+  | "parkSignature"
+  | "parkedAt"
+  | "consecutiveParks"
   | "successfulRunsSinceCleanup"
   | "lastCleanupAttemptAt"
   | "lastCleanupCompletedAt"

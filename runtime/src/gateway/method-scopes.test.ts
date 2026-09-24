@@ -264,6 +264,13 @@ describe("operator scope authorization", () => {
       allowed: false,
       missingScope: "operator.admin",
     });
+    expect(authorizeOperatorScopesForMethod("engram.memory.cooldown.clear", ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
+    expect(authorizeOperatorScopesForMethod("engram.memory.cooldown.clear", ["operator.admin"])).toEqual({
+      allowed: true,
+    });
   });
 
   it("requires approvals scope for approval methods", () => {
