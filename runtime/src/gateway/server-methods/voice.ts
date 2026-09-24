@@ -1,5 +1,6 @@
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import type { VoiceDetail } from "../../catalog/catalogue-format.js";
 import {
   curatedCatalogueRevision,
   curatedDefaultFor,
@@ -110,6 +111,8 @@ type VoiceModelRow = {
   name: string;
   tagline?: string;
   voices?: string[];
+  /** What the provider states about some of `voices` (gender, accent, description, use cases). */
+  voiceDetails?: Record<string, VoiceDetail>;
   instructions?: true;
   realtime?: boolean;
 };
@@ -119,6 +122,7 @@ function voiceModelRow(row: {
   name: string;
   tagline?: string;
   voices?: string[];
+  voiceDetails?: Record<string, VoiceDetail>;
   instructions?: boolean;
   realtime?: boolean;
 }): VoiceModelRow {
@@ -127,6 +131,7 @@ function voiceModelRow(row: {
     name: row.name,
     ...(row.tagline ? { tagline: row.tagline } : {}),
     ...(row.voices ? { voices: [...row.voices] } : {}),
+    ...(row.voiceDetails ? { voiceDetails: structuredClone(row.voiceDetails) } : {}),
     ...(row.instructions ? { instructions: true as const } : {}),
     ...(row.realtime === undefined ? {} : { realtime: row.realtime }),
   };

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 140,
+  "revision": 141,
   "news": null,
   "newsHistory": [
     {
@@ -43,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "a4ebddf9fafd81e051c082016e14b6c84f7952669bdc00b1cd6347e69de68ed0",
-      "url": "openai.a4ebddf9fafd81e0.json"
+      "sha256": "6186d61171da004a7e30290abc9661b629d1086471d9d35ddaada7448ced213f",
+      "url": "openai.6186d61171da004a.json"
     },
     {
       "id": "openai-codex",
@@ -53,8 +53,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "a0c7b808b3fb1058c2930cf74af78cf2172b05bdcbfb184e0bda2148dad7424d",
-      "url": "xai.a0c7b808b3fb1058.json"
+      "sha256": "1cc227ee2ca930e248067d5fd7bc8769c36d22d0913a31c9e57ad24487cba0fa",
+      "url": "xai.1cc227ee2ca930e2.json"
     },
     {
       "id": "google",
@@ -861,27 +861,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tagline": "Low-latency transcription, live or from a file"
       },
       {
-        "id": "gpt-4o-transcribe",
-        "name": "GPT-4o Transcribe",
+        "id": "gpt-transcribe",
+        "name": "GPT Transcribe",
         "realtime": true,
         "price": {
-          "audioInput": 2.5,
-          "textOutput": 10
+          "perMinute": 0.0045
         },
-        "releasedAt": "2025-03-20",
-        "tagline": "Most accurate GPT-4o transcription"
-      },
-      {
-        "id": "whisper-1",
-        "name": "Whisper",
-        "realtime": true,
-        "price": {
-          "perMinute": 0.006
-        },
-        "tagline": "The original Whisper model"
+        "releasedAt": "2026-07-28",
+        "tagline": "OpenAI's most accurate transcription, live or from a file"
       }
     ],
-    "superseded": {},
+    "superseded": {
+      "gpt-4o-transcribe": "gpt-transcribe",
+      "whisper-1": "gpt-transcribe"
+    },
     "removed": [],
     "disabled": []
   },
@@ -1503,6 +1496,188 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "rex",
           "sal"
         ],
+        "voiceDetails": {
+          "carina": {
+            "description": "Soft, empathetic, and soothing",
+            "useCases": [
+              "Wellness",
+              "Support"
+            ]
+          },
+          "zagan": {
+            "description": "Powerful, dramatic, and unmistakable",
+            "useCases": [
+              "Characters",
+              "Narration"
+            ]
+          },
+          "helix": {
+            "description": "Bold, dynamic, and adrenaline-fueled",
+            "useCases": [
+              "Commentary",
+              "Podcast"
+            ]
+          },
+          "orion": {
+            "description": "Rich, cinematic, and resonant",
+            "useCases": [
+              "Narration",
+              "Audiobooks"
+            ]
+          },
+          "luna": {
+            "description": "Gentle, patient, and deeply nurturing",
+            "useCases": [
+              "Education",
+              "Assistant"
+            ]
+          },
+          "iris": {
+            "description": "Friendly, upbeat, and naturally charming",
+            "useCases": [
+              "Sales",
+              "Support"
+            ]
+          },
+          "altair": {
+            "description": "Elegant, refined, and effortlessly premium",
+            "useCases": [
+              "Advertising",
+              "Narration"
+            ]
+          },
+          "zenith": {
+            "description": "Sharp, focused, and driven",
+            "useCases": [
+              "Sales",
+              "Advertising"
+            ]
+          },
+          "perseus": {
+            "description": "Strong, confident, and trustworthy",
+            "useCases": [
+              "Advertising",
+              "Narration"
+            ]
+          },
+          "helios": {
+            "description": "Upbeat, energetic, and endlessly versatile",
+            "useCases": [
+              "Assistant",
+              "Wellness"
+            ]
+          },
+          "lux": {
+            "description": "Grounded, calm, and quietly wise",
+            "useCases": [
+              "Wellness",
+              "Narration"
+            ]
+          },
+          "kepler": {
+            "description": "Inventive, forward-thinking, and charismatic",
+            "useCases": [
+              "Advertising",
+              "Podcast"
+            ]
+          },
+          "rigel": {
+            "description": "Precise, professional, and calmly confident",
+            "accent": "Australian",
+            "useCases": [
+              "Assistant",
+              "Support"
+            ]
+          },
+          "cosmo": {
+            "description": "Bright, curious, and easy to follow",
+            "useCases": [
+              "Education",
+              "Podcast"
+            ]
+          },
+          "celeste": {
+            "description": "Compassionate, confident, and reassuring",
+            "useCases": [
+              "Support",
+              "Assistant"
+            ]
+          },
+          "ursa": {
+            "description": "Friendly, warm, and steadfast",
+            "useCases": [
+              "Assistant",
+              "Podcast"
+            ]
+          },
+          "sirius": {
+            "description": "Quick-witted, clever, and playful",
+            "useCases": [
+              "Commentary",
+              "Characters"
+            ]
+          },
+          "lumen": {
+            "description": "Warm, articulate, and engaging",
+            "useCases": [
+              "Education",
+              "Advertising"
+            ]
+          },
+          "castor": {
+            "description": "Charismatic, down-to-earth, and easygoing",
+            "useCases": [
+              "Sales",
+              "Support"
+            ]
+          },
+          "naksh": {
+            "description": "Warm, thoughtful, and wise",
+            "accent": "Indian",
+            "useCases": [
+              "Assistant",
+              "Support"
+            ]
+          },
+          "atlas": {
+            "description": "Confident, commanding, and reassuring",
+            "useCases": [
+              "Sales",
+              "Assistant"
+            ]
+          },
+          "aurora": {
+            "description": "Serene, steady, and radiant",
+            "useCases": [
+              "Support",
+              "Assistant"
+            ]
+          },
+          "liora": {
+            "description": "Calm, grounded, and luminous",
+            "useCases": [
+              "Wellness",
+              "Assistant"
+            ]
+          },
+          "ara": {
+            "description": "Warm and friendly"
+          },
+          "eve": {
+            "description": "Energetic and upbeat",
+            "accent": "British"
+          },
+          "leo": {
+            "description": "Authoritative and strong",
+            "accent": "British"
+          },
+          "rex": {
+            "description": "Confident and clear"
+          },
+          "sal": {
+            "description": "Smooth and balanced"
+          }
+        },
         "price": {
           "perMillionCharacters": 15
         },
@@ -1576,6 +1751,188 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "rex",
           "sal"
         ],
+        "voiceDetails": {
+          "carina": {
+            "description": "Soft, empathetic, and soothing",
+            "useCases": [
+              "Wellness",
+              "Support"
+            ]
+          },
+          "zagan": {
+            "description": "Powerful, dramatic, and unmistakable",
+            "useCases": [
+              "Characters",
+              "Narration"
+            ]
+          },
+          "helix": {
+            "description": "Bold, dynamic, and adrenaline-fueled",
+            "useCases": [
+              "Commentary",
+              "Podcast"
+            ]
+          },
+          "orion": {
+            "description": "Rich, cinematic, and resonant",
+            "useCases": [
+              "Narration",
+              "Audiobooks"
+            ]
+          },
+          "luna": {
+            "description": "Gentle, patient, and deeply nurturing",
+            "useCases": [
+              "Education",
+              "Assistant"
+            ]
+          },
+          "iris": {
+            "description": "Friendly, upbeat, and naturally charming",
+            "useCases": [
+              "Sales",
+              "Support"
+            ]
+          },
+          "altair": {
+            "description": "Elegant, refined, and effortlessly premium",
+            "useCases": [
+              "Advertising",
+              "Narration"
+            ]
+          },
+          "zenith": {
+            "description": "Sharp, focused, and driven",
+            "useCases": [
+              "Sales",
+              "Advertising"
+            ]
+          },
+          "perseus": {
+            "description": "Strong, confident, and trustworthy",
+            "useCases": [
+              "Advertising",
+              "Narration"
+            ]
+          },
+          "helios": {
+            "description": "Upbeat, energetic, and endlessly versatile",
+            "useCases": [
+              "Assistant",
+              "Wellness"
+            ]
+          },
+          "lux": {
+            "description": "Grounded, calm, and quietly wise",
+            "useCases": [
+              "Wellness",
+              "Narration"
+            ]
+          },
+          "kepler": {
+            "description": "Inventive, forward-thinking, and charismatic",
+            "useCases": [
+              "Advertising",
+              "Podcast"
+            ]
+          },
+          "rigel": {
+            "description": "Precise, professional, and calmly confident",
+            "accent": "Australian",
+            "useCases": [
+              "Assistant",
+              "Support"
+            ]
+          },
+          "cosmo": {
+            "description": "Bright, curious, and easy to follow",
+            "useCases": [
+              "Education",
+              "Podcast"
+            ]
+          },
+          "celeste": {
+            "description": "Compassionate, confident, and reassuring",
+            "useCases": [
+              "Support",
+              "Assistant"
+            ]
+          },
+          "ursa": {
+            "description": "Friendly, warm, and steadfast",
+            "useCases": [
+              "Assistant",
+              "Podcast"
+            ]
+          },
+          "sirius": {
+            "description": "Quick-witted, clever, and playful",
+            "useCases": [
+              "Commentary",
+              "Characters"
+            ]
+          },
+          "lumen": {
+            "description": "Warm, articulate, and engaging",
+            "useCases": [
+              "Education",
+              "Advertising"
+            ]
+          },
+          "castor": {
+            "description": "Charismatic, down-to-earth, and easygoing",
+            "useCases": [
+              "Sales",
+              "Support"
+            ]
+          },
+          "naksh": {
+            "description": "Warm, thoughtful, and wise",
+            "accent": "Indian",
+            "useCases": [
+              "Assistant",
+              "Support"
+            ]
+          },
+          "atlas": {
+            "description": "Confident, commanding, and reassuring",
+            "useCases": [
+              "Sales",
+              "Assistant"
+            ]
+          },
+          "aurora": {
+            "description": "Serene, steady, and radiant",
+            "useCases": [
+              "Support",
+              "Assistant"
+            ]
+          },
+          "liora": {
+            "description": "Calm, grounded, and luminous",
+            "useCases": [
+              "Wellness",
+              "Assistant"
+            ]
+          },
+          "ara": {
+            "description": "Warm and friendly"
+          },
+          "eve": {
+            "description": "Energetic and upbeat",
+            "accent": "British"
+          },
+          "leo": {
+            "description": "Authoritative and strong",
+            "accent": "British"
+          },
+          "rex": {
+            "description": "Confident and clear"
+          },
+          "sal": {
+            "description": "Smooth and balanced"
+          }
+        },
         "price": {
           "perMinute": 0.08
         },

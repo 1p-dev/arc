@@ -586,6 +586,25 @@ export const PROVIDER_PAGE_LINKS = [
 export const PROVIDER_PLANS = ["always", "oauth"] as const;
 export type ProviderPlan = (typeof PROVIDER_PLANS)[number];
 
+/** The genders a provider can state for one of its voices (`voiceDetails[voice].gender`). */
+export const VOICE_GENDERS = ["female", "male", "neutral"] as const;
+export type VoiceGender = (typeof VOICE_GENDERS)[number];
+
+/**
+ * What the provider states about one of a row's voices, in its own words from
+ * its docs, voice library or API labels. Nothing here is read off a voice's
+ * name or sample: a fact the provider does not state is left out.
+ */
+export interface VoiceDetail {
+  gender?: VoiceGender;
+  /** The accent, as a short plain phrase ("British", "Australian"). */
+  accent?: string;
+  /** The provider's short description of how the voice sounds. */
+  description?: string;
+  /** The jobs the provider casts the voice for ("Narration", "Support"). */
+  useCases?: string[];
+}
+
 /** A kind row's price: USD, in the units PRICE_FIELDS describes. At least one rate. */
 export type KindPrice = Partial<Record<(typeof PRICE_FIELDS)[number], number>>;
 
@@ -615,6 +634,8 @@ export interface SpeechRow extends KindRowBase<"speech"> {
   voices?: string[];
   /** True when it takes speaking instructions (tone, accent, pace). Absent: it takes none. */
   instructions?: boolean;
+  /** What the provider states about some of `voices`, keyed by voice id. */
+  voiceDetails?: Record<string, VoiceDetail>;
 }
 
 /** A speech-to-text model (the `transcription` block). */
@@ -627,6 +648,8 @@ export interface TranscriptionRow extends KindRowBase<"transcription"> {
 export interface RealtimeRow extends KindRowBase<"realtime"> {
   /** The voices a realtime session takes. */
   voices: string[];
+  /** What the provider states about some of `voices`, keyed by voice id. */
+  voiceDetails?: Record<string, VoiceDetail>;
 }
 
 /** An embedding model (the `embedding` block). */
@@ -1026,12 +1049,13 @@ const KIND_ROW_COMMON_FIELDS = [
   "retiresOn",
 ] as const;
 const KIND_ROW_FIELDS: Readonly<Record<ModelKind, readonly string[]>> = {
-  speech: [...KIND_ROW_COMMON_FIELDS, "voices", "instructions"],
+  speech: [...KIND_ROW_COMMON_FIELDS, "voices", "instructions", "voiceDetails"],
   transcription: [...KIND_ROW_COMMON_FIELDS, "realtime"],
-  realtime: [...KIND_ROW_COMMON_FIELDS, "voices"],
+  realtime: [...KIND_ROW_COMMON_FIELDS, "voices", "voiceDetails"],
   embedding: [...KIND_ROW_COMMON_FIELDS, "input", "dimensions", "dimensionOptions", "maxInputTokens", "taskTypes"],
 };
 // Every fact a kind row carries is explicit, as on a chat row.
+const VOICE_DETAIL_FIELDS = ["gender", "accent", "description", "useCases"] as const;
 const KIND_ROW_REQUIRED: Readonly<Record<ModelKind, readonly string[]>> = {
   speech: ["id", "name", "price"],
   transcription: ["id", "name", "price", "realtime"],
@@ -1352,6 +1376,45 @@ function checkNameList(value: unknown, at: string, errors: string[]): void {
   }
 }
 
+/**
+ * A speech or realtime row's `voiceDetails`: keyed by the row's own voices,
+ * each entry naming at least one fact, a gender from VOICE_GENDERS, and text
+ * without surrounding space.
+ */
+function checkVoiceDetails(value: unknown, voices: unknown, label: string, errors: string[]): void {
+  const at = `${label}.voiceDetails`;
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object keyed by voice id`);
+    return;
+  }
+  const known = Array.isArray(voices) ? voices : [];
+  for (const [voice, detail] of Object.entries(value)) {
+    const where = `${at}.${voice}`;
+    if (!known.includes(voice)) {
+      errors.push(`${where} names a voice that is not in ${label}.voices`);
+    }
+    if (!isObject(detail)) {
+      errors.push(`${where} must be an object`);
+      continue;
+    }
+    checkKeys(detail, VOICE_DETAIL_FIELDS, [], where, errors);
+    if (Object.keys(detail).length === 0) {
+      errors.push(`${where} states nothing; leave the voice out instead`);
+    }
+    if (detail.gender !== undefined) {
+      checkOneOf(detail.gender, VOICE_GENDERS, `${where}.gender`, errors);
+    }
+    for (const field of ["accent", "description"] as const) {
+      if (detail[field] !== undefined && !isTrimmedString(detail[field])) {
+        errors.push(`${where}.${field} must be a non-empty string without surrounding space`);
+      }
+    }
+    if (detail.useCases !== undefined) {
+      checkNameList(detail.useCases, `${where}.useCases`, errors);
+    }
+  }
+}
+
 /** One row of a kind block, against that kind's schema. */
 function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: string[]): void {
   if (!isObject(value)) {
@@ -1395,6 +1458,9 @@ function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: strin
       if (value.instructions !== undefined) {
         checkBoolean(value.instructions, `${label}.instructions`, errors);
       }
+      if (value.voiceDetails !== undefined) {
+        checkVoiceDetails(value.voiceDetails, value.voices, label, errors);
+      }
       break;
     case "transcription":
       checkBoolean(value.realtime, `${label}.realtime`, errors);
@@ -1404,6 +1470,9 @@ function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: strin
       break;
     case "realtime":
       checkNameList(value.voices, `${label}.voices`, errors);
+      if (value.voiceDetails !== undefined) {
+        checkVoiceDetails(value.voiceDetails, value.voices, label, errors);
+      }
       break;
     case "embedding": {
       const input = value.input;
@@ -2395,6 +2464,26 @@ function relaxKindRow(kind: ModelKind, row: Json, where: string, ignored: string
     row.defaultFor = defaultFor;
     if (defaultFor.length === 0) {
       delete row.defaultFor;
+    }
+  }
+  // A voice's facts are labels: one this runtime cannot read is set aside
+  // alone, never the voice's other facts or the row (which would lose a model).
+  if ((kind === "speech" || kind === "realtime") && isObject(row.voiceDetails)) {
+    for (const [voice, detail] of Object.entries(row.voiceDetails)) {
+      if (!isObject(detail)) {
+        continue;
+      }
+      dropUnknownFields(detail, VOICE_DETAIL_FIELDS, where, `voiceDetails.${voice}.`, ignored);
+      if (typeof detail.gender === "string" && !(VOICE_GENDERS as readonly string[]).includes(detail.gender)) {
+        ignored.push(`${where}: unknown voiceDetails.${voice}.gender ${JSON.stringify(detail.gender)}`);
+        delete detail.gender;
+      }
+      if (Object.keys(detail).length === 0) {
+        delete row.voiceDetails[voice];
+      }
+    }
+    if (Object.keys(row.voiceDetails).length === 0) {
+      delete row.voiceDetails;
     }
   }
   if (kind === "embedding" && Array.isArray(row.input)) {

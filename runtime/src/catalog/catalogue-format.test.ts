@@ -706,6 +706,56 @@ describe("the kind blocks", () => {
     );
   });
 
+  it("takes voiceDetails on speech and realtime rows, for the row's own voices only", () => {
+    const details = {
+      v1: { gender: "neutral", accent: "British", description: "Warm and even", useCases: ["Support", "Narration"] },
+    };
+    const speech = block([speechRow("a", { voices: ["v1", "v2"], voiceDetails: details })]);
+    const realtime = block([{ ...allKinds().realtime.models[0], voiceDetails: details }]);
+    const result = read(providerFile({ speech, realtime }));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.speech?.models[0]?.voiceDetails).toEqual(details);
+    expect(result.ok && result.value.realtime?.models[0]?.voiceDetails).toEqual(details);
+    // A transcription row has no voices, so no voiceDetails either.
+    const transcription = block([{ ...allKinds().transcription.models[0], voiceDetails: details }]);
+    expect(errorsOf(providerFile({ transcription }))).toEqual([
+      'fixture-provider.transcription.models[0] (stt-live): unknown field "voiceDetails"',
+    ]);
+  });
+
+  it("holds each voice's facts to what the provider can state: a known gender, text, and a list of use cases", () => {
+    const at = "fixture-provider.speech.models[0] (a)";
+    const errors = (voiceDetails: unknown, voices: unknown = ["v1"]) =>
+      errorsOf(providerFile({ speech: block([speechRow("a", { voices, voiceDetails })]) }));
+    expect(errors({ v9: { accent: "British" } })).toEqual([
+      `${at}.voiceDetails.v9 names a voice that is not in ${at}.voices`,
+    ]);
+    // A speech row whose voices are the account's own lists none to describe.
+    const noVoices = block([speechRow("a", { voiceDetails: { v1: { accent: "British" } } })]);
+    expect(errorsOf(providerFile({ speech: noVoices }))).toEqual([
+      `${at}.voiceDetails.v1 names a voice that is not in ${at}.voices`,
+    ]);
+    expect(errors({ v1: {} })).toEqual([`${at}.voiceDetails.v1 states nothing; leave the voice out instead`]);
+    expect(errors({ v1: { gender: "other" } })).toEqual([
+      `${at}.voiceDetails.v1.gender must be one of female, male, neutral, not "other"`,
+    ]);
+    expect(errors({ v1: { accent: " British" } })).toEqual([
+      `${at}.voiceDetails.v1.accent must be a non-empty string without surrounding space`,
+    ]);
+    expect(errors({ v1: { description: "" } })).toEqual([
+      `${at}.voiceDetails.v1.description must be a non-empty string without surrounding space`,
+    ]);
+    expect(errors({ v1: { useCases: [] } })).toEqual([
+      `${at}.voiceDetails.v1.useCases must be a non-empty list of strings without surrounding space`,
+    ]);
+    expect(errors({ v1: { useCases: ["Support", "Support"] } })).toEqual([
+      `${at}.voiceDetails.v1.useCases repeats a value`,
+    ]);
+    expect(errors({ v1: { age: "young" } })).toEqual([`${at}.voiceDetails.v1: unknown field "age"`]);
+    expect(errors(["v1"])).toEqual([`${at}.voiceDetails must be an object keyed by voice id`]);
+    expect(errors({ v1: "British" })).toEqual([`${at}.voiceDetails.v1 must be an object`]);
+  });
+
   it("takes the audio and video description purposes only on a chat row that dispatches", () => {
     for (const purpose of ["audio-description", "video-description"]) {
       const row = chatRow("fixture-flagship", { recommended: true, defaultFor: [purpose] });
