@@ -1,21 +1,17 @@
-import {
-  CHUTES_BASE_URL,
-  CHUTES_MODEL_CATALOG,
-  buildChutesModelDefinition,
-  discoverChutesModels,
-  type ModelProviderConfig,
-} from "easy/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+
+export const CHUTES_PROVIDER_ID = "chutes";
+export const CHUTES_BASE_URL = "https://llm.chutes.ai/v1";
 
 /**
- * Build the Chutes provider with dynamic model discovery.
- * Falls back to the static catalog on failure.
- * Accepts an optional access token (API key or OAuth access token) for authenticated discovery.
+ * Chutes' models are the curated catalogue's chutes rows, read on every call
+ * so a refreshed catalogue is what the next caller sees. There is no live
+ * /models scan and no list in code.
  */
-export async function buildChutesProvider(accessToken?: string): Promise<ModelProviderConfig> {
-  const models = await discoverChutesModels(accessToken);
+export function buildChutesProvider(): ModelProviderConfig {
   return {
     baseUrl: CHUTES_BASE_URL,
     api: "openai-completions",
-    models: models.length > 0 ? models : CHUTES_MODEL_CATALOG.map(buildChutesModelDefinition),
+    models: curatedModelDefinitionsForProvider(CHUTES_PROVIDER_ID),
   };
 }

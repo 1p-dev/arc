@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 107,
+  "revision": 108,
   "news": null,
   "providers": [
     {
@@ -88,6 +88,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "together",
       "sha256": "1a7ec5c1866fcecfe92a3be0992295da8cc8c939892a3d7c21b2d1a56a5b071d",
       "url": "together.1a7ec5c1866fcecf.json"
+    },
+    {
+      "id": "chutes",
+      "sha256": "040bab5ab70c2587038550a1b9fa5643c12a47e6230900328ac6f31c45adaab5",
+      "url": "chutes.040bab5ab70c2587.json"
     }
   ]
 }
@@ -3171,6 +3176,304 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "flags": "i"
     }
   ],
+  "disabled": []
+}
+`,
+  chutes: `{
+  "provider": "chutes",
+  "models": [
+    {
+      "id": "zai-org/GLM-5.2-TEE",
+      "name": "GLM-5.2",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65535,
+      "cost": {
+        "input": 1.25,
+        "output": 3.95,
+        "cacheRead": 0.125,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "chutes-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Chutes documents no reasoning control; the model thinks at its own depth."
+      },
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.2 in a confidential enclave",
+      "description": "GLM-5.2 on Chutes: Z.ai's reasoning MoE for coding and agentic work, with a 1M-token context and 65K output, run in a trusted execution environment. $1.25/$3.95 per 1M tokens, $0.125 cached."
+    },
+    {
+      "id": "moonshotai/Kimi-K3-TEE",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65535,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "chutes-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Chutes documents no reasoning control; the model thinks at its own depth."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship in a confidential enclave",
+      "description": "Kimi K3 on Chutes: Moonshot AI's open-weight flagship with a 1M-token context, image and video input and 65K output, run in a trusted execution environment. One of Chutes' two featured models. $3/$15 per 1M tokens, $0.30 cached."
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4-Flash-0731-TEE",
+      "name": "DeepSeek V4 Flash 0731",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.44,
+        "output": 1.32,
+        "cacheRead": 0.044,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "chutes-deepseek-v4",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Chutes documents no reasoning control; the model thinks at its own depth."
+      },
+      "tokenUsage": "low",
+      "tagline": "Fast 1M-context DeepSeek in a confidential enclave",
+      "description": "DeepSeek V4 Flash 0731 on Chutes: DeepSeek's fast V4 tier with a 1M-token context and 131K output, run in a trusted execution environment. One of Chutes' two featured models. Text only. $0.44/$1.32 per 1M tokens, $0.044 cached."
+    },
+    {
+      "id": "moonshotai/Kimi-K2.6-TEE",
+      "name": "Kimi K2.6",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 65535,
+      "cost": {
+        "input": 0.5,
+        "output": 2.85,
+        "cacheRead": 0.05,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "chutes-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Chutes documents no reasoning control; the model thinks at its own depth."
+      },
+      "tokenUsage": "low",
+      "tagline": "Cheaper Kimi agent model in a confidential enclave",
+      "description": "Kimi K2.6 on Chutes: Moonshot AI's previous-generation agentic MoE with a 256K-token context, image and video input and 65K output, run in a trusted execution environment. $0.50/$2.85 per 1M tokens, $0.05 cached."
+    },
+    {
+      "id": "Qwen/Qwen3.5-397B-A17B-TEE",
+      "name": "Qwen3.5 397B A17B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.45,
+        "output": 3,
+        "cacheRead": 0.045,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "chutes-qwen3.5",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Chutes documents no reasoning control; the model thinks at its own depth."
+      },
+      "tokenUsage": "low",
+      "tagline": "Qwen's large Qwen3.5 MoE in a confidential enclave",
+      "description": "Qwen3.5 397B A17B on Chutes: Qwen's large Qwen3.5 MoE with a 256K-token context, image input and 65K output, run in a trusted execution environment. $0.45/$3 per 1M tokens, $0.045 cached."
+    },
+    {
+      "id": "Qwen/Qwen3.8-27B-TEE",
+      "name": "Qwen3.8 27B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.24,
+        "output": 2.2,
+        "cacheRead": 0.024,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "chutes-qwen3.8",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Chutes documents no reasoning control; the model thinks at its own depth."
+      },
+      "tokenUsage": "low",
+      "tagline": "Small, current Qwen with vision in a confidential enclave",
+      "description": "Qwen3.8 27B on Chutes: Qwen's current dense 27B model with a 256K-token context, image input, tool calling and 65K output, run in a trusted execution environment. $0.24/$2.20 per 1M tokens, $0.024 cached."
+    },
+    {
+      "id": "google/gemma-4-31B-turbo-TEE",
+      "name": "Gemma 4 31B Turbo",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 131072,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.12,
+        "output": 0.37,
+        "cacheRead": 0.012,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "chutes-gemma4",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Chutes documents no reasoning control; the model thinks at its own depth."
+      },
+      "tokenUsage": "low",
+      "tagline": "Cheap Gemma 4 with vision in a confidential enclave",
+      "description": "Gemma 4 31B Turbo on Chutes: Google's open Gemma 4 31B in an FP4 build, with a 128K-token context, image input, tool calling and 65K output, run in a trusted execution environment. $0.12/$0.37 per 1M tokens, $0.012 cached."
+    },
+    {
+      "id": "zai-org/GLM-5.1-TEE",
+      "name": "GLM-5.1",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 202752,
+      "maxTokens": 65535,
+      "cost": {
+        "input": 0.98,
+        "output": 3.08,
+        "cacheRead": 0.098,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "chutes-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Chutes documents no reasoning control; the model thinks at its own depth."
+      },
+      "tokenUsage": "average",
+      "tagline": "Cheaper GLM tier in a confidential enclave",
+      "description": "GLM-5.1 on Chutes: Z.ai's previous GLM generation with a 200K-token context and 65K output, run in a trusted execution environment. $0.98/$3.08 per 1M tokens, $0.098 cached."
+    }
+  ],
+  "superseded": {
+    "zai-org/GLM-4.7-TEE": "zai-org/GLM-5.2-TEE",
+    "zai-org/GLM-4.7-FP8": "zai-org/GLM-5.2-TEE",
+    "zai-org/GLM-5-TEE": "zai-org/GLM-5.2-TEE",
+    "moonshotai/Kimi-K2.5-TEE": "moonshotai/Kimi-K3-TEE"
+  },
+  "removed": [],
   "disabled": []
 }
 `,

@@ -22,7 +22,6 @@ import { clearImageModelDiscoveryCache } from "../image-generation/openai-compat
 import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { clearProviderRuntimeHookCache } from "../plugins/provider-runtime.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
-import { clearChutesModelCache } from "./chutes-models.js";
 import { clearCliCredentialCaches } from "./cli-credentials.js";
 import { resetModelCatalogCache } from "./model-catalog.js";
 import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
@@ -60,7 +59,6 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   run("provider-runtime-hooks", clearProviderRuntimeHookCache);
   run("plugin-manifest-registry", clearPluginManifestRegistryCache);
   run("model-pricing", clearGatewayModelPricingCache);
-  run("chutes-models", clearChutesModelCache);
   run("opencode-zen-models", clearOpencodeZenModelCache);
   run("image-model-discovery", clearImageModelDiscoveryCache);
   // Not a cache: the providers store's fail-open latch (#561). One failed open

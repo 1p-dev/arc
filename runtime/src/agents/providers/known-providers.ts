@@ -318,6 +318,30 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       docsUrl: "https://docs.together.ai/docs/serverless-models",
     },
   },
+  // Chutes: an OpenAI-compatible host for open-weight models run in trusted
+  // execution environments. Its models are the curated catalogue's chutes
+  // rows (curated:true keeps the live /models scan off). Keys carry the prefix
+  // cpk_ (https://chutes.ai/llms.txt); the plugin also offers an OAuth sign-in.
+  chutes: {
+    id: "chutes",
+    displayName: "Chutes",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://llm.chutes.ai/v1",
+    curated: true,
+    envVars: ["CHUTES_API_KEY", "CHUTES_OAUTH_TOKEN"],
+    card: {
+      auth: "api_key",
+      description: "Open-weight models in confidential enclaves, billed per token",
+      keyPlaceholder: "cpk_...",
+      keyHelp: {
+        url: "https://chutes.ai/app",
+        linkText: "Open the Chutes app",
+        hint: "sign in and create an API key there; it starts with cpk_.",
+      },
+      docsUrl: "https://chutes.ai/pricing",
+    },
+  },
 };
 
 /**

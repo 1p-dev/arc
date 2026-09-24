@@ -7,7 +7,7 @@ import {
 } from "easy/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "easy/plugin-sdk/provider-auth";
 import { loginChutes } from "easy/plugin-sdk/provider-auth-login";
-import { CHUTES_DEFAULT_MODEL_REF, applyChutesApiKeyConfig, applyChutesProviderConfig } from "./onboard.js";
+import { applyChutesApiKeyConfig, applyChutesProviderConfig, chutesDefaultModelRef } from "./onboard.js";
 import { buildChutesProvider } from "./provider-catalog.js";
 
 const PROVIDER_ID = "chutes";
@@ -73,7 +73,7 @@ async function runChutesOAuth(ctx: ProviderAuthContext): Promise<ProviderAuthRes
 
     return buildOauthProviderAuthResult({
       providerId: PROVIDER_ID,
-      defaultModel: CHUTES_DEFAULT_MODEL_REF,
+      defaultModel: chutesDefaultModelRef(),
       access: creds.access,
       refresh: creds.refresh,
       expires: creds.expires,
@@ -144,7 +144,7 @@ export default definePluginEntry({
             "Chutes provides access to leading open-source models including Llama, DeepSeek, and more.",
             "Get your API key at: https://chutes.ai/settings/api-keys",
           ].join("\n"),
-          defaultModel: CHUTES_DEFAULT_MODEL_REF,
+          defaultModel: chutesDefaultModelRef,
           expectedProviders: ["chutes"],
           applyConfig: (cfg) => applyChutesApiKeyConfig(cfg),
           wizard: {
@@ -159,7 +159,7 @@ export default definePluginEntry({
       catalog: {
         order: "profile",
         run: async (ctx) => {
-          const { apiKey, discoveryApiKey } = ctx.resolveProviderAuth(PROVIDER_ID, {
+          const { apiKey } = ctx.resolveProviderAuth(PROVIDER_ID, {
             oauthMarker: resolveOAuthApiKeyMarker(PROVIDER_ID),
           });
           if (!apiKey) {
@@ -167,7 +167,7 @@ export default definePluginEntry({
           }
           return {
             provider: {
-              ...(await buildChutesProvider(discoveryApiKey)),
+              ...buildChutesProvider(),
               apiKey,
             },
           };

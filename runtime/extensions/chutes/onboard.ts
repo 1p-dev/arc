@@ -1,63 +1,35 @@
-import {
-  CHUTES_BASE_URL,
-  CHUTES_DEFAULT_MODEL_REF,
-  CHUTES_MODEL_CATALOG,
-  buildChutesModelDefinition,
-} from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
 import {
   applyAgentDefaultModelPrimary,
   applyProviderConfigWithModelCatalogPreset,
   type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
+import { CHUTES_BASE_URL, CHUTES_PROVIDER_ID } from "./provider-catalog.js";
 
-export { CHUTES_DEFAULT_MODEL_REF };
+/** `chutes/<id>` of Chutes' recommended catalogue row, read when onboarding runs; undefined seeds no model. */
+export function chutesDefaultModelRef(): string | undefined {
+  return curatedDefaultModelRef(CHUTES_PROVIDER_ID);
+}
 
 /**
- * Apply Chutes provider configuration without changing the default model.
- * Registers all catalog models and sets provider aliases (chutes-fast, etc.).
+ * The connection only, without changing the default model. Chutes' models come
+ * from the curated catalogue through the per-run registry, so onboarding writes
+ * no model rows into the config: a config row would win resolution over the
+ * catalogue and keep its price and window after the catalogue moves on. Rows an
+ * older onboarding wrote are kept as they are.
  */
 export function applyChutesProviderConfig(cfg: EasyConfig): EasyConfig {
   return applyProviderConfigWithModelCatalogPreset(cfg, {
-    providerId: "chutes",
+    providerId: CHUTES_PROVIDER_ID,
     api: "openai-completions",
     baseUrl: CHUTES_BASE_URL,
-    catalogModels: CHUTES_MODEL_CATALOG.map(buildChutesModelDefinition),
-    aliases: [
-      ...CHUTES_MODEL_CATALOG.map((model) => `chutes/${model.id}`),
-      { modelRef: "chutes-fast", alias: "chutes/zai-org/GLM-4.7-FP8" },
-      {
-        modelRef: "chutes-vision",
-        alias: "chutes/chutesai/Mistral-Small-3.2-24B-Instruct-2506",
-      },
-      { modelRef: "chutes-pro", alias: "chutes/deepseek-ai/DeepSeek-V3.2-TEE" },
-    ],
+    catalogModels: [],
   });
 }
 
-/**
- * Apply Chutes provider configuration AND set Chutes as the default model.
- */
-export function applyChutesConfig(cfg: EasyConfig): EasyConfig {
-  const next = applyChutesProviderConfig(cfg);
-  return {
-    ...next,
-    agents: {
-      ...next.agents,
-      defaults: {
-        ...next.agents?.defaults,
-        model: {
-          primary: CHUTES_DEFAULT_MODEL_REF,
-          fallbacks: ["chutes/deepseek-ai/DeepSeek-V3.2-TEE", "chutes/Qwen/Qwen3-32B"],
-        },
-        imageModel: {
-          primary: "chutes/chutesai/Mistral-Small-3.2-24B-Instruct-2506",
-          fallbacks: ["chutes/chutesai/Mistral-Small-3.1-24B-Instruct-2503"],
-        },
-      },
-    },
-  };
-}
-
+/** The connection, with Chutes' recommended row as the default model. */
 export function applyChutesApiKeyConfig(cfg: EasyConfig): EasyConfig {
-  return applyAgentDefaultModelPrimary(applyChutesProviderConfig(cfg), CHUTES_DEFAULT_MODEL_REF);
+  const next = applyChutesProviderConfig(cfg);
+  const primary = chutesDefaultModelRef();
+  return primary ? applyAgentDefaultModelPrimary(next, primary) : next;
 }
