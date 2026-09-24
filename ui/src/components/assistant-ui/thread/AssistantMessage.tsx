@@ -30,7 +30,9 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
-import type { UiTeamChatRecord } from "@/lib/message-converter";
+import type { UiRemoteLiveVoice, UiTeamChatRecord } from "@/lib/message-converter";
+import { ProviderLogo } from "@/components/ProviderLogo";
+import { resolveProviderFamily } from "@/components/modelProviders";
 import {
   PROGRESS_IN_PROGRESS_ID,
   buildProgressEntries,
@@ -439,11 +441,31 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // again mid-run.
   const [senderAvatarPopClass] = useState(() => avatarPopClass(message.createdAt));
   const navigate = useNavigate();
-  const senderDisplayName = (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name
-    ?? (senderAgent as { name?: string }).name
-    ?? (senderAgent as { id?: string }).id
-    ?? "Assistant";
-  const renderSenderAvatar = (className: string) => (
+  // A remote live voice line (Fast voice): the provider's voice model spoke
+  // it, not the agent, so the card is that provider's, by its name and its
+  // square logo. Chained calls' rows carry no record and stay the agent's.
+  const remoteLiveVoice = (message.metadata?.custom as { remoteLiveVoice?: UiRemoteLiveVoice } | undefined)
+    ?.remoteLiveVoice;
+  const remoteVoiceProvider = remoteLiveVoice?.speaker === "voice-model" ? remoteLiveVoice.provider : undefined;
+  const senderDisplayName = remoteVoiceProvider
+    ? resolveProviderFamily(remoteVoiceProvider).label
+    : (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name
+      ?? (senderAgent as { name?: string }).name
+      ?? (senderAgent as { id?: string }).id
+      ?? "Assistant";
+  const renderSenderAvatar = (className: string) => remoteVoiceProvider ? (
+    <span
+      className={`shrink-0 ${className}`}
+      title={`${senderDisplayName} voice model`}
+      data-remote-live-voice={remoteVoiceProvider}
+    >
+      <ProviderLogo
+        providerId={remoteVoiceProvider}
+        name={senderDisplayName}
+        className={`w-8 h-8 shadow-sm ${senderAvatarPopClass}`}
+      />
+    </span>
+  ) : (
     <button
       type="button"
       onClick={() => navigate(`/agents/${senderAgent.id}`)}
@@ -667,26 +689,36 @@ export const AssistantMessage = memo(function AssistantMessage() {
             that puts a name over text. */}
         <div className={cn("flex items-center gap-2 pt-3 pb-2", outboard && "md:hidden")}>
           {!squeezed && renderSenderAvatar("")}
-          <button
-            type="button"
-            onClick={() => navigate(`/agents/${senderAgent.id}`)}
-            className="text-xs font-semibold text-foreground leading-tight tracking-tight cursor-pointer hover:underline"
-            title={`Open ${senderDisplayName}'s page`}
-          >
-            {senderDisplayName}
-          </button>
-          {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
+          {remoteVoiceProvider ? (
+            <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
+              {senderDisplayName}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate(`/agents/${senderAgent.id}`)}
+              className="text-xs font-semibold text-foreground leading-tight tracking-tight cursor-pointer hover:underline"
+              title={`Open ${senderDisplayName}'s page`}
+            >
+              {senderDisplayName}
+            </button>
+          )}
+          {senderIsRemoteAgent && !remoteVoiceProvider ? <RemoteAgentBadge /> : null}
         </div>
         <div className={cn("hidden items-center gap-2 text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:flex")}>
-          <button
-            type="button"
-            onClick={() => navigate(`/agents/${senderAgent.id}`)}
-            className="cursor-pointer hover:underline"
-            title={`Open ${senderDisplayName}'s page`}
-          >
-            {senderDisplayName}
-          </button>
-          {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
+          {remoteVoiceProvider ? (
+            <span>{senderDisplayName}</span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate(`/agents/${senderAgent.id}`)}
+              className="cursor-pointer hover:underline"
+              title={`Open ${senderDisplayName}'s page`}
+            >
+              {senderDisplayName}
+            </button>
+          )}
+          {senderIsRemoteAgent && !remoteVoiceProvider ? <RemoteAgentBadge /> : null}
         </div>
         {failedAttempt && (
           // Above the body, never in the footer: the footer is a fixed-height
