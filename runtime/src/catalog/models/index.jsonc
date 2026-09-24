@@ -17,7 +17,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 2,
+  "revision": 100,
   "news": null,
   "providers": [
     "anthropic",
