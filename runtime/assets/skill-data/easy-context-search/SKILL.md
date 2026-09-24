@@ -23,7 +23,7 @@ disable-model-invocation: true
 - **Team agents and Forge templates**: teammates to hand work to, and catalogue blueprints for agents that do not exist yet.
 - **Fold**: semantic vector search over standalone Fold sources connected to the current project.
 
-A ranked search reaches every source by default, taking up to 15 results from each and ranking at most 40 in all. `providers` turns a source off with `0`, or caps it lower.
+A ranked search reaches every source by default and ranks at most 80 candidates in all. Each source gives up to its own cap: Fold and full-text 15, skills and tools 10, flows, triggers, agents and Forge templates 5, toolsets 3. A candidate whose name contains every search word goes to the front of its source's queue, so the budget never cuts an exact match. `providers` turns a source off with `0`, or caps it lower. At most ten rows are shown; the header counts the rest.
 
 ## A normal call
 
@@ -79,6 +79,7 @@ context_search({
 context_search: 13 candidates ranked by jev-1.13.0 in 0.6 s. 7 shown, 6 dropped.
 Each number is the ranker's estimate that you need the item for your brief.
 Work down the list and stop when you have what you need.
+Labels are shortened; open an item for its full text.
 
 0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.
 0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up
@@ -98,7 +99,7 @@ Unranked full list: the same call with raw: true.
 - **Work down the list and stop when you have what you need.** A row is a pointer, never the content, and its label is a summary: open the item before quoting a number, date, URL, quote or name from it. Act on a row by its kind:
   - `skill`: load it with `skills_load`.
   - `tool`: call it. `tool, needs tools_load` is not attached yet: load it with `tools_load` first. A `toolset` is loaded the same way.
-  - `file`: read it at the path and line range given. A file from a Memory Space other than your own internal one says so in its label: `[memory space <slug>, <audience>]`. A workspace file reads `ws:<workspace id> <path>`.
+  - `file`: read it at the path and line range given. A file from a Memory Space other than your own internal one says so in its label: `[memory space <slug>, <audience>]`. A workspace file carries its absolute path when its workspace root is known, and `ws:<workspace id> <path>` otherwise.
   - `note`: a Fold entry with no file behind it; the label is what it holds.
   - `chat`: pass the identifier (`chat:main/aa/<uuid>@<entry>`) to `sessions_history` as its `sessionKey`; the `@` marker opens it at the matched message.
   - `job` or `task`: `job:<id>` or `task:<id>` for the job tools.
@@ -164,7 +165,7 @@ Raw-only parameters:
 - `query2`: a second angle that reaches evidence the first query cannot. The default is the capability behind the task (writing, designing, connecting, researching), because that reaches the skill and tool catalogues. A paraphrase, or the same query made wider or narrower, finds the same things again.
 - `after` / `before`: ISO dates. They restrict the search to timestamped full-text and Fold sources and skip the catalogues.
 - `sources`: specific Fold source IDs. This narrows your eligible primary, Global, project or legacy sources and never widens access. Eligible sources stay selectable even when automatic fan-out has trimmed them.
-- `providers`: in a ranked call, `0` turns a source off (for example `providers: { agents: 0 }`) and a positive number caps that source, at most 15, which is also the default.
+- `providers`: in a ranked call, `0` turns a source off (for example `providers: { agents: 0 }`) and a positive number caps that source lower than its own default cap (Fold and full-text 15, skills and tools 10, flows, triggers, agents and templates 5, toolsets 3), never higher.
 
 ### Recency
 
