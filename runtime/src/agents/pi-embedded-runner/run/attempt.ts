@@ -30,6 +30,7 @@ import {
   ensureGlobalUndiciEnvProxyDispatcher,
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
+import { withoutOperatorDeviceEntries } from "../../../infra/rider-session-lines.js";
 import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
@@ -120,6 +121,7 @@ import { applyPiAutoCompactionGuard, isEasyManagedCompactionMode } from "../../p
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createEasyCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
+import { riderEntriesHiddenFrom } from "../../prompt/rider-lines.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
 import { repairSessionFileIfNeeded } from "../../session-file-repair.js";
@@ -211,7 +213,9 @@ import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
   installAttemptReplyTimeContext,
+  persistAttemptTranscriptSystemEntries,
   resolveAttemptContextEngine,
+  resolveAttemptHistoryForTurn,
   resolveAttemptPromptOptions,
   resolveAttemptSystemPrompt,
   resolveAttemptUserPrompt,
@@ -1139,13 +1143,23 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
   baseFn: StreamFn,
   allowedToolNames?: Set<string>,
   transcriptPolicy?: Pick<TranscriptPolicy, "validateGeminiTurns" | "validateAnthropicTurns">,
+  options?: {
+    /**
+     * This turn may not reach the operator's paired devices (#810): leave out
+     * the entries about them. The history was filtered before the sanitiser;
+     * this catches the raw copies a re-seed or a mid-run write puts back.
+     */
+    dropOperatorDeviceEntries?: boolean;
+  },
 ): StreamFn {
-  return (model, context, options) => {
+  const dropOperatorDeviceEntries = options?.dropOperatorDeviceEntries === true;
+  return (model, context, streamOptions) => {
     const ctx = context as unknown as { messages?: unknown };
-    const messages = ctx?.messages;
-    if (!Array.isArray(messages)) {
-      return baseFn(model, context, options);
+    const rawMessages = ctx?.messages;
+    if (!Array.isArray(rawMessages)) {
+      return baseFn(model, context, streamOptions);
     }
+    const messages = dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages;
     // #510: a failed attempt leaves a partial generation in the transcript. It is
     // kept there deliberately for diagnosis and for the UI, but it must never be
     // replayed to the provider, where the model reads it as its own prior speech
@@ -1188,14 +1202,14 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // Recalculate the one-time system-message explanation against the exact
     // provider payload after history limiting, compaction, and context engines.
     nextMessages = finalizeSystemMessagesForModel(nextMessages);
-    if (nextMessages === messages) {
-      return baseFn(model, context, options);
+    if (nextMessages === rawMessages) {
+      return baseFn(model, context, streamOptions);
     }
     const nextContext = {
       ...(context as unknown as Record<string, unknown>),
       messages: nextMessages,
     } as unknown;
-    return baseFn(model, nextContext as typeof context, options);
+    return baseFn(model, nextContext as typeof context, streamOptions);
   };
 }
 
@@ -1533,6 +1547,8 @@ export { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.
 export async function resolvePromptBuildHookResult(params: {
   prompt: string;
   messages: unknown[];
+  /** The context phase's transcript view (see `PluginHookBeforePromptBuildEvent`). */
+  transcriptMessages?: unknown[];
   hookCtx: PluginHookAgentContext;
   hookRunner?: PromptBuildHookRunner | null;
   legacyBeforeAgentStartResult?: PluginHookBeforeAgentStartResult;
@@ -1550,6 +1566,7 @@ export async function resolvePromptBuildHookResult(params: {
           {
             prompt: params.prompt,
             messages: params.messages,
+            ...(params.transcriptMessages ? { transcriptMessages: params.transcriptMessages } : {}),
             // G1 patch (tiered-tools-visibility): default phase for backward
             // compatibility with the legacy single-call invocation. The early
             // tools-phase call site sets this explicitly to "tools".
@@ -1603,6 +1620,10 @@ export async function resolvePromptBuildHookResult(params: {
     // Tool-visibility inputs gathered by the plugin on the "tools" phase; the
     // runtime decides from them (resolveTurnAllowList) at the attempt site.
     toolVisibilityInputs: promptBuildResult?.toolVisibilityInputs,
+    // Entries to persist ahead of the turn's input (the Easy Rider lines).
+    ...(promptBuildResult?.transcriptSystemEntries?.length
+      ? { transcriptSystemEntries: promptBuildResult.transcriptSystemEntries }
+      : {}),
   };
 }
 
@@ -1875,7 +1896,24 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       messageProvider: params.messageProvider ?? undefined,
       trigger: params.trigger,
       channelId: params.messageChannel ?? params.messageProvider ?? undefined,
+      ...(params.senderIsOwner !== undefined ? { senderIsOwner: params.senderIsOwner } : {}),
+      ...(params.spawnedBy ? { spawnedBy: params.spawnedBy } : {}),
+      ...(params.telephonyTurn ? { telephonyTurn: true } : {}),
+      ...(params.teamChat?.record.chain ? { teamChatChain: params.teamChat.record.chain } : {}),
     };
+    // A turn that may not reach the operator's paired devices does not read
+    // the entries about them its chat already holds either (#810): the same
+    // facts the device tools are built with below.
+    const riderEntriesHidden = riderEntriesHiddenFrom({
+      sessionKey: sandboxSessionKey,
+      agentId: sessionAgentId,
+      spawnedBy: params.spawnedBy ?? undefined,
+      senderIsOwner: params.senderIsOwner,
+      messageProvider: params.messageProvider ?? undefined,
+      channelId: params.messageChannel ?? params.messageProvider ?? undefined,
+      telephonyTurn: params.telephonyTurn,
+      teamChatChain: params.teamChat?.record.chain,
+    });
     const hookRunner = getGlobalHookRunner();
     const engramPromptBuild = isEngramAgentId(sessionAgentId)
       ? await resolveEngramPromptBuildResult({
@@ -1934,6 +1972,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           senderE164: params.senderE164,
           senderIsOwner: params.senderIsOwner,
           ownerAuthoritySource: params.ownerAuthoritySource,
+          telephonyTurn: params.telephonyTurn,
           allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
           sessionKey: sandboxSessionKey,
           sessionId: params.sessionId,
@@ -3072,6 +3111,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         allowedToolNames,
         transcriptPolicy,
+        { dropOperatorDeviceEntries: riderEntriesHidden },
       );
       // The stamp is gated on this run being the delivery, because that is what
       // it writes: the run's own record onto pi's copy of the run input. A
@@ -3208,9 +3248,17 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         }
         requiredTurnPersistenceIdempotencyKey = guidanceIdempotencyKey;
       }
+      // The history as the transcript holds it (post-compaction, typed system
+      // metadata intact), kept for the prompt build before the sanitiser below
+      // converts typed entries into model text: the Easy Rider lines compare
+      // against it to write only what changed (`agents/prompt/rider-lines.ts`).
+      const transcriptContextMessages: unknown[] = activeSession.messages;
       try {
         const prior = await sanitizeSessionHistory({
-          messages: activeSession.messages,
+          // Before the sanitiser turns typed entries into model text, while
+          // they can still be told apart: a turn that may not reach the
+          // operator's devices loses the entries about them here.
+          messages: resolveAttemptHistoryForTurn({ messages: activeSession.messages, riderEntriesHidden }),
           modelApi: params.model.api,
           modelId: params.modelId,
           provider: params.provider,
@@ -3574,6 +3622,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           : await resolvePromptBuildHookResult({
               prompt: params.prompt,
               messages: activeSession.messages,
+              transcriptMessages: transcriptContextMessages,
               hookCtx: promptHookCtx,
               hookRunner,
               legacyBeforeAgentStartResult: params.legacyBeforeAgentStartResult,
@@ -3891,6 +3940,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // keeps it out of the UI. Prompt-isolated Engram runs never receive
           // this ordinary context. Skip when continuing a persisted turn: the
           // first attempt already injected it.
+          // Durable facts the prompt build asked to record (the Easy Rider
+          // lines, written only when they changed for this chat): first, so
+          // the order is [facts][request context][turn] and the operator's
+          // message stays the newest thing the model reads (#789, #810).
+          persistAttemptTranscriptSystemEntries({
+            agentId: sessionAgentId,
+            entries: hookResult?.transcriptSystemEntries,
+            resumeFailedTurn: params.resumeFailedTurn,
+            runId: params.runId,
+            sessionManager,
+            agent: activeSession.agent,
+            warn: (message) => log.warn(message),
+          });
           await injectAttemptInboundSystemContext({
             agentId: sessionAgentId,
             inboundSystemContext: params.inboundSystemContext,

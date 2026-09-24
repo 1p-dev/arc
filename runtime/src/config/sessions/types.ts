@@ -181,6 +181,12 @@ export type SessionEntry = {
   startedBy?: string;
   /** Workspace inherited by spawned sessions and reused on later turns for the same child session. */
   spawnedWorkspaceDir?: string;
+  /**
+   * Set on a helper chat started by a turn that may not reach the operator's
+   * paired devices, with that turn's reason; immutable once set. The helper
+   * inherits the refusal for good (`agents/tools/policy/operator-devices.ts`).
+   */
+  operatorDeviceDenial?: string;
   /** Explicit parent session linkage for dashboard-created child sessions. */
   parentSessionKey?: string;
   /**

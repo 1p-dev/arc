@@ -90,6 +90,7 @@ import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult } from "./tools/common.js";
+import { resolveOperatorDeviceRefusal } from "./tools/policy/operator-devices.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 import { workspaceWriteNotice } from "./workspace-write-notice.js";
 
@@ -609,6 +610,23 @@ export function createExecTool(
           warnedNoSandboxRuntime = true;
           logWarn(`exec: ${routing.warning}`);
           warnings.push(routing.warning);
+        }
+      }
+
+      // The paired computer is the operator's own: a turn that is not theirs
+      // is refused here, before a node is listed, whether it named the node or
+      // the configured host sends every command there.
+      if (host === "node") {
+        const deviceRefusal = resolveOperatorDeviceRefusal(
+          defaults?.operatorDeviceTurn ?? {
+            sessionKey: defaults?.sessionKey,
+            agentId: defaults?.agentId,
+            messageChannel: defaults?.messageProvider,
+          },
+          "computer",
+        );
+        if (deviceRefusal) {
+          throw new PlatformRefusalError(deviceRefusal);
         }
       }
 

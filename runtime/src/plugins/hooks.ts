@@ -215,6 +215,15 @@ export const mergeBeforePromptBuildToolsFilter = (
 /**
  * Create a hook runner for a specific registry.
  */
+/** Every plugin's transcript entries, in hook order; absent when there are none. */
+function concatTranscriptSystemEntries(
+  left: PluginHookBeforePromptBuildResult["transcriptSystemEntries"],
+  right: PluginHookBeforePromptBuildResult["transcriptSystemEntries"],
+): Pick<PluginHookBeforePromptBuildResult, "transcriptSystemEntries"> {
+  const entries = [...(left ?? []), ...(right ?? [])];
+  return entries.length > 0 ? { transcriptSystemEntries: entries } : {};
+}
+
 export function createHookRunner(registry: PluginRegistry, options: HookRunnerOptions = {}) {
   const logger = options.logger;
   const catchErrors = options.catchErrors ?? true;
@@ -255,6 +264,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
       left: acc?.appendTrailingModelContext,
       right: next.appendTrailingModelContext,
     }),
+    ...concatTranscriptSystemEntries(acc?.transcriptSystemEntries, next.transcriptSystemEntries),
     // G1 patch (tiered-tools-visibility): merge per-turn tool filters across plugins.
     // allow = intersection (every plugin must allow it for the tool to survive),
     // deny  = union (any plugin can drop a tool).

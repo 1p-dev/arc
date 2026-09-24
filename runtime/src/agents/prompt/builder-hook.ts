@@ -3,7 +3,7 @@ import { buildA2aHostedTurnContext } from "../../a2a/conversation/hosted-turn.js
 import { resolveEasyConfigPath, resolveEasyManagedSkillsDir, resolveEasyStateDir } from "../../canon/paths.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
-import { buildRiderNodeContext } from "../../infra/rider-node-prompt.js";
+import type { RiderLineEntry } from "../../infra/rider-session-lines.js";
 import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
 import { getEasyBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
@@ -60,6 +60,7 @@ import {
 import { buildJobContext } from "./job-context.js";
 import { buildOperatorPromptBlock, buildOperatorTimeZoneLine, withholdsOperatorFacts } from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
+import { execReachesRiderComputer, resolveRiderLineEntries, resolveRiderReach } from "./rider-lines.js";
 import { buildSkillSections } from "./skill-injections.js";
 import { buildForceLoadedSection } from "./skills-sections.js";
 import { buildSystemPathPromptSections } from "./system-paths.js";
@@ -102,17 +103,31 @@ function shippedUpdatesDirOnce(): string {
  * No shared closure state with the rest of the plugin — every dependency
  * is a module import.
  */
+/** What a turn's build decided to write into the chat's transcript. */
+type TurnEntrySink = { transcriptSystemEntries?: RiderLineEntry[] };
+
+function withTurnEntries<T>(result: T, sink: TurnEntrySink): T {
+  const entries = sink.transcriptSystemEntries;
+  if (!entries?.length || !result || typeof result !== "object") {
+    return result;
+  }
+  return { ...result, transcriptSystemEntries: entries };
+}
+
 export function installPromptBuilderHook(api: EasyPluginApi): void {
   // Per-turn timing (EASY_TURN_TIMING=1): time each hook phase so the
   // "delay before the response starts" can be attributed. The wrapper is a
   // pass-through when the flag is off. See ../turn-timing.ts.
   api.on("before_prompt_build", async (_event: any, ctx: any) => {
+    // The turn's transcript entries (the Easy Rider lines) are decided inside
+    // the build and attached here, once, so no return path can drop them.
+    const turnEntries: TurnEntrySink = {};
     if (!turnTimingEnabled()) {
-      return buildPromptForTurn(_event, ctx);
+      return withTurnEntries(await buildPromptForTurn(_event, ctx, turnEntries), turnEntries);
     }
     const t0 = Date.now();
     try {
-      return await buildPromptForTurn(_event, ctx);
+      return withTurnEntries(await buildPromptForTurn(_event, ctx, turnEntries), turnEntries);
     } finally {
       recordPromptBuildPhase(
         ctx?.agentId ?? "unknown",
@@ -123,7 +138,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     }
   });
 
-  const buildPromptForTurn = async (_event: any, ctx: any) => {
+  const buildPromptForTurn = async (_event: any, ctx: any, turnEntries: TurnEntrySink) => {
     const agentId = ctx.agentId ?? "unknown";
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const runtimeConfig = ctx.config ?? api.config;
@@ -144,6 +159,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const event = _event as {
       prompt?: unknown;
       messages?: unknown[];
+      transcriptMessages?: unknown[];
       extraSystemPrompt?: string;
       phase?: "tools" | "context";
     };
@@ -204,22 +220,12 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const hostedTurnContext = buildA2aHostedTurnContext(sessionKey);
 
     // A sandboxed agent, and any agent in a chat somebody on another instance
-    // started, gets the operator's name only: no notes, no zone and no Easy
-    // Rider lines (`operator-section.ts`, the one rule; the coordinator's
-    // ruling of 2026-09-24).
+    // started, gets the operator's name only: no notes and no zone
+    // (`operator-section.ts`, the one rule; the coordinator's ruling of
+    // 2026-09-24). The Easy Rider lines follow the same rule, and are not in
+    // the prompt at all: they are transcript entries written when they change
+    // for a chat (`rider-lines.ts`, attached by the hook handler above, #810).
     const operatorFactsWithheld = withholdsOperatorFacts({ agentId, sessionKey });
-
-    // One standing line per reachable Easy Rider computer, so the model knows
-    // which machines it may act on and in what mode before it plans, rather
-    // than learning it from a refusal. Registry facts, but the registry moves:
-    // a computer connecting, disconnecting or changing access mode rewrites
-    // this, so it rides the tail with the surfaces.
-    // The lines name the operator's own computers, what each one is and the
-    // access granted on it, so they are withheld wherever the operator's other
-    // facts are. A sandboxed agent could not use them anyway: its tool floor
-    // has no exec, no nodes tool and no browser.
-    // See planning/easy-rider/PLAN.md section 6 and infra/rider-node-prompt.ts.
-    const riderNodeContext = operatorFactsWithheld ? "" : buildRiderNodeContext();
 
     // Easy identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
@@ -363,6 +369,33 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // Jailed agents have no tools_load, so hinting discoverable tools at them
     // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
     const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
+
+    // The Easy Rider lines this chat has not been told yet: written into its
+    // transcript ahead of the turn by the runner, only for a chat the
+    // operator-device decider lets reach the operator's computers and whose
+    // tools include one that does (every tool it may load counts), never on a
+    // voice turn or where the operator's facts are withheld. Usually none (#810).
+    turnEntries.transcriptSystemEntries = resolveRiderLineEntries({
+      transcriptMessages: event.transcriptMessages,
+      agentId,
+      sessionKey,
+      messageProvider: typeof ctx.messageProvider === "string" ? ctx.messageProvider : undefined,
+      channelId: typeof ctx.channelId === "string" ? ctx.channelId : undefined,
+      // The operator-device decider's facts: without an owner verdict a
+      // channel's turn is judged a stranger's, so this fails closed.
+      senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
+      spawnedBy: typeof ctx.spawnedBy === "string" ? ctx.spawnedBy : undefined,
+      telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
+      teamChatChain: ctx.teamChatChain,
+      reach: resolveRiderReach({
+        toolNames: new Set(
+          [...toolsVisibility.forceLoaded, ...toolsVisibility.hinted, ...toolsVisibility.discoverable].map(
+            (tool) => tool.name,
+          ),
+        ),
+        execReachesNode: execReachesRiderComputer(runtimeConfig, agentId),
+      }),
+    });
     console.log(
       `[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}` +
         (arePromptCataloguesHidden() ? " catalogues=hidden" : ""),
@@ -494,12 +527,14 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // cache tools -> system -> messages, so one changed byte in the system
     // block throws away every message token behind it: on a ninety-thousand-
     // token session that is the whole conversation, re-read at full price,
-    // because a window opened. All four of these move within one session --
+    // because a window opened. All of these move within one session --
     // the surfaces on every attach, detach, mode change and five-minute sweep
-    // of a dead window's record; the Easy Rider lines on connect, disconnect
-    // and access-mode change; the conversation mode when speak-back is toggled
-    // or a live call takes precedence over it; the loop-break warning between
-    // attempts of a single turn. They ride `appendTrailingModelContext`, which
+    // of a dead window's record; the conversation mode when speak-back is
+    // toggled or a live call takes precedence over it; the loop-break warning
+    // between attempts of a single turn. (The Easy Rider lines rode here until
+    // 2026-09-24. Re-created after the newest message on every call, they read
+    // as news every time and derailed a helper, so they are now transcript
+    // entries written when they change: `rider-lines.ts`, #810.) They ride `appendTrailingModelContext`, which
     // lands after the final cache breakpoint as a hidden per-turn entry, so the
     // model still reads what is attached RIGHT NOW on every turn while a
     // transition costs only its own tokens (operator ruling 2026-09-11 -- the
@@ -514,7 +549,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // every agent served by the other (engram/events/2026/05/29.md, "the four
     // return paths"). Job context is joined in per path because only
     // orchestration agents compute one.
-    const volatileModelContext = [surfaceContext, riderNodeContext, conversationModeContext, hostedTurnContext]
+    const volatileModelContext = [surfaceContext, conversationModeContext, hostedTurnContext]
       .filter(Boolean)
       .join("\n\n");
     const buildTrailingModelContext = (jobContextText?: string): string | undefined =>
@@ -549,8 +584,9 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       return joinPromptSections(sharedPrefixSections);
     };
 
-    // NB: job context, the surfaces, the Easy Rider lines, the conversation
-    // mode and the loop-break warning are deliberately NOT members here. Each
+    // NB: job context, the surfaces, the conversation mode and the loop-break
+    // warning are deliberately NOT members here, and nor are the Easy Rider
+    // lines, which are transcript entries now (`rider-lines.ts`). Each
     // changes between the turns of one session, and anything in the system
     // block that moves invalidates the whole message cache behind it (both
     // providers cache tools -> system -> messages). They ride

@@ -9,6 +9,7 @@ import type {
   SessionInputDeliveryStatusResult,
   SessionOverrides,
 } from "../../agents/session-input/types.js";
+import type { OperatorDeviceTurn } from "../../agents/tools/policy/operator-devices.js";
 import type { ConnectionRuntime } from "../../connections/types.js";
 import type {
   EngramMemoryCoordinatorState,
@@ -91,6 +92,11 @@ export type SubagentRunResult = {
 
 export type SubagentSpawnParams = {
   requesterSessionKey: string;
+  /**
+   * The spawning turn, so a helper a turn that may not reach the operator's
+   * paired devices starts is stamped (`agents/tools/policy/operator-devices.ts`).
+   */
+  requesterDeviceTurn?: OperatorDeviceTurn;
   task: string;
   /**
    * The chat's name and one-line description, as `teammate action=start`

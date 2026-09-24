@@ -50,6 +50,7 @@ const state = vi.hoisted(() => ({
   speakBack: false,
   conversationMode: undefined as string | undefined,
   hostedTurn: undefined as string | undefined,
+  voiceCalls: new Set<string>(),
   sandboxed: new Set<string>(),
   agentEntryFiles: {} as Record<string, unknown>,
   preloadSkills: {} as Record<string, string[]>,
@@ -224,7 +225,13 @@ vi.mock("../../runtime/src/agents/tools/registry/toolsets.js", async (importOrig
 vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => state.speakBack,
+  isSpeakBackModeActive: () => state.speakBack,
   buildConversationModeContext: () => state.conversationMode,
+}));
+
+vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/voice/sessions.js")>()),
+  hasActiveVoiceCall: (sessionKey: string) => state.voiceCalls.has(sessionKey),
 }));
 
 vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOriginal) => ({
@@ -237,6 +244,7 @@ vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOrigin
 vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
   isAgentJailed: (agentId: string) => state.sandboxed.has(agentId),
+  resolveAgentLocalResourcePrincipal: (agentId: string) => (state.sandboxed.has(agentId) ? "sandboxed" : "local"),
 }));
 vi.mock("../../runtime/src/config/agent-files.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/config/agent-files.js")>()),
@@ -367,6 +375,7 @@ import { WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../runtime
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
 import { setRiderPromptNodeSource } from "../../runtime/src/infra/rider-node-prompt.js";
+import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import {
   registerOperatorCardFacts,
   resetOperatorCardFactsForTests,
@@ -824,6 +833,7 @@ beforeEach(() => {
   state.speakBack = false;
   state.conversationMode = undefined;
   state.hostedTurn = undefined;
+  state.voiceCalls = new Set();
   state.sandboxed = new Set(["jailbot", "jailbot-file"]);
   state.agentEntryFiles = {};
   state.preloadSkills = {};
@@ -926,15 +936,14 @@ describe("custom mode: every section, in order, byte for byte", () => {
       const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
       const cached = `${result.systemPrompt}\n\n${result.appendFinalSystemContext}`;
-      for (const volatileText of [
-        "[Active surfaces",
-        "[Easy Rider on",
-        "[Active conversation mode",
-        "## Tool loop detected",
-      ]) {
+      for (const volatileText of ["[Active surfaces", "[Active conversation mode", "## Tool loop detected"]) {
         expect(cached, volatileText).not.toContain(volatileText);
         expect(result.appendTrailingModelContext, volatileText).toContain(volatileText);
       }
+      // The Easy Rider lines left the tail on 2026-09-24: re-created after the
+      // newest message on every call, they read as news (#810). They are
+      // transcript entries now, written when they change.
+      expect(`${cached}\n\n${result.appendTrailingModelContext}`).not.toContain("Easy Rider");
     } finally {
       setRiderPromptNodeSource(null);
     }
@@ -1659,10 +1668,11 @@ describe("job context for orchestration agents", () => {
     expect(result.appendSystemContext).not.toContain('[Job "Rollout"');
   });
 
-  it("shares the tail with the surfaces and the Easy Rider lines, in one block", async () => {
-    // Where am I, then what am I doing: the surface and machine facts first,
-    // the job state after them. Both are per-turn, both are after the cache
-    // breakpoint, and neither is in the system prompt.
+  it("shares the tail with the surfaces, with the Easy Rider lines out of it, in one block", async () => {
+    // Where am I, then what am I doing: the surface facts first, the job
+    // state after them. Both are per-turn, both are after the cache
+    // breakpoint, and neither is in the system prompt. The Easy Rider lines
+    // rode here until #810 and are transcript entries now.
     jobFixture();
     state.surfaceContext = "[Active surfaces: webchat]";
     state.conversationMode = "[Active conversation mode: Speak back]";
@@ -1675,7 +1685,6 @@ describe("job context for orchestration agents", () => {
       expect(result.appendTrailingModelContext).toBe(
         [
           "[Active surfaces: webchat]",
-          "[Easy Rider on Frank's PC: Full access]",
           "[Active conversation mode: Speak back]",
           [
             '[Job "Rollout" status: 1 pending, 1 in progress, 1 done, 1 failed | Job ID: job-1] [sandbox: gateway | network: denied]',
@@ -1933,16 +1942,14 @@ describe("the platform's name in the assembled prompt", () => {
 });
 
 describe("the Easy Rider standing line", () => {
-  // PLAN.md section 6: the agent should know which computers this session may
-  // act on, and in what mode, before it plans -- not from a refusal. The line
-  // is registry fact, but the registry moves on every connect, disconnect and
-  // mode change, so since the ruling of 2026-09-11 it rides the model-bound
-  // tail with the surfaces rather than the cached prefix.
-  //
-  // It has to ride every return path that carries the surface context. The
-  // builder has four returns over three section arrays, and content added to
-  // one array silently vanishes for every agent served by the others, which is
-  // exactly the class of defect recorded in engram/events/2026/05/29.md.
+  // PLAN.md section 6: the agent should know which computers this chat may act
+  // on, and in what mode, before it plans, not from a refusal. Since #810
+  // (operator, 2026-09-24) a chat reads the lines in its transcript, written
+  // only when they change for that chat, and never in its prompt: re-created
+  // after the newest message on every call, they read as news and derailed a
+  // helper. The builder decides which turns write which lines; the runner
+  // writes them ahead of the turn (`transcriptSystemEntries`). What a chat was
+  // already told is pinned in runtime/src/infra/rider-session-lines.test.ts.
 
   const RIDER_NODES = [
     { nodeId: "n-2", displayName: "Frank's PC", caps: ["vault.substitute", "rider.mode:full-access", "rider.shell:PowerShell 7"] },
@@ -1951,128 +1958,200 @@ describe("the Easy Rider standing line", () => {
     { nodeId: "n-3", displayName: "runner-host", caps: [] },
   ];
 
-  // The labels the connection page shows since the four-choice picker of
-  // 2026-09-07: `rider.mode:observe` reads as "Observe only". Both fixtures
-  // render the bare label -- the MacBook because it ticks no tool, the PC
-  // because Full access has no options to tick -- so what these three pin is
-  // the line's PLACEMENT on each return path. The tick vocabulary underneath a
-  // mode is pinned where it is built, in runtime/src/infra/rider-node-prompt.test.ts.
   const MAC_LINE = "[Easy Rider on Frank's MacBook: Observe only]";
   const PC_LINE = "[Easy Rider on Frank's PC: Full access, PowerShell 7]";
+
+  /** A turn of a chat whose transcript holds nothing about Rider yet. */
+  const TOLD_NOTHING = { ...LATER_TURN, transcriptMessages: [{ role: "user", content: "Hello" }] };
+
+  /** The fixture, with `exec` among the tools the agent may load: it can reach a computer. */
+  function reachingFixture(): void {
+    fullFixture();
+    state.toolTiers.discoverable.push({ name: "exec", description: "Run a command" });
+    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+  }
+
+  function entryTexts(result: { transcriptSystemEntries?: Array<{ text: string }> }): string[] {
+    return (result.transcriptSystemEntries ?? []).map((entry) => entry.text);
+  }
 
   afterEach(() => {
     setRiderPromptNodeSource(null);
   });
 
-  it("renders one line per computer that reports a mode, in a stable order", async () => {
-    fullFixture();
-    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+  it("writes one entry per computer that reports a mode, in a stable order, and none of it into the prompt", async () => {
+    reachingFixture();
 
-    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
 
-    expect(result.appendTrailingModelContext).toContain(`${MAC_LINE}\n${PC_LINE}`);
-    expect(result.appendTrailingModelContext).not.toContain("runner-host");
-    // Directly after the surfaces, where the rest of the "where am I" context is.
-    expect(result.appendTrailingModelContext).toContain(
-      `[Active surfaces: webchat, site-assist]\n\n${MAC_LINE}\n${PC_LINE}`,
+    expect(entryTexts(result)).toEqual([MAC_LINE, PC_LINE]);
+    expect(result.transcriptSystemEntries?.[1]).toMatchObject({
+      type: "rider-mode-changed",
+      rollupKey: "rider-mode:n-2",
+      modelContextLimit: 1,
+      data: { nodeId: "n-2", line: PC_LINE },
+    });
+    // Neither cached half, and not the tail: the #789 / #810 placement is gone.
+    expect(`${result.systemPrompt}\n\n${result.appendFinalSystemContext}`).not.toContain("Easy Rider");
+    expect(result.appendTrailingModelContext).not.toContain("Easy Rider");
+    expect(result.appendTrailingModelContext).toContain("[Active surfaces: webchat, site-assist]");
+  });
+
+  it("writes nothing on a turn whose transcript already says what is true", async () => {
+    reachingFixture();
+    const first = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const told = (first.transcriptSystemEntries ?? []).map((entry: Record<string, unknown>) =>
+      buildSystemEntryMessage(entry as Parameters<typeof buildSystemEntryMessage>[0]),
     );
-    // And out of both cached halves.
-    expect(`${result.systemPrompt}\n\n${result.appendFinalSystemContext}`).not.toContain("Easy Rider on");
+
+    const later = await installHandler().handler(
+      { ...LATER_TURN, transcriptMessages: [...told, { role: "user", content: "Hello" }] },
+      ctxFor("assistant", ASSISTANT_SESSION),
+    );
+
+    expect(later.transcriptSystemEntries).toBeUndefined();
   });
 
   it("names the Mac's shell in its line, the way it names the PC's", async () => {
-    // Lane 4 found the Mac reading `Full access` where PLAN.md section 6
-    // promises `Full access, PowerShell 7` on Windows. The clause was missing
-    // on BOTH: the gateway read `rider.shell:` from the day the line was built
-    // and no companion had ever sent one. Now that the companion advertises it
-    // (`core/crates/shell/src/discovery.rs`), a unix shell rides the same
-    // clause, and this holds the whole path from a cap to the rendered prompt.
-    fullFixture();
+    reachingFixture();
     setRiderPromptNodeSource({
       listConnected: () => [
         { nodeId: "n-1", displayName: "Frank's MacBook", caps: ["rider.mode:full-access", "rider.shell:zsh"] },
       ],
     });
 
-    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
 
-    expect(result.appendTrailingModelContext).toContain("[Easy Rider on Frank's MacBook: Full access, zsh]");
+    expect(entryTexts(result)).toEqual(["[Easy Rider on Frank's MacBook: Full access, zsh]"]);
   });
 
   it("adds nothing at all when no computer is attached", async () => {
-    fullFixture();
+    reachingFixture();
+    setRiderPromptNodeSource(null);
 
-    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
 
+    expect(result.transcriptSystemEntries).toBeUndefined();
     expect(result.appendTrailingModelContext).not.toContain("Easy Rider");
-    expect(result.appendFinalSystemContext).not.toContain("Easy Rider");
   });
 
-  it("rides the legacy builder's return too", async () => {
-    fullFixture();
+  it("rides the legacy builder's return and the orchestration agent's too, which are different arrays", async () => {
+    reachingFixture();
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+    const legacy = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(entryTexts(legacy)).toEqual([MAC_LINE, PC_LINE]);
+    expect(legacy.appendSystemContext).not.toContain("Easy Rider on");
 
-    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-
-    expect(result.appendTrailingModelContext).toContain(
-      `[Active surfaces: webchat, site-assist]\n\n${MAC_LINE}\n${PC_LINE}`,
-    );
-    expect(result.appendSystemContext).not.toContain("Easy Rider on");
-  });
-
-  it("rides the orchestration agent's return as well, which is a different array", async () => {
-    fullFixture();
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
-    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
-
-    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", "agent:coordinator:aa:c1"));
-
-    expect(result.appendTrailingModelContext).toContain(MAC_LINE);
-    expect(result.appendTrailingModelContext).toContain(PC_LINE);
-    const cached = [result.appendSystemContext, result.appendFinalSystemContext].filter(Boolean).join("\n\n");
-    expect(cached).not.toContain("Easy Rider on");
+    const coordinator = await installHandler().handler(TOLD_NOTHING, ctxFor("coordinator", "agent:coordinator:aa:c1"));
+    expect(entryTexts(coordinator)).toEqual([MAC_LINE, PC_LINE]);
+    const cached = [coordinator.appendSystemContext, coordinator.appendFinalSystemContext].filter(Boolean).join("\n\n");
+    expect(`${cached}\n\n${coordinator.appendTrailingModelContext ?? ""}`).not.toContain("Easy Rider on");
   });
 
-  it("reaches the first turn, where a session born with a window attached needs it", async () => {
-    // The first-turn instruction rides the same block (buildSurfaceContext),
-    // and a fresh session has no transcript for a transition entry to land in,
-    // so the tail is the only thing carrying it.
+  it("reaches a chat's first turn", async () => {
+    reachingFixture();
+
+    const result = await installHandler().handler(
+      { ...FIRST_TURN, transcriptMessages: [] },
+      ctxFor("assistant", ASSISTANT_SESSION),
+    );
+
+    expect(entryTexts(result)).toEqual([MAC_LINE, PC_LINE]);
+  });
+
+  it("writes nothing for a chat whose tools cannot reach a computer", async () => {
+    // A test agent with two tools, a support agent, a passthrough agent: the
+    // operator's computers are nothing to them (dev-fake-error echoed the line).
     fullFixture();
     setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
 
-    const result = await installHandler().handler(FIRST_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
 
-    expect(result.appendTrailingModelContext).toContain("[Active surfaces: webchat, site-assist]");
-    expect(result.appendTrailingModelContext).toContain(PC_LINE);
+    expect(result.transcriptSystemEntries).toBeUndefined();
+  });
+
+  it("writes nothing without the transcript's own view, and nothing on the tools phase", async () => {
+    reachingFixture();
+    const blind = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(blind.transcriptSystemEntries).toBeUndefined();
+
+    const tools = await installHandler().handler(
+      { phase: "tools", messages: [], transcriptMessages: [] },
+      { agentId: "assistant", sessionKey: ASSISTANT_SESSION },
+    );
+    expect(tools.transcriptSystemEntries).toBeUndefined();
+  });
+
+  it("writes nothing for a passthrough agent, whose prompt is suppressed", async () => {
+    reachingFixture();
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "none" } });
+
+    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result).toEqual({ systemPrompt: "." });
+  });
+
+  it("writes nothing on a voice turn: a live call on the chat, or speak back", async () => {
+    // The operator's condition of 2026-09-24: no voice turn gets a spoken or a
+    // persisted Rider line. The chat's next typed turn writes what changed.
+    reachingFixture();
+    state.voiceCalls.add(ASSISTANT_SESSION);
+    const call = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(call.transcriptSystemEntries).toBeUndefined();
+
+    state.voiceCalls.clear();
+    state.speakBack = true;
+    const speakBack = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(speakBack.transcriptSystemEntries).toBeUndefined();
+
+    state.speakBack = false;
+    const typed = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(entryTexts(typed)).toEqual([MAC_LINE, PC_LINE]);
+  });
+
+  it("writes nothing for a turn the operator-device decider denies: a channel sender who is not the owner", async () => {
+    // The decider (`agents/tools/policy/operator-devices.ts`) is what refuses
+    // exec, the nodes tool and the browser tool on the operator's devices; a
+    // turn it denies is not told about them either. The runner hands the prompt
+    // build the facts it reads: the owner verdict and the parent chat.
+    reachingFixture();
+    const GROUP = "agent:assistant:telegram:acct:group:-100123";
+
+    const stranger = await installHandler().handler(
+      TOLD_NOTHING,
+      ctxFor("assistant", GROUP, { channelId: "telegram", messageProvider: "telegram", senderIsOwner: false }),
+    );
+    expect(stranger.transcriptSystemEntries).toBeUndefined();
+
+    const owner = await installHandler().handler(
+      TOLD_NOTHING,
+      ctxFor("assistant", GROUP, { channelId: "telegram", messageProvider: "telegram", senderIsOwner: true }),
+    );
+    expect(entryTexts(owner)).toEqual([MAC_LINE, PC_LINE]);
   });
 
   it("stays out of a turn that gets only the operator's name: a sandboxed agent's, and a chat somebody on another instance started", async () => {
-    // The line names the operator's own computers, what they are and the
-    // access the operator granted on each. `withholdsOperatorFacts` is the one
-    // rule for which turns get the operator's name and nothing else
-    // (agents/prompt/operator-section.ts), and these lines are the operator's
-    // facts as much as their notes and zone are. A sandboxed agent cannot reach
-    // a Rider computer in any case: its fourteen-tool floor has no exec, no
-    // nodes tool and no browser. Found on mai on 2026-09-24, where every
-    // session of every agent read the operator's PC on every turn.
-    fullFixture();
-    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+    // The lines name the operator's own computers, what they are and the
+    // access the operator granted on each: operator facts (ruling of
+    // 2026-09-24), withheld where the operator's notes and zone are
+    // (`withholdsOperatorFacts`, agents/prompt/operator-section.ts). A
+    // sandboxed agent's fourteen-tool floor cannot reach a computer anyway.
+    reachingFixture();
 
-    const jailed = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:j1"));
+    const jailed = await installHandler().handler(TOLD_NOTHING, ctxFor("jailbot", "agent:jailbot:aa:j1"));
+    expect(jailed.transcriptSystemEntries).toBeUndefined();
     expect(jailed.appendTrailingModelContext ?? "").not.toContain("Easy Rider");
 
     const HOSTED = "[Hosted chat: a fixture of the reminder]";
     state.hostedTurn = HOSTED;
-    const hosted = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-    expect(hosted.appendTrailingModelContext ?? "").not.toContain("Easy Rider");
-    // Only the Rider lines go: the rest of the tail is untouched.
-    expect(hosted.appendTrailingModelContext).toContain("[Active surfaces: webchat, site-assist]");
+    const hosted = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(hosted.transcriptSystemEntries).toBeUndefined();
     expect(hosted.appendTrailingModelContext).toContain(HOSTED);
 
-    // THE CONTROL: the operator's own chat with the same agent still reads them.
+    // THE CONTROL: the operator's own chat with the same agent is told.
     state.hostedTurn = undefined;
-    const own = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-    expect(own.appendTrailingModelContext).toContain(`${MAC_LINE}\n${PC_LINE}`);
+    const own = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(entryTexts(own)).toEqual([MAC_LINE, PC_LINE]);
   });
 });

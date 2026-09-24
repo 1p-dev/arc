@@ -11,6 +11,7 @@ import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { jsonResult } from "../tools/common.js";
+import { isOperatorDeviceDenial } from "../tools/policy/operator-device-denials.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
@@ -311,6 +312,11 @@ function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
 async function createTeamChatSession(params: {
   oriented: OrientedThread;
   deps: TeamChatRuntimeDeps;
+  /**
+   * The mark on the chain that starts this chat, when a turn that may not reach
+   * the operator's paired devices started it: the chat keeps it for good.
+   */
+  deviceDenial?: string;
   /** The model and effort `action=start` named for this new session, already checked. */
   pin?: TeamChatSessionPin;
   /** What the starter called this chat and what it said it is for, already trimmed. */
@@ -334,6 +340,13 @@ async function createTeamChatSession(params: {
       params: {
         key: params.oriented.recipientSessionKey,
         spawnedBy: params.oriented.senderSessionKey,
+        // Stamped with its parentage, so every later turn of the new chat is
+        // refused the operator's devices, not only the one this message wakes.
+        ...(params.deviceDenial
+          ? {
+              operatorDeviceDenial: isOperatorDeviceDenial(params.deviceDenial) ? params.deviceDenial : "passed-on",
+            }
+          : {}),
         // The starter's model and effort, written as a session pin on the
         // same call that records the parentage -- the SAME field and the same
         // handler the dashboard picker writes (`gateway/sessions-patch.ts`),
@@ -480,7 +493,13 @@ export async function startTeamChatExchange(params: {
 
     try {
       if (shouldCreateSession) {
-        await createTeamChatSession({ oriented, deps: params.deps, pin: params.pin, identity: params.identity });
+        await createTeamChatSession({
+          oriented,
+          deps: params.deps,
+          pin: params.pin,
+          identity: params.identity,
+          deviceDenial: params.chain.deviceDenial,
+        });
       }
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,

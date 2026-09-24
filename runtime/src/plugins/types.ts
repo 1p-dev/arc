@@ -14,6 +14,7 @@ import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
+import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
 import type { ToolVisibilityTurnInputs } from "../agents/tools/policy/turn-allow-list.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
@@ -28,6 +29,7 @@ import type { ProviderUsageSnapshot } from "../infra/provider-usage.types.js";
 import type { MediaUnderstandingProvider } from "../media-understanding/types.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
+import type { SystemEntryType } from "../sessions/system-entry.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type {
   SpeechProviderConfiguredContext,
@@ -126,6 +128,8 @@ export type EasyPluginToolContext = {
   senderIsOwner?: boolean;
   /** Which arm of the owner-authority resolver made this an owner turn. */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /** The run's facts for whether it may reach the operator's paired devices (`agents/tools/policy/operator-devices.ts`). */
+  operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;
 };
 
@@ -1453,6 +1457,17 @@ export type PluginHookAgentContext = {
   trigger?: string;
   /** Channel identifier (e.g. "telegram", "discord", "whatsapp"). */
   channelId?: string;
+  /**
+   * The run's owner verdict and a helper's parent chat, as the device tools
+   * receive them: the prompt build asks the operator-device decider
+   * (`agents/tools/policy/operator-devices.ts`) the same question they do.
+   * With them, whether this is a phone call's turn, and the causal chain of the
+   * team-chat message that started it.
+   */
+  senderIsOwner?: boolean;
+  spawnedBy?: string;
+  telephonyTurn?: boolean;
+  teamChatChain?: { id: string; hop: number; deviceDenial?: string };
 };
 
 // before_model_resolve hook
@@ -1474,6 +1489,13 @@ export type PluginHookBeforePromptBuildEvent = {
   /** Session messages prepared for this run. */
   messages: unknown[];
   /**
+   * The same history as the transcript holds it, on the context phase only:
+   * post-compaction, with typed system metadata (`openclawSystem`) intact,
+   * which `messages` no longer has once typed entries are converted into model
+   * text. For deciding what a chat has already been told. Read-only.
+   */
+  transcriptMessages?: unknown[];
+  /**
    * G1 patch (tiered-tools-visibility): which phase of the build this call
    * is for. Optional so legacy plugins keep working unchanged.
    *
@@ -1490,6 +1512,17 @@ export type PluginHookBeforePromptBuildEvent = {
    *               about the split see this and behave as before.
    */
   phase?: "tools" | "context";
+};
+
+/** One typed system entry `transcriptSystemEntries` asks the runner to write. */
+export type PluginHookTranscriptSystemEntry = {
+  type: SystemEntryType;
+  text: string;
+  rollupKey?: string;
+  modelContextLimit?: number;
+  data?: Record<string, unknown>;
+  /** Names this entry; the runner scopes it to its run, so a retried attempt writes it once. */
+  idempotencyKey: string;
 };
 
 export type PluginHookBeforePromptBuildResult = {
@@ -1523,6 +1556,16 @@ export type PluginHookBeforePromptBuildResult = {
    * cached. See `agents/pi-embedded-runner/trailing-model-context.ts`.
    */
   appendTrailingModelContext?: string;
+  /**
+   * Typed system entries the runner writes into this chat's transcript before
+   * the turn's own input, through the live session so the parent chain cannot
+   * fork. For a durable fact the chat should read once, where it happened,
+   * rather than on every call: persisted, so it sits in the cached history and
+   * reads as the past, never as news after the newest message. Skipped when a
+   * failed turn is resumed, since its first attempt already wrote them. The
+   * Easy Rider lines are the first user (`agents/prompt/rider-lines.ts`).
+   */
+  transcriptSystemEntries?: PluginHookTranscriptSystemEntry[];
   /**
    * G1 patch (tiered-tools-visibility): per-turn filter for the API tools array.
    * Applied after the existing per-agent allow/deny policy resolves but BEFORE
@@ -1560,6 +1603,7 @@ export const PLUGIN_PROMPT_MUTATION_RESULT_FIELDS = [
   "appendSystemContext",
   "appendFinalSystemContext",
   "appendTrailingModelContext",
+  "transcriptSystemEntries",
   "tools",
   "toolVisibilityInputs",
 ] as const satisfies readonly (keyof PluginHookBeforePromptBuildResult)[];

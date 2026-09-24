@@ -451,6 +451,37 @@ describe("rider connect and disconnect entries", () => {
     );
   });
 
+  it("tells no chat someone is listening to, and records the line the others now read (#810)", () => {
+    // A voice turn never gets a spoken or persisted Rider line (operator,
+    // 2026-09-24), and the line an announcement carries is what the chat's
+    // next turn compares with, so that turn writes nothing more.
+    installNode({
+      nodeId: NODE_ID,
+      displayName: "host.example.com",
+      caps: ["rider.mode:full-access", "rider.shell:PowerShell 7"],
+    });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:aa:typed", now: NOW });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:voice:call-1", now: NOW });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "voice:15551234567", now: NOW });
+
+    const announced = announceRiderConnectionChange({
+      nodeId: NODE_ID,
+      connected: true,
+      mode: "full-access",
+      computer: "host.example.com",
+      now: NOW,
+    });
+
+    expect(announced?.sessionKeys).toEqual(["agent:main:aa:typed"]);
+    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
+    expect(appendSystemEntryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:aa:typed",
+        data: expect.objectContaining({ line: "[Easy Rider on host.example.com: Full access, PowerShell 7]" }),
+      }),
+    );
+  });
+
   it("names the mode the computer came back in", () => {
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
 

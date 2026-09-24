@@ -482,7 +482,10 @@ function createGatewaySubagentRuntime(options?: {
           inputProvenance: params.inputProvenance,
           teamChat: params.teamChat,
         },
-        { agentSessionKey: params.requesterSessionKey },
+        {
+          agentSessionKey: params.requesterSessionKey,
+          ...(params.requesterDeviceTurn ? { operatorDeviceTurn: params.requesterDeviceTurn } : {}),
+        },
       );
       if (
         result.status !== "accepted" ||

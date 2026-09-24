@@ -1,10 +1,13 @@
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../../infra/operator-card-facts.js";
 import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
   installAttemptReplyTimeContext,
+  persistAttemptTranscriptSystemEntries,
   resolveAttemptContextEngine,
+  resolveAttemptHistoryForTurn,
   resolveAttemptSystemPrompt,
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
@@ -207,5 +210,120 @@ describe("the attempt's reply times and the operator's zone", () => {
     expect(replyTimeFor("main", "agent:main:main")).toMatch(/ Europe\/Malta \[\/system\]$/);
     expect(replyTimeFor("jailbot", "agent:jailbot:aa:k")).toMatch(/ UTC \[\/system\]$/);
     expect(replyTimeFor("main", "agent:main:a2a:abc123")).toMatch(/ UTC \[\/system\]$/);
+  });
+});
+
+describe("the transcript entries a prompt build asks for (the Easy Rider lines, #810)", () => {
+  const LINE = "[Easy Rider on Frank's PC: Full access, PowerShell 7]";
+  const ENTRY = {
+    type: "rider-mode-changed" as const,
+    text: LINE,
+    rollupKey: "rider-mode:n-pc",
+    modelContextLimit: 1,
+    data: { nodeId: "n-pc", computer: "Frank's PC", mode: "full-access", line: LINE },
+    idempotencyKey: "rider-line:n-pc:up:abc123def456",
+  };
+
+  function liveSession() {
+    const sessionManager = SessionManager.inMemory();
+    sessionManager.appendMessage({ role: "user", content: "an earlier message", timestamp: 1 });
+    const agent = { state: { messages: [...sessionManager.buildSessionContext().messages] } };
+    return { sessionManager, agent };
+  }
+
+  function persist(
+    live: ReturnType<typeof liveSession>,
+    overrides: Partial<Parameters<typeof persistAttemptTranscriptSystemEntries>[0]> = {},
+  ) {
+    return persistAttemptTranscriptSystemEntries({
+      agentId: "main",
+      entries: [ENTRY],
+      resumeFailedTurn: false,
+      runId: "run-1",
+      sessionManager: live.sessionManager,
+      agent: live.agent as never,
+      warn: vi.fn(),
+      ...overrides,
+    });
+  }
+
+  it("writes them through the live session ahead of the turn, so the operator's message stays the newest (#789)", () => {
+    const live = liveSession();
+
+    expect(persist(live)).toBe(1);
+    // What the runner does next: the turn's own input.
+    live.sessionManager.appendMessage({ role: "user", content: "the operator's message", timestamp: 3 });
+
+    const messages = live.sessionManager.buildSessionContext().messages as unknown as Array<Record<string, unknown>>;
+    expect(messages.map((message) => message.content)).toEqual([
+      "an earlier message",
+      `[system] ${LINE}`,
+      "the operator's message",
+    ]);
+    expect(messages[1]).toMatchObject({
+      role: "user",
+      provenance: { kind: "internal_system" },
+      openclawSystem: {
+        type: "rider-mode-changed",
+        rollupKey: "rider-mode:n-pc",
+        modelContextLimit: 1,
+        data: { nodeId: "n-pc", line: LINE },
+      },
+      idempotencyKey: "run-1:rider-line:n-pc:up:abc123def456",
+    });
+    // One transcript, one parent chain: the write did not fork it.
+    expect(live.sessionManager.getBranch().map((entry) => entry.type)).toEqual(["message", "message", "message"]);
+  });
+
+  it("hands the same entry to this turn's model", () => {
+    const live = liveSession();
+
+    persist(live);
+
+    expect(live.agent.state.messages.at(-1)).toMatchObject({ openclawSystem: { type: "rider-mode-changed" } });
+  });
+
+  it("writes an entry once when an attempt of the same run is retried", () => {
+    const live = liveSession();
+
+    persist(live);
+    persist(live);
+
+    const riderEntries = live.sessionManager
+      .buildSessionContext()
+      .messages.filter((message) => (message as { openclawSystem?: unknown }).openclawSystem);
+    expect(riderEntries).toHaveLength(1);
+  });
+
+  it("writes nothing for a resumed turn, whose first attempt wrote them, or for Engram", () => {
+    const resumed = liveSession();
+    expect(persist(resumed, { resumeFailedTurn: true })).toBe(0);
+    const engram = liveSession();
+    expect(persist(engram, { agentId: "engram" })).toBe(0);
+    for (const live of [resumed, engram]) {
+      expect(live.sessionManager.buildSessionContext().messages).toHaveLength(1);
+    }
+  });
+});
+
+describe("the history a turn's model reads, when that turn may not reach the operator's devices (#810 follow-up)", () => {
+  const riderLine = {
+    role: "user",
+    content: "[system] [Easy Rider on Frank's PC: Full access]",
+    openclawSystem: { type: "rider-mode-changed", severity: "info", forwardToModel: true, data: { nodeId: "n-pc" } },
+  };
+  const ownerMessage = { role: "user", content: "run the build on my PC" };
+  const reply = { role: "assistant", content: [{ type: "text", text: "done" }] };
+
+  it("takes the Rider entries an owner's turn wrote out of a stranger's turn, before they become model text", () => {
+    // After the sanitiser they are plain `[System message]` text with no type
+    // left to recognise, so this has to happen on the transcript's own copy.
+    const history = [ownerMessage, riderLine, reply];
+
+    expect(resolveAttemptHistoryForTurn({ messages: history, riderEntriesHidden: true })).toEqual([
+      ownerMessage,
+      reply,
+    ]);
+    expect(resolveAttemptHistoryForTurn({ messages: history, riderEntriesHidden: false })).toBe(history);
   });
 });

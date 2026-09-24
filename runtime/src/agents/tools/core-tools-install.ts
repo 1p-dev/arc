@@ -348,6 +348,7 @@ export function installCoreAgentTools(): void {
       // registered child without importing api directly. Job workers then
       // participate in the normal subagent control and lifecycle surfaces.
       (params) => api.runtime.subagent.spawn(params as never),
+      ctx.operatorDeviceTurn,
     ),
   );
   api.registerTool((ctx: any) => createWorkerListTool(ctx.sessionKey));

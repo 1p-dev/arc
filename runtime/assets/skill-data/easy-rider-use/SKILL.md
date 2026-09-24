@@ -171,7 +171,7 @@ The Easy Rider extension pairs the browser a person is using, and its standing l
 
 Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page; **Open and close tabs** (`tabs`) is opening one, closing one and bringing one to the front, and it is neither implied by Act nor implies it. The third is off unless they tick it, the way Run commands is on a computer, because a tab you close is gone and whatever they had typed into it goes too. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
 
-**Page work goes here first** while that line is in your prompt, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
+**Page work goes here first** while that line is in this chat, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
 
 **The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform and loading it fails, which costs an agent three or four calls to find out. Load it with `tools_load { tools: ["oc_browser"] }`.
 
@@ -186,7 +186,7 @@ oc_browser { action: "act", kind: "click", ref: "e13" }
 
 Two cases still take a name, and both are `node` with the browser's own:
 
-- **That line is in your prompt but they are writing from somewhere else** -- the web app on another machine, a message from their phone, a job that runs while they sleep. Their browser is paired but nobody is sitting in front of it, so it is not the automatic choice and a headless host or a managed browser answers instead.
+- **That line is in this chat but they are writing from somewhere else** -- the web app on another machine, a message from their phone, a job that runs while they sleep. Their browser is paired but nobody is sitting in front of it, so it is not the automatic choice and a headless host or a managed browser answers instead.
 - **Two browsers are paired.** Nothing on this side says which one they are at, so neither is chosen.
 
 ```
