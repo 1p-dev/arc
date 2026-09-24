@@ -287,9 +287,12 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         runAuthority?: SessionInputRunAuthority;
         /** Trusted runtime stamp for an authorised session model override. */
         modelOverrideAuthorized?: true;
+        /** Not claimable before this time. Defaults to now. */
+        availableAt?: number;
       } = {},
     ): DeliverSessionInputResult {
       const now = options.now ?? Date.now();
+      const availableAt = Math.max(now, options.availableAt ?? now);
       const deliveryId = options.deliveryId ?? randomUUID();
       const runDispatchId = randomUUID();
       if (
@@ -341,7 +344,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           params.idempotencyKey,
           params.input.kind,
           payloadJson,
-          now,
+          availableAt,
           now,
           now,
         );

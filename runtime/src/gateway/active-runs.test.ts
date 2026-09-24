@@ -584,6 +584,54 @@ describe("gateway restart notices", () => {
     );
   });
 
+  // #816: the queue re-queues a restart continuation once under a marked key
+  // when its turn could not take a session lock. That copy is the same restart
+  // in the same chain, or a turn it resumes would restart the loop count.
+  it("keeps the recovery chain for the queue's lock-retry copy of a continuation", () => {
+    const sessionKey = "agent:main:lock-retry";
+    const idempotencyKey = "interrupted-run:gateway-restart:previous-gateway:lock-retry";
+    registerGatewayRestartRecoveryRun({
+      deliveryId: "lock-retry-delivery",
+      sessionKey,
+      idempotencyKey,
+      inputKind: "system",
+      payload: {
+        version: 1,
+        runDispatchId: "lock-retry-dispatch",
+        input: {
+          kind: "system",
+          type: "gateway-restart",
+          text: "Resume the interrupted task.",
+          data: {
+            runId: "interrupted-run:gateway-restart:first-gateway",
+            rootRunId: "interrupted-run",
+            restartId: "previous-gateway",
+            restartCount: 2,
+          },
+        },
+        consumeOnClaim: true,
+      },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      consumedOnClaim: true,
+    } as Parameters<typeof registerGatewayRestartRecoveryRun>[0]);
+
+    markRunActive({ sessionKey, runId: "lock-retry-dispatch" });
+
+    expect(readStoredRuns()).toEqual([
+      expect.objectContaining({
+        sessionKey,
+        runId: "lock-retry-dispatch",
+        recovery: "gateway-restart",
+        recoveryRootRunId: "interrupted-run",
+        recoveryRestartCount: 2,
+      }),
+    ]);
+    markRunEnded({ runId: "lock-retry-dispatch" });
+  });
+
   it("does not confuse an ordinary run whose id happens to use the recovery suffix", async () => {
     seedActiveRuns([
       {

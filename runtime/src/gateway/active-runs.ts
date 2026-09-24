@@ -43,6 +43,7 @@ import {
   hasTrustedOwnerRunAuthority,
   resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
+  sessionInputKeyBeforeLockRetry,
 } from "../agents/session-input/types.js";
 import { resolveStateDir } from "../config/paths.js";
 import { ENGRAM_ADMISSION_REQUIRED_ERROR } from "../engram/admission.js";
@@ -255,13 +256,16 @@ export function registerGatewayRestartRecoveryRun(item: QueuedSessionInput): (()
     typeof data?.restartCount === "number" && Number.isInteger(data.restartCount) && data.restartCount > 0
       ? data.restartCount
       : undefined;
+  // The queue's one lock-timeout re-queue carries the same restart under a
+  // marked key (#816); it is the same event in the same chain.
+  const restartKey = sessionInputKeyBeforeLockRetry(item.idempotencyKey);
   const isCurrentRestartItem =
     rootRunId !== undefined &&
     restartId !== undefined &&
     restartCount !== undefined &&
-    item.idempotencyKey === gatewayRestartIdempotencyKey(rootRunId, restartId);
+    restartKey === gatewayRestartIdempotencyKey(rootRunId, restartId);
   const isLegacyRestartItem =
-    interruptedRunId !== undefined && item.idempotencyKey === `${interruptedRunId}${GATEWAY_RESTART_RUN_SUFFIX}`;
+    interruptedRunId !== undefined && restartKey === `${interruptedRunId}${GATEWAY_RESTART_RUN_SUFFIX}`;
   if (
     !item.consumedOnClaim ||
     input.kind !== "system" ||

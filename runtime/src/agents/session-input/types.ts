@@ -290,6 +290,28 @@ export type QueuedSessionInput = {
   consumedOnClaim?: true;
 };
 
+/**
+ * The one re-queue a consume-on-claim input gets when its turn could not take
+ * a session write lock (#816). The suffix marks the copy, so it is never
+ * re-queued again, and the restart-recovery owner can still recognise it.
+ */
+const SESSION_INPUT_LOCK_RETRY_SUFFIX = ":lock-retry";
+
+export function sessionInputLockRetryKey(idempotencyKey: string): string {
+  return `${idempotencyKey}${SESSION_INPUT_LOCK_RETRY_SUFFIX}`;
+}
+
+export function isSessionInputLockRetryKey(idempotencyKey: string): boolean {
+  return idempotencyKey.endsWith(SESSION_INPUT_LOCK_RETRY_SUFFIX);
+}
+
+/** The key of the input a lock retry was re-queued from, or the key itself. */
+export function sessionInputKeyBeforeLockRetry(idempotencyKey: string): string {
+  return isSessionInputLockRetryKey(idempotencyKey)
+    ? idempotencyKey.slice(0, -SESSION_INPUT_LOCK_RETRY_SUFFIX.length)
+    : idempotencyKey;
+}
+
 /** Stable internal agent-run identity, with a rolling-upgrade fallback for old rows. */
 export function resolveSessionInputRunDispatchId(item: Pick<QueuedSessionInput, "idempotencyKey" | "payload">): string {
   return item.payload.runDispatchId?.trim() || item.idempotencyKey;

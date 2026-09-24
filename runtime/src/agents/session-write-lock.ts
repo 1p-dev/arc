@@ -39,6 +39,7 @@ const CLEANUP_SIGNALS = ["SIGINT", "SIGTERM", "SIGQUIT", "SIGABRT"] as const;
 type CleanupSignal = (typeof CLEANUP_SIGNALS)[number];
 const CLEANUP_STATE_KEY = Symbol.for("openclaw.sessionWriteLockCleanupState");
 const HELD_LOCKS_KEY = Symbol.for("openclaw.sessionWriteLockHeldLocks");
+const CREATING_LOCKS_KEY = Symbol.for("easy.sessionWriteLockCreatingLocks");
 const WATCHDOG_STATE_KEY = Symbol.for("openclaw.sessionWriteLockWatchdogState");
 
 const DEFAULT_STALE_MS = 30 * 60 * 1000;
@@ -46,6 +47,29 @@ const DEFAULT_MAX_HOLD_MS = 5 * 60 * 1000;
 const DEFAULT_WATCHDOG_INTERVAL_MS = 60_000;
 const DEFAULT_TIMEOUT_GRACE_MS = 2 * 60 * 1000;
 const MAX_LOCK_HOLD_MS = 2_147_000_000;
+/**
+ * How long a waiter must itself watch a lock file stay without an owner before
+ * it takes the lock (#816).
+ *
+ * The owner is written straight after the exclusive create: one `open(wx)`,
+ * then one write of about 100 bytes to the same handle, with no fsync in
+ * between. On a healthy disk that gap is well under a millisecond. The slow
+ * cases are a write that waits in libuv's thread pool behind other file work,
+ * dirty-page throttling on a busy disk, or a network or overlay volume on a
+ * Kubernetes node that stalls for a second or two; none of them realistically
+ * reaches seconds for a write this small into the page cache. Event-loop
+ * stalls can, but they only delay the process that created the file, and this
+ * process's own half-created locks are never reclaimed (CREATING_LOCKS). So a
+ * file that has stayed without an owner for 5 s was left by a writer that died
+ * between the two steps.
+ *
+ * It has to sit well inside the 10 s acquire timeout the session store uses,
+ * or a waiter gives up before it may reclaim, which is exactly how the resumed
+ * turn was lost on mai. The time is the waiter's own observation of the same
+ * file, not the file's mtime, so a network volume whose server clock is skewed
+ * cannot make a fresh file look old.
+ */
+const DEFAULT_OWNERLESS_STALE_MS = 5_000;
 
 type CleanupState = {
   registered: boolean;
@@ -64,6 +88,34 @@ type LockInspectionDetails = Pick<
 >;
 
 const HELD_LOCKS = resolveProcessScopedMap<HeldLock>(HELD_LOCKS_KEY);
+/**
+ * Lock files this process has created and not yet written its owner into.
+ * Keyed by lock path; the value is unused. They are ours, so process-exit
+ * cleanup removes them too, and no waiter in this process reclaims them.
+ */
+const CREATING_LOCKS = resolveProcessScopedMap<true>(CREATING_LOCKS_KEY);
+
+/** The canonical timeout message: callers recognise a lock timeout by it. */
+const SESSION_WRITE_LOCK_TIMEOUT_PREFIX = "session file locked (timeout";
+
+export class SessionWriteLockTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SessionWriteLockTimeoutError";
+  }
+}
+
+/**
+ * True for a session write-lock timeout, including one a caller re-wrapped
+ * into a plain error on its way up the turn path.
+ */
+export function isSessionWriteLockTimeoutError(error: unknown): boolean {
+  if (error instanceof SessionWriteLockTimeoutError) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return message.includes(SESSION_WRITE_LOCK_TIMEOUT_PREFIX);
+}
 
 function resolveCleanupState(): CleanupState {
   const proc = process as NodeJS.Process & {
@@ -176,6 +228,16 @@ async function releaseHeldLock(
  * Used during process exit when async operations aren't reliable.
  */
 function releaseAllLocksSync(): void {
+  // A lock created but not yet written is ours too. Leaving it would leave an
+  // empty file behind every exit that lands between the two steps (#816).
+  for (const lockPath of CREATING_LOCKS.keys()) {
+    try {
+      fsSync.rmSync(lockPath, { force: true });
+    } catch {
+      // Ignore errors during cleanup - best effort
+    }
+    CREATING_LOCKS.delete(lockPath);
+  }
   for (const [sessionFile, held] of HELD_LOCKS) {
     try {
       fsSync.rmSync(held.lockPath, { force: true });
@@ -480,12 +542,23 @@ export async function cleanStaleLockFiles(params: {
   return { locks, cleaned };
 }
 
+async function lockFileIdentity(lockPath: string): Promise<string | null> {
+  try {
+    const stat = await fs.stat(lockPath);
+    return `${stat.dev}:${stat.ino}`;
+  } catch {
+    return null;
+  }
+}
+
 export async function acquireSessionWriteLock(params: {
   sessionFile: string;
   timeoutMs?: number;
   staleMs?: number;
   maxHoldMs?: number;
   allowReentrant?: boolean;
+  /** Tests only: shortens DEFAULT_OWNERLESS_STALE_MS. */
+  ownerlessStaleMs?: number;
 }): Promise<{
   release: () => Promise<void>;
 }> {
@@ -493,6 +566,7 @@ export async function acquireSessionWriteLock(params: {
   const timeoutMs = resolvePositiveMs(params.timeoutMs, 10_000, { allowInfinity: true });
   const staleMs = resolvePositiveMs(params.staleMs, DEFAULT_STALE_MS);
   const maxHoldMs = resolvePositiveMs(params.maxHoldMs, DEFAULT_MAX_HOLD_MS);
+  const ownerlessStaleMs = resolvePositiveMs(params.ownerlessStaleMs, DEFAULT_OWNERLESS_STALE_MS);
   const sessionFile = path.resolve(params.sessionFile);
   const sessionDir = path.dirname(sessionFile);
   await fs.mkdir(sessionDir, { recursive: true });
@@ -518,11 +592,14 @@ export async function acquireSessionWriteLock(params: {
 
   const startedAt = Date.now();
   let attempt = 0;
+  // The ownerless file this waiter is watching, and since when (#816).
+  let ownerlessWatch: { identity: string; since: number } | undefined;
   while (Date.now() - startedAt < timeoutMs) {
     attempt += 1;
     let handle: fs.FileHandle | null = null;
     try {
       handle = await fs.open(lockPath, "wx");
+      CREATING_LOCKS.set(lockPath, true);
       const createdAt = new Date().toISOString();
       const starttime = getProcessStartTime(process.pid);
       const lockPayload: LockFilePayload = { pid: process.pid, createdAt };
@@ -538,6 +615,7 @@ export async function acquireSessionWriteLock(params: {
         maxHoldMs,
       };
       HELD_LOCKS.set(normalizedSessionFile, createdHeld);
+      CREATING_LOCKS.delete(lockPath);
       return {
         release: async () => {
           await releaseHeldLock(normalizedSessionFile, createdHeld);
@@ -545,6 +623,7 @@ export async function acquireSessionWriteLock(params: {
       };
     } catch (err) {
       if (handle) {
+        CREATING_LOCKS.delete(lockPath);
         try {
           await handle.close();
         } catch {
@@ -580,6 +659,29 @@ export async function acquireSessionWriteLock(params: {
         await fs.rm(lockPath, { force: true });
         continue;
       }
+      // A file with no owner in it was created by a writer that has not
+      // written its pid yet, or never will: it died between the create and
+      // the write (#816: a shutdown did, and the resumed turn at the next boot
+      // timed out behind the empty file). Watch the same file stay ownerless
+      // for DEFAULT_OWNERLESS_STALE_MS, then take it. Never one this process
+      // is creating: its owner is on its way.
+      if (inspected.pid === null && !CREATING_LOCKS.has(lockPath)) {
+        const identity = await lockFileIdentity(lockPath);
+        if (identity === null) {
+          ownerlessWatch = undefined;
+        } else if (ownerlessWatch?.identity !== identity) {
+          ownerlessWatch = { identity, since: nowMs };
+        } else if (nowMs - ownerlessWatch.since >= ownerlessStaleMs) {
+          const recheck = await readLockPayload(lockPath);
+          if (!isValidLockNumber(recheck?.pid) || recheck.pid <= 0) {
+            await fs.rm(lockPath, { force: true });
+            ownerlessWatch = undefined;
+            continue;
+          }
+        }
+      } else {
+        ownerlessWatch = undefined;
+      }
 
       const delay = Math.min(1000, 50 * attempt);
       await new Promise((r) => setTimeout(r, delay));
@@ -588,11 +690,13 @@ export async function acquireSessionWriteLock(params: {
 
   const payload = await readLockPayload(lockPath);
   const owner = typeof payload?.pid === "number" ? `pid=${payload.pid}` : "unknown";
-  throw new Error(`session file locked (timeout ${timeoutMs}ms): ${owner} ${lockPath}`);
+  throw new SessionWriteLockTimeoutError(`${SESSION_WRITE_LOCK_TIMEOUT_PREFIX} ${timeoutMs}ms): ${owner} ${lockPath}`);
 }
 
 export const __testing = {
   cleanupSignals: [...CLEANUP_SIGNALS],
+  creatingLocks: CREATING_LOCKS,
+  defaultOwnerlessStaleMs: DEFAULT_OWNERLESS_STALE_MS,
   handleTerminationSignal,
   releaseAllLocksSync,
   runLockWatchdogCheck,

@@ -3,11 +3,14 @@ import { formatValidationErrors, validateSessionOverrides } from "../../gateway/
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
+import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
+  isSessionInputLockRetryKey,
   requestsSessionModelOverride,
+  sessionInputLockRetryKey,
 } from "./types.js";
 import type {
   CancelSessionInputParams,
@@ -32,6 +35,14 @@ const DEFAULT_RECEIPT_RETENTION_MS = 90 * 24 * 60 * 60_000;
 /** Throttle for the "session input waiting" log so a long block writes one line per interval, not one per poll. */
 const WAIT_LOG_INTERVAL_MS = 5_000;
 const DEFAULT_DEAD_LETTER_TIMEOUT_MS = 10_000;
+/**
+ * How long the one lock-timeout re-queue of a consume-on-claim input waits
+ * before it is claimable (#816). Past the session store's own 30 s stale rule
+ * for an ownerless lock, so the retry gets through even where the ownerless
+ * watch could not fire. A restart continuation is not urgent, and an operator
+ * message in the meantime still supersedes it.
+ */
+const LOCK_RETRY_DELAY_MS = 30_000;
 const RECEIPT_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
 const MAX_USER_ATTACHMENTS = 20;
 
@@ -575,11 +586,60 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
   };
 
+  /**
+   * A consume-on-claim input is at most once: its receipt is written when it
+   * is claimed, so a failed turn is normally gone. A turn that could not take
+   * a session write lock never reached the transcript (a turn that did is
+   * finished as processed before this), so nothing of it ran, and running it
+   * again is safe. It gets exactly one more try, under a marked key, delayed;
+   * the copy is never re-queued (#816).
+   */
+  const requeueAfterLockTimeout = (item: QueuedSessionInput, error: unknown): boolean => {
+    if (!isSessionWriteLockTimeoutError(error) || isSessionInputLockRetryKey(item.idempotencyKey)) {
+      return false;
+    }
+    const retryKey = sessionInputLockRetryKey(item.idempotencyKey);
+    try {
+      const payload = item.payload;
+      const runAuthority = payload.runAuthority === "owner" ? payload.runAuthority : undefined;
+      const result = deps.store.enqueue(
+        normalizeDelivery({
+          sessionKey: item.sessionKey,
+          idempotencyKey: retryKey,
+          input: payload.input,
+          consumeOnClaim: true,
+          ...(payload.origin ? { origin: payload.origin } : {}),
+          ...(payload.delivery ? { delivery: payload.delivery } : {}),
+          ...(payload.steerMode ? { steerMode: payload.steerMode } : {}),
+        }),
+        {
+          now: now(),
+          availableAt: now() + LOCK_RETRY_DELAY_MS,
+          ...(runAuthority ? { runAuthority } : {}),
+        },
+      );
+      deps.logger.warn(
+        `consume-on-claim session input could not take a session lock; re-queued once as ${retryKey} ` +
+          `(${result.status}, in ${LOCK_RETRY_DELAY_MS / 1000} s): deliveryId=${item.deliveryId} ` +
+          `sessionKey=${item.sessionKey} ${errorText(error)}`,
+      );
+      return true;
+    } catch (requeueError) {
+      deps.logger.warn(
+        `consume-on-claim session input lock retry could not be queued: deliveryId=${item.deliveryId} ${errorText(requeueError)}`,
+      );
+      return false;
+    }
+  };
+
   const fail = async (item: QueuedSessionInput, error: unknown): Promise<void> => {
     if (stopped) {
       return;
     }
     if (item.consumedOnClaim) {
+      if (requeueAfterLockTimeout(item, error)) {
+        return;
+      }
       deps.logger.warn(
         `consume-on-claim session input failed and will not be retried: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ${errorText(error)}`,
       );
