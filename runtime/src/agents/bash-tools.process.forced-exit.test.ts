@@ -13,13 +13,15 @@
 // cannot meet, so the guard stops it for the same reason it stopped the render.
 
 import { afterEach, describe, expect, it } from "vitest";
+import type { ExecMemoryBudget } from "../infra/resource-exec-budget.js";
+import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { markBackgrounded, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { runExecProcess } from "./bash-tools.exec-runtime.js";
 import { createProcessTool } from "./bash-tools.process.js";
 
 const MEMORY_GUARD_TEXT = "Command stopped to protect Easy from running out of memory";
 
-async function startBackgroundCommandOverItsMemoryLimit() {
+async function startBackgroundCommand(memoryBudget?: ExecMemoryBudget) {
   const run = await runExecProcess({
     command: "sleep 30",
     workdir: process.cwd(),
@@ -30,14 +32,18 @@ async function startBackgroundCommandOverItsMemoryLimit() {
     pendingMaxOutput: 10_000,
     notifyOnExit: false,
     timeoutSec: 600,
-    // Any live process tree is larger than this, so the first sample stops it.
-    memoryBudget: { memoryLimitBytes: 1024, nodeHeapMiB: 128, sampleMilliseconds: 50 },
+    memoryBudget: memoryBudget ?? null,
     memoryClass: "standard",
   });
   // What exec does at its yield boundary. The exit has not been handled yet:
   // it arrives on the child's close event, after this turn of the event loop.
   markBackgrounded(run.session);
   return run;
+}
+
+async function startBackgroundCommandOverItsMemoryLimit() {
+  // Any live process tree is larger than this, so the first sample stops it.
+  return await startBackgroundCommand({ memoryLimitBytes: 1024, nodeHeapMiB: 128, sampleMilliseconds: 50 });
 }
 
 function textOf(result: { content: Array<{ type: string; text?: string }> }): string {
@@ -81,5 +87,21 @@ describe.runIf(process.platform === "linux")("process poll on a command the runt
     expect(details.status).toBe("failed");
     expect(details.failureKind).toBe("memory-limit");
     expect(textOf(poll)).toContain(MEMORY_GUARD_TEXT);
+  });
+
+  it("names the disk safeguard when it stops the command", async () => {
+    const run = await startBackgroundCommand();
+    getProcessSupervisor().cancelAll("disk-safeguard");
+    await run.promise;
+
+    const poll = await createProcessTool().execute("poll-disk", {
+      action: "poll",
+      sessionId: run.session.id,
+    });
+
+    const details = poll.details as { status?: string; failureKind?: string };
+    expect(details.status).toBe("failed");
+    expect(details.failureKind).toBe("disk-safeguard");
+    expect(textOf(poll)).toContain("disk safeguard");
   });
 });

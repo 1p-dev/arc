@@ -38,6 +38,7 @@ import { deliverDurableWake } from "./durable-wake-ledger.js";
 // producer); these names stay exported from here because that is where every
 // caller and suite already reaches for them.
 export { EXEC_COMPLETION_OWN_WORK_NOTE, flushExecWakeSummaryForTests, resetExecWakeBudgetsForTests };
+import { EXEC_CANCELLED_STOP_TEXT, EXEC_DISK_SAFEGUARD_STOP_TEXT } from "./bash-tools.exec-stop-reasons.js";
 import { buildDockerExecArgs, chunkString, clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
 import { buildCursorPositionResponse, stripDsrRequests } from "./pty-dsr.js";
 import { getShellConfig, sanitizeBinaryOutput } from "./shell-utils.js";
@@ -245,6 +246,8 @@ export type ExecProcessFailureKind =
   | "overall-timeout"
   | "no-output-timeout"
   | "memory-limit"
+  | "disk-safeguard"
+  | "manual-cancel"
   | "signal"
   | "aborted"
   | "runtime-error";
@@ -529,6 +532,12 @@ function classifyExecFailureKind(params: {
   if (params.exitReason === "memory-limit") {
     return "memory-limit";
   }
+  if (params.exitReason === "disk-safeguard") {
+    return "disk-safeguard";
+  }
+  if (params.exitReason === "manual-cancel") {
+    return "manual-cancel";
+  }
   if (params.exitSignal != null) {
     return "signal";
   }
@@ -577,6 +586,10 @@ export function formatExecFailureReason(params: {
         "Do not immediately repeat the same command; reduce its concurrency or split the work."
       );
     }
+    case "disk-safeguard":
+      return EXEC_DISK_SAFEGUARD_STOP_TEXT;
+    case "manual-cancel":
+      return EXEC_CANCELLED_STOP_TEXT;
     case "signal":
       return `Command aborted by signal ${params.exitSignal}`;
     case "aborted":
