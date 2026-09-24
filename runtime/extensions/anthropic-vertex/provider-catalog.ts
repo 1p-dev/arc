@@ -1,49 +1,12 @@
-import type { ModelDefinitionConfig, ModelProviderConfig } from "easy/plugin-sdk/provider-models";
-import { resolveAnthropicVertexRegion } from "easy/plugin-sdk/provider-models";
-export const ANTHROPIC_VERTEX_DEFAULT_MODEL_ID = "claude-sonnet-4-6";
-const ANTHROPIC_VERTEX_DEFAULT_CONTEXT_WINDOW = 1_000_000;
+import type { ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, resolveAnthropicVertexRegion } from "easy/plugin-sdk/provider-models";
+
+const PROVIDER_ID = "anthropic-vertex";
 const GCP_VERTEX_CREDENTIALS_MARKER = "gcp-vertex-credentials";
 
-function buildAnthropicVertexModel(params: {
-  id: string;
-  name: string;
-  reasoning: boolean;
-  input: ModelDefinitionConfig["input"];
-  cost: ModelDefinitionConfig["cost"];
-  maxTokens: number;
-}): ModelDefinitionConfig {
-  return {
-    id: params.id,
-    name: params.name,
-    reasoning: params.reasoning,
-    input: params.input,
-    cost: params.cost,
-    contextWindow: ANTHROPIC_VERTEX_DEFAULT_CONTEXT_WINDOW,
-    maxTokens: params.maxTokens,
-  };
-}
-
-function buildAnthropicVertexCatalog(): ModelDefinitionConfig[] {
-  return [
-    buildAnthropicVertexModel({
-      id: "claude-opus-4-6",
-      name: "Claude Opus 4.6",
-      reasoning: true,
-      input: ["text", "image"],
-      cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-      maxTokens: 128000,
-    }),
-    buildAnthropicVertexModel({
-      id: ANTHROPIC_VERTEX_DEFAULT_MODEL_ID,
-      name: "Claude Sonnet 4.6",
-      reasoning: true,
-      input: ["text", "image"],
-      cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-      maxTokens: 128000,
-    }),
-  ];
-}
-
+// The models are the catalogue's anthropic-vertex rows
+// (catalog/models/anthropic-vertex.jsonc), read when the provider is built,
+// never at import, so a refreshed catalogue reaches the next build.
 export function buildAnthropicVertexProvider(params?: { env?: NodeJS.ProcessEnv }): ModelProviderConfig {
   const region = resolveAnthropicVertexRegion(params?.env);
   const baseUrl =
@@ -55,6 +18,6 @@ export function buildAnthropicVertexProvider(params?: { env?: NodeJS.ProcessEnv 
     baseUrl,
     api: "anthropic-messages",
     apiKey: GCP_VERTEX_CREDENTIALS_MARKER,
-    models: buildAnthropicVertexCatalog(),
+    models: curatedModelDefinitionsForProvider(PROVIDER_ID),
   };
 }

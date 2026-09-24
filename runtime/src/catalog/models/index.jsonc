@@ -21,8 +21,8 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 113,
-  "news": "## Nine more providers in the model catalogue\n\nThese providers now take their models from Easy's catalogue, with their prices and limits kept up to date:\n\n- Venice, billed per token\n- Xiaomi MiMo, pay as you go and the Token Plan\n- Together AI\n- Chutes\n- Mistral\n- DeepSeek\n- Alibaba Model Studio, the Coding Plan and pay as you go\n- NVIDIA, a free trial API for evaluation only\n- OpenRouter\n\nConnect them under Settings, Providers, More providers.",
+  "revision": 114,
+  "news": null,
   "providers": [
     "anthropic",
     "openai",
@@ -46,5 +46,6 @@
     "modelstudio-api",
     "nvidia",
     "openrouter",
+    "anthropic-vertex",
   ],
 }

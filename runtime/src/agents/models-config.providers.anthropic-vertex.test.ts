@@ -10,12 +10,20 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { captureEnv } from "../test-utils/env.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 import { mergeProviders } from "./models-config.merge.js";
 import { resolveImplicitProviders } from "./models-config.providers.js";
+
+/** The catalogue's dispatchable anthropic-vertex rows, as the provider lists them. */
+function vertexRows(): Array<{ id: string; maxTokens?: number; contextWindow?: number }> {
+  const rows = curatedRowsForProvider("anthropic-vertex").filter((row) => row.api && row.cost);
+  expect(rows.length).toBeGreaterThan(0);
+  return rows.map((row) => ({ id: row.id, maxTokens: row.maxTokens, contextWindow: row.contextWindow }));
+}
 
 describe("anthropic-vertex implicit provider", () => {
   it("offers Claude models when GOOGLE_CLOUD_PROJECT_ID is set", async () => {
@@ -43,10 +51,9 @@ describe("anthropic-vertex implicit provider", () => {
     try {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
       expect(providers?.["anthropic-vertex"]?.baseUrl).toBe("https://us-east1-aiplatform.googleapis.com");
-      expect(providers?.["anthropic-vertex"]?.models).toMatchObject([
-        { id: "claude-opus-4-6", maxTokens: 128000, contextWindow: 1_000_000 },
-        { id: "claude-sonnet-4-6", maxTokens: 128000, contextWindow: 1_000_000 },
-      ]);
+      // The catalogue's anthropic-vertex rows, with each row's own window and
+      // output cap: the catalogue is Vertex's only model source.
+      expect(providers?.["anthropic-vertex"]?.models).toMatchObject(vertexRows());
     } finally {
       rmSync(adcDir, { recursive: true, force: true });
       envSnapshot.restore();
@@ -179,10 +186,9 @@ describe("anthropic-vertex implicit provider", () => {
 
       expect(providers?.["anthropic-vertex"]?.baseUrl).toBe("https://europe-west4-aiplatform.googleapis.com");
       expect(providers?.["anthropic-vertex"]?.headers).toEqual({ "x-test-header": "1" });
-      expect(providers?.["anthropic-vertex"]?.models?.map((model) => model.id)).toEqual([
-        "claude-opus-4-6",
-        "claude-sonnet-4-6",
-      ]);
+      expect(providers?.["anthropic-vertex"]?.models?.map((model) => model.id)).toEqual(
+        vertexRows().map((row) => row.id),
+      );
     } finally {
       rmSync(adcDir, { recursive: true, force: true });
       envSnapshot.restore();

@@ -27,8 +27,13 @@ vi.mock("@anthropic-ai/vertex-sdk", () => ({
   }),
 }));
 
+import { realCatalogue } from "../../test/helpers/models.js";
+import { curatedEffortSpec } from "../catalog/curated-models.js";
 import { resolveAnthropicVertexRegion, resolveAnthropicVertexRegionFromBaseUrl } from "./anthropic-vertex-provider.js";
 import { createAnthropicVertexStreamFn, createAnthropicVertexStreamFnForModel } from "./anthropic-vertex-stream.js";
+
+/** A Vertex row's id, for the cases that exercise plumbing rather than a model's facts. */
+const vertexModelId = () => realCatalogue.recommended("anthropic-vertex").id;
 
 function makeModel(params: { id: string; maxTokens?: number }): Model<"anthropic-messages"> {
   return {
@@ -48,7 +53,7 @@ describe("createAnthropicVertexStreamFn", () => {
   it("omits projectId when ADC credentials are used without an explicit project", () => {
     const streamFn = createAnthropicVertexStreamFn(undefined, "global");
 
-    void streamFn(makeModel({ id: "claude-sonnet-4-6", maxTokens: 128000 }), { messages: [] }, {});
+    void streamFn(makeModel({ id: vertexModelId(), maxTokens: 128000 }), { messages: [] }, {});
 
     expect(hoisted.anthropicVertexCtorMock).toHaveBeenCalledWith({
       region: "global",
@@ -62,7 +67,7 @@ describe("createAnthropicVertexStreamFn", () => {
       "https://proxy.example.test/vertex/v1",
     );
 
-    void streamFn(makeModel({ id: "claude-sonnet-4-6", maxTokens: 128000 }), { messages: [] }, {});
+    void streamFn(makeModel({ id: vertexModelId(), maxTokens: 128000 }), { messages: [] }, {});
 
     expect(hoisted.anthropicVertexCtorMock).toHaveBeenCalledWith({
       projectId: "vertex-project",
@@ -73,7 +78,7 @@ describe("createAnthropicVertexStreamFn", () => {
 
   it("defaults maxTokens to the model limit instead of the old 32000 cap", () => {
     const streamFn = createAnthropicVertexStreamFn("vertex-project", "us-east5");
-    const model = makeModel({ id: "claude-opus-4-6", maxTokens: 128000 });
+    const model = makeModel({ id: vertexModelId(), maxTokens: 128000 });
 
     void streamFn(model, { messages: [] }, {});
 
@@ -88,7 +93,7 @@ describe("createAnthropicVertexStreamFn", () => {
 
   it("clamps explicit maxTokens to the selected model limit", () => {
     const streamFn = createAnthropicVertexStreamFn("vertex-project", "us-east5");
-    const model = makeModel({ id: "claude-sonnet-4-6", maxTokens: 128000 });
+    const model = makeModel({ id: vertexModelId(), maxTokens: 128000 });
 
     void streamFn(model, { messages: [] }, { maxTokens: 999999 });
 
@@ -101,25 +106,54 @@ describe("createAnthropicVertexStreamFn", () => {
     );
   });
 
-  it("maps xhigh reasoning to max effort for adaptive Opus models", () => {
+  it("sends an adaptive row its effort level, clamped to the levels the row accepts", () => {
     const streamFn = createAnthropicVertexStreamFn("vertex-project", "us-east5");
-    const model = makeModel({ id: "claude-opus-4-6", maxTokens: 64000 });
+    const row = realCatalogue.where(
+      "an adaptive anthropic-vertex row that takes xhigh and not minimal",
+      (candidate) =>
+        candidate.provider === "anthropic-vertex" &&
+        candidate.effort?.adaptive === true &&
+        candidate.effort.levels.includes("xhigh") &&
+        !candidate.effort.levels.includes("minimal"),
+    );
+    const model = makeModel({ id: row.id, maxTokens: 64000 });
 
     void streamFn(model, { messages: [] }, { reasoning: "xhigh" });
-
-    expect(hoisted.streamAnthropicMock).toHaveBeenCalledWith(
+    expect(hoisted.streamAnthropicMock).toHaveBeenLastCalledWith(
       model,
       { messages: [] },
-      expect.objectContaining({
-        thinkingEnabled: true,
-        effort: "max",
-      }),
+      expect.objectContaining({ thinkingEnabled: true, effort: "xhigh" }),
     );
+
+    // minimal is not one of the row's levels, so it clamps up to the lowest one.
+    void streamFn(model, { messages: [] }, { reasoning: "minimal" });
+    expect(hoisted.streamAnthropicMock).toHaveBeenLastCalledWith(
+      model,
+      { messages: [] },
+      expect.objectContaining({ thinkingEnabled: true, effort: curatedEffortSpec(row.provider, row.id)?.levels[0] }),
+    );
+  });
+
+  it("gives a row without adaptive thinking a thinking budget, not an effort level", () => {
+    const streamFn = createAnthropicVertexStreamFn("vertex-project", "us-east5");
+    const row = realCatalogue.where(
+      "an anthropic-vertex row that reasons without adaptive thinking",
+      (candidate) => candidate.provider === "anthropic-vertex" && candidate.reasoning && !candidate.effort?.adaptive,
+    );
+    const model = makeModel({ id: row.id, maxTokens: 64000 });
+
+    void streamFn(model, { messages: [] }, { reasoning: "high" });
+    const options = hoisted.streamAnthropicMock.mock.lastCall?.[2] as {
+      effort?: unknown;
+      thinkingBudgetTokens?: unknown;
+    };
+    expect(options).toMatchObject({ thinkingEnabled: true, thinkingBudgetTokens: 10000 });
+    expect(options.effort).toBeUndefined();
   });
 
   it("omits maxTokens when neither the model nor request provide a finite limit", () => {
     const streamFn = createAnthropicVertexStreamFn("vertex-project", "us-east5");
-    const model = makeModel({ id: "claude-sonnet-4-6" });
+    const model = makeModel({ id: vertexModelId() });
 
     void streamFn(model, { messages: [] }, { maxTokens: Number.NaN });
 
@@ -172,7 +206,7 @@ describe("createAnthropicVertexStreamFnForModel", () => {
       { GOOGLE_CLOUD_PROJECT_ID: "vertex-project" } as NodeJS.ProcessEnv,
     );
 
-    void streamFn(makeModel({ id: "claude-sonnet-4-6", maxTokens: 64000 }), { messages: [] }, {});
+    void streamFn(makeModel({ id: vertexModelId(), maxTokens: 64000 }), { messages: [] }, {});
 
     expect(hoisted.anthropicVertexCtorMock).toHaveBeenCalledWith({
       projectId: "vertex-project",
@@ -186,7 +220,7 @@ describe("createAnthropicVertexStreamFnForModel", () => {
       GOOGLE_CLOUD_PROJECT_ID: "vertex-project",
     } as NodeJS.ProcessEnv);
 
-    void streamFn(makeModel({ id: "claude-sonnet-4-6", maxTokens: 64000 }), { messages: [] }, {});
+    void streamFn(makeModel({ id: vertexModelId(), maxTokens: 64000 }), { messages: [] }, {});
 
     expect(hoisted.anthropicVertexCtorMock).toHaveBeenCalledWith({
       projectId: "vertex-project",
@@ -200,7 +234,7 @@ describe("createAnthropicVertexStreamFnForModel", () => {
       GOOGLE_CLOUD_PROJECT_ID: "vertex-project",
     } as NodeJS.ProcessEnv);
 
-    void streamFn(makeModel({ id: "claude-sonnet-4-6", maxTokens: 64000 }), { messages: [] }, {});
+    void streamFn(makeModel({ id: vertexModelId(), maxTokens: 64000 }), { messages: [] }, {});
 
     expect(hoisted.anthropicVertexCtorMock).toHaveBeenCalledWith({
       projectId: "vertex-project",

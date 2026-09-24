@@ -11,7 +11,8 @@ import { getProviderEnvVars } from "easy/plugin-sdk/provider-env-vars";
  * The gating split is the part worth holding, and the module argues for it at
  * length: anthropic / openai / openai-codex are auth-INDEPENDENT, so a missing
  * or mid-reauth key surfaces as a recoverable auth error on the call rather
- * than a misleading `model_not_found`; xai / zai / moonshot / kimi are gated, so
+ * than a misleading `model_not_found` (anthropic-vertex too, whose Google Cloud
+ * credentials are no auth profile at all); xai / zai / moonshot / kimi are gated, so
  * a box without that credential never advertises rows it cannot serve. And the
  * gate is tri-state: only a POSITIVE "absent" suppresses, because an unreadable
  * profile store must never blank the picker.
@@ -58,6 +59,7 @@ function register(): { hooks: Map<string, Registration>; logs: string[] } {
 const GATED = ["easy-curated-xai", "easy-curated-zai", "easy-curated-moonshot", "easy-curated-kimi"];
 const UNGATED = [
   "easy-curated-anthropic",
+  "easy-curated-anthropic-vertex",
   "easy-curated-openai",
   "easy-curated-openai-codex",
   "easy-curated-google",

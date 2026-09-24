@@ -1,7 +1,4 @@
-export {
-  ANTHROPIC_VERTEX_DEFAULT_MODEL_ID,
-  buildAnthropicVertexProvider,
-} from "../../extensions/anthropic-vertex/provider-catalog.js";
+export { buildAnthropicVertexProvider } from "../../extensions/anthropic-vertex/provider-catalog.js";
 export { buildBytePlusCodingProvider, buildBytePlusProvider } from "../../extensions/byteplus/provider-catalog.js";
 export { buildDeepSeekProvider } from "../../extensions/deepseek/provider-catalog.js";
 export {

@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 113,
-  "news": "## Nine more providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue, with their prices and limits kept up to date:\\n\\n- Venice, billed per token\\n- Xiaomi MiMo, pay as you go and the Token Plan\\n- Together AI\\n- Chutes\\n- Mistral\\n- DeepSeek\\n- Alibaba Model Studio, the Coding Plan and pay as you go\\n- NVIDIA, a free trial API for evaluation only\\n- OpenRouter\\n\\nConnect them under Settings, Providers, More providers.",
+  "revision": 114,
+  "news": null,
   "providers": [
     {
       "id": "anthropic",
@@ -123,6 +123,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "openrouter",
       "sha256": "95303133e1943733fa8e66bf20249e4253f3291432b53a089bba683e49fd9aaf",
       "url": "openrouter.95303133e1943733.json"
+    },
+    {
+      "id": "anthropic-vertex",
+      "sha256": "f963b742031561ca230c4253c336952205a5448d851016446fd8574849f4d32d",
+      "url": "anthropic-vertex.f963b742031561ca.json"
     }
   ]
 }
@@ -5104,6 +5109,251 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   ],
   "superseded": {
     "auto": "anthropic/claude-opus-5.5"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "anthropic-vertex": `{
+  "provider": "anthropic-vertex",
+  "models": [
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 8
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
+      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads."
+    },
+    {
+      "id": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 0.25,
+        "cacheWrite": 20
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-01",
+      "tokenUsage": "high",
+      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
+      "description": "Claude Fable 5.1 (1 Sep 2026): Anthropic's most capable model, the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it."
+    },
+    {
+      "id": "claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 4
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is on by default; off is an explicit opt-out."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "average",
+      "tagline": "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
+      "description": "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6."
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "name": "Claude Haiku 4.5",
+      "otherIds": [
+        "claude-haiku-4-5@20251001"
+      ],
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 200000,
+      "maxTokens": 64000,
+      "cost": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.1,
+        "cacheWrite": 2
+      },
+      "tokenizerFamily": "anthropic-pre-4.7",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native",
+        "passthrough": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "off",
+        "default": "high",
+        "note": "Budget-based thinking only."
+      },
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "releasedAt": "2025-10-15",
+      "tokenUsage": "low",
+      "tagline": "Fastest, cheapest Claude; near-frontier quality",
+      "description": "Haiku 4.5 (15 Oct 2025): around 4-5x faster than Sonnet 4.5 at a fraction of the cost, while reaching about 90% of Sonnet 4.5's agentic-coding quality. 200k-token context, priced $1/$5. Ideal for high-volume, latency-sensitive work."
+    }
+  ],
+  "superseded": {
+    "claude-opus-4": "claude-opus-5-5",
+    "claude-opus-4-1": "claude-opus-5-5",
+    "claude-opus-4-5": "claude-opus-5-5",
+    "claude-opus-4-6": "claude-opus-5-5",
+    "claude-opus-4-7": "claude-opus-5-5",
+    "claude-opus-4-8": "claude-opus-5-5",
+    "claude-opus-5": "claude-opus-5-5",
+    "claude-sonnet-4": "claude-sonnet-5",
+    "claude-sonnet-4-5": "claude-sonnet-5",
+    "claude-sonnet-4-6": "claude-sonnet-5",
+    "claude-fable-5": "claude-fable-5-1",
+    "claude-sonnet-4-0": "claude-sonnet-5",
+    "claude-sonnet-4-1": "claude-sonnet-5",
+    "claude-haiku-3-5": "claude-haiku-4-5",
+    "claude-opus-4-5@20251101": "claude-opus-5-5",
+    "claude-opus-4-1@20250805": "claude-opus-5-5",
+    "claude-opus-4@20250514": "claude-opus-5-5",
+    "claude-sonnet-4-5@20250929": "claude-sonnet-5",
+    "claude-sonnet-4@20250514": "claude-sonnet-5",
+    "claude-3-5-haiku@20241022": "claude-haiku-4-5"
   },
   "removed": [],
   "disabled": []

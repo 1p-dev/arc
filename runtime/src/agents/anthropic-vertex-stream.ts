@@ -1,10 +1,21 @@
 import { AnthropicVertex } from "@anthropic-ai/vertex-sdk";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AnthropicOptions, Model } from "@earendil-works/pi-ai";
+import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../catalog/curated-models.js";
 import { resolveAnthropicVertexClientRegion, resolveAnthropicVertexProjectId } from "./anthropic-vertex-provider.js";
 import { streamAnthropic } from "./pi-api-registry.js";
 
 type AnthropicVertexEffort = NonNullable<AnthropicOptions["effort"]>;
+
+const ANTHROPIC_VERTEX_EFFORTS: ReadonlySet<string> = new Set(["low", "medium", "high", "xhigh", "max"]);
+
+/** An effort level the Messages API takes, or undefined for one it has no word for (off, adaptive). */
+function toAnthropicVertexEffort(level: EffortLevel): AnthropicVertexEffort | undefined {
+  if (level === "minimal") {
+    return "low";
+  }
+  return ANTHROPIC_VERTEX_EFFORTS.has(level) ? (level as AnthropicVertexEffort) : undefined;
+}
 
 function resolveAnthropicVertexMaxTokens(params: {
   modelMaxTokens: number | undefined;
@@ -63,24 +74,18 @@ export function createAnthropicVertexStreamFn(
     };
 
     if (options?.reasoning) {
-      const isAdaptive =
-        model.id.includes("opus-4-6") ||
-        model.id.includes("opus-4.6") ||
-        model.id.includes("sonnet-4-6") ||
-        model.id.includes("sonnet-4.6");
-
-      if (isAdaptive) {
-        opts.thinkingEnabled = true;
-        const effortMap: Record<string, AnthropicVertexEffort> = {
-          minimal: "low",
-          low: "low",
-          medium: "medium",
-          high: "high",
-          xhigh: model.id.includes("opus-4-6") || model.id.includes("opus-4.6") ? "max" : "high",
-        };
-        opts.effort = effortMap[options.reasoning] ?? "high";
+      opts.thinkingEnabled = true;
+      // The row's own effort spec decides, never its id: an adaptive row takes
+      // an effort level, clamped to the levels it accepts; any other row
+      // (budget thinking, or an id the catalogue does not carry) takes a
+      // thinking budget.
+      const spec = curatedEffortSpec(model.provider, model.id);
+      if (spec?.adaptive) {
+        const effort = toAnthropicVertexEffort(clampEffortLevel(options.reasoning as EffortLevel, spec));
+        if (effort) {
+          opts.effort = effort;
+        }
       } else {
-        opts.thinkingEnabled = true;
         const budgets = options.thinkingBudgets;
         opts.thinkingBudgetTokens =
           (budgets && options.reasoning in budgets ? budgets[options.reasoning as keyof typeof budgets] : undefined) ??

@@ -47,6 +47,7 @@ function isCuratedId(provider: string, modelId: string): boolean {
 // provider takes the generic hook at the end of register().
 const PROVIDERS_WITH_OWN_HOOK: ReadonlySet<string> = new Set([
   "anthropic",
+  "anthropic-vertex",
   "openai",
   "openai-codex",
   "xai",
@@ -111,6 +112,20 @@ export default definePluginEntry({
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "anthropic") return undefined;
         if (isCuratedId("anthropic", ctx.modelId)) return undefined;
+        return { suppress: true };
+      },
+    });
+
+    // Anthropic on Vertex AI: the same rule as Anthropic's, and for a second
+    // reason: Vertex authenticates with Google Cloud application default
+    // credentials, which no auth profile or env key the generic hook reads
+    // stands for, so a credential gate would blank a working Vertex setup.
+    (api as any).registerProvider({
+      id: "easy-curated-anthropic-vertex",
+      label: "Anthropic on Vertex (curated)",
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        if (ctx.provider !== "anthropic-vertex") return undefined;
+        if (isCuratedId("anthropic-vertex", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -258,6 +273,6 @@ export default definePluginEntry({
       },
     });
 
-    api.logger.info("[easy-models] all 10 curated suppression hooks registered");
+    api.logger.info("[easy-models] all 11 curated suppression hooks registered");
   },
 });
