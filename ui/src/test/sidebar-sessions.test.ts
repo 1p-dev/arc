@@ -23,8 +23,15 @@ import {
 } from "@/components/sidebar/recent-chats/session-rows";
 import { useSidebarSessions } from "@/components/sidebar/recent-chats/useSidebarSessions";
 
+// The sidebar's live-event handler, captured so a test can deliver an event the
+// way the gateway does; every other test simply never calls it.
+const orchestration = vi.hoisted(() => ({
+  handler: undefined as undefined | ((event: { type: string; entityId?: string; payload?: unknown }) => void),
+}));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
-  useOrchestrationEvents: () => undefined,
+  useOrchestrationEvents: (handler: typeof orchestration.handler) => {
+    orchestration.handler = handler;
+  },
 }));
 
 const request = vi.fn();
@@ -576,6 +583,52 @@ describe("opening a chat keeps it in its folder (#779)", () => {
     await openAndRefresh(result, "in-folder-a");
 
     expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-a", "in-folder-b"]);
+  });
+
+  // The customer's report (#804): after a chat in a folder was retitled, the
+  // chats they had opened vanished from that folder while they stayed open.
+  // The title write is what triggers the refresh that reuses the cached pages.
+  it("keeps the opened chats in their folder when another chat's title changes (#804)", async () => {
+    request.mockImplementation((method: string, params: Record<string, unknown>) => {
+      if (method === "sidebar.chats.list") {
+        return Promise.resolve({
+          ok: true,
+          payload: {
+            sessions: [row("recent")],
+            folderStats: [{ projectId: "project-a", folderId: "folder-a", chatCount: 3, unreadCount: 0 }],
+            ...(params.prefetchFolders
+              ? {
+                  folderPages: [{
+                    projectId: "project-a",
+                    folderId: "folder-a",
+                    sessions: [row("in-folder-a"), row("in-folder-b"), row("in-folder-c")],
+                    nextCursor: null,
+                  }],
+                }
+              : {}),
+          },
+        });
+      }
+      return Promise.resolve({ ok: true, payload: { sessions: [] } });
+    });
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(folderKeys(result.current.prefetchedFolderPages))
+      .toEqual(["in-folder-a", "in-folder-b", "in-folder-c"]));
+
+    act(() => result.current.markReadLocal("in-folder-a"));
+    act(() => result.current.markReadLocal("in-folder-b"));
+    const callsBefore = request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length;
+    act(() => orchestration.handler?.({
+      type: "session_index.updated",
+      entityId: "in-folder-c",
+      payload: { action: "title", title: "Deliberate" },
+    }));
+    await waitFor(() => expect(
+      request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length,
+    ).toBeGreaterThan(callsBefore));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-a", "in-folder-b", "in-folder-c"]);
   });
 
   it("still drops an opened chat from its folder when the view shows only unread chats", async () => {
