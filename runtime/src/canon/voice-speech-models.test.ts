@@ -104,8 +104,8 @@ describe("one owner", () => {
         ?.split(",")
         .map((item) => item.trim().replace(/^"|"$/g, ""))
         .filter(Boolean)
-        .sort(),
-    ).toEqual([...OPENAI_REALTIME_VOICE_MODELS.serverVadTranscription].sort());
+        .toSorted(),
+    ).toEqual([...OPENAI_REALTIME_VOICE_MODELS.serverVadTranscription].toSorted());
   });
 
   it("the Voice settings page falls back to the same OpenAI transcription model", () => {
