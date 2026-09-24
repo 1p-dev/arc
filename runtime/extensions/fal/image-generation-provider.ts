@@ -1,8 +1,8 @@
+import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
 import type { GeneratedImageAsset, ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
 import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
 
 const DEFAULT_FAL_BASE_URL = "https://fal.run";
-const DEFAULT_FAL_IMAGE_MODEL = "fal-ai/flux/dev";
 const DEFAULT_FAL_EDIT_SUBPATH = "image-to-image";
 const DEFAULT_OUTPUT_FORMAT = "png";
 const FAL_SUPPORTED_SIZES = ["1024x1024", "1024x1536", "1536x1024", "1024x1792", "1792x1024"] as const;
@@ -25,8 +25,28 @@ function resolveFalBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["
   return (direct || DEFAULT_FAL_BASE_URL).replace(/\/+$/u, "");
 }
 
+// fal's image models are the catalogue's fal rows with image "native", read
+// when asked, never at import; the first leads. A reference-image edit goes to
+// the same model's image-to-image path.
+function falImageModels(): string[] {
+  return curatedImageModelIdsForProvider("fal");
+}
+
+/** The model a request goes to: the one it names (as the catalogue's current id), else the catalogue's first fal image row. */
+function falRequestImageModel(requested: string | undefined): string {
+  const trimmed = requested?.trim();
+  if (trimmed) {
+    return curatedDispatchModelId("fal", trimmed);
+  }
+  const first = falImageModels()[0];
+  if (!first) {
+    throw new Error("The model catalogue has no fal image-generation model");
+  }
+  return first;
+}
+
 function ensureFalModelPath(model: string | undefined, hasInputImages: boolean): string {
-  const trimmed = model?.trim() || DEFAULT_FAL_IMAGE_MODEL;
+  const trimmed = falRequestImageModel(model);
   if (!hasInputImages) {
     return trimmed;
   }
@@ -169,8 +189,12 @@ export function buildFalImageGenerationProvider(): ImageGenerationProvider {
   return {
     id: "fal",
     label: "fal",
-    defaultModel: DEFAULT_FAL_IMAGE_MODEL,
-    models: [DEFAULT_FAL_IMAGE_MODEL, `${DEFAULT_FAL_IMAGE_MODEL}/${DEFAULT_FAL_EDIT_SUBPATH}`],
+    get defaultModel() {
+      return falImageModels()[0];
+    },
+    get models() {
+      return falImageModels().flatMap((id) => [id, `${id}/${DEFAULT_FAL_EDIT_SUBPATH}`]);
+    },
     capabilities: {
       generate: {
         maxCount: 4,

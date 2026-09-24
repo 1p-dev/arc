@@ -1,6 +1,13 @@
 import * as providerAuth from "easy/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { buildFalImageGenerationProvider } from "./image-generation-provider.js";
+
+// fal's image model is its catalogue row, found by what it is.
+const FAL_MODEL = realCatalogue.where(
+  "a fal image-generation row",
+  (row) => row.provider === "fal" && row.capabilities?.image === "native",
+).id;
 
 function expectFalJsonPost(
   fetchMock: ReturnType<typeof vi.fn>,
@@ -30,6 +37,41 @@ function expectFalJsonPost(
 describe("fal image-generation provider", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("offers the catalogue's fal image rows, each with its edit path, the first as the default", () => {
+    const provider = buildFalImageGenerationProvider();
+    expect(provider.defaultModel).toBe(FAL_MODEL);
+    expect(provider.models).toEqual(expect.arrayContaining([FAL_MODEL, `${FAL_MODEL}/image-to-image`]));
+  });
+
+  it("sends a request that names no model to the catalogue's fal image row", async () => {
+    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
+      apiKey: "fal-test-key",
+      source: "env",
+      mode: "api-key",
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ images: [{ url: "https://v3.fal.media/files/example/generated.png" }] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: new Headers({ "content-type": "image/png" }),
+        arrayBuffer: async () => Buffer.from("png-data"),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await buildFalImageGenerationProvider().generateImage({
+      provider: "fal",
+      model: "",
+      prompt: "draw a cat",
+      cfg: {},
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`https://fal.run/${FAL_MODEL}`);
   });
 
   it("generates image buffers from the fal sync API", async () => {
@@ -62,7 +104,7 @@ describe("fal image-generation provider", () => {
     const provider = buildFalImageGenerationProvider();
     const result = await provider.generateImage({
       provider: "fal",
-      model: "fal-ai/flux/dev",
+      model: FAL_MODEL,
       prompt: "draw a cat",
       cfg: {},
       count: 2,
@@ -71,7 +113,7 @@ describe("fal image-generation provider", () => {
 
     expectFalJsonPost(fetchMock, {
       call: 1,
-      url: "https://fal.run/fal-ai/flux/dev",
+      url: `https://fal.run/${FAL_MODEL}`,
       body: {
         prompt: "draw a cat",
         image_size: { width: 1536, height: 1024 },
@@ -88,7 +130,7 @@ describe("fal image-generation provider", () => {
           fileName: "image-1.png",
         },
       ],
-      model: "fal-ai/flux/dev",
+      model: FAL_MODEL,
       metadata: { prompt: "draw a cat" },
     });
   });
@@ -117,7 +159,7 @@ describe("fal image-generation provider", () => {
     const provider = buildFalImageGenerationProvider();
     await provider.generateImage({
       provider: "fal",
-      model: "fal-ai/flux/dev",
+      model: FAL_MODEL,
       prompt: "turn this into a noir poster",
       cfg: {},
       resolution: "2K",
@@ -132,7 +174,7 @@ describe("fal image-generation provider", () => {
 
     expectFalJsonPost(fetchMock, {
       call: 1,
-      url: "https://fal.run/fal-ai/flux/dev/image-to-image",
+      url: `https://fal.run/${FAL_MODEL}/image-to-image`,
       body: {
         prompt: "turn this into a noir poster",
         image_size: { width: 2048, height: 2048 },
@@ -167,7 +209,7 @@ describe("fal image-generation provider", () => {
     const provider = buildFalImageGenerationProvider();
     await provider.generateImage({
       provider: "fal",
-      model: "fal-ai/flux/dev",
+      model: FAL_MODEL,
       prompt: "wide cinematic shot",
       cfg: {},
       aspectRatio: "16:9",
@@ -175,7 +217,7 @@ describe("fal image-generation provider", () => {
 
     expectFalJsonPost(fetchMock, {
       call: 1,
-      url: "https://fal.run/fal-ai/flux/dev",
+      url: `https://fal.run/${FAL_MODEL}`,
       body: {
         prompt: "wide cinematic shot",
         image_size: "landscape_16_9",
@@ -209,7 +251,7 @@ describe("fal image-generation provider", () => {
     const provider = buildFalImageGenerationProvider();
     await provider.generateImage({
       provider: "fal",
-      model: "fal-ai/flux/dev",
+      model: FAL_MODEL,
       prompt: "portrait poster",
       cfg: {},
       resolution: "2K",
@@ -218,7 +260,7 @@ describe("fal image-generation provider", () => {
 
     expectFalJsonPost(fetchMock, {
       call: 1,
-      url: "https://fal.run/fal-ai/flux/dev",
+      url: `https://fal.run/${FAL_MODEL}`,
       body: {
         prompt: "portrait poster",
         image_size: { width: 1152, height: 2048 },
@@ -239,7 +281,7 @@ describe("fal image-generation provider", () => {
     await expect(
       provider.generateImage({
         provider: "fal",
-        model: "fal-ai/flux/dev",
+        model: FAL_MODEL,
         prompt: "combine these",
         cfg: {},
         inputImages: [
@@ -261,7 +303,7 @@ describe("fal image-generation provider", () => {
     await expect(
       provider.generateImage({
         provider: "fal",
-        model: "fal-ai/flux/dev",
+        model: FAL_MODEL,
         prompt: "make it widescreen",
         cfg: {},
         aspectRatio: "16:9",

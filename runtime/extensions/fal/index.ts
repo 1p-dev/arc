@@ -1,7 +1,7 @@
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
 import { buildFalImageGenerationProvider } from "./image-generation-provider.js";
-import { applyFalConfig, FAL_DEFAULT_IMAGE_MODEL_REF } from "./onboard.js";
+import { applyFalConfig, falDefaultImageModelRef } from "./onboard.js";
 
 const PROVIDER_ID = "fal";
 
@@ -25,7 +25,7 @@ export default definePluginEntry({
           flagName: "--fal-api-key",
           envVar: "FAL_KEY",
           promptMessage: "Enter fal API key",
-          defaultModel: FAL_DEFAULT_IMAGE_MODEL_REF,
+          defaultModel: falDefaultImageModelRef,
           expectedProviders: ["fal"],
           applyConfig: (cfg) => applyFalConfig(cfg),
           wizard: {
