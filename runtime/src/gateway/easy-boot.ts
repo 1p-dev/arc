@@ -42,6 +42,7 @@ import { ensureOrchestrationSkills } from "../agents/skills/sync.js";
 import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
 import { resolveEasyConfigPath, resolveEasyStateDir, easyWorkspaceStatePath } from "../canon/paths.js";
 import { confirmCatalogueCacheOnce } from "../catalog/catalogue-cache.js";
+import { startGatewayModelCatalogueRefresh } from "../catalog/catalogue-gateway.js";
 import { sessionIndexReconcileProjectMirror } from "../chat-catalog/session-index.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import type { EasyConfig } from "../config/types.easy.js";
@@ -115,6 +116,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
   // Synchronous and never fatal: a missing or bad cache is re-seeded from this
   // build's catalogue (src/catalog/catalogue-cache.ts).
   bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
+  // Then check the published catalogue in the background, now and every 30
+  // minutes; a newer verified one replaces it without a restart.
+  startGatewayModelCatalogueRefresh(log);
 
   startVaultBrokerControl({
     logger: log,

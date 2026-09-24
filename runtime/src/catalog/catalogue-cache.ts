@@ -226,6 +226,11 @@ export function writeCatalogueCache(
   }
 }
 
+/** Records the ETag the cached index was served with (the index itself is unchanged). */
+export function writeCatalogueCacheEtag(dir: string, etag: string): void {
+  writeFileAtomicSync(path.join(dir, CATALOGUE_ETAG_FILE), etag);
+}
+
 /** The ETag the cached index was served with, when there is one. */
 export function readCatalogueCacheEtag(dir: string): string | undefined {
   try {

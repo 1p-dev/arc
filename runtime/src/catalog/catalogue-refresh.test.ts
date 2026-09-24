@@ -1,0 +1,327 @@
+import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CATALOGUE_ETAG_FILE,
+  CATALOGUE_INDEX_FILE,
+  catalogueCacheProviderFile,
+  confirmCatalogueCache,
+} from "./catalogue-cache.js";
+import { buildPublishedCatalogue, canonicalJson, type IndexSource } from "./catalogue-format.js";
+import {
+  bundledCatalogue,
+  bundledCatalogueDir,
+  currentCatalogue,
+  readCatalogueSources,
+  replaceCatalogue,
+} from "./catalogue-holder.js";
+import {
+  checkForCatalogueUpdate,
+  isModelCatalogueRefreshEnabled,
+  MODEL_CATALOGUE_REFRESH_ENV,
+  type ModelCatalogueChange,
+  onModelCatalogueChanged,
+  type RefreshDeps,
+  startCatalogueRefresher,
+} from "./catalogue-refresh.js";
+import { isCuratedModel } from "./curated-models.js";
+
+const INDEX_URL = "https://catalogue.test/models/index.json";
+
+type Sources = { index: IndexSource; files: Map<string, unknown> };
+
+function sourcesAt(revision: number): Sources {
+  const sources = readCatalogueSources(bundledCatalogueDir());
+  return { ...sources, index: { ...sources.index, revision } };
+}
+
+/** Drops one row nothing depends on from `provider` (or the first provider that has one); returns the row id. */
+function dropRow(sources: Sources, only?: string): { provider: string; id: string } {
+  for (const provider of only ? [only] : sources.index.providers) {
+    const file = sources.files.get(provider) as {
+      models: Array<{ id: string; recommended?: boolean }>;
+      superseded: Record<string, string>;
+    };
+    const successors = new Set(Object.values(file.superseded));
+    const row = file.models.find((candidate) => candidate.recommended !== true && !successors.has(candidate.id));
+    if (row) {
+      sources.files.set(provider, { ...file, models: file.models.filter((candidate) => candidate !== row) });
+      return { provider, id: row.id };
+    }
+  }
+  throw new Error("no droppable row");
+}
+
+/** Drops a row from the first provider after `not` that has one to drop. */
+function dropRowFromAnotherProvider(sources: Sources, not: string): { provider: string; id: string } {
+  for (const provider of sources.index.providers.filter((id) => id !== not)) {
+    try {
+      return dropRow(sources, provider);
+    } catch {
+      // This provider has no row nothing depends on; try the next.
+    }
+  }
+  throw new Error("no second droppable row");
+}
+
+/** A published site, served by a fake fetch that records every request. */
+class FakeSite {
+  files = new Map<string, { status: number; body: string; etag?: string }>();
+  requests: Array<{ url: string; ifNoneMatch?: string }> = [];
+  constructor(private readonly privateKey: KeyObject) {}
+
+  publish(sources: Sources, etag = `"rev-${sources.index.revision}"`): ReturnType<typeof buildPublishedCatalogue> {
+    const published = buildPublishedCatalogue(sources.index, sources.files);
+    this.files.clear();
+    this.files.set(INDEX_URL, { status: 200, body: published.indexBytes, etag });
+    this.files.set(`${INDEX_URL}.sig`, {
+      status: 200,
+      body: `${sign(null, Buffer.from(published.indexBytes, "utf8"), this.privateKey).toString("base64")}\n`,
+    });
+    for (const provider of published.providers) {
+      this.files.set(new URL(provider.url, INDEX_URL).toString(), { status: 200, body: provider.bytes });
+    }
+    return published;
+  }
+
+  fetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const headers = new Headers(init?.headers);
+    const ifNoneMatch = headers.get("if-none-match") ?? undefined;
+    this.requests.push({ url, ifNoneMatch });
+    const file = this.files.get(url);
+    if (!file) {
+      return new Response("not found", { status: 404 });
+    }
+    if (ifNoneMatch && file.etag === ifNoneMatch) {
+      return new Response(null, { status: 304, headers: { etag: file.etag } });
+    }
+    return new Response(file.body, { status: file.status, headers: file.etag ? { etag: file.etag } : {} });
+  };
+
+  providerUrls(): string[] {
+    return this.requests.map((request) => request.url).filter((url) => url !== INDEX_URL && !url.endsWith(".sig"));
+  }
+}
+
+let dir: string;
+let keys: { privateKey: KeyObject; publicKey: KeyObject };
+let site: FakeSite;
+let events: ModelCatalogueChange[];
+let unsubscribe: () => void;
+const log = { info: vi.fn(), warn: vi.fn() };
+
+function deps(): RefreshDeps {
+  return { fetch: site.fetch, indexUrl: INDEX_URL, dir, publicKey: keys.publicKey, bundled: bundledCatalogue() };
+}
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "catalogue-refresh-"));
+  keys = generateKeyPairSync("ed25519");
+  site = new FakeSite(keys.privateKey);
+  events = [];
+  unsubscribe = onModelCatalogueChanged((change) => events.push(change));
+  log.info.mockClear();
+  log.warn.mockClear();
+  // Boot: the cache is confirmed (here: seeded from this build), which is a load, not a change.
+  confirmCatalogueCache({ dir, publicKey: keys.publicKey });
+});
+
+afterEach(() => {
+  unsubscribe();
+  replaceCatalogue(bundledCatalogue());
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("the catalogue refresh", () => {
+  it("fires nothing at startup: the confirm and a re-seed are loads, not changes", () => {
+    expect(events).toEqual([]);
+    confirmCatalogueCache({ dir, publicKey: keys.publicKey });
+    expect(events).toEqual([]);
+  });
+
+  it("ends a check on a 304, with no event", async () => {
+    site.publish(sourcesAt(bundledCatalogue().revision));
+    // The published catalogue is the one in hand: its ETag is kept beside the cached index.
+    expect(await checkForCatalogueUpdate(deps(), log)).toEqual({
+      outcome: "unchanged",
+      revision: bundledCatalogue().revision,
+    });
+    expect(fs.readFileSync(path.join(dir, CATALOGUE_ETAG_FILE), "utf8")).toBe(`"rev-${bundledCatalogue().revision}"`);
+
+    site.requests = [];
+    expect(await checkForCatalogueUpdate(deps(), log)).toEqual({ outcome: "not-modified" });
+    expect(site.requests).toEqual([{ url: INDEX_URL, ifNoneMatch: `"rev-${bundledCatalogue().revision}"` }]);
+    expect(events).toEqual([]);
+  });
+
+  it("takes a revision above the one in hand and not one below", async () => {
+    const revision = bundledCatalogue().revision;
+    site.publish(sourcesAt(revision - 1));
+    expect(await checkForCatalogueUpdate(deps(), log)).toEqual({
+      outcome: "not-newer",
+      published: revision - 1,
+      inHand: revision,
+    });
+    expect(currentCatalogue()).toBe(bundledCatalogue());
+
+    const newer = sourcesAt(revision + 1);
+    dropRow(newer);
+    site.publish(newer);
+    const result = await checkForCatalogueUpdate(deps(), log);
+    expect(result.outcome).toBe("updated");
+    expect(currentCatalogue().revision).toBe(revision + 1);
+  });
+
+  it("fetches only the changed provider and fires exactly one event naming only it", async () => {
+    const newer = sourcesAt(bundledCatalogue().revision + 1);
+    const { provider, id } = dropRow(newer);
+    const published = site.publish(newer);
+
+    const result = await checkForCatalogueUpdate(deps(), log);
+
+    expect(result.outcome).toBe("updated");
+    const changedUrl = new URL(published.providers.find((entry) => entry.id === provider)!.url, INDEX_URL).toString();
+    expect(site.providerUrls()).toEqual([changedUrl]);
+    expect(events).toEqual([
+      {
+        revision: bundledCatalogue().revision + 1,
+        previousRevision: bundledCatalogue().revision,
+        providers: [provider],
+      },
+    ]);
+    expect(isCuratedModel(provider, id)).toBe(false);
+    // The cache now holds exactly what was published, and is what the next start confirms.
+    expect(fs.readFileSync(path.join(dir, CATALOGUE_INDEX_FILE), "utf8")).toBe(published.indexBytes);
+    replaceCatalogue(bundledCatalogue());
+    expect(confirmCatalogueCache({ dir, publicKey: keys.publicKey })).toEqual({
+      outcome: "cache",
+      revision: bundledCatalogue().revision + 1,
+    });
+    expect(events).toHaveLength(1);
+  });
+
+  it("counts a provider the index dropped as changed, and removes its cache file", async () => {
+    const newer = sourcesAt(bundledCatalogue().revision + 1);
+    const lost = newer.index.providers.at(-1)!;
+    newer.index = { ...newer.index, providers: newer.index.providers.filter((id) => id !== lost) };
+    site.publish(newer);
+
+    await checkForCatalogueUpdate(deps(), log);
+
+    expect(events).toEqual([
+      { revision: bundledCatalogue().revision + 1, previousRevision: bundledCatalogue().revision, providers: [lost] },
+    ]);
+    expect(site.providerUrls()).toEqual([]);
+    expect(fs.existsSync(path.join(dir, catalogueCacheProviderFile(lost)))).toBe(false);
+  });
+
+  it("swaps nothing, writes nothing and keeps no ETag when one provider fails; the next check takes it all", async () => {
+    const newer = sourcesAt(bundledCatalogue().revision + 1);
+    const first = dropRow(newer);
+    const second = dropRowFromAnotherProvider(newer, first.provider);
+    const published = site.publish(newer);
+    const failing = new URL(
+      published.providers.find((entry) => entry.id === second.provider)!.url,
+      INDEX_URL,
+    ).toString();
+    site.files.set(failing, { status: 500, body: "boom" });
+    const indexBefore = fs.readFileSync(path.join(dir, CATALOGUE_INDEX_FILE), "utf8");
+
+    const failed = await checkForCatalogueUpdate(deps(), log);
+
+    expect(failed).toMatchObject({ outcome: "failed" });
+    expect(failed.outcome === "failed" && failed.reason).toContain(second.provider);
+    expect(currentCatalogue()).toBe(bundledCatalogue());
+    expect(events).toEqual([]);
+    expect(fs.readFileSync(path.join(dir, CATALOGUE_INDEX_FILE), "utf8")).toBe(indexBefore);
+    expect(fs.existsSync(path.join(dir, CATALOGUE_ETAG_FILE))).toBe(false);
+    expect(fs.readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+
+    site.publish(newer);
+    site.requests = [];
+    expect((await checkForCatalogueUpdate(deps(), log)).outcome).toBe("updated");
+    expect(site.requests[0]?.ifNoneMatch).toBeUndefined();
+    expect(events).toHaveLength(1);
+    expect(events[0]?.providers.toSorted()).toEqual([first.provider, second.provider].toSorted());
+  });
+
+  it("refuses a download that does not match its hash, and an index signed by another key", async () => {
+    const newer = sourcesAt(bundledCatalogue().revision + 1);
+    const { provider } = dropRow(newer);
+    const published = site.publish(newer);
+    const url = new URL(published.providers.find((entry) => entry.id === provider)!.url, INDEX_URL).toString();
+    site.files.set(url, { status: 200, body: `${published.providers.find((entry) => entry.id === provider)!.bytes} ` });
+    const tampered = await checkForCatalogueUpdate(deps(), log);
+    expect(tampered.outcome === "refused" && tampered.reason).toContain("does not match the index's sha256");
+
+    const other = new FakeSite(generateKeyPairSync("ed25519").privateKey);
+    other.publish(newer);
+    const forged = await checkForCatalogueUpdate({ ...deps(), fetch: other.fetch }, log);
+    expect(forged).toEqual({ outcome: "refused", reason: "the index signature does not verify" });
+    expect(currentCatalogue()).toBe(bundledCatalogue());
+    expect(events).toEqual([]);
+  });
+
+  it("keeps the catalogue in hand on an index it cannot read, and logs that once", async () => {
+    const published = site.publish(sourcesAt(bundledCatalogue().revision + 1));
+    const indexBytes = canonicalJson({ ...published.index, schemaVersion: 2 });
+    site.files.set(INDEX_URL, { status: 200, body: indexBytes, etag: '"v2"' });
+    site.files.set(`${INDEX_URL}.sig`, {
+      status: 200,
+      body: sign(null, Buffer.from(indexBytes, "utf8"), keys.privateKey).toString("base64"),
+    });
+    const refresher = startCatalogueRefresher(deps(), log, { intervalMs: 60_000 });
+    try {
+      const first = await refresher.checkNow();
+      const second = await refresher.checkNow();
+      expect(first.outcome === "refused" && first.reason).toContain("schemaVersion 2");
+      expect(second.outcome).toBe("refused");
+      expect(log.warn).toHaveBeenCalledTimes(1);
+      expect(currentCatalogue()).toBe(bundledCatalogue());
+    } finally {
+      refresher.stop();
+    }
+  });
+
+  it("swaps a newer revision whose provider files are all unchanged without firing an event", async () => {
+    const newer = sourcesAt(bundledCatalogue().revision + 1);
+    newer.index = { ...newer.index, news: "Nothing moved; this revision only carries news." };
+    site.publish(newer);
+
+    const result = await checkForCatalogueUpdate(deps(), log);
+
+    expect(result).toMatchObject({ outcome: "updated", changedProviders: false });
+    expect(site.providerUrls()).toEqual([]);
+    expect(events).toEqual([]);
+    expect(currentCatalogue().news).toBe("Nothing moved; this revision only carries news.");
+  });
+
+  it("logs a failed fetch once, and never throws", async () => {
+    const refresher = startCatalogueRefresher(
+      { ...deps(), fetch: () => Promise.reject(new Error("network is down")) },
+      log,
+      { intervalMs: 60_000 },
+    );
+    try {
+      expect(await refresher.checkNow()).toEqual({ outcome: "failed", reason: "network is down" });
+      await refresher.checkNow();
+      expect(log.warn).toHaveBeenCalledTimes(1);
+      expect(log.warn.mock.calls[0]?.[0]).toContain("network is down");
+    } finally {
+      refresher.stop();
+    }
+  });
+});
+
+describe("the refresh switch", () => {
+  it("is off inside a test run unless turned on, and off anywhere it is turned off", () => {
+    expect(isModelCatalogueRefreshEnabled({ VITEST: "true" })).toBe(false);
+    expect(isModelCatalogueRefreshEnabled({ VITEST: "true", [MODEL_CATALOGUE_REFRESH_ENV]: "on" })).toBe(true);
+    expect(isModelCatalogueRefreshEnabled({})).toBe(true);
+    expect(isModelCatalogueRefreshEnabled({ [MODEL_CATALOGUE_REFRESH_ENV]: "off" })).toBe(false);
+    expect(isModelCatalogueRefreshEnabled({ [MODEL_CATALOGUE_REFRESH_ENV]: "0" })).toBe(false);
+  });
+});

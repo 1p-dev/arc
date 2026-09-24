@@ -1,0 +1,47 @@
+// The gateway's half of the model catalogue refresh: start the refresher, and
+// reload what depends on the catalogue when a refresh changes it.
+//
+// On a catalogue-changed event, once per event (none of these can scope to a
+// provider, so each reloads everything, once):
+//   - flushModelProviderCaches(): the flush the SIGUSR2 handler and
+//     `oc_flush_model_caches` run. It drops the model catalogue and every other
+//     model/provider cache, and tells connected pickers to refetch.
+//   - flushRouterCaches() + primeRouterCatalog(config): the router re-primes
+//     against the new catalogue; a changed catalogue signature runs the
+//     superseded-model migration of the routing store's chains.
+//   - checkAndFixModelRouting(): config pins in openclaw.json (and the keys of
+//     the model allowlists) move to their successors, as they do at boot.
+// A chat's own pinned model moves when its next turn reads it, as always.
+
+import { flushModelProviderCaches } from "../agents/model-provider-cache.js";
+import { flushRouterCaches, primeRouterCatalog } from "../agents/routing/router.js";
+import { resolveEasyStateDir } from "../canon/paths.js";
+import { loadConfig } from "../config/config.js";
+import { type ModelCatalogueChange, type RefreshLog, startModelCatalogueRefreshOnce } from "./catalogue-refresh.js";
+import { checkAndFixModelRouting } from "./model-routing-check.js";
+
+/** Reloads everything that reads the catalogue, after a refresh changed it. */
+export function reloadAfterModelCatalogueChange(change: ModelCatalogueChange, log: RefreshLog): void {
+  const flushed = flushModelProviderCaches();
+  flushRouterCaches();
+  if (flushed.failed.length > 0) {
+    log.warn(
+      `[model-catalogue] revision ${change.revision}: cache flush failed for ${flushed.failed.map((f) => f.cache).join(", ")}`,
+    );
+  }
+  void (async () => {
+    try {
+      await primeRouterCatalog(loadConfig());
+      await checkAndFixModelRouting({ stateDir: resolveEasyStateDir(), logger: log, apply: true });
+    } catch (err) {
+      log.warn(
+        `[model-catalogue] revision ${change.revision}: reload after the change failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  })();
+}
+
+/** Starts the gateway's catalogue refresh, once per process. Never blocks: the first check runs on a later tick. */
+export function startGatewayModelCatalogueRefresh(log: RefreshLog): void {
+  startModelCatalogueRefreshOnce(log, (change) => reloadAfterModelCatalogueChange(change, log));
+}
