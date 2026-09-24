@@ -12,14 +12,24 @@ import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
 // account generate images too.
 const XAI_DEFAULT_IMAGE_BASE_URL = "https://api.x.ai/v1";
 // The selectable models are the curated catalogue's xai rows tagged
-// `image: "native"` (src/catalog/curated-models.ts owns the ids, their order and
-// which one leads); reading them here keeps action="list" and the Images
-// selector on one list. grok-2-image-1212 is stale/legacy: it failed at call
-// time, which is what caused the silent fall-through to the configured default
-// (FLUX/Google) before the image_generate `allowFallback` change made
-// pinned-model failures report.
-const XAI_IMAGE_MODELS = curatedImageModelIdsForProvider("xai");
-const XAI_DEFAULT_IMAGE_MODEL = XAI_IMAGE_MODELS[0] ?? "grok-imagine-image-2.0";
+// `image: "native"` (the catalogue owns the ids, their order and which one
+// leads), read when asked so a refreshed catalogue reaches the next call; that
+// keeps action="list" and the Images selector on one list.
+function xaiImageModels(): string[] {
+  return curatedImageModelIdsForProvider("xai");
+}
+
+/** The model a request goes to: the one it names (as the catalogue's current id), else the catalogue's first xAI image row. */
+function xaiRequestImageModel(requested: string | undefined): string {
+  if (requested) {
+    return curatedDispatchModelId("xai", requested);
+  }
+  const first = xaiImageModels()[0];
+  if (!first) {
+    throw new Error("The model catalogue has no xAI image-generation model");
+  }
+  return first;
+}
 const XAI_SUPPORTED_ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "2:3", "3:2"] as const;
 
 type XaiImageApiResponse = {
@@ -62,8 +72,12 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
   return {
     id: "xai",
     label: "xAI",
-    defaultModel: XAI_DEFAULT_IMAGE_MODEL,
-    models: [...XAI_IMAGE_MODELS],
+    get defaultModel() {
+      return xaiImageModels()[0];
+    },
+    get models() {
+      return xaiImageModels();
+    },
     capabilities: {
       generate: {
         maxCount: 4,
@@ -98,6 +112,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
         throw new Error("xAI API key missing");
       }
 
+      const model = xaiRequestImageModel(req.model);
       const controller = new AbortController();
       const timeoutMs = req.timeoutMs;
       const timeout =
@@ -106,7 +121,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
           : undefined;
 
       const body: Record<string, unknown> = {
-        model: req.model ? curatedDispatchModelId("xai", req.model) : XAI_DEFAULT_IMAGE_MODEL,
+        model,
         prompt: req.prompt,
         n: Math.min(req.count ?? 1, 4),
         response_format: "b64_json",
@@ -154,7 +169,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
 
       return {
         images,
-        model: req.model ? curatedDispatchModelId("xai", req.model) : XAI_DEFAULT_IMAGE_MODEL,
+        model,
       };
     },
   };

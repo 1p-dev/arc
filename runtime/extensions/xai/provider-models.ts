@@ -9,17 +9,12 @@ import { resolveXaiCatalogEntry, XAI_BASE_URL } from "./model-definitions.js";
  */
 type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelCompat>[0];
 
-const XAI_MODERN_MODEL_PREFIXES = ["grok-3", "grok-4", "grok-code-fast"] as const;
-
-export function isModernXaiModel(modelId: string): boolean {
-  const lower = modelId.trim().toLowerCase();
-  if (!lower || lower.includes("multi-agent")) {
-    return false;
-  }
-  return XAI_MODERN_MODEL_PREFIXES.some((prefix) => lower.startsWith(prefix));
-}
-
-export function resolveXaiForwardCompatModel(params: {
+/**
+ * A runtime model for an xAI catalogue row the registry does not hold yet, on
+ * the configured endpoint. Any id that names no catalogue row resolves to
+ * nothing: the catalogue is xAI's only model source.
+ */
+export function resolveXaiCatalogueModel(params: {
   providerId: string;
   ctx: ProviderResolveDynamicModelContext;
 }): ProviderRuntimeModel | undefined {

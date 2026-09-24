@@ -13,7 +13,7 @@ import {
   applySyntheticProviderConfig,
   SYNTHETIC_DEFAULT_MODEL_REF,
 } from "../../extensions/synthetic/onboard.js";
-import { applyXaiConfig, applyXaiProviderConfig, XAI_DEFAULT_MODEL_REF } from "../../extensions/xai/onboard.js";
+import { applyXaiConfig, applyXaiProviderConfig } from "../../extensions/xai/onboard.js";
 import { applyZaiConfig, applyZaiProviderConfig, ZAI_DEFAULT_MODEL_REF } from "../../extensions/zai/onboard.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { SYNTHETIC_DEFAULT_MODEL_ID } from "../agents/synthetic-models.js";
@@ -524,18 +524,18 @@ describe("primary model defaults", () => {
 });
 
 describe("applyXaiConfig", () => {
-  it("adds xAI provider with correct settings", () => {
+  it("adds the xAI connection and makes the catalogue's recommended row the default", () => {
     const cfg = applyXaiConfig({});
     expect(cfg.models?.providers?.xai).toMatchObject({
       baseUrl: "https://api.x.ai/v1",
       api: "openai-completions",
     });
-    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(XAI_DEFAULT_MODEL_REF);
+    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(realCatalogue.recommended("xai").ref);
   });
 });
 
 describe("applyXaiProviderConfig", () => {
-  it("merges xAI models and keeps existing provider overrides", () => {
+  it("keeps existing provider overrides and copies no catalogue row into config", () => {
     const cfg = applyXaiProviderConfig(
       createLegacyProviderConfig({
         providerId: "xai",
@@ -548,15 +548,9 @@ describe("applyXaiProviderConfig", () => {
     expect(cfg.models?.providers?.xai?.baseUrl).toBe("https://api.x.ai/v1");
     expect(cfg.models?.providers?.xai?.api).toBe("openai-completions");
     expect(cfg.models?.providers?.xai?.apiKey).toBe("old-key");
-    expect(cfg.models?.providers?.xai?.models.map((m) => m.id)).toEqual(
-      expect.arrayContaining([
-        "custom-model",
-        "grok-4.7",
-        "grok-4.20-0309-reasoning",
-        "grok-4.20-0309-non-reasoning",
-        "grok-build-0.1",
-      ]),
-    );
+    // The catalogue is xAI's model source: an inline copy of a row would win
+    // resolution and freeze its price and window against every refresh.
+    expect(cfg.models?.providers?.xai?.models.map((m) => m.id)).toEqual(["custom-model"]);
   });
 });
 
@@ -611,7 +605,7 @@ describe("provider alias defaults", () => {
       },
       {
         applyConfig: () => applyXaiProviderConfig({}),
-        modelRef: XAI_DEFAULT_MODEL_REF,
+        modelRef: realCatalogue.recommended("xai").ref,
         alias: "Grok",
       },
       {

@@ -1,29 +1,40 @@
-import { createDefaultModelsPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
-import { XAI_BASE_URL, XAI_DEFAULT_MODEL_ID } from "./model-definitions.js";
-import { buildXaiCatalogModels } from "./model-definitions.js";
+import {
+  applyAgentDefaultModelPrimary,
+  applyProviderConfigWithDefaultModels,
+  withAgentModelAliases,
+  type EasyConfig,
+} from "easy/plugin-sdk/provider-onboard";
+import { XAI_BASE_URL, xaiDefaultModelRef } from "./model-definitions.js";
 
-export const XAI_DEFAULT_MODEL_REF = `xai/${XAI_DEFAULT_MODEL_ID}`;
+type XaiApi = "openai-completions" | "openai-responses";
 
-const xaiPresetAppliers = createDefaultModelsPresetAppliers<["openai-completions" | "openai-responses"]>({
-  primaryModelRef: XAI_DEFAULT_MODEL_REF,
-  resolveParams: (_cfg: EasyConfig, api) => ({
+// The connection only, never a copy of a catalogue row: an inline config row
+// wins resolution over the catalogue and would freeze its price and window
+// against every refresh (the boot routing check drops such copies).
+function applyXaiConnection(cfg: EasyConfig, api: XaiApi): EasyConfig {
+  const modelRef = xaiDefaultModelRef();
+  return applyProviderConfigWithDefaultModels(cfg, {
+    agentModels: modelRef
+      ? withAgentModelAliases(cfg.agents?.defaults?.models, [{ modelRef, alias: "Grok" }])
+      : { ...cfg.agents?.defaults?.models },
     providerId: "xai",
     api,
     baseUrl: XAI_BASE_URL,
-    defaultModels: buildXaiCatalogModels(),
-    defaultModelId: XAI_DEFAULT_MODEL_ID,
-    aliases: [{ modelRef: XAI_DEFAULT_MODEL_REF, alias: "Grok" }],
-  }),
-});
+    defaultModels: [],
+  });
+}
 
 export function applyXaiProviderConfig(cfg: EasyConfig): EasyConfig {
-  return xaiPresetAppliers.applyProviderConfig(cfg, "openai-completions");
+  return applyXaiConnection(cfg, "openai-completions");
 }
 
 export function applyXaiResponsesApiConfig(cfg: EasyConfig): EasyConfig {
-  return xaiPresetAppliers.applyProviderConfig(cfg, "openai-responses");
+  return applyXaiConnection(cfg, "openai-responses");
 }
 
+/** The connection, plus the catalogue's recommended xAI model as the agent default. */
 export function applyXaiConfig(cfg: EasyConfig): EasyConfig {
-  return xaiPresetAppliers.applyConfig(cfg, "openai-completions");
+  const next = applyXaiProviderConfig(cfg);
+  const modelRef = xaiDefaultModelRef();
+  return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

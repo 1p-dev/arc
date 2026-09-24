@@ -1,208 +1,73 @@
 import { describe, expect, it } from "vitest";
-import { buildXaiCatalogModels, resolveXaiCatalogEntry, XAI_DEFAULT_MODEL_ID } from "./model-definitions.js";
-import { isModernXaiModel, resolveXaiForwardCompatModel } from "./provider-models.js";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { buildXaiCatalogModels, resolveXaiCatalogEntry, xaiDefaultModelRef } from "./model-definitions.js";
+import { resolveXaiCatalogueModel } from "./provider-models.js";
+
+// The catalogue is xAI's only model source; every row here is found by what it is.
+const recommended = realCatalogue.recommended("xai");
+
+function resolveOnEmptyRegistry(modelId: string) {
+  return resolveXaiCatalogueModel({
+    providerId: "xai",
+    ctx: {
+      provider: "xai",
+      modelId,
+      modelRegistry: { find: () => null } as never,
+      providerConfig: {
+        api: "openai-completions",
+        baseUrl: "https://api.x.ai/v1",
+      },
+    },
+  });
+}
 
 describe("xai provider models", () => {
-  it("derives setup models and the default from the curated catalogue", () => {
-    expect(XAI_DEFAULT_MODEL_ID).toBe("grok-4.7");
+  it("sets up the catalogue's dispatchable xAI rows, leaving the API to the provider", () => {
+    const dispatchable = realCatalogue
+      .all()
+      .filter((model) => model.provider === "xai" && model.row.api !== undefined)
+      .map((model) => model.id);
     const models = buildXaiCatalogModels();
-    // Derived from the curated xai catalogue -- assert membership + the derived
-    // default, not the exact ordered roster, so a routine prune/add can't break
-    // it (router-testing "Model references in tests").
-    const ids = models.map((model) => model.id);
-    expect(ids).toEqual(
-      expect.arrayContaining([
-        "grok-4.7",
-        "grok-4.20-0309-reasoning",
-        "grok-4.20-0309-non-reasoning",
-        "grok-build-0.1",
-      ]),
-    );
-    expect(ids).toContain(XAI_DEFAULT_MODEL_ID);
-    expect(models.find((model) => model.id === XAI_DEFAULT_MODEL_ID)).toMatchObject({
+    expect(models.map((model) => model.id)).toEqual(dispatchable);
+    expect(models.every((model) => model.api === undefined)).toBe(true);
+    expect(models.find((model) => model.id === recommended.id)).toMatchObject({
       recommended: true,
-      capabilities: { agentic: "native", "tool-use": "native" },
-    });
-    expect(resolveXaiCatalogEntry("grok-4.7")).toMatchObject({
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: 500_000,
-      cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
+      contextWindow: recommended.row.contextWindow,
+      maxTokens: recommended.row.maxTokens,
+      cost: recommended.row.cost,
     });
   });
 
-  it("publishes the newer Grok fast and code models in the bundled catalog", () => {
-    expect(resolveXaiCatalogEntry("grok-4-1-fast")).toMatchObject({
-      id: "grok-4-1-fast",
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: 2_000_000,
-      maxTokens: 30_000,
-    });
-    expect(resolveXaiCatalogEntry("grok-code-fast-1")).toMatchObject({
-      id: "grok-code-fast-1",
-      reasoning: true,
-      contextWindow: 256_000,
-      maxTokens: 10_000,
-    });
+  it("defaults to the recommended row", () => {
+    expect(xaiDefaultModelRef()).toBe(recommended.ref);
   });
 
-  it("resolves grok-build-0.1 (curated coding model) so it dispatches", () => {
-    expect(resolveXaiCatalogEntry("grok-build-0.1")).toMatchObject({
-      id: "grok-build-0.1",
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: 256_000,
-      maxTokens: 64_000,
-      cost: { input: 1, output: 2, cacheRead: 0.2, cacheWrite: 0 },
-    });
+  it("resolves a row by its id, in any case", () => {
+    // Other ids resolve through the same catalogue read (curatedCanonicalModelId),
+    // tested with the naming readers; xAI's rows list none today.
+    expect(resolveXaiCatalogEntry(recommended.id)?.id).toBe(recommended.id);
+    expect(resolveXaiCatalogEntry(` ${recommended.id.toUpperCase()} `)?.id).toBe(recommended.id);
   });
 
-  it("publishes the exact Grok 4.20 ids served by the API", () => {
-    expect(resolveXaiCatalogEntry("grok-4.20-0309-reasoning")).toMatchObject({
-      reasoning: true,
-      contextWindow: 1_000_000,
-      cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
-    });
-    expect(resolveXaiCatalogEntry("grok-4.20-0309-non-reasoning")).toMatchObject({
-      reasoning: false,
-      contextWindow: 1_000_000,
-    });
+  it("resolves no id the catalogue does not name as a row", () => {
+    expect(resolveXaiCatalogEntry(realCatalogue.superseded("xai").id)).toBeUndefined();
+    expect(resolveXaiCatalogEntry("not-an-xai-model")).toBeUndefined();
   });
 
-  it("publishes Grok 4.20 reasoning and non-reasoning models", () => {
-    expect(resolveXaiCatalogEntry("grok-4.20-beta-latest-reasoning")).toMatchObject({
-      id: "grok-4.20-beta-latest-reasoning",
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: 2_000_000,
-    });
-    expect(resolveXaiCatalogEntry("grok-4.20-beta-latest-non-reasoning")).toMatchObject({
-      id: "grok-4.20-beta-latest-non-reasoning",
-      reasoning: false,
-      contextWindow: 2_000_000,
-    });
-  });
-
-  it("keeps older Grok aliases resolving with current limits", () => {
-    expect(resolveXaiCatalogEntry("grok-4-1-fast-reasoning")).toMatchObject({
-      id: "grok-4-1-fast-reasoning",
-      reasoning: true,
-      contextWindow: 2_000_000,
-      maxTokens: 30_000,
-    });
-    expect(resolveXaiCatalogEntry("grok-4.20-reasoning")).toMatchObject({
-      id: "grok-4.20-reasoning",
-      reasoning: true,
-      contextWindow: 2_000_000,
-      maxTokens: 30_000,
-    });
-  });
-
-  it("publishes the remaining Grok 3 family that Pi still carries", () => {
-    expect(resolveXaiCatalogEntry("grok-3-mini-fast")).toMatchObject({
-      id: "grok-3-mini-fast",
-      reasoning: true,
-      contextWindow: 131_072,
-      maxTokens: 8_192,
-    });
-    expect(resolveXaiCatalogEntry("grok-3-fast")).toMatchObject({
-      id: "grok-3-fast",
-      reasoning: false,
-      contextWindow: 131_072,
-      maxTokens: 8_192,
-    });
-  });
-
-  it("marks current Grok families as modern while excluding multi-agent ids", () => {
-    expect(isModernXaiModel("grok-4.20-beta-latest-reasoning")).toBe(true);
-    expect(isModernXaiModel("grok-code-fast-1")).toBe(true);
-    expect(isModernXaiModel("grok-3-mini-fast")).toBe(true);
-    expect(isModernXaiModel("grok-4.20-multi-agent-experimental-beta-0304")).toBe(false);
-  });
-
-  it("builds forward-compatible runtime models for newer Grok ids", () => {
-    const grok41 = resolveXaiForwardCompatModel({
-      providerId: "xai",
-      ctx: {
-        provider: "xai",
-        modelId: "grok-4-1-fast",
-        modelRegistry: { find: () => null } as never,
-        providerConfig: {
-          api: "openai-completions",
-          baseUrl: "https://api.x.ai/v1",
-        },
-      },
-    });
-    const grok420 = resolveXaiForwardCompatModel({
-      providerId: "xai",
-      ctx: {
-        provider: "xai",
-        modelId: "grok-4.20-beta-latest-reasoning",
-        modelRegistry: { find: () => null } as never,
-        providerConfig: {
-          api: "openai-completions",
-          baseUrl: "https://api.x.ai/v1",
-        },
-      },
-    });
-    const grok3Mini = resolveXaiForwardCompatModel({
-      providerId: "xai",
-      ctx: {
-        provider: "xai",
-        modelId: "grok-3-mini-fast",
-        modelRegistry: { find: () => null } as never,
-        providerConfig: {
-          api: "openai-completions",
-          baseUrl: "https://api.x.ai/v1",
-        },
-      },
-    });
-
-    expect(grok41).toMatchObject({
+  it("builds a runtime model for a catalogue row the registry does not hold, on the configured endpoint", () => {
+    expect(resolveOnEmptyRegistry(recommended.id)).toMatchObject({
       provider: "xai",
-      id: "grok-4-1-fast",
+      id: recommended.id,
       api: "openai-completions",
       baseUrl: "https://api.x.ai/v1",
-      reasoning: true,
-      contextWindow: 2_000_000,
-      maxTokens: 30_000,
-    });
-    expect(grok420).toMatchObject({
-      provider: "xai",
-      id: "grok-4.20-beta-latest-reasoning",
-      api: "openai-completions",
-      baseUrl: "https://api.x.ai/v1",
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: 2_000_000,
-      maxTokens: 30_000,
-    });
-    expect(grok3Mini).toMatchObject({
-      provider: "xai",
-      id: "grok-3-mini-fast",
-      api: "openai-completions",
-      baseUrl: "https://api.x.ai/v1",
-      reasoning: true,
-      contextWindow: 131_072,
-      maxTokens: 8_192,
+      reasoning: recommended.row.reasoning,
+      contextWindow: recommended.row.contextWindow,
+      maxTokens: recommended.row.maxTokens,
     });
   });
 
-  it("refuses the unsupported multi-agent endpoint ids", () => {
-    const model = resolveXaiForwardCompatModel({
-      providerId: "xai",
-      ctx: {
-        provider: "xai",
-        modelId: "grok-4.20-multi-agent-experimental-beta-0304",
-        modelRegistry: { find: () => null } as never,
-        providerConfig: {
-          api: "openai-completions",
-          baseUrl: "https://api.x.ai/v1",
-        },
-      },
-    });
-
-    expect(model).toBeUndefined();
+  it("builds nothing for an id that is not a catalogue row", () => {
+    expect(resolveOnEmptyRegistry(realCatalogue.superseded("xai").id)).toBeUndefined();
+    expect(resolveOnEmptyRegistry("not-an-xai-model")).toBeUndefined();
   });
 });

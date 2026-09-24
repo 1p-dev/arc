@@ -2,9 +2,10 @@ import type { ProviderRuntimeModel } from "easy/plugin-sdk/core";
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
 import { applyXaiModelCompat } from "easy/plugin-sdk/provider-models";
 import { createToolStreamWrapper } from "easy/plugin-sdk/provider-stream";
-import { applyXaiConfig, XAI_DEFAULT_MODEL_REF } from "./onboard.js";
+import { xaiDefaultModelRef } from "./model-definitions.js";
+import { applyXaiConfig } from "./onboard.js";
 import { buildXaiProvider } from "./provider-catalog.js";
-import { isModernXaiModel, resolveXaiForwardCompatModel } from "./provider-models.js";
+import { resolveXaiCatalogueModel } from "./provider-models.js";
 import { createXaiToolCallArgumentDecodingWrapper, createXaiToolPayloadCompatibilityWrapper } from "./stream.js";
 import { refreshXaiOAuthCredential } from "./xai-oauth.js";
 
@@ -34,7 +35,7 @@ export default defineSingleProviderPluginEntry({
         flagName: "--xai-api-key",
         envVar: "XAI_API_KEY",
         promptMessage: "Enter xAI API key",
-        defaultModel: XAI_DEFAULT_MODEL_REF,
+        defaultModel: xaiDefaultModelRef,
         applyConfig: (cfg) => applyXaiConfig(cfg),
         wizard: {
           groupLabel: "xAI (Grok)",
@@ -59,12 +60,12 @@ export default defineSingleProviderPluginEntry({
         ctx.extraParams?.tool_stream !== false,
       ),
     normalizeResolvedModel: ({ model }) => applyXaiModelCompat(model as XaiCompatModel),
-    resolveDynamicModel: (ctx) => resolveXaiForwardCompatModel({ providerId: PROVIDER_ID, ctx }),
+    // A catalogue row the registry does not hold yet; any other id resolves to nothing.
+    resolveDynamicModel: (ctx) => resolveXaiCatalogueModel({ providerId: PROVIDER_ID, ctx }),
     // Renew an expired xAI OAuth access token from its refresh token. The Easy
     // UI obtains the initial token via the plugin's onboard.oauth flow; core
     // auth-profile code calls this when the stored access token has expired.
     refreshOAuth: refreshXaiOAuthCredential,
-    isModernModelRef: ({ modelId }) => isModernXaiModel(modelId),
   },
   // No register() hook: Easy intentionally does not expose xAI's metered
   // server-side tools (Grok web search, x_search, code_execution). Chat runs on
