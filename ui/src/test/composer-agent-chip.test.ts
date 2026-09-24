@@ -39,7 +39,7 @@ describe("composer agent chip", () => {
     const index = readFileSync("src/pages/Index.tsx", "utf8");
     expect(index).toContain("composerAgentChip({ scoped: agents, selectedIndex, chatAgent })");
     expect(index).toContain("const isSelected = agent.id === currentId;");
-    expect(index).toMatch(/<AgentSelector agents=\{agents\} selectedIndex=\{safeIndex\} chatAgent=\{chatAgent\}/);
+    expect(index).toMatch(/<AgentSelector agents=\{agents\} selectedIndex=\{pickerIndex\} chatAgent=\{chatAgent\}/);
     expect(index).not.toContain("const selected = agents[selectedIndex];");
   });
 });
