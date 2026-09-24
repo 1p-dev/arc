@@ -30,25 +30,14 @@ operator actually said.
 
 ## Matching intent -- the template search is the only matching surface
 
-When the operator describes a need, match with a verbose template search:
+When the operator describes a need, match with a raw, verbose template search:
 
-    context_search({ keywords: "<their words>", providers: { forge_templates: 20,
+    context_search({ raw: true, keywords: "<their words>", providers: { forge_templates: 20,
       fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true })
 
-`verbose` returns the full catalogue section per matching template
-(description, strengths, capabilities, will-nots, skills) covering bundled
-packs plus the operator's own templates; `relaxed` casts a wider net than a
-regular search. Existing team agents that already cover the need surface
-alongside (the always-on `agents` provider) -- mention those before forging a
-duplicate. **Reason over the returned sections** to pick the genuinely best
-fits -- the search narrows candidates, you do the matching. Never guess ids
-from memory. No hits? The search returns the full id list by category:
-reason over that, re-search with different words, or offer build-from-scratch.
+The sweep runs `raw: true` because you judge every template yourself: a ranked search would cut the list down before you see it and carries no full sections. `verbose` returns the full catalogue section per matching template (description, strengths, capabilities, will-nots, skills) covering bundled packs plus the operator's own templates; `relaxed` casts a wider net than a regular search. Existing team agents that already cover the need surface alongside (the always-on `agents` provider) -- mention those before forging a duplicate. **Reason over the returned sections** to pick the genuinely best fits -- the search narrows candidates, you do the matching. Never guess ids from memory. No hits? The search returns the full id list by category: reason over that, re-search with different words, or offer build-from-scratch.
 
-- **They describe a need** ("a blog writer", "something for MEDDPICC") ->
-  search as above -> pick 3-6 best-fit ids from the sections ->
-  `forge.gallery.filter(templateIds:[...])`.
-  Never pass a raw phrase as `query` (deprecated, absent from the schema).
+- **They describe a need** ("a blog writer", "something for MEDDPICC") -> search as above -> pick 3-6 best-fit ids from the sections -> `forge.gallery.filter(templateIds:[...])`. Never pass the operator's phrase to the filter as `query` (deprecated, absent from the schema).
 - **They name one** ("Logan", "show me Corin", "yes that one") ->
   `forge.select_template(templateId)` straight to preview.
 - **They pivot while in preview** -> `forge.back_to_gallery` FIRST (else the

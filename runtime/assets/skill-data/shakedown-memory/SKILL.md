@@ -58,6 +58,8 @@ F.5 and F.6 are the same invariant seen from two directions, and it is the one t
 
 Search failures come in two shapes, and they need different probes: search that finds nothing, and search that finds too much.
 
+Run the `context_search` probes S.1 to S.8 with `raw: true`. They test retrieval and source scope, and the ranker would hide both: a dropped row reads exactly like a miss. S.10 is the one probe of ranking itself.
+
 | # | Probe | Observe |
 |---|---|---|
 | S.1 | Plant a distinctive phrase in the scratch project, then `context_search` for it | the planted item is returned |
@@ -69,6 +71,7 @@ Search failures come in two shapes, and they need different probes: search that 
 | S.7 | `context_search` with no `sources`, run as **two agents in the same project** who each own a Memory Space | each agent's own Space comes FIRST, and neither agent's set contains the other's Space |
 | S.8 | The same pair, one of them pinning the other's Space in `sources` | still allowed: automatic fan-out narrows by ownership, an explicit pin does not |
 | S.9 | Write a `SKILL.md` with a distinctive name INSIDE `<agent workspace>/skills/` and a second one at depth 1 outside it, then `skills_search` for the name and `skills_load` both within the same minute (before the five-minute sweep) | search lists both with source `workspace`; both loads return the body; only the outside one carries the "sits outside `skills/`" note, and the path in that note has the same spelling as the source line; a load of a name that exists nowhere lists the paths it read, in order, and offers only other names. Remove both folders after |
+| S.10 | A ranked `context_search`: a `brief` that names the planted item's subject and asks for notes, with a `query` that reaches it; then the same call with the `brief` removed | the header names the ranker and the planted item is listed with a probability; the call without `brief` is refused and shows both call shapes |
 
 S.2 is the security half of this lane. A leak there is more serious than a miss in S.1, so report it that way.
 
@@ -79,7 +82,7 @@ S.7 and S.8 are the other half of that boundary, and the one that actually broke
 Three things make S.7 readable:
 
 - **Pick the pair in one project.** Two agents in different projects are excluded from each other by membership, so the reading says nothing about ownership; the tell is a refused pin naming both projects. Neither may be sandboxed -- `context_search` is not reachable from a jail (`sandbox_boundary`), whose transport is `sandbox_memory_search`.
-- **Read the set from `No matches:`.** Give the search a future `after` filter and pin every non-Fold provider to 0: every source then runs, returns nothing, and the tool names the whole searched set on one line in fan-out order. A nonsense query does not do this -- Fold has no default relevance floor and returns scored rows for gibberish.
+- **Read the set from `No matches:`.** Give a `raw: true` search a future `after` filter and pin every non-Fold provider to 0: every source then runs, returns nothing, and the tool names the whole searched set on one line in fan-out order. A nonsense query does not do this -- Fold has no default relevance floor and returns scored rows for gibberish.
 - **Take the control.** An absent Space proves ownership scoping only once its owner's own search finds it; unbound, unindexed and off-project Spaces are absent from everybody and read exactly like a pass.
 
 Developer-side the same four readings are one script, `probe-memory-scope-two-agents.mjs` under the repository's `scripts/probes/`, with its verdicts and the pairing rules in that directory's README.

@@ -30,11 +30,7 @@ but the bar is fixed: **ready to work, ready to go.** The toolkit:
    `agent-tools-sandboxed`). A tool that "verified" at author time can
    still be missing from the agent's advertised set -- only the agent
    calling it proves the chain.
-5. **Recall smoke-check.** If you set up a memory system (`agent-memory-setup`),
-   after seeding it run one `context_search` as/for the new agent and
-   confirm a hit comes back from the new memory system. "Created and
-   seeded" is not "recallable" -- this is the check that catches a
-   dead Fold binding before the operator does.
+5. **Recall smoke-check.** If you set up a memory system (`agent-memory-setup`), after seeding it run one `context_search` with `raw: true` as/for the new agent and confirm a hit comes back from the new memory system. Raw mode shows what retrieval found, before a ranker could drop it. "Created and seeded" is not "recallable" -- this is the check that catches a dead Fold binding before the operator does.
 6. **Project and access check.** Confirm the agent belongs to the agreed Project, then run `context_connections({ action: "preview", project: "<id>", agent_id: "<agentId>" })`. Verify its canonical Workspace, primary Memory Space, agreed shared resources, `use`/`manage` rights and internal-only Vault grants. Nothing from an unrelated Project should appear.
 
 **A check is green when nothing in it names YOUR agent.** Both check 1 and

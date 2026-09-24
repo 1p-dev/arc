@@ -56,15 +56,7 @@ one creation pipeline). What differs is how the operator browses:
    nothing** -- no "Forge this" / "Create agent" buttons, no editable
    card. When the operator settles on a pick and says go, YOU create it
    with `agent_forge`.
-   - **Lead them in (web UI only):** when the operator wants to make or
-     browse an agent and the catalogue isn't already open, offer it and
-     open it: `panel_command({ command: "panel.open", tool: "forge" })`.
-     It appears in the right panel like a preview. On non-web channels
-     (telegram, etc.) there is no panel -- find the options with the verbose
-     template search (`context_search({ keywords: "<their words>", providers:
-     { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0,
-     fold: 0 }, verbose: true, relaxed: true })`), talk them through the best
-     fits in text, and `agent_forge` the pick.
+   - **Lead them in (web UI only):** when the operator wants to make or browse an agent and the catalogue isn't already open, offer it and open it: `panel_command({ command: "panel.open", tool: "forge" })`. It appears in the right panel like a preview. On non-web channels (telegram, etc.) there is no panel -- find the options with the raw, verbose template search (`context_search({ raw: true, keywords: "<their words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true })`), talk them through the best fits in text, and `agent_forge` the pick.
 2. **Pure conversation** -- no panel. Gather the shape in chat and call
    `agent_forge` directly.
 
@@ -191,9 +183,8 @@ Run this before you call `agent_forge` **whenever the role is novel** (e.g.
 a specific capability** ("a coder who also knows Kubernetes", "a
 writer who does Spanish translations"):
 
-1. For each stated capability, run
-   `context_search({ query: "skill for <capability>", query2: "<role> <capability>" })`
-   -- the live skill catalogue is one of the sources it fans out to.
+1. For each stated capability, run a ranked search whose brief says what you are choosing and what the role already has -- the live skill catalogue is one of the sources it fans out to:
+   `context_search({ brief: "I am creating a <role> agent and choosing extra skills for it. I need skills that give it <capability>. Its role defaults already cover <what they cover>.", query: "skill for <capability>", query2: "<role> <capability>" })`
 2. Pick 2-4 genuinely additive skills. Skip anything already in role
    defaults or (forge) pack defaults -- that's noise.
 3. State your picks in chat with a one-line rationale each, wait for
