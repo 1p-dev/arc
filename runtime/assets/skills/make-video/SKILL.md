@@ -29,14 +29,14 @@ Pillow and numpy are often not installed; install them when they are missing, an
 ## Voiceover
 
 - Read the provider's current prompting guide for the exact model before writing the script (for eleven_v3, elevenlabs.io/docs/best-practices/prompting/eleven-v3): tag, pause and emphasis syntax differ by model and change over time. Add anything a take teaches you about the provider to this skill's NOTES.md.
-- Check the voice is ready for the model: the provider lists each voice's verified languages. Try one short line first. If an accented voice, a professional clone especially, loses its accent on eleven_v3, use eleven_multilingual_v2 (which takes SSML `<break>` for pauses), or change one voice setting at a time until it holds.
-- When the operator approves a read, note its model and voice settings and use them for every line.
-- Write the script first, then record all of it in one pass through `audio_say`'s narration route (eleven_v3), so every line sounds like the same read.
+- Check the voice is ready for the model: `voice_setup` `get_voice` shows its verified languages and models. Try one short line first. If an accented voice, a professional clone especially, loses its accent on eleven_v3, use eleven_multilingual_v2 (which takes SSML `<break>` for pauses), or change one voice setting at a time (`stability`, `similarityBoost`, `style`, `speed`) until it holds.
+- Write the script first, then record it with `audio_say` and `model: "narration"`. One call takes up to 4,000 characters and 30 seconds, so render a long script a section at a time, every section with the same model and voice settings so it sounds like one read.
+- The result echoes the `model` and `voiceSettings` it used (`{}` means the voice's stored settings). When the operator approves a read, pass those back on every later call.
 - When a line comes out wrong, re-render it; pitch-shifting, time-stretching or boosting a single word sounds processed.
 - Cut the take into phrases at its measured pauses (ffmpeg `silencedetect`) and place each phrase on the scene it describes.
 - Duck the music by about 12 dB under speech.
 - Put only the key words on screen, not full subtitles, and stress on screen the word the voice stresses.
-- Ask for `mp3_44100_128`. A 403 `subscription_required` on a higher bitrate is the plan's limit, not a login failure.
+- `plan_limit` and `out_of_credits` from `audio_say` are the ElevenLabs account's limits, not a login failure: tell the operator.
 
 ## Done
 
