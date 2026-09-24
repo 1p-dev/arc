@@ -1,5 +1,7 @@
+import { listSupersededModels } from "easy/plugin-sdk/curated-models";
 import * as providerAuth from "easy/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { buildOpenAIImageGenerationProvider } from "./image-generation-provider.js";
 
 describe("OpenAI image-generation provider", () => {
@@ -8,6 +10,16 @@ describe("OpenAI image-generation provider", () => {
   });
 
   it("generates PNG buffers from the OpenAI Images API", async () => {
+    // A requested image model goes out as the catalogue's current id: a superseded
+    // one as its successor. Both are found in the catalogue by what they are.
+    const entry = listSupersededModels().find(
+      (candidate) =>
+        candidate.provider === "openai" &&
+        realCatalogue.successorOf(`${candidate.provider}/${candidate.id}`)?.row.capabilities?.image === "native",
+    );
+    if (!entry) {
+      throw new Error("no superseded openai image id");
+    }
     const resolveApiKeySpy = vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
       apiKey: "sk-test",
       source: "env",
@@ -30,7 +42,7 @@ describe("OpenAI image-generation provider", () => {
     const authStore = { version: 1, profiles: {} };
     const result = await provider.generateImage({
       provider: "openai",
-      model: "gpt-image-1",
+      model: entry.id,
       prompt: "draw a cat",
       cfg: {},
       authStore,
@@ -47,7 +59,7 @@ describe("OpenAI image-generation provider", () => {
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
-          model: "gpt-image-1",
+          model: entry.successor,
           prompt: "draw a cat",
           n: 1,
           size: "1024x1024",
@@ -63,7 +75,7 @@ describe("OpenAI image-generation provider", () => {
           revisedPrompt: "revised",
         },
       ],
-      model: "gpt-image-1",
+      model: entry.successor,
     });
   });
 

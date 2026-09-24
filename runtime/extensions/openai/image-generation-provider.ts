@@ -1,3 +1,4 @@
+import { curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
 import type { ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
 import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
 import { openaiDefaultImageModel } from "easy/plugin-sdk/provider-models";
@@ -62,7 +63,8 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
       if (!auth.apiKey) {
         throw new Error("OpenAI API key missing");
       }
-      const model = req.model || openaiDefaultImageModel();
+      // A requested image model has had no pin or config pass: a superseded id goes as its successor.
+      const model = req.model ? curatedDispatchModelId("openai", req.model) : openaiDefaultImageModel();
       if (!model) {
         throw new Error("The model catalogue has no OpenAI image-generation model");
       }

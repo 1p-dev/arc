@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeGeminiVideo } from "../../extensions/google/media-understanding-provider.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import * as ssrf from "../infra/net/ssrf.js";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import { createRequestCaptureJsonFetch } from "./audio.test-helpers.js";
@@ -64,6 +65,12 @@ describe("describeGeminiVideo", () => {
   });
 
   it("builds the expected request payload", async () => {
+    // A withdrawn id from a media config entry goes out as the catalogue's successor, read from the catalogue.
+    const superseded = realCatalogue.superseded("google");
+    const successor = realCatalogue.successorOf(superseded.ref);
+    if (!successor) {
+      throw new Error(`${superseded.ref} has no successor`);
+    }
     const { fetchFn, getRequest } = createRequestCaptureJsonFetch({
       candidates: [
         {
@@ -80,15 +87,15 @@ describe("describeGeminiVideo", () => {
       apiKey: "test-key",
       timeoutMs: 1500,
       baseUrl: "https://example.com/v1beta/",
-      model: "gemini-3-pro",
+      model: superseded.id,
       headers: { "X-Other": "1" },
       fetchFn,
     });
     const { url: seenUrl, init: seenInit } = getRequest();
 
-    expect(result.model).toBe("gemini-3-pro-preview");
+    expect(result.model).toBe(successor.id);
     expect(result.text).toBe("first\nsecond");
-    expect(seenUrl).toBe("https://example.com/v1beta/models/gemini-3-pro-preview:generateContent");
+    expect(seenUrl).toBe(`https://example.com/v1beta/models/${successor.id}:generateContent`);
     expect(seenInit?.method).toBe("POST");
     expect(seenInit?.signal).toBeInstanceOf(AbortSignal);
 

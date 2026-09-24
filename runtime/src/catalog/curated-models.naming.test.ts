@@ -10,6 +10,7 @@ import {
   curatedContextWindow,
   curatedDefaultFor,
   curatedDefaultsFor,
+  curatedDispatchModelId,
   curatedSuccessor,
   effortSpecForModel,
   isCuratedHarnessName,
@@ -71,6 +72,20 @@ describe("curatedCanonicalModelId", () => {
       expect(curatedContextWindow(provider, otherId)).toBe(curatedContextWindow(provider, id));
       expect(effortSpecForModel({ provider, id: otherId })).toEqual(effortSpecForModel({ provider, id }));
     }
+  });
+});
+
+describe("curatedDispatchModelId", () => {
+  it("sends a row as itself, a spelling as its row, and a superseded id or its dated snapshot as the successor", () => {
+    const { provider, id } = named();
+    expect(curatedDispatchModelId(provider, id)).toBe(id);
+    expect(curatedDispatchModelId(provider, otherIdsOf()[0] ?? "")).toBe(id);
+    for (const key of supersededSpellings()) {
+      expect(curatedDispatchModelId(provider, key)).toBe(id);
+      expect(curatedDispatchModelId(provider, `${key}-20260201`)).toBe(id);
+    }
+    expect(curatedDispatchModelId(provider, "easy-no-such-model")).toBe("easy-no-such-model");
+    expect(curatedDispatchModelId("easy-uncurated", id)).toBe(id);
   });
 });
 

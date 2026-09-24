@@ -1,4 +1,4 @@
-import { curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
+import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
 import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
@@ -106,7 +106,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
           : undefined;
 
       const body: Record<string, unknown> = {
-        model: req.model || XAI_DEFAULT_IMAGE_MODEL,
+        model: req.model ? curatedDispatchModelId("xai", req.model) : XAI_DEFAULT_IMAGE_MODEL,
         prompt: req.prompt,
         n: Math.min(req.count ?? 1, 4),
         response_format: "b64_json",
@@ -154,7 +154,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
 
       return {
         images,
-        model: req.model || XAI_DEFAULT_IMAGE_MODEL,
+        model: req.model ? curatedDispatchModelId("xai", req.model) : XAI_DEFAULT_IMAGE_MODEL,
       };
     },
   };

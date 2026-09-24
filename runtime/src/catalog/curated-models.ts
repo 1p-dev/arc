@@ -812,6 +812,18 @@ export function curatedCanonicalModelId(provider: string, id: string): string {
   return findCuratedRow(provider, id)?.id ?? id;
 }
 
+/**
+ * The id to SEND for `provider/id`: a spelling becomes its row's id, and a
+ * superseded id (a dated snapshot of one included) becomes the row that
+ * replaced it. Anything else passes as written. For a path that takes a model
+ * id straight from a request or a config entry and dispatches it, with no pin,
+ * chain or config pass in between (a media or image provider's model field).
+ */
+export function curatedDispatchModelId(provider: string, id: string): string {
+  const canonical = curatedCanonicalModelId(provider, id);
+  return curatedSuccessor(provider, canonical) ?? canonical;
+}
+
 /** The alias an operator types for the row `provider/id` names (by id or other id), or undefined. */
 export function curatedAliasFor(provider: string, id: string): string | undefined {
   return findCuratedRow(provider, id)?.alias;

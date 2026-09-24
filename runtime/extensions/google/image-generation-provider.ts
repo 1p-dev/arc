@@ -1,7 +1,8 @@
+import { curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
 import type { ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
 import { assertOkOrThrowHttpError, normalizeBaseUrl, postJsonRequest } from "easy/plugin-sdk/media-understanding";
 import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
-import { normalizeGoogleModelId, parseGeminiAuth } from "easy/plugin-sdk/provider-google";
+import { parseGeminiAuth } from "easy/plugin-sdk/provider-google";
 
 const DEFAULT_GOOGLE_IMAGE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_GOOGLE_IMAGE_MODEL = "gemini-3.1-flash-image";
@@ -45,7 +46,8 @@ function resolveGoogleBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0
 
 function normalizeGoogleImageModel(model: string | undefined): string {
   const trimmed = model?.trim();
-  return normalizeGoogleModelId(trimmed || DEFAULT_GOOGLE_IMAGE_MODEL);
+  // A requested image model has had no pin or config pass: a superseded id goes as its successor.
+  return curatedDispatchModelId("google", trimmed || DEFAULT_GOOGLE_IMAGE_MODEL);
 }
 
 function mapSizeToImageConfig(size: string | undefined): { aspectRatio?: string; imageSize?: "2K" | "4K" } | undefined {

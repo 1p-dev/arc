@@ -1,3 +1,4 @@
+import { curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
 import {
   assertOkOrThrowHttpError,
   describeImageWithModel,
@@ -10,7 +11,7 @@ import {
   type VideoDescriptionRequest,
   type VideoDescriptionResult,
 } from "easy/plugin-sdk/media-understanding";
-import { normalizeGoogleModelId, parseGeminiAuth } from "./runtime-api.js";
+import { parseGeminiAuth } from "./runtime-api.js";
 
 export const DEFAULT_GOOGLE_AUDIO_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 export const DEFAULT_GOOGLE_VIDEO_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -44,7 +45,9 @@ async function generateGeminiInlineDataText(params: {
     if (!trimmed) {
       return params.defaultModel;
     }
-    return normalizeGoogleModelId(trimmed);
+    // A configured media model reaches here with no pin or config pass: send the
+    // catalogue's current id for it (a superseded id goes as its successor).
+    return curatedDispatchModelId("google", trimmed);
   })();
   const url = `${baseUrl}/models/${model}:generateContent`;
 
