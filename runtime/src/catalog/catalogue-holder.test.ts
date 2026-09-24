@@ -8,7 +8,9 @@ import {
   buildCatalogueSnapshot,
   bundledCatalogue,
   bundledCatalogueDir,
+  bundledCataloguePublicKeyPath,
   catalogueDistDir,
+  catalogueDistRoot,
   currentCatalogue,
   readCatalogueSources,
   replaceCatalogue,
@@ -44,7 +46,7 @@ function catalogueWithoutOneRow() {
     const snapshot = buildCatalogueSnapshot({
       index: published.index,
       indexBytes: published.indexBytes,
-      files,
+      files: new Map(published.providers.map((entry) => [entry.id, entry.bytes])),
       origin: "cache",
     });
     if (!snapshot.ok) {
@@ -109,13 +111,24 @@ describe("the catalogue holder", () => {
 describe("the build step that ships the catalogue", () => {
   const runtimeRoot = path.resolve(bundledCatalogueDir(), "..", "..", "..");
 
-  it("ships the index and every provider file it names, to the dist path the loader reads", () => {
+  it("ships the index, every provider file it names and the public key, to the dist paths the loader reads", () => {
     const paths = getModelsCatalogueAssetPaths(runtimeRoot);
-    const names = paths.map((entry) => path.basename(entry.source, ".jsonc"));
-    expect(names).toEqual(["index", ...bundledCatalogue().providers.map((provider) => provider.id)]);
+    const catalogueFiles = paths.filter((entry) => entry.source.endsWith(".jsonc"));
+    expect(catalogueFiles.map((entry) => path.basename(entry.source, ".jsonc"))).toEqual([
+      "index",
+      ...bundledCatalogue().providers.map((provider) => provider.id),
+    ]);
+    for (const entry of catalogueFiles) {
+      expect(path.dirname(entry.destination)).toBe(catalogueDistDir(runtimeRoot));
+    }
+    expect(paths.filter((entry) => !entry.source.endsWith(".jsonc"))).toEqual([
+      {
+        source: bundledCataloguePublicKeyPath(),
+        destination: path.join(catalogueDistRoot(runtimeRoot), "public-key.pem"),
+      },
+    ]);
     for (const entry of paths) {
       expect(fs.existsSync(entry.source), entry.source).toBe(true);
-      expect(path.dirname(entry.destination)).toBe(catalogueDistDir(runtimeRoot));
     }
   });
 
@@ -127,13 +140,17 @@ describe("the build step that ships the catalogue", () => {
       for (const name of fs.readdirSync(bundledCatalogueDir())) {
         fs.copyFileSync(path.join(bundledCatalogueDir(), name), path.join(source, name));
       }
+      fs.copyFileSync(bundledCataloguePublicKeyPath(), path.join(root, "src", "catalog", "public-key.pem"));
       fs.mkdirSync(catalogueDistDir(root), { recursive: true });
       fs.writeFileSync(path.join(catalogueDistDir(root), "retired-provider.jsonc"), "{}");
 
       const copied = await copyModelsCatalogue(root);
 
-      expect(copied).toBe(bundledCatalogue().providers.length + 1);
+      expect(copied).toBe(bundledCatalogue().providers.length + 2);
       expect(fs.readdirSync(catalogueDistDir(root)).toSorted()).toEqual(fs.readdirSync(source).toSorted());
+      expect(fs.readFileSync(path.join(catalogueDistRoot(root), "public-key.pem"), "utf8")).toBe(
+        fs.readFileSync(bundledCataloguePublicKeyPath(), "utf8"),
+      );
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

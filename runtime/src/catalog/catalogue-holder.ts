@@ -29,6 +29,7 @@ import {
   readIndexSource,
   readProviderFile,
   type RemovedEntry,
+  sha256Hex,
 } from "./catalogue-format.js";
 
 /** One provider's part of the catalogue in hand. */
@@ -36,8 +37,10 @@ export interface LoadedProvider {
   id: string;
   /** The provider-level account notes and switches, when the file declares any. */
   account?: ProviderAccount;
-  /** SHA-256 of the provider file's published bytes (see catalogue-format.ts canonicalJson). */
+  /** SHA-256 of `bytes`. */
   sha256: string;
+  /** The provider file's exact published bytes (see catalogue-format.ts canonicalJson), kept so the cache can be written. */
+  bytes: string;
   /** Current rows, in file order, each carrying its provider. */
   models: CuratedModel[];
   /** Paused rows: not current, kept whole so they can return unchanged. */
@@ -79,14 +82,31 @@ function withProvider(provider: string, rows: readonly CatalogueRow[]): CuratedM
 export function buildCatalogueSnapshot(params: {
   index: PublishedIndex;
   indexBytes: string;
-  files: ReadonlyMap<string, unknown>;
+  /** Each provider file's exact bytes, keyed by provider id; each must hash to its index entry. */
+  files: ReadonlyMap<string, string>;
   origin: CatalogueSnapshot["origin"];
   runtimeVersion?: string;
 }): FormatResult<CatalogueSnapshot> {
   const errors: string[] = [];
   const providers: LoadedProvider[] = [];
   for (const entry of params.index.providers) {
-    const read = readProviderFile(params.files.get(entry.id), {
+    const bytes = params.files.get(entry.id);
+    if (bytes === undefined) {
+      errors.push(`${entry.id}: the index names it, but there is no file`);
+      continue;
+    }
+    if (sha256Hex(bytes) !== entry.sha256) {
+      errors.push(`${entry.id}: the file does not match the index's sha256`);
+      continue;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(bytes);
+    } catch (err) {
+      errors.push(`${entry.id}: not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
+    const read = readProviderFile(raw, {
       provider: entry.id,
       runtimeVersion: params.runtimeVersion ?? CATALOGUE_RUNTIME_VERSION,
     });
@@ -99,6 +119,7 @@ export function buildCatalogueSnapshot(params: {
       id: entry.id,
       ...(file.account ? { account: file.account } : {}),
       sha256: entry.sha256,
+      bytes,
       models: withProvider(entry.id, file.models),
       disabled: withProvider(entry.id, file.disabled),
       superseded: file.superseded,
@@ -128,15 +149,20 @@ export function buildCatalogueSnapshot(params: {
 const MODULE_PATH = path.normalize(fileURLToPath(import.meta.url));
 const RUNNING_FROM_SOURCE = MODULE_PATH.includes(`${path.sep}src${path.sep}catalog${path.sep}`);
 
-/** Where a built runtime keeps its catalogue files (scripts/copy-models-catalogue.ts writes them there). */
-export function catalogueDistDir(packageRoot: string): string {
-  return path.join(packageRoot, "dist", "catalog", "models");
+/** Where a built runtime keeps what this directory ships (scripts/copy-models-catalogue.ts writes it there). */
+export function catalogueDistRoot(packageRoot: string): string {
+  return path.join(packageRoot, "dist", "catalog");
 }
 
-/** Where this build's catalogue files are: beside this module from source, `dist/catalog/models` when built. */
-export function bundledCatalogueDir(): string {
+/** Where a built runtime keeps its catalogue files. */
+export function catalogueDistDir(packageRoot: string): string {
+  return path.join(catalogueDistRoot(packageRoot), "models");
+}
+
+/** A file this build ships beside the catalogue code: in src/catalog from source, dist/catalog when built. */
+function bundledCataloguePath(name: string): string {
   if (RUNNING_FROM_SOURCE) {
-    return path.join(path.dirname(MODULE_PATH), "models");
+    return path.join(path.dirname(MODULE_PATH), name);
   }
   const root = resolveEasyPackageRootSync({ moduleUrl: import.meta.url, argv1: process.argv[1], cwd: process.cwd() });
   if (!root) {
@@ -144,7 +170,21 @@ export function bundledCatalogueDir(): string {
       "model catalogue: the runtime package root cannot be found, so the bundled catalogue cannot be read",
     );
   }
-  return catalogueDistDir(root);
+  return path.join(catalogueDistRoot(root), name);
+}
+
+/** Where this build's catalogue files are: beside this module from source, `dist/catalog/models` when built. */
+export function bundledCatalogueDir(): string {
+  return bundledCataloguePath("models");
+}
+
+/**
+ * The Ed25519 public key a downloaded catalogue index must be signed with.
+ * scripts/models-catalogue/sign.mjs refuses to publish with a key that does
+ * not match it.
+ */
+export function bundledCataloguePublicKeyPath(): string {
+  return bundledCataloguePath("public-key.pem");
 }
 
 /** Reads and parses a catalogue source directory: `index.jsonc` and the provider files it names. */
@@ -170,7 +210,7 @@ export function loadCatalogueSources(
   const snapshot = buildCatalogueSnapshot({
     index: published.index,
     indexBytes: published.indexBytes,
-    files,
+    files: new Map(published.providers.map((provider) => [provider.id, provider.bytes])),
     origin: options.origin ?? "bundled",
     runtimeVersion: options.runtimeVersion,
   });

@@ -8,24 +8,27 @@
 // so the gate and the runtime refuse exactly the same files. Node strips the
 // types itself (Node 22.18 or later), so this runs on a bare checkout.
 //
-// `previous` is what is currently published: the legacy single models.json
-// (revision 1). When it is given, the revision must go up, and every model
-// that left the catalogue must be named in its provider's `superseded`,
-// `removed` or `disabled` (operator ruling, 2026-09-24).
+// `previous` is what is currently published: a directory holding the published
+// index.json and the provider files it names (the per-provider layout), or the
+// legacy single models.json (revision 1). When it is given, the revision must
+// go up, and every model that left the catalogue must be named in its
+// provider's `superseded`, `removed` or `disabled` (operator ruling, 2026-09-24).
 // Exits non-zero with one line per problem.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   compileRemovedPattern,
   parseJsonc,
   readIndexSource,
   readProviderFile,
+  readPublishedIndex,
+  sha256Hex,
 } from "../../src/catalog/catalogue-format.ts";
 
 const [sourceDir, previousPath] = process.argv.slice(2);
 if (!sourceDir) {
-  console.error("usage: check.mjs <catalogue source dir> [previous published models.json]");
+  console.error("usage: check.mjs <catalogue source dir> [previous: a published models/ dir, or models.json]");
   process.exit(2);
 }
 
@@ -82,12 +85,33 @@ function accountedFor(provider, id) {
   );
 }
 
+/** What is published now, as { revision, models: { provider: rows } }, from either layout. */
+function readPrevious(path) {
+  if (!statSync(path).isDirectory()) {
+    return JSON.parse(readFileSync(path, "utf8"));
+  }
+  const indexBytes = readFileSync(join(path, "index.json"), "utf8");
+  const published = readPublishedIndex(JSON.parse(indexBytes));
+  if (!published.ok) {
+    throw new Error(published.errors.join("; "));
+  }
+  const models = {};
+  for (const entry of published.value.providers) {
+    const bytes = readFileSync(join(path, entry.url), "utf8");
+    if (sha256Hex(bytes) !== entry.sha256) {
+      throw new Error(`${entry.url} does not match the published index's sha256`);
+    }
+    models[entry.id] = JSON.parse(bytes).models ?? [];
+  }
+  return { revision: published.value.revision, models };
+}
+
 if (previousPath) {
   let previous;
   try {
-    previous = JSON.parse(readFileSync(previousPath, "utf8"));
+    previous = readPrevious(previousPath);
   } catch (err) {
-    fail(`${previousPath}: not valid JSON: ${err.message}`);
+    fail(`${previousPath}: the published catalogue cannot be read: ${err.message}`);
   }
   if (previous) {
     if (!(index.revision > previous.revision)) {

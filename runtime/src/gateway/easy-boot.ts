@@ -41,6 +41,7 @@ import { ensureSandboxCliCurrent } from "../agents/sandbox/cli-install.js";
 import { ensureOrchestrationSkills } from "../agents/skills/sync.js";
 import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
 import { resolveEasyConfigPath, resolveEasyStateDir, easyWorkspaceStatePath } from "../canon/paths.js";
+import { confirmCatalogueCacheOnce } from "../catalog/catalogue-cache.js";
 import { sessionIndexReconcileProjectMirror } from "../chat-catalog/session-index.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import type { EasyConfig } from "../config/types.easy.js";
@@ -109,6 +110,11 @@ const bootOnce = resolveGlobalSingleton<{
 export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: PluginLogger }): void {
   setBootLogger(log);
   const stateDir = resolveEasyStateDir();
+
+  // ── Model catalogue: confirm the cache once, before anything serves a model.
+  // Synchronous and never fatal: a missing or bad cache is re-seeded from this
+  // build's catalogue (src/catalog/catalogue-cache.ts).
+  bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
 
   startVaultBrokerControl({
     logger: log,

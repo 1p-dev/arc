@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +11,7 @@ import { bundledCatalogueDir } from "./catalogue-holder.js";
 // which imports catalogue-format.ts through Node's own type stripping.
 const RUNTIME_ROOT = path.resolve(bundledCatalogueDir(), "..", "..", "..");
 const CHECK = path.join(RUNTIME_ROOT, "scripts", "models-catalogue", "check.mjs");
+const SIGN = path.join(RUNTIME_ROOT, "scripts", "models-catalogue", "sign.mjs");
 
 const temps: string[] = [];
 afterEach(() => {
@@ -118,5 +120,56 @@ describe("the models-publish gate (check.mjs)", () => {
     const result = runCheck(dir);
     expect(result.status).toBe(1);
     expect(result.output).toContain('unknown field "notAField"');
+  });
+});
+
+describe("the gate against a published per-provider catalogue", () => {
+  /** Publishes the catalogue in the repository with a throwaway key, as the workflow would. */
+  function publishedSite(): string {
+    const keys = generateKeyPairSync("ed25519");
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "models-gate-site-"));
+    temps.push(work);
+    const publicKey = path.join(work, "public-key.pem");
+    fs.writeFileSync(publicKey, keys.publicKey.export({ type: "spki", format: "pem" }));
+    execFileSync(process.execPath, [SIGN, bundledCatalogueDir(), path.join(work, "site")], {
+      env: {
+        ...process.env,
+        MODELS_CATALOGUE_SIGNING_KEY: keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        MODELS_CATALOGUE_PUBLIC_KEY: publicKey,
+      },
+      stdio: "pipe",
+    });
+    return path.join(work, "site", "models");
+  }
+
+  function bumpRevision(dir: string): void {
+    const file = path.join(dir, "index.jsonc");
+    const index = readJsonc(file) as { revision: number };
+    fs.writeFileSync(file, JSON.stringify({ ...index, revision: index.revision + 1 }));
+  }
+
+  it("reads the published index and its provider files as the previous catalogue", () => {
+    const previous = publishedSite();
+    const same = runCheck(copySources(), previous);
+    expect(same.status).toBe(1);
+    expect(same.output).toContain("must be higher than the published");
+
+    const bumped = copySources();
+    bumpRevision(bumped);
+    expect(runCheck(bumped, previous).status).toBe(0);
+  });
+
+  it("refuses a published provider file that does not match its index", () => {
+    const previous = publishedSite();
+    const index = JSON.parse(fs.readFileSync(path.join(previous, "index.json"), "utf8")) as {
+      providers: Array<{ url: string }>;
+    };
+    const victim = path.join(previous, index.providers[0]!.url);
+    fs.writeFileSync(victim, `${fs.readFileSync(victim, "utf8")} `);
+    const dir = copySources();
+    bumpRevision(dir);
+    const result = runCheck(dir, previous);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("does not match the published index's sha256");
   });
 });

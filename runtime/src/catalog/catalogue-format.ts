@@ -914,6 +914,9 @@ function checkProviderIds(ids: unknown[], errors: string[]): void {
   for (const id of ids) {
     if (typeof id !== "string" || !PROVIDER_ID.test(id)) {
       errors.push(`index: provider ${JSON.stringify(id)} is not a provider id`);
+    } else if (id === "index") {
+      // Provider files sit beside index.json(c), named by provider.
+      errors.push('index: "index" cannot be a provider id');
     }
     if (seen.has(id)) {
       errors.push(`index: provider ${JSON.stringify(id)} is listed twice`);
