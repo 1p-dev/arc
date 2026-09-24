@@ -8,23 +8,24 @@ import {
   type ExecSecurity,
   buildEnforcedShellCommand,
   evaluateShellAllowlist,
+  planAllowAlways,
   recordAllowlistUse,
   resolveApprovalAuditCandidatePath,
   requiresExecApproval,
-  resolveAllowAlwaysPatterns,
 } from "../infra/exec-approvals.js";
-import {
-  describeInterpreterInlineEval,
-  detectInterpreterInlineEvalArgv,
-  splitAllowAlwaysPatterns,
-} from "../infra/exec-inline-eval.js";
+import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { detectProcessInspection } from "../infra/exec-process-inspection-detect.js";
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { logInfo } from "../logger.js";
 import { checkAgentExecProcessInspection, findVaultReferenceOccurrences } from "../vault/agent-exec-use.js";
-import { markBackgrounded, tail } from "./bash-process-registry.js";
+import { markBackgrounded, resolveSessionRetainMs } from "./bash-process-registry.js";
+import {
+  type ExecApprovalGrant,
+  describeAllowAlwaysOffer,
+  renderApprovedRunOutput,
+} from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
   buildExecApprovalTurnSourceContext,
@@ -42,12 +43,7 @@ import {
   resolveExecHostApprovalContext,
   sendExecApprovalFollowupResult,
 } from "./bash-tools.exec-host-shared.js";
-import {
-  DEFAULT_NOTIFY_TAIL_CHARS,
-  createApprovalSlug,
-  normalizeNotifyOutput,
-  runExecProcess,
-} from "./bash-tools.exec-runtime.js";
+import { createApprovalSlug, runExecProcess } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
@@ -791,6 +787,29 @@ export async function processGatewayAllowlist(
   }
 
   if (requiresAsk) {
+    // Worked out once, when the card is raised (#792): whether the card offers
+    // Always allow, what the answer writes, and what the agent is told it got
+    // all read this, so the button can no longer promise a standing answer the
+    // write then declines to keep.
+    const allowAlwaysPlan = planAllowAlways({
+      command: params.command,
+      security: hostSecurity,
+      ask: hostAsk,
+      gate: requiresInlineEvalApproval
+        ? "inline-eval"
+        : requiresHeredocApproval
+          ? "heredoc"
+          : obfuscation.detected
+            ? "obfuscation"
+            : undefined,
+      allowlist: approvals.allowlist,
+      safeBins: params.safeBins,
+      safeBinProfiles: params.safeBinProfiles,
+      cwd: params.workdir,
+      env: params.env,
+      platform,
+      trustedSafeBinDirs: params.trustedSafeBinDirs,
+    });
     const requestArgs = buildDefaultExecApprovalRequestArgs({
       warnings: params.warnings,
       approvalRunningNoticeMs: params.approvalRunningNoticeMs,
@@ -812,6 +831,7 @@ export async function processGatewayAllowlist(
           sessionKey: params.sessionKey,
         }),
         resolvedPath: resolveApprovalAuditCandidatePath(allowlistEval.segments[0]?.resolution ?? null, params.workdir),
+        alwaysAllowPersists: allowAlwaysPlan.shortfall === undefined,
         ...buildExecApprovalTurnSourceContext(params),
       });
     const {
@@ -875,24 +895,22 @@ export async function processGatewayAllowlist(
         approvedByAsk = true;
       } else if (decision === "allow-always") {
         approvedByAsk = true;
-        if (hostSecurity === "allowlist" && !requiresInlineEvalApproval) {
-          const { persist, interpreters } = splitAllowAlwaysPatterns(
-            resolveAllowAlwaysPatterns({
-              segments: allowlistEval.segments,
-              cwd: params.workdir,
-              env: params.env,
-              platform: process.platform,
-            }),
+        // Every part of the command, from the complete parse: the verdict's
+        // segments stop at the first unsatisfied part of a chain (#792).
+        for (const pattern of allowAlwaysPlan.keep) {
+          addAllowlistEntry(approvals.file, params.agentId, pattern);
+        }
+        if (allowAlwaysPlan.interpreters.length > 0) {
+          const interpreters = allowAlwaysPlan.interpreters.join(", ");
+          logInfo(`exec: allow-always ran once, no standing entry for ${interpreters} (gateway)`);
+          params.warnings.push(
+            `${interpreters} runs whatever code it is given, so this approval covers this run alone.`,
           );
-          for (const pattern of persist) {
-            addAllowlistEntry(approvals.file, params.agentId, pattern);
-          }
-          if (interpreters.length > 0) {
-            logInfo(`exec: allow-always ran once, no standing entry for ${interpreters.join(", ")} (gateway)`);
-            params.warnings.push(
-              `${interpreters.join(", ")} runs whatever code it is given, so this approval covers this run alone.`,
-            );
-          }
+        }
+        if (allowAlwaysPlan.shortfall) {
+          logInfo(
+            `exec: allow-always kept no standing answer for this command (${allowAlwaysPlan.shortfall}, gateway)`,
+          );
         }
       }
 
@@ -900,9 +918,18 @@ export async function processGatewayAllowlist(
         deniedReason = deniedReason ?? "allowlist-miss";
       }
 
-      return deniedReason
-        ? ({ status: "denied", reason: deniedReason, timedOut: baseDecision.timedOut } as const)
-        : ({ status: "approved" } as const);
+      if (deniedReason) {
+        return { status: "denied", reason: deniedReason, timedOut: baseDecision.timedOut } as const;
+      }
+      // What the operator's answer covers, for the follow-up to say (#793). A
+      // run the fallback policy let through had no answer to describe.
+      const grant: ExecApprovalGrant | undefined =
+        decision === "allow-once"
+          ? { decision }
+          : decision === "allow-always"
+            ? { decision, allowAlways: { keep: allowAlwaysPlan.keep, shortfall: allowAlwaysPlan.shortfall } }
+            : undefined;
+      return { status: "approved", grant } as const;
     };
 
     if (params.waitForApproval) {
@@ -942,6 +969,7 @@ export async function processGatewayAllowlist(
       }
 
       recordMatchedAllowlistUse(resolvedPath ?? undefined);
+      const { grant } = outcome;
 
       let run: Awaited<ReturnType<typeof runExecProcess>> | null = null;
       let prepared: { execCommand: string; env: Record<string, string> } | undefined;
@@ -953,6 +981,7 @@ export async function processGatewayAllowlist(
         await sendExecApprovalFollowupResult(followupTarget, {
           status: "failed",
           reason: "secure-preparation-failed",
+          grant,
         });
         return;
       }
@@ -982,6 +1011,7 @@ export async function processGatewayAllowlist(
         await sendExecApprovalFollowupResult(followupTarget, {
           status: "failed",
           reason: "spawn-failed",
+          grant,
         });
         return;
       }
@@ -989,7 +1019,14 @@ export async function processGatewayAllowlist(
       markBackgrounded(run.session);
 
       const processOutcome = await run.promise;
-      const output = normalizeNotifyOutput(tail(processOutcome.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS));
+      // From the session, not the outcome: the outcome's copy is trimmed, and
+      // the line offset in the marker has to land in the text `process log`
+      // pages, which is this one.
+      const output = renderApprovedRunOutput({
+        text: run.session.aggregated,
+        page: { sessionId: run.session.id, retainMs: resolveSessionRetainMs(run.session) },
+        startDropped: run.session.truncated,
+      });
       const exitCode = processOutcome.exitCode ?? undefined;
       await sendExecApprovalFollowupResult(
         followupTarget,
@@ -1000,11 +1037,13 @@ export async function processGatewayAllowlist(
               output: output || undefined,
               exitCode,
               timedOut: processOutcome.timedOut,
+              grant,
             }
           : {
               status: "completed",
               output: output || undefined,
               exitCode,
+              grant,
             },
       );
     })();
@@ -1015,6 +1054,7 @@ export async function processGatewayAllowlist(
         command: params.command,
         cwd: params.workdir,
         warningText,
+        alwaysAllowText: describeAllowAlwaysOffer(allowAlwaysPlan),
         approvalId,
         approvalSlug,
         expiresAtMs,

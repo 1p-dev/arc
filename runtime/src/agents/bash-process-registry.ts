@@ -352,9 +352,14 @@ export function setJobTtlMs(value?: number) {
   startSweeper();
 }
 
+/** How long a session stays pageable once it has finished. */
+export function resolveSessionRetainMs(session: { retainMs?: number }): number {
+  return session.retainMs ?? jobTtlMs;
+}
+
 function pruneFinishedSessions(now = Date.now()) {
   for (const [id, session] of finishedSessions.entries()) {
-    const retainMs = session.retainMs ?? jobTtlMs;
+    const retainMs = resolveSessionRetainMs(session);
     if (session.endedAt >= now - retainMs) {
       continue;
     }

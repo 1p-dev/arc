@@ -13,7 +13,8 @@ import {
   type ExecCommandSegment,
   type ExecutableResolution,
 } from "./exec-approvals-analysis.js";
-import type { ExecAllowlistEntry } from "./exec-approvals.js";
+import type { ExecAllowlistEntry, ExecAsk, ExecSecurity } from "./exec-approvals.js";
+import { splitAllowAlwaysPatterns } from "./exec-inline-eval.js";
 import {
   DEFAULT_SAFE_BINS,
   SAFE_BIN_PROFILES,
@@ -651,4 +652,114 @@ export function evaluateShellAllowlist(
     segments,
     segmentSatisfiedBy,
   };
+}
+
+/**
+ * Every segment of a command, or null when any part of it cannot be read.
+ *
+ * `evaluateShellAllowlist` stops at the first unsatisfied part of an `&&` / `;`
+ * chain, which is right for a verdict and wrong for anything that needs the
+ * whole command: an Always allow that read its segments stored `git` for
+ * `git status && ls -la`, so the identical chain asked again (#792). This
+ * reads the same parts the same way, without stopping.
+ */
+export function analyzeCompleteShellCommand(params: {
+  command: string;
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: string | null;
+}): ExecCommandSegment[] | null {
+  if (hasShellLineContinuation(params.command)) {
+    return null;
+  }
+  const parts = (isWindowsPlatform(params.platform) ? null : splitCommandChain(params.command)) ?? [params.command];
+  const segments: ExecCommandSegment[] = [];
+  for (const part of parts) {
+    const analysis = analyzeShellCommand({
+      command: part,
+      cwd: params.cwd,
+      env: params.env,
+      platform: params.platform,
+    });
+    if (!analysis.ok) {
+      return null;
+    }
+    segments.push(...analysis.segments);
+  }
+  return segments;
+}
+
+/**
+ * Why the identical command would still ask after an Always allow.
+ *
+ * - `policy`: the agent's exec security is not `allowlist`, so there is no list to add to.
+ * - `ask-always`: the agent asks before every command, whatever its list holds.
+ * - `gate`: a heredoc, inline code or an obfuscated command always asks.
+ * - `unreadable`: the allowlist cannot read the command's shell syntax (`$(...)`, a redirect), so it has no programs to name.
+ * - `interpreter`: a program that runs whatever code it is given gets no standing entry.
+ * - `unnamed-part`: a part of it is no program a rule can name (`cd`, `export`, a loop, a program that is not installed).
+ */
+export type AllowAlwaysShortfall = "policy" | "ask-always" | "gate" | "unreadable" | "interpreter" | "unnamed-part";
+
+export type AllowAlwaysPlan = {
+  /** The patterns an Always allow adds to the agent's allowlist. */
+  keep: string[];
+  /** Programs left out of `keep`, because an entry for one admits any code it is given. */
+  interpreters: string[];
+  /** Why the identical command would still ask afterwards; absent when it would run without a card. */
+  shortfall?: AllowAlwaysShortfall;
+};
+
+/**
+ * What an Always allow on this command keeps, and whether the identical
+ * command then runs without asking (#792).
+ *
+ * The card offers the button, the host writes the entries and the follow-up
+ * tells the agent what it got, all from this one answer. Before it, the card
+ * judged by the first program alone and read an unparsed command (no first
+ * program) as "will persist", so an operator on mai answered Always allow four
+ * times to a command that stored nothing and asked every time.
+ */
+export function planAllowAlways(
+  params: {
+    command: string;
+    security: ExecSecurity;
+    ask: ExecAsk;
+    /** A gate that asks whatever the list holds. Inline code also stores nothing. */
+    gate?: "heredoc" | "inline-eval" | "obfuscation";
+  } & ExecAllowlistContext,
+): AllowAlwaysPlan {
+  if (params.security !== "allowlist") {
+    return { keep: [], interpreters: [], shortfall: "policy" };
+  }
+  const segments = analyzeCompleteShellCommand(params);
+  if (!segments) {
+    return { keep: [], interpreters: [], shortfall: "unreadable" };
+  }
+  const { persist, interpreters } =
+    params.gate === "inline-eval"
+      ? { persist: [], interpreters: [] }
+      : splitAllowAlwaysPatterns(
+          resolveAllowAlwaysPatterns({ segments, cwd: params.cwd, env: params.env, platform: params.platform }),
+        );
+  const planned = (shortfall?: AllowAlwaysShortfall): AllowAlwaysPlan =>
+    shortfall ? { keep: persist, interpreters, shortfall } : { keep: persist, interpreters };
+  if (params.ask === "always") {
+    return planned("ask-always");
+  }
+  if (params.gate) {
+    return planned("gate");
+  }
+  if (interpreters.length > 0) {
+    return planned("interpreter");
+  }
+  const repeat = evaluateShellAllowlist({
+    ...pickExecAllowlistContext(params),
+    command: params.command,
+    allowlist: [...params.allowlist, ...persist.map((pattern) => ({ pattern }))],
+  });
+  if (!repeat.analysisOk) {
+    return planned("unreadable");
+  }
+  return planned(repeat.allowlistSatisfied ? undefined : "unnamed-part");
 }

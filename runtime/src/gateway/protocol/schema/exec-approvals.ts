@@ -130,6 +130,7 @@ export const ExecApprovalRequestParamsSchema = Type.Object(
     ask: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     agentId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     resolvedPath: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    alwaysAllowPersists: Type.Optional(Type.Boolean()),
     sessionKey: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     turnSourceChannel: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     turnSourceTo: Type.Optional(Type.Union([Type.String(), Type.Null()])),

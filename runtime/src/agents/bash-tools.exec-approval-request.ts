@@ -15,6 +15,12 @@ export type RequestExecApprovalDecisionParams = {
   ask: ExecAsk;
   agentId?: string;
   resolvedPath?: string;
+  /**
+   * Whether an Always allow would stop the identical command asking, as the
+   * host worked it out (`planAllowAlways`, #792). The card offers the button
+   * only when this is true; left out, the gateway judges by its own rule.
+   */
+  alwaysAllowPersists?: boolean;
   sessionKey?: string;
   turnSourceChannel?: string;
   turnSourceTo?: string;
@@ -41,6 +47,7 @@ function buildExecApprovalRequestToolParams(params: RequestExecApprovalDecisionP
     ask: params.ask,
     agentId: params.agentId,
     resolvedPath: params.resolvedPath,
+    ...(params.alwaysAllowPersists === undefined ? {} : { alwaysAllowPersists: params.alwaysAllowPersists }),
     sessionKey: params.sessionKey,
     turnSourceChannel: params.turnSourceChannel,
     turnSourceTo: params.turnSourceTo,
@@ -153,6 +160,7 @@ type HostExecApprovalParams = {
   ask: ExecAsk;
   agentId?: string;
   resolvedPath?: string;
+  alwaysAllowPersists?: boolean;
   sessionKey?: string;
   turnSourceChannel?: string;
   turnSourceTo?: string;
@@ -210,6 +218,7 @@ function buildHostApprovalDecisionParams(params: HostExecApprovalParams): Reques
       sessionKey: params.sessionKey,
     }),
     resolvedPath: params.resolvedPath,
+    alwaysAllowPersists: params.alwaysAllowPersists,
     ...buildExecApprovalTurnSourceContext(params),
   };
 }

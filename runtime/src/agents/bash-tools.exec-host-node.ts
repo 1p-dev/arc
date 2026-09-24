@@ -14,6 +14,7 @@ import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { buildNodeShellCommand } from "../infra/node-shell.js";
 import { parsePreparedSystemRunPayload } from "../infra/system-run-approval-context.js";
 import { logInfo } from "../logger.js";
+import { type ExecApprovalGrant, renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
   buildExecApprovalTurnSourceContext,
@@ -24,7 +25,7 @@ import { nodeHostUnavailableRefusal } from "./bash-tools.exec-host-routing.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import { isRiderShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
-import { DEFAULT_NOTIFY_TAIL_CHARS, createApprovalSlug, normalizeNotifyOutput } from "./bash-tools.exec-runtime.js";
+import { createApprovalSlug } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { callGatewayTool } from "./tools/gateway.js";
 import { listNodes } from "./tools/nodes-utils.js";
@@ -391,6 +392,10 @@ export async function executeNodeHostCommand(
         );
         return;
       }
+      // The operator's answer, for the follow-up to say (#793). The computer
+      // keeps any Always allow itself, so there is no list to report here.
+      const grant: ExecApprovalGrant | undefined =
+        decision === "allow-once" || decision === "allow-always" ? { decision } : undefined;
 
       try {
         const raw = await callGatewayTool<{
@@ -417,7 +422,9 @@ export async function executeNodeHostCommand(
               })
             : {};
         const combined = [payload.stdout, payload.stderr, payload.error].filter(Boolean).join("\n");
-        const output = normalizeNotifyOutput(combined.slice(-DEFAULT_NOTIFY_TAIL_CHARS));
+        // Nothing keeps a system.run payload for paging, so a cut says the
+        // rest is gone rather than naming a log that does not exist (#791).
+        const output = renderApprovedRunOutput({ text: combined });
         const exitCode = payload.exitCode ?? undefined;
         await execHostShared.sendExecApprovalFollowupResult(
           followupTarget,
@@ -428,17 +435,20 @@ export async function executeNodeHostCommand(
                 output: output || undefined,
                 exitCode,
                 timedOut: payload.timedOut,
+                grant,
               }
             : {
                 status: "completed",
                 output: output || undefined,
                 exitCode,
+                grant,
               },
         );
       } catch {
         await execHostShared.sendExecApprovalFollowupResult(followupTarget, {
           status: "failed",
           reason: "invoke-failed",
+          grant,
         });
       }
     })();

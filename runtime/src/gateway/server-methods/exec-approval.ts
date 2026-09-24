@@ -133,6 +133,7 @@ export function createExecApprovalHandlers(
         ask?: string;
         agentId?: string;
         resolvedPath?: string;
+        alwaysAllowPersists?: boolean;
         sessionKey?: string;
         turnSourceChannel?: string;
         turnSourceTo?: string;
@@ -212,7 +213,14 @@ export function createExecApprovalHandlers(
         ask: p.ask ?? null,
         agentId: effectiveAgentId ?? null,
         resolvedPath: p.resolvedPath ?? null,
-        alwaysAllowPersists: allowAlwaysPersistsFor({ security: p.security, resolvedPath: p.resolvedPath }),
+        // The exec host's own answer when it gave one: it parsed the whole
+        // command and knows what the write would keep. The first program alone
+        // cannot say, and an unparsed command has none, which read as "will
+        // persist" (#792).
+        alwaysAllowPersists:
+          typeof p.alwaysAllowPersists === "boolean"
+            ? p.alwaysAllowPersists
+            : allowAlwaysPersistsFor({ security: p.security, resolvedPath: p.resolvedPath }),
         sessionKey: effectiveSessionKey ?? null,
         turnSourceChannel: typeof p.turnSourceChannel === "string" ? p.turnSourceChannel.trim() || null : null,
         turnSourceTo: typeof p.turnSourceTo === "string" ? p.turnSourceTo.trim() || null : null,
@@ -268,14 +276,11 @@ export function createExecApprovalHandlers(
             // program the allow-always would add to the agent's allowed list.
             security: request.security,
             resolvedPath: request.resolvedPath,
-            // ...and whether that write would happen at all. The gateway owns
-            // the rule so the button can never promise a standing answer the
-            // approval path then declines to write (an interpreter's entry
-            // would admit any code it is given, so none is ever written).
-            alwaysAllowPersists: allowAlwaysPersistsFor({
-              security: request.security,
-              resolvedPath: request.resolvedPath,
-            }),
+            // ...and whether that write would happen at all, as the record
+            // holds it: the exec host's own answer when it gave one, so the
+            // button can never promise a standing answer the approval path
+            // then declines to keep (#792).
+            alwaysAllowPersists: request.alwaysAllowPersists,
             expiresAtMs: record.expiresAtMs,
           },
           idempotencyKey: `exec-approval:${record.id}:requested`,
@@ -428,7 +433,15 @@ export function createExecApprovalHandlers(
         queueSystemEntry(context, {
           sessionKey,
           type: "exec-approval",
-          text: approved ? `Command approved: ${command}` : `Command denied: ${command}`,
+          // Which answer it was, in the words the model reads: `data.decision`
+          // reaches only the card, and "Command approved" left an agent on mai
+          // asking the operator which button they had pressed (#793).
+          text:
+            decision === "allow-always"
+              ? `Command approved with Always allow: ${command}`
+              : approved
+                ? `Command approved once: ${command}`
+                : `Command denied: ${command}`,
           severity: approved ? "info" : "warn",
           rollupKey: `exec-approval:${approvalId}`,
           modelContextLimit: 1,

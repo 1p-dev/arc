@@ -117,7 +117,7 @@ describe("exec approval messages never carry the raw command (#682)", () => {
     const { entries } = await driveApproval("allow-once");
     const resolvedEntry = entries.find((entry) => entry.data?.event === "resolved");
     expect(resolvedEntry).toBeDefined();
-    expect(resolvedEntry!.text).toContain("Command approved:");
+    expect(resolvedEntry!.text).toContain("Command approved once:");
     expectNoSecret(resolvedEntry!.text, "approved text");
     expectNoSecret(String(resolvedEntry!.data?.command), "approved data.command");
     expect(resolvedEntry!.text).toContain(`[#${COMMAND_HASH}]`);

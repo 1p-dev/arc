@@ -1,7 +1,83 @@
+import path from "node:path";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
+import type { AllowAlwaysShortfall } from "../infra/exec-approvals.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
+import { DEFAULT_NODE_SHOWN_CHARS, formatCount } from "./bash-tools.exec-node-output.js";
+import { buildStreamTruncationMarker, linesConsumedBy } from "./bash-tools.exec-node-shell-result.js";
+
+/**
+ * Characters of an approved command's output the follow-up shows the model.
+ *
+ * The same budget a node result shows: both are output the model reads in
+ * place of an ordinary tool result, and both leave the rest to `process log`.
+ */
+export const APPROVED_RUN_SHOWN_CHARS = DEFAULT_NODE_SHOWN_CHARS;
+
+export type ApprovedRunOutput = {
+  /** The output as it was kept, stdout and stderr in the order they arrived. */
+  text: string;
+  /** Where the whole of `text` stays pageable, when something keeps it. */
+  page?: { sessionId: string; retainMs: number };
+  /** The run printed more than was kept, so the start of its output is gone. */
+  startDropped?: boolean;
+};
+
+/**
+ * What the follow-up shows of an approved run's output (#791).
+ *
+ * An approved command never returns a tool result, because the pending result
+ * went back before anyone answered, so this is the only copy of the output the
+ * model gets. It used to be the background-completion snippet, the last 400
+ * characters with every newline flattened, and nothing said so: a five-line
+ * command on mai arrived four times starting mid-line, its first line gone,
+ * and the agent reported the platform broken each time.
+ *
+ * So the lines stay lines, the head is shown up to the budget, and a cut says
+ * so with the marker a node result uses: how much was shown, the `process log`
+ * session and line offset that read the rest, and for how long.
+ */
+export function renderApprovedRunOutput(output: ApprovedRunOutput, budget = APPROVED_RUN_SHOWN_CHARS): string {
+  const { text } = output;
+  const shown = text.length > budget ? text.slice(0, budget) : text;
+  const notes: string[] = [];
+  if (shown.length < text.length) {
+    notes.push(
+      output.page
+        ? buildStreamTruncationMarker({
+            shown: shown.length,
+            received: text.length,
+            produced: text.length,
+            companionCapped: false,
+            retainChars: text.length,
+            retainMs: output.page.retainMs,
+            wireClampBytes: 0,
+            sessionId: output.page.sessionId,
+            logOffset: linesConsumedBy(shown),
+          })
+        : `[output truncated: showing first ${formatCount(shown.length)} of ${formatCount(text.length)} chars; the rest was not kept, so run a narrower command to see it]`,
+    );
+  }
+  const body = notes.length > 0 ? `${shown}\n${notes.join("\n")}` : shown;
+  return output.startDropped
+    ? `[the run printed more than is kept, so the start of its output was dropped]\n${body}`
+    : body;
+}
+
+/**
+ * What the operator's answer covers from here on, as the host that acted on it
+ * knows it (#793).
+ */
+export type ExecApprovalGrant = {
+  decision: "allow-once" | "allow-always";
+  /**
+   * For an Always allow this host kept itself: the patterns it added to the
+   * agent's allowed list, and why the same command would still ask, if it
+   * would. Absent for a node, which keeps its own list.
+   */
+  allowAlways?: { keep: readonly string[]; shortfall?: AllowAlwaysShortfall };
+};
 
 export type ExecApprovalFollowupResult =
   | {
@@ -9,6 +85,7 @@ export type ExecApprovalFollowupResult =
       output?: string;
       exitCode?: number;
       timedOut?: false;
+      grant?: ExecApprovalGrant;
     }
   | {
       status: "failed";
@@ -16,6 +93,7 @@ export type ExecApprovalFollowupResult =
       output?: string;
       exitCode?: number;
       timedOut?: boolean;
+      grant?: ExecApprovalGrant;
     }
   | {
       status: "denied";
@@ -45,6 +123,57 @@ type ExecApprovalFollowupParams = {
   turnSourceThreadId?: string | number;
   result: ExecApprovalFollowupResult;
 };
+
+/** Why an Always allow was not kept, in a clause the model can plan from. */
+const SHORTFALL_CLAUSES: Record<AllowAlwaysShortfall, string> = {
+  policy: "this agent's command policy has no allowed list to add to",
+  "ask-always": "this agent asks before every command, whatever its allowed list holds",
+  gate: "its shape (a heredoc, inline code or an obfuscated form) asks every time",
+  unreadable: "Easy cannot break it into programs, because it uses shell syntax such as $(...) or a redirect",
+  interpreter: "an interpreter runs whatever code it is given, so it gets no standing entry",
+  "unnamed-part":
+    "part of it is not a program a rule can name (such as cd, export or a loop; pass workdir instead of cd)",
+};
+
+/** `["/usr/bin/ps", "/usr/bin/grep", "/usr/bin/head"]` -> `ps, grep and head`. */
+function listPrograms(patterns: readonly string[]): string {
+  const names = patterns.map((pattern) => path.basename(pattern));
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/**
+ * What an Always allow on this command would cover, for the pending result, so
+ * the agent can plan before the operator answers (#793): tell them what the
+ * button does, or reshape a command that no rule can cover.
+ */
+export function describeAllowAlwaysOffer(plan: { keep: readonly string[]; shortfall?: AllowAlwaysShortfall }): string {
+  return plan.shortfall
+    ? `Always allow cannot be kept for this command: ${SHORTFALL_CLAUSES[plan.shortfall]}. The same command would ask again.`
+    : `Always allow would let this agent run ${listPrograms(plan.keep)} without asking from now on, with any arguments.`;
+}
+
+/**
+ * The sentence that tells the agent what the operator's answer covers (#793).
+ *
+ * The model was told only "Command approved", so on mai it could not tell a
+ * working Always allow from a broken one, asked the operator which button they
+ * had pressed, and promised them Always allow would let "this exact command"
+ * run, which is not what it does. It now reads the scope it got.
+ */
+export function describeExecApprovalGrant(grant: ExecApprovalGrant): string {
+  if (grant.decision === "allow-once") {
+    return "The operator approved it once. The same command will ask again next time.";
+  }
+  const kept = grant.allowAlways;
+  if (!kept) {
+    return "The operator chose Always allow. The computer it ran on keeps its own allowed list, so whether the same command asks again is up to that computer.";
+  }
+  if (!kept.shortfall) {
+    return `The operator chose Always allow: this agent now runs ${listPrograms(kept.keep)} without asking, with any arguments.`;
+  }
+  const added = kept.keep.length > 0 ? ` It did add ${listPrograms(kept.keep)} to the allowed list.` : "";
+  return `The operator chose Always allow, but it could not be kept for this command: ${SHORTFALL_CLAUSES[kept.shortfall]}. It ran once, and the same command will ask again.${added}`;
+}
 
 function readableReason(reason: string): string {
   return reason
@@ -96,6 +225,9 @@ export function buildExecApprovalFollowupPrompt(params: {
                   ? `Result: exited with code ${result.exitCode}.`
                   : `Reason: ${readableReason(result.reason)}.`,
             ];
+  if ("grant" in result && result.grant) {
+    lines.push(describeExecApprovalGrant(result.grant));
+  }
   if ("output" in result && result.output?.trim()) {
     lines.push("", "Command output:", maskSecretShapes(result.output.trim()));
   }

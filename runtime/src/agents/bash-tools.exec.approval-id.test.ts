@@ -536,6 +536,160 @@ describe("exec approvals", () => {
   });
 
   /**
+   * #791. An approved command never returns a tool result, so this follow-up
+   * is the only copy of its output the model sees. It used to be the last 400
+   * characters with every newline flattened to a space, and nothing said so: a
+   * five-line `echo "BOOT: ..."; ps ... | head -5` on mai arrived starting
+   * mid-line, four times, with its first line gone.
+   */
+  async function runApprovedGatewayCommand(command: string) {
+    mockAcceptedApprovalFlow({});
+    const tool = createExecTool({
+      attended: true,
+      host: "gateway",
+      ask: "always",
+      approvalRunningNoticeMs: 0,
+      sessionKey: "agent:main:main",
+      elevated: { enabled: true, allowed: true, defaultLevel: "ask" },
+    });
+    const result = await tool.execute("call-gw-output", { command, workdir: process.cwd() });
+    expect(result.details.status).toBe("approval-pending");
+    await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 5_000, interval: 20 }).toBe(1);
+    const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as { input?: { text?: string } } | undefined;
+    return delivered?.input?.text ?? "";
+  }
+
+  it("shows an approved command's output from its first line, with its lines intact", async () => {
+    const text = await runApprovedGatewayCommand("printf 'BOOT: first line\\n'; seq 1 150");
+
+    expect(text).toContain("Command output:\nBOOT: first line\n1\n2\n3\n");
+    expect(text).toContain("\n149\n150");
+    expect(text).not.toContain("output truncated");
+  });
+
+  it("cuts a long approved output at the shown budget and names the process log that holds the rest", async () => {
+    // 28,893 characters: over the 20,000-character budget.
+    const text = await runApprovedGatewayCommand("seq 1 6000");
+
+    const marker = text.match(
+      /\[output truncated: showing first 20,000 of 28,893 chars; process log sessionId=(\S+) offset=(\d+) reads the rest \(offset and limit count lines, not chars\), retained for 30 min\]/,
+    );
+    expect(marker).not.toBeNull();
+    expect(text).toContain("Command output:\n1\n2\n3\n");
+    const [, sessionId, offset] = marker ?? [];
+    // The id is real: the run is in the registry, whole, and the offset
+    // resumes at the first line the follow-up did not show in full.
+    const { getFinishedSession } = await import("./bash-process-registry.js");
+    const finished = getFinishedSession(sessionId ?? "");
+    expect(finished?.aggregated.length).toBe(28_893);
+    const lines = finished?.aggregated.split("\n") ?? [];
+    const shownLines = lines.slice(0, Number(offset));
+    expect(text).toContain(`Command output:\n${shownLines.join("\n")}\n`);
+    expect(text).not.toContain(`\n${lines[Number(offset) + 1]}\n`);
+  });
+
+  /**
+   * #792. The card decides whether to offer Always allow from the request's
+   * `alwaysAllowPersists`, and the host is the one that knows. On mai the
+   * command carried `$(uptime -s)`, stored nothing, and was offered the button
+   * (and asked again) four times.
+   */
+  async function raiseAllowlistApproval(command: string, decision: "allow-once" | "allow-always") {
+    const requests: Array<Record<string, unknown>> = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+      if (method === "exec.approval.request") {
+        requests.push(params as Record<string, unknown>);
+        return acceptedApprovalResponse(params);
+      }
+      if (method === "exec.approval.waitDecision") {
+        return { decision };
+      }
+      return { ok: true };
+    });
+    const tool = createExecTool({
+      attended: true,
+      host: "gateway",
+      ask: "on-miss",
+      security: "allowlist",
+      approvalRunningNoticeMs: 0,
+      sessionKey: "agent:main:main",
+    });
+    const result = await tool.execute("call-allow-always", { command, workdir: process.cwd() });
+    expect(result.details.status).toBe("approval-pending");
+    await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 5_000, interval: 20 }).toBe(1);
+    const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as
+      | { input?: { text?: string; data?: Record<string, unknown> } }
+      | undefined;
+    return { request: requests[0] ?? {}, pending: getResultText(result), followup: delivered?.input ?? {} };
+  }
+
+  async function readAllowlistPatterns() {
+    const approvalsPath = path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json");
+    const raw = await fs.readFile(approvalsPath, "utf8").catch(() => "{}");
+    const file = JSON.parse(raw) as { agents?: Record<string, { allowlist?: Array<{ pattern: string }> }> };
+    return Object.values(file.agents ?? {}).flatMap((agent) => (agent.allowlist ?? []).map((entry) => entry.pattern));
+  }
+
+  it.skipIf(process.platform === "win32")(
+    "does not offer Always allow for a command it cannot keep, and stores nothing when it is chosen anyway",
+    async () => {
+      const { request } = await raiseAllowlistApproval('echo "BOOT: $(true)"; echo done', "allow-always");
+
+      expect(request.alwaysAllowPersists).toBe(false);
+      expect(await readAllowlistPatterns()).toEqual([]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "offers Always allow for a chain it can keep, and keeps every part of it",
+    async () => {
+      const { request } = await raiseAllowlistApproval("ls -d / && echo done", "allow-always");
+
+      expect(request.alwaysAllowPersists).toBe(true);
+      const kept = (await readAllowlistPatterns()).map((pattern) => path.basename(pattern)).toSorted();
+      expect(kept).toEqual(["echo", "ls"]);
+    },
+  );
+
+  /**
+   * #793. On mai every answer was Always allow, and all the model was ever told
+   * was "Command approved" and "An approved command has finished". It asked the
+   * operator which button they had pressed, three times, and told them Always
+   * allow "lets this exact command run without asking", which it does not. The
+   * follow-up now says what the answer covers from here on.
+   */
+  it("tells the agent an approval was once, and that the same command asks again", async () => {
+    const { followup } = await raiseAllowlistApproval("ls -d / && echo done", "allow-once");
+
+    expect(followup.text).toContain("The operator approved it once. The same command will ask again next time.");
+  });
+
+  it.skipIf(process.platform === "win32")("tells the agent which programs an Always allow now covers", async () => {
+    const { pending, followup } = await raiseAllowlistApproval("ls -d / && echo done", "allow-always");
+
+    expect(pending).toContain(
+      "Always allow would let this agent run ls and echo without asking from now on, with any arguments.",
+    );
+    expect(followup.text).toContain(
+      "The operator chose Always allow: this agent now runs ls and echo without asking, with any arguments.",
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "tells the agent when an Always allow could not be kept, why, and that the same command will ask again",
+    async () => {
+      const { pending, followup } = await raiseAllowlistApproval('echo "BOOT: $(true)"; echo done', "allow-always");
+
+      expect(pending).toContain(
+        "Always allow cannot be kept for this command: Easy cannot break it into programs, because it uses shell syntax such as $(...) or a redirect. The same command would ask again.",
+      );
+      expect(followup.text).toContain(
+        "The operator chose Always allow, but it could not be kept for this command: Easy cannot break it into programs, because it uses shell syntax such as $(...) or a redirect. It ran once, and the same command will ask again.",
+      );
+    },
+  );
+
+  /**
    * Finding 2 of the 0.3.206 integration probe. The card an operator came back
    * to read `Command not run` with its buttons gone -- byte-identical to a deny
    * they had made themselves -- because the runtime stamped a timeout as

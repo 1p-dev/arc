@@ -422,6 +422,8 @@ export function buildApprovalPendingMessage(params: {
   cwd: string;
   host: "gateway" | "node";
   nodeId?: string;
+  /** What an Always allow would cover, when the host knows (#793). */
+  alwaysAllowText?: string;
 }) {
   // This block is a tool result, so it is as durable as a system entry and the
   // incident of #682 put the secret here too. Render, never echo.
@@ -446,6 +448,9 @@ export function buildApprovalPendingMessage(params: {
   lines.push(commandBlock);
   lines.push("Mode: foreground (interactive approvals available).");
   lines.push("Background mode requires pre-approved policy (allow-always or ask=off).");
+  if (params.alwaysAllowText) {
+    lines.push(params.alwaysAllowText);
+  }
   lines.push(`Reply with: /approve ${params.approvalSlug} allow-once|allow-always|deny`);
   lines.push("If the short code is ambiguous, use the full id in /approve.");
   return lines.join("\n");
