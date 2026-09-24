@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { isPermissionMode, type PermissionMode } from "../canon/exec-permission-modes.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { expandHomePrefix } from "./home-dir.js";
 import { requestJsonlSocket } from "./jsonl-socket.js";
@@ -109,16 +110,32 @@ export type ExecApprovalsDefaults = {
   autoAllowSkills?: boolean;
 };
 
+/**
+ * The permission mode stored beside the gate's settings: the site default in
+ * `defaults`, an agent's own in `agents.<id>` (planning/exec-approvals/
+ * agent-permission-modes.md). Kept out of `ExecApprovalsDefaults` so the
+ * resolved `Required<>` settings every gate reads stay exactly as they were.
+ */
+export type ExecApprovalsModeField = {
+  mode?: PermissionMode;
+};
+
 export type ExecAllowlistEntry = {
   id?: string;
   pattern: string;
+  /** The operator blocked this program on the Permissions tab: it never runs. */
+  blocked?: boolean;
   lastUsedAt?: number;
   lastResolvedPath?: string;
 };
 
-export type ExecApprovalsAgent = ExecApprovalsDefaults & {
-  allowlist?: ExecAllowlistEntry[];
-};
+export type ExecApprovalsAgent = ExecApprovalsDefaults &
+  ExecApprovalsModeField & {
+    allowlist?: ExecAllowlistEntry[];
+  };
+
+/** Which mode an agent runs under, and whether it is its own or the site default. */
+export type ExecPermissionModeResolution = { mode: PermissionMode; source: "agent" | "site" };
 
 export type ExecApprovalsFile = {
   version: 1;
@@ -126,7 +143,7 @@ export type ExecApprovalsFile = {
     path?: string;
     token?: string;
   };
-  defaults?: ExecApprovalsDefaults;
+  defaults?: ExecApprovalsDefaults & ExecApprovalsModeField;
   agents?: Record<string, ExecApprovalsAgent>;
 };
 
@@ -144,6 +161,8 @@ export type ExecApprovalsResolved = {
   token: string;
   defaults: Required<ExecApprovalsDefaults>;
   agent: Required<ExecApprovalsDefaults>;
+  /** The agent's permission mode, or null before the permission-modes migration stamped one. */
+  permission: ExecPermissionModeResolution | null;
   allowlist: ExecAllowlistEntry[];
   file: ExecApprovalsFile;
 };
@@ -206,6 +225,7 @@ function mergeLegacyAgent(current: ExecApprovalsAgent, legacy: ExecApprovalsAgen
     ask: current.ask ?? legacy.ask,
     askFallback: current.askFallback ?? legacy.askFallback,
     autoAllowSkills: current.autoAllowSkills ?? legacy.autoAllowSkills,
+    mode: current.mode ?? legacy.mode,
     allowlist: allowlist.length > 0 ? allowlist : undefined,
   };
 }
@@ -277,6 +297,12 @@ export function normalizeExecApprovals(file: ExecApprovalsFile): ExecApprovalsFi
     if (allowlist !== agent.allowlist) {
       agents[key] = { ...agent, allowlist };
     }
+    // A mode this build does not know is dropped rather than guessed at: the
+    // agent then follows the site default.
+    if (agent.mode !== undefined && !isPermissionMode(agent.mode)) {
+      const { mode: _unknown, ...rest } = agents[key] ?? agent;
+      agents[key] = rest;
+    }
   }
   const normalized: ExecApprovalsFile = {
     version: 1,
@@ -289,10 +315,29 @@ export function normalizeExecApprovals(file: ExecApprovalsFile): ExecApprovalsFi
       ask: file.defaults?.ask,
       askFallback: file.defaults?.askFallback,
       autoAllowSkills: file.defaults?.autoAllowSkills,
+      mode: isPermissionMode(file.defaults?.mode) ? file.defaults.mode : undefined,
     },
     agents,
   };
   return normalized;
+}
+
+/**
+ * The permission mode an agent runs under: its own, else the site default,
+ * else null. Null means the instance has not been through the
+ * permission-modes migration, and every caller keeps the behaviour from
+ * before modes existed.
+ */
+export function resolveExecPermissionMode(
+  file: ExecApprovalsFile,
+  agentId: string | undefined,
+): ExecPermissionModeResolution | null {
+  const own = file.agents?.[agentId ?? DEFAULT_AGENT_ID]?.mode;
+  if (isPermissionMode(own)) {
+    return { mode: own, source: "agent" };
+  }
+  const site = file.defaults?.mode;
+  return isPermissionMode(site) ? { mode: site, source: "site" } : null;
 }
 
 export function mergeExecApprovalsSocketDefaults(params: {
@@ -539,6 +584,7 @@ export function resolveExecApprovalsFromFile(params: {
     token: params.token ?? file.socket?.token ?? "",
     defaults: resolvedDefaults,
     agent: resolvedAgent,
+    permission: resolveExecPermissionMode(file, agentKey),
     allowlist,
     file,
   };

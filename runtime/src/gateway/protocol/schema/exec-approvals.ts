@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { PERMISSION_MODES } from "../../../canon/exec-permission-modes.js";
 import { NonEmptyString } from "./primitives.js";
 
 export const ExecApprovalsAllowlistEntrySchema = Type.Object(
@@ -14,6 +15,8 @@ export const ExecApprovalsAllowlistEntrySchema = Type.Object(
     // object refuses anything it does not name. The save is what cleans it.
     lastUsedCommand: Type.Optional(Type.String()),
     lastResolvedPath: Type.Optional(Type.String()),
+    // Blocked on the agent's Permissions tab: the program never runs.
+    blocked: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -23,6 +26,9 @@ const ExecApprovalsPolicyFields = {
   ask: Type.Optional(Type.String()),
   askFallback: Type.Optional(Type.String()),
   autoAllowSkills: Type.Optional(Type.Boolean()),
+  // The permission mode: the site default under `defaults`, an agent's own
+  // under `agents.<id>` (planning/exec-approvals/agent-permission-modes.md).
+  mode: Type.Optional(Type.Union(PERMISSION_MODES.map((mode) => Type.Literal(mode)))),
 };
 
 export const ExecApprovalsDefaultsSchema = Type.Object(ExecApprovalsPolicyFields, {

@@ -1,0 +1,262 @@
+/**
+ * Agent permission modes: what an agent may run on this computer, as the
+ * operator chooses it (planning/exec-approvals/agent-permission-modes.md,
+ * decided 2026-09-24).
+ *
+ * One owner for the facts every surface of the feature reads: the three
+ * presets and what each means for the exec gate, the everyday programs Most
+ * things allows without asking, the one command Everything still asks about,
+ * the approval window, and how a program is named and drawn in the question
+ * "Can Nova use Python?". The UI's copy (labels, icons, the everyday count)
+ * cannot import across the wire and is pinned by a parity test when it lands.
+ *
+ * A mode is stored in `exec-approvals.json` (`defaults.mode` for the site,
+ * `agents.<id>.mode` for an agent's own). No stored mode means the instance has
+ * not been through the permission-modes migration yet, and the exec gate then
+ * behaves exactly as it did before modes existed.
+ */
+
+export const PERMISSION_MODES = ["conservative", "most-things", "everything"] as const;
+
+export type PermissionMode = (typeof PERMISSION_MODES)[number];
+
+export function isPermissionMode(value: unknown): value is PermissionMode {
+  return typeof value === "string" && (PERMISSION_MODES as readonly string[]).includes(value);
+}
+
+export const PERMISSION_MODE_LABELS: Readonly<Record<PermissionMode, string>> = {
+  conservative: "Conservative",
+  "most-things": "Most things",
+  everything: "Everything",
+};
+
+/** The one line shown under the mode control. */
+export const PERMISSION_MODE_DESCRIPTIONS: Readonly<Record<PermissionMode, string>> = {
+  conservative: "Asks before every program it has not been allowed.",
+  "most-things": "Everyday tools run; anything new asks once.",
+  everything: "Runs anything without asking.",
+};
+
+/** What a new instance starts on (decision 4 of the plan). */
+export const NEW_INSTANCE_PERMISSION_MODE: PermissionMode = "most-things";
+
+/**
+ * What a mode means for the exec gate, in the knobs the gate already has.
+ *
+ * - `security` / `ask`: the allowlist gate's two settings.
+ * - `everydayPrograms`: the everyday list satisfies the allowlist.
+ * - `strictGates`: inline code (`python3 -c`), heredocs and disguised commands
+ *   ask even for an allowed program. Conservative only.
+ * - `processInspectionAsks`: reading another process's memory or environment
+ *   goes through the Vault grant. Everything runs it (decision 1): an agent
+ *   there already runs anything as the same user.
+ *
+ * Every mode asks about a recursive forced delete (`isRecursiveForceDelete`),
+ * and no mode may answer it Always, so it is not a per-mode setting.
+ */
+export type PermissionModePolicy = {
+  security: "allowlist" | "full";
+  ask: "on-miss" | "off";
+  everydayPrograms: boolean;
+  strictGates: boolean;
+  processInspectionAsks: boolean;
+};
+
+export const PERMISSION_MODE_POLICIES: Readonly<Record<PermissionMode, PermissionModePolicy>> = {
+  conservative: {
+    security: "allowlist",
+    ask: "on-miss",
+    everydayPrograms: false,
+    strictGates: true,
+    processInspectionAsks: true,
+  },
+  "most-things": {
+    security: "allowlist",
+    ask: "on-miss",
+    everydayPrograms: true,
+    strictGates: false,
+    processInspectionAsks: true,
+  },
+  everything: {
+    security: "full",
+    ask: "off",
+    everydayPrograms: false,
+    strictGates: false,
+    processInspectionAsks: false,
+  },
+};
+
+/** How long an approval card stays answerable once modes are on (decision 4). */
+export const PERMISSION_APPROVAL_WINDOW_MS = 30 * 60 * 1000;
+
+/**
+ * The everyday programs Most things runs without asking (section 3, confirmed
+ * by the operator as written). Common sense, not exhaustive, matched by program
+ * name wherever PATH finds it. Left out on purpose, so they ask once: `rm`,
+ * `ssh`, `scp`, `rsync`, `docker`, `kubectl`, `chmod`, `chown`, `kill`, `xargs`
+ * (it runs other programs) and `sudo`.
+ */
+export const EVERYDAY_PROGRAMS: readonly string[] = [
+  // Files and text
+  "ls",
+  "cat",
+  "head",
+  "tail",
+  "less",
+  "wc",
+  "sort",
+  "uniq",
+  "cut",
+  "tr",
+  "grep",
+  "rg",
+  "find",
+  "fd",
+  "sed",
+  "awk",
+  "diff",
+  "file",
+  "stat",
+  "du",
+  "df",
+  "tree",
+  "mkdir",
+  "touch",
+  "cp",
+  "mv",
+  "ln",
+  "basename",
+  "dirname",
+  "realpath",
+  "pwd",
+  "echo",
+  "printf",
+  "date",
+  "env",
+  "which",
+  "jq",
+  "yq",
+  // Archives
+  "tar",
+  "zip",
+  "unzip",
+  "gzip",
+  "gunzip",
+  // Fetching
+  "curl",
+  "wget",
+  // Development
+  "git",
+  "gh",
+  "python3",
+  "python",
+  "pip",
+  "pip3",
+  "uv",
+  "node",
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "make",
+  // Media
+  "ffmpeg",
+  "ffprobe",
+  "magick",
+  "convert",
+  // System information
+  "ps",
+  "uptime",
+  "uname",
+  "whoami",
+  "id",
+  "hostname",
+  "free",
+];
+
+const EVERYDAY_PROGRAM_SET = new Set(EVERYDAY_PROGRAMS);
+
+/** `/usr/bin/Python3.exe` -> `python3`: the program's name, as the lists compare it. */
+export function programNameOf(token: string): string {
+  const base = token.split(/[\\/]/u).pop() ?? token;
+  const lower = base.toLowerCase();
+  return lower.endsWith(".exe") ? lower.slice(0, -4) : lower;
+}
+
+export function isEverydayProgram(program: string): boolean {
+  return EVERYDAY_PROGRAM_SET.has(programNameOf(program));
+}
+
+/**
+ * `rm` given both a recursive flag (`-r`, `-R`, `--recursive`) and a force flag
+ * (`-f`, `--force`), in any order or combination (section 4). Not `rm -r` or
+ * `rm -f` alone, and not `find -delete`, `git clean` or `shred`: they need an
+ * explicit target or match, and are not the classic accident of an empty or
+ * wrong variable in front of `-rf`. Anything after `--` is an operand.
+ *
+ * `argv` is one command's argv, program first; the caller walks every part of
+ * a line (chains, pipes, `sh -c`, `$(...)`, `sudo`, `xargs`, `find -exec`).
+ */
+export function isRecursiveForceDelete(argv: readonly string[]): boolean {
+  if (programNameOf(argv[0] ?? "") !== "rm") {
+    return false;
+  }
+  let recursive = false;
+  let force = false;
+  for (const token of argv.slice(1)) {
+    if (token === "--") {
+      break;
+    }
+    if (token === "--recursive") {
+      recursive = true;
+    } else if (token === "--force") {
+      force = true;
+    } else if (/^-[a-zA-Z]+$/u.test(token)) {
+      recursive ||= /[rR]/u.test(token);
+      force ||= token.includes("f");
+    }
+  }
+  return recursive && force;
+}
+
+/**
+ * How a program is named in the question and which lucide icon draws it. The
+ * label is the program's name unless people call it something else ("Python"
+ * for `python3`); the icon is by kind, with a terminal for everything else.
+ */
+export type ProgramDescription = { name: string; label: string; icon: string };
+
+const PROGRAM_LABELS: Readonly<Record<string, string>> = {
+  python: "Python",
+  python3: "Python",
+  node: "Node.js",
+  nodejs: "Node.js",
+  ruby: "Ruby",
+  perl: "Perl",
+  php: "PHP",
+  deno: "Deno",
+  bun: "Bun",
+  ffmpeg: "FFmpeg",
+  ffprobe: "FFprobe",
+  magick: "ImageMagick",
+  convert: "ImageMagick",
+  docker: "Docker",
+};
+
+const PROGRAM_ICON_GROUPS: ReadonlyArray<{ icon: string; names: readonly string[] }> = [
+  { icon: "FileCode2", names: ["python", "python3", "node", "nodejs", "ruby", "perl", "php", "deno", "bun"] },
+  { icon: "GitBranch", names: ["git", "gh"] },
+  { icon: "Globe", names: ["curl", "wget", "ssh", "scp", "rsync"] },
+  { icon: "Film", names: ["ffmpeg", "ffprobe", "magick", "convert"] },
+  { icon: "Container", names: ["docker", "podman", "kubectl"] },
+  { icon: "Package", names: ["npm", "npx", "pnpm", "yarn", "pip", "pip3", "uv", "cargo", "brew", "apt", "apt-get"] },
+  { icon: "Trash2", names: ["rm"] },
+];
+
+export const DEFAULT_PROGRAM_ICON = "SquareTerminal";
+
+export function describeProgram(program: string): ProgramDescription {
+  const name = programNameOf(program);
+  const icon = PROGRAM_ICON_GROUPS.find((group) => group.names.includes(name))?.icon ?? DEFAULT_PROGRAM_ICON;
+  return { name, label: PROGRAM_LABELS[name] ?? name, icon };
+}

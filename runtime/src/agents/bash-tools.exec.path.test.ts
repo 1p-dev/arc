@@ -35,6 +35,7 @@ vi.mock("../infra/exec-approvals.js", async (importOriginal) => {
       askFallback: "full",
       autoAllowSkills: false,
     },
+    permission: null,
     allowlist: [],
     file: {
       version: 1,

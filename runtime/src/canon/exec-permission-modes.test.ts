@@ -1,0 +1,130 @@
+/**
+ * The permission modes (planning/exec-approvals/agent-permission-modes.md,
+ * decided by the operator on 2026-09-24): three presets, the everyday list
+ * Most things allows, and the one command Everything still asks about.
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  EVERYDAY_PROGRAMS,
+  NEW_INSTANCE_PERMISSION_MODE,
+  PERMISSION_APPROVAL_WINDOW_MS,
+  PERMISSION_MODE_LABELS,
+  PERMISSION_MODE_POLICIES,
+  PERMISSION_MODES,
+  describeProgram,
+  isEverydayProgram,
+  isPermissionMode,
+  isRecursiveForceDelete,
+} from "./exec-permission-modes.js";
+
+const argv = (command: string) => command.split(" ");
+
+describe("the modes", () => {
+  it("are three presets with the operator's labels", () => {
+    expect(PERMISSION_MODES).toEqual(["conservative", "most-things", "everything"]);
+    expect(PERMISSION_MODE_LABELS).toEqual({
+      conservative: "Conservative",
+      "most-things": "Most things",
+      everything: "Everything",
+    });
+    expect(isPermissionMode("most-things")).toBe(true);
+    expect(isPermissionMode("custom")).toBe(false);
+    expect(isPermissionMode(undefined)).toBe(false);
+  });
+
+  it("start a new instance on Most things", () => {
+    expect(NEW_INSTANCE_PERMISSION_MODE).toBe("most-things");
+  });
+
+  it("map to the gate's knobs as the plan's table says", () => {
+    expect(PERMISSION_MODE_POLICIES).toEqual({
+      conservative: {
+        security: "allowlist",
+        ask: "on-miss",
+        everydayPrograms: false,
+        strictGates: true,
+        processInspectionAsks: true,
+      },
+      "most-things": {
+        security: "allowlist",
+        ask: "on-miss",
+        everydayPrograms: true,
+        strictGates: false,
+        processInspectionAsks: true,
+      },
+      everything: {
+        security: "full",
+        ask: "off",
+        everydayPrograms: false,
+        strictGates: false,
+        processInspectionAsks: false,
+      },
+    });
+  });
+
+  it("give an approval 30 minutes (decision 4)", () => {
+    expect(PERMISSION_APPROVAL_WINDOW_MS).toBe(30 * 60 * 1000);
+  });
+});
+
+describe("the everyday list (section 3, decision 7)", () => {
+  it("is the 69 programs the operator confirmed", () => {
+    expect(EVERYDAY_PROGRAMS).toHaveLength(69);
+    expect(new Set(EVERYDAY_PROGRAMS).size).toBe(69);
+    for (const name of ["python3", "node", "git", "curl", "ls", "cat", "grep", "find", "ffmpeg", "jq"]) {
+      expect(isEverydayProgram(name), name).toBe(true);
+    }
+  });
+
+  it("leaves out the programs that should ask once", () => {
+    for (const name of ["rm", "ssh", "scp", "rsync", "docker", "kubectl", "chmod", "chown", "kill", "xargs", "sudo"]) {
+      expect(isEverydayProgram(name), name).toBe(false);
+    }
+  });
+
+  it("matches by program name, whatever path or case invoked it", () => {
+    expect(isEverydayProgram("/usr/bin/python3")).toBe(true);
+    expect(isEverydayProgram("GIT")).toBe(true);
+    expect(isEverydayProgram("git.exe")).toBe(true);
+  });
+});
+
+describe("the one thing Everything asks about (section 4)", () => {
+  it.each([
+    "rm -rf build",
+    "rm -fr build",
+    "rm -Rf build",
+    "rm -r -f build",
+    "rm --recursive --force build",
+    "rm -rfv build",
+    "/bin/rm -rf /tmp/x",
+    "rm -f -R build",
+  ])("%s is a recursive forced delete", (command) => {
+    expect(isRecursiveForceDelete(argv(command))).toBe(true);
+  });
+
+  it.each([
+    "rm -r build",
+    "rm -f notes.txt",
+    "rm notes.txt",
+    "rm -- -rf",
+    "find . -delete",
+    "git clean -fdx",
+    "shred -u file",
+    "rmdir build",
+  ])("%s is not", (command) => {
+    expect(isRecursiveForceDelete(argv(command))).toBe(false);
+  });
+});
+
+describe("describeProgram", () => {
+  it("names a program the way the question reads it, with its icon", () => {
+    expect(describeProgram("/usr/bin/python3")).toEqual({ name: "python3", label: "Python", icon: "FileCode2" });
+    expect(describeProgram("git")).toEqual({ name: "git", label: "git", icon: "GitBranch" });
+    expect(describeProgram("curl")).toEqual({ name: "curl", label: "curl", icon: "Globe" });
+    expect(describeProgram("ffmpeg")).toEqual({ name: "ffmpeg", label: "FFmpeg", icon: "Film" });
+    expect(describeProgram("rm")).toEqual({ name: "rm", label: "rm", icon: "Trash2" });
+    expect(describeProgram("mytool")).toEqual({ name: "mytool", label: "mytool", icon: "SquareTerminal" });
+  });
+});
