@@ -32,6 +32,7 @@ import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
+import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
@@ -439,7 +440,13 @@ export async function runCronIsolatedAgentTurn(params: {
     );
   }
 
-  const { formattedTime, timeLine } = resolveCronStyleNow(params.cfg, now);
+  // The run's clock is in the zone this agent may be told: the operator's for
+  // their own agents, UTC for a sandboxed one (`operatorTimeZoneForTurn`).
+  const { formattedTime, timeLine, timeZone } = resolveCronStyleNow(
+    params.cfg,
+    now,
+    operatorTimeZoneForTurn({ agentId, sessionKey: agentSessionKey }),
+  );
   const base =
     `[cron:${params.job.id} ${params.job.name}] (You are running as a scheduled task. ` +
     `To manage this job from inside the run -- count attempts for bounded retries, ` +
@@ -474,7 +481,7 @@ export async function runCronIsolatedAgentTurn(params: {
       source: hookType,
       jobName: params.job.name,
       jobId: params.job.id,
-      timestamp: formattedTime,
+      timestamp: `${formattedTime} (${timeZone})`,
     });
 
     commandBody = `${safeContent}\n\n${timeLine}`.trim();

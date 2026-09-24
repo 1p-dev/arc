@@ -4,6 +4,7 @@ import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "easy
 import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { appendCronStyleCurrentTimeLine } from "../agents/current-time.js";
 import { resolveEffectiveMessagesConfig } from "../agents/identity.js";
+import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { DEFAULT_SENTRY_FILENAME, LEGACY_SENTRY_FILENAME } from "../agents/workspace.js";
 import { getReplyFromConfig } from "../auto-reply/reply.js";
 import { resolveSentryReplyPayload } from "../auto-reply/sentry-reply-payload.js";
@@ -528,7 +529,12 @@ export async function runSentryOnce(opts: {
     workspaceDir,
   });
   const ctx = {
-    Body: appendCronStyleCurrentTimeLine(prompt, cfg, startedAt),
+    Body: appendCronStyleCurrentTimeLine(
+      prompt,
+      cfg,
+      startedAt,
+      operatorTimeZoneForTurn({ agentId, sessionKey: runSessionKey }),
+    ),
     From: sender,
     To: sender,
     OriginatingChannel: delivery.channel !== "none" ? delivery.channel : undefined,

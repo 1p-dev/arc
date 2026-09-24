@@ -1,4 +1,4 @@
-import { appendCronStyleCurrentTimeLine } from "easy/plugin-sdk/agent-runtime";
+import { appendCronStyleCurrentTimeLine, operatorTimeZoneForTurn } from "easy/plugin-sdk/agent-runtime";
 import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveSessionKey, resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
 import { emitSentryEvent, resolveIndicatorType } from "easy/plugin-sdk/infra-runtime";
@@ -148,6 +148,7 @@ export async function runWebSentryOnce(opts: {
           resolveSentryPrompt(cfg.agents?.defaults?.sentry?.prompt),
           cfg,
           Date.now(),
+          operatorTimeZoneForTurn({ sessionKey: sessionSnapshot.key }),
         ),
         From: to,
         To: to,

@@ -1,4 +1,4 @@
-import { type TimeFormatPreference, formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "./date-time.js";
+import { type TimeFormatPreference, formatUserTime, resolveUserTimeFormat } from "./date-time.js";
 
 const AGENT_REQUEST_TIME_BUCKET_MS = 60_000;
 const AGENT_TIME_CONTEXT_MINUTE_PATTERN =
@@ -6,7 +6,8 @@ const AGENT_TIME_CONTEXT_MINUTE_PATTERN =
 const SHORT_UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 export type CronStyleNow = {
-  userTimezone: string;
+  /** The zone the time is in: the one the caller passed, else UTC. */
+  timeZone: string;
   formattedTime: string;
   timeLine: string;
 };
@@ -14,7 +15,6 @@ export type CronStyleNow = {
 type TimeConfigLike = {
   agents?: {
     defaults?: {
-      userTimezone?: string;
       timeFormat?: TimeFormatPreference;
     };
   };
@@ -145,23 +145,27 @@ export function buildAgentTurnPromptWithTimeContext(params: {
 }
 
 /**
- * The `Current time:` line, in `timeZone` when the caller gives one (the
- * answer of `operatorTimeZoneForTurn`, or UTC where the rule withholds it).
+ * The `Current time:` line a scheduled or unattended run starts with, in
+ * `timeZone` and naming it. Callers pass `operatorTimeZoneForTurn`
+ * (`prompt/operator-section.ts`): the operator's zone for their own agents,
+ * nothing for a sandboxed agent or a chat another instance started, which
+ * prints UTC. Never the host's zone.
  */
 export function resolveCronStyleNow(cfg: TimeConfigLike, nowMs: number, timeZone?: string): CronStyleNow {
-  const userTimezone = timeZone ?? resolveUserTimezone(cfg.agents?.defaults?.userTimezone);
+  const zone = timeZone ?? "UTC";
   const userTimeFormat = resolveUserTimeFormat(cfg.agents?.defaults?.timeFormat);
-  const formattedTime = formatUserTime(new Date(nowMs), userTimezone, userTimeFormat) ?? new Date(nowMs).toISOString();
+  const formattedTime = formatUserTime(new Date(nowMs), zone, userTimeFormat) ?? new Date(nowMs).toISOString();
   const utcTime = new Date(nowMs).toISOString().replace("T", " ").slice(0, 16) + " UTC";
-  const timeLine = `Current time: ${formattedTime} (${userTimezone}) / ${utcTime}`;
-  return { userTimezone, formattedTime, timeLine };
+  const timeLine = `Current time: ${formattedTime} (${zone}) / ${utcTime}`;
+  return { timeZone: zone, formattedTime, timeLine };
 }
 
-export function appendCronStyleCurrentTimeLine(text: string, cfg: TimeConfigLike, nowMs: number) {
+/** `text` with the `Current time:` line appended, in `timeZone` (see `resolveCronStyleNow`). */
+export function appendCronStyleCurrentTimeLine(text: string, cfg: TimeConfigLike, nowMs: number, timeZone?: string) {
   const base = text.trimEnd();
   if (!base || base.includes("Current time:")) {
     return base;
   }
-  const { timeLine } = resolveCronStyleNow(cfg, nowMs);
+  const { timeLine } = resolveCronStyleNow(cfg, nowMs, timeZone);
   return `${base}\n${timeLine}`;
 }
