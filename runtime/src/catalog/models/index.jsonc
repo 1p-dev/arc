@@ -1,0 +1,35 @@
+// Easy model catalogue: the index. Every curated model fact lives in the provider files beside it (<provider>.jsonc);
+// runtime/src/catalog/curated-models.ts only loads, validates and projects them. Edit these files directly:
+// dev-skills/models-runbook has the rules and the publish recipe.
+//
+// This file holds what is not per provider: the schema version, the catalogue revision (a whole number that must go
+// up whenever any file here changes), the optional Markdown news shown once per revision, and the ORDER of the
+// provider files. The order is a decision, not presentation: it is the CURATED group order, which decides the media,
+// image-generation, judgement and capability-role chains (the first connected provider in this list leads).
+//
+// Each provider file carries: `models`, the current rows, every field explicit (no defaults are filled in by code);
+// `superseded`, dropped ids and the current row that replaces each one (one step, same provider); `removed`, id
+// patterns for models the provider withdrew with no replacement (pins are dropped, not moved); and `disabled`, full
+// rows paused on purpose so they can come back unchanged. A row may carry `minRuntimeVersion`: an older runtime then
+// skips that row instead of refusing the file.
+//
+// Published to https://models.host.example.com/ by the models-publish workflow (a manual run): the index is signed, and each
+// provider file is published under a content-addressed name.
+{
+  "schemaVersion": 1,
+  "revision": 2,
+  "news": null,
+  "providers": [
+    "anthropic",
+    "openai",
+    "openai-codex",
+    "xai",
+    "google",
+    "cloud-ollama",
+    "zai",
+    "moonshot",
+    "kimi",
+    "fal",
+    "typesafe",
+  ],
+}

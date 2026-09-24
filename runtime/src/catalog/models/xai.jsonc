@@ -1,0 +1,198 @@
+// xAI (Grok). Current xAI chat models verified against the live /v1/models API. The EU account serves 4.3 and the
+// dated 4.20 reasoning/non-reasoning variants, but still does not serve 4.5. The 4.20 multi-agent beta is
+// intentionally absent: it requires the Responses API while this provider dispatches through the OpenAI-compatible
+// Chat Completions adapter.
+//
+// Prices are the published base rates. xAI charges 2x for all token types when a request exceeds 200k input tokens;
+// the flat cost schema cannot represent that request-level tier.
+//
+// Dispatch flows through the bundled xai provider extension (runtime/extensions/xai -- OAuth subscription auth,
+// openai-completions adapter at https://api.x.ai/v1). These rows ALSO register into the per-run registry
+// (register-curated-providers.ts, gated on a xai credential) so the SAME registry drives both display and
+// registry.find dispatch -- no augment hook, no exception. `api` + `cost` are what make a row registerable; the
+// values mirror the extension's connection (openai-completions).
+{
+  "provider": "xai",
+  "models": [
+    // grok-4.7 (21 Sep 2026, x.ai/news/grok-4-7): "served at the same price and speed as Grok 4.6" on a new, larger
+    // base model with a longer RL run, so it superseded 4.6 and 4.5 on 2026-09-23 (see `superseded`). Specs from
+    // docs.x.ai/developers/models/grok-4.7 and mai's account /v1/models + /v1/language-models/grok-4.7 the same day:
+    // 500k context, text+image, $2 in / $6 out / $0.50 cached per 1M, doubling above a 200k long-context band
+    // (documented, not encodable). Output cap is not published; held at the 64k of the 4.x line. The recommended xai
+    // default (operator ruling, 2026-09-23).
+    {
+      "id": "grok-4.7",
+      "name": "Grok 4.7",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 500000,
+      "maxTokens": 64000,
+      "cost": { "input": 2, "output": 6, "cacheRead": 0.5, "cacheWrite": 0 },
+      "tokenizerFamily": "xai",
+      "capabilities": { "agentic": "native", "tool-use": "native", "coding": "native" },
+      // xAI publishes low|medium|high|xhigh with a high default; reasoning is not documented as switchable off.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh"],
+        "native": "high",
+        "default": "high",
+      },
+      "releasedAt": "2026-09-21",
+      "tokenUsage": "average",
+      "tagline": "xAI's frontier Grok for coding, agentic and knowledge work",
+      "description": "Grok 4.7 (21 Sep 2026): xAI's most capable model for coding, agentic tasks and knowledge work, on a new, larger base model with a longer reinforcement-learning run. It works longer on difficult tasks and checks its own work more carefully, at Grok 4.6's price and speed: $2/$6 per 1M in/out ($0.50 cached input), doubling above a 200k long-context band. 500k-token context, text-plus-image input.",
+    },
+    {
+      "id": "grok-4.20-0309-reasoning",
+      "name": "Grok 4.20 Reasoning",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 64000,
+      "cost": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "cacheWrite": 0 },
+      "tokenizerFamily": "xai",
+      "capabilities": { "agentic": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Reasoning variant; use the separate non-reasoning model to disable thinking.",
+      },
+      "releasedAt": "2026-04-07",
+      "tokenUsage": "average",
+      "tagline": "Fast, low-hallucination agentic model with fixed reasoning",
+      "description": "Grok 4.20 Reasoning (7 Apr 2026): the reasoning variant of xAI's fast, prompt-adherent 1M-context model, with text-plus-image input, structured outputs and agentic function calling. This exact dated id is served to the configured EU account.",
+    },
+    {
+      "id": "grok-4.20-0309-non-reasoning",
+      "name": "Grok 4.20 Non-Reasoning",
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 64000,
+      "cost": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "cacheWrite": 0 },
+      "tokenizerFamily": "xai",
+      "capabilities": { "agentic": "limited", "tool-use": "native", "reasoning": "limited", "chat": "native" },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "releasedAt": "2026-04-07",
+      "tokenUsage": "low",
+      "tagline": "Fast 1M-context Grok 4.20 without reasoning latency",
+      "description": "Grok 4.20 Non-Reasoning (7 Apr 2026): the low-latency variant of xAI's prompt-adherent 1M-context model, with text-plus-image input, structured outputs and function calling but no reasoning pass.",
+    },
+    {
+      "id": "grok-build-0.1",
+      "name": "Grok Build 0.1",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 256000,
+      "maxTokens": 64000,
+      "cost": { "input": 1, "output": 2, "cacheRead": 0.2, "cacheWrite": 0 },
+      "tokenizerFamily": "xai",
+      // Build-focused model: a strong coder, but sluggish with tools and so NOT an agentic driver here
+      // (operator-confirmed 2026-06-12).
+      "capabilities": { "agentic": "limited", "tool-use": "limited", "coding": "native" },
+      // Always-on baked-in reasoning; reasoning_effort is for the reasoning grok chat models, not this build model --
+      // never send the param here.
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always-on reasoning — not adjustable.",
+      },
+      "releasedAt": "2026-05-29",
+      "tokenUsage": "average",
+      "tagline": "xAI's coding model behind the Grok Build agent",
+      "description": "grok-build-0.1 (29 May 2026): the public-beta API coding model powering xAI's Grok Build terminal agent. 256k-token context, text-plus-image input, 70.8% on SWE-Bench Verified. Tuned for software engineering and complex build tasks.",
+    },
+    // Image rows: NO `api`/`cost` (same shape as openai/gpt-image-2), so they never enter chat dispatch and `chat:
+    // "unsupported"` gates them out of chat selection. These are the ids the image_generate xai adapter
+    // (extensions/xai/image-generation-provider.ts) sends to api.x.ai/v1/images/generations; surfaced here so the
+    // Images selector and curatedImageGenerationChain() see xAI once it is connected. Ids and per-image prices per
+    // docs.x.ai/developers/models (read 2026-09-05); xAI recommends 2.0, so it leads. Release dates are not published
+    // there, so `releasedAt` stays absent rather than guessed.
+    {
+      "id": "grok-imagine-image-2.0",
+      "name": "Grok Imagine Image 2.0",
+      "reasoning": false,
+      "input": ["text"],
+      "tokenizerFamily": "xai",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "tokenUsage": "average",
+      "tagline": "xAI's recommended image generation model",
+      "description": "grok-imagine-image-2.0: xAI's current Grok Imagine image model and the one xAI recommends, billed $0.04 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+    },
+    {
+      "id": "grok-imagine-image-quality",
+      "name": "Grok Imagine Image Quality",
+      "reasoning": false,
+      "input": ["text"],
+      "tokenizerFamily": "xai",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "tokenUsage": "high",
+      "tagline": "Highest-quality Grok Imagine output",
+      "description": "grok-imagine-image-quality: the highest-quality Grok Imagine tier, billed $0.05 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+    },
+    {
+      "id": "grok-imagine-image",
+      "name": "Grok Imagine Image",
+      "reasoning": false,
+      "input": ["text"],
+      "tokenizerFamily": "xai",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "tokenUsage": "low",
+      "tagline": "Cheapest Grok Imagine tier",
+      "description": "grok-imagine-image: the base Grok Imagine image model, billed $0.02 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+    },
+  ],
+  "superseded": {
+    // Grok 4.7 (21 Sep 2026) is served at Grok 4.6's price and speed and is better, so it supersedes 4.6 and 4.5
+    // (same $2/$6 tier). The cheaper Grok 4.20 and Grok Build rows are not superseded.
+    "grok-4.6": "grok-4.7",
+    "grok-4.5": "grok-4.7",
+  },
+  "removed": [],
+  "disabled": [],
+}

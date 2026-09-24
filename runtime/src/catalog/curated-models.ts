@@ -1,52 +1,60 @@
-// THE curated model catalogue -- the runtime-owned single source of truth.
+// THE curated model catalogue's typed API -- the runtime-owned single source of
+// truth for model facts.
+//
+// The DATA is not here. It lives in `models/` beside this file: `index.jsonc`
+// (schema version, revision, news, provider order) and one `<provider>.jsonc`
+// per provider, every row fully explicit. `catalogue-format.ts` validates those
+// files strictly, and `catalogue-holder.ts` keeps the one catalogue in hand
+// (this build's bundled copy until a newer verified one is accepted). This
+// module projects whatever the holder holds, and every export reads it at call
+// time, so a swapped catalogue reaches every caller at once.
 //
 // This lives in the gateway (runtime) and is exposed to plugins via the
 // plugin-SDK subpath `easy/plugin-sdk/curated-models`. Every consumer reads
-// THIS file (directly inside the runtime, or through that subpath):
+// THIS module (directly inside the runtime, or through that subpath):
 //
 //   dispatch -- the runtime's per-run ModelRegistry construction registers the
 //               curated providers (src/catalog/register-curated-providers.ts,
-//               model-system v2) from this file via `toModelDefinition`, so a
-//               curated id resolves with no openclaw.json row. (The old boot
-//               injector that wrote openclaw.json is removed.)
+//               model-system v2) via `toModelDefinition`, so a curated id
+//               resolves with no openclaw.json row.
 //   display  -- the easy-models provider plugin's catalog hooks feed the picker
 //               via `toModelEntry`.
 //
-// There is ONE copy: any edit here propagates to every surface. A provider's
-// FLAGSHIP is its `recommended: true` row (exactly one per provider) -- the
-// router's implicit default, routing.flagships, and curatedModelsForRole all
-// prefer it, falling back to array order only when no row is recommended. So
-// array order is PRESENTATION (the curated list layout; the picker further
-// re-sorts by release date) and may be rearranged without touching routing.
+// There is ONE copy: an edit to the catalogue files propagates to every
+// surface. A provider's FLAGSHIP is its `recommended: true` row (exactly one
+// per provider) -- the router's implicit default, routing.flagships, and
+// curatedModelsForRole all prefer it, falling back to array order only when no
+// row is recommended. So array order is PRESENTATION (the curated list layout;
+// the picker further re-sorts by release date) and may be rearranged without
+// touching routing. The PROVIDER order in the index is not presentation: it
+// decides every "first connected provider wins" chain below.
 //
 // ANTI-REGRESSION (model-system v2, the reason this is centralised): curated
-// model data has exactly ONE home -- this file. Dispatch registers from it
-// (register-curated-providers.ts) and the picker overlays from it
+// model data has exactly ONE home -- the catalogue files. Dispatch registers
+// from it (register-curated-providers.ts) and the picker overlays from it
 // (model-catalog.ts loadModelCatalog). Do NOT reintroduce a parallel catalogue,
 // an `augmentModelCatalog` hook that invents rows, a boot config-injector, or a
-// hand-synced id->metadata map. Adding a model is a one-line edit HERE; it then
-// appears in dispatch AND the picker with no other change. The display/dispatch
-// split that made custom providers invisible (and curated models lose their
-// grades) was removed precisely so we never chase this across files again.
-// Model DATA is edited here only. A new id can still require provider runtime
-// wiring when onboarding, endpoint detection or an image request schema has a
-// hard-coded compatibility path; those consumers must derive from this file
-// wherever their contract permits it.
+// hand-synced id->metadata map. Adding a model is an edit to its provider file;
+// it then appears in dispatch AND the picker with no other change. A new id can
+// still require provider runtime wiring when onboarding, endpoint detection or
+// an image request schema has a hard-coded compatibility path; those consumers
+// must derive from this module wherever their contract permits it.
 //
-// Every row is FULLY fleshed out: real context windows, cost, capability
-// grades, release date, tagline (one-liner under the model in the chat
-// picker) and description (expandable detail in the model adder). These flow
-// through registry rows / catalog hooks onto the runtime model
-// catalogue and out over the wire, so the UI no longer needs a hand-synced
-// id-keyed metadata map for curated models (the old ui/src/components/modelMeta.ts
-// was deleted on 2026-06-18 -- uncurated / discovery / dev-fake rows simply show
-// name + context, which is the intended behaviour).
+// Every row is FULLY explicit: real context windows, cost, tokenizer family,
+// capability grades, effort ladder, release date, tagline (one-liner under the
+// model in the chat picker) and description (expandable detail in the model
+// adder). These flow through registry rows / catalog hooks onto the runtime
+// model catalogue and out over the wire, so the UI no longer needs a
+// hand-synced id-keyed metadata map for curated models (the old
+// ui/src/components/modelMeta.ts was deleted on 2026-06-18 -- uncurated /
+// discovery / dev-fake rows simply show name + context, which is the intended
+// behaviour).
 //
 // `capabilities` grades a model per routing role (see the runtime's
-// src/agents/routing/roles.ts). Absent role = unknown = allowed without
+// src/agents/routing/roles.ts). An absent role is unknown and allowed without
 // badges. Grade only where it informs: e.g. Haiku is a fine chat/passthrough
-// model but weak for tool-heavy agent loops, so it carries explicit grades
-// and the pickers/fallback editors warn accordingly.
+// model but weak for tool-heavy agent loops, so it carries explicit grades and
+// the pickers/fallback editors warn accordingly.
 //
 // ── CURATION RULES (read before changing capability grades) ─────────────────
 //
@@ -57,23 +65,19 @@
 // genuinely strong at BOTH tool use AND multi-step reasoning. When in doubt,
 // grade `agentic: "limited"`.
 //
-// EVERY curated model carries an EXPLICIT `agentic` grade on the wire -- never
-// blank -- so the model-list LLM and routing lists read a fact, not an
-// inference. You don't repeat `agentic: "native"` on every row: the projection
-// (`effectiveCapabilities`) DEFAULTS it to "native", and a row only overrides
-// to `agentic: "limited"` when the model should NOT drive agent loops.
+// EVERY curated row carries an EXPLICIT `agentic` grade -- never blank -- so
+// the model-list LLM and routing lists read a fact, not an inference. The
+// schema requires it.
 //
-//   - A generalist frontier model that clearly drives agent loops: leave its
-//     `capabilities` off (or without `agentic`). The default makes it
+//   - A generalist frontier model that clearly drives agent loops:
 //     `agentic: "native"`, which DOES surface an "Agentic" badge -- that is
 //     intended; the badge is positive, explicit signal, not noise.
 //   - A model that should NOT drive agent loops: grade `agentic: "limited"`.
 //     This is the ONLY thing that triggers the picker/chat warning and
 //     excludes the model from the implicit routing default. Reasons we mark
 //     it: weak/sluggish tool use (Grok Build), no/weak thinking (Mistral
-//     Large 3), a narrow coding specialist (Qwen 3 Coder, Devstral), a small
-//     efficiency tier (GPT-5.4 Nano, Qwen 3 Next), a vision specialist
-//     (Qwen 3 VL), or a cheap fast tier (Haiku).
+//     Large 3), a narrow coding specialist, a small efficiency tier, a vision
+//     specialist, or a cheap fast tier (Haiku).
 //   - Alongside `agentic`, record the EVIDENCE as its own grades so the
 //     pickers can show it: `tool-use: "limited"` (sluggish with tools),
 //     `tool-use: "native"` (a tool-calling standout -> "Tools" tag),
@@ -88,14 +92,10 @@
 //     -- that grade is load-bearing for routing, not decoration. The picker
 //     suppresses the redundant "Coding" badge on agentic models, so grading a
 //     flagship for the route adds no badge noise.
+//   - A row without image input carries `vision: "unsupported"`.
 //
-// When you next refresh this list (new model release, retire an old one),
-// re-apply these rules: leave generalists' `agentic` to the default, and mark
-// every specialist / weak / small / vision tier `agentic: "limited"` plus its
-// evidence grades.
-//
-// SUBSCRIPTION BILLING is deliberately NOT a row field here: whether a model
-// is plan-billed depends on the provider AND the connected credential
+// SUBSCRIPTION BILLING is deliberately NOT a row field: whether a model is
+// plan-billed depends on the provider AND the connected credential
 // (anthropic/xai are subscriptions via OAuth but per-token via API key;
 // openai-codex and cloud-ollama are inherently plan-billed; openai/google/
 // openrouter are per-token). The flag is DERIVED at read time -- see
@@ -104,155 +104,56 @@
 // suggestions must STRONGLY prefer subscription-served models: a per-token
 // route costs real dollars per message and needs explicit operator consent.
 
-export type ModelRole =
-  | "agentic"
-  | "chat"
-  | "tool-use"
-  | "coding"
-  | "reasoning"
-  | "passthrough"
-  | "vision"
-  | "translate"
-  | "image"
-  // Judgment models (TypeSafe's Jev): typed questions in, probabilities out.
-  // British spelling by operator ruling; agents/routing/roles.ts owns the id.
-  | "judgement";
-export type CapabilityGrade = "native" | "limited" | "unsupported";
+import {
+  type CapabilityGrade,
+  type CuratedFastMode,
+  type CuratedModel,
+  type CuratedModelApi,
+  type CuratedModelCompat,
+  type CuratedModelMeta,
+  EFFORT_LEVEL_ORDER,
+  type EffortLevel,
+  type EffortSpec,
+  type ModelRole,
+  type ProviderAccount,
+} from "./catalogue-format.js";
+import { type CatalogueSnapshot, currentCatalogue } from "./catalogue-holder.js";
 
-export type CuratedModelApi =
-  | "openai-completions"
-  | "openai-responses"
-  | "openai-codex-responses"
-  | "anthropic-messages"
-  | "google-generative-ai"
-  | "ollama";
-
-/**
- * Relative token cost WITHIN a provider (never across providers): how
- * heavily a model eats your budget -- API dollars for key-billed providers,
- * subscription quota for the subsidised ones (Claude, ChatGPT, xAI subs,
- * Ollama Cloud). E.g. within Anthropic: Haiku low, Opus average, Fable high.
- */
-export type TokenUsageTier = "low" | "average" | "high";
+export type {
+  CapabilityGrade,
+  CuratedFastMode,
+  CuratedModel,
+  CuratedModelApi,
+  CuratedModelCompat,
+  CuratedModelMeta,
+  EffortLevel,
+  EffortSpec,
+  ModelRole,
+  ProviderAccount,
+  TokenUsageTier,
+} from "./catalogue-format.js";
+export { EFFORT_LEVEL_ORDER } from "./catalogue-format.js";
 
 /**
  * Anthropic's two tokenizer generations. The split is at Opus 4.7: 4.7 and
  * later count the same text materially higher than the 4.6/4.5 line, so a
  * prompt measurement taken on one side is invalid on the other. See the
- * `tokenizerFamily` field doc on CuratedModel.
+ * `tokenizerFamily` field doc on CuratedModel. The rows name these families in
+ * the catalogue files; the constants remain for code that compares against them.
  */
 export const ANTHROPIC_TOKENIZER_PRE_4_7 = "anthropic-pre-4.7";
 /**
  * OpenAI GPT-5.x direct and Codex transports share the o200k tokenizer, so a
- * measurement taken on one is exact for the other. Carried on both builders:
- * it makes openai<->openai-codex model switches TRUSTED for compaction source
- * fit (same real tokenizer), and gives the calibration table a family key --
- * without one, codex fell through to the legacy 3.33 seed and the compaction
- * log printed token estimates ~30% high next to provider verdicts.
+ * measurement taken on one is exact for the other. It makes openai<->openai-codex
+ * model switches TRUSTED for compaction source fit (same real tokenizer), and
+ * gives the calibration table a family key.
  */
 export const OPENAI_TOKENIZER_O200K = "openai-o200k";
 export const ANTHROPIC_TOKENIZER_4_7_PLUS = "anthropic-4.7+";
 
 /**
- * Effort/thinking levels in the platform's unified vocabulary. Structurally
- * identical to auto-reply's ThinkLevel (kept separate so the catalog — which is
- * re-exported through the plugin SDK — stays dependency-free).
- */
-export type EffortLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
-
-/** Ascending significance of the ordinal levels ("adaptive" is categorical, not ordinal). */
-export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-
-/**
- * THE per-model effort surface — the catalogue-owned single source of truth for
- * which effort levels a model distinguishes, what the provider does when we send
- * nothing, and which extra toggles exist. Everything reads THIS (UI level lists,
- * runtime validation/clamping, default resolution, dispatch translation); do NOT
- * reintroduce hardcoded per-model level tables elsewhere (the pre-2026-07
- * xhigh id lists in auto-reply/thinking.shared.ts were exactly that trap).
- * Facts per model are verified in planning/models/effort-control-research.md.
- */
-export interface EffortSpec {
-  /**
-   * Levels this model meaningfully distinguishes, in EFFORT_LEVEL_ORDER order
-   * ("adaptive" last when present). "off" appears only when reasoning can
-   * genuinely be disabled; a single-entry array means fixed/not adjustable.
-   */
-  levels: EffortLevel[];
-  /** What the provider does when we send no effort/thinking parameter at all. */
-  native: EffortLevel;
-  /** Platform default for fresh sessions (feeds resolveThinkingDefaultForModel). */
-  default: EffortLevel;
-  /** True when the model self-calibrates its reasoning depth (adaptive modes). */
-  adaptive?: boolean;
-  /** True when the control is a plain on/off pair — pickers render Off/On. */
-  binary?: boolean;
-  /**
-   * Extra per-model toggles (only where a real, dispatchable knob exists).
-   * `fast` is DERIVED from the row's own `fast` field (CuratedFastMode) by
-   * effectiveEffortSpec and must never be authored here: a toggle with no
-   * declared mechanism is a switch that does nothing, which is how fast mode
-   * came to show on models it could not reach.
-   */
-  toggles?: { fast?: boolean; verbosity?: boolean };
-  /** One-line operator-facing caveat for the picker. */
-  note?: string;
-}
-
-/**
- * Wire-level compatibility overrides carried verbatim onto the dispatch
- * registry row and from there onto pi-ai's `Model.compat` (see
- * register-curated-providers.ts toRegistryModels). A dependency-free mirror of
- * the pi-ai compat fields the catalogue sets -- keep field names identical to
- * pi-ai's so the passthrough stays structural. Display projections ignore it.
- *
- * One field here is ours rather than pi's: `supportsDeferredToolUniverse` is
- * read by our own payload wrapper and live attach, and pi ignores it. It is
- * deliberately NOT named after pi's `supportsToolReferences`, which is a
- * different switch (pi defaults that one on for first-party Claude 4.5+ rows
- * and it only governs whether pi serialises `tool_reference` blocks at all).
- */
-export interface CuratedModelCompat {
-  /**
-   * OpenAI Responses client-executed tool search (gpt-5.4+). With this set,
-   * pi-ai (0.82+) splits tools loaded mid-session (marked by
-   * `addedToolNames` on the tools_load toolResult) out of the request's
-   * `tools` array and replays their definitions at the load point as
-   * synthetic `tool_search_call`/`tool_search_output` input items with
-   * `defer_loading: true` -- so a mid-session tools_load extends the prompt
-   * instead of rewriting its head, preserving the prompt cache (the OpenAI
-   * twin of Anthropic's tool-references mechanism). pi defaults this to
-   * false and has no per-model detection; the catalogue row is the switch.
-   */
-  supportsToolSearch?: boolean;
-  /**
-   * Anthropic declared deferred tool universe. With this set, the agent's
-   * whole permitted tool universe is declared in the request's `tools` array
-   * from turn one, everything past the force-loaded kernel marked
-   * `defer_loading: true` and carrying no `cache_control`, and that array is
-   * never edited again for the life of the session. Discovery then happens
-   * through the `tool_reference` blocks pi already emits from a tools_load
-   * result, so a mid-session load extends the prompt instead of rewriting its
-   * head and Anthropic stops reporting `tools_changed` (the Anthropic twin of
-   * `supportsToolSearch` above; measured in
-   * .local/next-stage/anthropic-deferred-tools-step1.md).
-   *
-   * OURS, not pi's: pi has no such input and derives deferral from the
-   * transcript, so nothing in pi reads this. Our payload wrapper and live
-   * attach do. A row without it keeps today's grow-the-array path, which is
-   * why the flag is per row rather than a version regex.
-   *
-   * Off for Haiku 4.5 (it rejects client-side `tool_reference` blocks) and off
-   * for every Vertex and Bedrock row: server-side tool search on Bedrock is
-   * InvokeModel-only and our Bedrock path is Converse with native cachePoint
-   * entries, so the mechanism does not carry over.
-   */
-  supportsDeferredToolUniverse?: boolean;
-}
-
-/**
- * Compat as PROJECTED to dispatch: the authored overrides above plus whatever
- * is derived from the row's capability grades. Deliberately NOT authorable --
+ * Compat as PROJECTED to dispatch: the authored overrides plus whatever is
+ * derived from the row's capability grades. Deliberately NOT authorable --
  * `supportsTools` has exactly one declared home, `capabilities["tool-use"]`, so
  * a row cannot grade itself one way and set the wire flag the other.
  */
@@ -280,126 +181,6 @@ export type ProjectedModelCompat = CuratedModelCompat & {
  */
 export function capabilitiesDeclareNoToolUse(capabilities: Partial<Record<string, string>> | undefined): boolean {
   return capabilities?.["tool-use"] === "unsupported";
-}
-
-/** Display metadata shared by every curated row. */
-/**
- * A model's fast-mode mechanism.
- *
- * - `service-tier`: the Responses API's `service_tier` (OpenAI API and the
- *   ChatGPT subscription both call it Fast; "priority" is the tier).
- * - `model-id`: a faster sibling id on the same provider, sent in place of the
- *   row's own id.
- */
-export type CuratedFastMode = { kind: "service-tier"; tier: "priority" } | { kind: "model-id"; id: string };
-
-export interface CuratedModelMeta {
-  /** Public release date, ISO YYYY-MM-DD. Drives picker sort + the date chip. */
-  releasedAt?: string;
-  /** One-liner (~6-10 words) shown under the model in the chat picker. */
-  tagline?: string;
-  /** 1-3 sentences shown in the expandable detail in the model adder. */
-  description?: string;
-  /** Relative token cost within this provider (see TokenUsageTier). */
-  tokenUsage?: TokenUsageTier;
-}
-
-export interface CuratedModel extends CuratedModelMeta {
-  id: string;
-  name: string;
-  /**
-   * The provider's DEFAULT pick -- exactly one row per provider. The picker
-   * shows it as "Recommended", and the implicit routing default leads with
-   * it (then falls back to the first-non-specialised scan).
-   */
-  recommended?: boolean;
-  /** Catalogue/display provider id (also the dispatch provider for registry rows). */
-  provider: string;
-  /** Dispatch adapter; absent = display/discovery-only (not registry-registerable). */
-  api?: CuratedModelApi;
-  /**
-   * Opaque provider-native runtime defaults. The owning provider decides which
-   * entries it understands and how they affect its request payload. Absence
-   * leaves that provider's supported caching enabled at its own default.
-   */
-  params?: Record<string, unknown>;
-  reasoning: boolean;
-  /** Display superset; the dispatch projection strips "document". */
-  input: Array<"text" | "image" | "document">;
-  /**
-   * Required whenever `api` is set: pi-ai's calculateCost reads
-   * model.cost.input with NO guard, so an injected row without cost throws at
-   * runtime ("Cannot read properties of undefined (reading 'input')").
-   */
-  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  contextWindow?: number;
-  maxTokens?: number;
-  capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
-  /** Per-model effort surface; absent = derived from `reasoning` (see effortSpecForModel). */
-  effort?: EffortSpec;
-  /** Wire-level compat overrides forwarded onto pi-ai Model.compat (dispatch only). */
-  compat?: CuratedModelCompat;
-  /**
-   * Model accepts mid-conversation `{"role": "system"}` messages inside
-   * `messages` (Anthropic GA feature: Opus 4.8, Opus 5, Fable 5.1, Mythos 5.1
-   * — NOT Sonnet 5 or the 4.6/4.7 line; unsupported ids 400). Read via
-   * curatedSystemRoleMessages; the Anthropic wire wrapper promotes typed
-   * system entries to the system role only when this is set.
-   */
-  systemRoleMessages?: boolean;
-  /**
-   * Model accepts a FORCED tool choice on the wire: Anthropic
-   * `tool_choice: {"type":"any"}` or `{"type":"tool","name":...}`, and the
-   * equivalent on other APIs.
-   *
-   * Absent means SUPPORTED, and that direction is deliberate. Nearly every
-   * model accepts forcing, so a wrong `false` would silently downgrade every
-   * caller's explicit `tool_choice` to "auto" across all providers, while a
-   * wrong `true` surfaces as one visible 400 from the model that refuses.
-   * Fail loud, not silent. This is the same opt-out shape as
-   * `capabilitiesDeclareNoToolUse`, and the OPPOSITE of
-   * `systemRoleMessages`, which is allowlist-shaped because sending an
-   * unsupported system role is a hard 400 everywhere.
-   *
-   * Set `false` only where the provider documents the refusal. Claude Fable
-   * 5.1 and Mythos 5.1 return 400 invalid_request_error.
-   *
-   * Read via `curatedSupportsForcedToolChoice`. Never re-derive this from a
-   * model-id list in a consumer: provider-capability-parity.contract.test.ts
-   * exists because exactly that drifted before.
-   */
-  forcedToolChoice?: boolean;
-  /**
-   * How this model goes faster when a chat turns fast mode on. Declared per
-   * row, read by the one dispatch wrapper (createCatalogueFastModeWrapper),
-   * and the only thing that shows the fast toggle in the effort menu. Absent
-   * means the model has no fast mode, so the toggle is hidden. Adding fast
-   * mode to a model is this one field; a provider with a new mechanism adds a
-   * kind here and a case in the wrapper.
-   */
-  fast?: CuratedFastMode;
-  /**
-   * Tokenizer identity. Two models share a family if and only if a
-   * prompt-token measurement taken on one is exact for the other. Thread size
-   * is a function of (thread, model), not a scalar: the SAME bytes cost
-   * different token counts on different families, so a measurement must never
-   * cross a family boundary into a window check, a budget or a gauge.
-   *
-   * Anthropic split at Opus 4.7. Everything from 4.7 onward counts the same
-   * text roughly 30% higher than the 4.6/4.5 line (vendor-documented range
-   * 1.0x-1.35x; one Easy thread measured 1.44x). Anthropic's own migration
-   * guidance says counts from a pre-4.7 model must not be reused to estimate
-   * cost or context-window fit.
-   *
-   * Read via curatedTokenizerFamily, which defaults an absent value to the
-   * provider id. That default fails SAFE: an unrecognized row shares a family
-   * with nothing it has not been measured against. Set it explicitly on every
-   * provider that ships more than one tokenizer, so a newly added row cannot
-   * silently inherit a sibling's ratio.
-   *
-   * Background and consequences: planning/compaction/10-token-accounting.md.
-   */
-  tokenizerFamily?: string;
 }
 
 /** Display projection (provider catalog hooks / picker metadata). */
@@ -443,15 +224,12 @@ export interface CuratedModelDefinition extends CuratedModelMeta {
 }
 
 /**
- * The grades that ship on the wire. Two are DEFAULTED so consumers never have
- * to infer from a blank (the LLM model list and routing lists rely on
- * explicit tags):
- *   - `agentic` defaults to "native". A curated model is assumed able to
- *     drive agent loops UNLESS its row overrides `agentic: "limited"`. Every
- *     curated entry therefore carries an explicit agentic grade.
+ * The grades that ship on the wire. Catalogue rows carry every grade
+ * explicitly; the two defaults here only matter for a row built in code (a
+ * test fixture), so such a row still ships an explicit agentic grade:
+ *   - `agentic` defaults to "native".
  *   - `vision` is derived: no image input => "unsupported".
- * Row-level `capabilities` override both defaults (e.g. Haiku's
- * `agentic: "limited"`, Qwen VL's `vision: "native"`).
+ * Row-level `capabilities` override both defaults.
  */
 function effectiveCapabilities(m: CuratedModel): Partial<Record<ModelRole, CapabilityGrade>> {
   return {
@@ -474,9 +252,10 @@ function effectiveCompat(m: CuratedModel): ProjectedModelCompat | undefined {
 }
 
 /**
- * Generic effort surface for rows (and uncurated/discovered models) without an
- * explicit spec. Reasoning models get the base level list with a "medium"
- * platform default; non-reasoning models have no reasoning control at all.
+ * Generic effort surface for uncurated/discovered models (and a code-built row
+ * without an explicit spec). Reasoning models get the base level list with a
+ * "medium" platform default; non-reasoning models have no reasoning control at
+ * all.
  */
 function derivedEffortSpec(reasoning: boolean | undefined): EffortSpec {
   return reasoning
@@ -581,1709 +360,129 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
   };
 }
 
-// ── Anthropic ───────────────────────────────────────────────────────────────
-// Opus 5.5 is published at $4/$20 input/output with a 1M-token context.
-// Sonnet 5 is $2/$10. Sonnet 4.6 and Haiku 4.5 use their
-// published values.
-// Fable 5.1 (Mythos-class, the tier above Opus) is published at $10/$50 in/out.
-// Cache reads are 0.1x input EXCEPT Opus 5.5 ($0.20, 0.05x) and Fable 5.1,
-// whose reads Anthropic cut to $0.25 (0.025x) at its 1 Sep 2026 release. Every
-// curated Anthropic model uses the one-hour cache policy below, whose writes
-// are 2x input.
-// ORDER: the recommended Opus 5.5 leads, followed by Fable, Sonnet and
-// Haiku. This is PRESENTATION only; `recommended` owns routing and
-// provider defaults.
-const ANTHROPIC: CuratedModel[] = [
-  // Opus 5.5 replaced Opus 5 on 2026-09-22; the Opus 5 and Opus 4.8 rows were
-  // dropped the same day as fully superseded (curation, not retirement:
-  // Anthropic still serves both, so they are not in removed-models.ts and
-  // stale pins repoint to this flagship). Sonnet 5 remains the Anthropic row
-  // that can switch thinking off and accept a forced tool choice. It shares Fable 5.1's API shape rather than Opus 5's:
-  // thinking is always on (no "off", no "minimal"; {type:"disabled"} and
-  // budget mode both 400) and a forced tool choice 400s. Anthropic's API
-  // default effort is medium; the platform floor still starts sessions at high.
-  {
-    id: "claude-opus-5-5",
-    name: "Claude Opus 5.5",
-    recommended: true,
-    provider: "anthropic",
-    tokenizerFamily: ANTHROPIC_TOKENIZER_4_7_PLUS,
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    // $4/$20 in/out; cache reads $0.20 (0.05x); one-hour writes $8 (2x).
-    // No `fast`: Anthropic's fast mode is a research preview, Claude API only
-    // and by access request, and never over a subscription (OAuth) login, so
-    // no instance can reach it (operator ruling, 2026-09-23).
-    cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    // Declared deferred tool universe: mechanism detail on
-    // CuratedModelCompat.supportsDeferredToolUniverse. Opus 5.5 is in
-    // Anthropic's tool search model table.
-    compat: { supportsDeferredToolUniverse: true },
-    releasedAt: "2026-09-22",
-    // "high" like every Opus: the budget picker must rank Sonnet below it.
-    tokenUsage: "high",
-    tagline: "Flagship Claude for long-running agentic coding and knowledge work",
-    description:
-      "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
-    capabilities: { coding: "native", reasoning: "native" },
-    // Always-on adaptive thinking: depth via output_config.effort only; "low"
-    // minimises, never disables.
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
-      native: "adaptive",
-      default: "high",
-      adaptive: true,
-      note: "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
-    },
-    systemRoleMessages: true,
-    // Refuses a FORCED tool choice like Fable 5.1: tool_choice {"type":"any"}
-    // and {"type":"tool","name":...} both 400. It takes tools normally, so
-    // this must NEVER be graded tool-use: "unsupported".
-    forcedToolChoice: false,
-  },
-  // Fable 5.1 replaced Fable 5.0 on 2026-09-01 (same $10/$50 in/out; cache
-  // reads cut to $0.25). It is deliberately NOT `recommended`: 2.5x Opus 5.5
-  // input/output pricing must not become the silent default. Fable remains
-  // selectable and routable for work that earns it.
-  {
-    id: "claude-fable-5-1",
-    name: "Claude Fable 5.1",
-    provider: "anthropic",
-    tokenizerFamily: ANTHROPIC_TOKENIZER_4_7_PLUS,
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 20 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    // Declared deferred tool universe: mechanism detail on
-    // CuratedModelCompat.supportsDeferredToolUniverse.
-    compat: { supportsDeferredToolUniverse: true },
-    releasedAt: "2026-09-01",
-    // "high" like Opus: 2.5x Opus 5.5 pricing must never win the budget picker.
-    tokenUsage: "high",
-    tagline: "Mythos-class Claude, at 2.5x Opus 5.5's price",
-    description:
-      "Claude Fable 5.1 (1 Sep 2026): Anthropic's most capable model, the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it.",
-    // Graded for the coding + reasoning capability routes (coder + researcher
-    // worker domains). Without this the row is invisible to curatedModelsForRole
-    // -- capability roles do NOT default (only `agentic` does).
-    capabilities: { coding: "native", reasoning: "native" },
-    // Always-on adaptive thinking: {type:"disabled"} AND budget mode both 400.
-    // Depth via output_config.effort only; "low" minimizes, never disables.
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
-      native: "adaptive",
-      default: "high",
-      adaptive: true,
-      note: "Always thinks — reasoning cannot be switched off.",
-    },
-    systemRoleMessages: true,
-    // 5.1 refuses a FORCED tool choice: tool_choice {"type":"any"} and
-    // {"type":"tool","name":...} both return 400. It takes tools normally and
-    // uses them well, so this must NEVER be graded tool-use: "unsupported" --
-    // that projects compat.supportsTools:false and would strand the most
-    // capable row in the catalogue out of every tool-using route.
-    forcedToolChoice: false,
-  },
-  {
-    id: "claude-sonnet-5",
-    name: "Claude Sonnet 5",
-    provider: "anthropic",
-    tokenizerFamily: ANTHROPIC_TOKENIZER_4_7_PLUS,
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    // $2/$10 in/out (cacheRead 0.1x, one-hour cacheWrite 2x). Launched as an
-    // introductory price through 31 Aug 2026; Anthropic then made it the
-    // standard price and cancelled the scheduled rise to $3/$15.
-    cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 4 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    // Declared deferred tool universe. Sonnet 5 appears in neither of
-    // Anthropic's feature tables, so this row is on by measurement rather
-    // than by documentation: it took defer_loading and client-side
-    // tool_reference exactly as Opus 5 did in the step 1 probe
-    // (.local/next-stage/anthropic-deferred-tools-step1.md).
-    compat: { supportsDeferredToolUniverse: true },
-    // 30 Jun 2026: sorts by date in the newest-first picker (below Fable 5.1). The recommended flagship is whichever row carries
-    // recommended:true, not this one.
-    releasedAt: "2026-06-30",
-    tokenUsage: "average",
-    tagline: "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
-    description:
-      "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
-    // Near-Opus coder and reasoner -- graded for both capability routes (coder +
-    // researcher worker domains). Agentic, mid-tier cost.
-    capabilities: { coding: "native", reasoning: "native" },
-    // The one Claude that thinks BY DEFAULT when the param is omitted — "off"
-    // must send an explicit {type:"disabled"}. First Sonnet with xhigh.
-    effort: {
-      levels: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
-      native: "adaptive",
-      default: "high",
-      adaptive: true,
-      note: "Thinking is on by default; off is an explicit opt-out.",
-    },
-  },
-  {
-    id: "claude-haiku-4-5-20251001",
-    name: "Claude Haiku 4.5",
-    provider: "anthropic",
-    tokenizerFamily: ANTHROPIC_TOKENIZER_PRE_4_7,
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 2 },
-    contextWindow: 200_000,
-    maxTokens: 64_000,
-    releasedAt: "2025-10-15",
-    // NO compat.supportsDeferredToolUniverse, deliberately: Haiku rejects
-    // client-side tool_reference blocks, which is also why pi's own
-    // defaultSupportsToolReferences excludes it. It keeps today's path.
-    tokenUsage: "low",
-    tagline: "Fastest, cheapest Claude; near-frontier quality",
-    description:
-      "Haiku 4.5 (15 Oct 2025): around 4-5x faster than Sonnet 4.5 at a fraction of the cost, while reaching about 90% of Sonnet 4.5's agentic-coding quality. 200k-token context, priced $1/$5. Ideal for high-volume, latency-sensitive work.",
-    // The reference non-agentic row: cheap and fast for plain chat and raw
-    // passthrough completions (Fold etc.), but weak in tool-heavy agent
-    // loops and deep reasoning -- so NOT agentic. Pickers warn; the implicit
-    // routing default skips it.
-    capabilities: {
-      agentic: "limited",
-      "tool-use": "limited",
-      reasoning: "limited",
-      chat: "native",
-      passthrough: "native",
-    },
-    // Legacy budget_tokens thinking only (1024+): no adaptive mode, no
-    // output_config.effort (both unsupported on Haiku 4.5).
-    effort: {
-      levels: ["off", "minimal", "low", "medium", "high"],
-      native: "off",
-      default: "high",
-      note: "Budget-based thinking only.",
-    },
-  },
-];
-
-// ── OpenAI (direct API) ─────────────────────────────────────────────────────
-// api "openai-responses" explicitly (matches bundled openai-provider's
-// normalizeOpenAITransport rewrite). Standard short-context prices are stored
-// here. The flat cost shape cannot represent OpenAI's higher >272K rates, so
-// those requests remain an estimate (2x input, 1.5x output for the whole call).
-const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
-const OPENAI_LARGE_CONTEXT = 1_050_000;
-const OPENAI_LARGE_MAX = 128_000;
-
-const OPENAI_API_COSTS = {
-  // Standard tier. The published Batch and Flex tiers are half of these and the
-  // Fast tier is double, but the flat shape holds one rate, so the durable
-  // standard rate is what the row carries. No cache-write fee is published for
-  // this model, hence 0 rather than the 5.6 line's 1.25x.
-  "gpt-6-astra": { input: 10, output: 50, cacheRead: 1, cacheWrite: 0 },
-  // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
-  "gpt-6-sol": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
-  "gpt-6-luna": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-} as const satisfies Record<string, NonNullable<CuratedModel["cost"]>>;
-
-// Fast mode on the OpenAI API and the ChatGPT subscription alike: the
-// Responses `service_tier: "priority"` (2x the applicable rate on the API; on
-// the subscription 1.5x speed for GPT-6 Sol and Luna, 2x for Astra, at higher
-// usage). Declared per row, never in a builder default, because not every
-// model offers it.
-const PRIORITY_TIER: CuratedFastMode = { kind: "service-tier", tier: "priority" };
-
-const openaiRow = (id: string, name: string, large: boolean, meta: CuratedModelMeta): CuratedModel => ({
-  tokenizerFamily: OPENAI_TOKENIZER_O200K,
-  id,
-  name,
-  provider: "openai",
-  api: "openai-responses",
-  reasoning: true,
-  input: ["text", "image"],
-  cost: {
-    ...(OPENAI_API_COSTS[id as keyof typeof OPENAI_API_COSTS] ?? ZERO_COST),
-  },
-  // tool_search / defer_loading is a gpt-5.4+ Responses feature, and every
-  // current row built here is gpt-5.4+ (pre-5.4 ids are retired), so the
-  // builder sets it. A pre-5.4 row must override compat (see DISABLED
-  // gpt-5.3). Mechanism detail: CuratedModelCompat.supportsToolSearch.
-  compat: { supportsToolSearch: true },
-  ...(large ? { contextWindow: OPENAI_LARGE_CONTEXT, maxTokens: OPENAI_LARGE_MAX } : {}),
-  ...meta,
-});
-
-// Effort facts per model: planning/models/effort-control-research.md. "off" rides the
-// Responses API's reasoning effort "none" (the 5.4/5.5 era has no "minimal").
-// gpt-5.4-family models default to NO reasoning natively; gpt-5.5 defaults to
-// medium and self-calibrates. Pro tiers floor at medium. "fast" = the priority
-// service tier (where offered); "verbosity" = text.verbosity.
-const OPENAI: CuratedModel[] = [
-  // Deliberately NOT `recommended`: gpt-6-sol is. Astra is 5x GPT-6 Sol's
-  // price, so it must not become the silent default for every session. It stays selectable and routable for work that
-  // earns it, which is the same treatment Fable 5.1 gets on the Anthropic side.
-  {
-    ...openaiRow("gpt-6-astra", "GPT-6 Astra", true, {
-      releasedAt: "2026-09-03",
-      tokenUsage: "high",
-      tagline: "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price",
-      description:
-        "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is five times GPT-6 Sol, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
-    }),
-    capabilities: { coding: "native" },
-    fast: PRIORITY_TIER,
-    // TOKENISER UNVERIFIED. This row inherits o200k from openaiRow because the
-    // repo's position is that OpenAI ships one tokeniser, but GPT-6 is a new
-    // generation and neither the model page nor the pricing page names an
-    // encoding. Nothing free settles it: a model list cannot, and only a token
-    // count of identical text on this model and gpt-5.6 can. Left shared rather
-    // than split on a guess, because inventing a family is as unevidenced as
-    // inheriting one -- but if a count disagrees, add a NEW family constant
-    // (never edit o200k) and move this row to it. A wrong family silently
-    // corrupts window checks and compaction budgets, which is why this is
-    // written down rather than assumed.
-    //
-    // AVAILABILITY on our own account is also unproven. Astra's rollout began
-    // with OpenAI's cybersecurity access programme, and no probe has confirmed
-    // the id resolves for us; a models-list sighting on mai was this very row
-    // read back, not discovery. The description says as much for operators.
-    //
-    // No "off": the Responses API exposes low through max for this model with
-    // no "none", so reasoning cannot be disabled. `native` is OpenAI's
-    // conventional reasoning default, NOT a documented one -- the model page
-    // lists the supported values but never states the default. Correct it if a
-    // measurement disagrees.
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max"],
-      native: "medium",
-      default: "high",
-    },
-  },
-  // GPT-6 Sol and Luna (22 Sep 2026) bring Astra's advances to cheaper tiers
-  // and superseded the whole GPT-5.6 line on this surface on 2026-09-23 (Sol
-  // and Terra -> gpt-6-sol, Luna -> gpt-6-luna, as Codex's own catalogue maps
-  // them; see SUPERSEDED). There is no GPT-6 Terra. Unlike Astra, both accept
-  // reasoning effort "none".
-  // Tokeniser inherits o200k unverified, exactly as Astra's note above says.
-  {
-    ...openaiRow("gpt-6-sol", "GPT-6 Sol", true, {
-      releasedAt: "2026-09-22",
-      tokenUsage: "average",
-      tagline: "Workhorse GPT-6 for coding and everyday work",
-      description:
-        "GPT-6 Sol (22 Sep 2026): built for complex coding and agentic workflows, bringing much of GPT-6 Astra's strengths into a faster, cheaper model. OpenAI reports about half as many mistakes as GPT-5.6 Sol, with stronger factual reliability and clearer communication. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $2/$10 per 1M tokens.",
-    }),
-    // The OpenAI API default since 2026-09-23 (operator ruling), replacing
-    // GPT-5.6 Terra: cheaper than Terra and the successor to the whole 5.6 line.
-    recommended: true,
-    capabilities: { coding: "native" },
-    fast: PRIORITY_TIER,
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh", "max"],
-      native: "medium",
-      default: "high",
-      toggles: { verbosity: true },
-    },
-  },
-  {
-    ...openaiRow("gpt-6-luna", "GPT-6 Luna", true, {
-      releasedAt: "2026-09-22",
-      tokenUsage: "low",
-      tagline: "OpenAI's most efficient model for high-volume work",
-      description:
-        "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
-    }),
-    capabilities: { coding: "native" },
-    fast: PRIORITY_TIER,
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh", "max"],
-      native: "medium",
-      default: "high",
-      toggles: { verbosity: true },
-    },
-  },
-  // The whole GPT-5.4 family is retired (operator decision 2026-08-16). Bare
-  // GPT-5.5 was dropped on both surfaces on 2026-09-23 as superseded by GPT-6
-  // Sol: curation, not retirement, since the API still serves it (ChatGPT and
-  // Codex retire it on 14 Oct 2026), so it is not in removed-models.ts and
-  // stale pins repoint to the flagship. GPT-5.5 Pro followed on 2026-09-24:
-  // GPT-6 Astra is a third of its price ($10/$50 against $30/$180), a
-  // generation newer, on the standard API tiers and not capped at 272K, so it
-  // supersedes it.
-  // Image-generation specialist. Display-only like the Google image rows: NO
-  // `api`/`cost`, so toRegistryModels drops it from chat dispatch and
-  // `chat: "unsupported"` gates it out of chat selection. This is the id the
-  // image_generate OpenAI adapter sends to the /images API; surfaced here so
-  // the Images selector can pick it once OpenAI is connected. gpt-image-2
-  // superseded gpt-image-1 on 2026-09-24: newer and cheaper per token
-  // ($5/$8/$30 text-in/image-in/out against $5/$10/$40). The adapter does not
-  // send reference images, so the row takes text only even though the model
-  // accepts image edits.
-  {
-    id: "gpt-image-2",
-    name: "GPT Image 2",
-    provider: "openai",
-    reasoning: false,
-    input: ["text"],
-    releasedAt: "2026-04-21",
-    tokenUsage: "average",
-    tagline: "OpenAI image generation",
-    description:
-      "gpt-image-2: OpenAI's current image generation model, billed per token on the API ($5 text in, $8 image in, $30 out per 1M). An image-generation specialist -- it does not chat or drive agent loops.",
-    capabilities: {
-      agentic: "limited",
-      image: "native",
-      chat: "unsupported",
-      "tool-use": "unsupported",
-    },
-  },
-];
-
-// ── OpenAI Codex (ChatGPT OAuth) ────────────────────────────────────────────
-// contextWindow here is the INPUT window and maxTokens the reserved output.
-// The builder's 272K default is GPT-5.5's Codex input window (400K total =
-// 272K input + 128K output, openai/codex#19409, #19319), kept as the floor for
-// a row that declares nothing; every current row sets its own.
-// gpt-5.3-codex was withdrawn by OpenAI (see runtime/src/catalog/removed-models.ts):
-// do NOT re-add it -- it no longer resolves, and the boot model-routing
-// scanner strips withdrawn ids from injected definitions.
-const CODEX_CONTEXT_TOKENS = 272_000;
-const CODEX_MAX_TOKENS = 128_000;
-
-const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedModel => ({
-  tokenizerFamily: OPENAI_TOKENIZER_O200K,
-  id,
-  name,
-  provider: "openai-codex",
-  api: "openai-codex-responses",
-  reasoning: true,
-  input: ["text", "image"],
-  cost: { ...ZERO_COST },
-  contextWindow: CODEX_CONTEXT_TOKENS,
-  maxTokens: CODEX_MAX_TOKENS,
-  // Same gpt-5.4+ tool_search gate as openaiRow above: every codex row is
-  // gpt-6+. NOTE the codex transport (chatgpt.com backend) has not yet been
-  // live-probed with defer_loading -- if the backend rejects it, drop this
-  // here first. Mechanism detail: CuratedModelCompat.supportsToolSearch.
-  compat: { supportsToolSearch: true },
-  ...meta,
-  // Every current Codex row serves the priority tier as Fast (live
-  // /backend-api/codex/models, 2026-09-23); a row without it overrides this.
-  fast: PRIORITY_TIER,
-  // Codex models are strong coders, so they feed the `coding` capability route.
-  // This is not a coding-only restriction: effectiveCapabilities also projects
-  // `agentic: "native"`, the general autonomous-work signal, unless overridden.
-  capabilities: { coding: "native" },
-  // Floor ladder from GPT-5.5 on this surface: low..xhigh, no "none"
-  // (per-account truth: GET /backend-api/codex/models supported_reasoning_levels).
-  // Every current row overrides it with low..max.
-  effort: {
-    levels: ["low", "medium", "high", "xhigh"],
-    native: "medium",
-    default: "high",
-    toggles: { verbosity: true },
-  },
-});
-
-// NOTE: no `gpt-*-codex` coding variants here -- they do not resolve for
-// ChatGPT-subscription accounts on this surface (tried 2026-06-12), and
-// gpt-5.3-codex is withdrawn outright (runtime/src/catalog/removed-models.ts).
-//
-// The per-account authority for this surface is
-//   GET https://chatgpt.com/backend-api/codex/models?client_version=<x.y.z>
-//   (Bearer <ChatGPT OAuth access> + chatgpt-account-id; the client_version
-//   query param is REQUIRED -- omitting it is a 400, not an auth failure).
-// Nothing in the runtime queries it yet. Codex's separate Ultra mode is a
-// subagent mode, not a model reasoning effort, and must not appear here.
-//
-// The GPT-6 line replaced GPT-5.6 here on 2026-09-23 (SUPERSEDED: Sol and
-// Terra -> gpt-6-sol, Luna -> gpt-6-luna), once `providers.probe` confirmed
-// gpt-6-sol and gpt-6-luna serve on mai's ChatGPT account; GPT-6 was rolling
-// out per plan. gpt-6-sol is the codex `recommended` default (operator ruling,
-// 2026-09-23), replacing gpt-5.6-terra (2026-07-12). The coding harness runs
-// `npx -y @agentclientprotocol/codex-acp` (unpinned, so latest: 1.13.1 on
-// 2026-09-23).
-//
-// CODEX_WINDOW_TOKENS is the GPT-6 input window on this surface. The live
-// /backend-api/codex/models reading on mai (2026-09-23, through the vault
-// credential) gives the GPT-6 line 272k by default and 872k at most; the
-// operator ruled for the maximum on 2026-09-24. It replaced the 372k measured
-// for GPT-5.6 in July.
-const CODEX_WINDOW_TOKENS = 872_000;
-
-const CODEX: CuratedModel[] = [
-  // GPT-6 Astra on the ChatGPT subscription surface (operator request,
-  // 2026-09-04: the subscription is what mai runs on). Deliberately NOT
-  // `recommended`: gpt-6-sol is the codex default. This tier burns
-  // subscription credit fastest and its rollout is plan-gated and phased, so
-  // it must not become the silent default for every session.
-  //
-  // Evidence is first-party but not live. OpenAI's Help Center puts Astra on
-  // Pro, Business and Enterprise plans "in Chat, ChatGPT Work and Codex as it
-  // rolls out", and the Codex changelog adds gpt-6-astra as a configurable
-  // model (same slug as the API, not a -codex variant). The per-account
-  // authority, GET /backend-api/codex/models, was not queried: mai's OAuth
-  // profiles are vault-managed and were not resolved for a read-only probe.
-  {
-    ...codexRow("gpt-6-astra", "GPT-6 Astra", {
-      releasedAt: "2026-09-03",
-      tokenUsage: "high",
-      tagline: "GPT-6 frontier tier on the ChatGPT subscription",
-      description:
-        "GPT-6 Astra (3 Sep 2026) on the ChatGPT subscription surface: OpenAI's first GPT-6 model, a generational step above the GPT-5.6 tiers for the hardest reasoning, coding and agentic work. Plan-gated: confirmed for Pro, Business and Enterprise plans, and OpenAI's own pages disagree on Plus. The rollout is phased over days, so an eligible account may not see it immediately. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
-    }),
-    // The API serves 1.05M (922k input); ChatGPT serves the GPT-6 line at
-    // most 872k. See CODEX_WINDOW_TOKENS.
-    contextWindow: CODEX_WINDOW_TOKENS,
-    // Mirrors the API ladder: low through max with no "off", since reasoning
-    // cannot be disabled on this model. `native` is OpenAI's conventional
-    // default rather than a documented account default. The Codex changelog
-    // confirms a Fast tier for Astra ("2x speed, increased usage").
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max"],
-      native: "medium",
-      default: "high",
-    },
-  },
-  // GPT-6 Sol and Luna on the ChatGPT subscription (22 Sep 2026). Evidence is
-  // first-party but not live: the Codex changelog and models page, plus the
-  // Codex CLI's bundled catalogue (codex-rs/models-manager/models.json), which
-  // lists both at low through max with a medium account default and a Fast
-  // tier ("priority", 1.5x speed). Ultra is a subagent mode, not an effort.
-  // Both confirmed serving on mai's ChatGPT account by providers.probe on
-  // 2026-09-23. Window: see CODEX_WINDOW_TOKENS.
-  {
-    ...codexRow("gpt-6-sol", "GPT-6 Sol", {
-      releasedAt: "2026-09-22",
-      tokenUsage: "average",
-      tagline: "Workhorse GPT-6 for coding and everyday work",
-      description:
-        "GPT-6 Sol (22 Sep 2026) on the ChatGPT subscription surface: built for complex coding and agentic workflows, with stronger factual reliability and clearer communication than GPT-5.6 Sol. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, rolling out, and Enterprise administrators must enable it. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
-    }),
-    recommended: true,
-    contextWindow: CODEX_WINDOW_TOKENS,
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max"],
-      native: "medium",
-      default: "high",
-      toggles: { verbosity: true },
-    },
-  },
-  {
-    ...codexRow("gpt-6-luna", "GPT-6 Luna", {
-      releasedAt: "2026-09-22",
-      tokenUsage: "low",
-      tagline: "Most efficient GPT-6 for focused, high-volume work",
-      description:
-        "GPT-6 Luna (22 Sep 2026) on the ChatGPT subscription surface: OpenAI's most efficient model for focused, high-volume tasks, including summarisation, extraction and focused coding. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, and in the desktop app for Free and Go. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
-    }),
-    contextWindow: CODEX_WINDOW_TOKENS,
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max"],
-      native: "medium",
-      default: "high",
-      toggles: { verbosity: true },
-    },
-  },
-  // Image-generation specialist on the ChatGPT subscription. Display-only in the
-  // same way as openai/gpt-image-2 above (no `api`/`cost`, `chat: "unsupported"`), so it
-  // reaches the Images selector without ever entering chat dispatch.
-  //
-  // This is the SAME model the paid Images API serves, reached down a different
-  // road: the codex image adapter spends the connected ChatGPT plan's quota via
-  // OAuth, where the `openai` row spends API credits. Surfaced here so connecting
-  // ChatGPT alone makes the provider image-capable. Verified live 2026-08-13.
-  {
-    id: "gpt-image-2",
-    name: "GPT Image 2",
-    provider: "openai-codex",
-    reasoning: false,
-    input: ["text", "image"],
-    releasedAt: "2026-04-21",
-    tokenUsage: "average",
-    tagline: "ChatGPT-subscription image generation",
-    description:
-      "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
-    capabilities: {
-      agentic: "limited",
-      image: "native",
-      chat: "unsupported",
-      "tool-use": "unsupported",
-    },
-  },
-];
-
-// ── xAI (display/discovery-only; dispatch via the bundled xai provider) ─────
-// Current xAI chat models verified against the live /v1/models API. The EU
-// account serves 4.3 and the dated 4.20 reasoning/non-reasoning variants, but
-// still does not serve 4.5. The 4.20 multi-agent beta is intentionally absent:
-// it requires the Responses API while this provider dispatches through the
-// OpenAI-compatible Chat Completions adapter.
-// Prices below are the published base rates. xAI charges 2x for all token
-// types when a request exceeds 200k input tokens; the flat cost schema cannot
-// represent that request-level tier.
-// xAI (Grok). Dispatch flows through the bundled xai provider extension
-// (runtime/extensions/xai -- OAuth subscription auth, openai-completions
-// adapter at https://api.x.ai/v1). These rows ALSO register into the per-run
-// registry (register-curated-providers.ts, gated on a xai credential) so the
-// SAME registry drives both display and registry.find dispatch -- no augment
-// hook, no exception. `api` + `cost` are what make a row registerable; the
-// values mirror the extension's connection (api.x.ai/v1, openai-completions).
-const XAI: CuratedModel[] = [
-  {
-    // grok-4.7 (21 Sep 2026, x.ai/news/grok-4-7): "served at the same price and
-    // speed as Grok 4.6" on a new, larger base model with a longer RL run, so it
-    // superseded 4.6 and 4.5 on 2026-09-23 (see SUPERSEDED). Specs from
-    // docs.x.ai/developers/models/grok-4.7 and mai's account /v1/models +
-    // /v1/language-models/grok-4.7 the same day: 500k context, text+image, $2
-    // in / $6 out / $0.50 cached per 1M, doubling above a 200k long-context band
-    // (documented, not encodable). Output cap is not published; held at the
-    // 64k of the 4.x line. The recommended xai default (operator ruling,
-    // 2026-09-23).
-    id: "grok-4.7",
-    name: "Grok 4.7",
-    recommended: true,
-    provider: "xai",
-    api: "openai-completions",
-    reasoning: true,
-    input: ["text", "image"],
-    cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
-    contextWindow: 500_000,
-    maxTokens: 64_000,
-    releasedAt: "2026-09-21",
-    tokenUsage: "average",
-    tagline: "xAI's frontier Grok for coding, agentic and knowledge work",
-    description:
-      "Grok 4.7 (21 Sep 2026): xAI's most capable model for coding, agentic tasks and knowledge work, on a new, larger base model with a longer reinforcement-learning run. It works longer on difficult tasks and checks its own work more carefully, at Grok 4.6's price and speed: $2/$6 per 1M in/out ($0.50 cached input), doubling above a 200k long-context band. 500k-token context, text-plus-image input.",
-    capabilities: { "tool-use": "native", coding: "native" },
-    // xAI publishes low|medium|high|xhigh with a high default; reasoning is
-    // not documented as switchable off.
-    effort: {
-      levels: ["low", "medium", "high", "xhigh"],
-      native: "high",
-      default: "high",
-    },
-  },
-  {
-    id: "grok-4.20-0309-reasoning",
-    name: "Grok 4.20 Reasoning",
-    provider: "xai",
-    api: "openai-completions",
-    reasoning: true,
-    input: ["text", "image"],
-    cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
-    contextWindow: 1_000_000,
-    maxTokens: 64_000,
-    releasedAt: "2026-04-07",
-    tokenUsage: "average",
-    tagline: "Fast, low-hallucination agentic model with fixed reasoning",
-    description:
-      "Grok 4.20 Reasoning (7 Apr 2026): the reasoning variant of xAI's fast, prompt-adherent 1M-context model, with text-plus-image input, structured outputs and agentic function calling. This exact dated id is served to the configured EU account.",
-    capabilities: { "tool-use": "native" },
-    effort: {
-      levels: ["adaptive"],
-      native: "adaptive",
-      default: "adaptive",
-      adaptive: true,
-      note: "Reasoning variant; use the separate non-reasoning model to disable thinking.",
-    },
-  },
-  {
-    id: "grok-4.20-0309-non-reasoning",
-    name: "Grok 4.20 Non-Reasoning",
-    provider: "xai",
-    api: "openai-completions",
-    reasoning: false,
-    input: ["text", "image"],
-    cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
-    contextWindow: 1_000_000,
-    maxTokens: 64_000,
-    releasedAt: "2026-04-07",
-    tokenUsage: "low",
-    tagline: "Fast 1M-context Grok 4.20 without reasoning latency",
-    description:
-      "Grok 4.20 Non-Reasoning (7 Apr 2026): the low-latency variant of xAI's prompt-adherent 1M-context model, with text-plus-image input, structured outputs and function calling but no reasoning pass.",
-    capabilities: {
-      agentic: "limited",
-      "tool-use": "native",
-      reasoning: "limited",
-      chat: "native",
-    },
-  },
-  {
-    id: "grok-build-0.1",
-    name: "Grok Build 0.1",
-    provider: "xai",
-    api: "openai-completions",
-    reasoning: true,
-    input: ["text", "image"],
-    cost: { input: 1, output: 2, cacheRead: 0.2, cacheWrite: 0 },
-    contextWindow: 256_000,
-    maxTokens: 64_000,
-    releasedAt: "2026-05-29",
-    tokenUsage: "average",
-    tagline: "xAI's coding model behind the Grok Build agent",
-    description:
-      "grok-build-0.1 (29 May 2026): the public-beta API coding model powering xAI's Grok Build terminal agent. 256k-token context, text-plus-image input, 70.8% on SWE-Bench Verified. Tuned for software engineering and complex build tasks.",
-    // Build-focused model: a strong coder, but sluggish with tools and so
-    // NOT an agentic driver here (operator-confirmed 2026-06-12).
-    capabilities: { agentic: "limited", "tool-use": "limited", coding: "native" },
-    // Always-on baked-in reasoning; reasoning_effort is for the reasoning grok
-    // chat models (4.5/4.6), not this build model — never
-    // send the param here.
-    effort: {
-      levels: ["adaptive"],
-      native: "adaptive",
-      default: "adaptive",
-      adaptive: true,
-      note: "Always-on reasoning — not adjustable.",
-    },
-  },
-  // image rows: NO `api`/`cost` (same shape as openai/gpt-image-2), so they
-  // never enter chat dispatch and `chat: "unsupported"` gates them out of chat
-  // selection. These are the ids the image_generate xai adapter
-  // (extensions/xai/image-generation-provider.ts) sends to
-  // api.x.ai/v1/images/generations; surfaced here so the Images selector and
-  // curatedImageGenerationChain() see xAI once it is connected. Ids and
-  // per-image prices per docs.x.ai/developers/models (read 2026-09-05); xAI
-  // recommends 2.0, so it leads. Release dates are not published there, so
-  // `releasedAt` stays absent rather than guessed.
-  {
-    id: "grok-imagine-image-2.0",
-    name: "Grok Imagine Image 2.0",
-    provider: "xai",
-    reasoning: false,
-    input: ["text"],
-    tokenUsage: "average",
-    tagline: "xAI's recommended image generation model",
-    description:
-      "grok-imagine-image-2.0: xAI's current Grok Imagine image model and the one xAI recommends, billed $0.04 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
-    capabilities: {
-      agentic: "limited",
-      image: "native",
-      chat: "unsupported",
-      "tool-use": "unsupported",
-    },
-  },
-  {
-    id: "grok-imagine-image-quality",
-    name: "Grok Imagine Image Quality",
-    provider: "xai",
-    reasoning: false,
-    input: ["text"],
-    tokenUsage: "high",
-    tagline: "Highest-quality Grok Imagine output",
-    description:
-      "grok-imagine-image-quality: the highest-quality Grok Imagine tier, billed $0.05 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
-    capabilities: {
-      agentic: "limited",
-      image: "native",
-      chat: "unsupported",
-      "tool-use": "unsupported",
-    },
-  },
-  {
-    id: "grok-imagine-image",
-    name: "Grok Imagine Image",
-    provider: "xai",
-    reasoning: false,
-    input: ["text"],
-    tokenUsage: "low",
-    tagline: "Cheapest Grok Imagine tier",
-    description:
-      "grok-imagine-image: the base Grok Imagine image model, billed $0.02 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
-    capabilities: {
-      agentic: "limited",
-      image: "native",
-      chat: "unsupported",
-      "tool-use": "unsupported",
-    },
-  },
-];
-
-// ── Google / Gemini (curated; registry dispatch when keyed) ─────────────────
-// Google's live /models API returns the full catalogue (older 1.5/2.x,
-// preview snapshots, ...); everything outside these rows is suppressed.
-// `google-vertex` is intentionally NOT curated here -- it is gated by the UI
-// GCP toggle.
-//
-// Dispatchability: rows with a `cost` get `api: "google-generative-ai"` and
-// register into the per-run registry when a Google credential exists. A
-// display-only chat row would be selectable but fail registry resolution.
-// The image + Live-Translate rows stay display-only (no api): they cannot
-// serve normal chat dispatch at all, and carry `chat: "unsupported"` so the
-// pickers can gate them out of chat selection.
-const googleRow = (
-  id: string,
-  name: string,
-  meta: CuratedModelMeta & { tokenUsage?: CuratedModel["tokenUsage"] },
-  capabilities?: CuratedModel["capabilities"],
-  recommended?: boolean,
-  /** USD per 1M tokens; presence makes the row dispatch-injectable. */
-  cost?: CuratedModel["cost"],
-): CuratedModel => ({
-  id,
-  name,
-  provider: "google",
-  ...(cost ? { api: "google-generative-ai" as const, cost } : {}),
-  reasoning: true,
-  input: ["text", "image", "document"],
-  contextWindow: 1_000_000,
-  maxTokens: 65_536,
-  capabilities,
-  ...(recommended ? { recommended: true } : {}),
-  ...meta,
-});
-
-// Verified against https://ai.google.dev/gemini-api/docs/models (2026-09-24):
-// Gemini 3.8 Flash and 3.5 Flash-Lite are the current stable Flash models;
-// 3.8 superseded 3.7, 3.6 and 3.5 Flash (see SUPERSEDED). Gemini 3.1
-// Flash-Lite and Gemini 3 Flash preview remain separately curated.
-// Gemini 3.x effort = thinking_level (no true off anywhere in the generation;
-// "high" is dynamic thinking). Per-model level sets + provider defaults are
-// verified in planning/models/effort-control-research.md.
-const GOOGLE: CuratedModel[] = [
-  // The Google default from 2026-09-04 (operator decision): a newer
-  // generation at 3.7 Flash's rate, which is the case where moving the
-  // default is free.
-  {
-    ...googleRow(
-      "gemini-3.8-flash",
-      "Gemini 3.8 Flash",
-      {
-        releasedAt: "2026-09-02",
-        tokenUsage: "average",
-        tagline: "Google's newest Flash generation, tuned for long-horizon agents",
-        description:
-          "Gemini 3.8 Flash (GA 2 Sep 2026): Google's newest Flash generation, tuned for long-horizon coding and autonomous agents. 1M-token context, 64K output, thinking, function calling and text, image, audio, video and PDF input. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026). Computer Use (preview). Thinking runs low, medium or high; there is no minimal tier.",
-      },
-      { coding: "native", "tool-use": "native" },
-      true,
-      // The DURABLE standard rate, not the promotional one. Google's
-      // introductory pricing ($0.75/$3.75, cache $0.075) runs only to 31 Dec
-      // 2026 and then doubles to these figures, and the flat cost shape cannot
-      // express a dated tier, so the row carries the rate that outlives the
-      // promotion and the description states both.
-      { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
-    ),
-    // No "minimal" and no "adaptive": Google documents low, medium and high
-    // only for this model (minimal returns an error), with medium as the
-    // provider default.
-    effort: {
-      levels: ["low", "medium", "high"],
-      native: "medium",
-      default: "high",
-    },
-  },
-  {
-    ...googleRow(
-      "gemini-3.1-pro-preview",
-      "Gemini 3.1 Pro",
-      {
-        releasedAt: "2026-02-19",
-        tokenUsage: "average",
-        tagline: "Google's most advanced reasoning model, natively multimodal",
-        description:
-          "Gemini 3.1 Pro (preview, 19 Feb 2026): Google's most capable model for complex tasks, with a 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
-      },
-      undefined,
-      undefined,
-      { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
-    ),
-    effort: {
-      levels: ["low", "medium", "high", "adaptive"],
-      native: "adaptive",
-      default: "high",
-      adaptive: true,
-      note: "Thinking cannot be disabled; high is dynamic.",
-    },
-  },
-  {
-    ...googleRow(
-      "gemini-3.5-flash-lite",
-      "Gemini 3.5 Flash-Lite",
-      {
-        releasedAt: "2026-07-21",
-        tokenUsage: "low",
-        tagline: "Low-latency, low-cost Gemini for high-throughput subagent work",
-        description:
-          "Gemini 3.5 Flash-Lite (GA 21 Jul 2026): Google's fast, cost-efficient model for high-volume automation, document extraction, structured output and autonomous subagent tasks. It has a 1M-token context, 64K output, thinking, function calling and Computer Use, at $0.30/$2.50 per 1M input/output tokens.",
-      },
-      { agentic: "limited", "tool-use": "native", reasoning: "limited", chat: "native" },
-      false,
-      { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
-    ),
-    effort: {
-      levels: ["minimal", "low", "medium", "high", "adaptive"],
-      native: "minimal",
-      default: "high",
-      adaptive: true,
-      note: "Minimal is near-off, not guaranteed silent.",
-    },
-  },
-  {
-    ...googleRow(
-      "gemini-3.1-pro-preview-customtools",
-      "Gemini 3.1 Pro (Custom Tools)",
-      {
-        releasedAt: "2026-02-19",
-        tokenUsage: "average",
-        tagline: "Gemini 3.1 Pro tuned for custom tool use",
-        description:
-          "Gemini 3.1 Pro Preview (custom tools): the 19 Feb 2026 Gemini 3.1 Pro configured for custom tool / function calling, over the same 1M-token multimodal reasoning core.",
-      },
-      { "tool-use": "native" },
-      undefined,
-      { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
-    ),
-    // Docs publish no separate thinking table for the variant — assumed same
-    // as base Gemini 3.1 Pro (flagged "likely" in the research matrix).
-    effort: {
-      levels: ["low", "medium", "high", "adaptive"],
-      native: "adaptive",
-      default: "high",
-      adaptive: true,
-      note: "Thinking cannot be disabled; high is dynamic.",
-    },
-  },
-  {
-    ...googleRow(
-      "gemini-3-flash-preview",
-      "Gemini 3 Flash",
-      {
-        releasedAt: "2025-12-17",
-        tokenUsage: "low",
-        tagline: "Fast Gemini 3 with near-Pro performance",
-        description:
-          "Gemini 3 Flash (17 Dec 2025): the fast tier of the Gemini 3 generation, delivering close to Pro-level quality at much lower latency and cost. Became the default model in the Gemini app, replacing 2.5 Flash.",
-      },
-      // Fast tier: great chat value, but held to the strict agentic bar.
-      { agentic: "limited", chat: "native" },
-      undefined,
-      // Google's pricing page (2026-09-24): $0.50/$3.00, cache $0.05 for text,
-      // image and video (audio input is $1.00, which the flat shape drops).
-      { input: 0.5, output: 3, cacheRead: 0.05, cacheWrite: 0 },
-    ),
-    // Minimal to high with adaptive, like the older Flash ladders, but a
-    // different provider default (high).
-    effort: {
-      levels: ["minimal", "low", "medium", "high", "adaptive"],
-      native: "adaptive",
-      default: "high",
-      adaptive: true,
-    },
-  },
-  {
-    ...googleRow(
-      "gemini-3.1-flash-lite",
-      "Gemini 3.1 Flash-Lite",
-      {
-        releasedAt: "2026-05-07",
-        tokenUsage: "low",
-        tagline: "Gemini's most cost-effective, low-latency tier",
-        description:
-          "Gemini 3.1 Flash-Lite (GA 7 May 2026; replaces the shut-down preview id): the most cost-effective model in the Gemini 3.1 line, tuned for high-volume, latency-sensitive work while keeping Gemini 3 multimodal capabilities.",
-      },
-      // Smallest tier: high-volume single-shot work, not an agentic driver.
-      { agentic: "limited", reasoning: "limited", chat: "native" },
-      undefined,
-      { input: 0.25, output: 1.5, cacheRead: 0.025, cacheWrite: 0 },
-    ),
-    // The only 3.x tier that defaults near-off (provider default: minimal).
-    effort: {
-      levels: ["minimal", "low", "medium", "high"],
-      native: "minimal",
-      default: "high",
-    },
-  },
-  googleRow(
-    "gemini-3.5-live-translate-preview",
-    "Gemini 3.5 Live Translate",
-    {
-      releasedAt: "2026-05-20",
-      tokenUsage: "low",
-      tagline: "Real-time translation across 70+ languages",
-      description:
-        "Gemini 3.5 Live Translate (preview): Google's dedicated real-time speech/text translation model covering 70+ languages. A translation specialist -- not a general chat or agent model.",
-    },
-    // Live-API realtime model: cannot serve normal chat dispatch at all
-    // (picking it in chat threw "Unknown model" and silently fell down the
-    // fallback chain -- the original mai incident). chat:"unsupported" lets
-    // the pickers gate it out of chat selection.
-    { agentic: "limited", translate: "native", chat: "unsupported", "tool-use": "unsupported" },
-  ),
-  {
-    ...googleRow(
-      "gemini-3.1-flash-image",
-      "Gemini 3.1 Flash Image (Nano Banana 2)",
-      {
-        releasedAt: "2026-05-28",
-        tokenUsage: "low",
-        tagline: "Fast, high-volume image generation and editing",
-        description:
-          "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2 (GA 28 May 2026): high-quality image generation and conversational editing optimized for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
-      },
-      { agentic: "limited", image: "native", chat: "unsupported", "tool-use": "unsupported" },
-    ),
-    contextWindow: 131_072,
-    maxTokens: 32_768,
-  },
-  {
-    ...googleRow(
-      "gemini-3.1-flash-lite-image",
-      "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite)",
-      {
-        releasedAt: "2026-06-30",
-        tokenUsage: "low",
-        tagline: "Ultra-low-latency image generation for interactive use",
-        description:
-          "Gemini 3.1 Flash-Lite Image, a.k.a. Nano Banana 2 Lite (GA 30 Jun 2026): Google's ultra-low-latency, cost-efficient image generation and editing specialist for high-volume interactive work. It does not chat or drive agent loops.",
-      },
-      { agentic: "limited", image: "native", chat: "unsupported", "tool-use": "unsupported" },
-    ),
-    input: ["text", "image"],
-    contextWindow: 65_536,
-    maxTokens: 4_096,
-  },
-  {
-    ...googleRow(
-      "gemini-3-pro-image",
-      "Gemini 3 Pro Image (Nano Banana Pro)",
-      {
-        releasedAt: "2026-05-28",
-        tokenUsage: "average",
-        tagline: "Professional-grade image creation and precise editing",
-        description:
-          "Gemini 3 Pro Image, a.k.a. Nano Banana Pro (GA 28 May 2026): professional-grade image creation and editing for complex design, high-fidelity mock-ups and accurate visual text. It does not chat or drive agent loops.",
-      },
-      { agentic: "limited", image: "native", chat: "unsupported", "tool-use": "unsupported" },
-    ),
-    input: ["text", "image"],
-    contextWindow: 65_536,
-    maxTokens: 32_768,
-  },
-];
-
-export const CURATED_GOOGLE_IDS: readonly string[] = GOOGLE.map((m) => m.id);
-
-// ── Cloud Ollama (ollama.com) -- curated registry + display rows ───────────
-// STATIC, hand-curated subset; deliberately NOT discovered live. The fork's
-// ollama setup can write a raw heuristic list; the curated registry and picker
-// overlay own the current ids and metadata so dispatch and display share one
-// static truth.
-//
-// BILLING: Ollama Cloud is Ollama's HOSTED cloud service on a PAID
-// subscription plan -- it is NOT self-hosted and NOT free (a live agent once
-// described it as "self-hosted, zero cost"; that is wrong). The per-token
-// `cost` fields below are zero only because billing is the flat plan, so
-// calculateCost must not add API dollars -- usage still consumes paid plan
-// quota with hourly/daily limits.
-// Taglines/descriptions sourced from the ollama.com/library model pages.
-const T: Array<"text" | "image" | "document"> = ["text"];
-const TI: Array<"text" | "image" | "document"> = ["text", "image"];
-// Ollama's chat API takes think: boolean | "low"|"medium"|"high"|"max", but
-// which form a model accepts is PER MODEL (library pages; verified in
-// planning/models/effort-control-research.md). Boolean-thinking models present as a
-// plain on/off pair; non-reasoning rows omit `effort` (derived: off only).
-const OLLAMA_BINARY_EFFORT: EffortSpec = {
-  levels: ["off", "high"],
-  binary: true,
-  native: "high",
-  default: "high",
-};
-// DeepSeek V4's three native modes: No thinking / Thinking / Max thinking.
-const DEEPSEEK_V4_EFFORT: EffortSpec = {
-  levels: ["off", "high", "max"],
-  native: "high",
-  default: "high",
-};
-const ollamaRow = (
-  id: string,
-  name: string,
-  contextWindow: number,
-  maxTokens: number,
-  reasoning: boolean,
-  input: Array<"text" | "image" | "document">,
-  meta: CuratedModelMeta,
-  capabilities?: CuratedModel["capabilities"],
-  effort?: EffortSpec,
-): CuratedModel => ({
-  id,
-  name,
-  provider: "cloud-ollama",
-  api: "ollama",
-  reasoning,
-  input,
-  cost: { ...ZERO_COST },
-  contextWindow,
-  maxTokens,
-  capabilities,
-  effort,
-  ...meta,
-});
-
-const CLOUD_OLLAMA: CuratedModel[] = [
-  {
-    ...ollamaRow(
-      "deepseek-v4-pro",
-      "DeepSeek V4 Pro",
-      1_048_576,
-      32_768,
-      true,
-      T,
-      {
-        releasedAt: "2026-08-13",
-        tokenUsage: "high",
-        tagline: "Frontier open MoE: top coding, reasoning and agents",
-        description:
-          "DeepSeek-V4-Pro (GA 13 Aug 2026, build 0813; in preview since 24 Apr): a 1.6T-parameter Mixture-of-Experts model (49B active) with a 1M-token context and three reasoning modes; the GA release sharpens agentic tool use, code execution and multi-step workflows. Frontier open-weight coding -- 93.5% LiveCodeBench, 3206 Codeforces, 80.6% SWE-bench Verified.",
-      },
-      { coding: "native", reasoning: "native" },
-      { ...DEEPSEEK_V4_EFFORT },
-    ),
-    recommended: true,
-  },
-  // Verified live on Ollama Cloud 2026-09-11: /api/tags lists it and /api/show
-  // reports family deepseek_v41, 763B parameters, served context 1,048,576 and
-  // capabilities completion/thinking/tools/VISION. Vision is new against V4
-  // Flash (text only, superseded by this row on 2026-09-24), so the input is
-  // TI here. maxTokens matches its siblings
-  // rather than DeepSeek's own 384K API cap, because /api/show does not report
-  // the served output limit and the smaller number is the safe error. The
-  // effort ladder reuses V4's three modes on the strength of the `thinking`
-  // capability alone; DeepSeek has not documented a change for 4.1.
-  ollamaRow(
-    "deepseek-v4.1-flash",
-    "DeepSeek V4.1 Flash",
-    1_048_576,
-    32_768,
-    true,
-    TI,
-    {
-      releasedAt: "2026-09-10",
-      tokenUsage: "low",
-      tagline: "Multimodal DeepSeek Flash with 1M context",
-      description:
-        "DeepSeek-V4.1-Flash (10 Sep 2026): the next Flash generation, a 552B-parameter sparse MoE on DeepSeek's Causal Encoder-Decoder architecture (8B active on input, 16B on output) with native visual understanding, the first DeepSeek Flash to take image input. 1M-token context, thinking and tool use. On DeepSeek's own API it is the `deepseek-flash` alias.",
-    },
-    undefined,
-    { ...DEEPSEEK_V4_EFFORT },
-  ),
-  ollamaRow(
-    "minimax-m3",
-    "MiniMax M3",
-    524_288,
-    32_768,
-    true,
-    TI,
-    {
-      releasedAt: "2026-06-01",
-      tokenUsage: "average",
-      tagline: "Open frontier coding with 1M-token context",
-      description:
-        "MiniMax M3 (1 Jun 2026): MiniMax's agentic model using a sparse-attention architecture for a 1M-token context (512k guaranteed) with native text+image input. The first open model to combine frontier coding, million-token context and multimodality -- 83.5 on BrowseComp, ahead of Opus 4.7.",
-    },
-    // Coding-focused agentic model (full thinking mode -- info, not warning).
-    { coding: "native" },
-    // Native control is adaptive|disabled — a binary pair whose "on" self-decides.
-    {
-      levels: ["off", "adaptive"],
-      binary: true,
-      native: "adaptive",
-      default: "adaptive",
-      adaptive: true,
-    },
-  ),
-  ollamaRow(
-    "kimi-k2.7-code",
-    "Kimi K2.7 Code",
-    262_144,
-    32_768,
-    true,
-    TI,
-    {
-      releasedAt: "2026-06-12",
-      tokenUsage: "average",
-      tagline: "Moonshot's token-efficient 1T coding agent",
-      description:
-        "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-focused 1.04T-parameter open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding -- +21.8% on Kimi Code Bench v2 and +11.0% on Program Bench.",
-    },
-    // Coding-focused agentic driver (full thinking mode -- info, not warning).
-    { coding: "native" },
-    // Moonshot: thinking is always on; sending disabled errors upstream.
-    {
-      levels: ["adaptive"],
-      native: "adaptive",
-      default: "adaptive",
-      adaptive: true,
-      note: "Always thinks — cannot be disabled.",
-    },
-  ),
-  ollamaRow(
-    "qwen3.5:397b",
-    "Qwen 3.5 397B",
-    262_144,
-    32_768,
-    true,
-    TI,
-    {
-      releasedAt: "2026-02-16",
-      tokenUsage: "high",
-      tagline: "Alibaba's flagship reasoning + vision model",
-      description:
-        "Qwen3.5 397B (16 Feb 2026): Alibaba's flagship open multimodal model -- a 256k-token context with unified vision-language training and strong reasoning, coding and agentic use. Competitive with GPT-5.2 and Opus-class models; 88.6 on MathVision.",
-    },
-    undefined,
-    { ...OLLAMA_BINARY_EFFORT, note: "Boolean thinking only — level strings are rejected." },
-  ),
-  // No thinking mode: a capable generalist, but weak as an agentic driver.
-  ollamaRow(
-    "mistral-large-3:675b",
-    "Mistral Large 3 675B",
-    262_144,
-    32_768,
-    false,
-    TI,
-    {
-      releasedAt: "2025-12-02",
-      tokenUsage: "high",
-      tagline: "Mistral's multimodal enterprise flagship",
-      description:
-        "Mistral Large 3 675B (2 Dec 2025): Mistral AI's general-purpose multimodal MoE for production workloads -- a 256k-token context, vision, strong multilingual support and agentic function calling, released under Apache 2.0.",
-    },
-    { agentic: "limited", reasoning: "limited", chat: "native" },
-  ),
-  ollamaRow(
-    "nemotron-3-ultra",
-    "Nemotron 3 Ultra",
-    262_144,
-    32_768,
-    true,
-    T,
-    {
-      releasedAt: "2026-06-04",
-      tokenUsage: "high",
-      tagline: "NVIDIA's 550B open flagship for long-horizon agents",
-      description:
-        "NVIDIA Nemotron 3 Ultra (4 Jun 2026): a fully open 550B-parameter Mixture-of-Experts reasoning model (55B active) built for long-running agentic workflows -- agent orchestration, coding agents and deep research across hundreds of tool calls. NVFP4 4-bit optimisation delivers leading throughput at up to 30% lower cost than other open models, while leading on agent-productivity, instruction-following and long-context accuracy. 1M-token capable; served on Ollama Cloud at a 256k context.",
-    },
-    undefined,
-    { ...OLLAMA_BINARY_EFFORT },
-  ),
-  ollamaRow(
-    "nemotron-3-super",
-    "Nemotron 3 Super",
-    262_144,
-    32_768,
-    true,
-    T,
-    {
-      releasedAt: "2026-03-11",
-      tokenUsage: "low",
-      tagline: "NVIDIA's efficient agentic MoE",
-      description:
-        "NVIDIA Nemotron 3 Super (11 Mar 2026): a 120B open Mixture-of-Experts model activating just 12B parameters, with a 256k-token context. Tuned for reasoning, tool use and multi-agent workflows at high computational efficiency.",
-    },
-    undefined,
-    { ...OLLAMA_BINARY_EFFORT },
-  ),
-  ollamaRow(
-    "gemma4:31b",
-    "Gemma 4 31B",
-    262_144,
-    16_384,
-    true,
-    TI,
-    {
-      releasedAt: "2026-06-03",
-      tokenUsage: "low",
-      tagline: "Google's open multimodal model, 31B dense",
-      description:
-        "Gemma 4 31B (3 Jun 2026): the largest dense tier of Google's Apache-2.0 Gemma 4 family -- a 256k-token context with configurable thinking and native text+image input (the smaller E2B/E4B tiers add audio). Strong for its size: 85.2% MMLU-Pro, 89.2% AIME 2026, 80.0% LiveCodeBench v6, 2150 Codeforces ELO. A capable generalist and vision model, not a frontier agentic driver.",
-    },
-    // Small generalist + vision: capable, but not a frontier agentic driver.
-    { agentic: "limited", vision: "native" },
-    { ...OLLAMA_BINARY_EFFORT },
-  ),
-  ollamaRow(
-    "glm-5.3",
-    "GLM 5.3",
-    1_048_576,
-    32_768,
-    true,
-    T,
-    {
-      releasedAt: "2026-08-26",
-      tokenUsage: "average",
-      tagline: "Z.ai's GLM-5.3 reasoning flagship, open weights",
-      description:
-        "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 reasoning flagship for complex software engineering and long-horizon agents; open weights served on Ollama Cloud at a ~1M context with thinking and tools.",
-    },
-    { coding: "native", reasoning: "native" },
-    { levels: ["off", "high", "max"], native: "max", default: "max" },
-  ),
-  ollamaRow(
-    "glm-5.3-flash",
-    "GLM 5.3 Flash",
-    1_048_576,
-    32_768,
-    true,
-    TI,
-    {
-      releasedAt: "2026-08-26",
-      tokenUsage: "low",
-      tagline: "Z.ai's first natively multimodal GLM-5, open weights",
-      description:
-        "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE with text+image input, thinking and tools; open weights served on Ollama Cloud at a ~1M context.",
-    },
-    { coding: "native" },
-    { levels: ["off", "high", "max"], native: "max", default: "max" },
-  ),
-];
-
-// ── Z.AI (GLM family; dispatch via the bundled zai provider extension) ──────
-// The bundled provider extension (runtime/extensions/zai) owns DISPATCH:
-// endpoint selection (Global / CN / Coding-Plan), API-key auth (zai:default),
-// tool-stream wrapping, and the glm-5 forward-compat resolver. These curated
-// rows are the DISPLAY + grading layer: they give the picker Z.AI's CURATED
-// model list and register the ids for registry.find() resolution -- gated on a
-// real zai credential (see register-curated-providers.ts / resolveCurated
-// ProviderGates). easy-models' zai SUPPRESS hook prunes any non-curated id
-// down to exactly this set, the same way xai/google are pruned to their curated
-// subset. New onboarding also derives its seeded rows from this list.
-//
-// IMPORTANT -- two distinct ways to connect Z.AI, by design:
-//   * the BUILT-IN zai provider (this curated path)  -> shows THIS curated list.
-//   * a REGULAR OpenAI-compatible custom provider pointed at a z.ai base URL
-//     (providers.connect / discovery:true, a different provider id) -> shows
-//     ALL of that endpoint's /models live, NOT this subset (the suppress hook
-//     keys on provider==="zai" only, so a custom id is never pruned).
-//
-// Only the GLM-5.3 generation is curated: it superseded every older GLM on
-// 2026-09-24 (see SUPERSEDED). Both 5.3 tiers always think, so each row
-// carries its own reasoning_effort ladder.
-const ZAI_GLM53_COST = { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 } as const;
-const zaiRow = (
-  id: string,
-  name: string,
-  contextWindow: number,
-  maxTokens: number,
-  meta: CuratedModelMeta,
-  capabilities: CuratedModel["capabilities"],
-  cost: CuratedModel["cost"],
-  recommended: boolean,
-  effort: EffortSpec,
-): CuratedModel => ({
-  id,
-  name,
-  provider: "zai",
-  api: "openai-completions",
-  reasoning: true,
-  effort,
-  input: ["text"],
-  cost,
-  contextWindow,
-  maxTokens,
-  capabilities,
-  ...(recommended ? { recommended: true } : {}),
-  ...meta,
-});
-
-const ZAI: CuratedModel[] = [
-  zaiRow(
-    "glm-5.3",
-    "GLM-5.3",
-    1_310_720,
-    131_072,
-    {
-      releasedAt: "2026-08-26",
-      tokenUsage: "average",
-      tagline: "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
-      description:
-        "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 flagship, a large-scale reasoning model for complex software engineering and long-horizon agent tasks. 1.31M-token context, 131k output, reasoning always on with low/high/max effort. $1.40/$4.40 per 1M in/out.",
-    },
-    { coding: "native", reasoning: "native" },
-    { ...ZAI_GLM53_COST },
-    true,
-    {
-      levels: ["low", "high", "max"],
-      native: "max",
-      default: "max",
-      note: "Always thinks; effort maps to reasoning_effort low/high/max (default max).",
-    },
-  ),
-  {
-    ...zaiRow(
-      "glm-5.3-flash",
-      "GLM-5.3 Flash",
-      1_310_720,
-      131_072,
-      {
-        releasedAt: "2026-08-26",
-        tokenUsage: "low",
-        tagline: "Z.ai's first natively multimodal GLM-5, at flash price",
-        description:
-          "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE (18B active) with a 1.31M-token context, 131k output, text+image input and open weights. Beats GLM-5.2 on Z.ai's agentic and coding benchmarks (63.4 vs 46.2 DeepSWE v1.1, 48.8 vs 26.2 AutomationBench) at $0.15/$0.50 per 1M in/out ($0.03 cached). Always thinks.",
-      },
-      { coding: "native" },
-      { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0 },
-      false,
-      {
-        levels: ["low", "high", "max"],
-        native: "max",
-        default: "max",
-        note: "Always thinks; effort maps to reasoning_effort low/high/max (default max).",
-      },
-    ),
-    input: ["text", "image"],
-  },
-];
-
-// ── Moonshot (Kimi open platform) ───────────────────────────────────────────
-// Per-token Kimi API at api.moonshot.ai (the platform is rebranding to
-// platform.kimi.ai but the api.moonshot.ai host is unchanged; api.moonshot.cn
-// serves China with separate RMB pricing). Pricing is flat pay-as-you-go with
-// AUTOMATIC context caching: there is no cache-write or storage fee, and a
-// cache hit bills input at the discounted cacheRead rate (verified
-// platform.kimi.ai/docs/pricing, 2026-07-18). Sampling params are fixed
-// upstream (temperature 1.0, top_p 0.95); passing other values errors.
-// kimi-k2.5 and the moonshot-v1 series are closed to new users and sunset
-// 2026-08-31, so they are deliberately NOT curated. The retired kimi-k2-*
-// preview ids are in runtime/src/catalog/removed-models.ts.
-const MOONSHOT_K27_COST = { input: 0.95, output: 4, cacheRead: 0.19, cacheWrite: 0 } as const;
-// Moonshot thinking is {type:"enabled"|"disabled"} (see moonshot-stream-
-// wrappers.ts). K2.6 is a plain on/off pair — it thinks on every turn while
-// enabled, so the pair is off/high, not off/adaptive.
-
-// K2.7 Code: thinking is always on; sending disabled errors upstream. (Open
-// Platform K3 now takes reasoning_effort low/high/max -- see its inline spec.)
-const MOONSHOT_ALWAYS_ON_EFFORT: EffortSpec = {
-  levels: ["adaptive"],
-  native: "adaptive",
-  default: "adaptive",
-  adaptive: true,
-  note: "Always thinks — cannot be disabled.",
-};
-const moonshotRow = (
-  id: string,
-  name: string,
-  contextWindow: number,
-  maxTokens: number,
-  meta: CuratedModelMeta,
-  capabilities?: CuratedModel["capabilities"],
-  cost: CuratedModel["cost"] = { ...MOONSHOT_K27_COST },
-  recommended?: boolean,
-  effort: EffortSpec = { ...MOONSHOT_ALWAYS_ON_EFFORT },
-): CuratedModel => ({
-  id,
-  name,
-  provider: "moonshot",
-  api: "openai-completions",
-  reasoning: true,
-  effort,
-  input: ["text", "image"],
-  cost,
-  contextWindow,
-  maxTokens,
-  capabilities,
-  ...(recommended ? { recommended: true } : {}),
-  ...meta,
-});
-
-const MOONSHOT: CuratedModel[] = [
-  moonshotRow(
-    "kimi-k3",
-    "Kimi K3",
-    1_048_576,
-    131_072,
-    {
-      releasedAt: "2026-07-16",
-      tokenUsage: "high",
-      tagline: "Moonshot's 2.8T flagship: 1M context, always thinking",
-      description:
-        "Kimi K3 (16 Jul 2026): Moonshot AI's 2.8T-parameter MoE flagship (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
-    },
-    { coding: "native" },
-    { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 0 },
-    true,
-    // Always-on thinking; the open platform's reasoning_effort takes
-    // low/high/max, default max (verified platform.kimi.ai 2026-08-12 --
-    // the earlier max-only surface has since gained the lower tiers).
-    {
-      levels: ["low", "high", "max"],
-      native: "max",
-      default: "max",
-      note: "Always thinks; effort is reasoning_effort low/high/max.",
-    },
-  ),
-  moonshotRow(
-    "kimi-k2.7-code",
-    "Kimi K2.7 Code",
-    262_144,
-    32_768,
-    {
-      releasedAt: "2026-06-12",
-      tokenUsage: "average",
-      tagline: "Moonshot's token-efficient 1T coding agent",
-      description:
-        "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-dedicated 1T-class open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding.",
-    },
-    // Coding-focused agentic driver (always-on thinking -- info, not warning).
-    { coding: "native" },
-  ),
-  moonshotRow(
-    "kimi-k2.7-code-highspeed",
-    "Kimi K2.7 Code HighSpeed",
-    262_144,
-    32_768,
-    {
-      releasedAt: "2026-07-09",
-      tokenUsage: "high",
-      tagline: "K2.7 Code served ~2x faster at 2x the price",
-      description:
-        "Kimi K2.7 Code HighSpeed (9 Jul 2026): the same K2.7 Code model on a faster serving tier (~180 tok/s, bursts up to 260 tok/s) at double the per-token price. Pick it when wall-clock latency matters more than cost.",
-    },
-    // Same model as kimi-k2.7-code; left out of the coding route so the
-    // 2x-priced duplicate never becomes a silent fallback.
-    undefined,
-    { input: 1.9, output: 8, cacheRead: 0.38, cacheWrite: 0 },
-  ),
-];
-
-// ── Kimi (Kimi Code subscription) ───────────────────────────────────────────
-// Kimi's coding-subscription surface at api.kimi.com/coding (Anthropic
-// Messages; an OpenAI-compatible /coding/v1 twin exists). Plan-billed like
-// ChatGPT Codex, so cost is zero: quota refreshes on a rolling window shared
-// across all keys and devices, plus an optional pay-per-use "Extra Usage"
-// overflow. Official model list + tiers verified www.kimi.com/code/docs
-// 2026-08-12: kimi-for-coding (K2.7 Code, the DEFAULT) serves every paid tier;
-// k3-256k needs Moderato+, and the full 1M k3 and the HighSpeed tier need
-// Allegretto+ (a lower-plan dispatch fails with a plan error). The real
-// flagship id is `k3` (1M) with `k3-256k` its 256k-capped sibling; `k3[1m]` is
-// Claude Code environment syntax, NOT a served model id, so it is not curated.
-// Keys come from https://www.kimi.com/code/console.
-// Effort: K3 / k3-256k take reasoning_effort low/high/max (default high on this
-// surface); K2.7 Code (kimi-for-coding, HighSpeed) is thinking-on and not
-// configurable. "off" is never offered because a thinking-off request is served
-// by Kimi K2.6 — a silent model swap, not a genuine disable.
-const KIMI_SUBSCRIPTION_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
-// K3 / k3-256k: reasoning_effort low/high/max, default high on the subscription
-// (the open platform defaults max). Thinking cannot be turned off here.
-const KIMI_K3_EFFORT: EffortSpec = {
-  levels: ["low", "high", "max"],
-  native: "high",
-  default: "high",
-  note: "Always thinks; effort is reasoning_effort low/high/max (default high).",
-};
-// K2.7 Code (kimi-for-coding + HighSpeed): thinking is always on and not
-// configurable; a thinking-off request is served by Kimi K2.6.
-const KIMI_CODE_THINKING_ON: EffortSpec = {
-  levels: ["adaptive"],
-  native: "adaptive",
-  default: "adaptive",
-  adaptive: true,
-  note: "Always thinks — effort is not configurable on this model.",
-};
-const kimiRow = (
-  id: string,
-  name: string,
-  contextWindow: number,
-  maxTokens: number,
-  meta: CuratedModelMeta,
-  capabilities?: CuratedModel["capabilities"],
-  recommended?: boolean,
-  effort: EffortSpec = { ...KIMI_CODE_THINKING_ON },
-): CuratedModel => ({
-  id,
-  name,
-  provider: "kimi",
-  api: "anthropic-messages",
-  reasoning: true,
-  effort: { ...effort },
-  input: ["text", "image"],
-  cost: { ...KIMI_SUBSCRIPTION_COST },
-  contextWindow,
-  maxTokens,
-  capabilities,
-  ...(recommended ? { recommended: true } : {}),
-  ...meta,
-});
-
-const KIMI: CuratedModel[] = [
-  kimiRow(
-    "kimi-for-coding",
-    "Kimi for Coding",
-    262_144,
-    32_768,
-    {
-      releasedAt: "2026-06-12",
-      tokenUsage: "low",
-      tagline: "Kimi K2.7 Code on the coding subscription — the default",
-      description:
-        "Kimi for Coding: Kimi K2.7 Code served on the Kimi Code subscription — plan-billed coding with a 256k-token context, vision and always-on thinking. The default Kimi Code model, available on every paid membership tier.",
-    },
-    { coding: "native" },
-    true,
-    // K2.7 Code is thinking-on only (effort defaults to KIMI_CODE_THINKING_ON).
-  ),
-  kimiRow(
-    "k3",
-    "Kimi K3 (subscription)",
-    1_048_576,
-    131_072,
-    {
-      releasedAt: "2026-07-16",
-      tokenUsage: "high",
-      tagline: "Kimi K3 flagship with the full 1M context",
-      description:
-        "Kimi K3 on the Kimi Code subscription: the 2.8T flagship with the full 1M-token context, vision and configurable thinking (low/high/max, default high). Requires the Allegretto tier or higher; the 1M context draws roughly twice the quota of k3-256k.",
-    },
-    { coding: "native" },
-    undefined,
-    { ...KIMI_K3_EFFORT },
-  ),
-  kimiRow(
-    "k3-256k",
-    "Kimi K3 256k (subscription)",
-    262_144,
-    131_072,
-    {
-      releasedAt: "2026-07-16",
-      tokenUsage: "average",
-      tagline: "Kimi K3 capped at 256k for lighter quota use",
-      description:
-        "Kimi K3 on the Kimi Code subscription capped at a 256k-token context: the same K3 quality within 256k at roughly half the quota of the full 1M row. Requires the Moderato tier or higher.",
-    },
-    { coding: "native" },
-    undefined,
-    { ...KIMI_K3_EFFORT },
-  ),
-  kimiRow(
-    "kimi-for-coding-highspeed",
-    "Kimi for Coding HighSpeed",
-    262_144,
-    32_768,
-    {
-      releasedAt: "2026-07-09",
-      tokenUsage: "high",
-      tagline: "K2.7 Code on Kimi Code's fast serving tier",
-      description:
-        "Kimi for Coding HighSpeed: the same K2.7 Code model on Kimi Code's fast serving tier at higher quota consumption. Requires the Allegretto tier or higher.",
-    },
-    // Same model as kimi-for-coding; kept out of the coding route so the
-    // higher-quota duplicate never becomes a silent fallback. Thinking-on only.
-  ),
-];
-
-// ── fal (image generation only) ─────────────────────────────────────────────
-// fal is an IMAGE-ONLY provider (no chat models), connected via FAL_KEY. Its
-// rows are display-only specialists (no chat `api`/`cost`): they reach the
-// picker / Images selector through loadModelCatalog's curated-media emission
-// (gated on a fal credential, like every other curated provider), and dispatch
-// through the fal image-generation adapter (extensions/fal). The id carries
-// fal's slashed model path; the tool splits provider/model on the FIRST slash,
-// so `fal/fal-ai/flux/dev` resolves to provider "fal", model "fal-ai/flux/dev".
-const FAL: CuratedModel[] = [
-  {
-    id: "fal-ai/flux/dev",
-    name: "FLUX.1 [dev]",
-    provider: "fal",
-    reasoning: false,
-    input: ["text"],
-    releasedAt: "2024-08-01",
-    tokenUsage: "average",
-    tagline: "Open-weight FLUX image generation on fal",
-    description:
-      "FLUX.1 [dev] on fal: a 12B open-weight image model for high-quality text-to-image and single-reference editing. An image-generation specialist -- it does not chat or drive agent loops.",
-    capabilities: {
-      agentic: "limited",
-      image: "native",
-      chat: "unsupported",
-      "tool-use": "unsupported",
-    },
-  },
-];
-
-// TypeSafe is a JUDGMENT-ONLY provider (no chat models), connected with an API
-// key. Jev answers typed questions (choice / score / noul) with calibrated
-// probabilities and generates no text, so its rows are display-only specialists
-// exactly like fal's: no chat `api`, never chat-dispatched, surfaced through
-// loadModelCatalog's curated specialist emission once a TypeSafe credential
-// exists, and executed by the judge service's TypeSafe adapter (src/judge).
-//
-// PIN THE VERSIONED ID. `jev-latest` and `jev-preview` are moving aliases, and
-// customers tune thresholds against one model; a row per pinned version is the
-// only honest shape. TypeSafe's own GET /v1/models lists the aliases only, so
-// this row is the single place a version is named (verified live 2026-09-17).
-//
-// `cost` is the published per-token price (input only; output is free). It is
-// display and accounting data: with no `api` the row can never reach the chat
-// registry, which is what "never grades a dispatchable chat model tool-less"
-// keys on. `contextWindow` is the documented 64k total across state and every
-// question; the adapter also enforces the 32k state-plus-longest-question limit.
-const TYPESAFE: CuratedModel[] = [
-  {
-    id: "jev-1.13.0",
-    name: "Jev 1.13",
-    provider: "typesafe",
-    reasoning: false,
-    input: ["text"],
-    releasedAt: "2026-09-10",
-    tokenUsage: "low",
-    contextWindow: 64_000,
-    cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    tagline: "Typed judgments with probabilities, in private preview",
-    description:
-      "Jev 1.13 from TypeSafe answers narrow typed questions about a piece of text -- pick one option, rate against a rubric, or yes/no -- and returns probabilities in a fraction of a second. A judgment specialist: it writes no text, calls no tools, and cannot chat or drive agent loops. TypeSafe is in private preview, so a key needs an invitation.",
-    capabilities: {
-      agentic: "limited",
-      judgement: "native",
-      chat: "unsupported",
-      "tool-use": "unsupported",
-    },
-  },
-];
-
-/** Curated rows keyed by catalogue group; `recommended` owns defaults, not order. */
-export const CURATED = {
-  anthropic: ANTHROPIC,
-  openai: OPENAI,
-  codex: CODEX,
-  xai: XAI,
-  google: GOOGLE,
-  cloudOllama: CLOUD_OLLAMA,
-  zai: ZAI,
-  moonshot: MOONSHOT,
-  kimi: KIMI,
-  fal: FAL,
-  typesafe: TYPESAFE,
-} as const;
+// ── The catalogue in hand, grouped ──────────────────────────────────────────
 
 /**
- * Catalogue-derived, model-agnostic list of every curated model graded
- * `native` for `role`, flagship-first within each provider group and in
- * CURATED group order (Anthropic first). The Model Router resolves a `{ role }`
- * route through this so a capability route (e.g. the coding route) NEVER pins
- * model ids: as the catalogue's grades change, the route follows automatically.
- * The only place model ids live is the curated rows above.
- *
- * AGENTIC-SAFETY GUARD: the sole consumer is the `{ role }` route, which is set
- * on agents/workers that must DRIVE a tool loop (coding / research workers,
- * inline coding spawns). A non-agentic specialist (an image-generation or
- * translate model graded native for its role) cannot drive that loop and would
- * jam the run, so such models are excluded here. The result is therefore
- * "agentic models graded native for this role". For `coding`/`reasoning` (graded
- * only on agentic flagships) this is a no-op; for specialist roles it correctly
- * yields an empty chain so the route falls through to the normal default.
+ * The CURATED group keys callers address. A group is one provider's rows; two
+ * providers keep the short names they had before the catalogue moved to files
+ * (`codex` holds `openai-codex`, `cloudOllama` holds `cloud-ollama`), and any
+ * other provider is keyed by its own id.
  */
+export type CuratedGroupKey =
+  | "anthropic"
+  | "openai"
+  | "codex"
+  | "xai"
+  | "google"
+  | "cloudOllama"
+  | "zai"
+  | "moonshot"
+  | "kimi"
+  | "fal"
+  | "typesafe";
+
+/** Curated rows keyed by catalogue group, in the catalogue's provider order. */
+export type CuratedGroups = Readonly<Record<CuratedGroupKey, CuratedModel[]>>;
+
+const GROUP_KEY_BY_PROVIDER: Readonly<Record<string, string>> = {
+  "openai-codex": "codex",
+  "cloud-ollama": "cloudOllama",
+};
+const KNOWN_GROUP_KEYS: readonly CuratedGroupKey[] = [
+  "anthropic",
+  "openai",
+  "codex",
+  "xai",
+  "google",
+  "cloudOllama",
+  "zai",
+  "moonshot",
+  "kimi",
+  "fal",
+  "typesafe",
+];
+
+interface CatalogueView {
+  snapshot: CatalogueSnapshot;
+  groups: Record<string, CuratedModel[]>;
+  /** Current rows per provider, in provider order (the groups' values). */
+  rowGroups: CuratedModel[][];
+  disabled: CuratedModel[];
+  providerIds: ReadonlySet<string>;
+}
+
+let cachedView: CatalogueView | undefined;
+
+/** The projection of the catalogue in hand, rebuilt only when the holder swaps. */
+function view(): CatalogueView {
+  const snapshot = currentCatalogue();
+  if (cachedView?.snapshot === snapshot) {
+    return cachedView;
+  }
+  const groups: Record<string, CuratedModel[]> = {};
+  for (const provider of snapshot.providers) {
+    groups[GROUP_KEY_BY_PROVIDER[provider.id] ?? provider.id] = provider.models;
+  }
+  // A group the typed API names stays addressable (empty) even when a
+  // catalogue carries no file for it.
+  for (const key of KNOWN_GROUP_KEYS) {
+    groups[key] ??= [];
+  }
+  const rowGroups = Object.values(groups);
+  cachedView = {
+    snapshot,
+    groups,
+    rowGroups,
+    disabled: snapshot.providers.flatMap((provider) => provider.disabled),
+    providerIds: new Set(rowGroups.flat().map((row) => row.provider)),
+  };
+  return cachedView;
+}
+
+/**
+ * Curated rows keyed by catalogue group; `recommended` owns defaults, not
+ * order. A live view: every read answers from the catalogue in hand, so a
+ * reader that looks up `CURATED.x` when it needs it always sees the current
+ * rows. A reader that stores `CURATED.x` (the array) keeps the rows of the
+ * catalogue it stored.
+ */
+export const CURATED: CuratedGroups = new Proxy({} as CuratedGroups, {
+  get: (_target, key) => (typeof key === "string" ? view().groups[key] : undefined),
+  has: (_target, key) => typeof key === "string" && key in view().groups,
+  ownKeys: () => Object.keys(view().groups),
+  getOwnPropertyDescriptor: (_target, key) => {
+    const groups = view().groups;
+    return typeof key === "string" && key in groups
+      ? { value: groups[key], enumerable: true, configurable: true, writable: false }
+      : undefined;
+  },
+  set: () => false,
+  defineProperty: () => false,
+  deleteProperty: () => false,
+});
+
+/** The current rows of one provider (by provider id, e.g. "openai-codex"), in file order. */
+export function curatedRowsForProvider(provider: string): readonly CuratedModel[] {
+  const id = provider.trim();
+  return currentCatalogue().providers.find((entry) => entry.id === id)?.models ?? [];
+}
+
+/**
+ * A provider's account notes and switches (terms and billing notes for the
+ * connect flow and the provider panel, and whether the account can be marked
+ * as on a plan), or undefined when its file declares none.
+ */
+export function curatedProviderAccount(provider: string): ProviderAccount | undefined {
+  const id = provider.trim();
+  const account = currentCatalogue().providers.find((entry) => entry.id === id)?.account;
+  return account ? { ...account } : undefined;
+}
+
+/** The catalogue in hand's revision (a whole number that goes up with every published change). */
+export function curatedCatalogueRevision(): number {
+  return currentCatalogue().revision;
+}
+
 /**
  * The cheapest curated model a provider offers that can still hold a chat and
  * drive tools: the row tagged `tokenUsage: "low"` (Haiku, Nano, Flash) when
@@ -2294,8 +493,8 @@ export const CURATED = {
  * provider the catalogue does not know, so the caller keeps the chat's model.
  */
 export function cheapestCuratedChatModelForProvider(provider: string): string | undefined {
-  const candidates = Object.values(CURATED)
-    .flat()
+  const candidates = view()
+    .rowGroups.flat()
     .filter((m) => m.provider === provider && m.api && !isDisabledModel(`${m.provider}/${m.id}`))
     .filter((m) => {
       const caps = effectiveCapabilities(m);
@@ -2310,9 +509,26 @@ export function cheapestCuratedChatModelForProvider(provider: string): string | 
   return pool.toSorted((a, b) => price(a) - price(b))[0]?.id;
 }
 
+/**
+ * Catalogue-derived, model-agnostic list of every curated model graded
+ * `native` for `role`, flagship-first within each provider group and in
+ * catalogue provider order (Anthropic first). The Model Router resolves a
+ * `{ role }` route through this so a capability route (e.g. the coding route)
+ * NEVER pins model ids: as the catalogue's grades change, the route follows
+ * automatically. The only place model ids live is the catalogue files.
+ *
+ * AGENTIC-SAFETY GUARD: the sole consumer is the `{ role }` route, which is set
+ * on agents/workers that must DRIVE a tool loop (coding / research workers,
+ * inline coding spawns). A non-agentic specialist (an image-generation or
+ * translate model graded native for its role) cannot drive that loop and would
+ * jam the run, so such models are excluded here. The result is therefore
+ * "agentic models graded native for this role". For `coding`/`reasoning` (graded
+ * only on agentic flagships) this is a no-op; for specialist roles it correctly
+ * yields an empty chain so the route falls through to the normal default.
+ */
 export function curatedModelsForRole(role: ModelRole): string[] {
   const out: string[] = [];
-  for (const rows of Object.values(CURATED)) {
+  for (const rows of view().rowGroups) {
     const eligible = rows.filter((m) => {
       const caps = effectiveCapabilities(m);
       const isAgentic = caps.agentic !== "limited" && caps.agentic !== "unsupported";
@@ -2339,7 +555,7 @@ export function curatedModelsForRole(role: ModelRole): string[] {
  * dispatchable row per provider group that accepts `kind` input (rows are
  * flagship-first, so that is the provider's current flagship), excluding
  * chat-unsupported specialists (image generators) and disabled rows, in
- * CURATED group order (Anthropic first).
+ * catalogue provider order (Anthropic first).
  *
  * FUTURE AGENTS — the catalogue is the ONLY source of model truth. Fallback
  * chains and model choices are derived HERE from the rows' input tags and
@@ -2354,10 +570,11 @@ export function curatedModelsForRole(role: ModelRole): string[] {
  * it from the rows (tags + capabilities), and grade the rows instead.
  */
 export function curatedMediaFallbackChain(kind: "image" | "document"): string[] {
+  const rowGroups = view().rowGroups;
   const flagshipPerProvider = (accepts: (m: CuratedModel) => boolean): string[] => {
     const out: string[] = [];
     const seen = new Set<string>();
-    for (const rows of Object.values(CURATED)) {
+    for (const rows of rowGroups) {
       for (const m of rows) {
         if (!m.api || seen.has(m.provider) || !accepts(m)) {
           continue;
@@ -2391,34 +608,6 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
 }
 
 /**
- * FIRST-CLASS PROVIDER CHAIN for image generation: the leading `image: "native"`
- * row per provider, in CURATED group order, flagship-first within each provider.
- *
- * This is the image equivalent of `curatedMediaFallbackChain`, and it exists so
- * that no image-selection code anywhere has to name a provider or a model. It
- * deliberately returns full `<provider>/<id>` refs rather than provider ids: the
- * catalogue owns WHICH model each provider leads with, so the runtime never has
- * to fall back on an adapter's own `defaultModel` for a curated provider.
- *
- * ORDER IS THE CATALOGUE'S DECISION, not the caller's. Whichever provider sits
- * higher in `CURATED` wins when several are connected. That is the single lever:
- * to change image-generation priority, move the rows here -- never reintroduce a
- * preference list in a tool or runtime (there was a hardcoded
- * `["openai", "google"]` in image-generation/runtime.ts until 2026-08-14, which
- * silently outranked every other connected provider and could not be steered
- * from the catalogue at all).
- *
- * NOTE on billing: per the catalogue header, plan-billed vs per-token is DERIVED
- * from provider + credential, never a row field, so it cannot be a sort key
- * here. If subscription-served image generation should outrank per-token, that
- * is expressed by group order in `CURATED`.
- *
- * Unlike the media chain this does NOT exclude `chat: "unsupported"` rows --
- * image generators are exactly that -- and does not require `api`, since image
- * rows are display-only (dispatch runs through the image adapters, not the chat
- * registry).
- */
-/**
  * The image-generation model ids the catalogue offers for one provider, in
  * catalogue order (the first is the one an unpinned request leads with, see
  * curatedImageGenerationChain). Image adapters that must advertise a model
@@ -2426,8 +615,8 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
  * Images selector can never show two different lists for a curated provider.
  */
 export function curatedImageModelIdsForProvider(provider: string): string[] {
-  return Object.values(CURATED)
-    .flat()
+  return view()
+    .rowGroups.flat()
     .filter(
       (m) =>
         m.provider === provider &&
@@ -2439,11 +628,12 @@ export function curatedImageModelIdsForProvider(provider: string): string[] {
 
 /**
  * FIRST-CLASS PROVIDER CHAIN for judgment models: the leading
- * `judgement: "native"` row per provider, in CURATED group order. The judgment
- * equivalent of curatedImageGenerationChain, and it exists for the same reason:
- * no judge code anywhere names a provider or a model. The judge service walks
- * this chain and takes the first provider that has a credential, so a second
- * judgment vendor is a catalogue group plus an adapter and nothing else.
+ * `judgement: "native"` row per provider, in catalogue provider order. The
+ * judgment equivalent of curatedImageGenerationChain, and it exists for the
+ * same reason: no judge code anywhere names a provider or a model. The judge
+ * service walks this chain and takes the first provider that has a credential,
+ * so a second judgment vendor is a catalogue provider file plus an adapter and
+ * nothing else.
  *
  * Like the image chain it does NOT exclude `chat: "unsupported"` rows (judgment
  * models are exactly that) and does not require `api` (they are display-only;
@@ -2452,7 +642,7 @@ export function curatedImageModelIdsForProvider(provider: string): string[] {
 export function curatedJudgementChain(): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const rows of Object.values(CURATED)) {
+  for (const rows of view().rowGroups) {
     const eligible = rows.filter(
       (m) => effectiveCapabilities(m).judgement === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
     );
@@ -2470,8 +660,8 @@ export function curatedJudgementChain(): string[] {
 
 /** The judgment model ids the catalogue offers for one provider, in catalogue order. */
 export function curatedJudgementModelIdsForProvider(provider: string): string[] {
-  return Object.values(CURATED)
-    .flat()
+  return view()
+    .rowGroups.flat()
     .filter(
       (m) =>
         m.provider === provider &&
@@ -2481,10 +671,39 @@ export function curatedJudgementModelIdsForProvider(provider: string): string[] 
     .map((m) => m.id);
 }
 
+/**
+ * FIRST-CLASS PROVIDER CHAIN for image generation: the leading `image: "native"`
+ * row per provider, in catalogue provider order, flagship-first within each
+ * provider.
+ *
+ * This is the image equivalent of `curatedMediaFallbackChain`, and it exists so
+ * that no image-selection code anywhere has to name a provider or a model. It
+ * deliberately returns full `<provider>/<id>` refs rather than provider ids: the
+ * catalogue owns WHICH model each provider leads with, so the runtime never has
+ * to fall back on an adapter's own `defaultModel` for a curated provider.
+ *
+ * ORDER IS THE CATALOGUE'S DECISION, not the caller's. Whichever provider sits
+ * higher in the index wins when several are connected. That is the single
+ * lever: to change image-generation priority, move the provider in
+ * `models/index.jsonc` -- never reintroduce a preference list in a tool or
+ * runtime (there was a hardcoded `["openai", "google"]` in
+ * image-generation/runtime.ts until 2026-08-14, which silently outranked every
+ * other connected provider and could not be steered from the catalogue at all).
+ *
+ * NOTE on billing: per the header, plan-billed vs per-token is DERIVED from
+ * provider + credential, never a row field, so it cannot be a sort key here. If
+ * subscription-served image generation should outrank per-token, that is
+ * expressed by provider order in the index.
+ *
+ * Unlike the media chain this does NOT exclude `chat: "unsupported"` rows --
+ * image generators are exactly that -- and does not require `api`, since image
+ * rows are display-only (dispatch runs through the image adapters, not the chat
+ * registry).
+ */
 export function curatedImageGenerationChain(): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const rows of Object.values(CURATED)) {
+  for (const rows of view().rowGroups) {
     const eligible = rows.filter(
       (m) => effectiveCapabilities(m).image === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
     );
@@ -2504,8 +723,8 @@ export function curatedImageGenerationChain(): string[] {
 
 // ── Coding-harness model namespaces ──────────────────────────────────────────
 // The acpx coding harnesses each expose their models in their OWN CLI namespace,
-// which may differ from the catalogue ids above. The Model Router + curated rows
-// still CHOOSE the model (recommendation lives only in the rows above); this layer
+// which may differ from the catalogue ids. The Model Router + curated rows
+// still CHOOSE the model (recommendation lives only in the rows); this layer
 // only TRANSLATES that choice into the id the harness CLI actually accepts. It is
 // the single source for that mapping — keep it out of the acpx runtime.
 //
@@ -2554,81 +773,30 @@ export function harnessModelIdFor(harness: string, modelRef: string): string {
   return bare;
 }
 
-// ── Temporarily disabled ─────────────────────────────────────────────────────
-// Models pulled from the lists but kept here in FULL so they come back cleanly.
-// They are NOT part of CURATED, so they are neither injected nor shown anywhere.
-// inject-curated-models also DELETES any already-deployed config row whose id is
-// in this list (so a disabled model disappears from existing instances too, not
-// just fresh ones) -- this is the reversible cousin of removed-models.ts (a
-// deliberate pause, not a permanent withdrawal).
-//
-// To RE-ENABLE a model: move its row from here back into its provider array
-// above (anthropic/openai/...) -- that single move restores it everywhere.
-const DISABLED: CuratedModel[] = [
-  // PULLED 2026-08-09 (operator decision): Sonnet 4.6 is superseded by
-  // Sonnet 5 and is no longer suitable for complex work. Keep the full row
-  // here so it remains a reversible catalogue decision, not a provider
-  // withdrawal.
-  {
-    id: "claude-sonnet-4-6",
-    name: "Claude Sonnet 4.6",
-    provider: "anthropic",
-    tokenizerFamily: ANTHROPIC_TOKENIZER_PRE_4_7,
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 },
-    contextWindow: 1_000_000,
-    maxTokens: 64_000,
-    releasedAt: "2026-02-17",
-    tokenUsage: "average",
-    tagline: "Flagship-class quality at mid-tier cost",
-    description:
-      "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context, priced from $3/$15. Often preferred over the previous Opus.",
-    // Strong long-horizon coder and reasoner — graded for both capability
-    // routes (coder + researcher worker domains). Agentic, mid-tier cost.
-    capabilities: { coding: "native", reasoning: "native" },
-    // 4.6 generation: adaptive off-unless-set; effort tops at "max", no xhigh.
-    effort: {
-      levels: ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
-      native: "off",
-      default: "high",
-      adaptive: true,
-    },
-  },
-  // PULLED 2026-07-05 (effort-control research): "gpt-5.3" is not a real API
-  // model id — the Responses API 404s it. GPT-5.3 shipped as gpt-5.3-chat-latest
-  // (non-reasoning, deprecated, SHUTDOWN 2026-08-10, replacement gpt-5.5) and
-  // gpt-5.3-codex. Verified: developers.openai.com/api/docs/models/all +
-  // /deprecations (see planning/models/effort-control-research.md). Listed here so the
-  // inject reconcile also deletes any already-deployed config row. Do not
-  // re-enable; delete outright once no deployed config still carries the id.
-  {
-    ...openaiRow("gpt-5.3", "GPT-5.3", false, {
-      tokenUsage: "average",
-      tagline: "Earlier GPT-5 series model; tone-focused update",
-      description:
-        "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
-    }),
-    // Pre-5.4: no tool_search/defer_loading (the openaiRow builder assumes 5.4+).
-    compat: undefined,
-  },
-];
+// ── Disabled models ─────────────────────────────────────────────────────────
+// Rows paused on purpose. Each provider file keeps them in FULL under
+// `disabled`, so they come back cleanly: they are not current rows, so they are
+// neither registered nor shown anywhere. This is the reversible cousin of
+// `removed` (a deliberate pause, not a permanent withdrawal).
 
-export const DISABLED_MODEL_IDS: readonly string[] = DISABLED.map((m) => `${m.provider}/${m.id}`);
+/**
+ * Every disabled `provider/id`, read once at import. CAPTURED AT IMPORT: a
+ * catalogue swapped in later does not change it; isDisabledModel answers live.
+ */
+export const DISABLED_MODEL_IDS: readonly string[] = view().disabled.map((m) => `${m.provider}/${m.id}`);
 
 /** True if `modelRef` (a `<provider>/<id>` ref or bare id) names a disabled model. */
 export function isDisabledModel(modelRef: string): boolean {
   const ref = modelRef.trim();
-  return DISABLED.some((m) => ref === `${m.provider}/${m.id}` || ref === m.id);
+  return view().disabled.some((m) => ref === `${m.provider}/${m.id}` || ref === m.id);
 }
 
 // ── Curated id lists (flagship-first) ───────────────────────────────────────
-// Provider model-id lists in flagship-first order, derived from CURATED. The
-// stale-pin rewrite / flagship pick (model-routing-check.ts) and the per-run
-// registry construction (curated providers) read these. Defined on the
-// catalogue itself so they survive the eventual removal of the boot injector.
+// Provider model-id lists in presentation order. CAPTURED AT IMPORT: each is
+// read from the catalogue in hand when this module loads, so a catalogue
+// swapped in later does not change them. Read CURATED.<group> or
+// curatedRowsForProvider at the moment you need the rows instead.
+export const CURATED_GOOGLE_IDS: readonly string[] = CURATED.google.map((m) => m.id);
 export const CURATED_ANTHROPIC_MODELS: readonly string[] = CURATED.anthropic.map((m) => m.id);
 export const CURATED_OPENAI_MODELS: readonly string[] = CURATED.openai.map((m) => m.id);
 export const CURATED_CODEX_MODELS: readonly string[] = CURATED.codex.map((m) => m.id);
@@ -2641,15 +809,14 @@ export const CURATED_KIMI_MODELS: readonly string[] = CURATED.kimi.map((m) => m.
  * A provider's ROUTING flagship: the id of its `recommended: true` row (the
  * catalogue sets exactly one per provider), falling back to array order only
  * when no row is recommended. This -- NOT `CURATED_*_MODELS[0]` -- is the id a
- * stale routing pin should be rewritten to. The curated arrays are PRESENTATION-
- * ordered (Anthropic deliberately leads with Fable 5 for capability-first
- * display), so array[0] is NOT the routing default: rewriting a stale Anthropic
- * pin to array[0] would silently swap the recommended Opus 4.8 for Fable 5 at 2x
- * the price. Mirrors the recommended-row preference of flagshipForProvider,
+ * stale routing pin should be rewritten to. The curated arrays are
+ * PRESENTATION-ordered, so array[0] is NOT the routing default: rewriting a
+ * stale pin to array[0] could silently swap the recommended row for a pricier
+ * one. Mirrors the recommended-row preference of flagshipForProvider,
  * firstModelByProvider and curatedModelsForRole.
  */
-export function recommendedModelForProvider(provider: keyof typeof CURATED): string | null {
-  const rows = CURATED[provider];
+export function recommendedModelForProvider(provider: CuratedGroupKey): string | null {
+  const rows = view().groups[provider];
   if (!rows || rows.length === 0) {
     return null;
   }
@@ -2663,7 +830,7 @@ export function recommendedModelForProvider(provider: keyof typeof CURATED): str
 function findCuratedRow(provider: string, id: string): CuratedModel | undefined {
   const p = provider.trim();
   const m = id.trim();
-  for (const rows of Object.values(CURATED)) {
+  for (const rows of view().rowGroups) {
     const found = rows.find((row) => row.provider === p && row.id === m);
     if (found) {
       return found;
@@ -2685,7 +852,7 @@ function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undef
   const p = provider.trim();
   const m = id.trim().toLowerCase();
   let best: CuratedModel | undefined;
-  for (const rows of Object.values(CURATED)) {
+  for (const rows of view().rowGroups) {
     for (const row of rows) {
       if (row.provider !== p) {
         continue;
@@ -2734,87 +901,21 @@ export function isCuratedModel(provider: string, id: string): boolean {
 }
 
 // ── Superseded models ───────────────────────────────────────────────────────
-// A row dropped because a newer row replaces it, keyed `provider/id` and
-// valued with the successor's id on the SAME provider. The successor is the
-// replacement in the same tier, not the provider's flagship: a cheap tier
-// moves to the new cheap tier, so a high-volume route never silently
+// A row dropped because a newer row replaces it: each provider file's
+// `superseded` maps the dropped id to its successor on the SAME provider. The
+// successor is the replacement in the same tier, not the provider's flagship: a
+// cheap tier moves to the new cheap tier, so a high-volume route never silently
 // multiplies its cost (Codex's own catalogue maps its `upgrade` targets the
 // same way). Consumers repoint to the successor and persist it: the routing
 // store's chains (routing/superseded.ts), config pins (model-routing-check.ts)
 // and a chat's own pinned model.
 //
 // This is curation, not retirement. A superseded id usually still resolves at
-// the provider; an id the provider no longer serves at all belongs in
-// removed-models.ts instead, where pins are dropped rather than replaced.
+// the provider; an id the provider no longer serves at all belongs in the
+// file's `removed`, where pins are dropped rather than replaced.
 //
-// Every value must be a current row, never another superseded id, so a lookup
-// is one step (curated-models.superseded.test.ts pins both).
-const SUPERSEDED: Readonly<Record<string, string>> = {
-  // Anthropic Opus line -> Opus 5.5 (Opus 5 and 4.8 dropped 2026-09-22).
-  "anthropic/claude-opus-4": "claude-opus-5-5",
-  "anthropic/claude-opus-4-1": "claude-opus-5-5",
-  "anthropic/claude-opus-4-5": "claude-opus-5-5",
-  "anthropic/claude-opus-4-6": "claude-opus-5-5",
-  "anthropic/claude-opus-4-7": "claude-opus-5-5",
-  "anthropic/claude-opus-4-8": "claude-opus-5-5",
-  "anthropic/claude-opus-5": "claude-opus-5-5",
-  // Sonnet line -> Sonnet 5 (Sonnet 4.6 paused in DISABLED since 2026-08-09).
-  "anthropic/claude-sonnet-4": "claude-sonnet-5",
-  "anthropic/claude-sonnet-4-5": "claude-sonnet-5",
-  "anthropic/claude-sonnet-4-6": "claude-sonnet-5",
-  // Fable 5.1 replaced Fable 5 on 2026-09-01.
-  "anthropic/claude-fable-5": "claude-fable-5-1",
-  // OpenAI API: the GPT-5.4 family (retired 2026-08-16) and GPT-5.5 (dropped
-  // 2026-09-23) -> GPT-6 Sol, small tiers -> GPT-6 Luna, and both Pro tiers ->
-  // GPT-6 Astra (a third of GPT-5.5 Pro's price, dropped 2026-09-24).
-  "openai/gpt-5.4": "gpt-6-sol",
-  "openai/gpt-5.4-mini": "gpt-6-luna",
-  "openai/gpt-5.4-nano": "gpt-6-luna",
-  "openai/gpt-5.4-pro": "gpt-6-astra",
-  "openai/gpt-5.5": "gpt-6-sol",
-  "openai/gpt-5.5-pro": "gpt-6-astra",
-  // gpt-image-2 is cheaper per token and newer (2026-09-24).
-  "openai/gpt-image-1": "gpt-image-2",
-  // GPT-5.6 (dropped 2026-09-23 on both surfaces): Sol and Terra -> GPT-6 Sol,
-  // Luna -> GPT-6 Luna.
-  "openai/gpt-5.6-sol": "gpt-6-sol",
-  "openai/gpt-5.6-terra": "gpt-6-sol",
-  "openai/gpt-5.6-luna": "gpt-6-luna",
-  // xAI: Grok 4.7 (21 Sep 2026) is served at Grok 4.6's price and speed and is
-  // better, so it supersedes 4.6 and 4.5 (same $2/$6 tier). The cheaper Grok
-  // 4.20 and Grok Build rows are not superseded.
-  "xai/grok-4.6": "grok-4.7",
-  "xai/grok-4.5": "grok-4.7",
-  // Google: 3.8 Flash is priced as 3.7 and 3.6 Flash and below 3.5 Flash's
-  // $9 output, and matches their capabilities (Computer Use included), so it
-  // supersedes all three (2026-09-24). 3 Flash preview and the Flash-Lite rows
-  // are cheaper and stay.
-  "google/gemini-3.7-flash": "gemini-3.8-flash",
-  "google/gemini-3.6-flash": "gemini-3.8-flash",
-  "google/gemini-3.5-flash": "gemini-3.8-flash",
-  // Z.AI (2026-09-24): GLM-5.2 and 5.1 cost what 5.3 costs, so they move to
-  // it. GLM-5.3 Flash beats GLM-5.2 on Z.AI's own agentic and coding
-  // benchmarks (63.4 vs 46.2 DeepSWE, 48.8 vs 26.2 AutomationBench) at
-  // $0.15/$0.50, so every older tier priced above it moves there: GLM-5,
-  // GLM-5 Turbo and GLM-4.7.
-  "zai/glm-5.2": "glm-5.3",
-  "zai/glm-5.1": "glm-5.3",
-  "zai/glm-5": "glm-5.3-flash",
-  "zai/glm-5-turbo": "glm-5.3-flash",
-  "zai/glm-4.7": "glm-5.3-flash",
-  // Ollama Cloud bills by plan, so price is level: the newer generation wins
-  // where it matches or adds capability (2026-09-24).
-  "cloud-ollama/glm-5.2": "glm-5.3",
-  "cloud-ollama/glm-5.1": "glm-5.3",
-  "cloud-ollama/deepseek-v4-flash": "deepseek-v4.1-flash",
-  // ChatGPT subscription: the same moves on the Codex surface.
-  "openai-codex/gpt-5.4": "gpt-6-sol",
-  "openai-codex/gpt-5.4-mini": "gpt-6-luna",
-  "openai-codex/gpt-5.5": "gpt-6-sol",
-  "openai-codex/gpt-5.6-sol": "gpt-6-sol",
-  "openai-codex/gpt-5.6-terra": "gpt-6-sol",
-  "openai-codex/gpt-5.6-luna": "gpt-6-luna",
-};
+// Every successor must be a current row, never another superseded id, so a
+// lookup is one step (the schema enforces both).
 
 /** A provider's dated snapshot suffix: Anthropic `-20260205`, OpenAI `-2026-04-23`. */
 const DATED_SNAPSHOT_SUFFIX = /^-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
@@ -2834,13 +935,13 @@ export function curatedSuccessor(provider: string, id: string): string | undefin
   if (!p || !m || findCuratedRowFuzzy(p, m)) {
     return undefined;
   }
+  const superseded = currentCatalogue().providers.find((entry) => entry.id === p)?.superseded;
+  if (!superseded) {
+    return undefined;
+  }
   const lower = m.toLowerCase();
-  for (const [key, successor] of Object.entries(SUPERSEDED)) {
-    const slash = key.indexOf("/");
-    if (key.slice(0, slash) !== p) {
-      continue;
-    }
-    const base = key.slice(slash + 1).toLowerCase();
+  for (const [key, successor] of Object.entries(superseded)) {
+    const base = key.toLowerCase();
     if (lower === base || (lower.startsWith(base) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(base.length)))) {
       return successor;
     }
@@ -2848,19 +949,12 @@ export function curatedSuccessor(provider: string, id: string): string | undefin
   return undefined;
 }
 
-/** Every superseded `provider/id` with its successor id, for invariant tests and audits. */
+/** Every superseded `provider/id` with its successor id, in provider order, for invariant tests and audits. */
 export function listSupersededModels(): ReadonlyArray<{ provider: string; id: string; successor: string }> {
-  return Object.entries(SUPERSEDED).map(([key, successor]) => {
-    const slash = key.indexOf("/");
-    return { provider: key.slice(0, slash), id: key.slice(slash + 1), successor };
-  });
+  return currentCatalogue().providers.flatMap((entry) =>
+    Object.entries(entry.superseded).map(([id, successor]) => ({ provider: entry.id, id, successor })),
+  );
 }
-
-const CURATED_PROVIDER_IDS: ReadonlySet<string> = new Set(
-  Object.values(CURATED)
-    .flat()
-    .map((row) => row.provider),
-);
 
 /**
  * Whether the catalogue curates ANY model for this provider id (e.g. "xai",
@@ -2869,7 +963,7 @@ const CURATED_PROVIDER_IDS: ReadonlySet<string> = new Set(
  * Membership only, like isCuratedModel.
  */
 export function isCuratedProvider(provider: string): boolean {
-  return CURATED_PROVIDER_IDS.has(provider.trim().toLowerCase());
+  return view().providerIds.has(provider.trim().toLowerCase());
 }
 
 /**
@@ -2877,10 +971,11 @@ export function isCuratedProvider(provider: string): boolean {
  *
  * The catalogue is keyed by provider plus exact id, and a self-hosted or
  * Bedrock Claude carries an id it will never know, so the default is matched by
- * family instead. These live here, beside the rows, because EffortSpec's
- * contract is that per-model effort knowledge sits in ONE file: a family rule
- * kept somewhere else is the same drift the rows warn about, only at a coarser
- * grain. They were in `auto-reply/thinking.shared.ts` until 2026-08-16.
+ * family instead. These live here, beside the catalogue's projections, because
+ * EffortSpec's contract is that per-model effort knowledge sits in ONE place: a
+ * family rule kept somewhere else is the same drift the rows warn about, only
+ * at a coarser grain. They were in `auto-reply/thinking.shared.ts` until
+ * 2026-08-16.
  *
  * The anchoring differs on purpose. A direct anthropic id starts with the model
  * name, while a Bedrock id carries a region and vendor prefix
@@ -2949,7 +1044,7 @@ export function curatedFastMode(provider: string, id: string): CuratedFastMode |
 
 /**
  * The tokenizer family a model belongs to (dated snapshot ids resolve to their
- * row). An absent or uncurated row falls back to the PROVIDER id, which is the
+ * row). An uncurated model falls back to the PROVIDER id, which is the
  * conservative reading: a token measurement transfers within that provider's
  * default family and nowhere else. Callers compare two families for equality;
  * they must never interpret the string itself.
@@ -2961,8 +1056,8 @@ export function curatedTokenizerFamily(provider: string, id: string): string {
 /**
  * The curated context window for a model, if we hold a row for it.
  *
- * A hardcoded catalogue fact, not a measurement. `undefined` means we have no
- * row and therefore no fact -- callers must not substitute a guess.
+ * A catalogue fact, not a measurement. `undefined` means we have no row and
+ * therefore no fact -- callers must not substitute a guess.
  */
 export function curatedContextWindow(provider: string, id: string): number | undefined {
   const window = findCuratedRowFuzzy(provider, id)?.contextWindow;

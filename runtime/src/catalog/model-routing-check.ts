@@ -1,20 +1,19 @@
 // Boot-time scan that rewrites stale model-routing pins in openclaw.json
 // to the provider's current flagship.
 //
-// The curated id lists exported from curated-models.ts (THE single catalogue;
-// the old inject-curated-models.ts is removed) are the source of truth for
-// what's currently "available". Anything pinned in
+// The curated rows of the catalogue in hand (curated-models.ts, THE single
+// catalogue; the old inject-curated-models.ts is removed) are the source of
+// truth for what's currently "available". Anything pinned in
 // agents.defaults.model.*, agents.list[*].*, channels.modelByChannel.*,
 // heartbeat.model, etc. that references a curated
-// provider but a model id not in that provider's CURATED_* list is
+// provider but a model id not among that provider's current rows is
 // considered stale. A stale id the catalogue names as superseded
 // (curatedSuccessor) is rewritten to that successor, which is the same-tier
 // replacement; any other stale id is rewritten to the provider's flagship --
 // its `recommended: true` row via recommendedModelForProvider, NOT the first
-// entry in CURATED_*_MODELS. Those arrays are presentation-ordered (Anthropic leads
-// with Fable 5 for capability-first display), so array[0] is not the routing
-// default; rewriting to it would silently escalate a stale Anthropic pin from
-// the recommended Opus 4.8 to Fable 5 at 2x the price.
+// row. Rows are presentation-ordered, so the first is not the routing
+// default; rewriting to it could silently escalate a stale pin onto a pricier
+// row than the recommended one.
 //
 // Why this exists: when Anthropic deprecates 4.6 or OpenAI retires gpt-5,
 // any agent or channel pinned to that id would fail at request time. Auto-
@@ -52,9 +51,8 @@
 
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
-  CURATED_ANTHROPIC_MODELS,
-  CURATED_CODEX_MODELS,
-  CURATED_OPENAI_MODELS,
+  CURATED,
+  type CuratedGroupKey,
   curatedSuccessor,
   isCuratedModel,
   isCuratedProvider,
@@ -69,22 +67,27 @@ interface ProviderInfo {
   flagship: string | null;
 }
 
-const PROVIDERS: Record<string, ProviderInfo> = {
-  anthropic: {
-    curated: new Set(CURATED_ANTHROPIC_MODELS),
-    flagship: recommendedModelForProvider("anthropic"),
-  },
-  openai: {
-    curated: new Set(CURATED_OPENAI_MODELS),
-    flagship: recommendedModelForProvider("openai"),
-  },
-  "openai-codex": {
-    // CURATED keys the codex provider as "codex" (the config/provider id is
-    // "openai-codex").
-    curated: new Set(CURATED_CODEX_MODELS),
-    flagship: recommendedModelForProvider("codex"),
-  },
+// The curated providers this scan rewrites, keyed by config provider id and
+// naming their CURATED group. The rows are read when a scan runs, never at
+// import, so the boot scan sees the catalogue confirmed at startup.
+const PROVIDER_GROUPS: Readonly<Record<string, CuratedGroupKey>> = {
+  anthropic: "anthropic",
+  openai: "openai",
+  // CURATED keys the codex provider as "codex" (the config/provider id is
+  // "openai-codex").
+  "openai-codex": "codex",
 };
+
+function providerInfo(provider: string): ProviderInfo | undefined {
+  const group = Object.hasOwn(PROVIDER_GROUPS, provider) ? PROVIDER_GROUPS[provider] : undefined;
+  if (!group) {
+    return undefined;
+  }
+  return {
+    curated: new Set(CURATED[group].map((row) => row.id)),
+    flagship: recommendedModelForProvider(group),
+  };
+}
 
 type ReplacementDecision =
   | { kind: "fresh" }
@@ -100,7 +103,7 @@ function classify(modelRef: string): ReplacementDecision {
   }
   const provider = modelRef.slice(0, slashIdx);
   const id = modelRef.slice(slashIdx + 1);
-  const info = PROVIDERS[provider];
+  const info = providerInfo(provider);
   if (!info) {
     return { kind: "not-curated" };
   }

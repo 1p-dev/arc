@@ -20,6 +20,12 @@ import {
 } from "./curated-models.js";
 
 const allRows = Object.values(CURATED).flat();
+// Every row carries an effort spec now, including the image, translation and
+// judgment specialists, whose spec is the generic one for their `reasoning`
+// flag (they never take an effort control: they do not chat). The effort
+// invariants below are about what a chat's effort menu offers, so they hold
+// for the rows that chat.
+const chatRows = allRows.filter((row) => row.capabilities?.chat !== "unsupported");
 
 describe("EffortSpec catalogue invariants", () => {
   it("every chat-capable reasoning row with a dispatch api carries an explicit effort spec", () => {
@@ -35,7 +41,7 @@ describe("EffortSpec catalogue invariants", () => {
   });
 
   it("spec levels are non-empty, ordered, and contain default + native", () => {
-    for (const row of allRows) {
+    for (const row of chatRows) {
       const spec = row.effort;
       if (!spec) {
         continue;
@@ -90,16 +96,14 @@ describe("EffortSpec catalogue invariants", () => {
   // so raising or lowering a family later is a catalogue edit, but shipping a
   // row that starts BELOW the floor is a test failure.
   it("starts every curated row at the platform effort floor or above", () => {
-    for (const rows of Object.values(CURATED)) {
-      for (const row of rows) {
-        if (!row.effort) {
-          continue;
-        }
-        expect(
-          meetsPlatformEffortFloor(row.effort),
-          `${row.provider}/${row.id} starts at ${row.effort.default}; floor is ${platformEffortFloor(row.effort.levels)}`,
-        ).toBe(true);
+    for (const row of chatRows) {
+      if (!row.effort) {
+        continue;
       }
+      expect(
+        meetsPlatformEffortFloor(row.effort),
+        `${row.provider}/${row.id} starts at ${row.effort.default}; floor is ${platformEffortFloor(row.effort.levels)}`,
+      ).toBe(true);
     }
   });
 

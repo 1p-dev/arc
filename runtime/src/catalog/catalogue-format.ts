@@ -1,0 +1,1007 @@
+// The model catalogue's file format: its types, its strict schema, and the
+// published layout.
+//
+// The catalogue's DATA lives in `models/` beside this file: `index.jsonc`
+// (schema version, revision, news and the ordered provider list) and one
+// `<provider>.jsonc` per provider. This module is the one reader and validator
+// of those files. The runtime loads them through it (curated-models.ts), and the
+// publish gate and the signer run it directly under plain Node
+// (scripts/models-catalogue/*.mjs), which is why it imports nothing but Node
+// built-ins and uses only type syntax Node can strip.
+//
+// STRICT BY DESIGN: a field this runtime does not know is refused, so a hosted
+// file can never carry a fact the runtime would silently ignore. A row that
+// needs a newer runtime says so in `minRuntimeVersion`, and an older runtime
+// drops that row BEFORE validation instead of refusing the whole file.
+
+import { createHash } from "node:crypto";
+
+// ── Vocabulary ──────────────────────────────────────────────────────────────
+
+export const MODEL_ROLES = [
+  "agentic",
+  "chat",
+  "tool-use",
+  "coding",
+  "reasoning",
+  "passthrough",
+  "vision",
+  "translate",
+  "image",
+  // Judgment models (TypeSafe's Jev): typed questions in, probabilities out.
+  // British spelling by operator ruling; agents/routing/roles.ts owns the id.
+  "judgement",
+] as const;
+export type ModelRole = (typeof MODEL_ROLES)[number];
+
+export const CAPABILITY_GRADES = ["native", "limited", "unsupported"] as const;
+export type CapabilityGrade = (typeof CAPABILITY_GRADES)[number];
+
+export const CURATED_MODEL_APIS = [
+  "openai-completions",
+  "openai-responses",
+  "openai-codex-responses",
+  "anthropic-messages",
+  "google-generative-ai",
+  "ollama",
+] as const;
+export type CuratedModelApi = (typeof CURATED_MODEL_APIS)[number];
+
+/**
+ * Relative token cost WITHIN a provider (never across providers): how
+ * heavily a model eats your budget -- API dollars for key-billed providers,
+ * subscription quota for the subsidised ones (Claude, ChatGPT, xAI subs,
+ * Ollama Cloud). E.g. within Anthropic: Haiku low, Opus average, Fable high.
+ */
+export const TOKEN_USAGE_TIERS = ["low", "average", "high"] as const;
+export type TokenUsageTier = (typeof TOKEN_USAGE_TIERS)[number];
+
+/**
+ * Effort/thinking levels in the platform's unified vocabulary. Structurally
+ * identical to auto-reply's ThinkLevel (kept separate so the catalog — which is
+ * re-exported through the plugin SDK — stays dependency-free).
+ */
+export type EffortLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
+
+/** Ascending significance of the ordinal levels ("adaptive" is categorical, not ordinal). */
+export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const EFFORT_LEVELS: readonly EffortLevel[] = [...EFFORT_LEVEL_ORDER, "adaptive"];
+
+const INPUT_KINDS = ["text", "image", "document"] as const;
+
+// ── Row types ───────────────────────────────────────────────────────────────
+
+/**
+ * THE per-model effort surface — the catalogue-owned single source of truth for
+ * which effort levels a model distinguishes, what the provider does when we send
+ * nothing, and which extra toggles exist. Everything reads THIS (UI level lists,
+ * runtime validation/clamping, default resolution, dispatch translation); do NOT
+ * reintroduce hardcoded per-model level tables elsewhere (the pre-2026-07
+ * xhigh id lists in auto-reply/thinking.shared.ts were exactly that trap).
+ * Facts per model are verified in planning/models/effort-control-research.md.
+ */
+export interface EffortSpec {
+  /**
+   * Levels this model meaningfully distinguishes, in EFFORT_LEVEL_ORDER order
+   * ("adaptive" last when present). "off" appears only when reasoning can
+   * genuinely be disabled; a single-entry array means fixed/not adjustable.
+   */
+  levels: EffortLevel[];
+  /** What the provider does when we send no effort/thinking parameter at all. */
+  native: EffortLevel;
+  /** Platform default for fresh sessions (feeds resolveThinkingDefaultForModel). */
+  default: EffortLevel;
+  /** True when the model self-calibrates its reasoning depth (adaptive modes). */
+  adaptive?: boolean;
+  /** True when the control is a plain on/off pair — pickers render Off/On. */
+  binary?: boolean;
+  /**
+   * Extra per-model toggles (only where a real, dispatchable knob exists).
+   * `fast` is DERIVED from the row's own `fast` field (CuratedFastMode) by
+   * effectiveEffortSpec and must never be authored here: a toggle with no
+   * declared mechanism is a switch that does nothing, which is how fast mode
+   * came to show on models it could not reach.
+   */
+  toggles?: { fast?: boolean; verbosity?: boolean };
+  /** One-line operator-facing caveat for the picker. */
+  note?: string;
+}
+
+/**
+ * Wire-level compatibility overrides carried verbatim onto the dispatch
+ * registry row and from there onto pi-ai's `Model.compat` (see
+ * register-curated-providers.ts toRegistryModels). A dependency-free mirror of
+ * the pi-ai compat fields the catalogue sets -- keep field names identical to
+ * pi-ai's so the passthrough stays structural. Display projections ignore it.
+ *
+ * One field here is ours rather than pi's: `supportsDeferredToolUniverse` is
+ * read by our own payload wrapper and live attach, and pi ignores it. It is
+ * deliberately NOT named after pi's `supportsToolReferences`, which is a
+ * different switch (pi defaults that one on for first-party Claude 4.5+ rows
+ * and it only governs whether pi serialises `tool_reference` blocks at all).
+ */
+export interface CuratedModelCompat {
+  /**
+   * OpenAI Responses client-executed tool search (gpt-5.4+). With this set,
+   * pi-ai (0.82+) splits tools loaded mid-session (marked by
+   * `addedToolNames` on the tools_load toolResult) out of the request's
+   * `tools` array and replays their definitions at the load point as
+   * synthetic `tool_search_call`/`tool_search_output` input items with
+   * `defer_loading: true` -- so a mid-session tools_load extends the prompt
+   * instead of rewriting its head, preserving the prompt cache (the OpenAI
+   * twin of Anthropic's tool-references mechanism). pi defaults this to
+   * false and has no per-model detection; the catalogue row is the switch.
+   */
+  supportsToolSearch?: boolean;
+  /**
+   * Anthropic declared deferred tool universe. With this set, the agent's
+   * whole permitted tool universe is declared in the request's `tools` array
+   * from turn one, everything past the force-loaded kernel marked
+   * `defer_loading: true` and carrying no `cache_control`, and that array is
+   * never edited again for the life of the session. Discovery then happens
+   * through the `tool_reference` blocks pi already emits from a tools_load
+   * result, so a mid-session load extends the prompt instead of rewriting its
+   * head and Anthropic stops reporting `tools_changed` (the Anthropic twin of
+   * `supportsToolSearch` above; measured in
+   * .local/next-stage/anthropic-deferred-tools-step1.md).
+   *
+   * OURS, not pi's: pi has no such input and derives deferral from the
+   * transcript, so nothing in pi reads this. Our payload wrapper and live
+   * attach do. A row without it keeps today's grow-the-array path, which is
+   * why the flag is per row rather than a version regex.
+   *
+   * Off for Haiku 4.5 (it rejects client-side `tool_reference` blocks) and off
+   * for every Vertex and Bedrock row: server-side tool search on Bedrock is
+   * InvokeModel-only and our Bedrock path is Converse with native cachePoint
+   * entries, so the mechanism does not carry over.
+   */
+  supportsDeferredToolUniverse?: boolean;
+}
+
+/**
+ * A model's fast-mode mechanism.
+ *
+ * - `service-tier`: the Responses API's `service_tier` (OpenAI API and the
+ *   ChatGPT subscription both call it Fast; "priority" is the tier).
+ * - `model-id`: a faster sibling id on the same provider, sent in place of the
+ *   row's own id.
+ */
+export type CuratedFastMode = { kind: "service-tier"; tier: "priority" } | { kind: "model-id"; id: string };
+
+/** Display metadata shared by every curated row. */
+export interface CuratedModelMeta {
+  /** Public release date, ISO YYYY-MM-DD. Drives picker sort + the date chip. */
+  releasedAt?: string;
+  /** One-liner (~6-10 words) shown under the model in the chat picker. */
+  tagline?: string;
+  /** 1-3 sentences shown in the expandable detail in the model adder. */
+  description?: string;
+  /** Relative token cost within this provider (see TokenUsageTier). */
+  tokenUsage?: TokenUsageTier;
+}
+
+export interface CuratedModel extends CuratedModelMeta {
+  id: string;
+  name: string;
+  /**
+   * The provider's DEFAULT pick -- exactly one row per provider. The picker
+   * shows it as "Recommended", and the implicit routing default leads with
+   * it (then falls back to the first-non-specialised scan).
+   */
+  recommended?: boolean;
+  /**
+   * The oldest runtime release that understands this row. An older runtime
+   * drops the row before validating the file, so a row that needs a new field
+   * cannot make every older instance refuse the whole catalogue. A row that
+   * carries it can be neither `recommended` nor a successor, so the rows an
+   * older runtime keeps stay complete. Development builds (version 0.0.0)
+   * satisfy every minimum.
+   */
+  minRuntimeVersion?: string;
+  /** Catalogue/display provider id (also the dispatch provider for registry rows). */
+  provider: string;
+  /** Dispatch adapter; absent = display/discovery-only (not registry-registerable). */
+  api?: CuratedModelApi;
+  /**
+   * Opaque provider-native runtime defaults. The owning provider decides which
+   * entries it understands and how they affect its request payload. Absence
+   * leaves that provider's supported caching enabled at its own default.
+   */
+  params?: Record<string, unknown>;
+  reasoning: boolean;
+  /** Display superset; the dispatch projection strips "document". */
+  input: Array<"text" | "image" | "document">;
+  /**
+   * Required whenever `api` is set: pi-ai's calculateCost reads
+   * model.cost.input with NO guard, so an injected row without cost throws at
+   * runtime ("Cannot read properties of undefined (reading 'input')").
+   */
+  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  contextWindow?: number;
+  maxTokens?: number;
+  capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
+  /** Per-model effort surface; absent = derived from `reasoning` (see effortSpecForModel). */
+  effort?: EffortSpec;
+  /** Wire-level compat overrides forwarded onto pi-ai Model.compat (dispatch only). */
+  compat?: CuratedModelCompat;
+  /**
+   * Model accepts mid-conversation `{"role": "system"}` messages inside
+   * `messages` (Anthropic GA feature: Opus 4.8, Opus 5, Fable 5.1, Mythos 5.1
+   * — NOT Sonnet 5 or the 4.6/4.7 line; unsupported ids 400). Read via
+   * curatedSystemRoleMessages; the Anthropic wire wrapper promotes typed
+   * system entries to the system role only when this is set.
+   */
+  systemRoleMessages?: boolean;
+  /**
+   * Model accepts a FORCED tool choice on the wire: Anthropic
+   * `tool_choice: {"type":"any"}` or `{"type":"tool","name":...}`, and the
+   * equivalent on other APIs.
+   *
+   * Absent means SUPPORTED, and that direction is deliberate. Nearly every
+   * model accepts forcing, so a wrong `false` would silently downgrade every
+   * caller's explicit `tool_choice` to "auto" across all providers, while a
+   * wrong `true` surfaces as one visible 400 from the model that refuses.
+   * Fail loud, not silent. This is the same opt-out shape as
+   * `capabilitiesDeclareNoToolUse`, and the OPPOSITE of
+   * `systemRoleMessages`, which is allowlist-shaped because sending an
+   * unsupported system role is a hard 400 everywhere.
+   *
+   * Set `false` only where the provider documents the refusal. Claude Fable
+   * 5.1 and Mythos 5.1 return 400 invalid_request_error.
+   *
+   * Read via `curatedSupportsForcedToolChoice`. Never re-derive this from a
+   * model-id list in a consumer: provider-capability-parity.contract.test.ts
+   * exists because exactly that drifted before.
+   */
+  forcedToolChoice?: boolean;
+  /**
+   * How this model goes faster when a chat turns fast mode on. Declared per
+   * row, read by the one dispatch wrapper (createCatalogueFastModeWrapper),
+   * and the only thing that shows the fast toggle in the effort menu. Absent
+   * means the model has no fast mode, so the toggle is hidden. Adding fast
+   * mode to a model is this one field; a provider with a new mechanism adds a
+   * kind here and a case in the wrapper.
+   */
+  fast?: CuratedFastMode;
+  /**
+   * Tokenizer identity. Two models share a family if and only if a
+   * prompt-token measurement taken on one is exact for the other. Thread size
+   * is a function of (thread, model), not a scalar: the SAME bytes cost
+   * different token counts on different families, so a measurement must never
+   * cross a family boundary into a window check, a budget or a gauge.
+   *
+   * Anthropic split at Opus 4.7. Everything from 4.7 onward counts the same
+   * text roughly 30% higher than the 4.6/4.5 line (vendor-documented range
+   * 1.0x-1.35x; one Easy thread measured 1.44x). Anthropic's own migration
+   * guidance says counts from a pre-4.7 model must not be reused to estimate
+   * cost or context-window fit.
+   *
+   * Every catalogue row names it. A provider that ships one tokenizer uses its
+   * own provider id, which is also what curatedTokenizerFamily answers for a
+   * model with no row: that fails SAFE, since an unrecognized model shares a
+   * family with nothing it has not been measured against.
+   *
+   * Background and consequences: planning/compaction/10-token-accounting.md.
+   */
+  tokenizerFamily?: string;
+}
+
+/** A row as the provider file holds it: the provider is the file's, not the row's. */
+export type CatalogueRow = Omit<CuratedModel, "provider">;
+
+/**
+ * A model the provider withdrew with no replacement. `idPattern` is a regular
+ * expression over the model id (anchored for you). It matches this provider's
+ * `<provider>/<id>` refs only, unless `anyProvider` is set: then it also
+ * matches the bare id and the same id under any provider.
+ */
+export interface RemovedEntry {
+  idPattern: string;
+  flags?: string;
+  anyProvider?: boolean;
+}
+
+/**
+ * What an operator is told about a provider's account, and what the account can
+ * switch. Optional; a provider sets only what applies to it.
+ */
+export interface ProviderAccount {
+  /** Plain text shown on the connect flow and the provider panel, e.g. a plan whose terms restrict it to interactive coding tools. */
+  termsNote?: string;
+  /** Plain text about how usage is billed, e.g. that usage past the quota is billed at list price from purchased credits. */
+  billingNote?: string;
+  /**
+   * The provider offers a per-account "this account is on a plan" switch, set
+   * when the account is connected: on, this provider's rows cost nothing for
+   * that account. The catalogue only declares that the switch exists; storing
+   * and applying it belongs to the account, not the catalogue.
+   */
+  accountPlan?: boolean;
+}
+
+/** One provider file, as authored. */
+export interface ProviderFile {
+  provider: string;
+  account?: ProviderAccount;
+  models: CatalogueRow[];
+  /** Dropped id -> the current row that replaces it, on this provider. */
+  superseded: Record<string, string>;
+  removed: RemovedEntry[];
+  /** Full rows paused on purpose; not current, kept so they return unchanged. */
+  disabled: CatalogueRow[];
+}
+
+/** The source index (`models/index.jsonc`). */
+export interface IndexSource {
+  schemaVersion: number;
+  revision: number;
+  news: string | null;
+  /** Provider ids in catalogue order. The order decides every "first provider wins" chain. */
+  providers: string[];
+}
+
+/** One provider entry of the published index. */
+export interface PublishedIndexEntry {
+  id: string;
+  /** SHA-256 of the provider file's exact published bytes, lowercase hex. */
+  sha256: string;
+  /** The provider file's name beside the index: `<id>.<first 16 hex of sha256>.json`. */
+  url: string;
+}
+
+/** The published index (`models/index.json`), the only signed file. */
+export interface PublishedIndex {
+  schemaVersion: number;
+  revision: number;
+  news: string | null;
+  providers: PublishedIndexEntry[];
+}
+
+export type FormatResult<T> = { ok: true; value: T } | { ok: false; errors: string[] };
+
+/** The one schema version this runtime reads. */
+export const CATALOGUE_SCHEMA_VERSION = 1;
+
+// ── JSONC ───────────────────────────────────────────────────────────────────
+// Line and block comments, and trailing commas before a closing bracket.
+
+type ScanStep = { emit: string; next: number };
+
+/** Walks `text`, handing every character outside a string to `visit`. */
+function scan(text: string, visit: (text: string, index: number) => ScanStep): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') {
+        j += text[j] === "\\" ? 2 : 1;
+      }
+      if (j >= text.length) {
+        throw new Error("unterminated string");
+      }
+      out += text.slice(i, j + 1);
+      i = j + 1;
+      continue;
+    }
+    const step = visit(text, i);
+    out += step.emit;
+    i = step.next;
+  }
+  return out;
+}
+
+function withoutComments(text: string): string {
+  return scan(text, (t, i) => {
+    if (t[i] === "/" && t[i + 1] === "/") {
+      const end = t.indexOf("\n", i);
+      return { emit: "", next: end < 0 ? t.length : end };
+    }
+    if (t[i] === "/" && t[i + 1] === "*") {
+      const end = t.indexOf("*/", i + 2);
+      if (end < 0) {
+        throw new Error("unterminated block comment");
+      }
+      return { emit: "", next: end + 2 };
+    }
+    return { emit: t[i] ?? "", next: i + 1 };
+  });
+}
+
+function withoutTrailingCommas(text: string): string {
+  return scan(text, (t, i) => {
+    if (t[i] === ",") {
+      let j = i + 1;
+      while (j < t.length && /\s/.test(t[j] ?? "")) {
+        j++;
+      }
+      if (t[j] === "}" || t[j] === "]") {
+        return { emit: "", next: i + 1 };
+      }
+    }
+    return { emit: t[i] ?? "", next: i + 1 };
+  });
+}
+
+/** Parses JSONC: JSON plus comments and trailing commas. */
+export function parseJsonc(text: string): unknown {
+  return JSON.parse(withoutTrailingCommas(withoutComments(text.replace(/^﻿/u, ""))));
+}
+
+/**
+ * The exact bytes a catalogue document is published as. The signer, the
+ * runtime's bundled copy and every hash use this one serialisation, so the
+ * same content always hashes the same everywhere.
+ */
+export function canonicalJson(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+export function sha256Hex(bytes: string | Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** The published name of a provider file, content-addressed so it never changes in place. */
+export function publishedProviderFileName(provider: string, sha256: string): string {
+  return `${provider}.${sha256.slice(0, 16)}.json`;
+}
+
+// ── Runtime versions ────────────────────────────────────────────────────────
+
+const RELEASE_VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
+
+function versionCore(version: string): [number, number, number] | undefined {
+  const core = version.trim().replace(/^v/, "").split(/[-+]/)[0] ?? "";
+  const match = RELEASE_VERSION.exec(core);
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+}
+
+/**
+ * Whether a runtime at `running` understands a row that needs `minimum`.
+ *
+ * A development build (core version 0.0.0, which is every unstamped build and
+ * every `0.0.0-dev.*` stamp) satisfies every minimum: it runs main, which is
+ * never older than a published row. An unreadable running version is treated
+ * the same way, since refusing rows on a version we cannot read would drop
+ * models from a working instance.
+ */
+export function runtimeSatisfiesMinimum(running: string, minimum: string): boolean {
+  const have = versionCore(running);
+  const need = versionCore(minimum);
+  if (!have || (have[0] === 0 && have[1] === 0 && have[2] === 0)) {
+    return true;
+  }
+  if (!need) {
+    return false;
+  }
+  for (let i = 0; i < 3; i++) {
+    if (have[i]! !== need[i]!) {
+      return have[i]! > need[i]!;
+    }
+  }
+  return true;
+}
+
+// ── Validation helpers ──────────────────────────────────────────────────────
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isPositiveInteger = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0;
+const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+const PROVIDER_ID = /^[a-z0-9][a-z0-9-]*$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+function checkKeys(
+  value: Record<string, unknown>,
+  allowed: readonly string[],
+  required: readonly string[],
+  at: string,
+  errors: string[],
+): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) {
+      errors.push(`${at}: unknown field "${key}"`);
+    }
+  }
+  for (const key of required) {
+    if (!(key in value)) {
+      errors.push(`${at}: missing "${key}"`);
+    }
+  }
+}
+
+function checkOneOf(value: unknown, allowed: readonly string[], at: string, errors: string[]): void {
+  if (typeof value !== "string" || !allowed.includes(value)) {
+    errors.push(`${at} must be one of ${allowed.join(", ")}, not ${JSON.stringify(value)}`);
+  }
+}
+
+function checkBoolean(value: unknown, at: string, errors: string[]): void {
+  if (typeof value !== "boolean") {
+    errors.push(`${at} must be true or false`);
+  }
+}
+
+const ROW_FIELDS = [
+  "id",
+  "name",
+  "recommended",
+  "minRuntimeVersion",
+  "api",
+  "reasoning",
+  "input",
+  "contextWindow",
+  "maxTokens",
+  "cost",
+  "tokenizerFamily",
+  "capabilities",
+  "effort",
+  "fast",
+  "compat",
+  "params",
+  "systemRoleMessages",
+  "forcedToolChoice",
+  "releasedAt",
+  "tokenUsage",
+  "tagline",
+  "description",
+] as const;
+// Every fact a row carries is explicit: no default is filled in by code.
+const ROW_REQUIRED = ["id", "name", "reasoning", "input", "tokenizerFamily", "capabilities", "effort"] as const;
+const COST_FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
+const EFFORT_FIELDS = ["levels", "native", "default", "adaptive", "binary", "toggles", "note"] as const;
+const COMPAT_FIELDS = ["supportsToolSearch", "supportsDeferredToolUniverse"] as const;
+
+function checkEffort(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object`);
+    return;
+  }
+  checkKeys(value, EFFORT_FIELDS, ["levels", "native", "default"], at, errors);
+  const levels = value.levels;
+  if (!Array.isArray(levels) || levels.length === 0) {
+    errors.push(`${at}.levels must be a non-empty array`);
+  } else {
+    levels.forEach((level, i) => checkOneOf(level, EFFORT_LEVELS, `${at}.levels[${i}]`, errors));
+    if (new Set(levels).size !== levels.length) {
+      errors.push(`${at}.levels repeats a level`);
+    }
+  }
+  for (const field of ["native", "default"] as const) {
+    checkOneOf(value[field], EFFORT_LEVELS, `${at}.${field}`, errors);
+    if (Array.isArray(levels) && !levels.includes(value[field])) {
+      errors.push(`${at}.${field} ${JSON.stringify(value[field])} is not one of its levels`);
+    }
+  }
+  for (const field of ["adaptive", "binary"] as const) {
+    if (value[field] !== undefined) {
+      checkBoolean(value[field], `${at}.${field}`, errors);
+    }
+  }
+  if (value.note !== undefined && typeof value.note !== "string") {
+    errors.push(`${at}.note must be a string`);
+  }
+  if (value.toggles !== undefined) {
+    if (!isObject(value.toggles)) {
+      errors.push(`${at}.toggles must be an object`);
+    } else {
+      if ("fast" in value.toggles) {
+        errors.push(`${at}.toggles.fast is derived from the row's own "fast" field and must not be authored`);
+      }
+      checkKeys(value.toggles, ["fast", "verbosity"], [], `${at}.toggles`, errors);
+      if (value.toggles.verbosity !== undefined) {
+        checkBoolean(value.toggles.verbosity, `${at}.toggles.verbosity`, errors);
+      }
+    }
+  }
+}
+
+function checkRow(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} is not an object`);
+    return;
+  }
+  const label = typeof value.id === "string" ? `${at} (${value.id})` : at;
+  checkKeys(value, ROW_FIELDS, ROW_REQUIRED, label, errors);
+  if (!isNonEmptyString(value.id) || value.id !== value.id.trim()) {
+    errors.push(`${label}.id must be a non-empty string without surrounding space`);
+  }
+  if (!isNonEmptyString(value.name)) {
+    errors.push(`${label}.name must be a non-empty string`);
+  }
+  if (value.recommended !== undefined) {
+    checkBoolean(value.recommended, `${label}.recommended`, errors);
+  }
+  if (value.minRuntimeVersion !== undefined) {
+    if (typeof value.minRuntimeVersion !== "string" || !RELEASE_VERSION.test(value.minRuntimeVersion)) {
+      errors.push(`${label}.minRuntimeVersion must be a release version like 0.3.220`);
+    }
+  }
+  if (value.api !== undefined) {
+    checkOneOf(value.api, CURATED_MODEL_APIS, `${label}.api`, errors);
+    if (value.cost === undefined) {
+      errors.push(`${label} has an api but no cost (pi-ai reads cost.input unguarded)`);
+    }
+  }
+  checkBoolean(value.reasoning, `${label}.reasoning`, errors);
+  if (!Array.isArray(value.input) || value.input.length === 0) {
+    errors.push(`${label}.input must be a non-empty array`);
+  } else {
+    value.input.forEach((kind, i) => checkOneOf(kind, INPUT_KINDS, `${label}.input[${i}]`, errors));
+    if (new Set(value.input).size !== value.input.length) {
+      errors.push(`${label}.input repeats a kind`);
+    }
+  }
+  for (const field of ["contextWindow", "maxTokens"] as const) {
+    if (value[field] !== undefined && !isPositiveInteger(value[field])) {
+      errors.push(`${label}.${field} must be a positive whole number`);
+    }
+  }
+  if (value.cost !== undefined) {
+    if (!isObject(value.cost)) {
+      errors.push(`${label}.cost must be an object`);
+    } else {
+      checkKeys(value.cost, COST_FIELDS, COST_FIELDS, `${label}.cost`, errors);
+      for (const field of COST_FIELDS) {
+        const price = value.cost[field];
+        if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
+          errors.push(`${label}.cost.${field} must be a number of at least 0`);
+        }
+      }
+    }
+  }
+  if (!isNonEmptyString(value.tokenizerFamily)) {
+    errors.push(`${label}.tokenizerFamily must be a non-empty string`);
+  }
+  if (!isObject(value.capabilities)) {
+    errors.push(`${label}.capabilities must be an object`);
+  } else {
+    checkKeys(value.capabilities, MODEL_ROLES, ["agentic"], `${label}.capabilities`, errors);
+    for (const [role, grade] of Object.entries(value.capabilities)) {
+      checkOneOf(grade, CAPABILITY_GRADES, `${label}.capabilities.${role}`, errors);
+    }
+  }
+  checkEffort(value.effort, `${label}.effort`, errors);
+  if (value.fast !== undefined) {
+    const fast = value.fast;
+    if (!isObject(fast)) {
+      errors.push(`${label}.fast must be an object`);
+    } else if (fast.kind === "service-tier") {
+      checkKeys(fast, ["kind", "tier"], ["kind", "tier"], `${label}.fast`, errors);
+      checkOneOf(fast.tier, ["priority"], `${label}.fast.tier`, errors);
+    } else if (fast.kind === "model-id") {
+      checkKeys(fast, ["kind", "id"], ["kind", "id"], `${label}.fast`, errors);
+      if (!isNonEmptyString(fast.id)) {
+        errors.push(`${label}.fast.id must be a non-empty string`);
+      }
+    } else {
+      errors.push(`${label}.fast.kind must be "service-tier" or "model-id"`);
+    }
+  }
+  if (value.compat !== undefined) {
+    if (!isObject(value.compat)) {
+      errors.push(`${label}.compat must be an object`);
+    } else {
+      // supportsTools is projected from capabilities["tool-use"] and never authored.
+      checkKeys(value.compat, COMPAT_FIELDS, [], `${label}.compat`, errors);
+      for (const [field, flag] of Object.entries(value.compat)) {
+        checkBoolean(flag, `${label}.compat.${field}`, errors);
+      }
+    }
+  }
+  if (value.params !== undefined && !isObject(value.params)) {
+    errors.push(`${label}.params must be an object`);
+  }
+  for (const field of ["systemRoleMessages", "forcedToolChoice"] as const) {
+    if (value[field] !== undefined) {
+      checkBoolean(value[field], `${label}.${field}`, errors);
+    }
+  }
+  if (value.releasedAt !== undefined) {
+    const date = value.releasedAt;
+    if (typeof date !== "string" || !ISO_DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      errors.push(`${label}.releasedAt must be an ISO date YYYY-MM-DD`);
+    }
+  }
+  if (value.tokenUsage !== undefined) {
+    checkOneOf(value.tokenUsage, TOKEN_USAGE_TIERS, `${label}.tokenUsage`, errors);
+  }
+  for (const field of ["tagline", "description"] as const) {
+    if (value[field] !== undefined && typeof value[field] !== "string") {
+      errors.push(`${label}.${field} must be a string`);
+    }
+  }
+}
+
+function checkAccount(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object`);
+    return;
+  }
+  checkKeys(value, ["termsNote", "billingNote", "accountPlan"], [], at, errors);
+  if (Object.keys(value).length === 0) {
+    errors.push(`${at} is empty; leave it out instead`);
+  }
+  for (const field of ["termsNote", "billingNote"] as const) {
+    if (value[field] !== undefined && !isNonEmptyString(value[field])) {
+      errors.push(`${at}.${field} must be non-empty plain text`);
+    }
+  }
+  if (value.accountPlan !== undefined) {
+    checkBoolean(value.accountPlan, `${at}.accountPlan`, errors);
+  }
+}
+
+/** Compiles a removed entry into the pattern tested against a `<provider>/<id>` ref or a bare id. */
+export function compileRemovedPattern(provider: string, entry: RemovedEntry): RegExp {
+  const flags = entry.flags ?? "";
+  return entry.anyProvider
+    ? new RegExp(`(?:^|\\/)(?:${entry.idPattern})$`, flags)
+    : new RegExp(`^${provider}\\/(?:${entry.idPattern})$`, flags);
+}
+
+function checkRemoved(value: unknown, provider: string, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} is not an object`);
+    return;
+  }
+  checkKeys(value, ["idPattern", "flags", "anyProvider"], ["idPattern"], at, errors);
+  if (!isNonEmptyString(value.idPattern)) {
+    errors.push(`${at}.idPattern must be a non-empty string`);
+    return;
+  }
+  if (value.flags !== undefined && (typeof value.flags !== "string" || !/^[imsu]*$/.test(value.flags))) {
+    // g and y make RegExp.test stateful across calls, which would alternate answers.
+    errors.push(`${at}.flags may only hold i, m, s and u`);
+    return;
+  }
+  if (value.anyProvider !== undefined) {
+    checkBoolean(value.anyProvider, `${at}.anyProvider`, errors);
+  }
+  try {
+    compileRemovedPattern(provider, value as unknown as RemovedEntry);
+  } catch (err) {
+    errors.push(`${at}.idPattern does not compile: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** The rules across one provider's rows; `file` has already passed the schema. */
+function checkProviderRules(file: ProviderFile, errors: string[]): void {
+  const at = file.provider;
+  const current = new Set(file.models.map((row) => row.id));
+  const seen = new Set<string>();
+  for (const row of [...file.models, ...file.disabled]) {
+    if (seen.has(row.id)) {
+      errors.push(`${at}/${row.id} appears twice`);
+    }
+    seen.add(row.id);
+  }
+  const chatRows = file.models.filter((row) => row.capabilities?.chat !== "unsupported");
+  const recommended = file.models.filter((row) => row.recommended === true);
+  // A provider that serves chat has exactly one default; a specialist-only
+  // provider (image, judgement) may have none.
+  if (chatRows.length > 0 && recommended.length !== 1) {
+    errors.push(`${at} must have exactly one recommended row, has ${recommended.length}`);
+  }
+  if (chatRows.length === 0 && recommended.length > 1) {
+    errors.push(`${at} has ${recommended.length} recommended rows`);
+  }
+  for (const row of chatRows) {
+    if (row.contextWindow === undefined) {
+      errors.push(`${at}/${row.id} is a chat model with no contextWindow`);
+    }
+  }
+  const gated = new Set(file.models.filter((row) => row.minRuntimeVersion !== undefined).map((row) => row.id));
+  for (const row of recommended) {
+    if (gated.has(row.id)) {
+      errors.push(
+        `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
+      );
+    }
+  }
+  for (const [id, successor] of Object.entries(file.superseded)) {
+    if (current.has(id)) {
+      errors.push(`superseded ${at}/${id} is still a current row`);
+    }
+    if (!current.has(successor)) {
+      errors.push(`superseded ${at}/${id} -> ${JSON.stringify(successor)} is not a current ${at} row`);
+    } else if (gated.has(successor)) {
+      errors.push(
+        `superseded ${at}/${id} -> ${successor} carries minRuntimeVersion, so an older runtime would lose it`,
+      );
+    }
+    if (file.superseded[successor] !== undefined) {
+      errors.push(`superseded ${at}/${id} -> ${successor} takes two steps; point it at the final row`);
+    }
+  }
+}
+
+/**
+ * Reads one provider file. Rows whose `minRuntimeVersion` is above
+ * `runtimeVersion` are dropped FIRST, before the strict schema sees them, so an
+ * older runtime keeps every row it understands. Omit `runtimeVersion` to
+ * validate every row (the publish gate does).
+ */
+export function readProviderFile(
+  raw: unknown,
+  options: { provider: string; runtimeVersion?: string },
+): FormatResult<ProviderFile> {
+  const errors: string[] = [];
+  const { provider } = options;
+  if (!isObject(raw)) {
+    return { ok: false, errors: [`${provider}: the file is not an object`] };
+  }
+  checkKeys(
+    raw,
+    ["provider", "account", "models", "superseded", "removed", "disabled"],
+    ["provider", "models", "superseded", "removed", "disabled"],
+    provider,
+    errors,
+  );
+  if (raw.provider !== provider) {
+    errors.push(`${provider}: the file says provider ${JSON.stringify(raw.provider)}`);
+  }
+  if (raw.account !== undefined) {
+    checkAccount(raw.account, `${provider}.account`, errors);
+  }
+  const keep = (row: unknown): boolean => {
+    if (options.runtimeVersion === undefined || !isObject(row) || typeof row.minRuntimeVersion !== "string") {
+      return true;
+    }
+    return runtimeSatisfiesMinimum(options.runtimeVersion, row.minRuntimeVersion);
+  };
+  const rows = (field: "models" | "disabled"): unknown[] => {
+    const list = raw[field];
+    if (!Array.isArray(list)) {
+      errors.push(`${provider}.${field} must be an array`);
+      return [];
+    }
+    const kept = list.filter(keep);
+    kept.forEach((row, i) => checkRow(row, `${provider}.${field}[${i}]`, errors));
+    return kept;
+  };
+  const models = rows("models");
+  const disabled = rows("disabled");
+  if (!isObject(raw.superseded)) {
+    errors.push(`${provider}.superseded must be an object of id -> successor id`);
+  } else {
+    for (const [id, successor] of Object.entries(raw.superseded)) {
+      if (!isNonEmptyString(id) || !isNonEmptyString(successor)) {
+        errors.push(`${provider}.superseded ${JSON.stringify(id)} must map an id to a successor id`);
+      }
+    }
+  }
+  if (!Array.isArray(raw.removed)) {
+    errors.push(`${provider}.removed must be an array`);
+  } else {
+    raw.removed.forEach((entry, i) => checkRemoved(entry, provider, `${provider}.removed[${i}]`, errors));
+  }
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+  const file: ProviderFile = {
+    provider,
+    ...(raw.account !== undefined ? { account: { ...(raw.account as ProviderAccount) } } : {}),
+    models: models as CatalogueRow[],
+    superseded: { ...(raw.superseded as Record<string, string>) },
+    removed: raw.removed as RemovedEntry[],
+    disabled: disabled as CatalogueRow[],
+  };
+  checkProviderRules(file, errors);
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: file };
+}
+
+function checkIndexHead(raw: Record<string, unknown>, errors: string[]): void {
+  if (raw.schemaVersion !== CATALOGUE_SCHEMA_VERSION) {
+    errors.push(
+      `index: schemaVersion ${JSON.stringify(raw.schemaVersion)} is not the ${CATALOGUE_SCHEMA_VERSION} this runtime reads`,
+    );
+  }
+  if (!isPositiveInteger(raw.revision)) {
+    errors.push(`index: revision must be a whole number of at least 1, not ${JSON.stringify(raw.revision)}`);
+  }
+  if (raw.news !== null && !isNonEmptyString(raw.news)) {
+    errors.push("index: news must be null or a non-empty Markdown string");
+  }
+}
+
+function checkProviderIds(ids: unknown[], errors: string[]): void {
+  if (ids.length === 0) {
+    errors.push("index: providers must name at least one provider");
+  }
+  const seen = new Set<unknown>();
+  for (const id of ids) {
+    if (typeof id !== "string" || !PROVIDER_ID.test(id)) {
+      errors.push(`index: provider ${JSON.stringify(id)} is not a provider id`);
+    }
+    if (seen.has(id)) {
+      errors.push(`index: provider ${JSON.stringify(id)} is listed twice`);
+    }
+    seen.add(id);
+  }
+}
+
+/** Reads the source index, `models/index.jsonc`. */
+export function readIndexSource(raw: unknown): FormatResult<IndexSource> {
+  const errors: string[] = [];
+  if (!isObject(raw)) {
+    return { ok: false, errors: ["index: not an object"] };
+  }
+  const fields = ["schemaVersion", "revision", "news", "providers"];
+  checkKeys(raw, fields, fields, "index", errors);
+  checkIndexHead(raw, errors);
+  if (!Array.isArray(raw.providers)) {
+    errors.push("index: providers must be an array of provider ids");
+  } else {
+    checkProviderIds(raw.providers, errors);
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: raw as unknown as IndexSource };
+}
+
+/** Reads a published index, `models/index.json`. */
+export function readPublishedIndex(raw: unknown): FormatResult<PublishedIndex> {
+  const errors: string[] = [];
+  if (!isObject(raw)) {
+    return { ok: false, errors: ["index: not an object"] };
+  }
+  const fields = ["schemaVersion", "revision", "news", "providers"];
+  checkKeys(raw, fields, fields, "index", errors);
+  checkIndexHead(raw, errors);
+  if (!Array.isArray(raw.providers)) {
+    errors.push("index: providers must be an array");
+  } else {
+    raw.providers.forEach((entry, i) => {
+      const at = `index.providers[${i}]`;
+      if (!isObject(entry)) {
+        errors.push(`${at} is not an object`);
+        return;
+      }
+      checkKeys(entry, ["id", "sha256", "url"], ["id", "sha256", "url"], at, errors);
+      if (typeof entry.sha256 !== "string" || !SHA256_HEX.test(entry.sha256)) {
+        errors.push(`${at}.sha256 must be 64 lowercase hex characters`);
+      } else if (typeof entry.id === "string" && entry.url !== publishedProviderFileName(entry.id, entry.sha256)) {
+        errors.push(`${at}.url must be ${publishedProviderFileName(entry.id, entry.sha256)}`);
+      }
+    });
+    checkProviderIds(
+      raw.providers.map((entry) => (isObject(entry) ? entry.id : entry)),
+      errors,
+    );
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: raw as unknown as PublishedIndex };
+}
+
+// ── Published layout ────────────────────────────────────────────────────────
+
+export interface PublishedCatalogue {
+  index: PublishedIndex;
+  /** The index's exact bytes: what is signed, and what the runtime compares. */
+  indexBytes: string;
+  providers: Array<{ id: string; bytes: string; sha256: string; url: string }>;
+}
+
+/**
+ * Builds the published form of a catalogue from its parsed source files: each
+ * provider file's canonical bytes and hash, and the index that names them. The
+ * signer publishes exactly this, and the runtime builds the same thing from its
+ * bundled copy, so an unchanged provider has the same hash in both places.
+ */
+export function buildPublishedCatalogue(index: IndexSource, files: ReadonlyMap<string, unknown>): PublishedCatalogue {
+  const providers = index.providers.map((id) => {
+    const raw = files.get(id);
+    if (raw === undefined) {
+      throw new Error(`index names provider ${id}, which has no file`);
+    }
+    const bytes = canonicalJson(raw);
+    const sha256 = sha256Hex(bytes);
+    return { id, bytes, sha256, url: publishedProviderFileName(id, sha256) };
+  });
+  const published: PublishedIndex = {
+    schemaVersion: index.schemaVersion,
+    revision: index.revision,
+    news: index.news,
+    providers: providers.map(({ id, sha256, url }) => ({ id, sha256, url })),
+  };
+  return { index: published, indexBytes: canonicalJson(published), providers };
+}

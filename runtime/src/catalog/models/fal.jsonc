@@ -1,0 +1,36 @@
+// fal (image generation only). fal is an IMAGE-ONLY provider (no chat models), connected via FAL_KEY. Its rows are
+// display-only specialists (no chat `api`/`cost`): they reach the picker / Images selector through loadModelCatalog's
+// curated-media emission (gated on a fal credential, like every other curated provider), and dispatch through the fal
+// image-generation adapter (extensions/fal). The id carries fal's slashed model path; the tool splits provider/model
+// on the FIRST slash, so `fal/fal-ai/flux/dev` resolves to provider "fal", model "fal-ai/flux/dev".
+{
+  "provider": "fal",
+  "models": [
+    {
+      "id": "fal-ai/flux/dev",
+      "name": "FLUX.1 [dev]",
+      "reasoning": false,
+      "input": ["text"],
+      "tokenizerFamily": "fal",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "releasedAt": "2024-08-01",
+      "tokenUsage": "average",
+      "tagline": "Open-weight FLUX image generation on fal",
+      "description": "FLUX.1 [dev] on fal: a 12B open-weight image model for high-quality text-to-image and single-reference editing. An image-generation specialist -- it does not chat or drive agent loops.",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

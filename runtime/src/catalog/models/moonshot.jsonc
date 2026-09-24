@@ -1,0 +1,104 @@
+// Moonshot (Kimi open platform). Per-token Kimi API at api.moonshot.ai (the platform is rebranding to
+// platform.kimi.ai but the api.moonshot.ai host is unchanged; api.moonshot.cn serves China with separate RMB
+// pricing). Pricing is flat pay-as-you-go with AUTOMATIC context caching: there is no cache-write or storage fee, and
+// a cache hit bills input at the discounted cacheRead rate (verified platform.kimi.ai/docs/pricing, 2026-07-18).
+// Sampling params are fixed upstream (temperature 1.0, top_p 0.95); passing other values errors.
+//
+// kimi-k2.5 and the moonshot-v1 series are closed to new users and sunset 2026-08-31, so they are deliberately NOT
+// curated. The retired kimi-k2-* preview ids are in `removed`.
+//
+// Effort: Moonshot thinking is {type:"enabled"|"disabled"} (see moonshot-stream-wrappers.ts). K2.6 is a plain on/off
+// pair -- it thinks on every turn while enabled, so the pair is off/high, not off/adaptive. K2.7 Code: thinking is
+// always on; sending disabled errors upstream. Open Platform K3 takes reasoning_effort low/high/max (see its effort).
+{
+  "provider": "moonshot",
+  "models": [
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
+      "tokenizerFamily": "moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // Always-on thinking; the open platform's reasoning_effort takes low/high/max, default max (verified
+      // platform.kimi.ai 2026-08-12 -- the earlier max-only surface has since gained the lower tiers).
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is reasoning_effort low/high/max.",
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 2.8T flagship: 1M context, always thinking",
+      "description": "Kimi K3 (16 Jul 2026): Moonshot AI's 2.8T-parameter MoE flagship (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
+    },
+    {
+      "id": "kimi-k2.7-code",
+      "name": "Kimi K2.7 Code",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0.95, "output": 4, "cacheRead": 0.19, "cacheWrite": 0 },
+      "tokenizerFamily": "moonshot",
+      // Coding-focused agentic driver (always-on thinking -- info, not warning).
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks — cannot be disabled.",
+      },
+      "releasedAt": "2026-06-12",
+      "tokenUsage": "average",
+      "tagline": "Moonshot's token-efficient 1T coding agent",
+      "description": "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-dedicated 1T-class open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding.",
+    },
+    {
+      "id": "kimi-k2.7-code-highspeed",
+      "name": "Kimi K2.7 Code HighSpeed",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 1.9, "output": 8, "cacheRead": 0.38, "cacheWrite": 0 },
+      "tokenizerFamily": "moonshot",
+      // Same model as kimi-k2.7-code; left out of the coding route so the 2x-priced duplicate never becomes a silent
+      // fallback.
+      "capabilities": { "agentic": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks — cannot be disabled.",
+      },
+      "releasedAt": "2026-07-09",
+      "tokenUsage": "high",
+      "tagline": "K2.7 Code served ~2x faster at 2x the price",
+      "description": "Kimi K2.7 Code HighSpeed (9 Jul 2026): the same K2.7 Code model on a faster serving tier (~180 tok/s, bursts up to 260 tok/s) at double the per-token price. Pick it when wall-clock latency matters more than cost.",
+    },
+  ],
+  "superseded": {},
+  "removed": [
+    // Moonshot discontinued the kimi-k2-* preview series on 2026-05-25 and kimi-latest / kimi-thinking-preview
+    // earlier; none resolve on the platform any more (replacement: kimi-k3). Scoped to this provider so Kimi-named
+    // models on other surfaces (Ollama Cloud, Venice, ModelStudio, volc) are untouched. NOTE: kimi-k2.5 and the
+    // moonshot-v1 series still resolve for existing users until the 2026-08-31 sunset -- add them here after that
+    // date.
+    {
+      "idPattern": "kimi-k2-0711-preview|kimi-k2-0905-preview|kimi-k2-turbo-preview|kimi-k2-turbo|kimi-k2-thinking|kimi-k2-thinking-turbo|kimi-latest|kimi-thinking-preview",
+      "flags": "i",
+    },
+  ],
+  "disabled": [],
+}

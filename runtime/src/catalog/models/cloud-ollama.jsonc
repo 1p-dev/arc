@@ -1,0 +1,289 @@
+// Cloud Ollama (ollama.com): curated registry + display rows. STATIC, hand-curated subset; deliberately NOT
+// discovered live. The fork's ollama setup can write a raw heuristic list; the curated registry and picker overlay
+// own the current ids and metadata so dispatch and display share one static truth.
+//
+// BILLING: Ollama Cloud is Ollama's HOSTED cloud service on a PAID subscription plan -- it is NOT self-hosted and NOT
+// free (a live agent once described it as "self-hosted, zero cost"; that is wrong). The per-token `cost` fields are
+// zero only because billing is the flat plan, so calculateCost must not add API dollars -- usage still consumes paid
+// plan quota with hourly/daily limits.
+//
+// Taglines/descriptions sourced from the ollama.com/library model pages.
+//
+// Effort: Ollama's chat API takes think: boolean | "low"|"medium"|"high"|"max", but which form a model accepts is PER
+// MODEL (library pages; verified in planning/models/effort-control-research.md). Boolean-thinking models present as a
+// plain on/off pair (levels off/high, binary); non-reasoning rows offer off only. DeepSeek V4's three native modes
+// are No thinking / Thinking / Max thinking (levels off/high/max).
+{
+  "provider": "cloud-ollama",
+  "models": [
+    {
+      "id": "deepseek-v4-pro",
+      "name": "DeepSeek V4 Pro",
+      "recommended": true,
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1048576,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["off", "high", "max"],
+        "native": "high",
+        "default": "high",
+      },
+      "releasedAt": "2026-08-13",
+      "tokenUsage": "high",
+      "tagline": "Frontier open MoE: top coding, reasoning and agents",
+      "description": "DeepSeek-V4-Pro (GA 13 Aug 2026, build 0813; in preview since 24 Apr): a 1.6T-parameter Mixture-of-Experts model (49B active) with a 1M-token context and three reasoning modes; the GA release sharpens agentic tool use, code execution and multi-step workflows. Frontier open-weight coding -- 93.5% LiveCodeBench, 3206 Codeforces, 80.6% SWE-bench Verified.",
+    },
+    // Verified live on Ollama Cloud 2026-09-11: /api/tags lists it and /api/show reports family deepseek_v41, 763B
+    // parameters, served context 1,048,576 and capabilities completion/thinking/tools/VISION. Vision is new against
+    // V4 Flash (text only, superseded by this row on 2026-09-24), so the input takes images here. maxTokens matches
+    // its siblings rather than DeepSeek's own 384K API cap, because /api/show does not report the served output limit
+    // and the smaller number is the safe error. The effort ladder reuses V4's three modes on the strength of the
+    // `thinking` capability alone; DeepSeek has not documented a change for 4.1.
+    {
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      "capabilities": { "agentic": "native" },
+      "effort": {
+        "levels": ["off", "high", "max"],
+        "native": "high",
+        "default": "high",
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "low",
+      "tagline": "Multimodal DeepSeek Flash with 1M context",
+      "description": "DeepSeek-V4.1-Flash (10 Sep 2026): the next Flash generation, a 552B-parameter sparse MoE on DeepSeek's Causal Encoder-Decoder architecture (8B active on input, 16B on output) with native visual understanding, the first DeepSeek Flash to take image input. 1M-token context, thinking and tool use. On DeepSeek's own API it is the `deepseek-flash` alias.",
+    },
+    {
+      "id": "minimax-m3",
+      "name": "MiniMax M3",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 524288,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      // Coding-focused agentic model (full thinking mode -- info, not warning).
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // Native control is adaptive|disabled -- a binary pair whose "on" self-decides.
+      "effort": {
+        "levels": ["off", "adaptive"],
+        "binary": true,
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "Open frontier coding with 1M-token context",
+      "description": "MiniMax M3 (1 Jun 2026): MiniMax's agentic model using a sparse-attention architecture for a 1M-token context (512k guaranteed) with native text+image input. The first open model to combine frontier coding, million-token context and multimodality -- 83.5 on BrowseComp, ahead of Opus 4.7.",
+    },
+    {
+      "id": "kimi-k2.7-code",
+      "name": "Kimi K2.7 Code",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      // Coding-focused agentic driver (full thinking mode -- info, not warning).
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // Moonshot: thinking is always on; sending disabled errors upstream.
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks — cannot be disabled.",
+      },
+      "releasedAt": "2026-06-12",
+      "tokenUsage": "average",
+      "tagline": "Moonshot's token-efficient 1T coding agent",
+      "description": "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-focused 1.04T-parameter open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding -- +21.8% on Kimi Code Bench v2 and +11.0% on Program Bench.",
+    },
+    {
+      "id": "qwen3.5:397b",
+      "name": "Qwen 3.5 397B",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      "capabilities": { "agentic": "native" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Boolean thinking only — level strings are rejected.",
+      },
+      "releasedAt": "2026-02-16",
+      "tokenUsage": "high",
+      "tagline": "Alibaba's flagship reasoning + vision model",
+      "description": "Qwen3.5 397B (16 Feb 2026): Alibaba's flagship open multimodal model -- a 256k-token context with unified vision-language training and strong reasoning, coding and agentic use. Competitive with GPT-5.2 and Opus-class models; 88.6 on MathVision.",
+    },
+    // No thinking mode: a capable generalist, but weak as an agentic driver.
+    {
+      "id": "mistral-large-3:675b",
+      "name": "Mistral Large 3 675B",
+      "api": "ollama",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      "capabilities": { "agentic": "limited", "reasoning": "limited", "chat": "native" },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "releasedAt": "2025-12-02",
+      "tokenUsage": "high",
+      "tagline": "Mistral's multimodal enterprise flagship",
+      "description": "Mistral Large 3 675B (2 Dec 2025): Mistral AI's general-purpose multimodal MoE for production workloads -- a 256k-token context, vision, strong multilingual support and agentic function calling, released under Apache 2.0.",
+    },
+    {
+      "id": "nemotron-3-ultra",
+      "name": "Nemotron 3 Ultra",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      "capabilities": { "agentic": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+      },
+      "releasedAt": "2026-06-04",
+      "tokenUsage": "high",
+      "tagline": "NVIDIA's 550B open flagship for long-horizon agents",
+      "description": "NVIDIA Nemotron 3 Ultra (4 Jun 2026): a fully open 550B-parameter Mixture-of-Experts reasoning model (55B active) built for long-running agentic workflows -- agent orchestration, coding agents and deep research across hundreds of tool calls. NVFP4 4-bit optimisation delivers leading throughput at up to 30% lower cost than other open models, while leading on agent-productivity, instruction-following and long-context accuracy. 1M-token capable; served on Ollama Cloud at a 256k context.",
+    },
+    {
+      "id": "nemotron-3-super",
+      "name": "Nemotron 3 Super",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      "capabilities": { "agentic": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+      },
+      "releasedAt": "2026-03-11",
+      "tokenUsage": "low",
+      "tagline": "NVIDIA's efficient agentic MoE",
+      "description": "NVIDIA Nemotron 3 Super (11 Mar 2026): a 120B open Mixture-of-Experts model activating just 12B parameters, with a 256k-token context. Tuned for reasoning, tool use and multi-agent workflows at high computational efficiency.",
+    },
+    {
+      "id": "gemma4:31b",
+      "name": "Gemma 4 31B",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      // Small generalist + vision: capable, but not a frontier agentic driver.
+      "capabilities": { "agentic": "limited", "vision": "native" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+      },
+      "releasedAt": "2026-06-03",
+      "tokenUsage": "low",
+      "tagline": "Google's open multimodal model, 31B dense",
+      "description": "Gemma 4 31B (3 Jun 2026): the largest dense tier of Google's Apache-2.0 Gemma 4 family -- a 256k-token context with configurable thinking and native text+image input (the smaller E2B/E4B tiers add audio). Strong for its size: 85.2% MMLU-Pro, 89.2% AIME 2026, 80.0% LiveCodeBench v6, 2150 Codeforces ELO. A capable generalist and vision model, not a frontier agentic driver.",
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM 5.3",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1048576,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["off", "high", "max"],
+        "native": "max",
+        "default": "max",
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 reasoning flagship, open weights",
+      "description": "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 reasoning flagship for complex software engineering and long-horizon agents; open weights served on Ollama Cloud at a ~1M context with thinking and tools.",
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "api": "ollama",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "cloud-ollama",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "high", "max"],
+        "native": "max",
+        "default": "max",
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's first natively multimodal GLM-5, open weights",
+      "description": "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE with text+image input, thinking and tools; open weights served on Ollama Cloud at a ~1M context.",
+    },
+  ],
+  "superseded": {
+    // Ollama Cloud bills by plan, so price is level: the newer generation wins where it matches or adds capability
+    // (2026-09-24).
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "deepseek-v4-flash": "deepseek-v4.1-flash",
+  },
+  "removed": [
+    // Ollama Cloud retired qwen3-next and qwen3-vl on 2026-06-16. The remaining three ids retire on 2026-07-15.
+    // Provider scoping is essential: the same ids can still be valid on a user's local Ollama server.
+    {
+      "idPattern": "qwen3-next:80b|qwen3-vl:235b|qwen3-coder:480b|devstral-2:123b|gemini-3-flash-preview",
+      "flags": "i",
+    },
+  ],
+  "disabled": [],
+}

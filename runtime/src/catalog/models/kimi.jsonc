@@ -1,0 +1,116 @@
+// Kimi (Kimi Code subscription). Kimi's coding-subscription surface at api.kimi.com/coding (Anthropic Messages; an
+// OpenAI-compatible /coding/v1 twin exists). Plan-billed like ChatGPT Codex, so cost is zero: quota refreshes on a
+// rolling window shared across all keys and devices, plus an optional pay-per-use "Extra Usage" overflow.
+//
+// Official model list + tiers verified www.kimi.com/code/docs 2026-08-12: kimi-for-coding (K2.7 Code, the DEFAULT)
+// serves every paid tier; k3-256k needs Moderato+, and the full 1M k3 and the HighSpeed tier need Allegretto+ (a
+// lower-plan dispatch fails with a plan error). The real flagship id is `k3` (1M) with `k3-256k` its 256k-capped
+// sibling; `k3[1m]` is Claude Code environment syntax, NOT a served model id, so it is not curated. Keys come from
+// https://www.kimi.com/code/console.
+//
+// Effort: K3 / k3-256k take reasoning_effort low/high/max (default high on this surface; the open platform defaults
+// max). Thinking cannot be turned off here. K2.7 Code (kimi-for-coding + HighSpeed) is thinking-on and not
+// configurable. "off" is never offered because a thinking-off request is served by Kimi K2.6 -- a silent model swap,
+// not a genuine disable.
+{
+  "provider": "kimi",
+  "models": [
+    {
+      "id": "kimi-for-coding",
+      "name": "Kimi for Coding",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "kimi",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // K2.7 Code is thinking-on only.
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks — effort is not configurable on this model.",
+      },
+      "releasedAt": "2026-06-12",
+      "tokenUsage": "low",
+      "tagline": "Kimi K2.7 Code on the coding subscription — the default",
+      "description": "Kimi for Coding: Kimi K2.7 Code served on the Kimi Code subscription — plan-billed coding with a 256k-token context, vision and always-on thinking. The default Kimi Code model, available on every paid membership tier.",
+    },
+    {
+      "id": "k3",
+      "name": "Kimi K3 (subscription)",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "kimi",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max (default high).",
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Kimi K3 flagship with the full 1M context",
+      "description": "Kimi K3 on the Kimi Code subscription: the 2.8T flagship with the full 1M-token context, vision and configurable thinking (low/high/max, default high). Requires the Allegretto tier or higher; the 1M context draws roughly twice the quota of k3-256k.",
+    },
+    {
+      "id": "k3-256k",
+      "name": "Kimi K3 256k (subscription)",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "kimi",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max (default high).",
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "average",
+      "tagline": "Kimi K3 capped at 256k for lighter quota use",
+      "description": "Kimi K3 on the Kimi Code subscription capped at a 256k-token context: the same K3 quality within 256k at roughly half the quota of the full 1M row. Requires the Moderato tier or higher.",
+    },
+    {
+      "id": "kimi-for-coding-highspeed",
+      "name": "Kimi for Coding HighSpeed",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "kimi",
+      // Same model as kimi-for-coding; kept out of the coding route so the higher-quota duplicate never becomes a
+      // silent fallback. Thinking-on only.
+      "capabilities": { "agentic": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks — effort is not configurable on this model.",
+      },
+      "releasedAt": "2026-07-09",
+      "tokenUsage": "high",
+      "tagline": "K2.7 Code on Kimi Code's fast serving tier",
+      "description": "Kimi for Coding HighSpeed: the same K2.7 Code model on Kimi Code's fast serving tier at higher quota consumption. Requires the Allegretto tier or higher.",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

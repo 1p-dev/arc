@@ -1,0 +1,206 @@
+// OpenAI (direct API). api "openai-responses" explicitly (matches bundled openai-provider's normalizeOpenAITransport
+// rewrite). Standard short-context prices are stored here. The flat cost shape cannot represent OpenAI's higher >272K
+// rates, so those requests remain an estimate (2x input, 1.5x output for the whole call).
+//
+// Every chat row here shares three facts. tokenizerFamily openai-o200k: OpenAI GPT-5.x direct and Codex transports
+// share the o200k tokenizer, so a measurement taken on one is exact for the other; it makes openai<->openai-codex
+// model switches TRUSTED for compaction source fit, and gives the calibration table a family key (without one, codex
+// fell through to the legacy 3.33 seed and the compaction log printed token estimates ~30% high next to provider
+// verdicts). compat.supportsToolSearch: tool_search / defer_loading is a gpt-5.4+ Responses feature, and every
+// current chat row here is gpt-5.4+ (pre-5.4 ids are retired); mechanism detail:
+// CuratedModelCompat.supportsToolSearch. And the GPT-6 rows serve a 1.05M context (922k of it input) with a 128k
+// output cap.
+//
+// Fast mode on the OpenAI API and the ChatGPT subscription alike is the Responses `service_tier: "priority"` (2x the
+// applicable rate on the API; on the subscription 1.5x speed for GPT-6 Sol and Luna, 2x for Astra, at higher usage).
+// It is declared per row in `fast`, because not every model offers it.
+//
+// Effort facts per model: planning/models/effort-control-research.md. "off" rides the Responses API's reasoning
+// effort "none" (the 5.4/5.5 era had no "minimal"). "verbosity" = text.verbosity.
+{
+  "provider": "openai",
+  "models": [
+    // Deliberately NOT `recommended`: gpt-6-sol is. Astra is 5x GPT-6 Sol's price, so it must not become the silent
+    // default for every session. It stays selectable and routable for work that earns it, which is the same treatment
+    // Fable 5.1 gets on the Anthropic side.
+    //
+    // AVAILABILITY on our own account is unproven. Astra's rollout began with OpenAI's cybersecurity access
+    // programme, and no probe has confirmed the id resolves for us; a models-list sighting on mai was this very row
+    // read back, not discovery. The description says as much for operators.
+    {
+      "id": "gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      // Standard tier. The published Batch and Flex tiers are half of these and the Fast tier is double, but the flat
+      // shape holds one rate, so the durable standard rate is what the row carries. No cache-write fee is published
+      // for this model, hence 0 rather than the 5.6 line's 1.25x.
+      "cost": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 0 },
+      // TOKENIZER UNVERIFIED. This row is on o200k because the repo's position is that OpenAI ships one tokenizer,
+      // but GPT-6 is a new generation and neither the model page nor the pricing page names an encoding. Nothing free
+      // settles it: a model list cannot, and only a token count of identical text on this model and gpt-5.6 can. Left
+      // shared rather than split on a guess, because inventing a family is as unevidenced as inheriting one -- but if
+      // a count disagrees, add a NEW family name (never edit o200k) and move this row to it. A wrong family silently
+      // corrupts window checks and compaction budgets, which is why this is written down rather than assumed.
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // No "off": the Responses API exposes low through max for this model with no "none", so reasoning cannot be
+      // disabled. `native` is OpenAI's conventional reasoning default, NOT a documented one -- the model page lists
+      // the supported values but never states the default. Correct it if a measurement disagrees.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-09-03",
+      "tokenUsage": "high",
+      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price",
+      "description": "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is five times GPT-6 Sol, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
+    },
+    // GPT-6 Sol and Luna (22 Sep 2026) bring Astra's advances to cheaper tiers and superseded the whole GPT-5.6 line
+    // on this surface on 2026-09-23 (Sol and Terra -> gpt-6-sol, Luna -> gpt-6-luna, as Codex's own catalogue maps
+    // them; see `superseded`). There is no GPT-6 Terra. Unlike Astra, both accept reasoning effort "none".
+    {
+      "id": "gpt-6-sol",
+      "name": "GPT-6 Sol",
+      // The OpenAI API default since 2026-09-23 (operator ruling), replacing GPT-5.6 Terra: cheaper than Terra and
+      // the successor to the whole 5.6 line.
+      "recommended": true,
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+      // Unverified, exactly as GPT-6 Astra's note says.
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "Workhorse GPT-6 for coding and everyday work",
+      "description": "GPT-6 Sol (22 Sep 2026): built for complex coding and agentic workflows, bringing much of GPT-6 Astra's strengths into a faster, cheaper model. OpenAI reports about half as many mistakes as GPT-5.6 Sol, with stronger factual reliability and clearer communication. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $2/$10 per 1M tokens.",
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
+      "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
+      // Unverified, exactly as GPT-6 Astra's note says.
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "OpenAI's most efficient model for high-volume work",
+      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
+    },
+    // Image-generation specialist. Display-only like the Google image rows: NO `api`/`cost`, so toRegistryModels
+    // drops it from chat dispatch and `chat: "unsupported"` gates it out of chat selection. This is the id the
+    // image_generate OpenAI adapter sends to the /images API; surfaced here so the Images selector can pick it once
+    // OpenAI is connected. gpt-image-2 superseded gpt-image-1 on 2026-09-24: newer and cheaper per token ($5/$8/$30
+    // text-in/image-in/out against $5/$10/$40). The adapter does not send reference images, so the row takes text
+    // only even though the model accepts image edits.
+    {
+      "id": "gpt-image-2",
+      "name": "GPT Image 2",
+      "reasoning": false,
+      "input": ["text"],
+      "tokenizerFamily": "openai",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "releasedAt": "2026-04-21",
+      "tokenUsage": "average",
+      "tagline": "OpenAI image generation",
+      "description": "gpt-image-2: OpenAI's current image generation model, billed per token on the API ($5 text in, $8 image in, $30 out per 1M). An image-generation specialist -- it does not chat or drive agent loops.",
+    },
+  ],
+  "superseded": {
+    // The whole GPT-5.4 family is retired (operator decision 2026-08-16). Bare GPT-5.5 was dropped on both surfaces
+    // on 2026-09-23 as superseded by GPT-6 Sol: curation, not retirement, since the API still serves it (ChatGPT and
+    // Codex retire it on 14 Oct 2026), so it is not in `removed` and stale pins repoint to the flagship. GPT-5.5 Pro
+    // followed on 2026-09-24: GPT-6 Astra is a third of its price ($10/$50 against $30/$180), a generation newer, on
+    // the standard API tiers and not capped at 272K, so it supersedes it.
+    //
+    // So: the GPT-5.4 family and GPT-5.5 -> GPT-6 Sol, small tiers -> GPT-6 Luna, and both Pro tiers -> GPT-6 Astra.
+    "gpt-5.4": "gpt-6-sol",
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.4-nano": "gpt-6-luna",
+    "gpt-5.4-pro": "gpt-6-astra",
+    "gpt-5.5": "gpt-6-sol",
+    "gpt-5.5-pro": "gpt-6-astra",
+    // gpt-image-2 is cheaper per token and newer (2026-09-24).
+    "gpt-image-1": "gpt-image-2",
+    // GPT-5.6 (dropped 2026-09-23 on both surfaces): Sol and Terra -> GPT-6 Sol, Luna -> GPT-6 Luna.
+    "gpt-5.6-sol": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.6-luna": "gpt-6-luna",
+  },
+  "removed": [],
+  // Paused rows, kept here in FULL so they come back cleanly. They are not current rows, so they are neither
+  // registered nor shown anywhere, and a pin on one is pruned. This is the reversible cousin of `removed` (a
+  // deliberate pause, not a permanent withdrawal). To re-enable a model, move its row from here back into `models`.
+  "disabled": [
+    // PULLED 2026-07-05 (effort-control research): "gpt-5.3" is not a real API model id -- the Responses API 404s it.
+    // GPT-5.3 shipped as gpt-5.3-chat-latest (non-reasoning, deprecated, SHUTDOWN 2026-08-10, replacement gpt-5.5)
+    // and gpt-5.3-codex. Verified: developers.openai.com/api/docs/models/all + /deprecations (see
+    // planning/models/effort-control-research.md). Do not re-enable; delete outright once no deployed config still
+    // carries the id.
+    //
+    // Pre-5.4: no tool_search/defer_loading, so unlike the current rows it carries no compat, and it never had a
+    // context window on file.
+    {
+      "id": "gpt-5.3",
+      "name": "GPT-5.3",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native" },
+      "effort": {
+        "levels": ["off", "minimal", "low", "medium", "high", "adaptive"],
+        "native": "off",
+        "default": "medium",
+      },
+      "tokenUsage": "average",
+      "tagline": "Earlier GPT-5 series model; tone-focused update",
+      "description": "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
+    },
+  ],
+}

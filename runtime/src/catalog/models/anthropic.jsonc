@@ -1,0 +1,223 @@
+// Anthropic. Opus 5.5 is published at $4/$20 input/output with a 1M-token context. Sonnet 5 is $2/$10. Sonnet 4.6 and
+// Haiku 4.5 use their published values. Fable 5.1 (Mythos-class, the tier above Opus) is published at $10/$50 in/out.
+// Cache reads are 0.1x input EXCEPT Opus 5.5 ($0.20, 0.05x) and Fable 5.1, whose reads Anthropic cut to $0.25
+// (0.025x) at its 1 Sep 2026 release. Every curated Anthropic model uses the one-hour cache policy
+// (params.cache_control, ttl 1h), whose writes are 2x input.
+//
+// ORDER: the recommended Opus 5.5 leads, followed by Fable, Sonnet and Haiku. This is PRESENTATION only;
+// `recommended` owns routing and provider defaults.
+//
+// Anthropic ships two tokenizers, split at Opus 4.7 (everything from 4.7 onward counts the same text roughly 30%
+// higher), so every row names its family explicitly: anthropic-pre-4.7 or anthropic-4.7+. When Anthropic ships
+// another tokenizer change, add a NEW family name rather than editing an existing one.
+{
+  "provider": "anthropic",
+  "models": [
+    // Opus 5.5 replaced Opus 5 on 2026-09-22; the Opus 5 and Opus 4.8 rows were dropped the same day as fully
+    // superseded (curation, not retirement: Anthropic still serves both, so they are not in `removed` and stale pins
+    // repoint to this flagship). Sonnet 5 remains the Anthropic row that can switch thinking off and accept a forced
+    // tool choice. Opus 5.5 shares Fable 5.1's API shape rather than Opus 5's: thinking is always on (no "off", no
+    // "minimal"; {type:"disabled"} and budget mode both 400) and a forced tool choice 400s. Anthropic's API default
+    // effort is medium; the platform floor still starts sessions at high.
+    //
+    // No `fast`: Anthropic's fast mode is a research preview, Claude API only and by access request, and never over a
+    // subscription (OAuth) login, so no instance can reach it (operator ruling, 2026-09-23).
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // $4/$20 in/out; cache reads $0.20 (0.05x); one-hour writes $8 (2x).
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 8 },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // Always-on adaptive thinking: depth via output_config.effort only; "low" minimizes, never disables.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
+      },
+      // Declared deferred tool universe: mechanism detail on CuratedModelCompat.supportsDeferredToolUniverse. Opus
+      // 5.5 is in Anthropic's tool search model table.
+      "compat": { "supportsDeferredToolUniverse": true },
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      "systemRoleMessages": true,
+      // Refuses a FORCED tool choice like Fable 5.1: tool_choice {"type":"any"} and {"type":"tool","name":...} both
+      // 400. It takes tools normally, so this must NEVER be graded tool-use: "unsupported".
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      // "high" like every Opus: the budget picker must rank Sonnet below it.
+      "tokenUsage": "high",
+      "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
+      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
+    },
+    // Fable 5.1 replaced Fable 5.0 on 2026-09-01 (same $10/$50 in/out; cache reads cut to $0.25). It is deliberately
+    // NOT `recommended`: 2.5x Opus 5.5 input/output pricing must not become the silent default. Fable remains
+    // selectable and routable for work that earns it.
+    {
+      "id": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 20 },
+      "tokenizerFamily": "anthropic-4.7+",
+      // Graded for the coding + reasoning capability routes (coder + researcher worker domains). Without this the row
+      // is invisible to curatedModelsForRole -- capability roles do NOT default (only `agentic` does).
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // Always-on adaptive thinking: {type:"disabled"} AND budget mode both 400. Depth via output_config.effort only;
+      // "low" minimizes, never disables.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks — reasoning cannot be switched off.",
+      },
+      // Declared deferred tool universe: mechanism detail on CuratedModelCompat.supportsDeferredToolUniverse.
+      "compat": { "supportsDeferredToolUniverse": true },
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      "systemRoleMessages": true,
+      // 5.1 refuses a FORCED tool choice: tool_choice {"type":"any"} and {"type":"tool","name":...} both return 400.
+      // It takes tools normally and uses them well, so this must NEVER be graded tool-use: "unsupported" -- that
+      // projects compat.supportsTools:false and would strand the most capable row in the catalogue out of every
+      // tool-using route.
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-01",
+      // "high" like Opus: 2.5x Opus 5.5 pricing must never win the budget picker.
+      "tokenUsage": "high",
+      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
+      "description": "Claude Fable 5.1 (1 Sep 2026): Anthropic's most capable model, the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it.",
+    },
+    {
+      "id": "claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // $2/$10 in/out (cacheRead 0.1x, one-hour cacheWrite 2x). Launched as an introductory price through 31 Aug
+      // 2026; Anthropic then made it the standard price and cancelled the scheduled rise to $3/$15.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 4 },
+      "tokenizerFamily": "anthropic-4.7+",
+      // Near-Opus coder and reasoner -- graded for both capability routes (coder + researcher worker domains).
+      // Agentic, mid-tier cost.
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // The one Claude that thinks BY DEFAULT when the param is omitted -- "off" must send an explicit
+      // {type:"disabled"}. First Sonnet with xhigh.
+      "effort": {
+        "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is on by default; off is an explicit opt-out.",
+      },
+      // Declared deferred tool universe. Sonnet 5 appears in neither of Anthropic's feature tables, so this row is on
+      // by measurement rather than by documentation: it took defer_loading and client-side tool_reference exactly as
+      // Opus 5 did in the step 1 probe (.local/next-stage/anthropic-deferred-tools-step1.md).
+      "compat": { "supportsDeferredToolUniverse": true },
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      // 30 Jun 2026: sorts by date in the newest-first picker (below Fable 5.1). The recommended flagship is
+      // whichever row carries recommended: true, not this one.
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "average",
+      "tagline": "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
+      "description": "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
+    },
+    // NO compat.supportsDeferredToolUniverse, deliberately: Haiku rejects client-side tool_reference blocks, which is
+    // also why pi's own defaultSupportsToolReferences excludes it. It keeps today's path.
+    {
+      "id": "claude-haiku-4-5-20251001",
+      "name": "Claude Haiku 4.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 200000,
+      "maxTokens": 64000,
+      "cost": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 2 },
+      "tokenizerFamily": "anthropic-pre-4.7",
+      // The reference non-agentic row: cheap and fast for plain chat and raw passthrough completions (Fold etc.), but
+      // weak in tool-heavy agent loops and deep reasoning -- so NOT agentic. Pickers warn; the implicit routing
+      // default skips it.
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native",
+        "passthrough": "native",
+      },
+      // Legacy budget_tokens thinking only (1024+): no adaptive mode, no output_config.effort (both unsupported on
+      // Haiku 4.5).
+      "effort": {
+        "levels": ["off", "minimal", "low", "medium", "high"],
+        "native": "off",
+        "default": "high",
+        "note": "Budget-based thinking only.",
+      },
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      "releasedAt": "2025-10-15",
+      "tokenUsage": "low",
+      "tagline": "Fastest, cheapest Claude; near-frontier quality",
+      "description": "Haiku 4.5 (15 Oct 2025): around 4-5x faster than Sonnet 4.5 at a fraction of the cost, while reaching about 90% of Sonnet 4.5's agentic-coding quality. 200k-token context, priced $1/$5. Ideal for high-volume, latency-sensitive work.",
+    },
+  ],
+  "superseded": {
+    // Opus line -> Opus 5.5 (Opus 5 and 4.8 dropped 2026-09-22).
+    "claude-opus-4": "claude-opus-5-5",
+    "claude-opus-4-1": "claude-opus-5-5",
+    "claude-opus-4-5": "claude-opus-5-5",
+    "claude-opus-4-6": "claude-opus-5-5",
+    "claude-opus-4-7": "claude-opus-5-5",
+    "claude-opus-4-8": "claude-opus-5-5",
+    "claude-opus-5": "claude-opus-5-5",
+    // Sonnet line -> Sonnet 5 (Sonnet 4.6 paused in `disabled` since 2026-08-09).
+    "claude-sonnet-4": "claude-sonnet-5",
+    "claude-sonnet-4-5": "claude-sonnet-5",
+    "claude-sonnet-4-6": "claude-sonnet-5",
+    // Fable 5.1 replaced Fable 5 on 2026-09-01.
+    "claude-fable-5": "claude-fable-5-1",
+  },
+  "removed": [],
+  // Paused rows, kept here in FULL so they come back cleanly. They are not current rows, so they are neither
+  // registered nor shown anywhere, and a pin on one is pruned. This is the reversible cousin of `removed` (a
+  // deliberate pause, not a permanent withdrawal). To re-enable a model, move its row from here back into `models`.
+  "disabled": [
+    // PULLED 2026-08-09 (operator decision): Sonnet 4.6 is superseded by Sonnet 5 and is no longer suitable for
+    // complex work. Keep the full row here so it remains a reversible catalogue decision, not a provider withdrawal.
+    {
+      "id": "claude-sonnet-4-6",
+      "name": "Claude Sonnet 4.6",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 64000,
+      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 6 },
+      "tokenizerFamily": "anthropic-pre-4.7",
+      // Strong long-horizon coder and reasoner -- graded for both capability routes (coder + researcher worker
+      // domains). Agentic, mid-tier cost.
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // 4.6 generation: adaptive off-unless-set; effort tops at "max", no xhigh.
+      "effort": {
+        "levels": ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
+        "native": "off",
+        "default": "high",
+        "adaptive": true,
+      },
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      "releasedAt": "2026-02-17",
+      "tokenUsage": "average",
+      "tagline": "Flagship-class quality at mid-tier cost",
+      "description": "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context, priced from $3/$15. Often preferred over the previous Opus.",
+    },
+  ],
+}

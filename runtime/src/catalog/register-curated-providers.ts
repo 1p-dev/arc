@@ -23,7 +23,7 @@
 // healed by model-routing-check and the model-fallback chain.
 
 import type { ModelRegistry as PiModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
-import { CURATED, toModelDefinition, type CuratedModel } from "./curated-models.js";
+import { curatedRowsForProvider, toModelDefinition, type CuratedModel } from "./curated-models.js";
 
 type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
 
@@ -40,7 +40,6 @@ interface CuratedRegistryProvider {
   id: string;
   baseUrl: string;
   api: string;
-  rows: readonly CuratedModel[];
   /** Per-provider auth key. Defaults to the inert sentinel (auth via
    *  auth-profiles); cloud-ollama overrides it with its real operator key. */
   apiKey?: string;
@@ -55,19 +54,16 @@ const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
     id: "anthropic",
     baseUrl: "https://api.anthropic.com",
     api: "anthropic-messages",
-    rows: CURATED.anthropic,
   },
   {
     id: "openai",
     baseUrl: "https://api.openai.com/v1",
     api: "openai-responses",
-    rows: CURATED.openai,
   },
   {
     id: "openai-codex",
     baseUrl: "https://chatgpt.com/backend-api",
     api: "openai-codex-responses",
-    rows: CURATED.codex,
   },
 ];
 
@@ -92,13 +88,11 @@ const GOOGLE_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   id: "google",
   baseUrl: "https://generativelanguage.googleapis.com/v1beta",
   api: "google-generative-ai",
-  rows: CURATED.google,
 };
 const CLOUD_OLLAMA_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   id: "cloud-ollama",
   baseUrl: "https://ollama.com",
   api: "ollama",
-  rows: CURATED.cloudOllama,
 };
 // Z.AI (GLM). Gated on a zai credential like google -- with no key a GLM id
 // would resolve via registry.find() and then fail auth, where today it falls
@@ -112,7 +106,6 @@ const ZAI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   id: "zai",
   baseUrl: "https://api.z.ai/api/paas/v4",
   api: "openai-completions",
-  rows: CURATED.zai,
 };
 // xAI (Grok). Like zai, dispatch flows through the bundled xai provider
 // extension (OAuth subscription auth); these connection facts mirror it
@@ -123,7 +116,6 @@ const XAI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   id: "xai",
   baseUrl: "https://api.x.ai/v1",
   api: "openai-completions",
-  rows: CURATED.xai,
 };
 // Moonshot (Kimi open platform). Like zai: the bundled moonshot extension owns
 // real dispatch (CN endpoint selection, thinking payload wrapper, auth via the
@@ -134,7 +126,6 @@ const MOONSHOT_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   id: "moonshot",
   baseUrl: "https://api.moonshot.ai/v1",
   api: "openai-completions",
-  rows: CURATED.moonshot,
 };
 // Kimi (Kimi Code subscription). Dispatch flows through the bundled
 // kimi-coding extension (api.kimi.com/coding, Anthropic Messages, auth via the
@@ -144,7 +135,6 @@ const KIMI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   id: "kimi",
   baseUrl: "https://api.kimi.com/coding/",
   api: "anthropic-messages",
-  rows: CURATED.kimi,
 };
 
 export interface CuratedProviderRegistrationOptions {
@@ -225,7 +215,9 @@ export function registerCuratedProviders(
   }
   for (const provider of providers) {
     try {
-      const models = toRegistryModels(provider.rows);
+      // The provider's rows are read here, at registration, so a registry built
+      // after a catalogue swap registers the catalogue in hand.
+      const models = toRegistryModels(curatedRowsForProvider(provider.id));
       if (models.length === 0) {
         continue;
       }

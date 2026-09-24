@@ -1,0 +1,77 @@
+// Z.AI (GLM family; dispatch via the bundled zai provider extension). The bundled provider extension
+// (runtime/extensions/zai) owns DISPATCH: endpoint selection (Global / CN / Coding-Plan), API-key auth (zai:default),
+// tool-stream wrapping, and the glm-5 forward-compat resolver. These curated rows are the DISPLAY + grading layer:
+// they give the picker Z.AI's CURATED model list and register the ids for registry.find() resolution -- gated on a
+// real zai credential (see register-curated-providers.ts / resolveCuratedProviderGates). easy-models' zai SUPPRESS
+// hook prunes any non-curated id down to exactly this set, the same way xai/google are pruned to their curated
+// subset. New onboarding also derives its seeded rows from this list.
+//
+// IMPORTANT -- two distinct ways to connect Z.AI, by design: the BUILT-IN zai provider (this curated path) shows THIS
+// curated list; a REGULAR OpenAI-compatible custom provider pointed at a z.ai base URL (providers.connect /
+// discovery:true, a different provider id) shows ALL of that endpoint's /models live, NOT this subset (the suppress
+// hook keys on provider==="zai" only, so a custom id is never pruned).
+//
+// Only the GLM-5.3 generation is curated: it superseded every older GLM on 2026-09-24 (see `superseded`). Both 5.3
+// tiers always think, so each row carries its own reasoning_effort ladder.
+{
+  "provider": "zai",
+  "models": [
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1310720,
+      "maxTokens": 131072,
+      "cost": { "input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0 },
+      "tokenizerFamily": "zai",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort maps to reasoning_effort low/high/max (default max).",
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
+      "description": "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 flagship, a large-scale reasoning model for complex software engineering and long-horizon agent tasks. 1.31M-token context, 131k output, reasoning always on with low/high/max effort. $1.40/$4.40 per 1M in/out.",
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1310720,
+      "maxTokens": 131072,
+      "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
+      "tokenizerFamily": "zai",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort maps to reasoning_effort low/high/max (default max).",
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's first natively multimodal GLM-5, at flash price",
+      "description": "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE (18B active) with a 1.31M-token context, 131k output, text+image input and open weights. Beats GLM-5.2 on Z.ai's agentic and coding benchmarks (63.4 vs 46.2 DeepSWE v1.1, 48.8 vs 26.2 AutomationBench) at $0.15/$0.50 per 1M in/out ($0.03 cached). Always thinks.",
+    },
+  ],
+  "superseded": {
+    // 2026-09-24: GLM-5.2 and 5.1 cost what 5.3 costs, so they move to it. GLM-5.3 Flash beats GLM-5.2 on Z.AI's own
+    // agentic and coding benchmarks (63.4 vs 46.2 DeepSWE, 48.8 vs 26.2 AutomationBench) at $0.15/$0.50, so every
+    // older tier priced above it moves there: GLM-5, GLM-5 Turbo and GLM-4.7.
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "glm-5": "glm-5.3-flash",
+    "glm-5-turbo": "glm-5.3-flash",
+    "glm-4.7": "glm-5.3-flash",
+  },
+  "removed": [],
+  "disabled": [],
+}

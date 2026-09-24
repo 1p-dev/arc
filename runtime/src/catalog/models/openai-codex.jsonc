@@ -1,0 +1,169 @@
+// OpenAI Codex (ChatGPT OAuth). contextWindow here is the INPUT window and maxTokens the reserved output. The surface
+// is plan-billed, so every cost is zero.
+//
+// No `gpt-*-codex` coding variants here: they do not resolve for ChatGPT-subscription accounts on this surface (tried
+// 2026-06-12), and gpt-5.3-codex is withdrawn outright (see `removed`). The per-account authority for this surface is
+// GET https://chatgpt.com/backend-api/codex/models?client_version=<x.y.z> (Bearer <ChatGPT OAuth access> +
+// chatgpt-account-id; the client_version query param is REQUIRED -- omitting it is a 400, not an auth failure).
+// Nothing in the runtime queries it yet. Codex's separate Ultra mode is a subagent mode, not a model reasoning
+// effort, and must not appear here.
+//
+// The GPT-6 line replaced GPT-5.6 here on 2026-09-23 (superseded: Sol and Terra -> gpt-6-sol, Luna -> gpt-6-luna),
+// once `providers.probe` confirmed gpt-6-sol and gpt-6-luna serve on mai's ChatGPT account; GPT-6 was rolling out per
+// plan. gpt-6-sol is the codex `recommended` default (operator ruling, 2026-09-23), replacing gpt-5.6-terra
+// (2026-07-12). The coding harness runs `npx -y @agentclientprotocol/codex-acp` (unpinned, so latest: 1.13.1 on
+// 2026-09-23).
+//
+// Window: 872,000 is the GPT-6 input window on this surface. The live /backend-api/codex/models reading on mai
+// (2026-09-23, through the vault credential) gives the GPT-6 line 272k by default and 872k at most; the operator
+// ruled for the maximum on 2026-09-24. It replaced the 372k measured for GPT-5.6 in July. The API serves 1.05M (922k
+// input); ChatGPT serves the GPT-6 line at most 872k. The output reserve is 128k.
+//
+// Every chat row here shares four facts. tokenizerFamily openai-o200k, the same tokenizer as the OpenAI API rows (see
+// openai.jsonc). compat.supportsToolSearch, the same gpt-5.4+ tool_search gate as the API rows (every codex row is
+// gpt-6+); NOTE the codex transport (chatgpt.com backend) has not yet been live-probed with defer_loading -- if the
+// backend rejects it, drop it here first. fast is the priority service tier: every current Codex row serves it as
+// Fast (live /backend-api/codex/models, 2026-09-23). And coding: "native": Codex models are strong coders, so they
+// feed the coding capability route; that is not a coding-only restriction, since agentic stays "native", the general
+// autonomous-work signal.
+//
+// Effort: the floor ladder from GPT-5.5 on this surface was low..xhigh with no "none" (per-account truth: GET
+// /backend-api/codex/models supported_reasoning_levels). Every current row declares low..max.
+{
+  "provider": "openai-codex",
+  "models": [
+    // GPT-6 Astra on the ChatGPT subscription surface (operator request, 2026-09-04: the subscription is what mai
+    // runs on). Deliberately NOT `recommended`: gpt-6-sol is the codex default. This tier burns subscription credit
+    // fastest and its rollout is plan-gated and phased, so it must not become the silent default for every session.
+    //
+    // Evidence is first-party but not live. OpenAI's Help Center puts Astra on Pro, Business and Enterprise plans "in
+    // Chat, ChatGPT Work and Codex as it rolls out", and the Codex changelog adds gpt-6-astra as a configurable model
+    // (same slug as the API, not a -codex variant). The per-account authority, GET /backend-api/codex/models, was not
+    // queried: mai's OAuth profiles are vault-managed and were not resolved for a read-only probe.
+    {
+      "id": "gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      // The API serves 1.05M (922k input); ChatGPT serves the GPT-6 line at most 872k (see the header).
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // Mirrors the API ladder: low through max with no "off", since reasoning cannot be disabled on this model.
+      // `native` is OpenAI's conventional default rather than a documented account default. The Codex changelog
+      // confirms a Fast tier for Astra ("2x speed, increased usage").
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-09-03",
+      "tokenUsage": "high",
+      "tagline": "GPT-6 frontier tier on the ChatGPT subscription",
+      "description": "GPT-6 Astra (3 Sep 2026) on the ChatGPT subscription surface: OpenAI's first GPT-6 model, a generational step above the GPT-5.6 tiers for the hardest reasoning, coding and agentic work. Plan-gated: confirmed for Pro, Business and Enterprise plans, and OpenAI's own pages disagree on Plus. The rollout is phased over days, so an eligible account may not see it immediately. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+    },
+    // GPT-6 Sol and Luna on the ChatGPT subscription (22 Sep 2026). Evidence is first-party but not live: the Codex
+    // changelog and models page, plus the Codex CLI's bundled catalogue (codex-rs/models-manager/models.json), which
+    // lists both at low through max with a medium account default and a Fast tier ("priority", 1.5x speed). Ultra is
+    // a subagent mode, not an effort. Both confirmed serving on mai's ChatGPT account by providers.probe on
+    // 2026-09-23. Window: see the header.
+    {
+      "id": "gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "recommended": true,
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "Workhorse GPT-6 for coding and everyday work",
+      "description": "GPT-6 Sol (22 Sep 2026) on the ChatGPT subscription surface: built for complex coding and agentic workflows, with stronger factual reliability and clearer communication than GPT-5.6 Sol. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, rolling out, and Enterprise administrators must enable it. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "Most efficient GPT-6 for focused, high-volume work",
+      "description": "GPT-6 Luna (22 Sep 2026) on the ChatGPT subscription surface: OpenAI's most efficient model for focused, high-volume tasks, including summarisation, extraction and focused coding. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, and in the desktop app for Free and Go. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+    },
+    // Image-generation specialist on the ChatGPT subscription. Display-only in the same way as openai/gpt-image-2 (no
+    // `api`/`cost`, `chat: "unsupported"`), so it reaches the Images selector without ever entering chat dispatch.
+    //
+    // This is the SAME model the paid Images API serves, reached down a different road: the codex image adapter
+    // spends the connected ChatGPT plan's quota via OAuth, where the `openai` row spends API credits. Surfaced here
+    // so connecting ChatGPT alone makes the provider image-capable. Verified live 2026-08-13.
+    {
+      "id": "gpt-image-2",
+      "name": "GPT Image 2",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "tokenizerFamily": "openai-codex",
+      "capabilities": { "agentic": "limited", "image": "native", "chat": "unsupported", "tool-use": "unsupported" },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "releasedAt": "2026-04-21",
+      "tokenUsage": "average",
+      "tagline": "ChatGPT-subscription image generation",
+      "description": "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
+    },
+  ],
+  "superseded": {
+    // ChatGPT subscription: the same moves as on the OpenAI API surface.
+    "gpt-5.4": "gpt-6-sol",
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.5": "gpt-6-sol",
+    "gpt-5.6-sol": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.6-luna": "gpt-6-luna",
+  },
+  "removed": [
+    // OpenAI withdrew GPT-5.3 Codex; it no longer resolves on a Codex/ChatGPT subscription. (Legacy
+    // `gpt-5.3-codex-spark` etc. are handled by ordinary curated-list staleness, not this list.) `anyProvider` keeps
+    // the match this entry had before the catalogue was split per provider: the bare id, and this id under any
+    // provider.
+    { "idPattern": "gpt-5[.-]3-codex", "flags": "i", "anyProvider": true },
+    // gpt-5.5-codex / gpt-5.4-codex were briefly curated (2026-06-12) but do NOT resolve for ChatGPT-subscription
+    // accounts on the Codex surface. The inject step had already written them into deployed configs; this strips
+    // those rows (and any pins) at boot. `anyProvider` as above.
+    { "idPattern": "gpt-5[.-][45]-codex", "flags": "i", "anyProvider": true },
+  ],
+  "disabled": [],
+}
