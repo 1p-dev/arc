@@ -9,12 +9,18 @@
 // (scripts/models-catalogue/*.mjs), which is why it imports nothing but Node
 // built-ins and uses only type syntax Node can strip.
 //
+// The runtime does not read those files: it reads their published bytes from
+// bundled-catalogue.generated.ts, which lock.mjs --write generates from them
+// (see "The bundled module" below), so every build carries the catalogue.
+//
 // STRICT BY DESIGN: a field this runtime does not know is refused, so a hosted
 // file can never carry a fact the runtime would silently ignore. A row that
 // needs a newer runtime says so in `minRuntimeVersion`, and an older runtime
 // drops that row BEFORE validation instead of refusing the whole file.
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 // ── Vocabulary ──────────────────────────────────────────────────────────────
 
@@ -1340,4 +1346,119 @@ export function revisionLockText(lock: RevisionLock): string {
     "}",
     "",
   ].join("\n");
+}
+
+// ── The bundled module ──────────────────────────────────────────────────────
+// The runtime reads the catalogue it ships from a generated TypeScript module
+// holding the published bytes, never from the JSONC files at run time. A file
+// beside the code exists only where a build step copied it, and a bundle can
+// be made without that step (a test's own tsdown build, an extension's bundle,
+// a standalone script); compiled-in bytes travel with the code. The JSONC stays
+// the only thing anyone edits: `lock.mjs --write` regenerates the module, and
+// the sync test, the publish gate and the build's validation step fail when it
+// is not what the JSONC generates.
+
+/** The generated module's name, beside the `models/` source directory. */
+export const BUNDLED_CATALOGUE_MODULE_FILE = "bundled-catalogue.generated.ts";
+
+/** The public key's name, beside the `models/` source directory. */
+export const CATALOGUE_PUBLIC_KEY_FILE = "public-key.pem";
+
+/** The command that regenerates the bundled module, run from runtime/. */
+export const REGENERATE_BUNDLED_CATALOGUE = "node scripts/models-catalogue/lock.mjs src/catalog/models --write";
+
+/** Where a source directory's generated module lives: beside the directory. */
+export function bundledCatalogueModulePath(sourceDir: string): string {
+  return join(dirname(resolve(sourceDir)), BUNDLED_CATALOGUE_MODULE_FILE);
+}
+
+/** Where a source directory's public key lives: beside the directory. */
+export function cataloguePublicKeySourcePath(sourceDir: string): string {
+  return join(dirname(resolve(sourceDir)), CATALOGUE_PUBLIC_KEY_FILE);
+}
+
+/** Reads a catalogue source directory: its index and the parsed provider files it names. */
+export function readCatalogueSourceDir(dir: string): FormatResult<{ index: IndexSource; files: Map<string, unknown> }> {
+  const index = readIndexSource(parseJsonc(readFileSync(join(dir, "index.jsonc"), "utf8")));
+  if (!index.ok) {
+    return { ok: false, errors: index.errors.map((error) => `${dir}: ${error}`) };
+  }
+  const files = new Map<string, unknown>();
+  for (const provider of index.value.providers) {
+    files.set(provider, parseJsonc(readFileSync(join(dir, `${provider}.jsonc`), "utf8")));
+  }
+  return { ok: true, value: { index: index.value, files } };
+}
+
+/**
+ * `text` as a template literal holding exactly its characters. A template
+ * literal, not a quoted string, because the formatter leaves its contents
+ * alone (a quoted string full of double quotes is requoted), so the generated
+ * module is already formatted and stays byte for byte what this writes.
+ */
+function templateLiteral(text: string): string {
+  return `\`${text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")}\``;
+}
+
+/** A provider id as an object key: bare when it is an identifier, quoted otherwise (as the formatter writes it). */
+function objectKey(id: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(id) ? id : JSON.stringify(id);
+}
+
+/** The generated module's text for a published catalogue and the public key. */
+export function bundledCatalogueModuleText(published: PublishedCatalogue, publicKeyPem: string): string {
+  return [
+    "// GENERATED FILE. DO NOT EDIT.",
+    "//",
+    "// The model catalogue this build ships, as its published bytes: the index, each",
+    "// provider file, and the public key a downloaded catalogue must be signed with.",
+    "// It is generated from the JSONC in src/catalog/models/ and src/catalog/public-key.pem.",
+    "// Edit those, then regenerate this file from runtime/ with",
+    "//",
+    `//   ${REGENERATE_BUNDLED_CATALOGUE}`,
+    "//",
+    "// The sync test, the publish gate and the build fail when it is out of date.",
+    "",
+    `export const BUNDLED_CATALOGUE_INDEX_BYTES = ${templateLiteral(published.indexBytes)};`,
+    "",
+    "export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> = {",
+    ...published.providers.map((provider) => `  ${objectKey(provider.id)}: ${templateLiteral(provider.bytes)},`),
+    "};",
+    "",
+    `export const BUNDLED_CATALOGUE_PUBLIC_KEY_PEM = ${templateLiteral(publicKeyPem)};`,
+    "",
+  ].join("\n");
+}
+
+/** The generated module's text for a source directory: what `lock.mjs --write` writes. */
+export function generateBundledCatalogueModule(sourceDir: string): FormatResult<string> {
+  const sources = readCatalogueSourceDir(sourceDir);
+  if (!sources.ok) {
+    return sources;
+  }
+  const published = buildPublishedCatalogue(sources.value.index, sources.value.files);
+  const publicKeyPem = readFileSync(cataloguePublicKeySourcePath(sourceDir), "utf8");
+  return { ok: true, value: bundledCatalogueModuleText(published, publicKeyPem) };
+}
+
+/** Problems when a source directory's generated module is missing or is not what its JSONC generates. */
+export function checkBundledCatalogueModule(sourceDir: string): string[] {
+  const expected = generateBundledCatalogueModule(sourceDir);
+  if (!expected.ok) {
+    return expected.errors;
+  }
+  const file = bundledCatalogueModulePath(sourceDir);
+  let actual: string | undefined;
+  try {
+    actual = readFileSync(file, "utf8");
+  } catch {
+    actual = undefined;
+  }
+  if (actual === expected.value) {
+    return [];
+  }
+  return [
+    `${file} ${actual === undefined ? "is missing" : "is out of date: it is not what the JSONC generates"}. ` +
+      `Regenerate it from runtime/ with \`${REGENERATE_BUNDLED_CATALOGUE}\` (after raising the revision, if the content changed).`,
+  ];
 }

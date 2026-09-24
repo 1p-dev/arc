@@ -4,12 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { copyCatalogueSources } from "../../test/helpers/catalogue-source.js";
 import { parseJsonc } from "./catalogue-format.js";
-import { bundledCatalogueDir } from "./catalogue-holder.js";
+import { catalogueSourceDir } from "./catalogue-holder.js";
 
 // The publish gate runs as the workflow runs it: plain `node` on the .mjs,
 // which imports catalogue-format.ts through Node's own type stripping.
-const RUNTIME_ROOT = path.resolve(bundledCatalogueDir(), "..", "..", "..");
+const RUNTIME_ROOT = path.resolve(catalogueSourceDir(), "..", "..", "..");
 const CHECK = path.join(RUNTIME_ROOT, "scripts", "models-catalogue", "check.mjs");
 const SIGN = path.join(RUNTIME_ROOT, "scripts", "models-catalogue", "sign.mjs");
 const LOCK = path.join(RUNTIME_ROOT, "scripts", "models-catalogue", "lock.mjs");
@@ -31,14 +32,11 @@ function runCheck(...args: string[]): { status: number; output: string } {
   }
 }
 
-/** A writable copy of the catalogue source directory. */
+/** A writable copy of the catalogue source directory, with the public key and the generated module beside it. */
 function copySources(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "models-gate-"));
-  temps.push(dir);
-  for (const name of fs.readdirSync(bundledCatalogueDir())) {
-    fs.copyFileSync(path.join(bundledCatalogueDir(), name), path.join(dir, name));
-  }
-  return dir;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "models-gate-"));
+  temps.push(root);
+  return copyCatalogueSources(root);
 }
 
 function readJsonc(file: string): Record<string, unknown> {
@@ -69,7 +67,7 @@ function legacyPublished(dir: string, revision: number): string {
 
 describe("the models-publish gate (check.mjs)", () => {
   it("passes the catalogue in the repository", () => {
-    const result = runCheck(bundledCatalogueDir());
+    const result = runCheck(catalogueSourceDir());
     expect(result.output).toContain("models (");
     expect(result.status).toBe(0);
   });
@@ -251,7 +249,7 @@ describe("the gate against a published per-provider catalogue", () => {
     temps.push(work);
     const publicKey = path.join(work, "public-key.pem");
     fs.writeFileSync(publicKey, keys.publicKey.export({ type: "spki", format: "pem" }));
-    execFileSync(process.execPath, [SIGN, bundledCatalogueDir(), path.join(work, "site")], {
+    execFileSync(process.execPath, [SIGN, catalogueSourceDir(), path.join(work, "site")], {
       env: {
         ...process.env,
         MODELS_CATALOGUE_SIGNING_KEY: keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),

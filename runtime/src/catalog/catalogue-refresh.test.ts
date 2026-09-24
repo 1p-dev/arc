@@ -16,7 +16,7 @@ import {
 import { buildPublishedCatalogue, canonicalJson, type IndexSource } from "./catalogue-format.js";
 import {
   bundledCatalogue,
-  bundledCatalogueDir,
+  catalogueSourceDir,
   currentCatalogue,
   readCatalogueSources,
   replaceCatalogue,
@@ -37,7 +37,7 @@ const INDEX_URL = "https://catalogue.test/models/index.json";
 type Sources = { index: IndexSource; files: Map<string, unknown> };
 
 function sourcesAt(revision: number): Sources {
-  const sources = readCatalogueSources(bundledCatalogueDir());
+  const sources = readCatalogueSources(catalogueSourceDir());
   return { ...sources, index: { ...sources.index, revision } };
 }
 

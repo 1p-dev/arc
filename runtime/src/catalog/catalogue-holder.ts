@@ -2,20 +2,24 @@
 //
 // Every model fact the runtime reads comes from the snapshot held here:
 // curated-models.ts projects it, and nothing keeps its own copy. The holder
-// starts on the catalogue bundled with this build (models/*.jsonc, shipped to
-// dist/catalog/models by scripts/copy-models-catalogue.ts) and is swapped whole
-// when a newer verified catalogue is accepted. A swap is one assignment, so a
-// reader sees either the old catalogue or the new one, never a mixture.
+// starts on the catalogue bundled with this build and is swapped whole when a
+// newer verified catalogue is accepted. A swap is one assignment, so a reader
+// sees either the old catalogue or the new one, never a mixture.
 //
-// The holder lives on globalThis rather than in a module variable, so that a
-// second copy of this module (the plugin SDK is reachable under two package
-// names) still reads and swaps the same catalogue.
+// The bundled catalogue is compiled in: bundled-catalogue.generated.ts holds
+// the published bytes of models/*.jsonc (lock.mjs --write generates it), so a
+// build carries it however it was made, with no file to find at run time.
+//
+// The holder, the bundled snapshot included, lives on globalThis rather than
+// in a module variable, so every copy of this module in a process (the plugin
+// SDK is reachable under two package names; a bundle can carry its own copy)
+// reads and swaps the same catalogue. The first copy to read it builds the
+// bundled snapshot; every later copy, and every swap, is shared.
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
 import { VERSION } from "../version.js";
+import { BUNDLED_CATALOGUE_INDEX_BYTES, BUNDLED_CATALOGUE_PROVIDER_BYTES } from "./bundled-catalogue.generated.js";
 import {
   buildPublishedCatalogue,
   checkCatalogueRules,
@@ -24,12 +28,12 @@ import {
   type CatalogueRow,
   type FormatResult,
   type IndexSource,
-  parseJsonc,
   type ProviderAccount,
   type ProviderFile,
   type PublishedIndex,
-  readIndexSource,
+  readCatalogueSourceDir,
   readProviderFile,
+  readPublishedIndex,
   type RemovedEntry,
   sha256Hex,
 } from "./catalogue-format.js";
@@ -156,55 +160,27 @@ export function buildCatalogueSnapshot(params: {
 const MODULE_PATH = path.normalize(fileURLToPath(import.meta.url));
 const RUNNING_FROM_SOURCE = MODULE_PATH.includes(`${path.sep}src${path.sep}catalog${path.sep}`);
 
-/** Where a built runtime keeps what this directory ships (scripts/copy-models-catalogue.ts writes it there). */
-export function catalogueDistRoot(packageRoot: string): string {
-  return path.join(packageRoot, "dist", "catalog");
-}
-
-/** Where a built runtime keeps its catalogue files. */
-export function catalogueDistDir(packageRoot: string): string {
-  return path.join(catalogueDistRoot(packageRoot), "models");
-}
-
-/** A file this build ships beside the catalogue code: in src/catalog from source, dist/catalog when built. */
-function bundledCataloguePath(name: string): string {
-  if (RUNNING_FROM_SOURCE) {
-    return path.join(path.dirname(MODULE_PATH), name);
-  }
-  const root = resolveEasyPackageRootSync({ moduleUrl: import.meta.url, argv1: process.argv[1], cwd: process.cwd() });
-  if (!root) {
+/**
+ * The JSONC source directory, src/catalog/models, for tests and scripts in a
+ * source checkout. A built runtime never reads it: its catalogue is compiled
+ * in (bundledCatalogue).
+ */
+export function catalogueSourceDir(): string {
+  if (!RUNNING_FROM_SOURCE) {
     throw new Error(
-      "model catalogue: the runtime package root cannot be found, so the bundled catalogue cannot be read",
+      "model catalogue: the JSONC source directory exists only in a source checkout; a built runtime reads the compiled-in catalogue",
     );
   }
-  return path.join(catalogueDistRoot(root), name);
-}
-
-/** Where this build's catalogue files are: beside this module from source, `dist/catalog/models` when built. */
-export function bundledCatalogueDir(): string {
-  return bundledCataloguePath("models");
-}
-
-/**
- * The Ed25519 public key a downloaded catalogue index must be signed with.
- * scripts/models-catalogue/sign.mjs refuses to publish with a key that does
- * not match it.
- */
-export function bundledCataloguePublicKeyPath(): string {
-  return bundledCataloguePath("public-key.pem");
+  return path.join(path.dirname(MODULE_PATH), "models");
 }
 
 /** Reads and parses a catalogue source directory: `index.jsonc` and the provider files it names. */
 export function readCatalogueSources(dir: string): { index: IndexSource; files: Map<string, unknown> } {
-  const index = readIndexSource(parseJsonc(fs.readFileSync(path.join(dir, "index.jsonc"), "utf8")));
-  if (!index.ok) {
-    throw new Error(`model catalogue ${dir}: ${index.errors.join("; ")}`);
+  const sources = readCatalogueSourceDir(dir);
+  if (!sources.ok) {
+    throw new Error(`model catalogue ${dir}: ${sources.errors.join("; ")}`);
   }
-  const files = new Map<string, unknown>();
-  for (const provider of index.value.providers) {
-    files.set(provider, parseJsonc(fs.readFileSync(path.join(dir, `${provider}.jsonc`), "utf8")));
-  }
-  return { index: index.value, files };
+  return sources.value;
 }
 
 /** Loads a catalogue source directory into a snapshot. Throws when it is not valid. */
@@ -227,24 +203,52 @@ export function loadCatalogueSources(
   return snapshot.value;
 }
 
-let bundled: CatalogueSnapshot | undefined;
-
-/** This build's own catalogue. A bundled catalogue that does not validate is a build defect, so it throws. */
-export function bundledCatalogue(): CatalogueSnapshot {
-  bundled ??= loadCatalogueSources(bundledCatalogueDir(), { origin: "bundled" });
-  return bundled;
+/** Builds the compiled-in catalogue. It is this build's own, so one that does not validate is a build defect: it throws. */
+function loadBundledCatalogue(): CatalogueSnapshot {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(BUNDLED_CATALOGUE_INDEX_BYTES);
+  } catch (err) {
+    throw new Error(`model catalogue: the bundled index is not valid JSON: ${String(err)}`, { cause: err });
+  }
+  const index = readPublishedIndex(raw);
+  if (!index.ok) {
+    throw new Error(`model catalogue: the bundled index is not valid: ${index.errors.join("; ")}`);
+  }
+  const snapshot = buildCatalogueSnapshot({
+    index: index.value,
+    indexBytes: BUNDLED_CATALOGUE_INDEX_BYTES,
+    files: new Map(Object.entries(BUNDLED_CATALOGUE_PROVIDER_BYTES)),
+    origin: "bundled",
+  });
+  if (!snapshot.ok) {
+    throw new Error(`model catalogue: the bundled catalogue is not valid:\n${snapshot.errors.join("\n")}`);
+  }
+  return snapshot.value;
 }
 
 // ── The holder ──────────────────────────────────────────────────────────────
 
 const HOLDER_KEY = Symbol.for("easy.model-catalogue.holder");
 
-type Holder = { snapshot: CatalogueSnapshot | undefined };
+/** The process-wide holder: the catalogue in hand, and the bundled one it starts on. */
+type Holder = { snapshot: CatalogueSnapshot | undefined; bundled?: CatalogueSnapshot };
 
 function holder(): Holder {
   const scope = globalThis as typeof globalThis & { [HOLDER_KEY]?: Holder };
   scope[HOLDER_KEY] ??= { snapshot: undefined };
   return scope[HOLDER_KEY];
+}
+
+/**
+ * This build's own catalogue, built once per process from the compiled-in
+ * bytes. Every copy of this module shares it, so the revision floor and the
+ * "byte-identical to this build's index" trust are the same for all of them.
+ */
+export function bundledCatalogue(): CatalogueSnapshot {
+  const h = holder();
+  h.bundled ??= loadBundledCatalogue();
+  return h.bundled;
 }
 
 /** The catalogue in hand. The first read loads the bundled catalogue. */

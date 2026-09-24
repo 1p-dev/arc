@@ -15,8 +15,8 @@
 //
 // Trust. The index is trusted when its signature verifies against the public
 // key this build ships, or when it is byte-identical to this build's own
-// bundled index (the seed, which a build cannot sign: the signing key never
-// leaves CI). Each provider file is trusted only when its sha256 matches the
+// bundled index, the compiled-in bytes of bundled-catalogue.generated.ts (the
+// seed, which a build cannot sign: the signing key never leaves CI). Each provider file is trusted only when its sha256 matches the
 // trusted index. Anything else is refused whole.
 
 import { createPublicKey, type KeyObject, verify } from "node:crypto";
@@ -24,11 +24,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
 import { uniqueTempPath } from "../infra/atomic-write.js";
+import { BUNDLED_CATALOGUE_PUBLIC_KEY_PEM } from "./bundled-catalogue.generated.js";
 import { type FormatResult, readPublishedIndex } from "./catalogue-format.js";
 import {
   buildCatalogueSnapshot,
   bundledCatalogue,
-  bundledCataloguePublicKeyPath,
   type CatalogueSnapshot,
   replaceCatalogue,
 } from "./catalogue-holder.js";
@@ -49,9 +49,12 @@ export function catalogueCacheDir(env: NodeJS.ProcessEnv = process.env): string 
 
 let publicKey: KeyObject | undefined;
 
-/** The Ed25519 public key this build ships (read once). */
+/**
+ * The Ed25519 public key this build ships, compiled in from
+ * src/catalog/public-key.pem (the key sign.mjs refuses to publish without).
+ */
 export function cataloguePublicKey(): KeyObject {
-  publicKey ??= createPublicKey(fs.readFileSync(bundledCataloguePublicKeyPath(), "utf8"));
+  publicKey ??= createPublicKey(BUNDLED_CATALOGUE_PUBLIC_KEY_PEM);
   return publicKey;
 }
 

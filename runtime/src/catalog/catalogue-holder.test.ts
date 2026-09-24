@@ -1,17 +1,28 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { copyModelsCatalogue, getModelsCatalogueAssetPaths } from "../../scripts/copy-models-catalogue.js";
-import { buildPublishedCatalogue } from "./catalogue-format.js";
+import { checkModelsCatalogue } from "../../scripts/check-models-catalogue.js";
+import { copyCatalogueSources } from "../../test/helpers/catalogue-source.js";
+import {
+  BUNDLED_CATALOGUE_INDEX_BYTES,
+  BUNDLED_CATALOGUE_PROVIDER_BYTES,
+  BUNDLED_CATALOGUE_PUBLIC_KEY_PEM,
+} from "./bundled-catalogue.generated.js";
+import {
+  bundledCatalogueModulePath,
+  bundledCatalogueModuleText,
+  buildPublishedCatalogue,
+  cataloguePublicKeySourcePath,
+  checkBundledCatalogueModule,
+} from "./catalogue-format.js";
 import {
   buildCatalogueSnapshot,
   bundledCatalogue,
-  bundledCatalogueDir,
-  bundledCataloguePublicKeyPath,
-  catalogueDistDir,
-  catalogueDistRoot,
+  catalogueSourceDir,
   currentCatalogue,
+  loadCatalogueSources,
   readCatalogueSources,
   replaceCatalogue,
 } from "./catalogue-holder.js";
@@ -30,7 +41,7 @@ import {
  * valid).
  */
 function catalogueWithoutOneRow() {
-  const { index, files } = readCatalogueSources(bundledCatalogueDir());
+  const { index, files } = readCatalogueSources(catalogueSourceDir());
   for (const provider of index.providers) {
     const file = files.get(provider) as {
       models: Array<{ id: string; recommended?: boolean }>;
@@ -108,56 +119,161 @@ describe("the catalogue holder", () => {
   });
 });
 
-describe("the build step that ships the catalogue", () => {
-  const runtimeRoot = path.resolve(bundledCatalogueDir(), "..", "..", "..");
-
-  it("ships the index, every provider file it names and the public key, to the dist paths the loader reads", () => {
-    const paths = getModelsCatalogueAssetPaths(runtimeRoot);
-    const catalogueFiles = paths.filter((entry) => entry.source.endsWith(".jsonc"));
-    expect(catalogueFiles.map((entry) => path.basename(entry.source, ".jsonc"))).toEqual([
-      "index",
-      ...bundledCatalogue().providers.map((provider) => provider.id),
-    ]);
-    for (const entry of catalogueFiles) {
-      expect(path.dirname(entry.destination)).toBe(catalogueDistDir(runtimeRoot));
+describe("the compiled-in catalogue", () => {
+  it("is byte for byte what the JSONC publishes, with the public key", () => {
+    const { index, files } = readCatalogueSources(catalogueSourceDir());
+    const published = buildPublishedCatalogue(index, files);
+    expect(BUNDLED_CATALOGUE_INDEX_BYTES).toBe(published.indexBytes);
+    expect(Object.keys(BUNDLED_CATALOGUE_PROVIDER_BYTES)).toEqual(published.providers.map((provider) => provider.id));
+    for (const provider of published.providers) {
+      expect(BUNDLED_CATALOGUE_PROVIDER_BYTES[provider.id], provider.id).toBe(provider.bytes);
     }
-    expect(paths.filter((entry) => !entry.source.endsWith(".jsonc"))).toEqual([
+    expect(BUNDLED_CATALOGUE_PUBLIC_KEY_PEM).toBe(
+      fs.readFileSync(cataloguePublicKeySourcePath(catalogueSourceDir()), "utf8"),
+    );
+    // ... and the file is exactly what `lock.mjs --write` writes, header included.
+    expect(fs.readFileSync(bundledCatalogueModulePath(catalogueSourceDir()), "utf8")).toBe(
+      bundledCatalogueModuleText(published, BUNDLED_CATALOGUE_PUBLIC_KEY_PEM),
+    );
+    expect(checkBundledCatalogueModule(catalogueSourceDir())).toEqual([]);
+  });
+
+  it("is the catalogue the holder starts on, equal to loading the JSONC", () => {
+    const fromSource = loadCatalogueSources(catalogueSourceDir());
+    expect(bundledCatalogue().origin).toBe("bundled");
+    expect(bundledCatalogue().indexBytes).toBe(fromSource.indexBytes);
+    expect(bundledCatalogue().providers.map((provider) => [provider.id, provider.sha256, provider.models])).toEqual(
+      fromSource.providers.map((provider) => [provider.id, provider.sha256, provider.models]),
+    );
+  });
+
+  it("keeps template-literal specials exact", async () => {
+    // The module holds the bytes in template literals, so a backslash, a
+    // backtick or a `${` in a tagline must come back unchanged.
+    const tricky = 'a \\ backslash, a ` backtick, a ${not} substitution and "quotes"';
+    const text = bundledCatalogueModuleText(
       {
-        source: bundledCataloguePublicKeyPath(),
-        destination: path.join(catalogueDistRoot(runtimeRoot), "public-key.pem"),
+        index: { schemaVersion: 1, revision: 1, news: tricky, providers: [] },
+        indexBytes: tricky,
+        providers: [{ id: "a-provider", bytes: tricky, sha256: "", url: "" }],
       },
-    ]);
-    for (const entry of paths) {
-      expect(fs.existsSync(entry.source), entry.source).toBe(true);
+      tricky,
+    );
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "models-module-"));
+    try {
+      const file = path.join(dir, "bundled-catalogue.generated.ts");
+      fs.writeFileSync(file, text);
+      const loaded = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as Record<string, unknown>;
+      expect({ ...loaded }).toEqual({
+        BUNDLED_CATALOGUE_INDEX_BYTES: tricky,
+        BUNDLED_CATALOGUE_PROVIDER_BYTES: { "a-provider": tricky },
+        BUNDLED_CATALOGUE_PUBLIC_KEY_PEM: tricky,
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the build step that checks the catalogue", () => {
+  const temps: string[] = [];
+  afterEach(() => {
+    for (const dir of temps.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("copies into dist, clearing a provider file the source no longer has", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "models-copy-"));
+  /** A runtime root holding a copy of the catalogue source layout under src/catalog. */
+  function runtimeRootCopy(): { root: string; models: string } {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "models-build-check-"));
+    temps.push(root);
+    return { root, models: copyCatalogueSources(path.join(root, "src", "catalog")) };
+  }
+
+  it("passes the repository's catalogue, and copies nothing", () => {
+    const runtimeRoot = path.resolve(catalogueSourceDir(), "..", "..", "..");
+    expect(checkModelsCatalogue(runtimeRoot)).toEqual([]);
+    const { root } = runtimeRootCopy();
+    expect(checkModelsCatalogue(root)).toEqual([]);
+    expect(fs.existsSync(path.join(root, "dist"))).toBe(false);
+  });
+
+  it("fails loudly on a JSONC edit committed without regenerating the module", () => {
+    const { root, models } = runtimeRootCopy();
+    const file = path.join(models, "fal.jsonc");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('"tagline": "', '"tagline": "Edited. '));
+    const problems = checkModelsCatalogue(root);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("bundled-catalogue.generated.ts is out of date");
+    expect(problems[0]).toContain("node scripts/models-catalogue/lock.mjs src/catalog/models --write");
+  });
+
+  it("fails on a missing module and on JSONC that does not validate", () => {
+    const { root, models } = runtimeRootCopy();
+    fs.rmSync(bundledCatalogueModulePath(models));
+    expect(checkModelsCatalogue(root)).toEqual([expect.stringContaining("bundled-catalogue.generated.ts is missing")]);
+    fs.writeFileSync(path.join(models, "index.jsonc"), "{}");
+    expect(checkModelsCatalogue(root)).toEqual([expect.stringContaining("index")]);
+  });
+});
+
+describe("one catalogue per process", () => {
+  // A second copy of a module: the same file under a distinct query string is
+  // a separate module instance, with its own module-level variables, as a
+  // bundle carrying its own copy of the catalogue code would be.
+  async function secondCopy<T>(specifier: string): Promise<T> {
+    return (await import(/* @vite-ignore */ `${specifier}?copy=${Math.random().toString(36).slice(2)}`)) as T;
+  }
+
+  it("shares one holder between two copies of the holder module, and a swap through one is seen through the other", async () => {
+    const other = await secondCopy<typeof import("./catalogue-holder.js")>("./catalogue-holder.js");
+    expect(other.replaceCatalogue).not.toBe(replaceCatalogue);
+    expect(other.currentCatalogue()).toBe(currentCatalogue());
+    expect(other.bundledCatalogue()).toBe(bundledCatalogue());
+
+    const { snapshot } = catalogueWithoutOneRow();
+    other.replaceCatalogue(snapshot);
+    expect(currentCatalogue()).toBe(snapshot);
+    replaceCatalogue(bundledCatalogue());
+    expect(other.currentCatalogue()).toBe(bundledCatalogue());
+  });
+
+  it("confirms the cache once per process, whichever copy asks", async () => {
+    const confirmedKey = Symbol.for("easy.model-catalogue.cache-confirmed");
+    const scope = globalThis as Record<PropertyKey, unknown>;
+    const before = scope[confirmedKey];
+    scope[confirmedKey] = true;
     try {
-      const source = path.join(root, "src", "catalog", "models");
-      fs.mkdirSync(source, { recursive: true });
-      for (const name of fs.readdirSync(bundledCatalogueDir())) {
-        fs.copyFileSync(path.join(bundledCatalogueDir(), name), path.join(source, name));
-      }
-      fs.copyFileSync(bundledCataloguePublicKeyPath(), path.join(root, "src", "catalog", "public-key.pem"));
-      fs.mkdirSync(catalogueDistDir(root), { recursive: true });
-      fs.writeFileSync(path.join(catalogueDistDir(root), "retired-provider.jsonc"), "{}");
-
-      const copied = await copyModelsCatalogue(root);
-
-      expect(copied).toBe(bundledCatalogue().providers.length + 2);
-      // The index and the provider files ship; the revision lock is a source-side check and does not.
-      expect(fs.readdirSync(catalogueDistDir(root)).toSorted()).toEqual(
-        ["index", ...bundledCatalogue().providers.map((provider) => provider.id)]
-          .map((name) => `${name}.jsonc`)
-          .toSorted(),
-      );
-      expect(fs.readFileSync(path.join(catalogueDistRoot(root), "public-key.pem"), "utf8")).toBe(
-        fs.readFileSync(bundledCataloguePublicKeyPath(), "utf8"),
-      );
+      const cache = await secondCopy<typeof import("./catalogue-cache.js")>("./catalogue-cache.js");
+      const log = { info: () => {}, warn: () => {} };
+      // The flag another copy set is honoured: no second confirm.
+      expect(cache.confirmCatalogueCacheOnce(log)).toBeUndefined();
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      if (before === undefined) {
+        delete scope[confirmedKey];
+      } else {
+        scope[confirmedKey] = before;
+      }
+    }
+  });
+
+  it("starts one refresher per process, whichever copy asks", async () => {
+    const refresh = await import("./catalogue-refresh.js");
+    const other = await secondCopy<typeof import("./catalogue-refresh.js")>("./catalogue-refresh.js");
+    // The started guard is process-wide: a refresher one copy started is the
+    // one every other copy returns, so none starts a second.
+    const slot = (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.model-catalogue.refresher")] as {
+      refresher: unknown;
+    };
+    const running = { stop: () => {}, checkNow: async () => ({ outcome: "not-modified" as const }) };
+    const previous = slot.refresher;
+    slot.refresher = running;
+    try {
+      const log = { info: () => {}, warn: () => {} };
+      expect(refresh.startModelCatalogueRefreshOnce(log, () => {})).toBe(running);
+      expect(other.startModelCatalogueRefreshOnce(log, () => {})).toBe(running);
+    } finally {
+      slot.refresher = previous;
     }
   });
 });

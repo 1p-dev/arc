@@ -7,7 +7,7 @@ import { buildPublishedCatalogue } from "./catalogue-format.js";
 import {
   buildCatalogueSnapshot,
   bundledCatalogue,
-  bundledCatalogueDir,
+  catalogueSourceDir,
   readCatalogueSources,
   replaceCatalogue,
 } from "./catalogue-holder.js";
@@ -518,7 +518,7 @@ describe("checkAndFixModelRouting", () => {
     // a refresh swaps one; the scan reads it when it runs.
     const SUPERSEDED_ID = "retired-superseded";
     function catalogueWhereEveryProviderSupersedesOne() {
-      const { index, files } = readCatalogueSources(bundledCatalogueDir());
+      const { index, files } = readCatalogueSources(catalogueSourceDir());
       for (const provider of index.providers) {
         const file = files.get(provider) as { models: Array<{ id: string }>; superseded: Record<string, string> };
         files.set(provider, { ...file, superseded: { ...file.superseded, [SUPERSEDED_ID]: flagshipOf(provider) } });
@@ -582,7 +582,7 @@ describe("checkAndFixModelRouting", () => {
       writeConfig({ agents: { defaults: { model: { primary: row.ref } } } });
       expect((await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() })).edits).toEqual([]);
 
-      const { index, files } = readCatalogueSources(bundledCatalogueDir());
+      const { index, files } = readCatalogueSources(catalogueSourceDir());
       const file = files.get(row.provider) as { models: Array<{ id: string }>; superseded: Record<string, string> };
       files.set(row.provider, {
         ...file,

@@ -18,7 +18,7 @@ import { buildPublishedCatalogue, canonicalJson, type IndexSource } from "./cata
 import {
   buildCatalogueSnapshot,
   bundledCatalogue,
-  bundledCatalogueDir,
+  catalogueSourceDir,
   currentCatalogue,
   readCatalogueSources,
   replaceCatalogue,
@@ -47,7 +47,7 @@ function keyPair(): { privateKey: KeyObject; publicKey: KeyObject } {
 type Sources = { index: IndexSource; files: Map<string, unknown> };
 
 function bundledSources(): Sources {
-  return readCatalogueSources(bundledCatalogueDir());
+  return readCatalogueSources(catalogueSourceDir());
 }
 
 /** A copy of the bundled sources at another revision, optionally with a row taken out. */
@@ -303,11 +303,11 @@ describe("what sign.mjs publishes", () => {
     const publicKeyFile = path.join(work, "public-key.pem");
     fs.writeFileSync(publicKeyFile, keys.publicKey.export({ type: "spki", format: "pem" }));
     const site = path.join(work, "site");
-    const runtimeRoot = path.resolve(bundledCatalogueDir(), "..", "..", "..");
+    const runtimeRoot = path.resolve(catalogueSourceDir(), "..", "..", "..");
 
     execFileSync(
       process.execPath,
-      [path.join(runtimeRoot, "scripts", "models-catalogue", "sign.mjs"), bundledCatalogueDir(), site],
+      [path.join(runtimeRoot, "scripts", "models-catalogue", "sign.mjs"), catalogueSourceDir(), site],
       {
         env: {
           ...process.env,

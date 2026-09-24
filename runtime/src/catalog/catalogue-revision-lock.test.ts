@@ -3,21 +3,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { copyCatalogueSources } from "../../test/helpers/catalogue-source.js";
 import {
+  bundledCatalogueModulePath,
   catalogueContentSha256,
+  checkBundledCatalogueModule,
   checkRevisionLock,
   parseJsonc,
   readRevisionLock,
   REVISION_LOCK_FILE,
   type RevisionLock,
 } from "./catalogue-format.js";
-import { bundledCatalogueDir, readCatalogueSources } from "./catalogue-holder.js";
+import { catalogueSourceDir, readCatalogueSources } from "./catalogue-holder.js";
 
-const LOCK_SCRIPT = path.resolve(bundledCatalogueDir(), "..", "..", "..", "scripts", "models-catalogue", "lock.mjs");
+const LOCK_SCRIPT = path.resolve(catalogueSourceDir(), "..", "..", "..", "scripts", "models-catalogue", "lock.mjs");
 
 function repositoryLock(): RevisionLock {
   const lock = readRevisionLock(
-    parseJsonc(fs.readFileSync(path.join(bundledCatalogueDir(), REVISION_LOCK_FILE), "utf8")),
+    parseJsonc(fs.readFileSync(path.join(catalogueSourceDir(), REVISION_LOCK_FILE), "utf8")),
   );
   if (!lock.ok) {
     throw new Error(lock.errors.join("\n"));
@@ -30,7 +33,7 @@ describe("the catalogue's revision lock", () => {
   // revision does not. The fix is the recipe in the message and the runbook:
   // raise the revision, then `node scripts/models-catalogue/lock.mjs src/catalog/models --write`.
   it("matches the catalogue in the repository", () => {
-    const { index, files } = readCatalogueSources(bundledCatalogueDir());
+    const { index, files } = readCatalogueSources(catalogueSourceDir());
     expect(checkRevisionLock(repositoryLock(), index.revision, catalogueContentSha256(index, files))).toEqual([]);
   });
 
@@ -42,7 +45,7 @@ describe("the catalogue's revision lock", () => {
 });
 
 describe("the content hash", () => {
-  const { index, files } = readCatalogueSources(bundledCatalogueDir());
+  const { index, files } = readCatalogueSources(catalogueSourceDir());
   const baseline = catalogueContentSha256(index, files);
   const provider = index.providers[0];
   const file = files.get(provider) as { models: Array<Record<string, unknown>> };
@@ -60,7 +63,7 @@ describe("the content hash", () => {
   });
 
   it("does not change with a comment, because comments are not published", () => {
-    const text = fs.readFileSync(path.join(bundledCatalogueDir(), `${provider}.jsonc`), "utf8");
+    const text = fs.readFileSync(path.join(catalogueSourceDir(), `${provider}.jsonc`), "utf8");
     const commented = new Map(files);
     commented.set(provider, parseJsonc(`// an extra comment\n${text.replace("{", "{\n  // and another\n")}`));
     expect(catalogueContentSha256(index, commented)).toBe(baseline);
@@ -107,11 +110,9 @@ describe("lock.mjs", () => {
   }
 
   it("refuses to record an edit under the old revision, and records it once the revision is raised", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "models-lock-"));
-    temps.push(dir);
-    for (const name of fs.readdirSync(bundledCatalogueDir())) {
-      fs.copyFileSync(path.join(bundledCatalogueDir(), name), path.join(dir, name));
-    }
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "models-lock-"));
+    temps.push(root);
+    const dir = copyCatalogueSources(root);
     expect(run(dir).status).toBe(0);
 
     const { index, files } = readCatalogueSources(dir);
@@ -129,6 +130,9 @@ describe("lock.mjs", () => {
     fs.writeFileSync(path.join(dir, "index.jsonc"), JSON.stringify({ ...index, revision: index.revision + 1 }));
     expect(run(dir, "--write").status).toBe(0);
     expect(run(dir).status).toBe(0);
+    // --write regenerated the bundled module with the lock, so the check passes it too.
+    expect(checkBundledCatalogueModule(dir)).toEqual([]);
+    expect(fs.readFileSync(bundledCatalogueModulePath(dir), "utf8")).toContain(`"revision": ${index.revision + 1},`);
     expect(readRevisionLock(parseJsonc(fs.readFileSync(path.join(dir, REVISION_LOCK_FILE), "utf8")))).toMatchObject({
       ok: true,
       value: { revision: index.revision + 1 },

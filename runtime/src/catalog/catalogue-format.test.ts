@@ -18,7 +18,7 @@ import {
 import {
   buildCatalogueSnapshot,
   bundledCatalogue,
-  bundledCatalogueDir,
+  catalogueSourceDir,
   readCatalogueSources,
 } from "./catalogue-holder.js";
 
@@ -58,7 +58,7 @@ const errorsOf = (raw: unknown, runtimeVersion?: string) => {
 
 describe("the bundled catalogue", () => {
   it("validates, names a provider file for every index entry, and loads", () => {
-    const { index, files } = readCatalogueSources(bundledCatalogueDir());
+    const { index, files } = readCatalogueSources(catalogueSourceDir());
     expect(index.providers.length).toBeGreaterThan(0);
     for (const provider of index.providers) {
       const result = readProviderFile(files.get(provider), { provider });
@@ -68,7 +68,7 @@ describe("the bundled catalogue", () => {
   });
 
   it("hashes each provider file over its canonical published bytes", () => {
-    const dir = bundledCatalogueDir();
+    const dir = catalogueSourceDir();
     const snapshot = bundledCatalogue();
     for (const provider of snapshot.providers) {
       const bytes = canonicalJson(parseJsonc(fs.readFileSync(path.join(dir, `${provider.id}.jsonc`), "utf8")));

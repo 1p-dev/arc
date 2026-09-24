@@ -19,13 +19,16 @@
 // whole catalogue and never a model id) run here as they run in the runtime.
 // The revision lock (revision-lock.jsonc, beside index.jsonc) must agree with
 // the content: changed content needs a raised revision and a rewritten lock
-// (scripts/models-catalogue/lock.mjs --write). Exits non-zero with one line per
-// problem.
+// (scripts/models-catalogue/lock.mjs --write), which also regenerates the
+// bundled module (bundled-catalogue.generated.ts, the catalogue the runtime
+// ships); that module must be what the files generate. Exits non-zero with one
+// line per problem.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   catalogueContentSha256,
+  checkBundledCatalogueModule,
   checkCatalogueRules,
   checkRevisionLock,
   compileRemovedPattern,
@@ -106,6 +109,11 @@ if (indexRead.ok && files.size === index.providers.length) {
         fail(problem);
       }
     }
+  }
+  // The bundled module is what the runtime ships, so it must be what these
+  // files generate: a JSONC edit without `lock.mjs --write` is refused here.
+  for (const problem of checkBundledCatalogueModule(sourceDir)) {
+    fail(problem);
   }
 }
 

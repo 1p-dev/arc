@@ -8,3 +8,8 @@ ops/deploy/pin-bundled-plugins.mjs text eol=lf
 
 # added: normalise all text to LF
 * text=auto eol=lf
+
+# The model catalogue compiled into the runtime, generated from
+# runtime/src/catalog/models/*.jsonc by `lock.mjs --write`. Collapsed in review:
+# review the JSONC instead.
+runtime/src/catalog/bundled-catalogue.generated.ts linguist-generated=true
