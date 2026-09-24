@@ -99,12 +99,14 @@ function normalizeProviderModelId(provider: string, model: string): string {
     // as written.
     return curatedMakerPrefixedModelId(provider, model) ?? canonical;
   }
-  // OpenRouter-native models (`openrouter/<name>`) need the full
+  // OpenRouter's ids carry the maker's prefix too (`<maker>/<model>`), so a bare
+  // id names the OpenRouter row, or superseded id, that ends with it. Anything
+  // else is an OpenRouter-native model, which needs the full
   // "openrouter/<name>" as the model ID sent to the API. Models from external
   // providers already contain a slash (`<upstream>/<model>`) and are passed
   // through as-is (#12924).
   if (provider === "openrouter" && !model.includes("/")) {
-    return `openrouter/${model}`;
+    return curatedMakerPrefixedModelId(provider, model) ?? `openrouter/${model}`;
   }
   return canonical;
 }

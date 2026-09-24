@@ -296,6 +296,25 @@ describe("model-selection", () => {
       });
     });
 
+    // OpenRouter's ids carry the maker's prefix the same way; a bare id that
+    // ends no OpenRouter id is an OpenRouter-native model.
+    it("gives a bare id on OpenRouter the id of the OpenRouter row it names", () => {
+      const row = realCatalogue.recommended("openrouter");
+      const bare = withoutMaker(row.id);
+      expect(bare).not.toBe(row.id);
+      expectParsedModelVariants([`openrouter/${bare}`, `openrouter/${bare.toUpperCase()}`], "openai", {
+        provider: "openrouter",
+        model: row.id,
+      });
+    });
+
+    it("gives a bare id that ends no OpenRouter id the openrouter/ prefix of a native model", () => {
+      expectParsedModelVariants(["openrouter/not-an-openrouter-row"], "openai", {
+        provider: "openrouter",
+        model: "openrouter/not-an-openrouter-row",
+      });
+    });
+
     // NVIDIA serves `nvidia/<model>`, so its recommended row's full ref is
     // `nvidia/nvidia/<model>`. A key that lost the inner prefix must still
     // dispatch the row's id, not the bare remainder.
