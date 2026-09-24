@@ -33,6 +33,7 @@ import {
   type ModelKind,
   type ProviderAccount,
   type ProviderFile,
+  type ProviderLinks,
   type PublishedIndex,
   readCatalogueSourceDir,
   readProviderFile,
@@ -44,6 +45,8 @@ import {
 /** One provider's part of the catalogue in hand. */
 export interface LoadedProvider {
   id: string;
+  /** The provider's own pages and its models endpoint, when the file declares any. */
+  links?: ProviderLinks;
   /** The provider-level account notes and switches, when the file declares any. */
   account?: ProviderAccount;
   /** SHA-256 of `bytes`. */
@@ -175,6 +178,7 @@ export function buildCatalogueSnapshot(params: {
     files.push(file);
     providers.push({
       id: entry.id,
+      ...(file.links ? { links: file.links } : {}),
       ...(file.account ? { account: file.account } : {}),
       sha256: entry.sha256,
       bytes,

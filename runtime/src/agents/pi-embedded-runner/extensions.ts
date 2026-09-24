@@ -68,6 +68,8 @@ export function buildEmbeddedExtensionFactories(params: {
   provider: string;
   modelId: string;
   model: Model<Api> | undefined;
+  /** The listed cost, before any account-plan pricing; see CompactionSafeguardRuntimeValue. */
+  listedCost?: Model<Api>["cost"];
   /** Compactor account rotation inputs; see CompactionSafeguardRuntimeValue. */
   agentDir?: string;
   workspaceDir?: string;
@@ -98,6 +100,7 @@ export function buildEmbeddedExtensionFactories(params: {
       qualityGuardEnabled: qualityGuardCfg?.enabled ?? false,
       qualityGuardMaxRetries: qualityGuardCfg?.maxRetries,
       model: params.model,
+      listedCost: params.listedCost ?? params.model?.cost,
       cfg: params.cfg,
       agentDir: params.agentDir,
       workspaceDir: params.workspaceDir,

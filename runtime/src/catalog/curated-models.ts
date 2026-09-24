@@ -108,6 +108,7 @@ import { normalizeProviderId } from "../agents/provider-id.js";
 import {
   type AuthoredModelGrades,
   type CapabilityGrade,
+  copyLinks,
   costGrade,
   type CuratedFastMode,
   type CuratedImageGeometry,
@@ -130,8 +131,14 @@ import {
   type NewsItem,
   type OpenAiPayloadNormalization,
   type ProviderAccount,
+  type ProviderLinks,
 } from "./catalogue-format.js";
-import { type CatalogueSnapshot, currentCatalogue, type LoadedKindBlock } from "./catalogue-holder.js";
+import {
+  type CatalogueSnapshot,
+  currentCatalogue,
+  type LoadedKindBlock,
+  type LoadedProvider,
+} from "./catalogue-holder.js";
 
 export type {
   AuthoredModelGrades,
@@ -155,8 +162,10 @@ export type {
   ModelGrades,
   ModelKind,
   ModelRole,
+  ModelsEndpointAuth,
   NewsItem,
   ProviderAccount,
+  ProviderLinks,
   RealtimeRow,
   SpeechRow,
   TokenUsageTier,
@@ -517,13 +526,34 @@ export function curatedRowsForProvider(provider: string): readonly CuratedModel[
  * land on the plain API account, nor the reverse.
  */
 export function curatedProviderAccount(provider: string): ProviderAccount | undefined {
+  const account = providerFilePart(provider, (entry) => entry.account);
+  return account ? { ...account } : undefined;
+}
+
+/**
+ * A provider's own pages (models, pricing, deprecations, changelog, API
+ * reference, status, keys, terms and data use) and its models endpoint, or
+ * undefined when its file declares none. Matched exactly as
+ * `curatedProviderAccount` matches, so a plan's terms never land on the plain
+ * API account. A copy, read from the catalogue in hand at call time.
+ */
+export function curatedProviderLinks(provider: string): ProviderLinks | undefined {
+  const links = providerFilePart(provider, (entry) => entry.links);
+  return links ? copyLinks(links) : undefined;
+}
+
+/**
+ * One part of a provider file (its account block, its links), found by the
+ * provider id exactly first, then through `normalizeProviderId`, never the auth
+ * fold (see `curatedProviderAccount`).
+ */
+function providerFilePart<T>(provider: string, part: (entry: LoadedProvider) => T | undefined): T | undefined {
   const providers = currentCatalogue().providers;
   const exact = provider.trim().toLowerCase();
   const normalized = normalizeProviderId(provider);
-  const account =
-    providers.find((entry) => entry.id === exact)?.account ??
-    providers.find((entry) => entry.id === normalized)?.account;
-  return account ? { ...account } : undefined;
+  const found = providers.find((entry) => entry.id === exact);
+  const byNormalized = providers.find((entry) => entry.id === normalized);
+  return (found ? part(found) : undefined) ?? (byNormalized ? part(byNormalized) : undefined);
 }
 
 /** The catalogue in hand's revision (a whole number that goes up with every published change). */

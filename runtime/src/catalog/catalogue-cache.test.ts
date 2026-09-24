@@ -53,7 +53,10 @@ function bundledSources(): Sources {
 /** A copy of the bundled sources at another revision, optionally with a row taken out. */
 function sourcesAt(revision: number, options: { dropRow?: boolean } = {}): Sources & { dropped?: string[] } {
   const sources = bundledSources();
-  sources.index = { ...sources.index, revision };
+  // A catalogue at an older revision cannot carry news published at or after it:
+  // the index check reads a history item at its own revision as that revision's news.
+  const newsHistory = sources.index.newsHistory?.filter((item) => item.revision < revision);
+  sources.index = { ...sources.index, revision, ...(newsHistory ? { newsHistory } : {}) };
   if (!options.dropRow) {
     return sources;
   }

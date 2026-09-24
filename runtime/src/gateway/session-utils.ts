@@ -53,6 +53,7 @@ import {
   type SessionEntry,
   type SessionStoreTarget,
   type SessionScope,
+  sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
@@ -252,7 +253,16 @@ function resolveEstimatedSessionCostUsd(params: {
   cfg: EasyConfig;
   provider?: string;
   model?: string;
-  entry?: Pick<SessionEntry, "estimatedCostUsd" | "inputTokens" | "outputTokens" | "cacheRead" | "cacheWrite">;
+  entry?: Pick<
+    SessionEntry,
+    | "estimatedCostUsd"
+    | "inputTokens"
+    | "outputTokens"
+    | "cacheRead"
+    | "cacheWrite"
+    | "usageAccountPlan"
+    | "usageModelProvider"
+  >;
   explicitCostUsd?: number;
 }): number | undefined {
   const explicitCostUsd = resolveNonNegativeNumber(params.explicitCostUsd ?? params.entry?.estimatedCostUsd);
@@ -270,6 +280,7 @@ function resolveEstimatedSessionCostUsd(params: {
     provider: params.provider,
     model: params.model,
     config: params.cfg,
+    accountPlan: sessionUsageOnAccountPlan(params.entry, params.provider),
   });
   if (!cost) {
     return undefined;

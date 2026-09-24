@@ -435,6 +435,7 @@ export function createFollowupRunner(params: {
           promptTokens,
           modelUsed,
           providerUsed: fallbackProvider,
+          accountPlan: runResult.meta?.agentMeta?.accountPlan === true,
           contextTokensUsed,
           systemPromptReport: runResult.meta?.systemPromptReport,
           logLabel: "followup",

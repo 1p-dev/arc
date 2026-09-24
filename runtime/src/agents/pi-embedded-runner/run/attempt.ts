@@ -2556,6 +2556,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             provider: params.provider,
             modelId: params.modelId,
             model: params.model,
+            listedCost: params.listedModelCost ?? params.model.cost,
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: params.authProfileId,

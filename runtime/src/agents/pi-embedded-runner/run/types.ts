@@ -34,6 +34,13 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   provider: string;
   modelId: string;
   model: Model<Api>;
+  /**
+   * The model's cost before the account-plan wrap (`applyAccountPlanCost`).
+   * `model` is priced for this attempt's account; the compaction safeguard,
+   * which rotates accounts on its own, prices each of its bindings from this.
+   * Absent, `model.cost` is taken as the listed price.
+   */
+  listedModelCost?: Model<Api>["cost"];
   authStorage: AuthProfilesCredentialStore;
   modelRegistry: DiscoveredModelRegistry;
   thinkLevel: ThinkLevel;

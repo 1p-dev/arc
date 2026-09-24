@@ -6,6 +6,7 @@ import {
   buildPublishedCatalogue,
   canonicalJson,
   checkCatalogueRules,
+  checkRetirements,
   compileRemovedPattern,
   parseJsonc,
   publishedProviderFile,
@@ -687,5 +688,212 @@ describe("the kind blocks", () => {
         `fixture-provider.models[0] (fixture-flagship) is a default for ${purpose} but has no api to be sent on`,
       );
     }
+  });
+});
+
+describe("the links block", () => {
+  // Synthetic links on the reserved .example domain: this suite pins the format, not any provider's pages.
+  const links = {
+    models: "https://docs.fixture.example/models",
+    pricing: "https://docs.fixture.example/pricing",
+    deprecations: "https://docs.fixture.example/deprecations",
+    changelog: "https://docs.fixture.example/changelog",
+    docs: "https://docs.fixture.example/api",
+    status: "https://status.fixture.example/",
+    keys: "https://console.fixture.example/keys",
+    terms: "https://fixture.example/terms/api",
+    dataUse: "https://docs.fixture.example/your-data",
+    subscriptionTerms: "https://fixture.example/terms/consumer",
+    subscriptionDataUse: "https://fixture.example/privacy/consumer",
+    modelsEndpoint: { url: "https://api.fixture.example/v1/models", auth: "none" },
+  };
+
+  it("accepts every link, and a file without the block has none", () => {
+    const result = read(providerFile({ links }));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.links).toEqual(links);
+    const plain = read(providerFile());
+    expect(plain.ok ? Object.keys(plain.value) : []).not.toContain("links");
+    for (const auth of ["none", "key", "sign-in"]) {
+      expect(errorsOf(providerFile({ links: { modelsEndpoint: { ...links.modelsEndpoint, auth } } })), auth).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("refuses a link it does not know, and an empty block", () => {
+    expect(errorsOf(providerFile({ links: { ...links, billing: "https://fixture.example/billing" } }))).toEqual([
+      'fixture-provider.links: unknown field "billing"',
+    ]);
+    expect(errorsOf(providerFile({ links: {} }))).toEqual(["fixture-provider.links is empty; leave it out instead"]);
+    expect(errorsOf(providerFile({ links: "https://fixture.example/" }))).toEqual([
+      "fixture-provider.links must be an object",
+    ]);
+  });
+
+  it("takes only an absolute https URL, with no spaces, no user name or password, and at most 500 characters", () => {
+    const errors = (value: unknown) => errorsOf(providerFile({ links: { status: value } }));
+    expect(errors("https://status.fixture.example/incidents?page=2#latest")).toEqual([]);
+    expect(errors("http://status.fixture.example/")).toEqual(["fixture-provider.links.status must be an https URL"]);
+    expect(errors("javascript:alert(1)")).toEqual(["fixture-provider.links.status must be an https URL"]);
+    expect(errors("/status")).toEqual(["fixture-provider.links.status must be an absolute https URL"]);
+    expect(errors("https://user:secret@status.fixture.example/")).toEqual([
+      "fixture-provider.links.status must not carry a user name or password",
+    ]);
+    const shape = "fixture-provider.links.status must be an https URL of at most 500 characters, with no spaces";
+    expect(errors("https://status.fixture.example/a page")).toEqual([shape]);
+    expect(errors(`https://status.fixture.example/${"a".repeat(500)}`)).toEqual([shape]);
+    expect(errors("")).toEqual([shape]);
+    expect(errors(42)).toEqual([shape]);
+  });
+
+  it("takes a subscription link only beside the plain one, which is the API key account's", () => {
+    expect(errorsOf(providerFile({ links: { subscriptionTerms: links.subscriptionTerms } }))).toEqual([
+      "fixture-provider.links.subscriptionTerms needs terms beside it (the API key account's)",
+    ]);
+    expect(errorsOf(providerFile({ links: { terms: links.terms, subscriptionDataUse: links.dataUse } }))).toEqual([
+      "fixture-provider.links.subscriptionDataUse needs dataUse beside it (the API key account's)",
+    ]);
+    // The plain link needs no subscription one.
+    expect(errorsOf(providerFile({ links: { terms: links.terms, dataUse: links.dataUse } }))).toEqual([]);
+  });
+
+  it("holds the models endpoint to exactly a url and a known auth", () => {
+    const errors = (modelsEndpoint: unknown) => errorsOf(providerFile({ links: { modelsEndpoint } }));
+    expect(errors({ url: "https://api.fixture.example/v1/models" })).toEqual([
+      'fixture-provider.links.modelsEndpoint: missing "auth"',
+    ]);
+    expect(errors({ url: "https://api.fixture.example/v1/models", auth: "token" })).toEqual([
+      'fixture-provider.links.modelsEndpoint.auth must be one of none, key, sign-in, not "token"',
+    ]);
+    expect(errors({ url: "http://api.fixture.example/v1/models", auth: "key" })).toEqual([
+      "fixture-provider.links.modelsEndpoint.url must be an https URL",
+    ]);
+    expect(errors({ url: "https://api.fixture.example/v1/models", auth: "key", header: "x-api-key" })).toEqual([
+      'fixture-provider.links.modelsEndpoint: unknown field "header"',
+    ]);
+    expect(errors("https://api.fixture.example/v1/models")).toEqual([
+      "fixture-provider.links.modelsEndpoint must be an object of url and auth",
+    ]);
+  });
+});
+
+describe("a row's page, shutdown date and knowledge cutoff", () => {
+  const row = (extra: Record<string, unknown>) =>
+    providerFile({ models: [chatRow("fixture-flagship", { recommended: true, ...extra })] });
+  const at = "fixture-provider.models[0] (fixture-flagship)";
+
+  it("accepts a page, an announced shutdown date and a knowledge cutoff by month or by day", () => {
+    const facts = {
+      docs: "https://docs.fixture.example/models/fixture-flagship",
+      releasedAt: "2026-03-01",
+      retiresOn: "2027-01-20",
+    };
+    for (const knowledgeCutoff of ["2025-11", "2025-11-30"]) {
+      const result = read(row({ ...facts, knowledgeCutoff }));
+      expect(result.ok ? [] : result.errors, knowledgeCutoff).toEqual([]);
+      expect(result.ok && result.value.models[0], knowledgeCutoff).toMatchObject({ ...facts, knowledgeCutoff });
+    }
+  });
+
+  it("refuses a page that is not an https URL", () => {
+    expect(errorsOf(row({ docs: "http://docs.fixture.example/m" }))).toEqual([`${at}.docs must be an https URL`]);
+  });
+
+  it("refuses a shutdown date that is not on the calendar, or not after the release", () => {
+    for (const retiresOn of ["2027-02-30", "2027-13-01", "20 Jan 2027", "2027-01"]) {
+      expect(errorsOf(row({ retiresOn })), retiresOn).toEqual([`${at}.retiresOn must be a calendar date YYYY-MM-DD`]);
+    }
+    expect(errorsOf(row({ releasedAt: "2026-03-01", retiresOn: "2026-03-01" }))).toEqual([
+      `${at}.retiresOn 2026-03-01 must come after its releasedAt 2026-03-01`,
+    ]);
+  });
+
+  it("refuses a release date that is not on the calendar, which Date.parse alone would roll over", () => {
+    for (const releasedAt of ["2026-02-30", "2026-04-31", "2026-13-01"]) {
+      expect(errorsOf(row({ releasedAt })), releasedAt).toEqual([`${at}.releasedAt must be an ISO date YYYY-MM-DD`]);
+    }
+    expect(errorsOf(row({ releasedAt: "2024-02-29" }))).toEqual([]);
+  });
+
+  it("refuses a knowledge cutoff that is not a month or a calendar date", () => {
+    for (const knowledgeCutoff of ["2025-13", "2025-02-30", "late 2025", "2025"]) {
+      expect(errorsOf(row({ knowledgeCutoff })), knowledgeCutoff).toEqual([
+        `${at}.knowledgeCutoff must be a month YYYY-MM or a calendar date YYYY-MM-DD`,
+      ]);
+    }
+  });
+
+  it("gives a kind row a page and a shutdown date, and no knowledge cutoff", () => {
+    const speech = (extra: Record<string, unknown>) =>
+      providerFile({
+        speech: {
+          models: [{ id: "speech-a", name: "Fixture speech-a", price: { perMillionCharacters: 15 }, ...extra }],
+          superseded: {},
+          removed: [],
+          disabled: [],
+        },
+      });
+    const kindAt = "fixture-provider.speech.models[0] (speech-a)";
+    expect(errorsOf(speech({ docs: "https://docs.fixture.example/models/speech-a", retiresOn: "2027-02-26" }))).toEqual(
+      [],
+    );
+    expect(errorsOf(speech({ retiresOn: "2027-02-30" }))).toEqual([
+      `${kindAt}.retiresOn must be a calendar date YYYY-MM-DD`,
+    ]);
+    expect(errorsOf(speech({ releasedAt: "2026-02-30" }))).toEqual([
+      `${kindAt}.releasedAt must be an ISO date YYYY-MM-DD`,
+    ]);
+    expect(errorsOf(speech({ docs: "ftp://docs.fixture.example/" }))).toEqual([`${kindAt}.docs must be an https URL`]);
+    expect(errorsOf(speech({ knowledgeCutoff: "2025-11" }))).toEqual([`${kindAt}: unknown field "knowledgeCutoff"`]);
+  });
+});
+
+describe("checkRetirements (the publish gate's --as-of rule)", () => {
+  const files = [
+    {
+      provider: "fixture-provider",
+      models: [
+        chatRow("fixture-flagship", { retiresOn: "2027-01-20" }),
+        chatRow("fixture-small", { retiresOn: "2027-03-01" }),
+        chatRow("fixture-lasting"),
+      ],
+      transcription: {
+        models: [
+          { id: "stt-a", name: "Fixture stt-a", realtime: true, price: { perMinute: 1 }, retiresOn: "2027-02-26" },
+        ],
+        superseded: {},
+        removed: [],
+        disabled: [],
+      },
+    },
+  ] as unknown as Parameters<typeof checkRetirements>[0];
+
+  it("refuses a current row, chat or kind, on or past its shutdown date, and names one within 30 days", () => {
+    expect(checkRetirements(files, "2027-01-20")).toEqual({
+      problems: [
+        "fixture-provider/fixture-flagship retires on 2027-01-20, on or before 2027-01-20, and is still a current row: supersede, remove or disable it",
+      ],
+      notices: [],
+    });
+    expect(checkRetirements(files, "2027-01-31").notices).toEqual([
+      "fixture-provider/fixture-small retires on 2027-03-01",
+      "fixture-provider.transcription/stt-a retires on 2027-02-26",
+    ]);
+    expect(checkRetirements(files, "2027-02-27").problems).toEqual([
+      "fixture-provider/fixture-flagship retires on 2027-01-20, on or before 2027-02-27, and is still a current row: supersede, remove or disable it",
+      "fixture-provider.transcription/stt-a retires on 2027-02-26, on or before 2027-02-27, and is still a current row: supersede, remove or disable it",
+    ]);
+    expect(checkRetirements(files, "2027-02-27").notices).toEqual([
+      "fixture-provider/fixture-small retires on 2027-03-01",
+    ]);
+  });
+
+  it("says nothing well before any shutdown date", () => {
+    expect(checkRetirements(files, "2026-09-24")).toEqual({ problems: [], notices: [] });
+  });
+
+  it("refuses an as-of date that is not on the calendar", () => {
+    expect(() => checkRetirements(files, "2027-02-30")).toThrow("the as-of date must be a calendar date YYYY-MM-DD");
   });
 });

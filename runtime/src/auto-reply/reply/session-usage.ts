@@ -48,6 +48,7 @@ function estimateSessionRunCostUsd(params: {
   usage?: NormalizedUsage;
   providerUsed?: string;
   modelUsed?: string;
+  accountPlan?: boolean;
 }): number | undefined {
   if (!hasNonzeroUsage(params.usage)) {
     return undefined;
@@ -56,6 +57,7 @@ function estimateSessionRunCostUsd(params: {
     provider: params.providerUsed,
     model: params.modelUsed,
     config: params.cfg,
+    accountPlan: params.accountPlan,
   });
   return resolveNonNegativeNumber(estimateUsageCost({ usage: params.usage, cost }));
 }
@@ -74,6 +76,11 @@ export async function persistSessionUsageUpdate(params: {
   lastCallUsage?: NormalizedUsage;
   modelUsed?: string;
   providerUsed?: string;
+  /**
+   * The run's account was on a plan (the run result's `agentMeta.accountPlan`):
+   * the run is estimated at zero, and the snapshot remembers it.
+   */
+  accountPlan?: boolean;
   contextTokensUsed?: number;
   promptTokens?: number;
   systemPromptReport?: SessionSystemPromptReport;
@@ -94,7 +101,7 @@ export async function persistSessionUsageUpdate(params: {
     lastCallUsage: params.lastCallUsage,
     promptTokens: params.promptTokens,
     contextTokens: params.contextTokensUsed,
-    measuredOn: { provider: params.providerUsed, model: params.modelUsed },
+    measuredOn: { provider: params.providerUsed, model: params.modelUsed, accountPlan: params.accountPlan },
   });
 
   if (tokenSnapshot) {
@@ -109,6 +116,7 @@ export async function persistSessionUsageUpdate(params: {
             usage: params.usage,
             providerUsed: params.providerUsed ?? entry.modelProvider,
             modelUsed: params.modelUsed ?? entry.model,
+            accountPlan: params.accountPlan,
           });
           const existingEstimatedCostUsd = resolveNonNegativeNumber(entry.estimatedCostUsd) ?? 0;
           const patch: Partial<SessionEntry> = {
