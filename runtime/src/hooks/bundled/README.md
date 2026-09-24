@@ -6,7 +6,7 @@ This directory contains hooks that ship with Easy. These hooks are automatically
 
 ### 💾 session-memory
 
-Automatically saves session context to memory when you issue `/new` or `/reset`.
+Automatically saves session context to memory when a chat is reset.
 
 **Events**: `command:new`, `command:reset` **What it does**: Creates a dated memory file with LLM-generated slug based on conversation content. **Output**: `<workspace>/memory/YYYY-MM-DD-slug.md` (defaults to `~/.openclaw/workspace`)
 
@@ -156,8 +156,8 @@ Hooks can be configured in `~/.openclaw/openclaw.json`:
 Currently supported events:
 
 - **command**: All command events
-- **command:new**: `/new` command specifically
-- **command:reset**: `/reset` command
+- **command:new**: a chat reset through `sessions.reset` with reason `new`
+- **command:reset**: a chat reset through `sessions.reset` (reason `reset`, the default)
 - **command:stop**: `/stop` command
 - **agent:bootstrap**: Before workspace bootstrap files are injected
 - **gateway:startup**: Runtime startup (after channels start)
@@ -206,7 +206,7 @@ Test your hooks by:
 1. Place hook in workspace hooks directory
 2. Restart runtime: `pkill -9 -f 'openclaw.*gateway' && pnpm openclaw gateway`
 3. Enable the hook: `openclaw hooks enable my-hook`
-4. Trigger the event (e.g., send `/new` command)
+4. Trigger the event (e.g., reset a chat, or send `/stop`)
 5. Check runtime logs for hook execution
 
 ## Documentation

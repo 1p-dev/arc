@@ -24,8 +24,9 @@ export type SessionFreshness = {
 // from being silently reset when reopened the next day (the messaging-bot
 // "daily reset at 04:00" default wiped real conversations: the transcript was
 // archived to <id>.jsonl.reset.<ts> and replaced with an empty stub on the next
-// message -> the chat opened blank). Sessions still rotate on explicit /new,
-// /reset, /clear. Operators who want time-based rollover can still set
+// message -> the chat opened blank). A chat still rotates on an explicit
+// `sessions.reset` (no message text resets one: there is no `/new` or `/reset`).
+// Operators who want time-based rollover can still set
 // session.reset.mode = "daily" (or "idle" with idleMinutes > 0), per type via
 // resetByType, or per channel via resetByChannel.
 // See plugin/patches/no-daily-session-reset.md.

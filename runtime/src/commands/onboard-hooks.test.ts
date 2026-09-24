@@ -89,7 +89,7 @@ describe("onboard-hooks", () => {
       createMockHook(
         {
           name: "session-memory",
-          description: "Save session context to memory when /new or /reset command is issued",
+          description: "Save session context to memory when a chat is reset",
           filePath: "/mock/workspace/hooks/session-memory/HOOK.md",
           baseDir: "/mock/workspace/hooks/session-memory",
           handlerPath: "/mock/workspace/hooks/session-memory/handler.js",
@@ -144,7 +144,7 @@ describe("onboard-hooks", () => {
           {
             value: "session-memory",
             label: "💾 session-memory",
-            hint: "Save session context to memory when /new or /reset command is issued",
+            hint: "Save session context to memory when a chat is reset",
           },
           {
             value: "command-logger",

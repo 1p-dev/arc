@@ -1082,7 +1082,7 @@ export const FIELD_HELP: Record<string, string> = {
   "session.identityLinks":
     "Deprecated and ignored by routing. Linked identities can no longer merge two senders into one DM thread, because per-sender isolation is unconditional. The key is still accepted so existing configs keep loading.",
   "session.resetTriggers":
-    "Lists message triggers that force a session reset when matched in inbound content. Use sparingly for explicit reset phrases so context is not dropped unexpectedly during normal conversation.",
+    "Deprecated and ignored. No message text resets a session any more: typed commands such as /new and /reset reach the model as ordinary words. The key is still accepted so existing configs keep loading.",
   "session.idleMinutes":
     "Applies a legacy idle reset window in minutes for session reuse behavior across inactivity gaps. Use this only for compatibility and prefer structured reset policies under session.reset/session.resetByType.",
   "session.reset":

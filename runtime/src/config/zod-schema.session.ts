@@ -38,7 +38,8 @@ export const SessionSchema = z
       .meta({ deprecated: true }),
     /** @deprecated Retained for configuration compatibility and ignored by routing. */
     identityLinks: z.record(z.string(), z.array(z.string())).optional().meta({ deprecated: true }),
-    resetTriggers: z.array(z.string()).optional(),
+    /** @deprecated Retained for configuration compatibility and ignored: no message text resets a chat. */
+    resetTriggers: z.array(z.string()).optional().meta({ deprecated: true }),
     idleMinutes: z.number().int().positive().optional(),
     reset: SessionResetConfigSchema.optional(),
     resetByType: z

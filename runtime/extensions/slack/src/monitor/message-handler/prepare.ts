@@ -376,7 +376,7 @@ export async function prepareSlackMessage(params: {
     cfg,
     surface: "slack",
   });
-  // Strip Slack mentions (<@U123>) before command detection so "@Labrador /new" is recognized
+  // Strip Slack mentions (<@U123>) before command detection so "@Labrador /status" is recognized
   const textForCommandDetection = stripSlackMentionsForCommandDetection(message.text ?? "");
   const hasControlCommandInMessage = hasControlCommand(textForCommandDetection, cfg);
 

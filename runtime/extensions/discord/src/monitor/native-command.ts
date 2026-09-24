@@ -167,7 +167,7 @@ function buildDiscordCommandOptions(params: {
 
 function shouldBypassConfiguredAcpEnsure(commandName: string): boolean {
   const normalized = commandName.trim().toLowerCase();
-  return normalized === "acp" || normalized === "new" || normalized === "reset";
+  return normalized === "acp";
 }
 
 function readDiscordCommandArgs(

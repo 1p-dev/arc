@@ -981,7 +981,7 @@ How conversations are scoped, when they reset, and the maintenance that runs ove
 | `session.resetByType.dm` | object |  | Deprecated alias for direct reset behavior kept for backward compatibility with older configs. | next read |
 | `session.resetByType.group` | object |  | Defines reset policy for group chat sessions where continuity and noise patterns differ from DMs. | next read |
 | `session.resetByType.thread` | object |  | Defines reset policy for thread-scoped sessions, including focused channel thread workflows. | next read |
-| `session.resetTriggers` | string[] |  | Lists message triggers that force a session reset when matched in inbound content. | next read |
+| `session.resetTriggers` | string[] |  | Deprecated and ignored. No message text resets a session: typed `/new` and `/reset` reach the model as ordinary words. | next read |
 | `session.scope` | `per-sender` \| `global` |  | Sets base session grouping strategy: "per-sender" isolates by sender and "global" shares one session per channel context. | next read |
 | `session.sendPolicy` | object |  | Controls cross-session send permissions using allow/deny rules evaluated against channel, chatType, and key prefixes. | next read |
 | `session.sendPolicy.default` | `allow` \| `deny` |  | Sets fallback action when no sendPolicy rule matches: "allow" or "deny". | next read |

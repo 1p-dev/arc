@@ -9493,6 +9493,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
           },
           resetTriggers: {
+            deprecated: true,
             type: "array",
             items: {
               type: "string",
@@ -15691,8 +15692,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["storage"],
     },
     "session.resetTriggers": {
-      label: "Session Reset Triggers",
-      help: "Lists message triggers that force a session reset when matched in inbound content. Use sparingly for explicit reset phrases so context is not dropped unexpectedly during normal conversation.",
+      label: "Session Reset Triggers (Deprecated, Ignored)",
+      help: "Deprecated and ignored. No message text resets a session any more: typed commands such as /new and /reset reach the model as ordinary words. The key is still accepted so existing configs keep loading.",
       tags: ["storage"],
     },
     "session.idleMinutes": {

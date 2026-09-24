@@ -39,8 +39,6 @@ import { buildInboundMetaSystemPrompt, buildInboundUserContextPrefix } from "./i
 import type { createModelSelectionState } from "./model-selection.js";
 import { resolveOriginMessageProvider } from "./origin-routing.js";
 import { resolveQueueSettings } from "./queue/settings.js";
-import type { RouteReplyParams } from "./route-reply.js";
-import { buildBareSessionResetPrompt } from "./session-reset-prompt.js";
 import { drainFormattedSystemEvents } from "./session-system-events.js";
 import { resolveTypingMode } from "./typing-mode.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
@@ -52,7 +50,6 @@ type ExecOverrides = Pick<ExecToolDefaults, "host" | "security" | "ask" | "node"
 
 let piEmbeddedRuntimePromise: Promise<typeof import("../../agents/pi-embedded.runtime.js")> | null = null;
 let agentRunnerRuntimePromise: Promise<typeof import("./agent-runner.runtime.js")> | null = null;
-let routeReplyRuntimePromise: Promise<typeof import("./route-reply.runtime.js")> | null = null;
 let sessionUpdatesRuntimePromise: Promise<typeof import("./session-updates.runtime.js")> | null = null;
 
 function loadPiEmbeddedRuntime() {
@@ -65,81 +62,9 @@ function loadAgentRunnerRuntime() {
   return agentRunnerRuntimePromise;
 }
 
-function loadRouteReplyRuntime() {
-  routeReplyRuntimePromise ??= import("./route-reply.runtime.js");
-  return routeReplyRuntimePromise;
-}
-
 function loadSessionUpdatesRuntime() {
   sessionUpdatesRuntimePromise ??= import("./session-updates.runtime.js");
   return sessionUpdatesRuntimePromise;
-}
-
-function buildResetSessionNoticeText(params: {
-  provider: string;
-  model: string;
-  defaultProvider: string;
-  defaultModel: string;
-}): string {
-  const modelLabel = `${params.provider}/${params.model}`;
-  const defaultLabel = `${params.defaultProvider}/${params.defaultModel}`;
-  return modelLabel === defaultLabel
-    ? `✅ New session started · model: ${modelLabel}`
-    : `✅ New session started · model: ${modelLabel} (default: ${defaultLabel})`;
-}
-
-function resolveResetSessionNoticeRoute(params: { ctx: MsgContext; command: ReturnType<typeof buildCommandContext> }): {
-  channel: RouteReplyParams["channel"];
-  to: string;
-} | null {
-  const commandChannel = params.command.channel?.trim().toLowerCase();
-  const fallbackChannel =
-    commandChannel && commandChannel !== "webchat" ? (commandChannel as RouteReplyParams["channel"]) : undefined;
-  const channel = params.ctx.OriginatingChannel ?? fallbackChannel;
-  const to = params.ctx.OriginatingTo ?? params.command.from ?? params.command.to;
-  if (!channel || channel === "webchat" || !to) {
-    return null;
-  }
-  return { channel, to };
-}
-
-async function sendResetSessionNotice(params: {
-  ctx: MsgContext;
-  command: ReturnType<typeof buildCommandContext>;
-  sessionKey: string;
-  cfg: EasyConfig;
-  accountId: string | undefined;
-  threadId: string | number | undefined;
-  provider: string;
-  model: string;
-  defaultProvider: string;
-  defaultModel: string;
-}): Promise<void> {
-  const route = resolveResetSessionNoticeRoute({
-    ctx: params.ctx,
-    command: params.command,
-  });
-  if (!route) {
-    return;
-  }
-  const { routeReply } = await loadRouteReplyRuntime();
-  await routeReply({
-    payload: {
-      text: buildResetSessionNoticeText({
-        provider: params.provider,
-        model: params.model,
-        defaultProvider: params.defaultProvider,
-        defaultModel: params.defaultModel,
-      }),
-    },
-    channel: route.channel,
-    to: route.to,
-    sessionKey: params.sessionKey,
-    accountId: params.accountId,
-    threadId: params.threadId,
-    cfg: params.cfg,
-    mirror: true,
-  });
 }
 
 type RunPreparedReplyParams = {
@@ -182,11 +107,9 @@ type RunPreparedReplyParams = {
   };
   typing: TypingController;
   opts?: GetReplyOptions;
-  defaultProvider: string;
   defaultModel: string;
   timeoutMs: number;
   isNewSession: boolean;
-  resetTriggered: boolean;
   systemSent: boolean;
   sessionEntry?: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
@@ -223,11 +146,9 @@ export async function runPreparedReply(
     perMessageQueueOptions,
     typing,
     opts,
-    defaultProvider,
     defaultModel,
     timeoutMs,
     isNewSession,
-    resetTriggered,
     systemSent,
     sessionKey,
     sessionId,
@@ -285,16 +206,15 @@ export async function runPreparedReply(
   );
   const extraSystemPromptParts = [inboundMetaPrompt, groupChatContext, groupIntro, groupSystemPrompt].filter(Boolean);
   const baseBody = sessionCtx.BodyStripped ?? sessionCtx.Body ?? "";
-  // Use CommandBody/RawBody for bare reset detection (clean message without structural context).
+  // Use CommandBody/RawBody for command detection (clean message without structural context).
   const rawBodyTrimmed = (ctx.CommandBody ?? ctx.RawBody ?? ctx.Body ?? "").trim();
   const baseBodyTrimmedRaw = baseBody.trim();
   const isWholeMessageCommand = command.commandBodyNormalized.trim() === rawBodyTrimmed;
-  const isResetOrNewCommand = /^\/(new|reset)(?:\s|$)/.test(rawBodyTrimmed);
   if (
     allowTextCommands &&
     (!commandAuthorized || !command.isAuthorizedSender) &&
     isWholeMessageCommand &&
-    (hasControlCommand(rawBodyTrimmed, cfg) || isResetOrNewCommand)
+    hasControlCommand(rawBodyTrimmed, cfg)
   ) {
     typing.cleanup();
     // A shared room stays silent -- see commands-refusal.ts for why the
@@ -308,10 +228,6 @@ export async function runPreparedReply(
     }
     return { text: buildUnauthorizedCommandRefusal(command.commandBodyNormalized || rawBodyTrimmed) };
   }
-  const isBareNewOrReset = rawBodyTrimmed === "/new" || rawBodyTrimmed === "/reset";
-  const isBareSessionReset =
-    isNewSession && ((baseBodyTrimmedRaw.length === 0 && rawBodyTrimmed.length > 0) || isBareNewOrReset);
-  const baseBodyFinal = isBareSessionReset ? buildBareSessionResetPrompt(cfg) : baseBody;
   const envelopeOptions = resolveEnvelopeFormatOptions(cfg);
   const inboundUserContext = buildInboundUserContextPrefix(
     isNewSession
@@ -327,7 +243,7 @@ export async function runPreparedReply(
   // followup run), NOT woven into the visible turn -- otherwise it renders as
   // untrusted-metadata cards in the transcript. Keep the prompt body clean; the
   // metadata still reaches the model this turn and on replay.
-  const baseBodyForPrompt = baseBodyFinal;
+  const baseBodyForPrompt = baseBody;
   const baseBodyTrimmed = baseBodyForPrompt.trim();
   const hasMediaAttachment = Boolean(
     sessionCtx.MediaPath || (sessionCtx.MediaPaths && sessionCtx.MediaPaths.length > 0),
@@ -469,20 +385,6 @@ export async function runPreparedReply(
       }
     }
   }
-  if (resetTriggered && command.isAuthorizedSender) {
-    await sendResetSessionNotice({
-      ctx,
-      command,
-      sessionKey,
-      cfg,
-      accountId: ctx.AccountId,
-      threadId: ctx.MessageThreadId,
-      provider,
-      model,
-      defaultProvider,
-      defaultModel,
-    });
-  }
   const sessionIdFinal = sessionId ?? crypto.randomUUID();
   const sessionFile = resolveSessionFilePath(
     sessionIdFinal,
@@ -539,7 +441,7 @@ export async function runPreparedReply(
     // In the operator's zone, except for a sandboxed agent or a chat another
     // instance started, which keep UTC (`operatorTimeZoneForTurn`).
     buildAgentRequestTimeContext(enqueuedAt, operatorTimeZoneForTurn({ agentId, sessionKey })),
-    isBareSessionReset ? undefined : inboundUserContext || undefined,
+    inboundUserContext || undefined,
   ]
     .filter((value): value is string => Boolean(value))
     .join("\n\n");

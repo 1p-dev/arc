@@ -5279,6 +5279,14 @@ export function useChatSync(
       chatDebug.log("ws", `sessions.changed:${evt.phase ?? "?"}`, { sessionKey, runId: evt.runId },
         `status=${evt.status ?? "?"} activity=${activity?.state ?? "?"}`);
 
+      // A reset (`sessions.reset`: this chat's own "Start a new chat", or any
+      // other client) archives the transcript and starts a new one under the
+      // same key. Nothing else arrives to say so, since no run starts, so
+      // reload the chat whole rather than wait for the next send to notice.
+      if (evt.reason === "reset" || evt.reason === "new") {
+        void doFetch();
+      }
+
       // A run finished on a chat with no history cursor: the session did not
       // exist when this chat was opened (sessions.messages.open answered
       // sessionPending, or the initial fetch failed), so bounded delta repair

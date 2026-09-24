@@ -156,7 +156,7 @@ describe("resolveSessionResetPolicy", () => {
   it("defaults to no automatic reset (idle with idleMinutes=0)", () => {
     // [patch] Default changed from daily-at-4am to idle/0 so persistent
     // webchat/UI chats are never silently archived-and-rotated on staleness.
-    // Sessions still rotate on explicit /new, /reset, /clear.
+    // A chat still rotates on an explicit sessions.reset.
     const policy = resolveSessionResetPolicy({
       resetType: "direct",
     });

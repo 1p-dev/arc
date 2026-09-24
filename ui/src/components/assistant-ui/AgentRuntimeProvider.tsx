@@ -791,7 +791,7 @@ export function AgentRuntimeProvider({
     return () => clearTimeout(timer);
   }, [autoSendMessage, readOnly, runAutoSend, isLoadingHistory]);
 
-  // Wire system-card actions that submit /reset or continue through this chat.
+  // Wire system-card actions that submit a message (`/model <ref>`, continue) through this chat.
   useEffect(() => {
     if (readOnly) {
       chatModelSendRef.current = null;

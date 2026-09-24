@@ -114,6 +114,10 @@ export type SessionConfig = {
    * Linked identities can no longer merge direct-message senders (#437).
    */
   identityLinks?: Record<string, string[]>;
+  /**
+   * @deprecated Retained for configuration compatibility and ignored. No message
+   * text resets a chat any more: `/new` and `/reset` are words to the model.
+   */
   resetTriggers?: string[];
   idleMinutes?: number;
   reset?: SessionResetConfig;

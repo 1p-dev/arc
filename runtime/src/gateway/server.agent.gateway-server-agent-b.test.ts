@@ -301,28 +301,30 @@ describe("gateway server agent", () => {
     expectAgentRoutingCall({ channel: "webchat", deliver: false });
   });
 
-  test("agent routes bare /new through session reset before running greeting prompt", async () => {
+  // There is no typed `/new` or `/reset` (operator ruling, 2026-09-24): the
+  // operator's own text reaches the model as sent, in the same session.
+  test("agent passes the operator's bare /new and /reset to the model as words", async () => {
     await writeMainSessionEntry({ sessionId: "sess-main-before-reset" });
     const spy = vi.mocked(agentCommand);
     const calls = spy.mock.calls as unknown[][];
-    const callsBefore = calls.length;
-    const res = await rpcReq(ws, "agent", {
-      message: "/new",
-      sessionKey: "main",
-      idempotencyKey: "idem-agent-new",
-    });
-    expect(res.ok).toBe(true);
+    for (const message of ["/new", "/reset"]) {
+      const callsBefore = calls.length;
+      const res = await rpcReq(ws, "agent", {
+        message,
+        sessionKey: "main",
+        idempotencyKey: `idem-agent-words-${message}`,
+      });
+      expect(res.ok, message).toBe(true);
 
-    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(callsBefore));
-    const call = (calls.at(-1)?.[0] ?? {}) as Record<string, unknown>;
-    expect(call.message).toBeTypeOf("string");
-    expect(call.message).toContain("Run your Session Startup sequence");
-    expect(call.message).toContain("Current time:");
-    expect(typeof call.sessionId).toBe("string");
-    expect(call.sessionId).not.toBe("sess-main-before-reset");
+      await vi.waitFor(() => expect(calls.length).toBeGreaterThan(callsBefore));
+      const call = (calls.at(-1)?.[0] ?? {}) as Record<string, unknown>;
+      expect(typeof call.message === "string" && call.message.endsWith(message), message).toBe(true);
+      expect(call.message, message).not.toContain("Session Startup");
+      expect(call.sessionId, message).toBe("sess-main-before-reset");
+    }
   });
 
-  test("write-scoped callers cannot reset conversations via agent", async () => {
+  test("write-scoped callers cannot reset conversations, and `/reset` via agent is words", async () => {
     await withGatewayServer(async ({ port }) => {
       await useTempSessionStorePath();
       const storePath = testState.sessionStorePath;
@@ -350,19 +352,22 @@ describe("gateway server agent", () => {
       expect(directReset.ok).toBe(false);
       expect(directReset.error?.message).toContain("missing scope: operator.admin");
 
+      // `/reset` through the agent method is words to the model, not a reset.
       vi.mocked(agentCommand).mockClear();
       const viaAgent = await rpcReq(writeWs, "agent", {
         message: "/reset",
         sessionKey: "main",
         idempotencyKey: "idem-agent-write-reset",
       });
-      expect(viaAgent.ok).toBe(false);
-      expect(viaAgent.error?.message).toContain("missing scope: operator.admin");
+      expect(viaAgent.ok).toBe(true);
+      await vi.waitFor(() => expect(vi.mocked(agentCommand)).toHaveBeenCalled());
+      const call = (vi.mocked(agentCommand).mock.calls.at(-1)?.[0] ?? {}) as Record<string, unknown>;
+      expect(typeof call.message === "string" && call.message.endsWith("/reset")).toBe(true);
+      expect(call.sessionId).toBe("sess-main-before-write-reset");
 
       const store = loadSessionStore(storePath, "test") as Record<string, { sessionId?: string }>;
       expect(store["agent:main:main"]?.sessionId).toBeDefined();
       expect(store["agent:main:main"]?.sessionId).toBe("sess-main-before-write-reset");
-      expect(vi.mocked(agentCommand)).not.toHaveBeenCalled();
 
       writeWs.close();
     });

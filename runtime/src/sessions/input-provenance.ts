@@ -155,10 +155,10 @@ export function isRemotePeerInputProvenance(value: unknown): boolean {
 /**
  * May this turn's text act as a command? The one rule (#773).
  *
- * A reset (`/new`, `/reset`), an inline `/model` and the agent library's own
- * slash layer (a `/skill:` or a prompt template) each read a turn's text as an
- * instruction to the runtime rather than as words to the model. That is the
- * operator's to do. A `remote_peer` turn is somebody else speaking: a paired
+ * An inline `/model` and the agent library's own slash layer (a `/skill:` or a
+ * prompt template) each read a turn's text as an instruction to the runtime
+ * rather than as words to the model. That is the operator's to do. (`/new` and
+ * `/reset` are no command for anybody: operator ruling, 2026-09-24.) A `remote_peer` turn is somebody else speaking: a paired
  * instance, a public link's visitor, a file transfer's notice, or a coding
  * harness over MCP. Their text reaches the model exactly as they sent it, so
  * `/model x hello` from a peer is three words and switches nothing.

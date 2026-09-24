@@ -1445,7 +1445,7 @@ export function createSessionsCacheStatusTool() {
 // ---------------------------------------------------------------------------
 // Detection for the "reset swap" fault that oc_session_index_repair does not cover.
 //
-// A directive-only turn (most commonly `/model`, also `/reset`, channel
+// A directive-only turn (most commonly `/model`, also a reset, channel
 // auto-rotation) can trigger a session RESET: the live transcript is renamed
 // to `<oldId>.jsonl.reset.<ts>` and a fresh EMPTY stub is slotted in under the
 // same sessionKey -- root entry is a gateway-injected ack ("Model set to ..."

@@ -1,11 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import {
-  buildTelegramTopicConversationId,
-  normalizeConversationText,
-  parseTelegramChatIdFromTarget,
-} from "../../acp/conversation-id.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-cache.js";
 import { normalizeChatType } from "../../channels/chat-type.js";
@@ -33,7 +28,6 @@ import {
   copySessionTokenUsage,
   createConservativeSessionTokenUsage,
   CURRENT_EASY_SESSION_VERSION,
-  DEFAULT_RESET_TRIGGERS,
   hasKnownSessionProjectedInputTokens,
   resetSessionConversationAccounting,
   resolveSessionProjectedInputTokens,
@@ -43,18 +37,14 @@ import {
 } from "../../config/sessions/types.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { archiveSessionTranscripts } from "../../gateway/session-archive.fs.js";
-import { resolveConversationIdFromTargets } from "../../infra/outbound/conversation-id.js";
 import { deliverSessionMaintenanceWarning } from "../../infra/session-maintenance-warning.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
-import { resolveCommandAuthorization } from "../command-auth.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
-import { resolveEffectiveResetTargetSessionKey } from "./acp-reset-target.js";
-import { parseDiscordParentChannelFromSessionKey } from "./discord-parent-channel.js";
 import { normalizeInboundTextNewlines } from "./inbound-text.js";
-import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
+import { stripStructuralPrefixes } from "./mentions.js";
 import { withSessionBindingQueue } from "./session-binding-queue.js";
 import { maybeRetireLegacyMainDeliveryRoute, resolveLastChannelRaw, resolveLastToRaw } from "./session-delivery.js";
 import { forkSessionFromParent, resolveParentForkMaxTokens } from "./session-fork.js";
@@ -91,107 +81,14 @@ export type SessionInitResult = {
   sessionKey: string;
   sessionId: string;
   isNewSession: boolean;
-  resetTriggered: boolean;
   systemSent: boolean;
   abortedLastRun: boolean;
   storePath: string;
   sessionScope: SessionScope;
   groupResolution?: GroupKeyResolution;
   isGroup: boolean;
-  bodyStripped?: string;
   triggerBodyNormalized: string;
 };
-
-function resolveAcpResetBindingContext(ctx: MsgContext): {
-  channel: string;
-  accountId: string;
-  conversationId: string;
-  parentConversationId?: string;
-} | null {
-  const channelRaw = normalizeConversationText(
-    ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider ?? "",
-  ).toLowerCase();
-  if (!channelRaw) {
-    return null;
-  }
-  const accountId = normalizeConversationText(ctx.AccountId) || "default";
-  const normalizedThreadId = ctx.MessageThreadId != null ? normalizeConversationText(String(ctx.MessageThreadId)) : "";
-
-  if (channelRaw === "telegram") {
-    const parentConversationId =
-      parseTelegramChatIdFromTarget(ctx.OriginatingTo) ?? parseTelegramChatIdFromTarget(ctx.To);
-    let conversationId =
-      resolveConversationIdFromTargets({
-        threadId: normalizedThreadId || undefined,
-        targets: [ctx.OriginatingTo, ctx.To],
-      }) ?? "";
-    if (normalizedThreadId && parentConversationId) {
-      conversationId =
-        buildTelegramTopicConversationId({
-          chatId: parentConversationId,
-          topicId: normalizedThreadId,
-        }) ?? conversationId;
-    }
-    if (!conversationId) {
-      return null;
-    }
-    return {
-      channel: channelRaw,
-      accountId,
-      conversationId,
-      ...(parentConversationId ? { parentConversationId } : {}),
-    };
-  }
-
-  const conversationId = resolveConversationIdFromTargets({
-    threadId: normalizedThreadId || undefined,
-    targets: [ctx.OriginatingTo, ctx.To],
-  });
-  if (!conversationId) {
-    return null;
-  }
-  let parentConversationId: string | undefined;
-  if (channelRaw === "discord" && normalizedThreadId) {
-    const fromContext = normalizeConversationText(ctx.ThreadParentId);
-    if (fromContext && fromContext !== conversationId) {
-      parentConversationId = fromContext;
-    } else {
-      const fromParentSession = parseDiscordParentChannelFromSessionKey(ctx.ParentSessionKey);
-      if (fromParentSession && fromParentSession !== conversationId) {
-        parentConversationId = fromParentSession;
-      } else {
-        const fromTargets = resolveConversationIdFromTargets({
-          targets: [ctx.OriginatingTo, ctx.To],
-        });
-        if (fromTargets && fromTargets !== conversationId) {
-          parentConversationId = fromTargets;
-        }
-      }
-    }
-  }
-  return {
-    channel: channelRaw,
-    accountId,
-    conversationId,
-    ...(parentConversationId ? { parentConversationId } : {}),
-  };
-}
-
-function resolveBoundAcpSessionForReset(params: { cfg: EasyConfig; ctx: MsgContext }): string | undefined {
-  const activeSessionKey = normalizeConversationText(params.ctx.SessionKey);
-  const bindingContext = resolveAcpResetBindingContext(params.ctx);
-  return resolveEffectiveResetTargetSessionKey({
-    cfg: params.cfg,
-    channel: bindingContext?.channel,
-    accountId: bindingContext?.accountId,
-    conversationId: bindingContext?.conversationId,
-    parentConversationId: bindingContext?.parentConversationId,
-    activeSessionKey,
-    allowNonAcpBindingSessionKey: false,
-    skipConfiguredFallbackWhenActiveSessionNonAcp: true,
-    fallbackToActiveAcpWhenUnbound: false,
-  });
-}
 
 /**
  * The chat this message's session state belongs to.
@@ -235,7 +132,7 @@ async function initSessionStateInner(params: {
   cfg: EasyConfig;
   commandAuthorized: boolean;
 }): Promise<SessionInitResult> {
-  const { ctx, cfg, commandAuthorized } = params;
+  const { ctx, cfg } = params;
   // Native slash commands (Telegram/Discord/Slack) are delivered on a separate
   // "slash session" key, but should mutate the target chat session.
   const targetSessionKey = ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
@@ -248,7 +145,6 @@ async function initSessionStateInner(params: {
     config: cfg,
   });
   const groupResolution = resolveGroupSessionKey(sessionCtxForState) ?? undefined;
-  const resetTriggers = sessionCfg?.resetTriggers?.length ? sessionCfg.resetTriggers : DEFAULT_RESET_TRIGGERS;
   const parentForkMaxTokens = resolveParentForkMaxTokens(cfg);
   const sessionScope = sessionCfg?.scope ?? "per-sender";
   const storePath = resolveStorePath(sessionCfg?.store, { agentId });
@@ -257,10 +153,8 @@ async function initSessionStateInner(params: {
 
   let sessionId: string | undefined;
   let isNewSession = false;
-  let bodyStripped: string | undefined;
   let systemSent = false;
   let abortedLastRun = false;
-  let resetTriggered = false;
 
   let persistedThinking: string | undefined;
   let persistedVerbose: string | undefined;
@@ -282,65 +176,8 @@ async function initSessionStateInner(params: {
   // Users often pass case-sensitive arguments (e.g. filesystem paths on Linux).
   // Command parsing downstream lowercases only the command token for matching.
   const triggerBodyNormalized = stripStructuralPrefixes(commandSource).trim();
-
-  // Use CommandBody/RawBody for reset trigger matching (clean message without structural context).
-  const rawBody = commandSource;
-  const trimmedBody = rawBody.trim();
-  const resetAuthorized = resolveCommandAuthorization({
-    ctx,
-    cfg,
-    commandAuthorized,
-  }).isAuthorizedSender;
-  // Timestamp/message prefixes (e.g. "[Dec 4 17:35] ") are added by the
-  // web inbox before we get here. They prevented reset triggers like "/new"
-  // from matching, so strip structural wrappers when checking for resets.
-  const strippedForReset = isGroup ? stripMentions(triggerBodyNormalized, ctx, cfg, agentId) : triggerBodyNormalized;
-  const shouldUseAcpInPlaceReset = Boolean(
-    resolveBoundAcpSessionForReset({
-      cfg,
-      ctx: sessionCtxForState,
-    }),
-  );
-  const shouldBypassAcpResetForTrigger = (triggerLower: string): boolean =>
-    shouldUseAcpInPlaceReset &&
-    DEFAULT_RESET_TRIGGERS.some((defaultTrigger) => defaultTrigger.toLowerCase() === triggerLower);
-
-  // Reset triggers are configured as lowercased commands (e.g. "/new"), but users may type
-  // "/NEW" etc. Match case-insensitively while keeping the original casing for any stripped body.
-  const trimmedBodyLower = trimmedBody.toLowerCase();
-  const strippedForResetLower = strippedForReset.toLowerCase();
-
-  for (const trigger of resetTriggers) {
-    if (!trigger) {
-      continue;
-    }
-    if (!resetAuthorized) {
-      break;
-    }
-    const triggerLower = trigger.toLowerCase();
-    if (trimmedBodyLower === triggerLower || strippedForResetLower === triggerLower) {
-      if (shouldBypassAcpResetForTrigger(triggerLower)) {
-        // ACP-bound conversations handle /new and /reset in command handling
-        // so the bound ACP runtime can be reset in place without rotating the
-        // normal Easy session/transcript.
-        break;
-      }
-      isNewSession = true;
-      bodyStripped = "";
-      resetTriggered = true;
-      break;
-    }
-    const triggerPrefixLower = `${triggerLower} `;
-    if (trimmedBodyLower.startsWith(triggerPrefixLower) || strippedForResetLower.startsWith(triggerPrefixLower)) {
-      if (shouldBypassAcpResetForTrigger(triggerLower)) {
-        break;
-      }
-      isNewSession = true;
-      bodyStripped = strippedForReset.slice(trigger.length).trimStart();
-      resetTriggered = true;
-      break;
-    }
-  }
+  // No message text resets a chat: `/new` and `/reset` are words to the model
+  // (operator ruling, 2026-09-24). A chat is reset through `sessions.reset`.
 
   sessionKey = resolveSessionStateKey({ ctx, cfg });
   // Point-read the current session entry (O(1)) and thread it as a MINIMAL
@@ -384,8 +221,9 @@ async function initSessionStateInner(params: {
     ? evaluateSessionFreshness({ updatedAt: entry.updatedAt, now, policy: resetPolicy }).fresh
     : false;
   // [patch] Hardening: a session that already holds real conversation content is
-  // only rotated (archived + fresh sessionId) on an EXPLICIT reset trigger
-  // (/new, /reset, /clear -> resetTriggered). A staleness/idle/daily policy never
+  // never rotated (archived + fresh sessionId) here. It is reset only by an
+  // explicit `sessions.reset`, never by message text (there is no `/new` or
+  // `/reset`, operator ruling 2026-09-24). A staleness/idle/daily policy never
   // silently wipes a real chat -- it may only rotate an empty/stub session. This
   // makes "start a new chat" an explicit action and stops any accidental reset
   // path (a misconfigured reset policy, a model_change-rooted transcript, future
@@ -393,24 +231,23 @@ async function initSessionStateInner(params: {
   // inferred from the complete recorded context projection, which stays 0 for
   // a fresh session or a directive-only stub. See plugin/patches/no-daily-session-reset.md.
   const entryHasContent = !!entry && resolveSessionProjectedInputTokens(entry) > 0;
-  const keepStaleContentSession = !resetTriggered && !freshEntry && entryHasContent;
+  const keepStaleContentSession = !freshEntry && entryHasContent;
   if (keepStaleContentSession) {
     log.warn(
       `session: keeping stale session with content rather than staleness-rotating it ` +
-        `(sessionKey=${sessionKey}); only /new, /reset, /clear rotate a chat that has content.`,
+        `(sessionKey=${sessionKey}); only sessions.reset rotates a chat that has content.`,
     );
   }
-  // Capture the current session entry before any reset so its transcript can be
-  // archived afterward. Only when we are actually rotating: an explicit reset, or
-  // a staleness rotation of an empty/stub session (content sessions are kept).
-  const previousSessionEntry =
-    (resetTriggered || (!freshEntry && !keepStaleContentSession)) && entry ? { ...entry } : undefined;
+  // Capture the current session entry before a rotation so its transcript can be
+  // archived afterward. Only when we are actually rotating: a staleness rotation
+  // of an empty/stub session (content sessions are kept).
+  const previousSessionEntry = !freshEntry && !keepStaleContentSession && entry ? { ...entry } : undefined;
   clearBootstrapSnapshotOnSessionRollover({
     sessionKey,
     previousSessionId: previousSessionEntry?.sessionId,
   });
 
-  if ((!isNewSession && freshEntry) || keepStaleContentSession) {
+  if (freshEntry || keepStaleContentSession) {
     sessionId = entry.sessionId;
     systemSent = entry.systemSent ?? false;
     abortedLastRun = entry.abortedLastRun ?? false;
@@ -429,21 +266,6 @@ async function initSessionStateInner(params: {
     isNewSession = true;
     systemSent = false;
     abortedLastRun = false;
-    // When a reset trigger (/new, /reset) starts a new session, carry over
-    // user-set behavior overrides (verbose, thinking, reasoning, ttsAuto)
-    // so the user doesn't have to re-enable them every time.
-    if (resetTriggered && entry) {
-      persistedThinking = entry.thinkingLevel;
-      persistedVerbose = entry.verboseLevel;
-      persistedReasoning = entry.reasoningLevel;
-      persistedTtsAuto = entry.ttsAuto;
-      persistedModelOverride = entry.modelOverride;
-      persistedProviderOverride = entry.providerOverride;
-      persistedAuthProfileOverride = entry.authProfileOverride;
-      persistedAuthProfileOverrideSource = entry.authProfileOverrideSource;
-      persistedAuthProfileOverrideCompactionCount = entry.authProfileOverrideCompactionCount;
-      persistedLabel = entry.label;
-    }
   }
 
   const baseEntry = !isNewSession && freshEntry ? entry : undefined;
@@ -620,12 +442,12 @@ async function initSessionStateInner(params: {
     return mergeSessionEntryPreservingLoadState(existing, sessionEntry);
   });
   sessionEntry = savedSessionEntry ?? sessionEntry;
-  // Preserve per-session overrides while resetting compaction state on /new.
+  // Preserve per-session overrides while resetting compaction state on a new session.
   sessionStore[sessionKey] = { ...sessionStore[sessionKey], ...sessionEntry };
   if (isNewSession) {
     // TODOs belong to one conversation. The merge helper deliberately protects
     // live mid-run TODO edits from stale lifecycle snapshots, so reset them via
-    // the fresh partial-update path when /new or /reset rotates the session.
+    // the fresh partial-update path when a new session is minted.
     await SessionStore.update(storePath, sessionKey, async () => ({ todos: undefined }));
   }
   if (retiredLegacyMainDelivery) {
@@ -669,7 +491,7 @@ async function initSessionStateInner(params: {
     // Keep BodyStripped aligned with Body (best default for agent prompts).
     // RawBody is reserved for command/directive parsing and may omit context.
     BodyStripped: normalizeInboundTextNewlines(
-      bodyStripped ?? ctx.BodyForAgent ?? ctx.Body ?? ctx.CommandBody ?? ctx.RawBody ?? ctx.BodyForCommands ?? "",
+      ctx.BodyForAgent ?? ctx.Body ?? ctx.CommandBody ?? ctx.RawBody ?? ctx.BodyForCommands ?? "",
     ),
     SessionId: sessionId,
     IsNewSession: isNewSession ? "true" : "false",
@@ -713,14 +535,12 @@ async function initSessionStateInner(params: {
     sessionKey,
     sessionId: sessionId ?? crypto.randomUUID(),
     isNewSession,
-    resetTriggered,
     systemSent,
     abortedLastRun,
     storePath,
     sessionScope,
     groupResolution,
     isGroup,
-    bodyStripped,
     triggerBodyNormalized,
   };
 }

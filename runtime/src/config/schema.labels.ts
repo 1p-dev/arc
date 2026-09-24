@@ -523,7 +523,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "session.scope": "Session Scope",
   "session.dmScope": "DM Session Scope (Deprecated, Ignored)",
   "session.identityLinks": "Session Identity Links (Deprecated, Ignored)",
-  "session.resetTriggers": "Session Reset Triggers",
+  "session.resetTriggers": "Session Reset Triggers (Deprecated, Ignored)",
   "session.idleMinutes": "Session Idle Minutes",
   "session.reset": "Session Reset Policy",
   "session.reset.mode": "Session Reset Mode",

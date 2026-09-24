@@ -626,7 +626,7 @@ export async function sanitizeSessionHistory(params: {
 
   // Strict OpenAI-compatible providers (vLLM, Gemma, etc.) also reject
   // conversations that start with an assistant turn (e.g. delivery-mirror
-  // messages after /new).  Apply the same ordering fix without the
+  // messages after a reset).  Apply the same ordering fix without the
   // Google-specific session markers.  See #38962.
   return sanitizeGoogleTurnOrdering(sanitizedOpenAI);
 }

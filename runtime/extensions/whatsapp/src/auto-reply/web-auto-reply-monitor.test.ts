@@ -126,7 +126,7 @@ describe("applyGroupGating", () => {
   });
 
   it.each([
-    { id: "g-new", command: "/new" },
+    { id: "g-compact", command: "/compact" },
     { id: "g-status", command: "/status" },
   ])("bypasses mention gating for owner $command in group chats", ({ id, command }) => {
     const { result } = runGroupGating({
@@ -142,7 +142,23 @@ describe("applyGroupGating", () => {
     expect(result.shouldProcess).toBe(true);
   });
 
-  it("does not bypass mention gating for non-owner /new in group chats", () => {
+  // There is no `/new` or `/reset` (operator ruling, 2026-09-24): from the
+  // owner too, either is ordinary text and waits for a mention like any other.
+  it.each(["/new", "/reset"])("does not bypass mention gating for the owner's %s in group chats", (command) => {
+    const { result } = runGroupGating({
+      cfg: makeOwnerGroupConfig(),
+      msg: createGroupMessage({
+        id: `g-words-${command}`,
+        body: command,
+        senderE164: "+111",
+        senderName: "Owner",
+      }),
+    });
+
+    expect(result.shouldProcess).toBe(false);
+  });
+
+  it("does not bypass mention gating for non-owner /status in group chats", () => {
     const cfg = makeConfig({
       channels: {
         whatsapp: {
@@ -155,8 +171,8 @@ describe("applyGroupGating", () => {
     const { result, groupHistories } = runGroupGating({
       cfg,
       msg: createGroupMessage({
-        id: "g-new-unauth",
-        body: "/new",
+        id: "g-status-unauth",
+        body: "/status",
         senderE164: "+111",
         senderName: "NotOwner",
       }),

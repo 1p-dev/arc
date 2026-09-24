@@ -1439,9 +1439,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   return {
                     payloads: [
                       {
-                        text:
-                          "Request failed after repeated internal retries. " +
-                          "Please try again, or use /new to start a fresh session.",
+                        text: "Request failed after repeated internal retries. Please try again, or start a new chat.",
                         isError: true,
                       },
                     ],
@@ -2105,9 +2103,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     return {
                       payloads: [
                         {
-                          text:
-                            "Message ordering conflict - please try again. " +
-                            "If this persists, use /new to start a fresh session.",
+                          text: "Message ordering conflict - please try again. If this persists, start a new chat.",
                           isError: true,
                         },
                       ],

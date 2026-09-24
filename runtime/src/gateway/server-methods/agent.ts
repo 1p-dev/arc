@@ -20,7 +20,6 @@ import {
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { buildBareSessionResetPrompt } from "../../auto-reply/reply/session-reset-prompt.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
@@ -95,7 +94,6 @@ import {
   validateAgentParams,
   validateAgentWaitParams,
 } from "../protocol/index.js";
-import { performGatewaySessionReset } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
 import {
   canonicalizeSpawnedByForAgent,
@@ -119,8 +117,6 @@ import {
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
-const RESET_COMMAND_RE = /^\/(new|reset)(?:\s+([\s\S]*))?$/i;
-
 function resolveSenderIsOwnerFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
   return scopes.includes(ADMIN_SCOPE);
@@ -136,29 +132,6 @@ function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandler
 
 function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return client?.internal?.allowRemoteAuthorAttribution === true;
-}
-
-function resolveCanResetSessionFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
-  return resolveSenderIsOwnerFromClient(client);
-}
-
-async function runSessionResetFromAgent(params: {
-  key: string;
-  reason: "new" | "reset";
-}): Promise<{ ok: true; key: string; sessionId?: string } | { ok: false; error: ReturnType<typeof errorShape> }> {
-  const result = await performGatewaySessionReset({
-    key: params.key,
-    reason: params.reason,
-    commandSource: "gateway:agent",
-  });
-  if (!result.ok) {
-    return result;
-  }
-  return {
-    ok: true,
-    key: result.key,
-    sessionId: result.entry.sessionId,
-  };
 }
 
 function emitSessionsChanged(
@@ -473,8 +446,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     // remote peer must never be the owner on either of the two calls. The
     // default classification is computed further down and decides nothing.
     const declaredInputProvenance = normalizeInputProvenance(request.inputProvenance);
-    // WHETHER THIS TURN'S TEXT MAY BE A COMMAND: no reset and no inline
-    // directive for anybody but the operator. One rule for every `remote_peer`
+    // WHETHER THIS TURN'S TEXT MAY BE A COMMAND: no inline directive for
+    // anybody but the operator. One rule for every `remote_peer`
     // turn (an A2A peer, a public link's visitor, a file transfer's notice, a
     // coding harness), owned by `inputProvenanceAllowsCommands` (#773).
     const textMayCommand = inputProvenanceAllowsCommands(declaredInputProvenance);
@@ -512,7 +485,6 @@ export const agentHandlers: GatewayRequestHandlers = {
     let senderIsOwner = ownerAuthority.isOwner;
     const allowModelOverride = resolveAllowModelOverrideFromClient(client);
     const allowInternalSystemEntry = resolveAllowInternalSystemEntryFromClient(client);
-    const canResetSession = resolveCanResetSessionFromClient(client);
     const requestedModelOverride = Boolean(request.provider || request.model);
     if (requestedModelOverride && !allowModelOverride) {
       respond(
@@ -881,7 +853,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
-    let requestedSessionKey =
+    const requestedSessionKey =
       requestedSessionKeyRaw ??
       resolveExplicitAgentSessionKey({
         cfg,
@@ -1002,44 +974,16 @@ export const agentHandlers: GatewayRequestHandlers = {
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
     let resolvedSessionKey = requestedSessionKey;
     let isNewSession = false;
-    let skipTimestampInjection = false;
 
-    // A remote peer's text is never a command: `/reset` from one is words.
-    const resetCommandMatch = inlineUserTurnRejection || !textMayCommand ? null : message.match(RESET_COMMAND_RE);
-    if (resetCommandMatch && requestedSessionKey) {
-      if (!canResetSession) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${ADMIN_SCOPE}`));
-        return;
-      }
-      const resetReason = resetCommandMatch[1]?.toLowerCase() === "new" ? "new" : "reset";
-      const resetResult = await runSessionResetFromAgent({
-        key: requestedSessionKey,
-        reason: resetReason,
-      });
-      if (!resetResult.ok) {
-        respond(false, undefined, resetResult.error);
-        return;
-      }
-      requestedSessionKey = resetResult.key;
-      resolvedSessionId = resetResult.sessionId ?? resolvedSessionId;
-      const postResetMessage = resetCommandMatch[2]?.trim() ?? "";
-      if (postResetMessage) {
-        message = postResetMessage;
-      } else {
-        // Keep bare /new and /reset behavior aligned with chat.send:
-        // reset first, then run a fresh-session greeting prompt in-place.
-        // Date is embedded in the prompt so agents read the correct daily
-        // memory files; skip further timestamp injection to avoid duplication.
-        message = buildBareSessionResetPrompt(cfg);
-        skipTimestampInjection = true;
-      }
-    }
+    // There is no typed reset: `/new` and `/reset` are words to the model like
+    // any other text, from anybody (operator ruling, 2026-09-24). A chat is
+    // reset through `sessions.reset`, which the UI's own controls call.
 
     // Inject timestamp into user-authored messages that don't already have one.
     // Channel messages (Discord, Telegram, etc.) get timestamps via envelope
     // formatting in a separate code path — they never reach this handler.
     // See: https://github.com/moltbot/moltbot/issues/3658
-    if (!inlineUserTurnRejection && !skipTimestampInjection) {
+    if (!inlineUserTurnRejection) {
       message = injectTimestamp(message, timestampOptsFromConfig(cfg));
     }
 

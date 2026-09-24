@@ -21,12 +21,9 @@ import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
 import { finalizeInboundContext } from "./inbound-context.js";
 import { emitPreAgentMessageHooks } from "./message-preprocess-hooks.js";
-import { applyResetModelOverride } from "./session-reset-model.js";
 import { initSessionState } from "./session.js";
 import { stageSandboxMedia } from "./stage-sandbox-media.js";
 import { createTypingController } from "./typing.js";
-
-type ResetCommandAction = "new" | "reset";
 
 function mergeSkillFilters(channelFilter?: string[], agentFilter?: string[]): string[] | undefined {
   const normalize = (list?: string[]) => {
@@ -203,7 +200,6 @@ export async function getReplyFromConfig(
     sessionKey,
     sessionId,
     isNewSession,
-    resetTriggered,
     systemSent,
     abortedLastRun,
     storePath,
@@ -211,24 +207,7 @@ export async function getReplyFromConfig(
     groupResolution,
     isGroup,
     triggerBodyNormalized,
-    bodyStripped,
   } = sessionState;
-
-  await applyResetModelOverride({
-    cfg,
-    agentId,
-    resetTriggered,
-    bodyStripped,
-    sessionCtx,
-    ctx: finalized,
-    sessionEntry,
-    sessionStore,
-    sessionKey,
-    storePath,
-    defaultProvider,
-    defaultModel,
-    aliasIndex,
-  });
 
   const channelModelOverride = resolveChannelModelOverride({
     cfg,
@@ -319,28 +298,6 @@ export async function getReplyFromConfig(
   provider = resolvedProvider;
   model = resolvedModel;
 
-  const maybeEmitMissingResetHooks = async () => {
-    if (!resetTriggered || !command.isAuthorizedSender || command.resetHookTriggered) {
-      return;
-    }
-    const resetMatch = command.commandBodyNormalized.match(/^\/(new|reset)(?:\s|$)/);
-    if (!resetMatch) {
-      return;
-    }
-    const { emitResetCommandHooks } = await import("./commands-core.runtime.js");
-    const action: ResetCommandAction = resetMatch[1] === "reset" ? "reset" : "new";
-    await emitResetCommandHooks({
-      action,
-      ctx,
-      cfg,
-      command,
-      sessionKey,
-      sessionEntry,
-      previousSessionEntry,
-      workspaceDir,
-    });
-  };
-
   const inlineActionResult = await handleInlineActions({
     ctx,
     sessionCtx,
@@ -382,10 +339,8 @@ export async function getReplyFromConfig(
     skillFilter: mergedSkillFilter,
   });
   if (inlineActionResult.kind === "reply") {
-    await maybeEmitMissingResetHooks();
     return inlineActionResult.reply;
   }
-  await maybeEmitMissingResetHooks();
   directives = inlineActionResult.directives;
   abortedLastRun = inlineActionResult.abortedLastRun ?? abortedLastRun;
 
@@ -428,11 +383,9 @@ export async function getReplyFromConfig(
     perMessageQueueOptions,
     typing,
     opts: resolvedOpts,
-    defaultProvider,
     defaultModel,
     timeoutMs,
     isNewSession,
-    resetTriggered,
     systemSent,
     sessionEntry,
     sessionStore,

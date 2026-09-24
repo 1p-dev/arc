@@ -652,7 +652,7 @@ describe("prepareSlackMessage sender prefix", () => {
     expect(body).toContain("Alice (U1): <@BOT> hello");
   });
 
-  it("detects /new as control command when prefixed with Slack mention", async () => {
+  it("detects /status as control command when prefixed with Slack mention", async () => {
     const ctx = createSenderPrefixCtx({
       channels: { dm: { enabled: true, policy: "open", allowFrom: ["*"] } },
       allowFrom: ["U1"],
@@ -665,7 +665,7 @@ describe("prepareSlackMessage sender prefix", () => {
       },
     });
 
-    const result = await prepareSenderPrefixMessage(ctx, "<@BOT> /new", "1700000000.0002");
+    const result = await prepareSenderPrefixMessage(ctx, "<@BOT> /status", "1700000000.0002");
 
     expect(result).not.toBeNull();
     expect(result?.ctxPayload.CommandAuthorized).toBe(true);

@@ -11,7 +11,7 @@ import { PlatformRefusalError } from "./tools/tool-refusal.js";
 export type HookContext = {
   agentId?: string;
   sessionKey?: string;
-  /** Ephemeral session UUID — regenerated on /new and /reset. */
+  /** Ephemeral session UUID, regenerated when the chat is reset. */
   sessionId?: string;
   runId?: string;
   loopDetection?: ToolLoopDetectionConfig;

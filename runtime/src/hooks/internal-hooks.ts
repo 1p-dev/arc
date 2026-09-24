@@ -204,7 +204,7 @@ const log = createSubsystemLogger("internal-hooks");
  *   console.log('Command:', event.action);
  * });
  *
- * // Listen only to /new commands
+ * // Listen only to chat resets with reason "new"
  * registerInternalHook('command:new', async (event) => {
  *   await saveSessionToMemory(event);
  * });

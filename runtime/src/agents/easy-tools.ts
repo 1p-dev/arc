@@ -109,7 +109,7 @@ export function createEasyTools(
     senderIsOwner?: boolean;
     /** Which arm of the owner-authority resolver made this an owner turn. */
     ownerAuthoritySource?: SessionOwnerAuthoritySource;
-    /** Ephemeral session UUID — regenerated on /new and /reset. */
+    /** Ephemeral session UUID, regenerated when the chat is reset. */
     sessionId?: string;
     /** Trusted causal context for team-chat tools in this run. */
     teamChatChain?: TeamChatCausalChain;

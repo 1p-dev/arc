@@ -169,8 +169,8 @@ describe("Feishu Card Action Handler", () => {
           k: "meta",
           a: FEISHU_APPROVAL_REQUEST_ACTION,
           m: {
-            command: "/new",
-            prompt: "Start a fresh session?",
+            command: "/compact",
+            prompt: "Compact this session?",
           },
           c: {
             u: "u123",
@@ -224,7 +224,7 @@ describe("Feishu Card Action Handler", () => {
     const event = createStructuredQuickActionEvent({
       token: "tok5",
       action: FEISHU_APPROVAL_CONFIRM_ACTION,
-      command: "/new",
+      command: "/compact",
     });
 
     await handleFeishuCardAction({ cfg, event, runtime });
@@ -233,7 +233,7 @@ describe("Feishu Card Action Handler", () => {
       expect.objectContaining({
         event: expect.objectContaining({
           message: expect.objectContaining({
-            content: '{"text":"/new"}',
+            content: '{"text":"/compact"}',
           }),
         }),
       }),

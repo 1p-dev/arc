@@ -630,7 +630,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
 
   /**
    * Run before_reset hook.
-   * Fired when /new or /reset clears a session, before messages are lost.
+   * Fired when a chat is reset (`sessions.reset`), before its messages are archived.
    * Runs in parallel (fire-and-forget).
    */
   async function runBeforeReset(event: PluginHookBeforeResetEvent, ctx: PluginHookAgentContext): Promise<void> {

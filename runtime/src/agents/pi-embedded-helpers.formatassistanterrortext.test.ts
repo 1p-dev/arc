@@ -68,7 +68,9 @@ describe("formatAssistantErrorText", () => {
     const msg = makeAssistantError("tool_use.input: Field required");
     const result = formatAssistantErrorText(msg);
     expect(result).toContain("Session history looks corrupted");
-    expect(result).toContain("/new");
+    expect(result).toContain("Start a new chat");
+    // There is no typed `/new` to point anybody at any more.
+    expect(result).not.toMatch(/\/(new|reset)\b/);
   });
   it("handles JSON-wrapped role errors", () => {
     const msg = makeAssistantError('{"error":{"message":"400 Incorrect role information"}}');

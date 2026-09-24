@@ -49,7 +49,11 @@ import {
   compareModelsByRelease,
   displayModelName,
 } from "@/components/modelProviders";
-import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
+import {
+  useChatModelOptional,
+  useChatModelSendRef,
+  useChatModelSessionKeyRef,
+} from "@/contexts/ChatModelContext";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import {
   expiredApprovalMessage,
@@ -542,7 +546,8 @@ function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): Mo
  *    providers first). One click sends `/model <ref>` via the chat send ref,
  *    setting a session override that unsticks the next turn -- no restart.
  *  - Corrupted transcript: switching model can't help, so we offer "Start a new
- *    chat", which sends `/reset` through the same send ref.
+ *    chat", which resets this chat through the `sessions.reset` RPC (there is
+ *    no typed `/reset`: text like that is words to the model).
  *
  *  Both affordances only show inside a chat tree (where a send ref is wired). */
 /** Solid warning sign: filled amber triangle with a dark exclamation. An inline
@@ -593,6 +598,9 @@ const ErrorBubbleCard = ({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const chatModel = useChatModelOptional();
   const sendRef = useChatModelSendRef();
+  const sessionKeyRef = useChatModelSessionKeyRef();
+  const gateway = useGateway();
+  const [resetFailed, setResetFailed] = useState(false);
   const { models: connectedModels } = useConnectedModels();
 
   const failureSummary = useMemo(
@@ -670,9 +678,18 @@ const ErrorBubbleCard = ({
       : undefined);
   const showDetails = hasModelFailure || (!!copy && !isIncomplete);
 
+  // Resets THIS chat (archives the transcript, same key) through the RPC; the
+  // chat reloads on the `sessions.changed` reset that follows (useChatSync).
   const startNewChat = () => {
-    if (!sendRef.current) return;
-    sendRef.current("/reset", "/reset");
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    setResetFailed(false);
+    gateway.request("sessions.reset", { key, reason: "reset" }).then(
+      (res) => {
+        if (!res.ok) setResetFailed(true);
+      },
+      () => setResetFailed(true),
+    );
   };
 
   // Resume a detail-less failure with a normal continuation turn.
@@ -804,6 +821,11 @@ const ErrorBubbleCard = ({
               >
                 Start a new chat
               </button>
+              {resetFailed && (
+                <p role="alert" className="mt-1 text-[11px] text-destructive">
+                  Could not start a new chat. Try again.
+                </p>
+              )}
             </div>
           )}
           {canContinue && (

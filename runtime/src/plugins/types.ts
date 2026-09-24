@@ -107,7 +107,7 @@ export type EasyPluginToolContext = {
   modelProvider?: string;
   /** Model serving the current attempt. */
   modelId?: string;
-  /** Ephemeral session UUID — regenerated on /new and /reset. Use for per-conversation isolation. */
+  /** Ephemeral session UUID, regenerated when the chat is reset. Use for per-conversation isolation. */
   sessionId?: string;
   /** Trusted causal context for team-chat tools in this run. */
   teamChatChain?: TeamChatCausalChain;
@@ -1704,7 +1704,7 @@ export type PluginHookBeforeCompactionEvent = {
   sessionFile?: string;
 };
 
-// before_reset hook — fired when /new or /reset clears a session
+// before_reset hook: fired when a chat is reset (`sessions.reset`), before its transcript is archived
 export type PluginHookBeforeResetEvent = {
   sessionFile?: string;
   messages?: unknown[];
@@ -1807,7 +1807,7 @@ export type PluginHookMessageSentEvent = {
 export type PluginHookToolContext = {
   agentId?: string;
   sessionKey?: string;
-  /** Ephemeral session UUID — regenerated on /new and /reset. */
+  /** Ephemeral session UUID, regenerated when the chat is reset. */
   sessionId?: string;
   /** Stable run identifier for this agent invocation. */
   runId?: string;

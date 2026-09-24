@@ -7,7 +7,6 @@ type SetSessionMock = ReturnType<typeof vi.fn> & ((key: string) => Promise<void>
 
 function createHarness(params?: {
   sendChat?: ReturnType<typeof vi.fn>;
-  resetSession?: ReturnType<typeof vi.fn>;
   setSession?: SetSessionMock;
   loadHistory?: LoadHistoryMock;
   setActivityStatus?: SetActivityStatusMock;
@@ -15,7 +14,6 @@ function createHarness(params?: {
   activeChatRunId?: string | null;
 }) {
   const sendChat = params?.sendChat ?? vi.fn().mockResolvedValue({ runId: "r1" });
-  const resetSession = params?.resetSession ?? vi.fn().mockResolvedValue({ ok: true });
   const setSession = params?.setSession ?? (vi.fn().mockResolvedValue(undefined) as SetSessionMock);
   const addUser = vi.fn();
   const addSystem = vi.fn();
@@ -32,7 +30,7 @@ function createHarness(params?: {
   };
 
   const { handleCommand } = createCommandHandlers({
-    client: { sendChat, resetSession } as never,
+    client: { sendChat } as never,
     chatLog: { addUser, addSystem } as never,
     tui: { requestRender } as never,
     opts: {},
@@ -58,7 +56,6 @@ function createHarness(params?: {
   return {
     handleCommand,
     sendChat,
-    resetSession,
     setSession,
     addUser,
     addSystem,
@@ -138,10 +135,12 @@ describe("tui command handlers", () => {
     );
   });
 
-  it("creates unique session for /new and resets shared session for /reset", async () => {
+  // There is no `/new` or `/reset` (operator ruling, 2026-09-24): the TUI sends
+  // either to the chat as words, and switches or resets nothing.
+  it("sends /new and /reset to the chat as words", async () => {
     const loadHistory = vi.fn().mockResolvedValue(undefined);
     const setSessionMock = vi.fn().mockResolvedValue(undefined) as SetSessionMock;
-    const { handleCommand, resetSession } = createHarness({
+    const { handleCommand, sendChat } = createHarness({
       loadHistory,
       setSession: setSessionMock,
     });
@@ -149,15 +148,11 @@ describe("tui command handlers", () => {
     await handleCommand("/new");
     await handleCommand("/reset");
 
-    // /new creates a unique session key (isolates TUI client) (#39217)
-    expect(setSessionMock).toHaveBeenCalledTimes(1);
-    expect(setSessionMock).toHaveBeenCalledWith(
-      expect.stringMatching(/^tui-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/),
-    );
-    // /reset still resets the shared session
-    expect(resetSession).toHaveBeenCalledTimes(1);
-    expect(resetSession).toHaveBeenCalledWith("agent:main:main", "reset");
-    expect(loadHistory).toHaveBeenCalledTimes(1); // /reset calls loadHistory directly; /new does so indirectly via setSession
+    expect(setSessionMock).not.toHaveBeenCalled();
+    expect(loadHistory).not.toHaveBeenCalled();
+    expect(sendChat).toHaveBeenCalledTimes(2);
+    expect(sendChat).toHaveBeenNthCalledWith(1, expect.objectContaining({ message: "/new" }));
+    expect(sendChat).toHaveBeenNthCalledWith(2, expect.objectContaining({ message: "/reset" }));
   });
 
   it("reports send failures and marks activity status as error", async () => {
@@ -171,21 +166,6 @@ describe("tui command handlers", () => {
 
     expect(addSystem).toHaveBeenCalledWith("send failed: Error: gateway down");
     expect(setActivityStatus).toHaveBeenLastCalledWith("error");
-  });
-
-  it("sanitizes control sequences in /new and /reset failures", async () => {
-    const setSession = vi.fn().mockRejectedValue(new Error("\u001b[31mboom\u001b[0m"));
-    const resetSession = vi.fn().mockRejectedValue(new Error("\u001b[31mboom\u001b[0m"));
-    const { handleCommand, addSystem } = createHarness({
-      setSession,
-      resetSession,
-    });
-
-    await handleCommand("/new");
-    await handleCommand("/reset");
-
-    expect(addSystem).toHaveBeenNthCalledWith(1, "new session failed: Error: boom");
-    expect(addSystem).toHaveBeenNthCalledWith(2, "reset failed: Error: boom");
   });
 
   it("reports disconnected status and skips gateway send when offline", async () => {

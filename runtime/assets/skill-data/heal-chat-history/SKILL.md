@@ -63,7 +63,7 @@ If a runtime row and catalogue row point to a transcript that is authoritatively
 
 ## Reset swaps
 
-A reset, `/new`, `/model` change or channel rotation can archive the previous JSONL and create a fresh generation under the same sessionKey. The runtime store, catalogue and cache can all agree on the fresh generation while the user sees a blank chat.
+A reset, a `/model` change or a channel rotation can archive the previous JSONL and create a fresh generation under the same sessionKey. The runtime store, catalogue and cache can all agree on the fresh generation while the user sees a blank chat.
 
 The usual reset-stub signature is a small JSONL, a session header rooted in the runtime process directory, only gateway-injected directive acknowledgements, and a larger `.reset.<timestamp>` archive created at the same instant.
 

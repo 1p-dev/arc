@@ -37,7 +37,9 @@ describe("feishu quick-action launcher", () => {
     };
 
     const actionBlock = card.body.elements.find((entry) => entry.tag === "action");
-    expect(actionBlock?.actions).toHaveLength(3);
+    // Help only: there is no typed `/new` or `/reset` for a button to send.
+    expect(actionBlock?.actions).toHaveLength(1);
+    expect(JSON.stringify(card)).not.toMatch(/"\/(new|reset)"/);
     expect(actionBlock?.actions?.[0]?.value?.oc).toBe("ocf1");
     expect(actionBlock?.actions?.[0]?.value?.c?.s).toBe("agent:codex:feishu:chat:chat1");
     expect(actionBlock?.actions?.[0]?.value?.c?.t).toBeUndefined();
