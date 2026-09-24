@@ -13,10 +13,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
-import { isNarrationModelAlias, NARRATION_MODEL_ALIAS, realtimeVoicesFor } from "./voice-speech-models.js";
+import {
+  isNarrationModelAlias,
+  NARRATION_MODEL_ALIAS,
+  realtimeVoiceDetailsFor,
+  realtimeVoicesFor,
+} from "./voice-speech-models.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
@@ -57,6 +62,36 @@ describe("the speech defaults", () => {
     expect(isNarrationModelAlias(narration("elevenlabs").id)).toBe(false);
     expect(isNarrationModelAlias("")).toBe(false);
     expect(isNarrationModelAlias(undefined)).toBe(false);
+  });
+});
+
+describe("what the provider states about its live-call voices", () => {
+  // The fixture's easy-fixture-l8 provider states facts about two of its three
+  // realtime voices; easy-fixture-l6's realtime row states none.
+  useFixtureCatalogue();
+
+  it("reads the realtime default's voiceDetails, keyed by voice, and nothing for a voice it states nothing about", () => {
+    const details = realtimeVoiceDetailsFor("easy-fixture-l8");
+    expect(Object.keys(details ?? {}).toSorted()).toEqual(["voice-one", "voice-two"]);
+    expect(details?.["voice-one"]).toEqual({
+      gender: "female",
+      accent: "Fixture",
+      description: "Bright and quick",
+      useCases: ["Support", "Narration"],
+    });
+    expect(details?.["voice-three"]).toBeUndefined();
+    expect(realtimeVoicesFor("easy-fixture-l8")).toContain("voice-three");
+  });
+
+  it("answers empty for a row that states nothing, and undefined for a provider with no realtime model", () => {
+    expect(realtimeVoiceDetailsFor("easy-fixture-l6")).toEqual({});
+    expect(realtimeVoiceDetailsFor("easy-fixture-api")).toBeUndefined();
+  });
+
+  it("hands out a copy, so a caller cannot change the catalogue's", () => {
+    const first = realtimeVoiceDetailsFor("easy-fixture-l8");
+    first?.["voice-one"]?.useCases?.push("Changed");
+    expect(realtimeVoiceDetailsFor("easy-fixture-l8")?.["voice-one"]?.useCases).toEqual(["Support", "Narration"]);
   });
 });
 
