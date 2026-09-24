@@ -81,6 +81,7 @@ from voice_bot.realtime_transcript import (
     RealtimeCallerTranscriptTap,
     RealtimeReplyTranscriptTap,
     RealtimeTranscriptRecorder,
+    follow_realtime_conversation,
 )
 from voice_bot.speech_models import openai_realtime_model
 from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_easy_target
@@ -2076,14 +2077,19 @@ async def _run_realtime_session(
 
     # The chat keeps the call's words: nothing else writes them, since the
     # agent never runs on a fast-voice call (#821).
-    async def _send_transcript_line(role: str, text: str, seq: int) -> None:
-        await record_voice_transcript(session, role=role, text=text, seq=seq)
+    async def _send_transcript_line(role: str, text: str, seq: int, at: int) -> None:
+        await record_voice_transcript(session, role=role, text=text, seq=seq, at=at)
 
     transcript = RealtimeTranscriptRecorder(_send_transcript_line)
+    records_transcript = is_easy_target(config.chat.target) and bool(session.gateway_id)
     transcript_taps = (
         [RealtimeCallerTranscriptTap(transcript)],
         [RealtimeReplyTranscriptTap(transcript)],
-    ) if is_easy_target(config.chat.target) and session.gateway_id else ([], [])
+    ) if records_transcript else ([], [])
+    if records_transcript:
+        # The lines go in the conversation's order, not the order their text
+        # finished in: a question's transcription can land after its answer.
+        follow_realtime_conversation(realtime_llm, transcript)
 
     pipeline = Pipeline(
         [

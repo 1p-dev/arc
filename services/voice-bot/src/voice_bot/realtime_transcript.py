@@ -4,15 +4,33 @@ On a fast-voice call OpenAI Realtime hears and answers, so the agent never
 runs and nothing writes the chat by itself. Two taps sit either side of the
 Realtime service: the caller's finished transcription travels upstream from
 it, the spoken reply's text downstream between the response's start and end.
-Each finished line goes to the gateway in order, one at a time, through the
-tunnel (`control.transcript`), which appends it to the call's chat.
+Each line goes to the gateway through the tunnel (`control.transcript`), which
+appends it to the call's chat.
+
+THE ORDER IS THE CONVERSATION'S, NOT THE ORDER THE TEXT FINISHED IN. OpenAI
+transcribes the caller's audio alongside the response, so the transcription of
+a question can land after the answer's text (OpenAI's own reference says the
+completed event "may come before or after the Response events"). Sent as they
+finished, the answer was saved before its question, and the question then sat
+against the caller's next line: two user rows in a row, which the model's turn
+validation merges into one ("What do you know about me?Okay, um..."). So the
+recorder keeps a slot for each conversation item the Realtime service creates,
+in the server's order (`on_conversation_item_created`), fills each slot when its
+text is finished, and sends from the front only what is filled. A caller item
+whose transcription never comes (OpenAI's `transcription.failed`, which Pipecat
+does not surface) is given up after a short hold so the lines behind it go on.
+
+Each line carries the time it began, in milliseconds since the epoch: when the
+caller started speaking, or when the voice model started its reply.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Awaitable, Callable
+import time
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Optional
 
 from pipecat.frames.frames import (
     Frame,
@@ -21,56 +39,188 @@ from pipecat.frames.frames import (
     LLMFullResponseStartFrame,
     TranscriptionFrame,
     TTSTextFrame,
+    UserStartedSpeakingFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 logger = logging.getLogger(__name__)
 
-SendLine = Callable[[str, str, int], Awaitable[None]]
+# role, text, seq, at (ms since the epoch, when the line began)
+SendLine = Callable[[str, str, int, int], Awaitable[None]]
+
+# How long a caller's item may wait for its transcription before the lines
+# behind it are sent without it. Transcription usually lands within a second
+# or two of the caller stopping.
+CALLER_HOLD_SECONDS = 10.0
+# A reply's slot is filled when the response ends or is interrupted, which
+# always happens; this only guards against a response the taps never saw end.
+REPLY_HOLD_SECONDS = 180.0
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+@dataclass
+class _Line:
+    role: str
+    at: int
+    opened: float
+    item_id: Optional[str] = None
+    text: Optional[str] = None
+
+    @property
+    def filled(self) -> bool:
+        return self.text is not None
 
 
 class RealtimeTranscriptRecorder:
-    """Numbers each finished line and sends it, in order, without holding up the call."""
+    """Keeps the call's lines in conversation order and sends them, without holding up the call."""
 
-    def __init__(self, send: SendLine) -> None:
+    def __init__(
+        self,
+        send: SendLine,
+        *,
+        caller_hold: float = CALLER_HOLD_SECONDS,
+        reply_hold: float = REPLY_HOLD_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+        now_ms: Callable[[], int] = _now_ms,
+    ) -> None:
         self._send = send
+        self._caller_hold = caller_hold
+        self._reply_hold = reply_hold
+        self._clock = clock
+        self._now_ms = now_ms
         self._seq = 0
-        self._queue: asyncio.Queue[tuple[str, str, int] | None] = asyncio.Queue()
+        self._lines: list[_Line] = []
+        self._changed = asyncio.Event()
         self._worker: asyncio.Task | None = None
         self._stopped = False
+        self._closing = False
+        self._caller_started_at: Optional[int] = None
 
-    def record(self, role: str, text: str) -> None:
-        line = (text or "").strip()
-        if not line or self._stopped:
+    # -- what the taps and the service report ---------------------------------
+
+    def caller_started(self) -> None:
+        """The caller began speaking: the time their next line is dated with."""
+        self._caller_started_at = self._now_ms()
+
+    def conversation_item(self, item_id: str, item: Any) -> None:
+        """A conversation item the Realtime service created, in the server's order.
+
+        Only the caller's spoken items and the voice model's replies hold a
+        place; text items the pipeline adds itself are not part of the call.
+        The same event and item shape come from every Pipecat service on the
+        OpenAI Realtime protocol (OpenAI's, Grok's), so this is not OpenAI's alone.
+        """
+        if not item_id or getattr(item, "type", None) != "message":
             return
-        seq = self._seq
-        self._seq += 1
-        self._queue.put_nowait((role, line, seq))
+        role = getattr(item, "role", None)
+        if role == "user":
+            content = getattr(item, "content", None) or []
+            if content and all(getattr(part, "type", None) in ("input_text", "text") for part in content):
+                return
+            at = self._caller_started_at or self._now_ms()
+            self._caller_started_at = None
+        elif role == "assistant":
+            at = self._now_ms()
+        else:
+            return
+        if any(line.item_id == item_id for line in self._lines):
+            return
+        self._lines.append(_Line(role=role, at=at, opened=self._clock(), item_id=item_id))
+        self._kick()
+
+    def caller_line(self, text: str, item_id: Optional[str] = None) -> None:
+        """The caller's finished transcription, for the item it belongs to."""
+        slot = next(
+            (line for line in self._lines if line.role == "user" and not line.filled and line.item_id == item_id),
+            None,
+        ) if item_id else None
+        if slot is None:
+            # No item seen for it: the line goes on the end, as it finished.
+            at = self._caller_started_at or self._now_ms()
+            self._caller_started_at = None
+            slot = _Line(role="user", at=at, opened=self._clock(), item_id=item_id)
+            self._lines.append(slot)
+        slot.text = (text or "").strip()
+        self._kick()
+
+    def reply_line(self, text: str) -> None:
+        """The voice model's finished (or interrupted) reply, for its oldest open item."""
+        slot = next((line for line in self._lines if line.role == "assistant" and not line.filled), None)
+        if slot is None:
+            slot = _Line(role="assistant", at=self._now_ms(), opened=self._clock())
+            self._lines.append(slot)
+        slot.text = (text or "").strip()
+        self._kick()
+
+    # -- sending ---------------------------------------------------------------
+
+    def _kick(self) -> None:
+        if self._stopped:
+            self._lines.clear()
+            return
+        self._changed.set()
         if self._worker is None:
             self._worker = asyncio.create_task(self._drain())
 
-    async def _drain(self) -> None:
-        while True:
-            item = await self._queue.get()
-            if item is None:
-                return
-            role, text, seq = item
+    def _deadline(self, line: _Line) -> float:
+        return line.opened + (self._caller_hold if line.role == "user" else self._reply_hold)
+
+    async def _send_ready(self) -> None:
+        """Send the filled lines at the front; give up a front slot held too long."""
+        while self._lines and not self._stopped:
+            head = self._lines[0]
+            if not head.filled:
+                if not self._closing and self._clock() < self._deadline(head):
+                    return
+                logger.warning(
+                    "fast voice transcript: gave up waiting for the %s's words (item %s)",
+                    "caller" if head.role == "user" else "voice model",
+                    head.item_id or "?",
+                )
+                self._lines.pop(0)
+                continue
+            self._lines.pop(0)
+            if not head.text:
+                continue
+            seq = self._seq
+            self._seq += 1
             try:
-                await self._send(role, text, seq)
+                await self._send(head.role, head.text, seq, head.at)
             except Exception as exc:  # the call goes on; the line is lost, and the log says so
                 status = getattr(exc, "status_code", None)
                 if status == 400:
                     # A runtime without `control.transcript`: stop asking.
                     logger.warning("fast voice transcript: the runtime cannot record lines (%s); stopping", exc)
                     self._stopped = True
+                    self._lines.clear()
                     return
-                logger.warning("fast voice transcript: line %d (%s) not recorded: %s", seq, role, exc)
+                logger.warning("fast voice transcript: line %d (%s) not recorded: %s", seq, head.role, exc)
+
+    async def _drain(self) -> None:
+        while True:
+            self._changed.clear()
+            await self._send_ready()
+            if self._stopped or (self._closing and not self._lines):
+                return
+            timeout = None
+            if self._lines:
+                timeout = max(0.0, self._deadline(self._lines[0]) - self._clock())
+            try:
+                await asyncio.wait_for(self._changed.wait(), timeout)
+            except asyncio.TimeoutError:
+                pass
 
     async def close(self, timeout: float = 10.0) -> None:
-        """Send what is queued, then stop."""
+        """Send what is filled, in order, then stop; a slot still open now is not coming."""
+        self._closing = True
         if self._worker is None:
-            return
-        self._queue.put_nowait(None)
+            if not self._lines:
+                return
+            self._worker = asyncio.create_task(self._drain())
+        self._changed.set()
         try:
             await asyncio.wait_for(self._worker, timeout)
         except asyncio.TimeoutError:
@@ -78,8 +228,20 @@ class RealtimeTranscriptRecorder:
             self._worker.cancel()
 
 
+def follow_realtime_conversation(realtime_service: Any, recorder: RealtimeTranscriptRecorder) -> None:
+    """Give the recorder the Realtime service's conversation order.
+
+    The handler is plain (not a coroutine) so it runs the moment Pipecat's
+    event task starts, before the frames that follow the item reach a tap.
+    """
+
+    @realtime_service.event_handler("on_conversation_item_created")
+    def _on_conversation_item_created(_service: Any, item_id: str, item: Any) -> None:
+        recorder.conversation_item(item_id, item)
+
+
 class RealtimeCallerTranscriptTap(FrameProcessor):
-    """Sits before the Realtime service: records the caller's finished transcription."""
+    """Sits before the Realtime service: records when the caller starts and what they said."""
 
     def __init__(self, recorder: RealtimeTranscriptRecorder) -> None:
         super().__init__()
@@ -87,8 +249,11 @@ class RealtimeCallerTranscriptTap(FrameProcessor):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
-        if direction == FrameDirection.UPSTREAM and isinstance(frame, TranscriptionFrame):
-            self._recorder.record("user", frame.text)
+        if direction == FrameDirection.UPSTREAM:
+            if isinstance(frame, UserStartedSpeakingFrame):
+                self._recorder.caller_started()
+            elif isinstance(frame, TranscriptionFrame):
+                self._recorder.caller_line(frame.text, getattr(frame.result, "item_id", None))
         await self.push_frame(frame, direction)
 
 
@@ -107,7 +272,7 @@ class RealtimeReplyTranscriptTap(FrameProcessor):
 
     def _finish(self) -> None:
         if self._in_response:
-            self._recorder.record("assistant", "".join(self._parts))
+            self._recorder.reply_line("".join(self._parts))
         self._in_response = False
         self._parts = []
 

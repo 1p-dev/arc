@@ -121,9 +121,16 @@ async def acknowledge_voice_session(session: SessionDescriptor) -> dict[str, Any
     return await _tunnel_request(session, "ack", payload)
 
 
-async def record_voice_transcript(session: SessionDescriptor, *, role: str, text: str, seq: int) -> dict[str, Any]:
-    """Write one finished line of a fast-voice call into its chat (user or assistant)."""
+async def record_voice_transcript(
+    session: SessionDescriptor, *, role: str, text: str, seq: int, at: int | None = None,
+) -> dict[str, Any]:
+    """Write one line of a fast-voice call into its chat (user or assistant).
+
+    `at` is when the line began, in milliseconds since the epoch.
+    """
     payload: dict[str, Any] = {"sessionKey": session.session_key, "role": role, "text": text, "seq": seq}
+    if at is not None:
+        payload["at"] = at
     if session.call_id:
         payload["callId"] = session.call_id
     if session.instance_id:

@@ -32,6 +32,8 @@ vi.mock("../config/config.js", async (importOriginal) => ({
 
 const {
   buildRealtimeVoiceInstructions,
+  FAST_VOICE_CLOSING,
+  FAST_VOICE_FRAME,
   REALTIME_INSTRUCTIONS_MAX_CHARS,
   realtimeVoiceEnabled,
   realtimeVoiceFor,
@@ -93,7 +95,7 @@ describe("which calls run on OpenAI Realtime", () => {
       model: realCatalogue.kindDefault("realtime", "openai", "realtime-voice").id,
       voice: OPENAI_REALTIME_DEFAULT_VOICE,
     });
-    expect(realtime?.instructions).toContain("You are Ada");
+    expect(realtime?.instructions).toContain("You speak as Ada");
   });
 
   it("runs the ordinary call when the catalogue names no OpenAI Realtime model", async () => {
@@ -120,8 +122,7 @@ describe("what the Realtime session is told", () => {
 
     const text = await buildRealtimeVoiceInstructions({ agentId: "ada", sessionKey: "agent:ada:voice:c1" });
 
-    expect(text).toContain("You are Ada");
-    expect(text).toContain("no tools");
+    expect(text).toContain("You speak as Ada");
     expect(text).toContain("Finds sources and checks them.");
     expect(text).toContain("Use British English.");
     expect(text).toContain("Always cite the source.");
@@ -152,6 +153,61 @@ describe("what the Realtime session is told", () => {
       { fileName: "AGENTS.md", heading: "AGENTS.md", content: "x".repeat(40_000) },
     ]);
     const text = await buildRealtimeVoiceInstructions({ agentId: "ada" });
-    expect(text.length).toBeLessThanOrEqual(REALTIME_INSTRUCTIONS_MAX_CHARS + 2);
+    expect(text.length).toBeLessThanOrEqual(REALTIME_INSTRUCTIONS_MAX_CHARS);
+    // Only the agent's part is cut: the frame and the closing line survive whole.
+    expect(text.startsWith(FAST_VOICE_FRAME)).toBe(true);
+    expect(text.endsWith(FAST_VOICE_CLOSING)).toBe(true);
+  });
+});
+
+describe("the fixed Fast voice frame", () => {
+  it("says the call is audio only, is not the Easy agent, and is a simpler model", () => {
+    expect(FAST_VOICE_FRAME).toContain("audio-only conversation");
+    expect(FAST_VOICE_FRAME).toContain("no tools, no camera or screen, no files, and nothing you can look up or do");
+    expect(FAST_VOICE_FRAME).toContain("Fast voice is not part of the Easy agent system");
+    expect(FAST_VOICE_FRAME).toContain("only for conversation and for gathering notes");
+    expect(FAST_VOICE_FRAME).toContain("the normal chat or the normal voice mode");
+    expect(FAST_VOICE_FRAME).toContain("This conversation is saved in Easy");
+    expect(FAST_VOICE_FRAME).toContain("tell me now, and your agent can take it from there after the call");
+    expect(FAST_VOICE_FRAME).toContain("can make basic mistakes");
+    expect(FAST_VOICE_FRAME).toContain("does not apply on this call");
+  });
+
+  it.each([
+    ["an agent with no role or instructions", "", [] as Array<{ fileName: string; heading: string; content: string }>],
+    [
+      "an agent whose role says it can run commands",
+      "# Sysadmin\n\nYou can run commands on the host and read any file.",
+      [{ fileName: "AGENTS.md", heading: "AGENTS.md", content: "Use the browser for research." }],
+    ],
+  ])("frames every agent: first, before its role, and again last (%s)", async (_label, role, scopes) => {
+    if (role) {
+      writeFileSync(path.join(workspace, "ROLE.md"), role);
+    }
+    instructions.readPresentInstructionScopes.mockResolvedValue(scopes);
+    cardFacts.readOperatorCardFacts.mockReturnValue({ name: "Sam", agentNotes: "Likes detail." });
+
+    const text = await buildRealtimeVoiceInstructions({ agentId: "ada", sessionKey: "agent:ada:voice:c1" });
+
+    expect(text.startsWith(FAST_VOICE_FRAME)).toBe(true);
+    expect(text.endsWith(FAST_VOICE_CLOSING)).toBe(true);
+    const frameEnd = FAST_VOICE_FRAME.length;
+    for (const later of [
+      "You speak as Ada",
+      "## Your role",
+      "## Your standing instructions",
+      "## About the operator",
+    ]) {
+      if (text.includes(later)) {
+        expect(text.indexOf(later)).toBeGreaterThanOrEqual(frameEnd);
+      }
+    }
+    if (role) {
+      // The role's claim stays as background, framed by the rule that it does not apply here.
+      expect(text).toContain("You can run commands on the host");
+      expect(text.indexOf("does not apply on this call")).toBeLessThan(
+        text.indexOf("You can run commands on the host"),
+      );
+    }
   });
 });

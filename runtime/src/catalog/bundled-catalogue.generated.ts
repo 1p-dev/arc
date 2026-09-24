@@ -11,9 +11,17 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 136,
-  "news": "## Voice and memory models come from the catalogue\\n\\nSpoken replies, transcription, live calls and memory search now take their models from Easy's catalogue:\\n\\n- Spoken replies on ElevenLabs use Flash v2.5, at half the price of Multilingual v2. Narration stays on Eleven v3.\\n- Voice calls transcribe with gpt-4o-mini-transcribe. Deepgram (Nova-3) and Groq (Whisper Large v3 Turbo) join for transcription.\\n- Full Realtime calls on OpenAI run on gpt-realtime. It stays off until you switch it on for an agent.\\n- Memory search lists embedding models for OpenAI, Google, Mistral and Voyage. Existing memory indexes are untouched.",
+  "revision": 138,
+  "news": null,
   "newsHistory": [
+    {
+      "revision": 137,
+      "text": "## Live voice on OpenAI moves to GPT Realtime 2.1\\n\\nFull Realtime calls on OpenAI now run on GPT Realtime 2.1, OpenAI's replacement for gpt-realtime, which OpenAI retires on 20 January 2027. Audio costs the same, and a call can run about four times as long before its context fills. GPT Realtime 2.1 mini is also available, at about a third of the price. Agents set to the older models move across on their own."
+    },
+    {
+      "revision": 136,
+      "text": "## Voice and memory models come from the catalogue\\n\\nSpoken replies, transcription, live calls and memory search now take their models from Easy's catalogue:\\n\\n- Spoken replies on ElevenLabs use Flash v2.5, at half the price of Multilingual v2. Narration stays on Eleven v3.\\n- Voice calls transcribe with gpt-4o-mini-transcribe. Deepgram (Nova-3) and Groq (Whisper Large v3 Turbo) join for transcription.\\n- Full Realtime calls on OpenAI run on gpt-realtime. It stays off until you switch it on for an agent.\\n- Memory search lists embedding models for OpenAI, Google, Mistral and Voyage. Existing memory indexes are untouched."
+    },
     {
       "revision": 131,
       "text": "## More providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue:\\n\\n- MiniMax, pay as you go and the Token Plan\\n- OpenCode Zen and OpenCode Go\\n- Hugging Face, each model pinned to one serving provider\\n- GitHub Copilot, on your Copilot plan\\n- Vercel AI Gateway\\n- The Volcengine Coding Plan and the Qianfan Token Plan\\n- Anthropic on Vertex\\n\\nModels a provider has retired now move to their successor, so a saved choice keeps working.\\n\\nConnect them under Settings, Providers, More providers."
@@ -35,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "39a871fe2f9d96ecc015210799990689c44ebb9904621eae36454efcf27a7e3f",
-      "url": "openai.39a871fe2f9d96ec.json"
+      "sha256": "a4ebddf9fafd81e051c082016e14b6c84f7952669bdc00b1cd6347e69de68ed0",
+      "url": "openai.a4ebddf9fafd81e0.json"
     },
     {
       "id": "openai-codex",
@@ -45,8 +53,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "8fcb3e21776b126c9b9e3ec80be271b08a82717ebdf4a4df3611b83062fd06c0",
-      "url": "xai.8fcb3e21776b126c.json"
+      "sha256": "8f23f3db3dbd625642c1b61436986d2d5a3dc9f9acb0a66f7daf2377b5d84093",
+      "url": "xai.8f23f3db3dbd6256.json"
     },
     {
       "id": "google",
@@ -876,8 +884,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "realtime": {
     "models": [
       {
-        "id": "gpt-realtime",
-        "name": "GPT Realtime",
+        "id": "gpt-realtime-2.1",
+        "name": "GPT Realtime 2.1",
         "defaultFor": [
           "realtime-voice"
         ],
@@ -896,17 +904,49 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "price": {
           "textInput": 4,
           "textCachedInput": 0.4,
-          "textOutput": 16,
+          "textOutput": 24,
           "audioInput": 32,
           "audioCachedInput": 0.4,
           "audioOutput": 64,
           "imageInput": 5
         },
-        "releasedAt": "2025-08-28",
-        "tagline": "Speech-to-speech live calls"
+        "releasedAt": "2026-07-06",
+        "tagline": "OpenAI's most capable live voice, with reasoning"
+      },
+      {
+        "id": "gpt-realtime-2.1-mini",
+        "name": "GPT Realtime 2.1 mini",
+        "voices": [
+          "alloy",
+          "ash",
+          "ballad",
+          "coral",
+          "echo",
+          "sage",
+          "shimmer",
+          "verse",
+          "marin",
+          "cedar"
+        ],
+        "price": {
+          "textInput": 0.6,
+          "textCachedInput": 0.06,
+          "textOutput": 2.4,
+          "audioInput": 10,
+          "audioCachedInput": 0.3,
+          "audioOutput": 20,
+          "imageInput": 0.8
+        },
+        "releasedAt": "2026-07-06",
+        "tagline": "Faster, lower-cost live voice, with reasoning"
       }
     ],
-    "superseded": {},
+    "superseded": {
+      "gpt-realtime": "gpt-realtime-2.1",
+      "gpt-realtime-mini": "gpt-realtime-2.1-mini",
+      "gpt-4o-realtime-preview": "gpt-realtime-2.1",
+      "gpt-4o-mini-realtime-preview": "gpt-realtime-2.1-mini"
+    },
     "removed": [],
     "disabled": []
   },
@@ -1411,7 +1451,132 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "grok-4-1-fast": "grok-4.20-0309-reasoning"
   },
   "removed": [],
-  "disabled": []
+  "disabled": [],
+  "speech": {
+    "models": [
+      {
+        "id": "grok-tts",
+        "name": "Grok TTS",
+        "defaultFor": [
+          "speech",
+          "narration"
+        ],
+        "voices": [
+          "carina",
+          "zagan",
+          "helix",
+          "orion",
+          "luna",
+          "iris",
+          "altair",
+          "zenith",
+          "perseus",
+          "helios",
+          "lux",
+          "kepler",
+          "rigel",
+          "cosmo",
+          "celeste",
+          "ursa",
+          "sirius",
+          "lumen",
+          "castor",
+          "naksh",
+          "atlas",
+          "aurora",
+          "liora",
+          "ara",
+          "eve",
+          "leo",
+          "rex",
+          "sal"
+        ],
+        "price": {
+          "perMillionCharacters": 15
+        },
+        "tagline": "Expressive speech with inline speech tags"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  },
+  "transcription": {
+    "models": [
+      {
+        "id": "grok-voice-transcribe-2.0",
+        "name": "Grok Voice Transcribe 2.0",
+        "defaultFor": [
+          "transcription",
+          "realtime-transcription"
+        ],
+        "realtime": true,
+        "price": {
+          "perHour": 0.2
+        },
+        "tagline": "Files and live calls, 25 languages"
+      }
+    ],
+    "superseded": {
+      "grok-voice-transcribe-1.0": "grok-voice-transcribe-2.0"
+    },
+    "removed": [],
+    "disabled": []
+  },
+  "realtime": {
+    "models": [
+      {
+        "id": "grok-voice-think-fast-2.0",
+        "name": "Grok Voice Think Fast 2.0",
+        "otherIds": [
+          "grok-voice-latest"
+        ],
+        "defaultFor": [
+          "realtime-voice"
+        ],
+        "voices": [
+          "carina",
+          "zagan",
+          "helix",
+          "orion",
+          "luna",
+          "iris",
+          "altair",
+          "zenith",
+          "perseus",
+          "helios",
+          "lux",
+          "kepler",
+          "rigel",
+          "cosmo",
+          "celeste",
+          "ursa",
+          "sirius",
+          "lumen",
+          "castor",
+          "naksh",
+          "atlas",
+          "aurora",
+          "liora",
+          "ara",
+          "eve",
+          "leo",
+          "rex",
+          "sal"
+        ],
+        "price": {
+          "perMinute": 0.08
+        },
+        "releasedAt": "2026-07-29",
+        "tagline": "Grok live voice, reasoning while it speaks"
+      }
+    ],
+    "superseded": {
+      "grok-voice-think-fast-1.0": "grok-voice-think-fast-2.0"
+    },
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
   google: `{
