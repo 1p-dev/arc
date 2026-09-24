@@ -101,6 +101,28 @@ export function resolveChatAgent<T extends { id: string }>(
   return own ?? fallback;
 }
 
+/**
+ * What the composer's agent chip shows: the agent the chat talks to, and which
+ * row of the switcher list is marked as current.
+ *
+ * The chip's list is the project-scoped selection, and its index falls back to
+ * a list position when the chat's own agent is not in that list (not linked to
+ * the project, or the browser's stored scope is another project). The chip then
+ * named that position, usually the Coordinator, in a chat with another agent
+ * (#826, the same cause as the placeholder in #790 and the voice controls in
+ * #747). `chatAgent` is `resolveChatAgent`'s answer; without one the chip shows
+ * the selection, as a blank chat's picker always has. A row is marked current
+ * by id, so no row is marked when the chat's agent is not in the list.
+ */
+export function composerAgentChip<T extends { id: string }>(params: {
+  scoped: readonly T[];
+  selectedIndex: number;
+  chatAgent: T | undefined;
+}): { shown: T | undefined; currentId: string | undefined } {
+  const shown = params.chatAgent ?? params.scoped[params.selectedIndex];
+  return { shown, currentId: shown?.id };
+}
+
 /** Reserved agents may expose existing transcripts without accepting new chats. */
 export function canBrowseAgentSessions(agentId: string | null | undefined): agentId is string {
   return Boolean(agentId);

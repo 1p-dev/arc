@@ -457,8 +457,19 @@ export function createVoiceCredentialSaveTool(
               return fail("no_credential", `No ${provider} credential. Link one first.`);
             }
             const voices = await listProviderVoices({ provider, credentialId: cred.credentialId });
+            // What the provider states about a voice (gender, accent,
+            // description, use case) rides along where it states it, so a
+            // voice can be chosen by more than its name.
             return ok({
-              voices: voices.map((v) => ({ id: v.voiceId, name: v.name, category: v.category })),
+              voices: voices.map((v) => ({
+                id: v.voiceId,
+                name: v.name,
+                category: v.category,
+                ...(v.gender ? { gender: v.gender } : {}),
+                ...(v.accent ? { accent: v.accent } : {}),
+                ...(v.description ? { description: v.description } : {}),
+                ...(v.useCase ? { useCase: v.useCase } : {}),
+              })),
             });
           }
 

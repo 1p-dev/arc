@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../../../test/helpers/models.js";
 import type { RealtimeSTTConfig } from "./stt-openai-realtime.js";
 import {
   buildTranscriptionSessionUpdate,
@@ -110,8 +111,12 @@ describe("the GA Realtime transcription session (#818)", () => {
   });
 
   it("configures the session with the GA session.update: transcription type, mu-law input, server VAD", async () => {
+    // A live OpenAI transcription row that is not the default, so the session
+    // is seen to take the configured model rather than the catalogue's default.
+    const live = realCatalogue.kindRows("transcription", "openai").filter((row) => row.row.realtime);
+    const configured = live.find((row) => !row.row.defaultFor?.length) ?? live[0];
     const { session, socket } = await openSession({
-      model: "gpt-4o-transcribe",
+      model: configured.id,
       vadThreshold: 0.6,
       silenceDurationMs: 700,
     });
@@ -123,7 +128,7 @@ describe("the GA Realtime transcription session (#818)", () => {
         audio: {
           input: {
             format: { type: "audio/pcmu" },
-            transcription: { model: "gpt-4o-transcribe" },
+            transcription: { model: configured.id },
             turn_detection: { type: "server_vad", threshold: 0.6, prefix_padding_ms: 300, silence_duration_ms: 700 },
           },
         },

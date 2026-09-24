@@ -7,6 +7,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
+import { buildPublishedCatalogue } from "../../catalog/catalogue-format.js";
+import {
+  buildCatalogueSnapshot,
+  catalogueSourceDir,
+  currentCatalogue,
+  readCatalogueSources,
+  replaceCatalogue,
+} from "../../catalog/catalogue-holder.js";
 import { isWriteMethod, READ_SCOPE, resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../method-scopes.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 
@@ -276,7 +284,49 @@ describe("voice.models", () => {
         }
       }
     }
+    // `voiceDetails` joins a row only where the catalogue states facts about a
+    // voice (pinned in the next case); the shipped voice providers state none.
     expect([...rowKeys].toSorted()).toEqual(["id", "instructions", "name", "realtime", "tagline", "voices"]);
+  });
+
+  it("passes on what the provider states about a voice, as the catalogue row holds it", async () => {
+    // A copy of the shipped catalogue whose OpenAI realtime default states two
+    // facts about its first voice. The facts are made up; the shape is the row's.
+    const live = realCatalogue.kindDefault("realtime", "openai", "realtime-voice");
+    const voice = live.row.voices[0];
+    const details = { [voice]: { accent: "Fixture", useCases: ["Support"] } };
+    const { index, files } = readCatalogueSources(catalogueSourceDir());
+    const openai = structuredClone(files.get("openai")) as {
+      realtime: { models: Array<{ id: string; voiceDetails?: unknown }> };
+    };
+    const row = openai.realtime.models.find((candidate) => candidate.id === live.id);
+    if (!row) {
+      throw new Error("the openai realtime default is not in its source file");
+    }
+    row.voiceDetails = details;
+    files.set("openai", openai);
+    const published = buildPublishedCatalogue(index, files);
+    const snapshot = buildCatalogueSnapshot({
+      index: published.index,
+      indexBytes: published.indexBytes,
+      files: new Map(published.providers.map((provider) => [provider.id, provider.bytes])),
+      origin: "bundled",
+    });
+    if (!snapshot.ok) {
+      throw new Error(snapshot.errors.join("; "));
+    }
+    const previous = currentCatalogue();
+    replaceCatalogue(snapshot.value);
+    try {
+      const payload = (await models()).payload as {
+        providers: Record<string, { realtime: Array<{ id: string; voiceDetails?: unknown }> }>;
+      };
+      const answered = payload.providers.openai.realtime.find((candidate) => candidate.id === live.id);
+      expect(answered?.voiceDetails).toEqual(details);
+      expect(Object.keys(answered ?? {})).toContain("voiceDetails");
+    } finally {
+      replaceCatalogue(previous);
+    }
   });
 
   it("answers empty lists and no defaults for a provider the catalogue has no voice rows for", async () => {
