@@ -173,6 +173,29 @@ describe("the models-publish gate (check.mjs)", () => {
     expect(result.output).toContain('unknown field "notAField"');
   });
 
+  // An account block with only fields added since the lenient read (70a49aa9e)
+  // would be emptied by such a runtime, and one from before C6c refused the
+  // empty block and kept its last good catalogue.
+  it("refuses an account block that carries no field an older lenient runtime knows", () => {
+    const dir = copySources();
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    const file = path.join(dir, `${index.providers[0]}.jsonc`);
+    const doc = readJsonc(file) as GateDoc;
+    doc.account = { plan: "oauth" };
+    fs.writeFileSync(file, JSON.stringify(doc));
+    raiseRevision(dir);
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(
+      `${index.providers[0]}.account carries none of termsNote, billingNote, accountPlan`,
+    );
+
+    doc.account = { billingNote: "A note an older runtime reads.", plan: "oauth" };
+    fs.writeFileSync(file, JSON.stringify(doc));
+    raiseRevision(dir);
+    expect(runCheck(dir).status).toBe(0);
+  });
+
   // A runtime reading a hosted catalogue sets these aside (catalogue-lenient-read.test.ts).
   // The gate refuses every one of them, even under a raised revision, so a typo never ships.
   it.each([

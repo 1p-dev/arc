@@ -146,47 +146,54 @@ export function groupModelsByFamily<T extends { provider: string }>(
 
 // Whether a model is served under a SUBSCRIPTION plan (flat-rate; using it
 // does not add per-token API costs) -- a property of the provider AND the
-// connected credential, not of the model row itself:
-//   - openai-codex only works against a ChatGPT subscription;
-//   - cloud-ollama is Ollama's flat monthly plan (catalogue cost is zero);
-//   - kimi is the Kimi Code coding subscription (plan quota, catalogue cost zero);
-//   - xiaomi-token-plan is the Xiaomi MiMo Token Plan (monthly Credits,
-//     catalogue cost zero);
-//   - modelstudio is Alibaba's Model Studio Coding Plan (request quota,
-//     catalogue cost zero; pay as you go is modelstudio-api);
-//   - volcengine-plan is Volcengine's Ark Coding Plan (plan quota, catalogue
-//     cost zero);
-//   - minimax-portal is the MiniMax Token Plan (plan quota, catalogue cost
-//     zero; usage past the quota draws purchased Credits);
-//   - qianfan-token-plan is Baidu Qianfan's Token Plan Personal (plan quota,
-//     catalogue cost zero);
-//   - opencode-go is the OpenCode Go subscription (per-model usage limits,
-//     catalogue cost zero; per token is opencode, OpenCode Zen);
-//   - github-copilot is a GitHub Copilot plan (monthly AI Credits, catalogue
-//     cost zero; usage past the allowance is billed per token);
-//   - anthropic / xai are subscriptions when connected via OAuth
-//     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
+// connected credential, not of the model row itself. The catalogue says which,
+// in the provider file's `account` block, which the gateway attaches to every
+// onboard.status row as `catalogueAccount`:
+//   - `plan: "always"`: every account of the provider is on a plan;
+//   - `plan: "oauth"`: a sign-in is a plan, an API key is per token; a
+//     sign-in is an OAuth credential or a static sign-in token (`token`, such
+//     as a Claude setup token);
+//   - `accountPlan: true`: an account the operator marked on a plan when
+//     connecting it (the row's own `accountPlan`) is one.
+// The runtime answers the same question from the same fields
+// (agents/tools/model-billing.ts), and prices such a turn at $0
+// (agents/account-plan-cost.ts). No list of provider ids lives here.
 // Routing should STRONGLY prefer subscription-served models -- the same model
 // answer costs real dollars on an API key and nothing extra on a plan.
-const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set([
-  "openai-codex",
-  "cloud-ollama",
-  "kimi",
-  "kimi-code",
-  "kimi-coding",
-  "xiaomi-token-plan",
-  "modelstudio",
-  "volcengine-plan",
-  "minimax-portal",
-  "qianfan-token-plan",
-  "opencode-go",
-  "github-copilot",
-]);
-const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 
-export function isSubscriptionServed(provider: string, credentialType?: string): boolean {
-  if (ALWAYS_SUBSCRIPTION_PROVIDERS.has(provider)) return true;
-  return OAUTH_SUBSCRIPTION_PROVIDERS.has(provider) && credentialType === "oauth";
+/**
+ * The credential types that are a sign-in: OAuth, or a static sign-in token
+ * (such as a Claude setup token). A copy of the runtime canon's
+ * `SIGN_IN_CREDENTIAL_TYPES` (runtime/src/canon/account-plan.ts), pinned to it
+ * by src/test/sign-in-types-anchor.test.ts.
+ */
+export const SIGN_IN_CREDENTIAL_TYPES: readonly string[] = ["oauth", "token"];
+
+/** What the subscription answer reads about one credential: an onboard.status row, or the parts of one. */
+export interface BillingEvidence {
+  /** The credential type (`oauth`, `api_key`, `token`); absent on env and config rows. */
+  type?: string;
+  /** The operator marked this account on a plan when connecting it. */
+  accountPlan?: boolean;
+  /** The provider's catalogue account block, as the gateway attaches it; read defensively. */
+  catalogueAccount?: unknown;
+}
+
+/** The plan fields of a catalogue account block off the wire. */
+function catalogueBilling(account: unknown): { plan?: "always" | "oauth"; accountPlan: boolean } {
+  if (!account || typeof account !== "object" || Array.isArray(account)) return { accountPlan: false };
+  const { plan, accountPlan } = account as { plan?: unknown; accountPlan?: unknown };
+  return {
+    ...(plan === "always" || plan === "oauth" ? { plan } : {}),
+    accountPlan: accountPlan === true,
+  };
+}
+
+export function isSubscriptionServed(evidence: BillingEvidence | undefined): boolean {
+  const billing = catalogueBilling(evidence?.catalogueAccount);
+  if (billing.plan === "always") return true;
+  if (billing.plan === "oauth" && SIGN_IN_CREDENTIAL_TYPES.includes(evidence?.type ?? "")) return true;
+  return billing.accountPlan && evidence?.accountPlan === true;
 }
 
 /**
@@ -198,12 +205,14 @@ export function isSubscriptionServed(provider: string, credentialType?: string):
  * row says "subscription". Both describe the same provider and only one of them
  * can win the lookup.
  */
-function credentialRank(row: { source?: string; type?: string }): number {
+function credentialRank(row: { source?: string; type?: string; accountPlan?: boolean }): number {
   // Env and config rows never establish a billing story and must never negate
   // one: they carry no `type` at all. They fill in only when the provider has
   // no profile row -- agreed seam with the server half of #524.
   if (row.source && row.source !== "profile") return 0;
-  if (row.type === "oauth") return 3; // the row that can prove a subscription
+  // The rows that can prove a subscription: a sign-in (OAuth, or a static
+  // sign-in token), or an account the operator marked on a plan.
+  if (SIGN_IN_CREDENTIAL_TYPES.includes(row.type ?? "") || row.accountPlan === true) return 3;
   if (row.type === "api_key" || row.type === "api-key") return 2;
   if (row.type) return 1; // some other typed profile row
   return 0.5; // a profile row with no type still beats an env row
@@ -233,7 +242,7 @@ function normaliseProviderId(provider: string): string {
  * full-screen picker and the composer popover, and a rule implemented twice is
  * a rule that drifts.
  */
-export function collapseProviderRows<T extends { provider: string; source?: string; type?: string }>(
+export function collapseProviderRows<T extends { provider: string; source?: string; type?: string; accountPlan?: boolean }>(
   rows: readonly T[] | null | undefined,
 ): Map<string, T> {
   const map = new Map<string, T>();
@@ -256,11 +265,13 @@ export function providerRow<T>(map: Map<string, T>, provider: string): T | undef
 /**
  * Operator-facing label for the account type serving a model. Keep this next
  * to `isSubscriptionServed` so every model surface shares the same billing
- * distinction instead of growing its own provider/auth mapping.
+ * distinction instead of growing its own provider/auth mapping. `evidence` is
+ * the credential (its type) and its provider's catalogue account block.
  */
-export function providerAccountTypeLabel(provider: string, credentialType?: string): string {
+export function providerAccountTypeLabel(provider: string, evidence?: BillingEvidence): string {
   const family = resolveProviderFamily(provider);
-  if (isSubscriptionServed(provider, credentialType)) return `${family.label} subscription`;
+  const credentialType = evidence?.type;
+  if (isSubscriptionServed(evidence)) return `${family.label} subscription`;
   if (credentialType === "api_key" || credentialType === "api-key") {
     // The subscription brand is Claude; direct usage is sold as the Anthropic API.
     if (provider === "moonshot") return family.label;

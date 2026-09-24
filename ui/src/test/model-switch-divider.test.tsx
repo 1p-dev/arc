@@ -1,24 +1,54 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
+import { fixtureModel } from "@/test/helpers/models";
+
+const MODEL = fixtureModel("api-flagship").id;
+
+const cached = vi.hoisted(() => ({ accounts: null as null | { catalogueAccounts?: Record<string, unknown> } }));
+
+vi.mock("@/gateway/providerAccounts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/providerAccounts")>()),
+  getCachedProviderAccounts: () => cached.accounts,
+}));
+
+beforeEach(() => {
+  cached.accounts = null;
+});
 
 describe("ModelSwitchDivider", () => {
   it("shows the provider account type between the model and effort", () => {
     const { container } = render(
       <ModelSwitchDivider
         provider="anthropic"
-        modelId="claude-opus-4-8"
+        modelId={MODEL}
         credentialType="api-key"
         thinkingLevel="high"
       />,
     );
 
     expect(container.textContent).toBe(
-      "Switched to claude-opus-4-8 · Anthropic API · High",
+      `Switched to ${MODEL} · Anthropic API · High`,
     );
     expect(container.firstElementChild?.getAttribute("title")).toBe(
-      "anthropic/claude-opus-4-8 · Anthropic API · effort: High",
+      `anthropic/${MODEL} · Anthropic API · effort: High`,
     );
+  });
+
+  it("calls a sign-in a subscription when the provider's catalogue block says a sign-in is a plan", () => {
+    // The header's account read holds each provider's block; the divider asks
+    // it rather than a list of providers of its own.
+    cached.accounts = { catalogueAccounts: { anthropic: { billingNote: "Sign-in billing.", plan: "oauth" } } };
+    const { container } = render(
+      <ModelSwitchDivider provider="anthropic" modelId="model-a" credentialType="oauth" />,
+    );
+    expect(container.textContent).toBe("Switched to model-a · Claude subscription");
+
+    cached.accounts = null;
+    const { container: unknown } = render(
+      <ModelSwitchDivider provider="anthropic" modelId="model-a" credentialType="oauth" />,
+    );
+    expect(unknown.textContent).toBe("Switched to model-a · Claude OAuth");
   });
 
   it("only zoom-bounces squiggles when the entrance is marked as fresh", () => {

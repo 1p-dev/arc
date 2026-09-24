@@ -21,6 +21,7 @@
   "provider": "xiaomi-token-plan",
   "account": {
     "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance.",
+    "plan": "always",
   },
   "models": [
     {

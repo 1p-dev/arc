@@ -31,6 +31,13 @@
 // /backend-api/codex/models supported_reasoning_levels). Every current row declares low..max.
 {
   "provider": "openai-codex",
+  // Billing: https://learn.chatgpt.com/docs/pricing (read 2026-09-24): "Codex [is] included in your ChatGPT Free, Go,
+  // Plus, Pro, Business, Edu, or Enterprise plan"; "ChatGPT Plus and Pro users who reach their usage limit can purchase
+  // additional credits".
+  "account": {
+    "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
+    "plan": "always",
+  },
   "models": [
     // GPT-6 Astra on the ChatGPT subscription surface (operator request, 2026-09-04: the subscription is what mai
     // runs on). Deliberately NOT `recommended`: gpt-6-sol is the codex default. This tier burns subscription credit

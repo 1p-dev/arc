@@ -12,6 +12,12 @@
 // another tokenizer change, add a NEW family name rather than editing an existing one.
 {
   "provider": "anthropic",
+  // Billing: https://support.claude.com/en/articles/11145838 (read 2026-09-24): a Pro or Max sign-in has "usage limits
+  // that are shared across Claude and Claude Code"; with an API key "usage will be billed at standard API rates".
+  "account": {
+    "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
+    "plan": "oauth",
+  },
   "models": [
     // Opus 5.5 replaced Opus 5 on 2026-09-22; the Opus 5 and Opus 4.8 rows were dropped the same day as fully
     // superseded (curation, not retirement: Anthropic still serves both, so they are not in `removed` and stale pins

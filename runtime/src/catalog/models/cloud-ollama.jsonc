@@ -15,6 +15,12 @@
 // are No thinking / Thinking / Max thinking (levels off/high/max).
 {
   "provider": "cloud-ollama",
+  // Billing: https://ollama.com/pricing (read 2026-09-24): "included usage resets monthly on the same day of the month
+  // your subscription started"; the Free plan uses "pay-as-you-go usage credits", and any plan "can add credits".
+  "account": {
+    "billingNote": "Usage draws on your Ollama Cloud plan's included usage, which resets each month. Credits you add are billed as you go.",
+    "plan": "always",
+  },
   "models": [
     {
       "id": "deepseek-v4-pro",

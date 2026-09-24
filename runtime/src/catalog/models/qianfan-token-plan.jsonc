@@ -33,6 +33,7 @@
   "account": {
     "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
     "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance.",
+    "plan": "always",
   },
   "models": [
     // rmh4stp0j: "DeepSeek-V4-Pro-0813 | deepseek-v4-pro-0813 | 1M | 1M | [1,393216]". Dmrabu8b6: "DeepSeek-V4-Pro 的正式

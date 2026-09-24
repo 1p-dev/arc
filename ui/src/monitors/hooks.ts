@@ -695,6 +695,10 @@ export interface ProviderMeta {
   source: "profile" | "env" | "config";
   type?: string;
   preview?: string;
+  /** Profile rows only: the operator marked this account as on a plan when connecting it. */
+  accountPlan?: boolean;
+  /** The provider's catalogue account block (notes, and how its accounts are billed), attached by the gateway. */
+  catalogueAccount?: unknown;
 }
 
 export interface ConnectedModelsResult {

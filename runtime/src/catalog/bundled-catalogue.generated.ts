@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 139,
+  "revision": 140,
   "news": null,
   "newsHistory": [
     {
@@ -38,8 +38,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "55a9149c611bc409dadb63224936831364ebd08e077f945bd3f61331ad7a5eab",
-      "url": "anthropic.55a9149c611bc409.json"
+      "sha256": "47ba82ae7d5fa722828b96c7dcda30fa45f4a88e9d3eb60a1bafbe1286e700d4",
+      "url": "anthropic.47ba82ae7d5fa722.json"
     },
     {
       "id": "openai",
@@ -48,13 +48,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai-codex",
-      "sha256": "38d6132f23366394afd25280b9dfb3ec5025907c6d6a64539afdd5350dd9a30f",
-      "url": "openai-codex.38d6132f23366394.json"
+      "sha256": "5d4ba02ec263691523db8223b2f5e6e367f962f1600b495c622fcc50294c3855",
+      "url": "openai-codex.5d4ba02ec2636915.json"
     },
     {
       "id": "xai",
-      "sha256": "8f23f3db3dbd625642c1b61436986d2d5a3dc9f9acb0a66f7daf2377b5d84093",
-      "url": "xai.8f23f3db3dbd6256.json"
+      "sha256": "a0c7b808b3fb1058c2930cf74af78cf2172b05bdcbfb184e0bda2148dad7424d",
+      "url": "xai.a0c7b808b3fb1058.json"
     },
     {
       "id": "google",
@@ -63,8 +63,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "cloud-ollama",
-      "sha256": "7f5dfd9cc0f26df84f395294e2d2c3c91027529d3ac34f626d7f7d4f556bd96b",
-      "url": "cloud-ollama.7f5dfd9cc0f26df8.json"
+      "sha256": "93e819ead29153547ed70f99c576f844c42bfd5cc594d036cc046273764affa7",
+      "url": "cloud-ollama.93e819ead2915354.json"
     },
     {
       "id": "zai",
@@ -78,8 +78,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "kimi",
-      "sha256": "1909ce43683c4af7f8880db7c410ce793f55c961743162dca52307b11c714941",
-      "url": "kimi.1909ce43683c4af7.json"
+      "sha256": "4ba4d7cc0c256b6e5e30f1305522cad997f88ec59116a1afc71759c6f54292d2",
+      "url": "kimi.4ba4d7cc0c256b6e.json"
     },
     {
       "id": "fal",
@@ -103,8 +103,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xiaomi-token-plan",
-      "sha256": "eb3ddb5d58262be27fef5f18866aac64a0c72cbb244eb304a360f83067b7504d",
-      "url": "xiaomi-token-plan.eb3ddb5d58262be2.json"
+      "sha256": "eeb88e35c461f9777e87998e9cb4d4f08c0bd9d531e554f0947606af921ac4e4",
+      "url": "xiaomi-token-plan.eeb88e35c461f977.json"
     },
     {
       "id": "together",
@@ -128,8 +128,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "modelstudio",
-      "sha256": "a5ddd0b7df850e6ddb6608415f648715df95882ea4dccf4ae9d26f892cbbafd2",
-      "url": "modelstudio.a5ddd0b7df850e6d.json"
+      "sha256": "9cc139be2d5a327a89839f6e1094eaf2fe4149bc3787ec66756ca7fc22602544",
+      "url": "modelstudio.9cc139be2d5a327a.json"
     },
     {
       "id": "modelstudio-api",
@@ -153,8 +153,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "volcengine-plan",
-      "sha256": "8675318eb8b50eeabb5f2a1242f5dbde615f105972dd7d5ef050faa8a21093c9",
-      "url": "volcengine-plan.8675318eb8b50eea.json"
+      "sha256": "0daf89dd53bc4285a29c80be2b96610b2fe7459b93f258ad7a40baec92e6c716",
+      "url": "volcengine-plan.0daf89dd53bc4285.json"
     },
     {
       "id": "vercel-ai-gateway",
@@ -168,13 +168,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "minimax-portal",
-      "sha256": "4c8ce0ba96ee03ab5ef5e41d53ac2caf9e240ec202346e38f12a93531601ac3f",
-      "url": "minimax-portal.4c8ce0ba96ee03ab.json"
+      "sha256": "9939ed731fb4433db143884bdd30fc1a0d508f17549a53c05b650e722ff93cf8",
+      "url": "minimax-portal.9939ed731fb4433d.json"
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "638726cfbabbceceb3a02811b3212a7da2c847bcd97ab7fdc8c96bb179571672",
-      "url": "qianfan-token-plan.638726cfbabbcece.json"
+      "sha256": "7ec0981faddd99bde1e04aa9aee6baddb22dce9b632d6c8fe225e70aab5945c4",
+      "url": "qianfan-token-plan.7ec0981faddd99bd.json"
     },
     {
       "id": "opencode",
@@ -183,8 +183,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode-go",
-      "sha256": "80119c60e7cf9f775267a698c52b7aadbcf846e007dd3ed40f513b33177f1a80",
-      "url": "opencode-go.80119c60e7cf9f77.json"
+      "sha256": "56732ae9b2bed3ebe82e4554e083961cac51c15d1843194b81e72ee7526192da",
+      "url": "opencode-go.56732ae9b2bed3eb.json"
     },
     {
       "id": "huggingface",
@@ -193,8 +193,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "64ac0374c7e5a53a4a7bc20d5348e3e2469c9c98b74b11206ac0bca81b556634",
-      "url": "github-copilot.64ac0374c7e5a53a.json"
+      "sha256": "fdb6ffa4bd4ca53440534bbfba8e3635441139f209fd50828db2b88ff0f10f3a",
+      "url": "github-copilot.fdb6ffa4bd4ca534.json"
     },
     {
       "id": "elevenlabs",
@@ -223,6 +223,10 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
 export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> = {
   anthropic: `{
   "provider": "anthropic",
+  "account": {
+    "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
+    "plan": "oauth"
+  },
   "models": [
     {
       "id": "claude-opus-5-5",
@@ -1005,6 +1009,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "openai-codex": `{
   "provider": "openai-codex",
+  "account": {
+    "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
+    "plan": "always"
+  },
   "models": [
     {
       "id": "gpt-6-astra",
@@ -1200,6 +1208,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   xai: `{
   "provider": "xai",
+  "account": {
+    "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
+    "plan": "oauth"
+  },
   "models": [
     {
       "id": "grok-4.7",
@@ -2070,6 +2082,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "cloud-ollama": `{
   "provider": "cloud-ollama",
+  "account": {
+    "billingNote": "Usage draws on your Ollama Cloud plan's included usage, which resets each month. Credits you add are billed as you go.",
+    "plan": "always"
+  },
   "models": [
     {
       "id": "deepseek-v4-pro",
@@ -2727,6 +2743,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   kimi: `{
   "provider": "kimi",
+  "account": {
+    "billingNote": "Usage draws on your Kimi Code plan's quota, which refreshes on a rolling window across all your keys and devices. Extra Usage, if you turn it on, is billed per use.",
+    "plan": "always"
+  },
   "models": [
     {
       "id": "kimi-for-coding",
@@ -3490,7 +3510,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "xiaomi-token-plan": `{
   "provider": "xiaomi-token-plan",
   "account": {
-    "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance."
+    "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance.",
+    "plan": "always"
   },
   "models": [
     {
@@ -4504,7 +4525,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   modelstudio: `{
   "provider": "modelstudio",
   "account": {
-    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked."
+    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked.",
+    "plan": "always"
   },
   "models": [
     {
@@ -6021,7 +6043,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "volcengine-plan": `{
   "provider": "volcengine-plan",
   "account": {
-    "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned."
+    "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned.",
+    "plan": "always"
   },
   "models": [
     {
@@ -7083,7 +7106,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "minimax-portal": `{
   "provider": "minimax-portal",
   "account": {
-    "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price."
+    "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price.",
+    "plan": "always"
   },
   "models": [
     {
@@ -7181,7 +7205,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "provider": "qianfan-token-plan",
   "account": {
     "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
-    "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance."
+    "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance.",
+    "plan": "always"
   },
   "models": [
     {
@@ -7782,7 +7807,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "provider": "opencode-go",
   "account": {
     "termsNote": "OpenCode Go is designed for OpenCode and other coding agents that send similar requests, and OpenCode monitors its traffic for abuse.",
-    "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price."
+    "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price.",
+    "plan": "always"
   },
   "models": [
     {
@@ -8334,7 +8360,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "github-copilot": `{
   "provider": "github-copilot",
   "account": {
-    "billingNote": "Usage draws your Copilot plan's GitHub AI Credits allowance; past it, GitHub bills each request per token at its published rates."
+    "billingNote": "Usage draws your Copilot plan's GitHub AI Credits allowance; past it, GitHub bills each request per token at its published rates.",
+    "plan": "always"
   },
   "models": [
     {

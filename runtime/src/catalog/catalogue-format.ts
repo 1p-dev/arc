@@ -509,6 +509,16 @@ export interface ProviderAccount {
    * and applying it belongs to the account, not the catalogue.
    */
   accountPlan?: boolean;
+  /**
+   * How this provider's accounts are billed when no per-account answer is
+   * needed. `"always"`: every account is on a plan (a subscription or a token
+   * plan), so a turn costs nothing per token and the provider is
+   * subscription-served. `"oauth"`: an OAuth sign-in is a plan and an API key is
+   * per token. Absent: per token, unless `accountPlan` lets an account say
+   * otherwise. The operator's ruling (2026-09-24): a turn a plan serves is
+   * recorded at $0.
+   */
+  plan?: ProviderPlan;
 }
 
 /**
@@ -571,6 +581,10 @@ export const PROVIDER_PAGE_LINKS = [
   "subscriptionTerms",
   "subscriptionDataUse",
 ] as const;
+
+/** The provider-level plan kinds (`ProviderAccount.plan`). */
+export const PROVIDER_PLANS = ["always", "oauth"] as const;
+export type ProviderPlan = (typeof PROVIDER_PLANS)[number];
 
 /** A kind row's price: USD, in the units PRICE_FIELDS describes. At least one rate. */
 export type KindPrice = Partial<Record<(typeof PRICE_FIELDS)[number], number>>;
@@ -981,7 +995,7 @@ const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
 const FAST_KINDS = ["service-tier", "model-id"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
-const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan"] as const;
+const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan", "plan"] as const;
 const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
 const MODELS_ENDPOINT_FIELDS = ["url", "auth"] as const;
 /** The longest link a provider file may carry. */
@@ -1443,6 +1457,12 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
   if (value.accountPlan !== undefined) {
     checkBoolean(value.accountPlan, `${at}.accountPlan`, errors);
   }
+  if (value.plan !== undefined) {
+    checkOneOf(value.plan, PROVIDER_PLANS, `${at}.plan`, errors);
+    if (value.plan === "always" && value.accountPlan === true) {
+      errors.push(`${at}.accountPlan asks a question plan "always" already answers; leave it out`);
+    }
+  }
 }
 
 function checkLinks(value: unknown, at: string, errors: string[]): void {
@@ -1702,6 +1722,30 @@ function checkNamingRules(
       }
     }
   }
+}
+
+/**
+ * The account fields every runtime with the lenient read (70a49aa9e) knows.
+ * Fields added since are dropped by such a runtime, and before C6c it refused
+ * the account block that dropping left empty, so it kept its last good
+ * catalogue.
+ */
+export const LENIENT_READ_ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan"] as const;
+
+/**
+ * A publish-gate rule (check.mjs), not a runtime one: every account block keeps
+ * at least one field the oldest lenient runtime knows, so that runtime drops the
+ * newer fields and is left with a valid block. A runtime from C6c on removes an
+ * emptied block itself; this keeps the catalogue safe for the ones before it.
+ */
+export function checkAccountReadableByLenientRuntimes(file: Pick<ProviderFile, "provider" | "account">): string[] {
+  const { account } = file;
+  if (account === undefined || LENIENT_READ_ACCOUNT_FIELDS.some((field) => account[field] !== undefined)) {
+    return [];
+  }
+  return [
+    `${file.provider}.account carries none of ${LENIENT_READ_ACCOUNT_FIELDS.join(", ")}; an older runtime would drop the rest and refuse the empty block, so add one (a billingNote, say)`,
+  ];
 }
 
 /** What the rules across providers read from each validated provider file. */
@@ -2218,6 +2262,12 @@ function relaxProviderFile(
   }
   if (isObject(raw.account)) {
     dropUnknownFields(raw.account, ACCOUNT_FIELDS, provider, "account.", ignored);
+    // A plan kind this runtime does not know is dropped, so the provider reads
+    // as per token: an unknown plan must never price a turn at zero.
+    if (isUnknownValue(raw.account.plan, PROVIDER_PLANS)) {
+      ignored.push(`${provider}: unknown account.plan ${JSON.stringify(raw.account.plan)}`);
+      delete raw.account.plan;
+    }
   }
   // A block that held only what this runtime does not know is left out, as an
   // author would leave it out, rather than refused as empty.
