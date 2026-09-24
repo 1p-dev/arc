@@ -222,6 +222,27 @@ describe("models.purposes", () => {
       });
     });
 
+    it("carries what the provider states about a row's voices, and nothing where it states none", () => {
+      const STATED = "easy-fixture-l8"; // speech and realtime rows with voiceDetails
+      const stated = deps({ voiceProviders: () => [KINDS, STATED], voiceKeyProviders: () => new Set([KINDS, STATED]) });
+      const payload = modelPurposesPayload(stated);
+      const speech = provider(payload, "speech", STATED).rows[0];
+      expect(speech.voiceDetails).toEqual({
+        "voice-one": { gender: "female", accent: "Fixture", description: "Bright and quick" },
+      });
+      expect(provider(payload, "realtime-voice", STATED).rows[0].voiceDetails).toMatchObject({
+        "voice-one": { useCases: ["Support", "Narration"] },
+        "voice-two": { description: "Calm and low" },
+      });
+      // A row with no details has no key for them at all.
+      expect(provider(payload, "speech", KINDS).rows.every((row) => !("voiceDetails" in row))).toBe(true);
+      // A copy: changing the answer leaves the catalogue in hand as it was.
+      speech.voiceDetails!["voice-one"].accent = "changed";
+      expect(provider(modelPurposesPayload(stated), "speech", STATED).rows[0].voiceDetails?.["voice-one"].accent).toBe(
+        "Fixture",
+      );
+    });
+
     it("reads the installation's voice models as the voice paths do: current, successor, or the default", () => {
       const cfg = {
         agents: {

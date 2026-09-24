@@ -4,7 +4,7 @@ import { getProvider } from "../../agents/providers/store.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
-import { type ModelKind, kindOfPurpose } from "../../catalog/catalogue-format.js";
+import { type ModelKind, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedCanonicalModelId,
   curatedCatalogueRevision,
@@ -80,6 +80,8 @@ export type PurposeRow = {
   realtime?: boolean;
   /** Speech and realtime: the fixed voices it takes. */
   voices?: string[];
+  /** Speech and realtime: what the provider states about some of those voices, by voice id. */
+  voiceDetails?: Record<string, VoiceDetail>;
   /** Speech: it takes speaking instructions. */
   instructions?: true;
   /** Embedding: what it embeds. */
@@ -224,7 +226,12 @@ function kindRow(kind: ModelKind, row: ReturnType<typeof curatedKindModels>[numb
     return { ...base, realtime: row.realtime };
   }
   if ((kind === "speech" || kind === "realtime") && "voices" in row) {
-    const withVoices = row.voices ? { ...base, voices: [...row.voices] } : base;
+    const withVoices: PurposeRow = {
+      ...base,
+      ...(row.voices ? { voices: [...row.voices] } : {}),
+      // Only where the catalogue states facts about a voice: the Voice page shows them, nothing where absent.
+      ...(row.voiceDetails ? { voiceDetails: structuredClone(row.voiceDetails) } : {}),
+    };
     return "instructions" in row && row.instructions ? { ...withVoices, instructions: true } : withVoices;
   }
   if (kind === "embedding" && "dimensions" in row) {
