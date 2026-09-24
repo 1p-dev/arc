@@ -15,6 +15,7 @@ export type { ProviderPlugin } from "../plugins/types.js";
 export type { KilocodeModelCatalogEntry } from "../plugins/provider-model-kilocode.js";
 
 export { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
+export { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "../plugins/provider-curated-models.js";
 export {
   applyXaiModelCompat,
   hasNativeWebSearchTool,
@@ -81,13 +82,6 @@ export {
 } from "../agents/synthetic-models.js";
 export { buildDeepSeekModelDefinition, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL_CATALOG } from "../agents/deepseek-models.js";
 export { buildTogetherModelDefinition, TOGETHER_BASE_URL, TOGETHER_MODEL_CATALOG } from "../agents/together-models.js";
-export {
-  discoverVeniceModels,
-  VENICE_BASE_URL,
-  VENICE_DEFAULT_MODEL_REF,
-  VENICE_MODEL_CATALOG,
-  buildVeniceModelDefinition,
-} from "../agents/venice-models.js";
 export {
   BYTEPLUS_BASE_URL,
   BYTEPLUS_CODING_BASE_URL,

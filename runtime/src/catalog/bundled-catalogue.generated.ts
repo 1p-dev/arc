@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 103,
+  "revision": 104,
   "news": null,
   "providers": [
     {
@@ -68,6 +68,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "typesafe",
       "sha256": "63bc9f3981bd52bebf8b31affd982a489b657e2cbeb9d8241198265a04a3bd3c",
       "url": "typesafe.63bc9f3981bd52be.json"
+    },
+    {
+      "id": "venice",
+      "sha256": "3746f4dc43e5b5d3f0cd10db836a23500c9244d408e28e9372114cd819bc7cd5",
+      "url": "venice.3746f4dc43e5b5d3.json"
     }
   ]
 }
@@ -2330,6 +2335,402 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   ],
   "superseded": {},
   "removed": [],
+  "disabled": []
+}
+`,
+  venice: `{
+  "provider": "venice",
+  "models": [
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 3.75,
+        "output": 18.75,
+        "cacheRead": 0.375,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "venice-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low or high. Venice's own default is max."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship, run privately by Venice",
+      "description": "Kimi K3 on Venice: Moonshot AI's open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Private: Venice runs it on its own inference and does not log it. $3.75/$18.75 per 1M tokens, $0.375 cache reads."
+    },
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 4.8,
+        "output": 24,
+        "cacheRead": 0.24,
+        "cacheWrite": 6
+      },
+      "tokenizerFamily": "venice-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low, medium or high."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "Anthropic's flagship Claude, through Venice",
+      "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4.80/$24 per 1M tokens, $0.24 cache reads, $6 cache writes."
+    },
+    {
+      "id": "claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 64000,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 3.75
+      },
+      "tokenizerFamily": "venice-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high."
+      },
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "average",
+      "tagline": "Near-Opus Claude at Sonnet price, through Venice",
+      "description": "Claude Sonnet 5 on Venice: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3/$15 per 1M tokens, $0.30 cache reads, $3.75 cache writes."
+    },
+    {
+      "id": "openai-gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2.5,
+        "output": 12.5,
+        "cacheRead": 0.25,
+        "cacheWrite": 3.125
+      },
+      "tokenizerFamily": "venice-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "OpenAI's GPT-6 coding and agent model, through Venice",
+      "description": "GPT-6 Sol on Venice: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.25 cache reads; requests above 272K input tokens are billed at $5/$18.75."
+    },
+    {
+      "id": "openai-gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.125,
+        "output": 0.625,
+        "cacheRead": 0.0125,
+        "cacheWrite": 0.15625
+      },
+      "tokenizerFamily": "venice-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "OpenAI's most efficient GPT-6, through Venice",
+      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375."
+    },
+    {
+      "id": "z-ai-glm-5-3-flash",
+      "name": "GLM 5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "venice-zai",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5 at flash price, run privately",
+      "description": "GLM 5.3 Flash on Venice: Z.ai's first natively multimodal GLM-5, a reasoning model for coding and sustained agentic work with a 1M-token context and 131K output. Private: Venice runs it on its own inference and does not log it. $0.15/$0.50 per 1M tokens, $0.03 cache reads."
+    },
+    {
+      "id": "deepseek-v4-1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.375,
+        "output": 1.5,
+        "cacheRead": 0.0075,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "venice-deepseek-v4.1",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is reasoning_effort low or high."
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "low",
+      "tagline": "Multimodal DeepSeek Flash with 1M context, run privately",
+      "description": "DeepSeek V4.1 Flash on Venice: a 552B-parameter sparse MoE (8B active on input, 16B on output) with native image input, a 1M-token context and 131K output, strong on reasoning, coding and agentic work. Private: Venice runs it on its own inference and does not log it. $0.375/$1.50 per 1M tokens, $0.0075 cache reads."
+    },
+    {
+      "id": "deepseek-v4-pro-0813",
+      "name": "DeepSeek V4 Pro 0813",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 32768,
+      "cost": {
+        "input": 1.65,
+        "output": 4.95,
+        "cacheRead": 0.165,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "venice-deepseek-v4",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is reasoning_effort low or high."
+      },
+      "releasedAt": "2026-08-13",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's frontier open coder, run privately",
+      "description": "DeepSeek V4 Pro 0813 on Venice: the GA build of DeepSeek's 1.6T-parameter MoE (49B active), built for reasoning, coding and long-horizon agentic work, with a 1M-token context and 32K output. Text only. Private: Venice runs it on its own inference and does not log it. $1.65/$4.95 per 1M tokens, $0.165 cache reads."
+    },
+    {
+      "id": "kimi-k2-7-code",
+      "name": "Kimi K2.7 Code",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 256000,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.75,
+        "output": 3.5,
+        "cacheRead": 0.16,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "venice-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low, medium or high."
+      },
+      "releasedAt": "2026-06-12",
+      "tokenUsage": "average",
+      "tagline": "Moonshot's coding agent, run privately by Venice",
+      "description": "Kimi K2.7 Code on Venice: Moonshot AI's coding-focused 1T-parameter MoE (32B active), always in thinking mode, for long-horizon software engineering and multi-turn coding, with a 256K context and vision. Private: Venice runs it on its own inference and does not log it. $0.75/$3.50 per 1M tokens, $0.16 cache reads."
+    },
+    {
+      "id": "venice-uncensored-1-2",
+      "name": "Venice Uncensored 1.2",
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 0.2,
+        "output": 0.9,
+        "cacheRead": 0.2,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "venice-uncensored",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-04-01",
+      "tokenUsage": "low",
+      "tagline": "Venice's own uncensored model for open-ended chat",
+      "description": "Venice Uncensored 1.2: Venice's own model, a Dolphin fine-tune of Mistral 24B built for creative freedom, role play and unfiltered dialogue. No reasoning; takes tools and images; 128K context, 8K output. Private: Venice runs it on its own inference and does not log it. $0.20/$0.90 per 1M tokens."
+    }
+  ],
+  "superseded": {
+    "claude-opus-4-5": "claude-opus-5-5",
+    "claude-opus-4-6": "claude-opus-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5",
+    "claude-sonnet-4-6": "claude-sonnet-5",
+    "openai-gpt-54": "openai-gpt-6-sol",
+    "openai-gpt-4o-2024-11-20": "openai-gpt-6-luna",
+    "openai-gpt-4o-mini-2024-07-18": "openai-gpt-6-luna",
+    "zai-org-glm-4.6": "z-ai-glm-5-3-flash",
+    "zai-org-glm-4.7": "z-ai-glm-5-3-flash",
+    "zai-org-glm-5": "z-ai-glm-5-3-flash",
+    "venice-uncensored": "venice-uncensored-1-2",
+    "kimi-k2-thinking": "kimi-k3"
+  },
+  "removed": [
+    {
+      "idPattern": "qwen3-coder-480b-a35b-instruct|qwen3-4b|mistral-31-24b|minimax-m21|openai-gpt-52-codex|gemini-3-pro-preview|grok-41-fast|grok-code-fast-1",
+      "flags": "i"
+    }
+  ],
   "disabled": []
 }
 `,

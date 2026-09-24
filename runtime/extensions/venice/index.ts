@@ -1,24 +1,9 @@
-import type { ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import { applyXaiModelCompat } from "easy/plugin-sdk/provider-models";
-import { applyVeniceConfig, VENICE_DEFAULT_MODEL_REF } from "./onboard.js";
-import { buildVeniceProvider } from "./provider-catalog.js";
-
-/**
- * pi 0.82 widens Model<Api>["compat"] to a union of per-API compat shapes, so
- * the runtime model no longer satisfies applyXaiModelCompat's constraint
- * directly; intersect it with the helper's parameter type for the call.
- */
-type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelCompat>[0];
-
-const PROVIDER_ID = "venice";
-
-function isXaiBackedVeniceModel(modelId: string): boolean {
-  return modelId.trim().toLowerCase().includes("grok");
-}
+import { applyVeniceConfig, veniceDefaultModelRef } from "./onboard.js";
+import { buildVeniceProvider, VENICE_PROVIDER_ID } from "./provider-catalog.js";
 
 export default defineSingleProviderPluginEntry({
-  id: PROVIDER_ID,
+  id: VENICE_PROVIDER_ID,
   name: "Venice Provider",
   description: "Bundled Venice provider plugin",
   provider: {
@@ -33,7 +18,7 @@ export default defineSingleProviderPluginEntry({
         flagName: "--venice-api-key",
         envVar: "VENICE_API_KEY",
         promptMessage: "Enter Venice AI API key",
-        defaultModel: VENICE_DEFAULT_MODEL_REF,
+        defaultModel: veniceDefaultModelRef,
         applyConfig: (cfg) => applyVeniceConfig(cfg),
         noteMessage: [
           "Venice AI provides privacy-focused inference with uncensored models.",
@@ -49,7 +34,5 @@ export default defineSingleProviderPluginEntry({
     catalog: {
       buildProvider: buildVeniceProvider,
     },
-    normalizeResolvedModel: ({ modelId, model }) =>
-      isXaiBackedVeniceModel(modelId) ? applyXaiModelCompat(model as XaiCompatModel) : undefined,
   },
 });

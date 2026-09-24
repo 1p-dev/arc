@@ -219,6 +219,30 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: true,
     agentConnectableAuth: "api_key",
   },
+  // Venice: an OpenAI-compatible aggregator. Its models are the curated
+  // catalogue's venice rows (curated:true keeps the live /models scan off).
+  // Key help: https://docs.venice.ai/overview/guides/generating-api-key.
+  venice: {
+    id: "venice",
+    displayName: "Venice",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.venice.ai/api/v1",
+    curated: true,
+    envVars: ["VENICE_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Private and anonymized models, billed per token",
+      keyPlaceholder: "Venice API key",
+      keyHelp: {
+        url: "https://venice.ai/settings/api",
+        linkText: "Create a Venice API key",
+        hint: "choose the Inference Only type, and copy the key at once: Venice shows it only once.",
+      },
+      docsUrl: "https://docs.venice.ai",
+      logo: "venice.png",
+    },
+  },
 };
 
 /**
