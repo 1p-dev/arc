@@ -71,6 +71,11 @@ export type PluginLoadOptions = {
   logger?: PluginLogger;
   coreGatewayHandlers?: Record<string, GatewayRequestHandler>;
   runtimeOptions?: CreatePluginRuntimeOptions;
+  /**
+   * `false`: do not keep this load's result. From an activating caller it also
+   * rediscovers plugins and rereads their manifests; a snapshot
+   * (`activate: false`, which requires it) keeps those caches (#824).
+   */
   cache?: boolean;
   mode?: "full" | "validate";
   onlyPluginIds?: string[];
@@ -1569,16 +1574,23 @@ function buildRegistryView(
  */
 function discoverForGeneration(options: PluginLoadOptions, cfg: EasyConfig, env: NodeJS.ProcessEnv) {
   const normalized = normalizePluginsConfig(cfg.plugins);
+  // `cache: false` asks for fresh discovery only from a caller that ACTIVATES
+  // (a plugin installed since the last build). A snapshot must pass it (see
+  // loadEasyPlugins), and there it means only "do not keep this load's
+  // result": discovery and the manifest registry keep their caches, whose
+  // freshness the explicit clears own. Passing it through made every provider
+  // lookup re-walk every plugin root and re-read every manifest (#824).
+  const discoveryCache = options.cache === false && options.activate !== false ? false : undefined;
   const discovery = discoverEasyPlugins({
     workspaceDir: options.workspaceDir,
     extraPaths: normalized.loadPaths,
-    cache: options.cache,
+    cache: discoveryCache,
     env,
   });
   const manifestRegistry = loadPluginManifestRegistry({
     config: cfg,
     workspaceDir: options.workspaceDir,
-    cache: options.cache,
+    cache: discoveryCache,
     env,
     candidates: discovery.candidates,
     diagnostics: discovery.diagnostics,

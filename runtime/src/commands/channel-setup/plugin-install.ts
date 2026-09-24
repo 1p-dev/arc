@@ -6,12 +6,12 @@ import { resolveBundledInstallPlanForCatalogEntry } from "../../cli/plugin-insta
 import type { EasyConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { findBundledPluginSourceInMap, resolveBundledPluginSources } from "../../plugins/bundled-sources.js";
-import { clearPluginDiscoveryCache } from "../../plugins/discovery.js";
 import { enablePluginInConfig } from "../../plugins/enable.js";
 import { installPluginFromNpmSpec } from "../../plugins/install.js";
 import { buildNpmResolutionInstallFields, recordPluginInstall } from "../../plugins/installs.js";
 import { loadEasyPlugins } from "../../plugins/loader.js";
 import { createPluginLoaderLogger } from "../../plugins/logger.js";
+import { clearPluginManifestRegistryCache } from "../../plugins/manifest-registry.js";
 import type { PluginRegistry } from "../../plugins/registry.js";
 import { getActivePluginRegistry } from "../../plugins/runtime.js";
 import type { RuntimeEnv } from "../../runtime.js";
@@ -232,7 +232,10 @@ function loadChannelSetupPluginRegistry(params: {
   onlyPluginIds?: string[];
   activate?: boolean;
 }): PluginRegistry {
-  clearPluginDiscoveryCache();
+  // Freshness after an install is this flow's to own: a snapshot load keeps
+  // the discovery and manifest caches (#824), so clear both (the manifest
+  // clear cascades to discovery) before loading.
+  clearPluginManifestRegistryCache();
   const workspaceDir = params.workspaceDir ?? resolveAgentWorkspaceDir(params.cfg, resolveDefaultAgentId(params.cfg));
   const log = createSubsystemLogger("plugins");
   return loadEasyPlugins({
