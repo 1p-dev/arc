@@ -12,6 +12,10 @@ import type { EasyConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
+// The provider the operator chose for audio (Admin > Voice's Files list): a fixture provider.
+const TRANSCRIBER = "easy-fixture-l6";
+const RECORDER_CFG = { tools: { media: { audio: { models: [{ provider: TRANSCRIBER }] } } } } as EasyConfig;
+
 describe("transcribeAudioAttachments: the operator's language", () => {
   afterEach(() => {
     resetOperatorCardFactsForTests();
@@ -28,7 +32,7 @@ describe("transcribeAudioAttachments: the operator's language", () => {
     await transcribeAudioAttachments({
       message: "",
       attachments: [clip, clip],
-      cfg: {} as EasyConfig,
+      cfg: RECORDER_CFG,
       agentDir: "/tmp/agent",
       transcribeFile: transcribeFile as never,
       ...params,
@@ -54,6 +58,23 @@ describe("transcribeAudioAttachments: the operator's language", () => {
 });
 
 describe("transcribeAudioAttachments", () => {
+  it("refuses, naming the setting, when no provider can transcribe, and sends nothing", async () => {
+    const transcribeFile = vi.fn(async () => ({ text: "never" }));
+    const warn = vi.fn();
+    const result = await transcribeAudioAttachments({
+      message: "",
+      attachments: [{ content: Buffer.from("clip").toString("base64"), mimeType: "audio/webm", fileName: "clip.webm" }],
+      // Nothing configured, and nothing connected in a test run.
+      cfg: {} as EasyConfig,
+      agentDir: "/tmp/agent",
+      transcribeFile: transcribeFile as never,
+      log: { warn },
+    });
+    expect(transcribeFile).not.toHaveBeenCalled();
+    expect(result.voiceTranscriptionFailed).toBe(true);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("tools.media.audio.models"));
+  });
+
   it("uses the shared media transcriber, preserves order, and removes temp files", async () => {
     const seenPaths: string[] = [];
     const transcribeFile = vi.fn(
@@ -70,7 +91,7 @@ describe("transcribeAudioAttachments", () => {
         return { text: bytes === "first clip" ? "First words." : "Second words." };
       },
     );
-    const cfg = {} as EasyConfig;
+    const cfg = RECORDER_CFG;
 
     const result = await transcribeAudioAttachments({
       message: "<chat-attachments>[]</chat-attachments>",
@@ -103,7 +124,7 @@ describe("transcribeAudioAttachments", () => {
         cfg,
         agentDir: "C:/state/agents/main/agent",
         mime: "audio/webm",
-        provider: "groq",
+        provider: TRANSCRIBER,
       }),
     );
     expect(transcribeFile).toHaveBeenNthCalledWith(
@@ -112,10 +133,10 @@ describe("transcribeAudioAttachments", () => {
         cfg,
         agentDir: "C:/state/agents/main/agent",
         mime: "audio/mp4",
-        provider: "groq",
+        provider: TRANSCRIBER,
       }),
     );
-    // No model is named here: the media runner reads the catalogue's Groq transcription default.
+    // The operator's entry names no model, so none is sent: the media runner reads the provider's catalogue default.
     for (const [call] of transcribeFile.mock.calls) {
       expect(call).not.toHaveProperty("model");
     }
@@ -138,7 +159,7 @@ describe("transcribeAudioAttachments", () => {
           fileName: "clip.webm",
         },
       ],
-      cfg: {} as EasyConfig,
+      cfg: RECORDER_CFG,
       agentDir: "C:/state/agents/main/agent",
       transcribeFile: async () => ({ text: "Spoken request." }),
     });
@@ -156,7 +177,7 @@ describe("transcribeAudioAttachments", () => {
           fileName: "clip.webm",
         },
       ],
-      cfg: {} as EasyConfig,
+      cfg: RECORDER_CFG,
       agentDir: "C:/state/agents/main/agent",
       transcribeFile: async () => {
         throw new Error("missing Groq credential");
@@ -193,7 +214,7 @@ describe("transcribeAudioAttachments workspace references", () => {
             size,
           },
         ],
-        cfg: {} as EasyConfig,
+        cfg: RECORDER_CFG,
         workspaceRoot: root,
         transcribeFile: async ({ filePath: seen }) => {
           transcribedFrom = seen;
@@ -224,7 +245,7 @@ describe("transcribeAudioAttachments workspace references", () => {
     const result = await transcribeAudioAttachments({
       message: "keep me",
       attachments: [attachment],
-      cfg: {} as EasyConfig,
+      cfg: RECORDER_CFG,
       transcribeFile,
     });
 
@@ -259,7 +280,7 @@ describe("transcribeAudioAttachments raw RPC shape", () => {
             size: (await fs.stat(filePath)).size,
           },
         ],
-        cfg: {} as EasyConfig,
+        cfg: RECORDER_CFG,
         workspaceRoot: root,
         transcribeFile: async () => ({ text: "Stop and look at this." }),
       });

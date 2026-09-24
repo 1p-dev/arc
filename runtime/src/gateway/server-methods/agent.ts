@@ -38,6 +38,7 @@ import { resolveAgentDeliveryPlan, resolveAgentOutboundTarget } from "../../infr
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import { traceChat } from "../../logging/chat-trace.js";
+import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
 import { CommandLane } from "../../process/lanes.js";
 import { hasSessionProjectAssignment, setSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
@@ -934,14 +935,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         log: context.logGateway,
       });
       if (audioResult.voiceTranscriptionFailed) {
-        respond(
-          false,
-          undefined,
-          errorShape(
-            ErrorCodes.UNAVAILABLE,
-            "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
-          ),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, RECORDING_TRANSCRIPTION_FAILED));
         return;
       }
       message = audioResult.message;

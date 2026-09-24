@@ -1,0 +1,26 @@
+// Lane {AM}, 2026-09-24: a second provider with a file transcription default, so a test can choose between two
+// providers that transcribe (the web recorder's provider order), and one with a transcription default but, in the
+// tests, no transcriber (a provider the catalogue lists before the runtime has its adapter).
+//
+// Every id here is fake, like the rest of the fixture.
+{
+  "provider": "easy-fixture-am",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "am-transcribe-file",
+        "name": "Fixture AM Transcribe File",
+        "defaultFor": ["transcription"],
+        "realtime": false,
+        "price": { "perMinute": 0.003 },
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

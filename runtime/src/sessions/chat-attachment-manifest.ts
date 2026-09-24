@@ -15,6 +15,11 @@
 import * as nodePath from "path";
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
+import {
+  RECORDING_TRANSCRIBER_REFUSAL,
+  type RecordingTranscriber,
+  resolveRecordingTranscriber,
+} from "../media-understanding/recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "../media-understanding/runtime.js";
 import { requireWorkspaceFileAccess } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
@@ -86,9 +91,20 @@ export async function transcribeAudioAttachmentRefs(
   // A voice recording is the operator speaking in their own chat; an uploaded
   // audio file can be anybody in any language, so it is left to detection.
   const voiceLanguage = operatorLanguageForTurn({ agentId: options.agentId, sessionKey: options.sessionKey });
+  // Who transcribes, read once, at the first audio attachment.
+  let transcriber: RecordingTranscriber | undefined | null = null;
   for (const ref of refs) {
     if (!ref.mimeType.startsWith("audio/")) {
       continue;
+    }
+    if (transcriber === null) {
+      transcriber = resolveRecordingTranscriber(options.config);
+      if (!transcriber) {
+        options.logger?.warn?.(`chat.appendMessage: ${RECORDING_TRANSCRIBER_REFUSAL}`);
+      }
+    }
+    if (!transcriber) {
+      break;
     }
     try {
       const workspace = await workspaceGet(ref.workspaceId);
@@ -110,8 +126,7 @@ export async function transcribeAudioAttachmentRefs(
         cfg: options.config,
         agentDir,
         mime: ref.mimeType || "audio/webm",
-        // The model is the catalogue's Groq transcription default, which the runner reads.
-        provider: "groq",
+        ...transcriber,
         ...(voiceLanguage && ref.origin === "voice-recorder" ? { language: voiceLanguage } : {}),
       });
       const transcript = result.text?.trim() ?? "";
