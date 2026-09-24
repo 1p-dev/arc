@@ -433,6 +433,36 @@ describe("buildExecExitOutcome", () => {
     // Naming the lightweight class here would invite exactly the wrong retry.
     expect(reason).not.toContain("lightweight");
   });
+
+  // #811: both used to fall through to "Command aborted by signal SIGTERM",
+  // the same words as a kill from outside Easy.
+  it.each([
+    ["disk-safeguard", "disk safeguard"],
+    ["manual-cancel", "process kill"],
+  ] as const)("says who stopped a %s exit", (exitReason, who) => {
+    const outcome = buildExecExitOutcome({
+      exit: {
+        reason: exitReason,
+        exitCode: null,
+        exitSignal: "SIGTERM",
+        durationMs: 16_000,
+        stdout: "",
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      },
+      aggregated: "Encoded 104/201",
+      durationMs: 16_000,
+      timeoutSec: 600,
+    });
+    expect(outcome).toMatchObject({ status: "failed", failureKind: exitReason });
+    const explanation = outcome.status === "failed" ? (outcome.explanation ?? "") : "";
+    expect(explanation).toContain(who);
+    expect(explanation).toContain("did not fail on its own");
+    expect(explanation).not.toContain("aborted by signal");
+    // The explanation is the reason alone; the output stays in `reason`.
+    expect(explanation).not.toContain("Encoded 104/201");
+  });
 });
 
 describe("execSchema", () => {

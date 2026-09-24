@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getShellConfig } from "../../agents/shell-utils.js";
+import { maskSecretShapes } from "../../infra/redact-command-text.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { measureProcessTreeMemory, type ProcessTreeMemory } from "../process-tree-memory.js";
 import { createChildAdapter } from "./adapters/child.js";
@@ -23,6 +24,29 @@ function clampTimeout(value?: number): number | undefined {
 
 function isTimeoutReason(reason: TerminationReason) {
   return reason === "overall-timeout" || reason === "no-output-timeout";
+}
+
+const LOGGED_COMMAND_CHARS = 60;
+
+function formatMiB(bytes: number): string {
+  return `${Math.round(bytes / 1024 ** 2)}MiB`;
+}
+
+function formatSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+/**
+ * The command as a stop line shows it: secrets masked over the whole text
+ * first, so a value cut at the boundary is still recognised, then the start.
+ */
+function commandForLog(commandLabel: string | undefined): string {
+  if (!commandLabel) {
+    return '""';
+  }
+  const masked = maskSecretShapes(commandLabel);
+  const start = masked.length > LOGGED_COMMAND_CHARS ? `${masked.slice(0, LOGGED_COMMAND_CHARS)}…` : masked;
+  return JSON.stringify(start);
 }
 
 export function createProcessSupervisor(options?: {
@@ -106,13 +130,51 @@ export function createProcessSupervisor(options?: {
     };
 
     let cancelAdapter: ((reason: TerminationReason) => void) | null = null;
+    let childPid: number | undefined;
+    let lastOutputAtMs = startedAtMs;
 
-    const requestCancel = (reason: TerminationReason) => {
+    // One line per stop the runtime makes, because the command only ever sees
+    // the signal (the tree kill sends SIGTERM first whoever asked for it), and
+    // until #811 the memory guard left no trace at all.
+    const logForcedStop = (reason: TerminationReason, measured: string | undefined) => {
+      const now = Date.now();
+      const line =
+        `stopped command: reason=${reason} runId=${runId} sessionId=${input.sessionId} ` +
+        `pid=${childPid ?? "n/a"} elapsed=${formatSeconds(now - startedAtMs)}` +
+        (measured ? ` ${measured}` : "") +
+        ` command=${commandForLog(input.commandLabel)}`;
+      if (reason === "manual-cancel") {
+        log.info(line);
+      } else {
+        log.warn(line);
+      }
+    };
+
+    const describeLimit = (reason: TerminationReason, rssBytes?: number): string | undefined => {
+      const now = Date.now();
+      if (reason === "memory-limit" && memoryLimitBytes && rssBytes !== undefined) {
+        return `measured=${formatMiB(rssBytes)} limit=${formatMiB(memoryLimitBytes)}`;
+      }
+      // The elapsed time already on the line is the measured value here.
+      if (reason === "overall-timeout" && overallTimeoutMs) {
+        return `limit=${formatSeconds(overallTimeoutMs)}`;
+      }
+      if (reason === "no-output-timeout" && noOutputTimeoutMs) {
+        return `silent=${formatSeconds(now - lastOutputAtMs)} limit=${formatSeconds(noOutputTimeoutMs)}`;
+      }
+      return undefined;
+    };
+
+    const requestCancel = (reason: TerminationReason, rssBytes?: number) => {
+      if (!settled && !forcedReason) {
+        logForcedStop(reason, describeLimit(reason, rssBytes));
+      }
       setForcedReason(reason);
       cancelAdapter?.(reason);
     };
 
     const touchOutput = () => {
+      lastOutputAtMs = Date.now();
       registry.touchOutput(runId);
       if (!noOutputTimeoutMs || settled) {
         return;
@@ -153,6 +215,7 @@ export function createProcessSupervisor(options?: {
               stdinMode: input.stdinMode,
             });
 
+      childPid = adapter.pid;
       registry.updateState(runId, "running", {
         pid: adapter.pid,
         processGroupId: adapter.processGroupId,
@@ -206,7 +269,7 @@ export function createProcessSupervisor(options?: {
                 clearInterval(memoryTimer);
                 memoryTimer = null;
               }
-              requestCancel("memory-limit");
+              requestCancel("memory-limit", sample.rssBytes);
             }
           } catch (err) {
             log.debug(`memory sample failed: runId=${runId} reason=${String(err)}`);

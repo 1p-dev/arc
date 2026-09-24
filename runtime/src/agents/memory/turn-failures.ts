@@ -19,6 +19,7 @@
 import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { EXEC_CANCELLED_STOP_TEXT, EXEC_DISK_SAFEGUARD_STOP_TEXT } from "../bash-tools.exec-stop-reasons.js";
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "../tools/policy/not-found.js";
 import {
   isMarkedToolRefusal,
@@ -177,6 +178,12 @@ const ABORT_SYNTHETIC_MESSAGE_REGEX = /^\s*(?:Not run:|Aborted\b)/;
  */
 const EXEC_SIGNAL_ABORT_REGEX = /\bCommand aborted (?:by signal SIG[A-Z0-9]+\b|before exit code was captured)/;
 
+/**
+ * The disk safeguard and a cancel stop a command the same way, and exec says
+ * so in sentences it imports from the same module as this check (#811).
+ */
+const EXEC_PLATFORM_STOP_TEXTS = [EXEC_DISK_SAFEGUARD_STOP_TEXT, EXEC_CANCELLED_STOP_TEXT];
+
 function isPlatformStoppedCommand(value: unknown): boolean {
   if (value == null) {
     return false;
@@ -195,7 +202,7 @@ function isPlatformStoppedCommand(value: unknown): boolean {
   }
   // Read the whole text, not the 240-character summary: the command's output
   // comes first and the reason sits after it.
-  return EXEC_SIGNAL_ABORT_REGEX.test(raw);
+  return EXEC_SIGNAL_ABORT_REGEX.test(raw) || EXEC_PLATFORM_STOP_TEXTS.some((text) => raw.includes(text));
 }
 
 /** Expected policy guards provide the correction inline; saving them creates noise. */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EXEC_CANCELLED_STOP_TEXT, EXEC_DISK_SAFEGUARD_STOP_TEXT } from "../bash-tools.exec-stop-reasons.js";
 import { detectToolFailure } from "./turn-failures.js";
 
 /**
@@ -34,6 +35,24 @@ describe("a command the platform stopped does not arm the save_memory nudge", ()
         ?.exploratory,
     ).toBe(true);
     expect(detectToolFailure({ error: new Error("Command aborted by signal SIGKILL") })?.exploratory).toBe(true);
+  });
+
+  // #811: the disk safeguard and a cancel now say who stopped the command,
+  // including on a `process poll` of a background run, and are still a non-run.
+  it.each([
+    ["disk safeguard", EXEC_DISK_SAFEGUARD_STOP_TEXT],
+    ["cancel", EXEC_CANCELLED_STOP_TEXT],
+  ])("reads a %s stop as a platform stop", (_name, text) => {
+    expect(
+      detectToolFailure({ toolName: "exec", isError: true, result: `partial output\n\n${text}` })?.exploratory,
+    ).toBe(true);
+    expect(
+      detectToolFailure({
+        toolName: "process",
+        isError: true,
+        result: `(no new output)\n\nProcess exited with signal SIGTERM. ${text}`,
+      })?.exploratory,
+    ).toBe(true);
   });
 
   it("reads it from a text-only result", () => {
