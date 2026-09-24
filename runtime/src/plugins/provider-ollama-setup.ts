@@ -7,6 +7,7 @@ import {
   resolveOllamaApiBase,
   type OllamaModelWithContext,
 } from "../agents/ollama-models.js";
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { WizardCancelledError, type WizardPrompter } from "../wizard/prompts.js";
@@ -15,10 +16,27 @@ import { isRemoteEnvironment, openUrl } from "./setup-browser.js";
 import type { ProviderAuthOptionBag } from "./types.js";
 
 export { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
-export const OLLAMA_DEFAULT_MODEL = "glm-4.7-flash";
 
-const OLLAMA_SUGGESTED_MODELS_LOCAL = ["glm-4.7-flash"];
-const OLLAMA_SUGGESTED_MODELS_CLOUD = ["kimi-k2.5:cloud", "minimax-m2.5:cloud", "glm-5:cloud"];
+// A local Ollama is an operator-owned endpoint on live discovery, so setup
+// pins no local model: it offers what the endpoint has pulled.
+
+/** How a local Ollama names a model it serves from Ollama Cloud. */
+const OLLAMA_CLOUD_SUFFIX = ":cloud";
+
+/** How many Ollama Cloud models setup suggests; the cloud-ollama provider is the curated route to the rest. */
+const OLLAMA_CLOUD_SUGGESTION_COUNT = 3;
+
+/**
+ * The cloud models to suggest first, read from the catalogue when setup runs:
+ * the first cloud-ollama rows, as a local Ollama names them (`<id>:cloud`),
+ * the recommended row first and then in catalogue order.
+ */
+function ollamaCloudSuggestedModels(): string[] {
+  const rows = curatedRowsForProvider("cloud-ollama").filter((row) => row.api !== undefined);
+  const ordered = [...rows.filter((row) => row.recommended), ...rows.filter((row) => !row.recommended)];
+  return ordered.slice(0, OLLAMA_CLOUD_SUGGESTION_COUNT).map((row) => `${row.id}${OLLAMA_CLOUD_SUFFIX}`);
+}
+
 type OllamaMode = "remote" | "local";
 type OllamaSetupOptions = ProviderAuthOptionBag & {
   customBaseUrl?: string;
@@ -38,7 +56,7 @@ function normalizeOllamaModelName(value: string | undefined): string | undefined
 }
 
 function isOllamaCloudModel(modelName: string | undefined): boolean {
-  return Boolean(modelName?.trim().toLowerCase().endsWith(":cloud"));
+  return Boolean(modelName?.trim().toLowerCase().endsWith(OLLAMA_CLOUD_SUFFIX));
 }
 
 function formatOllamaPullStatus(status: string): { text: string; hidePercent: boolean } {
@@ -375,8 +393,7 @@ export async function promptAndConfigureOllama(params: {
   // Use cloud defaults only when auth was actually verified; otherwise fall
   // back to local defaults so the user isn't steered toward cloud models
   // that may fail at runtime.
-  const suggestedModels =
-    mode === "local" || !cloudAuthVerified ? OLLAMA_SUGGESTED_MODELS_LOCAL : OLLAMA_SUGGESTED_MODELS_CLOUD;
+  const suggestedModels = mode === "local" || !cloudAuthVerified ? [] : ollamaCloudSuggestedModels();
   const orderedModelNames = [...suggestedModels, ...modelNames.filter((name) => !suggestedModels.includes(name))];
 
   const config = applyOllamaProviderConfig(params.cfg, baseUrl, orderedModelNames, discoveredModelsByName);
@@ -410,11 +427,17 @@ export async function configureOllamaNonInteractive(params: {
   const discoveredModelsByName = new Map(enrichedModels.map((model) => [model.name, model]));
   const modelNames = models.map((m) => m.name);
 
-  // Apply local suggested model ordering.
-  const suggestedModels = OLLAMA_SUGGESTED_MODELS_LOCAL;
-  const orderedModelNames = [...suggestedModels, ...modelNames.filter((name) => !suggestedModels.includes(name))];
-
-  const requestedDefaultModelId = explicitModel ?? suggestedModels[0];
+  // The default is the model the operator named, else the first one the
+  // endpoint has. Setup pulls only a model the operator named.
+  const orderedModelNames = modelNames;
+  const requestedDefaultModelId = explicitModel ?? modelNames[0];
+  if (!requestedDefaultModelId) {
+    runtime.error(
+      [`No Ollama models are available at ${baseUrl}.`, "Pull a model first, then re-run setup."].join("\n"),
+    );
+    runtime.exit(1);
+    return params.nextConfig;
+  }
   let pulledRequestedModel = false;
   const availableModelNames = new Set(modelNames);
   const requestedCloudModel = isOllamaCloudModel(requestedDefaultModelId);

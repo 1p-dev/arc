@@ -87,13 +87,13 @@ describe("ollama plugin", () => {
 
     await provider.onModelSelected?.({
       config,
-      model: "ollama/glm-4.7-flash",
+      model: "ollama/qwen2.5-coder:7b",
       prompter,
     });
 
     expect(ensureOllamaModelPulledMock).toHaveBeenCalledWith({
       config,
-      model: "ollama/glm-4.7-flash",
+      model: "ollama/qwen2.5-coder:7b",
       prompter,
     });
   });

@@ -19,7 +19,6 @@ export {
 } from "../plugins/provider-self-hosted-setup.js";
 export {
   OLLAMA_DEFAULT_BASE_URL,
-  OLLAMA_DEFAULT_MODEL,
   configureOllamaNonInteractive,
   ensureOllamaModelPulled,
   promptAndConfigureOllama,

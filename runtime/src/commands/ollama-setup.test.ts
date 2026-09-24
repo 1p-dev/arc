@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { jsonResponse, requestBodyText, requestUrl } from "../test-helpers/http.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
@@ -66,6 +67,15 @@ function createSignedOutRemoteFetchMock() {
   });
 }
 
+// Setup suggests the first cloud-ollama rows as a local Ollama names them
+// (`<id>:cloud`), the recommended row first; read by role.
+const CLOUD_ROWS = (() => {
+  const rows = realCatalogue.all().filter((model) => model.provider === "cloud-ollama" && model.row.api !== undefined);
+  return [...rows.filter((model) => model.row.recommended), ...rows.filter((model) => !model.row.recommended)];
+})();
+const CLOUD_SUGGESTIONS = CLOUD_ROWS.slice(0, 3).map((model) => `${model.id}:cloud`);
+const RECOMMENDED_CLOUD_MODEL = `${realCatalogue.recommended("cloud-ollama").id}:cloud`;
+
 function createDefaultOllamaConfig(primary: string) {
   return {
     agents: { defaults: { model: { primary } } },
@@ -89,7 +99,7 @@ describe("ollama setup", () => {
     isRemoteEnvironmentMock.mockReset().mockReturnValue(false);
   });
 
-  it("puts suggested local model first in local mode", async () => {
+  it("pins no model in local mode: it offers what the endpoint has pulled", async () => {
     const prompter = createModePrompter("local");
 
     const fetchMock = createOllamaFetchMock({ tags: ["llama3:8b"] });
@@ -98,10 +108,10 @@ describe("ollama setup", () => {
     const result = await promptAndConfigureOllama({ cfg: {}, prompter });
     const modelIds = result.config.models?.providers?.ollama?.models?.map((m) => m.id);
 
-    expect(modelIds?.[0]).toBe("glm-4.7-flash");
+    expect(modelIds).toEqual(["llama3:8b"]);
   });
 
-  it("puts suggested cloud model first in remote mode", async () => {
+  it("puts the recommended cloud row first in remote mode", async () => {
     const prompter = createModePrompter("remote");
 
     const fetchMock = createOllamaFetchMock({ tags: ["llama3:8b"] });
@@ -110,20 +120,19 @@ describe("ollama setup", () => {
     const result = await promptAndConfigureOllama({ cfg: {}, prompter });
     const modelIds = result.config.models?.providers?.ollama?.models?.map((m) => m.id);
 
-    expect(modelIds?.[0]).toBe("kimi-k2.5:cloud");
+    expect(modelIds?.[0]).toBe(RECOMMENDED_CLOUD_MODEL);
   });
 
   it("mode selection affects model ordering (local)", async () => {
     const prompter = createModePrompter("local");
 
-    const fetchMock = createOllamaFetchMock({ tags: ["llama3:8b", "glm-4.7-flash"] });
+    const fetchMock = createOllamaFetchMock({ tags: ["llama3:8b", "qwen2.5-coder:7b"] });
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await promptAndConfigureOllama({ cfg: {}, prompter });
 
     const modelIds = result.config.models?.providers?.ollama?.models?.map((m) => m.id);
-    expect(modelIds?.[0]).toBe("glm-4.7-flash");
-    expect(modelIds).toContain("llama3:8b");
+    expect(modelIds).toEqual(["llama3:8b", "qwen2.5-coder:7b"]);
   });
 
   it("cloud+local mode triggers /api/me check and opens sign-in URL", async () => {
@@ -169,21 +178,16 @@ describe("ollama setup", () => {
     } as unknown as WizardPrompter;
 
     const fetchMock = createOllamaFetchMock({
-      tags: ["llama3:8b", "glm-4.7-flash", "deepseek-r1:14b"],
+      tags: ["llama3:8b", "qwen2.5-coder:7b", "deepseek-r1:14b"],
     });
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await promptAndConfigureOllama({ cfg: {}, prompter });
     const modelIds = result.config.models?.providers?.ollama?.models?.map((m) => m.id);
 
-    expect(modelIds).toEqual([
-      "kimi-k2.5:cloud",
-      "minimax-m2.5:cloud",
-      "glm-5:cloud",
-      "llama3:8b",
-      "glm-4.7-flash",
-      "deepseek-r1:14b",
-    ]);
+    // Three cloud rows at most: the cloud-ollama provider is the curated route to the rest.
+    expect(CLOUD_SUGGESTIONS).toHaveLength(Math.min(3, CLOUD_ROWS.length));
+    expect(modelIds).toEqual([...CLOUD_SUGGESTIONS, "llama3:8b", "qwen2.5-coder:7b", "deepseek-r1:14b"]);
   });
 
   it("uses /api/show context windows when building Ollama model configs", async () => {
@@ -219,8 +223,8 @@ describe("ollama setup", () => {
       vi.stubGlobal("fetch", fetchMock);
 
       await ensureOllamaModelPulled({
-        config: createDefaultOllamaConfig("ollama/glm-4.7-flash"),
-        model: "ollama/glm-4.7-flash",
+        config: createDefaultOllamaConfig("ollama/qwen2.5-coder:7b"),
+        model: "ollama/qwen2.5-coder:7b",
         prompter,
       });
 
@@ -231,12 +235,12 @@ describe("ollama setup", () => {
     it("skips pull when model is already available", async () => {
       const prompter = {} as unknown as WizardPrompter;
 
-      const fetchMock = createOllamaFetchMock({ tags: ["glm-4.7-flash"] });
+      const fetchMock = createOllamaFetchMock({ tags: ["qwen2.5-coder:7b"] });
       vi.stubGlobal("fetch", fetchMock);
 
       await ensureOllamaModelPulled({
-        config: createDefaultOllamaConfig("ollama/glm-4.7-flash"),
-        model: "ollama/glm-4.7-flash",
+        config: createDefaultOllamaConfig("ollama/qwen2.5-coder:7b"),
+        model: "ollama/qwen2.5-coder:7b",
         prompter,
       });
 
@@ -249,8 +253,8 @@ describe("ollama setup", () => {
       vi.stubGlobal("fetch", fetchMock);
 
       await ensureOllamaModelPulled({
-        config: createDefaultOllamaConfig("ollama/kimi-k2.5:cloud"),
-        model: "ollama/kimi-k2.5:cloud",
+        config: createDefaultOllamaConfig(`ollama/${RECOMMENDED_CLOUD_MODEL}`),
+        model: `ollama/${RECOMMENDED_CLOUD_MODEL}`,
         prompter,
       });
 
@@ -338,14 +342,53 @@ describe("ollama setup", () => {
       nextConfig: {},
       opts: {
         customBaseUrl: "http://127.0.0.1:11434",
-        customModelId: "kimi-k2.5:cloud",
+        customModelId: RECOMMENDED_CLOUD_MODEL,
       },
       runtime,
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(result.models?.providers?.ollama?.models?.map((model) => model.id)).toContain("kimi-k2.5:cloud");
-    expect(result.agents?.defaults?.model).toEqual(expect.objectContaining({ primary: "ollama/kimi-k2.5:cloud" }));
+    expect(result.models?.providers?.ollama?.models?.map((model) => model.id)).toContain(RECOMMENDED_CLOUD_MODEL);
+    expect(result.agents?.defaults?.model).toEqual(
+      expect.objectContaining({ primary: `ollama/${RECOMMENDED_CLOUD_MODEL}` }),
+    );
+  });
+
+  it("defaults to the first discovered model when none is named, and pulls nothing", async () => {
+    const fetchMock = createOllamaFetchMock({ tags: ["llama3:8b", "qwen2.5-coder:7b"] });
+    vi.stubGlobal("fetch", fetchMock);
+    const runtime = createRuntime();
+
+    const result = await configureOllamaNonInteractive({
+      nextConfig: {},
+      opts: { customBaseUrl: "http://127.0.0.1:11434" },
+      runtime,
+    });
+
+    expect(fetchMock.mock.calls.some((call) => requestUrl(call[0]).includes("/api/pull"))).toBe(false);
+    expect(result.models?.providers?.ollama?.models?.map((model) => model.id)).toEqual([
+      "llama3:8b",
+      "qwen2.5-coder:7b",
+    ]);
+    expect(result.agents?.defaults?.model).toEqual(expect.objectContaining({ primary: "ollama/llama3:8b" }));
+  });
+
+  it("stops with a pull hint when none is named and the endpoint has none", async () => {
+    const fetchMock = createOllamaFetchMock({ tags: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    const runtime = createRuntime();
+    const nextConfig = {};
+
+    const result = await configureOllamaNonInteractive({
+      nextConfig,
+      opts: { customBaseUrl: "http://127.0.0.1:11434" },
+      runtime,
+    });
+
+    expect(fetchMock.mock.calls.some((call) => requestUrl(call[0]).includes("/api/pull"))).toBe(false);
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("Pull a model first, then re-run setup."));
+    expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(result).toBe(nextConfig);
   });
 
   it("exits when Ollama is unreachable", async () => {
