@@ -163,7 +163,7 @@ describe("what a connectable row adds for the connect card", () => {
   it("is a copy, so a caller cannot change the registry", () => {
     const fields = connectCardFields(plan);
     if (fields.card?.endpoints) {
-      (fields.card.endpoints as Array<{ label: string }>)[0].label = "changed";
+      (fields.card.endpoints as unknown as Array<{ label: string }>)[0].label = "changed";
     }
     if (fields.card) {
       fields.card.keyHelp.url = "https://changed.invalid";
