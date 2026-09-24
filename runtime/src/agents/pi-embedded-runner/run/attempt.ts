@@ -211,6 +211,7 @@ import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
   installAttemptReplyTimeContext,
+  persistAttemptTranscriptSystemEntries,
   resolveAttemptContextEngine,
   resolveAttemptPromptOptions,
   resolveAttemptSystemPrompt,
@@ -1533,6 +1534,8 @@ export { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.
 export async function resolvePromptBuildHookResult(params: {
   prompt: string;
   messages: unknown[];
+  /** The context phase's transcript view (see `PluginHookBeforePromptBuildEvent`). */
+  transcriptMessages?: unknown[];
   hookCtx: PluginHookAgentContext;
   hookRunner?: PromptBuildHookRunner | null;
   legacyBeforeAgentStartResult?: PluginHookBeforeAgentStartResult;
@@ -1550,6 +1553,7 @@ export async function resolvePromptBuildHookResult(params: {
           {
             prompt: params.prompt,
             messages: params.messages,
+            ...(params.transcriptMessages ? { transcriptMessages: params.transcriptMessages } : {}),
             // G1 patch (tiered-tools-visibility): default phase for backward
             // compatibility with the legacy single-call invocation. The early
             // tools-phase call site sets this explicitly to "tools".
@@ -1603,6 +1607,10 @@ export async function resolvePromptBuildHookResult(params: {
     // Tool-visibility inputs gathered by the plugin on the "tools" phase; the
     // runtime decides from them (resolveTurnAllowList) at the attempt site.
     toolVisibilityInputs: promptBuildResult?.toolVisibilityInputs,
+    // Entries to persist ahead of the turn's input (the Easy Rider lines).
+    ...(promptBuildResult?.transcriptSystemEntries?.length
+      ? { transcriptSystemEntries: promptBuildResult.transcriptSystemEntries }
+      : {}),
   };
 }
 
@@ -3208,6 +3216,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         }
         requiredTurnPersistenceIdempotencyKey = guidanceIdempotencyKey;
       }
+      // The history as the transcript holds it (post-compaction, typed system
+      // metadata intact), kept for the prompt build before the sanitiser below
+      // converts typed entries into model text: the Easy Rider lines compare
+      // against it to write only what changed (`agents/prompt/rider-lines.ts`).
+      const transcriptContextMessages: unknown[] = activeSession.messages;
       try {
         const prior = await sanitizeSessionHistory({
           messages: activeSession.messages,
@@ -3574,6 +3587,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           : await resolvePromptBuildHookResult({
               prompt: params.prompt,
               messages: activeSession.messages,
+              transcriptMessages: transcriptContextMessages,
               hookCtx: promptHookCtx,
               hookRunner,
               legacyBeforeAgentStartResult: params.legacyBeforeAgentStartResult,
@@ -3891,6 +3905,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // keeps it out of the UI. Prompt-isolated Engram runs never receive
           // this ordinary context. Skip when continuing a persisted turn: the
           // first attempt already injected it.
+          // Durable facts the prompt build asked to record (the Easy Rider
+          // lines, written only when they changed for this chat): first, so
+          // the order is [facts][request context][turn] and the operator's
+          // message stays the newest thing the model reads (#789, #810).
+          persistAttemptTranscriptSystemEntries({
+            agentId: sessionAgentId,
+            entries: hookResult?.transcriptSystemEntries,
+            resumeFailedTurn: params.resumeFailedTurn,
+            runId: params.runId,
+            sessionManager,
+            agent: activeSession.agent,
+            warn: (message) => log.warn(message),
+          });
           await injectAttemptInboundSystemContext({
             agentId: sessionAgentId,
             inboundSystemContext: params.inboundSystemContext,

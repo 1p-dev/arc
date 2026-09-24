@@ -74,6 +74,35 @@ async function invokeWrappedTestStream(
 }
 
 describe("resolvePromptBuildHookResult", () => {
+  it("hands the context phase the transcript's own view and returns the entries it asks to write (#810)", async () => {
+    const transcriptMessages = [{ role: "user", content: "x", openclawSystem: { type: "rider-mode-changed" } }];
+    const entry = {
+      type: "rider-mode-changed" as const,
+      text: "[Easy Rider on Frank's PC: Full access]",
+      idempotencyKey: "rider-line:n-pc:up:abc",
+    };
+    const runBeforePromptBuild = vi.fn(async () => ({ transcriptSystemEntries: [entry] }));
+    const result = await resolvePromptBuildHookResult({
+      prompt: "hello",
+      messages: [],
+      transcriptMessages,
+      hookCtx: {},
+      hookRunner: {
+        hasHooks: vi.fn((hookName: "before_prompt_build" | "before_agent_start") => hookName === "before_prompt_build"),
+        runBeforePromptBuild,
+        runBeforePromptBuildForPlugin: vi.fn(async () => undefined),
+        runBeforeAgentStart: vi.fn(async () => undefined),
+      },
+      phase: "context",
+    });
+
+    expect(runBeforePromptBuild).toHaveBeenCalledWith(
+      expect.objectContaining({ transcriptMessages, phase: "context" }),
+      expect.anything(),
+    );
+    expect(result.transcriptSystemEntries).toEqual([entry]);
+  });
+
   function createLegacyOnlyHookRunner() {
     return {
       hasHooks: vi.fn((hookName: "before_prompt_build" | "before_agent_start") => hookName === "before_agent_start"),

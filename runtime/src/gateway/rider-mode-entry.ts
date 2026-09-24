@@ -1,3 +1,4 @@
+import { riderLinesWithheld } from "../agents/prompt/rider-lines.js";
 import { listRecentNodeSessions, NODE_USE_RECENT_MS } from "../infra/node-usage.js";
 import {
   riderModeLabel,
@@ -7,32 +8,48 @@ import {
   type RiderSurface,
   type RiderSurfaceTool,
 } from "../infra/rider-mode.js";
-import { riderComputerNameForNodeId } from "../infra/rider-node-prompt.js";
+import { riderComputerNameForNodeId, riderLineForNodeId } from "../infra/rider-node-prompt.js";
+import { riderDisconnectedText, riderModeRollupKey } from "../infra/rider-session-lines.js";
 import { appendSystemEntry } from "./system-entry.js";
 
 /**
  * Tell the conversations that were using a computer that its mode just changed.
  *
- * The standing prompt line (`infra/rider-node-prompt.ts`) already carries every
- * reachable computer's mode, but it is rebuilt per turn: a chat that is mid-turn
- * planning a command, or one whose next turn is minutes away, learns nothing
- * until then, and the first news it gets is a refusal. So a change writes one
- * entry into the sessions that were actually driving that computer.
+ * A chat's transcript records each computer's standing line when it changes
+ * for that chat, but only at the start of the chat's next turn
+ * (`infra/rider-session-lines.ts`, #810): a chat that is mid-turn planning a
+ * command, or one whose next turn is minutes away, learns nothing until then,
+ * and the first news it gets is a refusal. So a change writes one entry at once
+ * into the sessions that were actually driving that computer. It carries the
+ * new line, so that next turn finds it said and writes nothing more.
  *
  * Deliberately a passive `appendSystemEntry`, not a `deliverSystemSessionInput`
  * turn (dev-skills/system-entry-turns): a person flipping the tray menu is not
  * asking the agent to do anything, and a mode change is context for the next
  * turn, not a reason to start one.
  *
- * Keyed per computer with `modelContextLimit: 1`, so a session that watches a
- * computer go Observe only, Change things, Off over an afternoon shows the
- * model only the mode the computer is in now; the whole run of them stays in
- * the transcript.
+ * Keyed per computer with `modelContextLimit: 1`. Since 2026-08-27 that limit
+ * is display grouping only and the model reads every entry, so the newest one
+ * for a computer is what is true now.
  */
 
-/** The rollup key one computer's mode entries share. */
-export function riderModeRollupKey(nodeId: string): string {
-  return `rider-mode:${nodeId}`;
+/** The rollup key one computer's entries share (owned by `infra/rider-session-lines.ts`). */
+export { riderModeRollupKey };
+
+/**
+ * The chats that were driving this computer and may be told about it now.
+ *
+ * Driving it is not enough since 2026-09-24 (#810): a chat that gets the
+ * operator's name only, or one someone is listening to (a live call, a phone
+ * line, speak back), is never told, the same rule the prompt build follows
+ * (`agents/prompt/rider-lines.ts`). Its next typed turn writes what changed.
+ */
+function recentSessionsToTell(params: { nodeId: string; withinMs?: number; now: number }): string[] {
+  return listRecentNodeSessions({
+    nodeId: params.nodeId,
+    withinMs: params.withinMs ?? NODE_USE_RECENT_MS,
+    now: params.now,
+  }).filter((sessionKey) => !riderLinesWithheld({ sessionKey }));
 }
 
 /** `See the screen, Run commands and Files`: boxes named as the person sees them. */
@@ -158,9 +175,9 @@ export function announceRiderModeChange(params: {
     return undefined;
   }
   const now = params.now ?? Date.now();
-  const sessionKeys = listRecentNodeSessions({
+  const sessionKeys = recentSessionsToTell({
     nodeId: params.nodeId,
-    withinMs: params.withinMs ?? NODE_USE_RECENT_MS,
+    ...(params.withinMs !== undefined ? { withinMs: params.withinMs } : {}),
     now,
   });
   if (sessionKeys.length === 0) {
@@ -168,6 +185,7 @@ export function announceRiderModeChange(params: {
   }
 
   const computer = params.computer?.trim() || riderComputerNameForNodeId(params.nodeId);
+  const line = riderLineForNodeId(params.nodeId);
   const text = riderModeChangeText({
     computer,
     mode: params.mode,
@@ -199,6 +217,9 @@ export function announceRiderModeChange(params: {
         nodeId: params.nodeId,
         computer,
         mode: params.mode,
+        // The standing line after the change, so the chat's next turn finds it
+        // already said and writes nothing more (`infra/rider-session-lines.ts`).
+        ...(line ? { line } : {}),
         ...(params.tools ? { tools: [...params.tools] } : {}),
         ...(params.previousMode ? { previousMode: params.previousMode } : {}),
         ...(params.previousTools ? { previousTools: [...params.previousTools] } : {}),
@@ -215,18 +236,17 @@ export function announceRiderModeChange(params: {
 /**
  * `Easy Rider on <computer> disconnected` / `... connected again, <Mode>`.
  *
- * The standing line is honest but late: it is rebuilt from the registry on the
- * next prompt build, so a chat that is mid-turn, or whose next turn is minutes
+ * The transcript's line is honest but late: it is brought up to date at the
+ * chat's next turn, so a chat that is mid-turn, or whose next turn is minutes
  * away, still reads a computer as attached after its socket has gone. That is
  * how the agent comes to plan a desktop action against a machine that is no
  * longer there and learn it only from the refusal. Same remedy as a mode
- * change: tell the sessions that were driving the computer, once, and let the
- * standing line catch up on its own.
+ * change: tell the sessions that were driving the computer, once.
  */
 export function riderConnectionChangeText(params: { computer: string; mode?: RiderMode }): string {
   return params.mode
     ? `Easy Rider on ${params.computer} connected again, ${riderModeLabel(params.mode)}`
-    : `Easy Rider on ${params.computer} disconnected`;
+    : riderDisconnectedText(params.computer);
 }
 
 /**
@@ -257,9 +277,9 @@ export function announceRiderConnectionChange(params: {
     return undefined;
   }
   const now = params.now ?? Date.now();
-  const sessionKeys = listRecentNodeSessions({
+  const sessionKeys = recentSessionsToTell({
     nodeId: params.nodeId,
-    withinMs: params.withinMs ?? NODE_USE_RECENT_MS,
+    ...(params.withinMs !== undefined ? { withinMs: params.withinMs } : {}),
     now,
   });
   if (sessionKeys.length === 0) {
@@ -267,6 +287,7 @@ export function announceRiderConnectionChange(params: {
   }
 
   const computer = params.computer?.trim() || riderComputerNameForNodeId(params.nodeId);
+  const line = params.connected ? riderLineForNodeId(params.nodeId) : undefined;
   const text = riderConnectionChangeText({
     computer,
     ...(params.connected ? { mode: params.mode } : {}),
@@ -287,6 +308,7 @@ export function announceRiderConnectionChange(params: {
         computer,
         connection: params.connected ? "up" : "down",
         mode: params.mode,
+        ...(line ? { line } : {}),
       },
     });
   }

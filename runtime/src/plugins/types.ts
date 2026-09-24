@@ -28,6 +28,7 @@ import type { ProviderUsageSnapshot } from "../infra/provider-usage.types.js";
 import type { MediaUnderstandingProvider } from "../media-understanding/types.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
+import type { SystemEntryType } from "../sessions/system-entry.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type {
   SpeechProviderConfiguredContext,
@@ -1474,6 +1475,13 @@ export type PluginHookBeforePromptBuildEvent = {
   /** Session messages prepared for this run. */
   messages: unknown[];
   /**
+   * The same history as the transcript holds it, on the context phase only:
+   * post-compaction, with typed system metadata (`openclawSystem`) intact,
+   * which `messages` no longer has once typed entries are converted into model
+   * text. For deciding what a chat has already been told. Read-only.
+   */
+  transcriptMessages?: unknown[];
+  /**
    * G1 patch (tiered-tools-visibility): which phase of the build this call
    * is for. Optional so legacy plugins keep working unchanged.
    *
@@ -1490,6 +1498,17 @@ export type PluginHookBeforePromptBuildEvent = {
    *               about the split see this and behave as before.
    */
   phase?: "tools" | "context";
+};
+
+/** One typed system entry `transcriptSystemEntries` asks the runner to write. */
+export type PluginHookTranscriptSystemEntry = {
+  type: SystemEntryType;
+  text: string;
+  rollupKey?: string;
+  modelContextLimit?: number;
+  data?: Record<string, unknown>;
+  /** Names this entry; the runner scopes it to its run, so a retried attempt writes it once. */
+  idempotencyKey: string;
 };
 
 export type PluginHookBeforePromptBuildResult = {
@@ -1523,6 +1542,16 @@ export type PluginHookBeforePromptBuildResult = {
    * cached. See `agents/pi-embedded-runner/trailing-model-context.ts`.
    */
   appendTrailingModelContext?: string;
+  /**
+   * Typed system entries the runner writes into this chat's transcript before
+   * the turn's own input, through the live session so the parent chain cannot
+   * fork. For a durable fact the chat should read once, where it happened,
+   * rather than on every call: persisted, so it sits in the cached history and
+   * reads as the past, never as news after the newest message. Skipped when a
+   * failed turn is resumed, since its first attempt already wrote them. The
+   * Easy Rider lines are the first user (`agents/prompt/rider-lines.ts`).
+   */
+  transcriptSystemEntries?: PluginHookTranscriptSystemEntry[];
   /**
    * G1 patch (tiered-tools-visibility): per-turn filter for the API tools array.
    * Applied after the existing per-agent allow/deny policy resolves but BEFORE
@@ -1560,6 +1589,7 @@ export const PLUGIN_PROMPT_MUTATION_RESULT_FIELDS = [
   "appendSystemContext",
   "appendFinalSystemContext",
   "appendTrailingModelContext",
+  "transcriptSystemEntries",
   "tools",
   "toolVisibilityInputs",
 ] as const satisfies readonly (keyof PluginHookBeforePromptBuildResult)[];

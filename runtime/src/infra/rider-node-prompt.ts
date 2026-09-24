@@ -300,15 +300,56 @@ export function buildRiderNodeFragment(node: RiderPromptNode): string {
  * not move when two computers reconnect in a different order.
  */
 export function buildRiderNodeContext(): string {
+  return listRiderLineNodes()
+    .map((node) => node.line)
+    .join("\n");
+}
+
+/** One reachable computer as a chat's transcript records it. */
+export type RiderLineNode = {
+  nodeId: string;
+  /** The name the line uses, kept so a later "disconnected" can say it. */
+  computer: string;
+  mode: RiderMode;
+  /** A paired computer, or a browser the extension paired: different tools reach each. */
+  surface: "computer" | "browser";
+  /** The standing line, `[Easy Rider on <computer> ...]` or `[Easy Rider in <browser> ...]`. */
+  line: string;
+};
+
+/**
+ * Every reachable Easy Rider computer with its standing line, in the line's
+ * stable order. `rider-session-lines.ts` compares these with what a chat's
+ * transcript last said about each computer.
+ */
+export function listRiderLineNodes(): RiderLineNode[] {
   const nodes = nodeSource?.listConnected() ?? [];
-  const fragments = nodes
-    .filter((node) => readRiderModeFromCaps(node.caps) !== undefined)
-    .toSorted((a, b) => {
-      const left = `${riderComputerName(a)} ${a.nodeId}`;
-      const right = `${riderComputerName(b)} ${b.nodeId}`;
-      return left.localeCompare(right);
-    })
-    .map(buildRiderNodeFragment)
-    .filter(Boolean);
-  return fragments.join("\n");
+  const lines: RiderLineNode[] = [];
+  for (const node of nodes.toSorted((a, b) => {
+    const left = `${riderComputerName(a)} ${a.nodeId}`;
+    const right = `${riderComputerName(b)} ${b.nodeId}`;
+    return left.localeCompare(right);
+  })) {
+    const mode = readRiderModeFromCaps(node.caps);
+    const line = mode === undefined ? "" : buildRiderNodeFragment(node);
+    if (mode !== undefined && line) {
+      lines.push({
+        nodeId: node.nodeId,
+        computer: riderComputerName(node),
+        mode,
+        surface: isRiderBrowserSurfaceNode(node) ? "browser" : "computer",
+        line,
+      });
+    }
+  }
+  return lines;
+}
+
+/**
+ * The standing line of one connected computer, or undefined when it is not
+ * connected or reports no mode. An announcement records it, so the next turn's
+ * comparison sees the change it already carries and writes nothing more.
+ */
+export function riderLineForNodeId(nodeId: string): string | undefined {
+  return listRiderLineNodes().find((node) => node.nodeId === nodeId)?.line;
 }

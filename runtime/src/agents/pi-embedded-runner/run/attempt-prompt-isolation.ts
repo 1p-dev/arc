@@ -1,6 +1,8 @@
 import type { PromptOptions } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { EngramPromptBuildResolution } from "../../../engram/prompt-boundary.js";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
+import { appendSystemEntryToSessionManager } from "../../../gateway/system-entry.js";
+import type { PluginHookTranscriptSystemEntry } from "../../../plugins/types.js";
 import { inputProvenanceAllowsCommands, type InputProvenance } from "../../../sessions/input-provenance.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
 import { prependBootstrapPromptWarning } from "../../bootstrap-budget.js";
@@ -118,6 +120,57 @@ export function dispatchAttemptPluginObservation(params: AttemptPluginObservatio
   }
   void params.invoke().catch(params.onError);
   return true;
+}
+
+type TranscriptEntryWriterParams = Parameters<typeof appendSystemEntryToSessionManager>[0];
+
+/**
+ * Write the typed system entries the prompt build asked for (the Easy Rider
+ * lines, `agents/prompt/rider-lines.ts`) ahead of the turn's own input.
+ *
+ * Through the LIVE session, like the request context below: `appendSystemEntry`
+ * would open a second SessionManager and fork the parent chain mid-run. The
+ * live agent gets the same messages, so this turn's model reads them in order,
+ * [entries][context][turn], and a replay reads the same. Nothing is written for
+ * a resumed turn, whose first attempt already wrote them, or for Engram, whose
+ * prompt is isolated. The idempotency key is scoped to the run, so a retried
+ * attempt of the same run finds its own entry and writes nothing twice.
+ *
+ * Returns how many were written. A failed write is logged, never thrown: a
+ * missing Rider line is no reason to fail the operator's turn.
+ */
+export function persistAttemptTranscriptSystemEntries(params: {
+  agentId: string | undefined;
+  entries: readonly PluginHookTranscriptSystemEntry[] | undefined;
+  resumeFailedTurn: boolean | undefined;
+  runId: string;
+  sessionManager: TranscriptEntryWriterParams["sessionManager"];
+  agent: NonNullable<TranscriptEntryWriterParams["agent"]>;
+  warn: (message: string) => void;
+}): number {
+  if (isEngramAgentId(params.agentId) || params.resumeFailedTurn || !params.entries?.length) {
+    return 0;
+  }
+  let written = 0;
+  for (const entry of params.entries) {
+    const result = appendSystemEntryToSessionManager({
+      sessionManager: params.sessionManager,
+      agent: params.agent,
+      type: entry.type,
+      text: entry.text,
+      ...(entry.rollupKey ? { rollupKey: entry.rollupKey } : {}),
+      ...(entry.modelContextLimit !== undefined ? { modelContextLimit: entry.modelContextLimit } : {}),
+      ...(entry.data ? { data: entry.data } : {}),
+      idempotencyKey: `${params.runId}:${entry.idempotencyKey}`,
+    });
+    if (!result.ok || result.error) {
+      params.warn(`transcript system entry ${entry.type} not written cleanly: ${result.error ?? "unknown error"}`);
+    }
+    if (result.ok) {
+      written += 1;
+    }
+  }
+  return written;
 }
 
 export async function injectAttemptInboundSystemContext(params: {
