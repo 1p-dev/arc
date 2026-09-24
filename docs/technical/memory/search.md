@@ -50,15 +50,37 @@ The skill layer is not an index at all. `searchSkills` in `runtime/src/agents/sk
 
 ## context_search, the one read entry point
 
-`context_search` (`runtime/src/search/context-search.ts`) is in the tool kernel, so searching is an agent's first move rather than a tool it must load. One call runs this sequence.
+`context_search` (`runtime/src/search/context-search.ts`) is in the tool kernel, so searching is an agent's first move rather than a tool it must load. Every search runs the same fan-out (`runtime/src/search/context-search-fanout.ts`); what differs is how many rows each source may return and what happens to them afterwards. Ranked mode is the default for every agent, and `raw: true` returns the unranked list (operator decisions of 2026-09-24, recorded in `planning/context-search-ranking/README.md`).
 
-1. The caller's scope is built once from the effective project: its Memory Spaces, workspaces, standalone Fold sources, flows, agents, jobs and chats, resolved against the memory-system access rows (`runtime/src/search/context-search-scope.ts`). At most `MAX_SEARCH_SOURCES` (8) semantic sources run, and a trimmed set says `SOURCES TRIMMED`.
+The fan-out does this in both modes.
+
+1. The caller's scope is built once from the effective project: its Memory Spaces, workspaces, standalone Fold sources, flows, agents, jobs and chats, resolved against the memory-system access rows (`runtime/src/search/context-search-scope.ts`). At most `MAX_SEARCH_SOURCES` (8) semantic sources run, and a trimmed set is reported.
 2. Providers run in parallel: FTS5, skills, tools, toolsets, flows, triggers, agents, Forge templates and one call per eligible Fold source.
 3. Each has its own deadline: 2,000 ms by default, 3,500 ms for a Fold source, 5,000 ms for full text, the last two counted after admission to a process-wide gate. A sub-search not admitted within the call budget is shed as `skipped (search backend at capacity)`, not a timeout.
-4. Fold rows are trimmed by score banding rather than a hard cap: fetch ten, band them at a `FOLD_BAND_WIDTH` gap of 0.05, return whole bands to a soft cap of five, so a cluster at one score is not split.
-5. Results are interleaved, deduplicated across both angles and rendered as `[provider:type] score | path` plus a snippet, errors inline.
 
-`query` is natural language and drives the semantic layer, `keywords` drives the keyword layers, and `keywords` alone skips the semantic sources. `query2` adds a second angle in the same round trip and halves the per-provider caps. `after` and `before` restrict the search to timestamped sources and skip the catalogues, so recent and latest are semantic terms rather than date constraints.
+`query` is natural language and drives the semantic layer, `keywords` drives the keyword layers, and `keywords` alone skips the semantic sources. `query2` adds a second angle in the same round trip. `after` and `before` restrict the search to timestamped sources and skip the catalogues, so recent and latest are semantic terms rather than date constraints.
+
+### Ranked, the default
+
+A ranked call carries a `brief` as well as `query` or `keywords`: what the agent is working on, what it needs to find and what kind of thing that is, what it already knows, and any exact names or error text. `query`, `query2` and `keywords` decide what is found; the brief decides what is kept. The runtime attaches nothing else, no user message and no transcript. A ranked call takes only `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`; any other parameter is an error that names it, and a call with `query` or `keywords` but neither a brief nor `raw: true` is an error that shows both shapes. The management actions (`action` with `sourceIds`) are not searches and are unaffected.
+
+1. Retrieve with ranked caps: every source on, agents and Forge templates included, up to 15 rows each. In `providers`, 0 turns a source off and a positive number caps it lower, never higher than 15.
+2. Build one candidate per thing from the structured hits (`UnifiedResult` and its `rank` facts), never from formatted text (`runtime/src/search/context-search-candidates.ts`). A skill sends its name and whole description, a tool its name and first 400 characters, a Fold hit its `path:lines`, chunk title, summary and section titles, a job or task its title, status and the matched text the index returned, a workspace file its path and matched text, and a chat its title, date and up to two matched messages as `role: text`. Highlights, HTML comments, `<chat-attachments>` manifests and transcript locator fields are removed, and long text is clipped through `truncateForModel`.
+3. Drop what cannot be judged: a workspace file whose only match is its own path, and a chat that matched only on its title.
+4. Merge duplicates: a skill found by the skills catalogue, as a full-text `skill:` row and as its `SKILL.md` in Fold is one candidate, the catalogue's; a file Fold and the full-text index both hold is one candidate when both resolve to the same absolute path in Fold's path space, Fold's; an agent the registry and the index both found is the registry's.
+5. Fill 40 slots round-robin across sources, each in its own order, so no source crowds out the rest.
+6. Rank. Each candidate gets a short key (`c01`...). A judgement model answers one `noul` question per candidate through the judge service (`runtime/src/judge/service.ts`) with a 3-second deadline; without a connected judgement provider, the cheapest curated chat model of the agent's own provider gets one prompt through `completeSimpleText` with a 6-second deadline and answers with JSON. The choice is `chooseRankerModel` in `runtime/src/search/context-search-rankers.ts`, the one place the catalogue's judgement default will replace. Both rankers read the same definition of each kind: shared words or a shared subject never count, only whether the agent would be worse off without the item.
+7. Join the keys back. A key the ranker invented maps to nothing and drops out.
+8. Render one list, best first across kinds: everything at or above 0.7, plus at most three between 0.5 and 0.7 (`RANKER_THRESHOLDS`, per ranker). Each row is the probability, the kind, the identifier the next call takes and a one-line label. A Fold file's identifier is its absolute path with its lines, a chat's is `chat:main/aa/<uuid>@<entryId>` at the best matched message, a Memory Space file other than the caller's own carries `[memory space <slug>, <audience>]`, and a tool not yet attached is marked `tool, needs tools_load`. Sources that failed or were skipped are named on one `Not searched:` line.
+
+When ranking fails the tool says so, with the reason, and returns nothing ranked; the agent decides whether to repeat the call with `raw: true`. Every ranked search writes one structured log line (subsystem `context-search`, message `ranked search`): the ranker, model, latency and tokens, and for every candidate its kind, identifier, source, probability, whether it was shown and why it was dropped. No candidate text is logged. The thresholds are set from these lines.
+
+### Raw, with raw: true
+
+`raw: true` returns the unranked output, byte for byte as before ranking (`runtime/src/search/context-search.raw-pin.test.ts` holds it), and is the only mode that takes `limit`, `timeout`, `types`, `verbose`, `detail` and `relaxed`. Forge's template matching uses it, because it needs whole template sections.
+
+1. Fold rows are trimmed by score banding rather than a hard cap: fetch ten, band them at a `FOLD_BAND_WIDTH` gap of 0.05, return whole bands to a soft cap of five, so a cluster at one score is not split.
+2. Results are interleaved, deduplicated across both angles and rendered as `[provider:type] score | path` plus a snippet, errors inline. `query2` halves the per-provider caps.
 
 Chats are cited in a form that cannot be replied to. `toChatReference` in `runtime/src/sessions/chat-reference.ts` renders `chat:main/aa/<uuid>`, because a session key is byte-identical to a `teammate` send target; the structured hit channel keeps the raw `session_key`.
 
