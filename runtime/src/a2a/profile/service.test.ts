@@ -29,7 +29,7 @@ import { mintA2aShareToken } from "../share-token.js";
 import { createA2aGrant } from "../store/grants.js";
 import { getA2aPeer, upsertA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../store/publications.js";
-import { findA2aSharedAvatar, writeA2aSharedAvatar } from "./avatar-store.js";
+import { findA2aSharedAvatar, readA2aSharedAvatarVersion, writeA2aSharedAvatar } from "./avatar-store.js";
 import { importA2aShareProfileBeforeRegistration, refreshImportedA2aProfile } from "./service.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "./share-profile.js";
 
@@ -38,9 +38,18 @@ const ONE_PIXEL_PNG = Buffer.from(
   "base64",
 );
 
+/** A different real picture, for a peer that changed its face. */
+const TWO_PIXEL_RED_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGP4z8DwH4QZYAwAR8oH+WdZbrcAAAAASUVORK5CYII=",
+  "base64",
+);
+
 /** What the peer's card endpoint answers. Set per case. */
 let card: unknown = { v: 1, displayName: "Rae", description: "Reads long documents.", picture: true };
 let reachable = true;
+/** The picture the peer serves, and how many times it was asked for it. */
+let pictureBytes: Buffer = ONE_PIXEL_PNG;
+let pictureRequests = 0;
 
 let server: http.Server;
 let origin: string;
@@ -53,8 +62,9 @@ beforeAll(async () => {
       return;
     }
     if ((req.url ?? "").endsWith("/picture")) {
-      res.writeHead(200, { "content-type": "image/png", "content-length": ONE_PIXEL_PNG.length });
-      res.end(ONE_PIXEL_PNG);
+      pictureRequests += 1;
+      res.writeHead(200, { "content-type": "image/png", "content-length": pictureBytes.length });
+      res.end(pictureBytes);
       return;
     }
     const body = Buffer.from(JSON.stringify(card), "utf8");
@@ -76,6 +86,8 @@ afterAll(async () => {
 beforeEach(() => {
   card = { v: 1, displayName: "Rae", description: "Reads long documents.", picture: true };
   reachable = true;
+  pictureBytes = ONE_PIXEL_PNG;
+  pictureRequests = 0;
   env = createA2aTestEnvironment("a2a-profile-service-");
 });
 
@@ -126,6 +138,7 @@ async function importLikeAClaim(): Promise<string> {
       key: registered.registration.localAgentId,
       bytes: imported.picture.bytes,
       type: imported.picture.type,
+      ...(imported.picture.version ? { version: imported.picture.version } : {}),
     });
   }
   clearConfigCache();
@@ -195,5 +208,58 @@ describe("importing a profile at the moment a pairing registers", () => {
       ok: false,
       reason: "not_imported",
     });
+  });
+});
+
+describe("refreshing an imported agent's picture", () => {
+  const V1 = "version-one-0123456789";
+  const V2 = "version-two-0123456789";
+
+  /** An imported agent whose copy was stored with the card's version V1. */
+  async function importedWithVersion(): Promise<string> {
+    card = { v: 1, displayName: "Rae", picture: true, pictureVersion: V1 };
+    const localAgentId = await importLikeAClaim();
+    return localAgentId;
+  }
+
+  it("stores the card's version with the copy a pairing imports", async () => {
+    const localAgentId = await importedWithVersion();
+    expect(findA2aSharedAvatar(localAgentId)).not.toBeNull();
+    expect(readA2aSharedAvatarVersion(localAgentId)).toBe(V1);
+  });
+
+  it("fetches no picture while the card names the version it keeps", async () => {
+    const localAgentId = await importedWithVersion();
+    const before = findA2aSharedAvatar(localAgentId);
+    pictureRequests = 0;
+
+    const refreshed = await refreshImportedA2aProfile({ localAgentId });
+    expect(refreshed.ok && refreshed.card).toMatchObject({ fetched: true });
+    expect(refreshed.ok && refreshed.card.avatarPath).toMatch(new RegExp(`^/__avatars__/shared/${localAgentId}\\?v=`));
+    expect(pictureRequests, "an unchanged picture was fetched again").toBe(0);
+    expect(findA2aSharedAvatar(localAgentId)?.modifiedMs).toBe(before?.modifiedMs);
+  });
+
+  it("replaces the copy once when the card names a new version", async () => {
+    const localAgentId = await importedWithVersion();
+    pictureRequests = 0;
+    pictureBytes = TWO_PIXEL_RED_PNG;
+    card = { v: 1, displayName: "Rae", picture: true, pictureVersion: V2 };
+
+    await refreshImportedA2aProfile({ localAgentId });
+    expect(pictureRequests).toBe(1);
+    expect(readA2aSharedAvatarVersion(localAgentId)).toBe(V2);
+
+    await refreshImportedA2aProfile({ localAgentId });
+    expect(pictureRequests, "the new version was fetched twice").toBe(1);
+  });
+
+  it("fetches every time from an older instance that names no version, as before", async () => {
+    const localAgentId = await importLikeAClaim();
+    pictureRequests = 0;
+    await refreshImportedA2aProfile({ localAgentId });
+    await refreshImportedA2aProfile({ localAgentId });
+    expect(pictureRequests).toBe(2);
+    expect(readA2aSharedAvatarVersion(localAgentId)).toBeNull();
   });
 });

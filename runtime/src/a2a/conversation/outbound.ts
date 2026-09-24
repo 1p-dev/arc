@@ -43,7 +43,7 @@ import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { UNNAMED_REMOTE_HUMAN_WIRE_NAME } from "../../sessions/remote-author.js";
 import { indexTranscriptMessage } from "../../sessions/session-index-message.js";
 import { withoutA2aWorkspaceLinksLeft } from "../files/workspace-links-crossing.js";
-import { a2aOperatorPicturePath, a2aOwnAgentPicturePath } from "../profile/own-picture.js";
+import { a2aOperatorPicture, a2aOwnAgentPicture } from "../profile/own-picture.js";
 import { projectForPeer } from "../projection/public.js";
 import type { A2aImportedTarget } from "../service.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
@@ -170,25 +170,36 @@ export function resolveA2aOutboundAuthor(params: {
     // on this wire; a public link's replies are always the agent's
     // (`transport/reply-stream.ts`), so the owner's picture never goes there.
     const operator = readOperatorIdentity(params.operatorIdentity);
-    const avatarPath = operator ? a2aOperatorPicturePath(operator.avatarRef) : undefined;
+    const picture = operator ? a2aOperatorPicture(operator.avatarRef) : undefined;
     const subjectId = deriveA2aSubjectId({ kind: "human" });
     return {
       kind: "human",
       displayName: operator?.name || getSelfA2aPeer()?.label?.trim() || A2A_LOCAL_HUMAN_FALLBACK_NAME,
-      ...(avatarPath ? { avatarPath } : {}),
+      ...pictureFields(picture),
       ...(subjectId ? { subjectId } : {}),
     };
   }
-  const avatarPath = params.agentId ? a2aOwnAgentPicturePath(params.agentId) : undefined;
+  const picture = params.agentId ? a2aOwnAgentPicture(params.agentId) : undefined;
   // Only for an agent this instance can name; without one the other side keys
   // the speaker by name (`subject-id.ts`).
   const subjectId = params.agentId ? deriveA2aSubjectId({ kind: "agent", agentId: params.agentId }) : undefined;
   return {
     kind: "agent",
     displayName: params.agentDisplayName?.trim() || A2A_LOCAL_HUMAN_FALLBACK_NAME,
-    ...(avatarPath ? { avatarPath } : {}),
+    ...pictureFields(picture),
     ...(subjectId ? { subjectId } : {}),
   };
+}
+
+/**
+ * Where the picture is served, and which picture it is, so the other side
+ * replaces its copy when it changes and fetches nothing while it does not.
+ */
+function pictureFields(picture: { path: string; version?: string } | undefined): Partial<A2aWireAuthor> {
+  if (!picture) {
+    return {};
+  }
+  return { avatarPath: picture.path, ...(picture.version ? { avatarVersion: picture.version } : {}) };
 }
 
 /**

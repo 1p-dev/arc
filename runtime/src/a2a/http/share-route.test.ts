@@ -16,6 +16,7 @@ import http from "node:http";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { a2aPictureVersionOfBytes } from "../profile/picture-version.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { mintA2aShareToken } from "../share-token.js";
@@ -131,7 +132,22 @@ describe("GET /__a2a__/share/<token>", () => {
       displayName: "Rae",
       description: "Reads long documents and answers questions about them.",
       picture: true,
+      // Which picture it is, so a refresh that already holds it fetches nothing.
+      pictureVersion: a2aPictureVersionOfBytes(ONE_PIXEL_PNG),
     });
+  });
+
+  it("names a new picture version when the agent's picture changes, and none without a picture", async () => {
+    const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae", withPicture: true });
+    const before = JSON.parse((await get(`/__a2a__/share/${token}`)).text) as { pictureVersion?: string };
+    const changed = Buffer.concat([ONE_PIXEL_PNG, Buffer.from([0])]);
+    fs.writeFileSync(path.join(env.directory, "workspace-researcher", "face.png"), changed);
+    const after = JSON.parse((await get(`/__a2a__/share/${token}`)).text) as { pictureVersion?: string };
+    expect(after.pictureVersion).toBe(a2aPictureVersionOfBytes(changed));
+    expect(after.pictureVersion).not.toBe(before.pictureVersion);
+
+    const bare = await publishWithFace({ hostAgentId: "nameless" });
+    expect(JSON.parse((await get(`/__a2a__/share/${bare}`)).text)).not.toHaveProperty("pictureVersion");
   });
 
   it("says nothing about the agent behind it", async () => {

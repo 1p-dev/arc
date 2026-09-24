@@ -188,6 +188,39 @@ describe("the Easy A2A wire envelope", () => {
   });
 
   /**
+   * Which picture the path serves, so the receiver replaces its copy when it
+   * changes and fetches nothing while it does not. Meaningless without a path,
+   * and a key the receiver compares, so a bad one is dropped, never repaired.
+   */
+  it("carries a picture version beside a path, and drops one with no path or of the wrong shape", () => {
+    const VERSION = "Ab_c-0123456789defGHIJk";
+    const withAuthor = (author: Record<string, unknown>) =>
+      readEasyWireEnvelope({
+        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "agent", displayName: "Rae", ...author } },
+      });
+
+    expect(withAuthor({ avatarPath: "/__avatars__/rae", avatarVersion: VERSION })).toMatchObject({
+      ok: true,
+      envelope: { author: { avatarPath: "/__avatars__/rae", avatarVersion: VERSION } },
+    });
+    const noPath = withAuthor({ avatarVersion: VERSION });
+    expect(noPath.ok && noPath.envelope.author).not.toHaveProperty("avatarVersion");
+    for (const bad of ["short", "has a space in it!", "a".repeat(65), "../../etc", 42]) {
+      const read = withAuthor({ avatarPath: "/__avatars__/rae", avatarVersion: bad });
+      expect(read.ok && read.envelope.author, `a bad version was kept: ${String(bad)}`).not.toHaveProperty(
+        "avatarVersion",
+      );
+      expect(read.ok && read.envelope.author.avatarPath).toBe("/__avatars__/rae");
+    }
+    const written = readEasyWireEnvelope(
+      writeEasyWireEnvelope({
+        author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae", avatarVersion: VERSION },
+      }),
+    );
+    expect(written.ok && written.envelope.author.avatarVersion).toBe(VERSION);
+  });
+
+  /**
    * The sender's opaque id for a speaker, which the receiver keys the
    * speaker's contact by. A bad one is dropped and the author stands without
    * it, because who spoke matters more than how they are filed.

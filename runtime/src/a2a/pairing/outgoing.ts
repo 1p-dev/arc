@@ -839,6 +839,8 @@ export async function claimOutgoingPairingRequest(input: {
       key: registered.registration.localAgentId,
       bytes: imported.picture.bytes,
       type: imported.picture.type,
+      // Which picture it is, so a later refresh or reply fetches it again only when it changes.
+      ...(imported.picture.version ? { version: imported.picture.version } : {}),
     });
   }
   await deleteA2aPairingRequest(request.requestId);

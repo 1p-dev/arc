@@ -30,6 +30,7 @@
 
 import { readA2aHopChain } from "../conversation/hop-guard.js";
 import { readA2aDisplayName } from "../peer-text.js";
+import { readA2aPictureVersion } from "../profile/picture-version.js";
 import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION } from "./metadata-key.js";
 import { readA2aWireReceipt, writeA2aWireReceipt, type A2aWireReceipt, type A2aWireReceiptRead } from "./receipt.js";
 
@@ -85,6 +86,15 @@ export type A2aWireAuthor = {
    * guard exists to refuse.
    */
   avatarPath?: string;
+  /**
+   * Which picture `avatarPath` serves right now: a short hash of it
+   * (`profile/picture-version.ts`), only beside a path. The receiver keeps its
+   * copy while this matches the version it stored with it, and fetches again,
+   * once, when it changes, so a new picture arrives on the next message and an
+   * unchanged one costs nothing. Optional: an older peer sends none, and its
+   * picture is imported once and kept, as before.
+   */
+  avatarVersion?: string;
   /**
    * Who this speaker is on the SENDING instance, as an opaque id that stays
    * the same for them across messages and conversations.
@@ -254,10 +264,18 @@ function readAuthor(value: unknown): A2aWireAuthor | null {
   // unreadable author: who spoke matters more than what they look like. A
   // person's picture travels too since 2026-09-23 (the operator's card).
   const avatarPath = readA2aWireAvatarPath(row.avatarPath);
+  // A version says which picture the path serves, so it means nothing without one.
+  const avatarVersion = avatarPath ? readA2aPictureVersion(row.avatarVersion) : undefined;
   // The same for a subject id: without one the speaker is keyed by name, which
   // is how an older peer is keyed anyway.
   const subjectId = readA2aWireSubjectId(row.subjectId);
-  return { kind: row.kind, displayName, ...(avatarPath ? { avatarPath } : {}), ...(subjectId ? { subjectId } : {}) };
+  return {
+    kind: row.kind,
+    displayName,
+    ...(avatarPath ? { avatarPath } : {}),
+    ...(avatarVersion ? { avatarVersion } : {}),
+    ...(subjectId ? { subjectId } : {}),
+  };
 }
 
 /**
