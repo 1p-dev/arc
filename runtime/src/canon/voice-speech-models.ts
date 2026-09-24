@@ -34,6 +34,13 @@ import { curatedDefaultFor, curatedKindModel } from "../catalog/curated-models.j
  */
 export const OPENAI_REALTIME_DEFAULT_VOICE = "marin";
 
+/**
+ * The providers a live call can listen and speak with: the ones the voice-bot
+ * and the voice credential store support. Their `speech`, `transcription` and
+ * `realtime` rows are the ones a call, `audio_say` and the Voice page use.
+ */
+export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai"];
+
 /** The `audio_say` `model` value that asks for the agent's narration model. */
 export const NARRATION_MODEL_ALIAS = "narration";
 

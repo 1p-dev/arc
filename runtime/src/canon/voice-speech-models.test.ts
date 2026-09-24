@@ -82,9 +82,12 @@ describe("one owner", () => {
     ["runtime/src/voice/setup-tool.ts"],
     ["runtime/src/gateway/server-methods/voice.ts"],
     ["runtime/src/voice/realtime-mode.ts"],
+    ["runtime/src/voice/voice-models.ts"],
   ])("%s reads the defaults instead of spelling them", (file) => {
     const source = read(...file.split("/"));
-    expect(source).toContain("catalog/curated-models.js");
+    // It reads them from the catalogue: directly, through the installation's
+    // voice models (voice-models.ts, which read it), or through the canon's readers.
+    expect(source).toMatch(/catalog\/curated-models\.js|voice-models\.js|canon\/voice-speech-models\.js/);
     for (const id of spelled) {
       expect(source, `${file} spells ${id}`).not.toContain(`"${id}"`);
     }

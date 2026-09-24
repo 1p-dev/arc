@@ -148,14 +148,15 @@ describe("voice_setup", () => {
 
     expect(setAgentVoiceConfig).toHaveBeenCalledWith("main", expect.objectContaining({
       sttProvider: "openai",
-      // The catalogue's OpenAI live transcription model.
-      sttModel: realCatalogue.kindDefault("transcription", "openai", "realtime-transcription").id,
       ttsProvider: "openai",
-      // The catalogue's OpenAI reply model.
-      ttsModel: realCatalogue.kindDefault("speech", "openai", "speech").id,
       ttsVoiceId: "marin",
       ttsVoiceName: "Marin",
     }));
+    // No model is stored the call did not name: the agent follows the
+    // installation's voice models, then the catalogue's, at each call.
+    const patch = setAgentVoiceConfig.mock.calls[0][1] as Record<string, unknown>;
+    expect(patch.sttModel).toBeUndefined();
+    expect(patch.ttsModel).toBeUndefined();
   });
 
   it("rejects an OpenAI voice that is not supported by Realtime calls", async () => {
@@ -185,9 +186,8 @@ describe("voice_setup", () => {
       sttProvider: "elevenlabs",
       ttsProvider: "elevenlabs",
       ttsVoiceId: "AbC123VoiceId",
-      // The fast reply model, which is what audio_say renders with by default.
-      ttsModel: realCatalogue.kindDefault("speech", "elevenlabs", "speech").id,
     }));
+    expect((setAgentVoiceConfig.mock.calls[0][1] as Record<string, unknown>).ttsModel).toBeUndefined();
   });
 
   it("stores a narration model on its own, without a provider, as given", async () => {

@@ -1,0 +1,278 @@
+{
+  "revision": 1,
+  "purposes": {
+    "image-description": {
+      "providers": [
+        {
+          "provider": "easy-fixture-api",
+          "rows": [
+            {
+              "id": "api-flagship",
+              "name": "Fixture API Flagship",
+              "tagline": "Fixture default chat model",
+              "description": "The fixture's recommended chat model: reasoning, tools, image input and a full effort ladder.",
+              "releasedAt": "2026-01-15"
+            },
+            {
+              "id": "api-thinker",
+              "name": "Fixture API Thinker",
+              "tagline": "Fixture always-thinking model",
+              "description": "Always thinks, takes system-role messages, and refuses a forced tool choice.",
+              "releasedAt": "2026-03-01"
+            }
+          ],
+          "default": "api-flagship",
+          "usable": false,
+          "reason": "not-connected"
+        },
+        {
+          "provider": "easy-fixture-l2",
+          "rows": [
+            {
+              "id": "l2-flagship",
+              "name": "Fixture L2 Flagship",
+              "tagline": "Fixture flagship with an alias",
+              "description": "The fixture's L2 flagship: recommended, takes images, and carries a short alias.",
+              "releasedAt": "2026-03-01"
+            },
+            {
+              "id": "l2-describer",
+              "name": "Fixture L2 Describer",
+              "tagline": "Fixture image-description default",
+              "description": "The fixture's L2 describer: cheaper than the flagship, marked as the provider's image-description default.",
+              "releasedAt": "2026-01-01"
+            }
+          ],
+          "default": "l2-describer",
+          "usable": true,
+          "current": {
+            "saved": "l2-flagship",
+            "row": "l2-flagship",
+            "status": "current"
+          }
+        }
+      ]
+    },
+    "web-search": {
+      "providers": [
+        {
+          "provider": "easy-fixture-l3",
+          "rows": [
+            {
+              "id": "named-small",
+              "name": "Fixture Named Small",
+              "tagline": "Fixture row with a payload normalisation",
+              "description": "The fixture's small named row: harness names that differ by harness, and a per-row payload normalisation.",
+              "releasedAt": "2025-12-01"
+            }
+          ],
+          "default": "named-small",
+          "usable": true,
+          "settingId": "fixture-search"
+        },
+        {
+          "provider": "fixture-keyless",
+          "label": "Fixture fixture-keyless",
+          "rows": [],
+          "usable": true
+        },
+        {
+          "provider": "fixture-keyed",
+          "label": "Fixture fixture-keyed",
+          "rows": [],
+          "usable": false,
+          "reason": "not-connected"
+        }
+      ],
+      "active": "fixture-keyless"
+    },
+    "audio-description": {
+      "providers": []
+    },
+    "transcription": {
+      "providers": [
+        {
+          "provider": "easy-fixture-l6",
+          "rows": [
+            {
+              "id": "transcribe-live",
+              "name": "Fixture Transcribe Live",
+              "realtime": true
+            },
+            {
+              "id": "transcribe-file",
+              "name": "Fixture Transcribe File",
+              "realtime": false
+            }
+          ],
+          "default": "transcribe-file",
+          "usable": true
+        }
+      ]
+    },
+    "realtime-transcription": {
+      "providers": [
+        {
+          "provider": "easy-fixture-l6",
+          "rows": [
+            {
+              "id": "transcribe-live",
+              "name": "Fixture Transcribe Live",
+              "realtime": true
+            }
+          ],
+          "default": "transcribe-live",
+          "usable": true
+        }
+      ]
+    },
+    "speech": {
+      "providers": [
+        {
+          "provider": "easy-fixture-l6",
+          "rows": [
+            {
+              "id": "speech-fast",
+              "name": "Fixture Speech Fast",
+              "tagline": "Fixture low-latency speech",
+              "voices": [
+                "voice-a",
+                "voice-b"
+              ],
+              "instructions": true
+            },
+            {
+              "id": "speech-expressive",
+              "name": "Fixture Speech Expressive"
+            },
+            {
+              "id": "speech-classic",
+              "name": "Fixture Speech Classic",
+              "voices": [
+                "voice-a"
+              ]
+            }
+          ],
+          "default": "speech-fast",
+          "usable": true,
+          "current": {
+            "saved": "speech-classic",
+            "row": "speech-classic",
+            "status": "current"
+          }
+        }
+      ]
+    },
+    "narration": {
+      "providers": [
+        {
+          "provider": "easy-fixture-l6",
+          "rows": [
+            {
+              "id": "speech-fast",
+              "name": "Fixture Speech Fast",
+              "tagline": "Fixture low-latency speech",
+              "voices": [
+                "voice-a",
+                "voice-b"
+              ],
+              "instructions": true
+            },
+            {
+              "id": "speech-expressive",
+              "name": "Fixture Speech Expressive"
+            },
+            {
+              "id": "speech-classic",
+              "name": "Fixture Speech Classic",
+              "voices": [
+                "voice-a"
+              ]
+            }
+          ],
+          "default": "speech-expressive",
+          "usable": true,
+          "current": {
+            "saved": "speech-old",
+            "row": "speech-fast",
+            "status": "replaced"
+          }
+        }
+      ]
+    },
+    "realtime-voice": {
+      "providers": [
+        {
+          "provider": "easy-fixture-l6",
+          "rows": [
+            {
+              "id": "realtime-talk",
+              "name": "Fixture Realtime Talk",
+              "voices": [
+                "voice-a",
+                "voice-c"
+              ]
+            }
+          ],
+          "default": "realtime-talk",
+          "usable": true
+        }
+      ]
+    },
+    "embedding": {
+      "providers": [
+        {
+          "provider": "easy-fixture-l6",
+          "rows": [
+            {
+              "id": "embed-text",
+              "name": "Fixture Embed Text",
+              "input": [
+                "text"
+              ],
+              "dimensions": 1024
+            },
+            {
+              "id": "embed-multi",
+              "name": "Fixture Embed Multi",
+              "input": [
+                "text",
+                "image",
+                "audio"
+              ],
+              "dimensions": 3072,
+              "dimensionOptions": [
+                768,
+                1536,
+                3072
+              ]
+            }
+          ],
+          "default": "embed-text",
+          "usable": true,
+          "current": {
+            "saved": "embed-text",
+            "row": "embed-text",
+            "status": "current"
+          }
+        }
+      ]
+    },
+    "judgement": {
+      "providers": [
+        {
+          "provider": "easy-fixture-media",
+          "rows": [
+            {
+              "id": "media-judge",
+              "name": "Fixture Media Judge",
+              "tagline": "Fixture judgment model"
+            }
+          ],
+          "default": "media-judge",
+          "usable": true
+        }
+      ]
+    }
+  }
+}

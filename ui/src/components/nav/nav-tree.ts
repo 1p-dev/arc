@@ -141,7 +141,8 @@ export const ADMIN_NAV: NavNode[] = [
     children: [
       { key: "admin-providers", to: "/admin/providers", label: "Providers", description: "Connected AI services, signed-in accounts and provider order", icon: Plug },
       { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot },
-      { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "The model used for image generation, separate from the agent chain", icon: ImageIcon },
+      { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Image generation, the model that creates new images, and image understanding, the model that describes images agents are sent", icon: ImageIcon },
+      { key: "admin-memory-models", to: "/admin/memory-models", label: "Memory Models", description: "The model your agents' memory search embeds with; changing it rebuilds every agent's memory index", icon: Brain },
       { key: "admin-voice", to: "/admin/voice", label: "Voice", description: "Voice health and per-agent voice defaults", icon: Mic },
       { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "OpenAI-compatible endpoint giving external apps raw access to your models", icon: PlugZap },
     ],
@@ -176,6 +177,7 @@ export const ADMIN_NAV: NavNode[] = [
     children: [
       { key: "admin-engram", to: "/admin/engram", label: "Engram", description: "Memory Space sleep queue, run history, scheduling, health checks and recovery", icon: MoonStar },
       { key: "admin-skills", to: "/admin/skills", label: "Skills", description: "The catalogue of skills agents can use: browse, search, enable, install", icon: Sparkles },
+      { key: "admin-memory-group-models", to: "/admin/memory-models", label: "Memory Models", description: "The model your agents' memory search embeds with (also under Models)", icon: Brain },
       { key: "admin-fold", to: "/admin/fold", label: "Fold", description: "Search indexing across accessible Fold items: health, contents, usage and controls", icon: Network },
       { key: "admin-search", to: "/admin/search", label: "Chat Index", description: "Chat cache and full-text index diagnostics, and rebuild controls", icon: Search, gate: "advanced" },
     ],

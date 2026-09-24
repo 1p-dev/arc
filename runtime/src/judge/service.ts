@@ -30,6 +30,11 @@ import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
 
 const ADAPTERS: readonly JudgementAdapter[] = [typeSafeJudgementAdapter];
 
+/** The catalogue providers the judge can call: the ones with an adapter here. */
+export function judgementAdapterProviders(): string[] {
+  return ADAPTERS.map((adapter) => adapter.provider);
+}
+
 const DEFAULT_DEADLINE_MS = 20_000;
 const RETRY_DELAYS_MS = [300, 900] as const;
 

@@ -143,7 +143,7 @@ Everything the operator configures or supervises about their installation lives 
 |-------|------|------------------------|
 | `/admin` | Admin | The Admin landing page, and a directory of every page under it. |
 | `/admin/providers` | Providers | Connect AI providers (OAuth or API key) and manage their accounts. Drag to set the order, which decides which is tried first. |
-| `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing` and `simulate` are their own routes. |
+| `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing`, `simulate` and `web-search` are their own routes. |
 | `/admin/gateway` | Runtime | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
 | `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
 | `/admin/usage` | Usage | Where the spend is going: totals and breakdowns by model and agent on Overview, and the individual external API calls on its API calls tab. |
@@ -171,7 +171,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment; restores a concrete project when entered from All projects)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments; preserves All projects)
 - **Search scoped** — `/search?scope=sessions&pinned=1`
-- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`
+- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`, `/admin/models/web-search`
 
 ## Rules
 

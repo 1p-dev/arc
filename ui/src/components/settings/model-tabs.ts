@@ -31,6 +31,14 @@ export const MODELS_SUB_TABS = [
     description:
       "Try a request without sending it, and see which rule catches it and which model would answer.",
   },
+  {
+    key: "web-search",
+    label: "Web Search",
+    path: "/admin/models/web-search",
+    segment: "web-search",
+    description:
+      "The model your agents search the web with. Each search provider runs one model, and each needs its own search key.",
+  },
 ] as const;
 
 export type ModelsSubTab = (typeof MODELS_SUB_TABS)[number]["key"];

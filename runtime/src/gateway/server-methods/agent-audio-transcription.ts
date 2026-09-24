@@ -20,6 +20,10 @@ import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
 import type { EasyConfig } from "../../config/config.js";
+import {
+  RECORDING_TRANSCRIBER_REFUSAL,
+  resolveRecordingTranscriber,
+} from "../../media-understanding/recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
@@ -162,6 +166,11 @@ export async function transcribeAudioAttachments(params: {
   // paperclip audio out with `webchatTranscribableAttachments`), so it is in
   // the operator's language whenever the operator is the one speaking.
   const language = operatorLanguageForTurn({ agentId: params.agentId, sessionKey: params.sessionKey });
+  const transcriber = resolveRecordingTranscriber(params.cfg);
+  if (!transcriber) {
+    params.log?.warn?.(`audio: ${RECORDING_TRANSCRIBER_REFUSAL}`);
+    return { message: params.message, nonAudioAttachments, voiceTranscriptionFailed: true };
+  }
 
   for (const att of audioAttachments) {
     try {
@@ -172,8 +181,7 @@ export async function transcribeAudioAttachments(params: {
           cfg: params.cfg,
           agentDir,
           mime,
-          // The model is the catalogue's Groq transcription default, which the runner reads.
-          provider: "groq",
+          ...transcriber,
           ...(language ? { language } : {}),
         });
 

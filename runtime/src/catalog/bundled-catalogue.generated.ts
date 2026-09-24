@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 138,
+  "revision": 139,
   "news": null,
   "newsHistory": [
     {
@@ -143,8 +143,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "95303133e1943733fa8e66bf20249e4253f3291432b53a089bba683e49fd9aaf",
-      "url": "openrouter.95303133e1943733.json"
+      "sha256": "34fb44ec0ce015489b18672a9a26a67fba32a12bda39b1a68bcc4d7cc74e7512",
+      "url": "openrouter.34fb44ec0ce01548.json"
     },
     {
       "id": "anthropic-vertex",
@@ -5611,6 +5611,44 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tokenUsage": "average",
       "tagline": "DeepSeek's frontier open coder, from DeepSeek via OpenRouter",
       "description": "DeepSeek V4 Pro 0813 through OpenRouter, routed to DeepSeek's own endpoint: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, with a 1M-token context and 384K output. Text only. $1.32/$3.96 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price."
+    },
+    {
+      "id": "perplexity/sonar-pro",
+      "name": "Sonar Pro",
+      "defaultFor": [
+        "web-search"
+      ],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 200000,
+      "maxTokens": 8000,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "openrouter-perplexity",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2025-03-07",
+      "tokenUsage": "average",
+      "tagline": "Perplexity's web-grounded answers with citations, via OpenRouter",
+      "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Easy's Perplexity web search runs on it when it searches through OpenRouter."
     },
     {
       "id": "google/gemini-3.1-flash-image",

@@ -1,5 +1,9 @@
 import type { EasyConfig } from "../config/config.js";
-import { normalizeResolvedSecretInputString } from "../config/types.secrets.js";
+import {
+  coerceSecretRef,
+  normalizeResolvedSecretInputString,
+  normalizeSecretInputString,
+} from "../config/types.secrets.js";
 import { logVerbose } from "../globals.js";
 import type { PluginWebSearchProviderEntry, WebSearchProviderToolDefinition } from "../plugins/types.js";
 import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-providers.js";
@@ -80,6 +84,26 @@ function hasEntryCredential(
     }),
   );
   return Boolean(fromConfig || readProviderEnvValue(provider.envVars));
+}
+
+/**
+ * Whether `provider` has a key it could search with: none needed, a key or a
+ * vault reference in config, or its environment variable. A reference counts
+ * as a key without being resolved here, because the runtime resolves only the
+ * selected provider's reference into its snapshot.
+ */
+export function hasWebSearchProviderCredential(provider: PluginWebSearchProviderEntry, config?: EasyConfig): boolean {
+  if (!providerRequiresCredential(provider)) {
+    return true;
+  }
+  const search = resolveSearchConfig(config);
+  const raw =
+    provider.getConfiguredCredentialValue?.(config) ??
+    provider.getCredentialValue(search as Record<string, unknown> | undefined);
+  if (normalizeSecretInputString(raw) || coerceSecretRef(raw)) {
+    return true;
+  }
+  return Boolean(readProviderEnvValue(provider.envVars));
 }
 
 export function listWebSearchProviders(params?: { config?: EasyConfig }): PluginWebSearchProviderEntry[] {

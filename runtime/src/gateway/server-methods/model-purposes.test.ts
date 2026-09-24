@@ -1,0 +1,386 @@
+/**
+ * `models.purposes`, the admin model pages' one read: rows per purpose from the
+ * catalogue in hand, the catalogue's default, whether each provider is usable
+ * for the purpose and why not, and the saved choice as the runtime reads it.
+ * Behaviour runs on the fixture catalogue with fake providers and accounts; the
+ * last block checks the production wiring against the real catalogue by role.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  fixtureModel,
+  fixtureRemoved,
+  fixtureSuperseded,
+  installFixtureCatalogue,
+  realCatalogue,
+} from "../../../test/helpers/models.js";
+import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import type { EasyConfig } from "../../config/config.js";
+import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
+import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
+import { READ_SCOPE, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
+import { listGatewayMethods } from "../server-methods-list.js";
+import { coreGatewayHandlers } from "../server-methods.js";
+import {
+  MODEL_PURPOSES,
+  type ModelPurposesDeps,
+  type ModelPurposesPayload,
+  modelPurposesHandlers,
+  modelPurposesPayload,
+  type PurposeProvider,
+} from "./model-purposes.js";
+
+// The fixture's providers, by the part each plays here.
+const IMAGE = "easy-fixture-l2"; // two image rows, one marked for image description
+const API = "easy-fixture-api"; // image rows, a superseded id and a removed id
+const KINDS = "easy-fixture-l6"; // a speech, transcription, realtime and embedding block
+const SEARCH = "easy-fixture-l3"; // a row marked for web search
+const JUDGE = "easy-fixture-media"; // a judgment row
+
+function mediaProvider(id: string, can: Array<"image" | "audio">): MediaUnderstandingProvider {
+  return {
+    id,
+    ...(can.includes("image") ? { describeImage: async () => ({ text: "" }) } : {}),
+    ...(can.includes("audio") ? { transcribeAudio: async () => ({ text: "" }) } : {}),
+  } as unknown as MediaUnderstandingProvider;
+}
+
+function searchPlugin(
+  id: string,
+  pluginId: string,
+  opts: { keyless?: boolean; key?: string } = {},
+): PluginWebSearchProviderEntry {
+  return {
+    id,
+    pluginId,
+    label: `Search ${id}`,
+    envVars: [],
+    requiresCredential: opts.keyless ? false : undefined,
+    getCredentialValue: () => opts.key,
+  } as unknown as PluginWebSearchProviderEntry;
+}
+
+function deps(
+  overrides: Partial<ModelPurposesDeps> & { cfg?: EasyConfig; connected?: string[] } = {},
+): ModelPurposesDeps {
+  const connected = new Set(overrides.connected ?? [IMAGE, API, KINDS, SEARCH, JUDGE]);
+  return {
+    cfg: overrides.cfg ?? {},
+    hasProviderAuth: (provider) => connected.has(provider),
+    isSwitchedOff: () => false,
+    voiceKeyProviders: () => new Set([KINDS]),
+    mediaProviders: () => [
+      mediaProvider(IMAGE, ["image"]),
+      mediaProvider(API, ["image"]),
+      mediaProvider(KINDS, ["audio"]),
+    ],
+    voiceProviders: () => [KINDS],
+    memoryEmbeddingProviders: () => [KINDS],
+    judgementProviders: () => [JUDGE],
+    webSearchProviders: () => [
+      searchPlugin("fixture-search", SEARCH, { key: "set" }),
+      searchPlugin("keyless", "keyless", { keyless: true }),
+    ],
+    activeWebSearchProvider: () => undefined,
+    ...overrides,
+  };
+}
+
+function provider(
+  payload: ModelPurposesPayload,
+  purpose: keyof ModelPurposesPayload["purposes"],
+  id: string,
+): PurposeProvider {
+  const found = payload.purposes[purpose].providers.find((entry) => entry.provider === id);
+  if (!found) {
+    throw new Error(`${purpose} has no provider ${id}`);
+  }
+  return found;
+}
+
+describe("models.purposes", () => {
+  let restore: (() => void) | undefined;
+  beforeEach(() => {
+    restore = installFixtureCatalogue();
+  });
+  afterEach(() => {
+    restore?.();
+  });
+
+  it("is a core read, advertised like the rest", () => {
+    expect(coreGatewayHandlers["models.purposes"]).toBe(modelPurposesHandlers["models.purposes"]);
+    expect(resolveRequiredOperatorScopeForMethod("models.purposes")).toBe(READ_SCOPE);
+    expect(listGatewayMethods()).toContain("models.purposes");
+  });
+
+  it("answers every purpose, named as the catalogue names them", () => {
+    const payload = modelPurposesPayload(deps());
+    expect(Object.keys(payload.purposes).toSorted()).toEqual([...MODEL_PURPOSES].toSorted());
+  });
+
+  describe("image description", () => {
+    it("lists every dispatchable row that takes images, and marks the provider's default", () => {
+      const entry = provider(modelPurposesPayload(deps()), "image-description", IMAGE);
+      expect(entry.rows.map((row) => row.id)).toEqual([
+        fixtureModel("l2-flagship").id,
+        fixtureModel("l2-describer").id,
+      ]);
+      expect(entry.default).toBe(fixtureModel("l2-describer").id);
+      expect(entry.usable).toBe(true);
+    });
+
+    it("leaves out a provider with no describer, and greys out one with no account", () => {
+      const payload = modelPurposesPayload(deps({ connected: [IMAGE] }));
+      expect(payload.purposes["image-description"].providers.map((entry) => entry.provider)).not.toContain(KINDS);
+      expect(provider(payload, "image-description", API)).toMatchObject({ usable: false, reason: "not-connected" });
+    });
+
+    it("reads the saved model as the runtime does: current, replaced by its successor, or no longer offered", () => {
+      const current = fixtureModel("l2-flagship");
+      const superseded = fixtureSuperseded();
+      const removed = fixtureRemoved();
+      const read = (ref: string, on: string) =>
+        provider(
+          modelPurposesPayload(deps({ cfg: { agents: { defaults: { imageModel: ref } } } })),
+          "image-description",
+          on,
+        ).current;
+      expect(read(current.ref, IMAGE)).toEqual({ saved: current.id, row: current.id, status: "current" });
+      expect(read(superseded.ref, superseded.provider)).toEqual({
+        saved: superseded.id,
+        row: superseded.successor.id,
+        status: "replaced",
+      });
+      expect(read(removed.ref, removed.provider)).toEqual({ saved: removed.id, status: "not-offered" });
+    });
+
+    it("says a hand-made tools.media.image list decides first", () => {
+      const cfg = {
+        tools: { media: { image: { models: [{ provider: IMAGE, model: fixtureModel("l2-flagship").id }] } } },
+      } as EasyConfig;
+      expect(modelPurposesPayload(deps({ cfg })).purposes["image-description"].custom).toBe(true);
+      expect(modelPurposesPayload(deps()).purposes["image-description"].custom).toBeUndefined();
+    });
+  });
+
+  describe("transcription of files", () => {
+    it("lists a transcriber's rows with whether each streams, and its file default", () => {
+      const entry = provider(modelPurposesPayload(deps()), "transcription", KINDS);
+      expect(entry.rows).toEqual([
+        expect.objectContaining({ id: "transcribe-live", realtime: true }),
+        expect.objectContaining({ id: "transcribe-file", realtime: false }),
+      ]);
+      expect(entry.default).toBe("transcribe-file");
+    });
+
+    it("reads one configured entry as the choice, a superseded model as its successor", () => {
+      const cfg = {
+        tools: { media: { audio: { models: [{ provider: KINDS, model: "transcribe-old" }] } } },
+      } as EasyConfig;
+      expect(provider(modelPurposesPayload(deps({ cfg })), "transcription", KINDS).current).toEqual({
+        saved: "transcribe-old",
+        row: "transcribe-file",
+        status: "replaced",
+      });
+    });
+
+    it("reads an entry with no model as the provider's default", () => {
+      const cfg = { tools: { media: { audio: { models: [{ provider: KINDS }] } } } } as EasyConfig;
+      expect(provider(modelPurposesPayload(deps({ cfg })), "transcription", KINDS).current).toMatchObject({
+        row: "transcribe-file",
+        status: "current",
+      });
+    });
+
+    it("calls a list of several entries, or a CLI entry, custom", () => {
+      const several = {
+        tools: { media: { audio: { models: [{ provider: KINDS }, { type: "cli", command: "transcribe" }] } } },
+      } as EasyConfig;
+      const answer = modelPurposesPayload(deps({ cfg: several })).purposes.transcription;
+      expect(answer.custom).toBe(true);
+      expect(answer.providers.every((entry) => entry.current === undefined)).toBe(true);
+    });
+  });
+
+  describe("voice", () => {
+    it("lists only streaming rows for a live call, and each purpose's default", () => {
+      const payload = modelPurposesPayload(deps());
+      expect(provider(payload, "realtime-transcription", KINDS).rows.map((row) => row.id)).toEqual(["transcribe-live"]);
+      expect(provider(payload, "speech", KINDS)).toMatchObject({ default: "speech-fast" });
+      expect(provider(payload, "speech", KINDS).rows.map((row) => row.id)).toEqual([
+        "speech-fast",
+        "speech-expressive",
+        "speech-classic",
+      ]);
+      expect(provider(payload, "speech", KINDS).rows[0]).toMatchObject({
+        voices: ["voice-a", "voice-b"],
+        instructions: true,
+      });
+      expect(provider(payload, "narration", KINDS).default).toBe("speech-expressive");
+      expect(provider(payload, "realtime-voice", KINDS)).toMatchObject({
+        default: "realtime-talk",
+        rows: [expect.objectContaining({ id: "realtime-talk", voices: ["voice-a", "voice-c"] })],
+      });
+    });
+
+    it("reads the installation's voice models as the voice paths do: current, successor, or the default", () => {
+      const cfg = {
+        agents: {
+          defaults: {
+            voiceModels: {
+              speech: { [KINDS]: "speech-classic" },
+              narration: { [KINDS]: "speech-old" },
+              realtimeTranscription: { [KINDS]: "transcribe-old" },
+            },
+          },
+        },
+      } as EasyConfig;
+      const payload = modelPurposesPayload(deps({ cfg }));
+      expect(provider(payload, "speech", KINDS).current).toEqual({
+        saved: "speech-classic",
+        row: "speech-classic",
+        status: "current",
+      });
+      expect(provider(payload, "narration", KINDS).current).toEqual({
+        saved: "speech-old",
+        row: "speech-fast",
+        status: "replaced",
+      });
+      // Its successor only transcribes files, so a live call falls to the default.
+      expect(provider(payload, "realtime-transcription", KINDS).current).toEqual({
+        saved: "transcribe-old",
+        row: "transcribe-live",
+        status: "not-offered",
+      });
+      expect(provider(payload, "realtime-voice", KINDS).current).toBeUndefined();
+    });
+
+    it("needs the provider's own voice key: no key when only its chat account is connected", () => {
+      const noVoiceKey = deps({ voiceKeyProviders: () => new Set() });
+      expect(provider(modelPurposesPayload(noVoiceKey), "speech", KINDS)).toMatchObject({
+        usable: false,
+        reason: "no-key",
+      });
+      const nothing = deps({ voiceKeyProviders: () => new Set(), connected: [] });
+      expect(provider(modelPurposesPayload(nothing), "speech", KINDS)).toMatchObject({
+        usable: false,
+        reason: "not-connected",
+      });
+      expect(provider(modelPurposesPayload(deps()), "speech", KINDS)).toMatchObject({ usable: true });
+    });
+  });
+
+  describe("embedding", () => {
+    it("lists embedding rows with their vector lengths", () => {
+      const entry = provider(modelPurposesPayload(deps()), "embedding", KINDS);
+      expect(entry.rows).toEqual([
+        expect.objectContaining({ id: "embed-text", dimensions: 1024, input: ["text"] }),
+        expect.objectContaining({ id: "embed-multi", dimensions: 3072, dimensionOptions: [768, 1536, 3072] }),
+      ]);
+      expect(entry.default).toBe("embed-text");
+    });
+
+    it("reads memory search's provider and model, a spelling as its row and no model as the default", () => {
+      const read = (model?: string) =>
+        provider(
+          modelPurposesPayload(
+            deps({
+              cfg: {
+                agents: { defaults: { memorySearch: { provider: KINDS as never, ...(model ? { model } : {}) } } },
+              },
+            }),
+          ),
+          "embedding",
+          KINDS,
+        ).current;
+      expect(read("embed-text-v1")).toEqual({ saved: "embed-text-v1", row: "embed-text", status: "current" });
+      expect(read()).toEqual({ saved: "embed-text", row: "embed-text", status: "current" });
+      expect(read("embed-old")).toEqual({ saved: "embed-old", row: "embed-text", status: "replaced" });
+    });
+
+    it("calls a local model custom, and shows nothing as chosen on auto", () => {
+      const local = { agents: { defaults: { memorySearch: { provider: "local" as const } } } };
+      expect(modelPurposesPayload(deps({ cfg: local })).purposes.embedding.custom).toBe(true);
+      const auto = modelPurposesPayload(deps()).purposes.embedding;
+      expect(auto.custom).toBeUndefined();
+      expect(auto.providers.every((entry) => entry.current === undefined)).toBe(true);
+    });
+  });
+
+  describe("web search", () => {
+    it("gives a search provider that runs a model its catalogue row, and one that runs none a label and no rows", () => {
+      const payload = modelPurposesPayload(deps());
+      expect(provider(payload, "web-search", SEARCH)).toMatchObject({
+        settingId: "fixture-search",
+        default: "named-small",
+        rows: [expect.objectContaining({ id: "named-small" })],
+        usable: true,
+      });
+      expect(provider(payload, "web-search", "keyless")).toEqual({
+        provider: "keyless",
+        label: "Search keyless",
+        rows: [],
+        usable: true,
+      });
+    });
+
+    it("says no key when the provider is connected for chat but has no search key", () => {
+      const noKey = deps({ webSearchProviders: () => [searchPlugin("fixture-search", SEARCH)] });
+      expect(provider(modelPurposesPayload(noKey), "web-search", SEARCH)).toMatchObject({
+        usable: false,
+        reason: "no-key",
+      });
+    });
+
+    it("reads the configured provider and model, and reports the provider in effect", () => {
+      const cfg = { tools: { web: { search: { provider: "fixture-search" } } } } as EasyConfig;
+      const payload = modelPurposesPayload(deps({ cfg, activeWebSearchProvider: () => "fixture-search" }));
+      expect(provider(payload, "web-search", SEARCH).current).toEqual({
+        saved: "named-small",
+        row: "named-small",
+        status: "current",
+      });
+      expect(payload.purposes["web-search"].active).toBe("fixture-search");
+      expect(payload.purposes["web-search"].configured).toBe("fixture-search");
+    });
+
+    it("reports a configured search provider that runs no model, which no row can show", () => {
+      const cfg = { tools: { web: { search: { provider: "keyless" } } } } as EasyConfig;
+      const answer = modelPurposesPayload(deps({ cfg })).purposes["web-search"];
+      expect(answer.configured).toBe("keyless");
+      expect(answer.providers.every((entry) => entry.current === undefined)).toBe(true);
+      expect(modelPurposesPayload(deps()).purposes["web-search"].configured).toBeUndefined();
+    });
+  });
+
+  describe("judgement", () => {
+    it("lists the judgment rows of providers the judge can call, and honours the Providers page switch", () => {
+      const payload = modelPurposesPayload(deps());
+      expect(provider(payload, "judgement", JUDGE)).toMatchObject({
+        rows: [expect.objectContaining({ id: fixtureModel("media-judge").id })],
+        default: fixtureModel("media-judge").id,
+        usable: true,
+      });
+      const off = modelPurposesPayload(deps({ isSwitchedOff: (id) => id === JUDGE }));
+      expect(provider(off, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "switched-off" });
+    });
+  });
+});
+
+describe("models.purposes on the real catalogue", () => {
+  it("lists each voice call provider's catalogue rows and defaults", () => {
+    const payload = modelPurposesPayload({
+      ...deps({ connected: [] }),
+      voiceProviders: () => VOICE_CALL_PROVIDERS,
+      voiceKeyProviders: () => new Set(),
+    });
+    for (const voice of VOICE_CALL_PROVIDERS) {
+      const speech = provider(payload, "speech", voice);
+      expect(speech.rows.map((row) => row.id)).toEqual(realCatalogue.kindRows("speech", voice).map((row) => row.id));
+      expect(speech.default).toBe(realCatalogue.kindDefault("speech", voice, "speech").id);
+      expect(speech).toMatchObject({ usable: false, reason: "not-connected" });
+      const live = provider(payload, "realtime-transcription", voice);
+      expect(live.rows.every((row) => row.realtime === true)).toBe(true);
+      expect(live.default).toBe(realCatalogue.kindDefault("transcription", voice, "realtime-transcription").id);
+    }
+  });
+});

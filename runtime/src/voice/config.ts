@@ -177,6 +177,8 @@ export function setAgentVoiceConfig(
   agentId: string,
   patch: Partial<AgentVoiceConfig>,
   stateDir?: string,
+  /** Fields to delete: an empty or null patch value is ignored, never a removal. */
+  options: { remove?: ReadonlyArray<keyof AgentVoiceConfig> } = {},
 ): AgentVoiceConfig {
   if (agentId === ENGRAM_AGENT_ID) {
     throw new Error("protected_system_agent: Engram voice configuration is fixed");
@@ -193,6 +195,9 @@ export function setAgentVoiceConfig(
 
   // Merge: only set non-undefined values from patch.
   const merged: AgentVoiceConfig = { ...existing };
+  for (const key of options.remove ?? []) {
+    delete merged[key];
+  }
   for (const [key, value] of Object.entries(patch)) {
     if (value !== undefined && value !== null && value !== "") {
       (merged as any)[key] = value;

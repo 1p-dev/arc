@@ -1,0 +1,97 @@
+/**
+ * The UI's `models.purposes` fixture (ui/src/test/fixtures/model-purposes.json)
+ * is this RPC's own answer on the fixture catalogue, with the fake accounts
+ * below, so the admin model pages' tests draw exactly the shape the runtime
+ * sends and name only fixture models. When the answer changes, regenerate the
+ * file: `UPDATE_UI_FIXTURE=1 npx vitest run <this file>` from runtime/.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installFixtureCatalogue } from "../../../test/helpers/models.js";
+import type { EasyConfig } from "../../config/config.js";
+import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
+import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
+import { modelPurposesPayload } from "./model-purposes.js";
+
+const UI_FIXTURE = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../../ui/src/test/fixtures/model-purposes.json",
+);
+
+// The fixture's providers, by the part each plays on the pages.
+const IMAGE = "easy-fixture-l2"; // connected, two image rows, one marked for image description
+const API = "easy-fixture-api"; // image rows, but no account: greyed out
+const KINDS = "easy-fixture-l6"; // connected, with a voice key; speech, transcription, realtime and embedding rows
+const SEARCH = "easy-fixture-l3"; // connected, a row marked for web search, and a search key
+const JUDGE = "easy-fixture-media"; // connected, a judgment row
+
+function media(id: string, can: "image" | "audio"): MediaUnderstandingProvider {
+  return {
+    id,
+    ...(can === "image"
+      ? { describeImage: async () => ({ text: "" }) }
+      : { transcribeAudio: async () => ({ text: "" }) }),
+  } as unknown as MediaUnderstandingProvider;
+}
+
+function search(id: string, pluginId: string, opts: { keyless?: boolean; key?: string }): PluginWebSearchProviderEntry {
+  return {
+    id,
+    pluginId,
+    label: `Fixture ${id}`,
+    envVars: [],
+    requiresCredential: opts.keyless ? false : undefined,
+    getCredentialValue: () => opts.key,
+  } as unknown as PluginWebSearchProviderEntry;
+}
+
+const cfg: EasyConfig = {
+  agents: {
+    defaults: {
+      imageModel: `${IMAGE}/l2-flagship`,
+      memorySearch: { provider: KINDS as never },
+      // A saved speech pick, and a narration pick the catalogue superseded.
+      voiceModels: { speech: { [KINDS]: "speech-classic" }, narration: { [KINDS]: "speech-old" } },
+    },
+  },
+};
+
+function fixturePayload() {
+  const connected = new Set([IMAGE, KINDS, SEARCH, JUDGE]);
+  return modelPurposesPayload({
+    cfg,
+    hasProviderAuth: (provider) => connected.has(provider),
+    isSwitchedOff: () => false,
+    voiceKeyProviders: () => new Set([KINDS]),
+    mediaProviders: () => [media(IMAGE, "image"), media(API, "image"), media(KINDS, "audio")],
+    voiceProviders: () => [KINDS],
+    memoryEmbeddingProviders: () => [KINDS],
+    judgementProviders: () => [JUDGE],
+    webSearchProviders: () => [
+      search("fixture-search", SEARCH, { key: "set" }),
+      search("fixture-keyless", "fixture-keyless", { keyless: true }),
+      search("fixture-keyed", "fixture-keyed", {}),
+    ],
+    activeWebSearchProvider: () => "fixture-keyless",
+  });
+}
+
+describe("the UI's models.purposes fixture", () => {
+  let restore: (() => void) | undefined;
+  beforeEach(() => {
+    restore = installFixtureCatalogue();
+  });
+  afterEach(() => {
+    restore?.();
+  });
+
+  it("is this RPC's answer on the fixture catalogue", () => {
+    const expected = `${JSON.stringify(fixturePayload(), null, 2)}\n`;
+    if (process.env.UPDATE_UI_FIXTURE === "1") {
+      fs.writeFileSync(UI_FIXTURE, expected);
+    }
+    expect(fs.readFileSync(UI_FIXTURE, "utf8"), "regenerate with UPDATE_UI_FIXTURE=1").toBe(expected);
+  });
+});

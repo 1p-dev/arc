@@ -13,10 +13,11 @@
  * ttsVoiceId > provider's house voice.
  * Model selection: explicit model id > `model: "narration"` (agent
  * narrationModel, else the provider's narration default) > agent ttsModel >
- * the provider's reply default. The defaults are the model catalogue's
- * (`curatedDefaultFor(provider, "speech" | "narration")`), read when a render
- * asks; a model is sent as the catalogue's current id for it, so a stored
- * superseded id renders on its successor. Stored voice, model and narration
+ * the provider's reply default. The defaults are the installation's voice
+ * models for the provider, else the model catalogue's (`defaultVoiceModelFor`,
+ * voice-models.ts), read when a render asks; a model is sent as the
+ * catalogue's current id for it, so a stored superseded id renders on its
+ * successor. Stored voice, model and narration
  * settings count only when the agent's ttsProvider is the provider chosen.
  * ElevenLabs voice settings go only where something sets them: the call's
  * own, and on the narration route the agent's narrationStability when the call
@@ -29,7 +30,8 @@
 
 import * as path from "node:path";
 import { ELEVENLABS_STABILITY_PRESETS, isNarrationModelAlias } from "../canon/voice-speech-models.js";
-import { curatedDefaultFor, curatedKindDispatchId } from "../catalog/curated-models.js";
+import { curatedKindDispatchId } from "../catalog/curated-models.js";
+import { loadConfig } from "../config/config.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
@@ -38,6 +40,7 @@ import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "../workspaces/m
 import { getAgentVoiceConfig } from "./config.js";
 import { listVoiceCredentials, resolveVoiceCredentials } from "./credentials.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
+import { defaultVoiceModelFor } from "./voice-models.js";
 
 type SupportedProvider = "elevenlabs" | "openai";
 const SUPPORTED: SupportedProvider[] = ["elevenlabs", "openai"];
@@ -110,7 +113,7 @@ const AudioSayInput = {
     },
     model: {
       type: "string",
-      description: `Optional. A model id, or "narration" for the agent's narration model (voice_setup narrationModel, else the provider's expressive narration model). Default: the agent's ttsModel from voice setup, else the provider's fast reply model. The result names the model used.`,
+      description: `Optional. A model id, or "narration" for the agent's narration model (voice_setup narrationModel, else the installation's narration model, else the provider's expressive narration model). Default: the agent's ttsModel from voice setup, else the installation's speech model (Admin > Voice), else the provider's fast reply model. The result names the model used.`,
     },
     stability: {
       type: "number",
@@ -428,8 +431,9 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         HOUSE_VOICES[provider];
       const requestedModel = typeof params.model === "string" ? params.model.trim() : "";
       const narrationRoute = isNarrationModelAlias(requestedModel);
-      const replyDefault = curatedDefaultFor(provider, "speech");
-      const narrationDefault = curatedDefaultFor(provider, "narration");
+      const cfg = loadConfig();
+      const replyDefault = defaultVoiceModelFor(cfg, "speech", provider);
+      const narrationDefault = defaultVoiceModelFor(cfg, "narration", provider);
       const chosen = narrationRoute
         ? storedVoice?.narrationModel || narrationDefault
         : requestedModel || storedVoice?.ttsModel || replyDefault;
