@@ -929,7 +929,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
   ],
 };
 
-const ADMIN_METHOD_PREFIXES = ["exec.approvals.", "config.", "wizard.", "update."] as const;
+// `permission.request.` is the operator's answer to an agent asking for more
+// access (planning/exec-approvals/agent-permission-modes.md, section 9): an
+// approval changes a mode, tools or shares, as `exec.approvals.set` and the
+// Tools tab do, so it is admin like them.
+const ADMIN_METHOD_PREFIXES = ["exec.approvals.", "permission.request.", "config.", "wizard.", "update."] as const;
 
 const METHOD_SCOPE_BY_NAME = new Map<string, OperatorScope>(
   Object.entries(METHOD_SCOPE_GROUPS).flatMap(([scope, methods]) =>

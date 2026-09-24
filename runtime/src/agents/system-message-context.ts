@@ -151,9 +151,11 @@ function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
  * gets the outcome in the follow-up, and a third telling is the approval
  * chatter the operator asked to be rid of (planning/exec-approvals/
  * agent-permission-modes.md, decision 9). The gateway marks them `cardOnly`.
+ * A permission request's card (section 9) is the same: the agent reads its
+ * pending result and is told the answer as a turn of its own.
  */
 function isCardOnlyApprovalEntry(meta: SystemEntryMeta): boolean {
-  return meta.type === "exec-approval" && meta.data?.cardOnly === true;
+  return (meta.type === "exec-approval" || meta.type === "permission-request") && meta.data?.cardOnly === true;
 }
 
 function applySystemMessageExplanations(messages: AgentMessage[], removeMarkers: boolean): AgentMessage[] {

@@ -198,6 +198,10 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   where it resolves to nothing and is reported as an unknown tool; the
  *   re-resolve is what puts the inbound routing surface and the email filter
  *   dry run in front of an agent that already exists.
+ * v14 → v15 (2026-09-24): `permission_request` added to `TOOLS_ANY_ACTIVE`
+ *   (planning/exec-approvals/agent-permission-modes.md, section 9). Agents no
+ *   longer change permissions themselves; they ask, so every existing
+ *   non-sandboxed agent needs the tool that asks.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -205,7 +209,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 14;
+export const TOOL_CONFIG_VERSION = 15;
 
 /**
  * A name a migration is allowed to take out of a stored override, mapped to

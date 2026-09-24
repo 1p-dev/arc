@@ -157,6 +157,11 @@ const DENIAL_REASON: Record<OperatorDeviceDenial, string> = {
   "channel-stranger": "this message came from somebody on a channel who is not the operator",
 };
 
+/** Why a turn is not the operator's, in the words a refusal gives. */
+export function describeOperatorDeviceDenial(denial: OperatorDeviceDenial): string {
+  return DENIAL_REASON[denial];
+}
+
 /**
  * What the operator can do about it, where there is something: the channel's
  * owner list and the phone line's operator number are how the platform knows

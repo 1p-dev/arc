@@ -2283,6 +2283,29 @@ describe("message-converter model-change account metadata", () => {
     });
   });
 
+  it("renders only the latest state of each permission request", () => {
+    // The request's card and the answer delivered back into the chat share one
+    // rollup: after a reload only the answer's one line should show.
+    const entry = (seq: number, event: "requested" | "approved"): RawChatMessage => ({
+      role: "user",
+      content: `[system] permission request ${event}`,
+      transcriptSeqs: [seq],
+      system: {
+        type: "permission-request",
+        severity: "info",
+        data: { source: "permission-request", event, requestId: "permission-lifecycle-test" },
+      },
+    });
+
+    const output = convertToThreadMessages([entry(7_351, "requested"), entry(7_352, "approved")]);
+
+    expect(output).toHaveLength(1);
+    expect(output[0].metadata?.custom?.system).toMatchObject({
+      type: "permission-request",
+      data: { event: "approved", requestId: "permission-lifecycle-test" },
+    });
+  });
+
   it("never merges an exec approval and a vault approval that share an id", () => {
     // The two families are keyed by different data fields, so the fold
     // namespaces by type rather than trusting the raw id to be unique.

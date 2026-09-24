@@ -37,6 +37,7 @@ import {
   a2aTransferFolderHref,
 } from "@/lib/a2a-connections";
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
+import { PermissionRequestNoticeCard } from "@/components/permissions/PermissionRequestCard";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
@@ -2011,6 +2012,7 @@ export function SystemNoticeCard(
   if (system.type === "vault-approval") {
     return <VaultApprovalNoticeCard system={system} />;
   }
+  if (system.type === "permission-request") return <PermissionRequestNoticeCard system={system} />;
   if (system.type === "disk-safeguard") {
     return (
       <SystemNoticeStrip

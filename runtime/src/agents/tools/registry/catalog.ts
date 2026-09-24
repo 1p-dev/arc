@@ -86,6 +86,11 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
       "Read and change what happens to an inbound message on a channel account, and dry-run an email account's inbound filters",
   },
   {
+    name: "permission_request",
+    description:
+      "Ask the operator for more access for yourself or another agent (a permission mode, tools, or a sandboxed agent's workspaces or admin rights); they answer on a card",
+  },
+  {
     name: "webhook",
     description: "Create, list, and revoke persistent inbound webhook endpoints",
   },

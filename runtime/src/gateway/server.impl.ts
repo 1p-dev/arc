@@ -77,6 +77,8 @@ import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
 import { prepareEasyMigrations, runEasyMigrations } from "../migrations/index.js";
+import { createPermissionRequestHost } from "../permission-requests/host.js";
+import { configurePermissionRequests } from "../permission-requests/registry.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
@@ -168,6 +170,7 @@ import { coreGatewayHandlers } from "./server-methods.js";
 import { logoutChannelAccount } from "./server-methods/channels.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
+import { createPermissionRequestHandlers } from "./server-methods/permission-requests.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
 import { loadGatewayModelCatalog } from "./server-model-catalog.js";
@@ -1908,6 +1911,17 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }),
   });
 
+  // Permission requests (planning/exec-approvals/agent-permission-modes.md,
+  // section 9): the agent tool raises them through the registry, which holds
+  // this function set rather than importing the session stack itself.
+  configurePermissionRequests(
+    createPermissionRequestHost({
+      appendSystemEntry: (params) => appendSystemEntryInSessionLane(params),
+      deliverSystemSessionInput: (params) => deliverSystemSessionInput(params),
+      log: log.child("permission-requests"),
+    }),
+  );
+
   const execApprovalManager = new ExecApprovalManager();
   const execApprovalForwarder = createExecApprovalForwarder();
   const execApprovalHandlers = createExecApprovalHandlers(execApprovalManager, {
@@ -2093,6 +2107,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     extraHandlers: {
       ...pluginRegistry.gatewayHandlers,
       ...execApprovalHandlers,
+      ...createPermissionRequestHandlers(),
       ...secretsHandlers,
     },
     broadcast,

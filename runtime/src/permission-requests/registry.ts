@@ -1,0 +1,402 @@
+/**
+ * Permission requests (planning/exec-approvals/agent-permission-modes.md,
+ * section 9): the one way an agent gets more access, for itself or for another
+ * agent. Agents never change permissions themselves; they ask, the operator
+ * answers on a card in the asking chat, and an approval is applied as one
+ * change or not at all.
+ *
+ * The lifecycle lives here; what it touches is supplied by the gateway at boot
+ * (`configurePermissionRequests`): how an agent is described, how a change is
+ * applied, how entries reach a chat, and the bell. That keeps this module light
+ * enough for the agent tool to import, the way the Vault's approval entries
+ * are wired, and lets every step be tested without a gateway.
+ *
+ * Requests are held in memory, like command approvals: a gateway restart drops
+ * the waiting ones, the card then reads as expired, and nothing was changed.
+ */
+
+import { randomUUID } from "node:crypto";
+import {
+  PERMISSION_REQUEST_BELL_AFTER_MS,
+  PERMISSION_REQUEST_PENDING_LIMIT,
+  PERMISSION_REQUEST_WINDOW_MS,
+  describePermissionChangeAsked,
+  describePermissionRequest,
+  describePermissionRequestOutcome,
+  normalizePermissionRequestChange,
+  permissionRequestKindFitsTarget,
+  type PermissionRequestChange,
+  type PermissionRequestParties,
+  type PermissionRequestStatus,
+} from "../canon/permission-requests.js";
+import type { SystemSeverity } from "../sessions/system-entry.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+
+export const PERMISSION_REQUEST_ENTRY_TYPE = "permission-request";
+
+/** The reserved system agent, whose tool surface is fixed. */
+const PROTECTED_AGENT_ID = "engram";
+
+export type PermissionRequestAgent = {
+  id: string;
+  name: string;
+  sandboxed: boolean;
+  /** Who may configure a sandboxed agent. */
+  ownerId?: string;
+};
+
+export type PermissionRequestRecord = {
+  id: string;
+  requesterId: string;
+  requesterName: string;
+  targetId: string;
+  targetName: string;
+  change: PermissionRequestChange;
+  /** "Nova asks to let Helper use Everything". */
+  question: string;
+  /** "let Helper use Everything", for the answered line. */
+  asked: string;
+  reason?: string;
+  /** The chat that asked, where the card sits and the answer is delivered. */
+  sessionKey?: string;
+  status: PermissionRequestStatus;
+  createdAtMs: number;
+  expiresAtMs: number;
+  resolvedAtMs?: number;
+  resolvedBy?: string;
+};
+
+type EntryInput = {
+  kind: "system";
+  type: typeof PERMISSION_REQUEST_ENTRY_TYPE;
+  text: string;
+  severity: SystemSeverity;
+  rollupKey: string;
+  modelContextLimit: number;
+  data: Record<string, unknown>;
+};
+
+export type PermissionRequestHost = {
+  describeAgent: (agentId: string) => Promise<PermissionRequestAgent | null>;
+  /** Why a change cannot be asked for (an unknown tool or workspace), or null. Asked before the card is raised. */
+  checkChange?: (target: PermissionRequestAgent, change: PermissionRequestChange) => Promise<string | null>;
+  /** Apply an approved change as one step. Throws, with words for the operator, when it cannot. */
+  apply: (record: PermissionRequestRecord) => Promise<void>;
+  /** Record the card in the asking chat without starting a turn. */
+  appendPassive: (
+    params: Omit<EntryInput, "kind"> & { sessionKey: string; idempotencyKey: string },
+  ) => Promise<unknown>;
+  /** Deliver the answer into the asking chat, where the agent carries on. */
+  deliverTurn: (params: {
+    sessionKey: string;
+    idempotencyKey: string;
+    steerMode: "defer";
+    input: EntryInput;
+  }) => Promise<unknown>;
+  /** The bell, for a card still waiting after two minutes, and its withdrawal. */
+  ringBell?: (record: PermissionRequestRecord) => Promise<unknown>;
+  clearBell?: (record: PermissionRequestRecord) => Promise<unknown>;
+  log?: { warn: (message: string) => void };
+};
+
+type State = {
+  host?: PermissionRequestHost;
+  records: Map<string, PermissionRequestRecord>;
+  timers: Map<string, ReturnType<typeof setTimeout>[]>;
+  /** Requests whose approval is being applied, so a second answer waits its turn rather than applying twice. */
+  applying: Set<string>;
+};
+
+/** On `globalThis`: the plugin loader may evaluate this module twice, and both copies must share one set of requests. */
+const state = resolveGlobalSingleton<State>(Symbol.for("easy.permission-requests.state"), () => ({
+  records: new Map(),
+  timers: new Map(),
+  applying: new Set(),
+}));
+
+/** Install the gateway's side. Returns an unregister function. */
+export function configurePermissionRequests(host: PermissionRequestHost): () => void {
+  state.host = host;
+  return () => {
+    if (state.host === host) {
+      state.host = undefined;
+    }
+  };
+}
+
+export function resetPermissionRequestsForTests(): void {
+  for (const timers of state.timers.values()) {
+    timers.forEach(clearTimeout);
+  }
+  state.timers.clear();
+  state.records.clear();
+  state.applying.clear();
+  state.host = undefined;
+}
+
+function rollupKey(id: string): string {
+  return `${PERMISSION_REQUEST_ENTRY_TYPE}:${id}`;
+}
+
+function parties(record: PermissionRequestRecord): PermissionRequestParties {
+  return {
+    requester: record.requesterName,
+    target: record.targetName,
+    self: record.requesterId === record.targetId,
+  };
+}
+
+/** What the card reads, on every entry of the lifecycle. */
+function entryData(record: PermissionRequestRecord, event: string): Record<string, unknown> {
+  return {
+    source: PERMISSION_REQUEST_ENTRY_TYPE,
+    event,
+    requestId: record.id,
+    question: record.question,
+    asked: record.asked,
+    requesterId: record.requesterId,
+    requesterName: record.requesterName,
+    targetId: record.targetId,
+    targetName: record.targetName,
+    change: record.change,
+    ...(record.reason ? { reason: record.reason } : {}),
+    expiresAtMs: record.expiresAtMs,
+    ...(record.resolvedAtMs !== undefined ? { resolvedAtMs: record.resolvedAtMs } : {}),
+  };
+}
+
+function sameChange(a: PermissionRequestChange, b: PermissionRequestChange): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function clearTimers(id: string): void {
+  state.timers.get(id)?.forEach(clearTimeout);
+  state.timers.delete(id);
+}
+
+export type RaisePermissionRequestInput = {
+  requesterId: string;
+  /** The agent the change is for; the asking agent itself when omitted. */
+  targetId?: string;
+  /** The change as the tool received it; checked here. */
+  change: unknown;
+  /** Why the agent needs it, shown on the card. */
+  reason?: string;
+  sessionKey?: string;
+};
+
+export type RaisePermissionRequestResult =
+  | { ok: true; record: PermissionRequestRecord; deduplicated: boolean }
+  | { ok: false; reason: string };
+
+export async function raisePermissionRequest(
+  input: RaisePermissionRequestInput,
+): Promise<RaisePermissionRequestResult> {
+  const host = state.host;
+  if (!host) {
+    return { ok: false, reason: "permission requests are not available in this process" };
+  }
+  const normalized = normalizePermissionRequestChange(input.change);
+  if (!normalized.ok) {
+    return { ok: false, reason: normalized.reason };
+  }
+  const change = normalized.change;
+  const requester = await host.describeAgent(input.requesterId);
+  if (!requester) {
+    return { ok: false, reason: `there is no agent "${input.requesterId}"` };
+  }
+  if (requester.sandboxed) {
+    return {
+      ok: false,
+      reason: "a sandboxed agent does not ask for access itself: its owner asks on its behalf",
+    };
+  }
+  const targetId = input.targetId?.trim() || requester.id;
+  if (targetId === PROTECTED_AGENT_ID) {
+    return { ok: false, reason: "Engram's tools and permissions are fixed" };
+  }
+  const target = targetId === requester.id ? requester : await host.describeAgent(targetId);
+  if (!target) {
+    return { ok: false, reason: `there is no agent "${targetId}"` };
+  }
+  if (!permissionRequestKindFitsTarget(change.kind, target.sandboxed)) {
+    return {
+      ok: false,
+      reason: target.sandboxed
+        ? `${target.name} is sandboxed: its tools are fixed by its jail and its commands run there. Ask to share workspaces with it, or for sandbox admin`
+        : `${target.name} is not sandboxed: ask for a permission mode or tools instead`,
+    };
+  }
+  if (target.sandboxed && target.ownerId && target.ownerId !== requester.id) {
+    return { ok: false, reason: `only ${target.name}'s owner (${target.ownerId}) can ask for it` };
+  }
+  const problem = await host.checkChange?.(target, change);
+  if (problem) {
+    return { ok: false, reason: problem };
+  }
+
+  const pending = [...state.records.values()].filter((record) => record.status === "pending");
+  const existing = pending.find(
+    (record) =>
+      record.requesterId === requester.id && record.targetId === target.id && sameChange(record.change, change),
+  );
+  if (existing) {
+    return { ok: true, record: existing, deduplicated: true };
+  }
+  if (pending.filter((record) => record.requesterId === requester.id).length >= PERMISSION_REQUEST_PENDING_LIMIT) {
+    return {
+      ok: false,
+      reason: `${PERMISSION_REQUEST_PENDING_LIMIT} of your requests are already waiting for the operator; wait for their answers first`,
+    };
+  }
+
+  const now = Date.now();
+  const partiesNow: PermissionRequestParties = {
+    requester: requester.name,
+    target: target.name,
+    self: target.id === requester.id,
+  };
+  const asked = describePermissionChangeAsked(change);
+  const record: PermissionRequestRecord = {
+    id: randomUUID(),
+    requesterId: requester.id,
+    requesterName: requester.name,
+    targetId: target.id,
+    targetName: target.name,
+    change,
+    question: describePermissionRequest(partiesNow, change),
+    asked: partiesNow.self ? asked : `let ${target.name} ${asked}`,
+    ...(input.reason?.trim() ? { reason: input.reason.trim().slice(0, 500) } : {}),
+    ...(input.sessionKey?.trim() ? { sessionKey: input.sessionKey.trim() } : {}),
+    status: "pending",
+    createdAtMs: now,
+    expiresAtMs: now + PERMISSION_REQUEST_WINDOW_MS,
+  };
+  state.records.set(record.id, record);
+  state.timers.set(record.id, [
+    setTimeout(() => void expire(record.id), PERMISSION_REQUEST_WINDOW_MS),
+    setTimeout(() => void ring(record.id), PERMISSION_REQUEST_BELL_AFTER_MS),
+  ]);
+
+  if (record.sessionKey) {
+    // Not awaited: the append queues behind the asking agent's own turn, which
+    // is the turn running this tool, so waiting on it here would wait forever.
+    void host
+      .appendPassive({
+        sessionKey: record.sessionKey,
+        type: PERMISSION_REQUEST_ENTRY_TYPE,
+        text: `${record.question}. The operator answers on the card.`,
+        severity: "info",
+        rollupKey: rollupKey(record.id),
+        modelContextLimit: 1,
+        // The agent already has its one-line pending result; the card is the
+        // operator's, so this entry stays out of the model's context.
+        data: { ...entryData(record, "requested"), cardOnly: true },
+        idempotencyKey: `${rollupKey(record.id)}:requested`,
+      })
+      .catch((error: unknown) => host.log?.warn(`permission request card not recorded: ${String(error)}`));
+  }
+  return { ok: true, record, deduplicated: false };
+}
+
+async function quietly(step: (() => Promise<unknown>) | undefined): Promise<void> {
+  try {
+    await step?.();
+  } catch (error) {
+    state.host?.log?.warn(`permission request bell: ${String(error)}`);
+  }
+}
+
+async function settle(record: PermissionRequestRecord, status: Exclude<PermissionRequestStatus, "pending">) {
+  const host = state.host;
+  clearTimers(record.id);
+  record.status = status;
+  record.resolvedAtMs = Date.now();
+  await quietly(host?.clearBell && (() => host.clearBell!(record)));
+  if (!host || !record.sessionKey) {
+    return;
+  }
+  await host
+    .deliverTurn({
+      sessionKey: record.sessionKey,
+      idempotencyKey: `${rollupKey(record.id)}:${status}`,
+      steerMode: "defer",
+      input: {
+        kind: "system",
+        type: PERMISSION_REQUEST_ENTRY_TYPE,
+        text: describePermissionRequestOutcome(parties(record), record.change, status),
+        severity: status === "approved" ? "info" : "warn",
+        rollupKey: rollupKey(record.id),
+        modelContextLimit: 1,
+        data: entryData(record, status),
+      },
+    })
+    .catch((error: unknown) => host.log?.warn(`permission request answer not delivered: ${String(error)}`));
+}
+
+async function expire(id: string): Promise<void> {
+  const record = state.records.get(id);
+  // An approval being applied at the last moment is let finish.
+  if (record?.status === "pending" && !state.applying.has(id)) {
+    await settle(record, "expired");
+  }
+}
+
+async function ring(id: string): Promise<void> {
+  const record = state.records.get(id);
+  const host = state.host;
+  if (record?.status === "pending" && host?.ringBell) {
+    await quietly(() => host.ringBell!(record));
+  }
+}
+
+export type ResolvePermissionRequestResult =
+  | { ok: true; record: PermissionRequestRecord }
+  | { ok: false; reason: string; record?: PermissionRequestRecord };
+
+/** The operator's answer. Approve applies the change first and settles only once it holds. */
+export async function resolvePermissionRequest(params: {
+  id: string;
+  decision: "approve" | "deny";
+  resolvedBy: string;
+}): Promise<ResolvePermissionRequestResult> {
+  const record = state.records.get(params.id);
+  if (!record) {
+    return { ok: false, reason: "This request has expired or is not known here. Nothing was changed." };
+  }
+  if (record.status !== "pending" || state.applying.has(record.id)) {
+    return { ok: false, reason: `This request was already answered (${record.status}).`, record };
+  }
+  const host = state.host;
+  if (params.decision === "approve") {
+    if (!host) {
+      return { ok: false, reason: "Permission requests are not available in this process.", record };
+    }
+    state.applying.add(record.id);
+    try {
+      await host.apply(record);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof Error ? error.message : String(error),
+        record,
+      };
+    } finally {
+      state.applying.delete(record.id);
+    }
+  }
+  record.resolvedBy = params.resolvedBy;
+  await settle(record, params.decision === "approve" ? "approved" : "denied");
+  return { ok: true, record };
+}
+
+export function getPermissionRequest(id: string): PermissionRequestRecord | undefined {
+  return state.records.get(id);
+}
+
+/** Requests newest first, optionally only those in one state. */
+export function listPermissionRequests(filter: { status?: PermissionRequestStatus } = {}): PermissionRequestRecord[] {
+  return [...state.records.values()]
+    .filter((record) => !filter.status || record.status === filter.status)
+    .toSorted((a, b) => b.createdAtMs - a.createdAtMs);
+}

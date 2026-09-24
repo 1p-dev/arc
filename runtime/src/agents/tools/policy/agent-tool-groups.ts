@@ -477,6 +477,11 @@ export const TOOLS_ANY_ACTIVE = [
   // section tells EVERY agent to check resources before heavy work, so
   // every active agent must be allowed to load the tool it names.
   "oc_resource_status",
+  // Agents never change permissions; they ask the operator, who answers on a
+  // card (planning/exec-approvals/agent-permission-modes.md, section 9). NOT
+  // in SUPPORT_TOOLS or SANDBOX_BUILTINS: a sandboxed agent's owner asks on
+  // its behalf, and the tool refuses a chat that is not the operator's.
+  "permission_request",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

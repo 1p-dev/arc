@@ -112,6 +112,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // agent can retry the operation the missing grant blocked, which is why it
   // is listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
   "vault-approval",
+  // An agent asked the operator for more access (planning/exec-approvals/
+  // agent-permission-modes.md, section 9). The requested entry is the card's
+  // alone (`cardOnly`); the answer is delivered back into the asking chat so
+  // the agent carries on with the access or without it, which is why it is
+  // listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
+  "permission-request",
   "exec-event", // a background command changed state and its originating chat should resume
   "notification-event", // a device notification changed and its originating chat should resume
   // An Easy Rider computer changed access mode. Passive: it is written into the

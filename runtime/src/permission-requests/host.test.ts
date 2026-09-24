@@ -1,0 +1,170 @@
+/**
+ * The gateway's side of permission requests: who an agent is, what can be
+ * asked for, how an approved change is applied, and the bell.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PermissionRequestRecord } from "./registry.js";
+
+const mocks = vi.hoisted(() => ({
+  entries: {} as Record<string, Record<string, unknown>>,
+  owners: {} as Record<string, string>,
+  applyTools: vi.fn(async () => ({})),
+  applyShares: vi.fn(async () => {}),
+  setAdmin: vi.fn(async () => {}),
+  askOperator: vi.fn(async () => ({})),
+  cancelByKey: vi.fn(async () => ({ ok: true })),
+  workspaces: new Set<string>(["ws-docs"]),
+}));
+
+vi.mock("../agents/tools/rpc.js", () => ({
+  readAgentEntry: async (id: string) => mocks.entries[id] ?? null,
+  applyAgentToolRequest: mocks.applyTools,
+  isKnownToolName: (name: string) => ["web_fetch", "exec", "browser"].includes(name),
+}));
+vi.mock("../agents/sandbox/ownership.js", () => ({ getAgentOwner: (id: string) => mocks.owners[id] ?? null }));
+vi.mock("../agents/sandbox/workspace-shares.js", () => ({ applyWorkspaceShares: mocks.applyShares }));
+vi.mock("../agents/sandbox/admin-rights.js", () => ({ setSandboxAdminRights: mocks.setAdmin }));
+vi.mock("../workspaces/manager.js", () => ({
+  workspaceGet: async (id: string) => (mocks.workspaces.has(id) ? { id, localPath: `/w/${id}` } : null),
+}));
+vi.mock("../channels/operator/registry.js", () => ({
+  askOperator: mocks.askOperator,
+  cancelOperatorRequestByDedupeKey: mocks.cancelByKey,
+}));
+
+const { createPermissionRequestHost } = await import("./host.js");
+const { loadExecApprovals, saveExecApprovals } = await import("../infra/exec-approvals.js");
+
+function record(overrides: Partial<PermissionRequestRecord>): PermissionRequestRecord {
+  return {
+    id: "req-1",
+    requesterId: "main",
+    requesterName: "Nova",
+    targetId: "helper",
+    targetName: "Helper",
+    change: { kind: "mode", mode: "everything" },
+    question: "Nova asks to let Helper use Everything",
+    asked: "let Helper use Everything",
+    reason: "it builds the site",
+    sessionKey: "agent:main:main",
+    status: "pending",
+    createdAtMs: 0,
+    expiresAtMs: 1,
+    ...overrides,
+  };
+}
+
+const host = createPermissionRequestHost({
+  appendSystemEntry: vi.fn(async () => ({})),
+  deliverSystemSessionInput: vi.fn(async () => ({})),
+  log: { info: vi.fn(), warn: vi.fn() },
+});
+
+describe("who an agent is", () => {
+  beforeEach(() => {
+    mocks.entries = {
+      main: { id: "main", identity: { name: "Nova" } },
+      helper: { id: "helper", name: "Helper" },
+      website: { id: "website", sandbox: { mode: "all" } },
+    };
+    mocks.owners = {};
+  });
+
+  it("is its name, whether it is sandboxed, and who owns it", async () => {
+    expect(await host.describeAgent("main")).toEqual({ id: "main", name: "Nova", sandboxed: false, ownerId: "main" });
+    expect(await host.describeAgent("website")).toEqual({
+      id: "website",
+      name: "website",
+      sandboxed: true,
+      ownerId: "main",
+    });
+    mocks.owners.website = "coordinator";
+    expect((await host.describeAgent("website"))?.ownerId).toBe("coordinator");
+    expect(await host.describeAgent("nobody")).toBeNull();
+  });
+});
+
+describe("what can be asked for", () => {
+  const helper = { id: "helper", name: "Helper", sandboxed: false };
+
+  it("names only tools, groups and workspaces this instance has", async () => {
+    expect(await host.checkChange?.(helper, { kind: "tools", allow: ["web_fetch"], deny: [] })).toBeNull();
+    expect(await host.checkChange?.(helper, { kind: "tools", allow: ["web_fetchh"], deny: [] })).toContain(
+      'no tool "web_fetchh"',
+    );
+    expect(await host.checkChange?.(helper, { kind: "tools", group: "wizards", allow: [], deny: [] })).toContain(
+      'no tool group "wizards"',
+    );
+    expect(await host.checkChange?.(helper, { kind: "workspaces", share: ["ws-nope"], unshare: [] })).toContain(
+      'no workspace "ws-nope"',
+    );
+    expect(await host.checkChange?.(helper, { kind: "workspaces", share: ["ws-docs"], unshare: [] })).toBeNull();
+  });
+});
+
+describe("applying an approved change", () => {
+  let previousHome: string | undefined;
+
+  beforeEach(() => {
+    previousHome = process.env.HOME;
+    process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), "permission-request-host-"));
+    mocks.applyTools.mockClear();
+    mocks.applyShares.mockClear();
+    mocks.setAdmin.mockClear();
+  });
+
+  afterEach(() => {
+    process.env.HOME = previousHome;
+  });
+
+  it("sets the agent's own mode and keeps the rest of the approvals file", async () => {
+    saveExecApprovals({
+      version: 1,
+      defaults: { mode: "most-things" },
+      agents: { helper: { allowlist: [{ id: "a", pattern: "python3" }] } },
+    });
+
+    await host.apply(record({}));
+
+    const file = loadExecApprovals();
+    expect(file.defaults?.mode).toBe("most-things");
+    expect(file.agents?.helper?.mode).toBe("everything");
+    expect(file.agents?.helper?.allowlist?.map((entry) => entry.pattern)).toEqual(["python3"]);
+  });
+
+  it("hands tools, shares and admin rights to their owners", async () => {
+    await host.apply(record({ change: { kind: "tools", allow: ["web_fetch"], deny: [] } }));
+    await host.apply(record({ targetId: "website", change: { kind: "workspaces", share: ["ws-docs"], unshare: [] } }));
+    await host.apply(record({ targetId: "website", change: { kind: "sandbox-admin", enabled: true } }));
+
+    expect(mocks.applyTools).toHaveBeenCalledWith("helper", { allow: ["web_fetch"], deny: [] }, expect.anything());
+    expect(mocks.applyShares).toHaveBeenCalledWith({
+      agentId: "website",
+      share: ["ws-docs"],
+      unshare: [],
+      sharedBy: "main",
+    });
+    expect(mocks.setAdmin).toHaveBeenCalledWith("website", true);
+  });
+});
+
+describe("the bell", () => {
+  it("rings in the notifications panel for the asking chat, once per request, and is withdrawn on an answer", async () => {
+    await host.ringBell?.(record({}));
+    await host.clearBell?.(record({}));
+
+    expect(mocks.askOperator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        question: "Nova asks to let Helper use Everything",
+        source: { kind: "agent", agentId: "main", sessionKey: "agent:main:main" },
+        dedupeKey: "permission-request:req-1",
+        expectReply: false,
+      }),
+    );
+    expect(mocks.cancelByKey).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: "permission-request:req-1" }));
+  });
+});

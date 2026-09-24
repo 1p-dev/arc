@@ -14,7 +14,7 @@ function systemMessage(params: {
   text: string;
   role?: "user" | "assistant";
   forwardToModel?: boolean;
-  type?: "mode-change" | "system-notice" | "team-chat-guidance" | "exec-approval";
+  type?: "mode-change" | "system-notice" | "team-chat-guidance" | "exec-approval" | "permission-request";
   data?: Record<string, unknown>;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -149,6 +149,28 @@ describe("system message model context", () => {
 
     expect(result).toHaveLength(1);
     expect(messageText(result[0])).toContain("An approved command has finished.");
+  });
+
+  // Section 9: a permission request's card is the operator's; the agent has
+  // its one-line pending result and gets the answer as its own turn.
+  it("omits a permission request's card, and keeps the answer", () => {
+    const result = finalizeSystemMessagesForModel(
+      prepareSystemMessagesForModel([
+        systemMessage({
+          type: "permission-request",
+          text: "Nova asks to let Helper use Everything. The operator answers on the card.",
+          data: { source: "permission-request", event: "requested", cardOnly: true },
+        }),
+        systemMessage({
+          type: "permission-request",
+          text: "The operator approved your request: Helper can now use Everything. Continue the task.",
+          data: { source: "permission-request", event: "approved" },
+        }),
+      ]),
+    );
+
+    expect(result).toHaveLength(1);
+    expect(messageText(result[0])).toContain("Helper can now use Everything");
   });
 
   it("keeps an approval card's entries without a permission mode", () => {

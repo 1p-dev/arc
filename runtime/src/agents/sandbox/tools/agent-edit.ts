@@ -2,12 +2,12 @@
  * sandbox_agent_edit -- single writer for mutating a sandboxed agent's
  * configuration from its owner.
  *
- * A sandboxed agent cannot modify its own tools / skills / knowledge /
- * shared workspaces. All such changes flow through this tool, which is
- * owner-gated (defaults to main). The tool is a thin wrapper that
- * dispatches to the underlying primitives (agent-tool-config, prompt-
- * config, workspace_write_file on the agent's workspace, sandbox-
- * workspace share/unshare).
+ * A sandboxed agent cannot modify its own skills / knowledge / shared
+ * workspaces. Such changes flow through this tool, which is owner-gated
+ * (defaults to main). Its tools are pinned by its jail, and a new workspace
+ * share is access to the operator's files, so the owner asks the operator
+ * for a share (a permission request) rather than making it
+ * (planning/exec-approvals/agent-permission-modes.md, section 9).
  *
  * This gives us one place to audit, one place to refuse, and one place
  * to extend when new editable aspects get added.
@@ -15,12 +15,12 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { workspaceGet } from "../../../workspaces/manager.js";
-import { deleteShare, getShare, insertShare, listSharesForAgent } from "../../../workspaces/sandbox.js";
+import { deleteShare, getShare, listSharesForAgent } from "../../../workspaces/sandbox.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
 import { resolveAgentWorkspaceDir } from "../../registry/agent-workspace.js";
-import { isKnownGroup } from "../../tools/policy/agent-groups.js";
-import { deleteAgentToolConfig, setAgentToolConfig } from "../../tools/registry/agent-tool-config.js";
+import { askForAccess } from "../../tools/permission-request-tool.js";
+import type { OperatorDeviceTurn } from "../../tools/policy/operator-devices.js";
 import { assertOwnerOrThrow } from "../ownership.js";
 type Edits = {
   group?: string;
@@ -60,12 +60,16 @@ function sanitiseKnowledgePath(relPath: string): string | null {
   return normalised;
 }
 
-export function createSandboxAgentEditTool(callerAgentId: string, config?: unknown) {
+export function createSandboxAgentEditTool(
+  callerAgentId: string,
+  config?: unknown,
+  ask: { sessionKey?: string; operatorDeviceTurn?: OperatorDeviceTurn } = {},
+) {
   return {
     name: "sandbox_agent_edit",
     label: "Edit a sandboxed agent",
     description:
-      "Single writer for mutating a sandboxed agent's configuration from its owner. Supports: change tool group / allow / deny, replace ROLE.md or AGENTS.md, add/remove KNOWLEDGE/*.md files, share/unshare workspaces. Owner-only. Returns a summary of what changed.",
+      "Single writer for a sandboxed agent's content from its owner: replace ROLE.md or AGENTS.md, add or remove KNOWLEDGE/*.md files, and stop sharing workspaces. Sharing a workspace gives the agent the operator's files, so shareWorkspaces asks the operator, who answers on a card in this chat. Its tools are fixed by its jail and cannot be changed here. Owner-only. Returns a summary of what changed.",
     parameters: {
       type: "object",
       required: ["agentId", "edits"],
@@ -75,12 +79,20 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
           type: "object",
           description: "The edits to apply; all fields are optional. Unspecified fields are untouched.",
           properties: {
-            group: { type: "string", description: "Tool group to assign (e.g. 'support', 'worker')." },
-            alsoAllow: { type: "array", items: { type: "string" }, description: "Per-agent extra-allow tool names." },
-            deny: { type: "array", items: { type: "string" }, description: "Per-agent deny tool names." },
+            group: { type: "string", description: "Not accepted: a sandboxed agent's tools are fixed by its jail." },
+            alsoAllow: {
+              type: "array",
+              items: { type: "string" },
+              description: "Not accepted: a sandboxed agent's tools are fixed by its jail.",
+            },
+            deny: {
+              type: "array",
+              items: { type: "string" },
+              description: "Not accepted: a sandboxed agent's tools are fixed by its jail.",
+            },
             clearToolOverride: {
               type: "boolean",
-              description: "If true, clear the operator tool override (fall back to role default).",
+              description: "Not accepted: a sandboxed agent's tools are fixed by its jail.",
             },
             roleMd: { type: "string", description: "Full new contents for ROLE.md (replaces)." },
             agentsMd: { type: "string", description: "Full new contents for AGENTS.md (replaces)." },
@@ -103,7 +115,8 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
             shareWorkspaces: {
               type: "array",
               items: { type: "string" },
-              description: "Named workspace ids to share read-only with this agent.",
+              description:
+                "Named workspace ids to share read-only with this agent. Asks the operator, who answers on a card; shared once approved.",
             },
             unshareWorkspaces: {
               type: "array",
@@ -136,33 +149,20 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
         return err("not_sandboxed", `agent '${agentId}' is not sandboxed; use the regular edit tools instead`);
       }
 
+      // 1. Tools. A sandboxed agent's tools are pinned by its jail
+      // (`resolveAgentTools`), so an edit here was stored and never used; and
+      // agents never change permissions (planning/exec-approvals/
+      // agent-permission-modes.md, section 9). Refused before anything else
+      // is written.
+      if (edits.clearToolOverride || edits.group || edits.alsoAllow || edits.deny) {
+        return err(
+          "tools_fixed",
+          `${agentId}'s tools are fixed by its sandbox and cannot be changed here; nothing was changed. Share workspaces with it through shareWorkspaces, which asks the operator.`,
+        );
+      }
+
       const workspace = await resolveAgentWorkspaceDir(agentId, { config });
       const summary: Record<string, unknown> = { agentId };
-
-      // 1. Tool config
-      if (edits.clearToolOverride) {
-        try {
-          await deleteAgentToolConfig(agentId);
-          summary.toolOverride = "cleared";
-        } catch (e) {
-          return err("tool_clear_failed", e instanceof Error ? e.message : String(e));
-        }
-      } else if (edits.group || edits.alsoAllow || edits.deny) {
-        const group = edits.group ?? "support";
-        if (!isKnownGroup(group)) {
-          return err("invalid_group", `unknown group '${group}'`);
-        }
-        try {
-          const stored = await setAgentToolConfig(agentId, {
-            group: group,
-            alsoAllow: edits.alsoAllow ?? [],
-            deny: edits.deny ?? [],
-          });
-          summary.tools = stored;
-        } catch (e) {
-          return err("tool_set_failed", e instanceof Error ? e.message : String(e));
-        }
-      }
 
       // 2. ROLE.md / AGENTS.md
       if (typeof edits.roleMd === "string") {
@@ -205,31 +205,21 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
       }
 
       // 4. Workspace shares -- pure access grants (DB rows) served host-side
-      // by the agent's sandbox_search_get_file tool. Nothing is mounted.
+      // by the agent's sandbox_search_get_file tool. Nothing is mounted. A
+      // share gives the agent the operator's files, so it is asked for, and
+      // made when the operator approves; taking one away is immediate.
       if (Array.isArray(edits.shareWorkspaces) && edits.shareWorkspaces.length > 0) {
-        const shareResults: Array<{ workspaceId: string; action: string; error?: string }> = [];
-        for (const workspaceId of edits.shareWorkspaces) {
-          try {
-            // Resolve first so the grant is keyed by the workspace UUID (the
-            // key sandbox_search_get_file looks it up by); a slug-keyed row
-            // would never match. Tolerate a legacy row under either key.
-            const ws = await workspaceGet(workspaceId);
-            if (!ws || !ws.localPath) {
-              shareResults.push({ workspaceId, action: "failed", error: "workspace_not_found" });
-              continue;
-            }
-            const existing = getShare(agentId, ws.id) ?? getShare(agentId, workspaceId);
-            if (existing) {
-              shareResults.push({ workspaceId, action: "already_shared" });
-              continue;
-            }
-            insertShare({ agentId, workspaceId: ws.id, sharedBy: callerAgentId });
-            shareResults.push({ workspaceId, action: "shared" });
-          } catch (e) {
-            shareResults.push({ workspaceId, action: "failed", error: e instanceof Error ? e.message : String(e) });
-          }
-        }
-        summary.shares = shareResults;
+        const asked = await askForAccess({
+          requesterId: callerAgentId,
+          targetId: agentId,
+          change: { kind: "workspaces", share: edits.shareWorkspaces },
+          reason: `so ${agentId} can read ${edits.shareWorkspaces.join(", ")}`,
+          sessionKey: ask.sessionKey,
+          operatorDeviceTurn: ask.operatorDeviceTurn,
+        });
+        summary.shares = asked.ok
+          ? { requested: true, requestId: asked.requestId, message: asked.message }
+          : { requested: false, message: asked.message };
       }
       if (Array.isArray(edits.unshareWorkspaces) && edits.unshareWorkspaces.length > 0) {
         const unshareResults: Array<{ workspaceId: string; action: string }> = [];

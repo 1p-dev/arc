@@ -29,6 +29,7 @@ import { createJudgeTool } from "./tools/judge-tool.js";
 import { createMessageTool } from "./tools/message-tool.js";
 import { createNodesTool } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
+import { createPermissionRequestTool } from "./tools/permission-request-tool.js";
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
 import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
 import { createRemoteSendTool } from "./tools/remote-send-tool.js";
@@ -317,6 +318,18 @@ export function createEasyTools(
       operatorDeviceTurn,
     }),
     ...(nodesTool ? [nodesTool] : []),
+    // Agents never change permissions; they ask (planning/exec-approvals/
+    // agent-permission-modes.md, section 9). A sandboxed agent's owner asks
+    // on its behalf, so a jailed agent is not given the tool.
+    ...(isAgentJailed(requesterAgentId)
+      ? []
+      : [
+          createPermissionRequestTool({
+            agentId: requesterAgentId,
+            sessionKey: options?.agentSessionKey,
+            operatorDeviceTurn,
+          }),
+        ]),
     ...(channelPairingTool ? [channelPairingTool] : []),
     ...(channelInboundTool ? [channelInboundTool] : []),
     createCronTool({
@@ -502,6 +515,7 @@ export function createEasyTools(
     "connections",
     "channel_pairing",
     "channel_inbound",
+    "permission_request",
     "summarise_file",
     "timer",
     "teammate",

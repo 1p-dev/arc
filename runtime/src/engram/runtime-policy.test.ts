@@ -106,6 +106,9 @@ describe("Engram runtime policy", () => {
       // attempted. Same contract as `exec-event` beside it and
       // `vault-approval` below.
       "exec-approval",
+      // The operator answered a permission request: the agent carries on with
+      // the access it now has, or without it, and needs its tools either way.
+      "permission-request",
       "notification-event",
       "cli-watchdog",
       "acp-progress",

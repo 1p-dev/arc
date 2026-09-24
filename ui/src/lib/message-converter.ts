@@ -2370,6 +2370,7 @@ function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessa
 const APPROVAL_LIFECYCLES = [
   { type: "exec-approval", idKey: "approvalId" },
   { type: "vault-approval", idKey: "requestId" },
+  { type: "permission-request", idKey: "requestId" },
 ] as const;
 
 /** Namespaced so two families can never collide on a shared id value. */

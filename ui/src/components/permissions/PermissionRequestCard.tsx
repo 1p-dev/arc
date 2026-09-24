@@ -1,0 +1,309 @@
+/**
+ * A permission request's card (planning/exec-approvals/agent-permission-modes.md,
+ * section 9): an agent asks the operator for more access, for itself or for
+ * another agent, and the operator answers here.
+ *
+ *   [mode icon]  Nova asks to let Helper use Everything
+ *                Helper builds the site and keeps being asked about npm
+ *                [Zap] Everything
+ *                [Approve] [No]
+ *                [mode icon] Change what Helper can run ->
+ *
+ * Drawn like the approval card (components/chat/ExecApprovalCard.tsx): the
+ * same size, buttons and link, no countdown, a grey "Expires soon" in the last
+ * minute, and one line once answered. Approve applies the whole change at once
+ * on the gateway; when it cannot (a tool policy the Tools tab owns, say), the
+ * card says why and stays open.
+ */
+
+import {
+  ArrowRight,
+  Check,
+  Clock,
+  FolderOpen,
+  KeyRound,
+  Shield,
+  Wrench,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { PermissionModeBadge, PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
+import { resolvePermissionRequest, type PermissionRequestDecision } from "@/gateway/permissionRequests";
+import { useGateway } from "@/gateway/hooks";
+import { isPermissionMode, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
+import { cn } from "@/lib/utils";
+
+/** The last stretch of the window, when the card says it will not wait much longer. */
+const EXPIRES_SOON_MS = 60 * 1000;
+
+type Data = Record<string, unknown> | undefined;
+
+const text = (data: Data, key: string): string | undefined => {
+  const value = data?.[key];
+  return typeof value === "string" && value.trim() ? value : undefined;
+};
+const num = (data: Data, key: string): number | undefined => {
+  const value = data?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+};
+const names = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "") : [];
+
+type Change =
+  | { kind: "mode"; mode: PermissionMode }
+  | { kind: "tools"; group?: string; allow: string[]; deny: string[] }
+  | { kind: "workspaces"; share: string[]; unshare: string[] }
+  | { kind: "sandbox-admin"; enabled: boolean }
+  | { kind: "unknown" };
+
+function readChange(value: unknown): Change {
+  const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  switch (raw.kind) {
+    case "mode":
+      return isPermissionMode(raw.mode) ? { kind: "mode", mode: raw.mode } : { kind: "unknown" };
+    case "tools":
+      return {
+        kind: "tools",
+        ...(typeof raw.group === "string" && raw.group ? { group: raw.group } : {}),
+        allow: names(raw.allow),
+        deny: names(raw.deny),
+      };
+    case "workspaces":
+      return { kind: "workspaces", share: names(raw.share), unshare: names(raw.unshare) };
+    case "sandbox-admin":
+      return { kind: "sandbox-admin", enabled: raw.enabled === true };
+    default:
+      return { kind: "unknown" };
+  }
+}
+
+/** Re-renders at the given instants and at no other time, and says what the time is. */
+function useNowAt(instants: ReadonlyArray<number | undefined>): number {
+  const [now, setNow] = useState(() => Date.now());
+  const next = instants
+    .filter((at): at is number => at !== undefined && at > now)
+    .reduce<number | undefined>((soonest, at) => (soonest === undefined || at < soonest ? at : soonest), undefined);
+  useEffect(() => {
+    if (next === undefined) return;
+    const timer = window.setTimeout(() => setNow(Math.max(Date.now(), next)), Math.max(0, next - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [next]);
+  return now;
+}
+
+function ChangeIcon({ change }: { change: Change }) {
+  if (change.kind === "mode") {
+    return <PermissionModeIcon mode={change.mode} />;
+  }
+  const Icon: LucideIcon =
+    change.kind === "tools" ? Wrench : change.kind === "workspaces" ? FolderOpen : change.kind === "sandbox-admin" ? KeyRound : Shield;
+  return <Icon aria-hidden className="h-4 w-4 shrink-0" />;
+}
+
+function NameChips({ items, sign, attribute }: { items: string[]; sign: "+" | "−"; attribute: string }) {
+  return (
+    <>
+      {items.map((item) => (
+        <span
+          key={`${sign}${item}`}
+          {...{ [attribute]: item }}
+          className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-foreground/75"
+        >
+          {sign} {item}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** What the request changes, drawn: the mode's badge, or the names it adds and takes away. */
+function ChangeDetail({ change }: { change: Change }) {
+  if (change.kind === "mode") {
+    return (
+      <div className="mt-1.5">
+        <PermissionModeBadge mode={change.mode} variant="chip" className="text-[11px] text-foreground" />
+      </div>
+    );
+  }
+  if (change.kind === "tools" || change.kind === "workspaces") {
+    const added = change.kind === "tools" ? change.allow : change.share;
+    const removed = change.kind === "tools" ? change.deny : change.unshare;
+    const attribute = change.kind === "tools" ? "data-permission-request" : "data-permission-request-workspace";
+    return (
+      <div className="mt-1.5 flex flex-wrap gap-1">
+        <NameChips items={added} sign="+" attribute={`${attribute}-allow`} />
+        <NameChips items={removed} sign="−" attribute={`${attribute}-deny`} />
+        {change.kind === "tools" && change.group ? (
+          <span className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75">
+            Group: {change.group}
+          </span>
+        ) : null}
+      </div>
+    );
+  }
+  return null;
+}
+
+/** The approval card's button, in its size and colours. */
+function DecisionButton({
+  icon: Icon,
+  label,
+  title,
+  primary = false,
+  disabled,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  title: string;
+  primary?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+        primary
+          ? "bg-primary text-primary-foreground hover:bg-primary/90"
+          : "border border-border bg-card text-foreground hover:bg-accent",
+      )}
+    >
+      <Icon aria-hidden className="h-3 w-3" />
+      {label}
+    </button>
+  );
+}
+
+function AnsweredLine({ state, asked }: { state: "approved" | "denied" | "expired"; asked: string }) {
+  const [Icon, label, tone] =
+    state === "approved"
+      ? ([Check, "Approved", "text-[hsl(var(--status-done))]"] as const)
+      : state === "denied"
+        ? ([X, "No", "text-muted-foreground"] as const)
+        : ([Clock, "Nobody answered", "text-muted-foreground"] as const);
+  return (
+    <p
+      role="status"
+      data-permission-request-state={state}
+      className="my-1.5 flex items-center gap-1.5 text-xs text-muted-foreground"
+    >
+      <Icon aria-hidden className={cn("h-3.5 w-3.5 shrink-0", tone)} />
+      <span className="min-w-0 truncate">
+        <span className="font-medium text-foreground/80">{label}:</span> {asked}
+      </span>
+    </p>
+  );
+}
+
+export function PermissionRequestNoticeCard({ system }: { system: { data?: Record<string, unknown> } }) {
+  const gateway = useGateway();
+  const data = system.data;
+  const event = text(data, "event") ?? "";
+  const requestId = text(data, "requestId") ?? "";
+  const question = text(data, "question") ?? "An agent asks for more access";
+  const asked = text(data, "asked") ?? question;
+  const reason = text(data, "reason");
+  const targetId = text(data, "targetId");
+  const targetName = text(data, "targetName") ?? targetId ?? "this agent";
+  const change = readChange(data?.change);
+  const expiresAtMs = num(data, "expiresAtMs");
+
+  const [answered, setAnswered] = useState<"approved" | "denied" | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+
+  const live = event === "requested" && answered === undefined;
+  const now = useNowAt(live && expiresAtMs !== undefined ? [expiresAtMs - EXPIRES_SOON_MS, expiresAtMs] : []);
+  const timedOut = live && expiresAtMs !== undefined && now >= expiresAtMs;
+
+  const decide = async (decision: PermissionRequestDecision) => {
+    if (!requestId || busy) return;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      await resolvePermissionRequest(gateway, requestId, decision);
+      setAnswered(decision === "approve" ? "approved" : "denied");
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : "This answer could not be saved. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (answered) {
+    return <AnsweredLine state={answered} asked={asked} />;
+  }
+  if (event === "approved" || event === "denied" || event === "expired") {
+    return <AnsweredLine state={event} asked={asked} />;
+  }
+  if (timedOut) {
+    return <AnsweredLine state="expired" asked={asked} />;
+  }
+
+  const soon = expiresAtMs !== undefined && now >= expiresAtMs - EXPIRES_SOON_MS;
+
+  return (
+    <div
+      role="group"
+      aria-label={question}
+      data-permission-request-state={busy ? "running" : "requested"}
+      className="my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs"
+    >
+      <div className="flex items-start gap-2">
+        <span className="mt-0.5 flex shrink-0 items-center text-muted-foreground">
+          <ChangeIcon change={change} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground">{question}</p>
+          {reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
+          <ChangeDetail change={change} />
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <DecisionButton
+              icon={Check}
+              label="Approve"
+              title="Make this change now"
+              primary
+              disabled={busy}
+              onClick={() => void decide("approve")}
+            />
+            <DecisionButton
+              icon={X}
+              label="No"
+              title="Change nothing"
+              disabled={busy}
+              onClick={() => void decide("deny")}
+            />
+            {soon ? (
+              <span className="ml-auto text-[11px] text-muted-foreground" data-permission-request-expires-soon>
+                Expires soon
+              </span>
+            ) : null}
+          </div>
+          {failure ? (
+            <p role="alert" className="mt-1 text-[11px] text-destructive">
+              {failure}
+            </p>
+          ) : null}
+          {targetId ? (
+            <Link
+              to={permissionTabPath(targetId)}
+              data-permission-request-permissions-link
+              className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <Shield aria-hidden className="h-3.5 w-3.5" />
+              Change what {targetName} can run
+              <ArrowRight aria-hidden className="h-3 w-3" />
+            </Link>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

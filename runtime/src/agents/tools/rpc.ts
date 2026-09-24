@@ -223,6 +223,55 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
   ctx.respond(true, { agentId, stored, resolved });
 }
 
+// ── an approved permission request ───────────────────────────────────
+
+/**
+ * An approved permission request's tool change (planning/exec-approvals/
+ * agent-permission-modes.md, section 9), applied as the Tools tab's save is:
+ * the stored override, widened by `allow` and narrowed by `deny`, then
+ * reconciled through the one resolution path. No agent tool reaches this; the
+ * operator's approval does. Throws, with words for the operator, when the
+ * agent cannot take the change, and then nothing is written.
+ */
+export async function applyAgentToolRequest(
+  agentId: string,
+  change: { group?: string; allow: readonly string[]; deny: readonly string[] },
+  logger: Logger,
+): Promise<ResolvedToolConfig> {
+  if (agentId === ENGRAM_AGENT_ID) {
+    throw new Error("Engram's tools are fixed.");
+  }
+  const entry = await readAgentEntry(agentId);
+  if (!entry) {
+    throw new Error(`There is no agent "${agentId}".`);
+  }
+  if (isActiveSandboxMode(entry.sandbox)) {
+    throw new Error(`${agentId} is sandboxed: its tools are fixed by its jail.`);
+  }
+  const stored = getAgentToolConfig(agentId);
+  const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
+  if (!stored && isRetainedAgentToolPolicy(currentTools, agentId, false)) {
+    throw new Error(`${agentId} has a custom restricted tool policy. Change it on its Tools tab.`);
+  }
+  const group = change.group ?? stored?.group ?? inferGroupFromConfig(currentTools);
+  if (!isKnownGroup(group)) {
+    throw new Error(`There is no tool group "${group}".`);
+  }
+  const allow = new Set(change.allow);
+  const deny = new Set(change.deny);
+  await setAgentToolConfig(agentId, {
+    group,
+    alsoAllow: [...(stored?.alsoAllow ?? []), ...allow].filter((tool) => !deny.has(tool)),
+    deny: [...(stored?.deny ?? []), ...deny].filter((tool) => !allow.has(tool)),
+  });
+  return await reconcileAgentTools(agentId, logger);
+}
+
+/** Whether a tool name is one this instance knows: a core tool or a registered one. */
+export function isKnownToolName(name: string): boolean {
+  return isKnownCoreToolId(name) || listTools().some((tool) => tool.name === name);
+}
+
 // ── agent.tools.catalogue ────────────────────────────────────────────
 
 /**
@@ -558,7 +607,7 @@ async function readAgentEntries(): Promise<Array<Record<string, any>>> {
   }
 }
 
-async function readAgentEntry(agentId: string): Promise<Record<string, any> | null> {
+export async function readAgentEntry(agentId: string): Promise<Record<string, any> | null> {
   return (await readAgentEntries()).find((a: any) => a.id === agentId) ?? null;
 }
 

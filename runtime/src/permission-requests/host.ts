@@ -1,0 +1,134 @@
+/**
+ * The gateway's side of permission requests (planning/exec-approvals/
+ * agent-permission-modes.md, section 9): who an agent is, what can be asked
+ * for, how an approved change is applied, where the card and the answer go,
+ * and the bell. Installed at boot with `configurePermissionRequests`; the
+ * lifecycle itself is in `./registry.ts`.
+ *
+ * Each change is applied by the owner of what it changes, through the same
+ * path the operator's own controls use: a mode is the agent's entry in the
+ * approvals file (the Permissions tab), tools are the stored override and its
+ * reconcile (the Tools tab), shares are the sandbox share rows, and admin
+ * rights are the sandbox-agent tool's sudoers rule.
+ */
+
+import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
+import { getAgentOwner } from "../agents/sandbox/ownership.js";
+import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
+import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
+import { isKnownGroup } from "../agents/tools/policy/agent-groups.js";
+import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
+import type { PermissionRequestChange } from "../canon/permission-requests.js";
+import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
+import { loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
+import { workspaceGet } from "../workspaces/manager.js";
+import {
+  PERMISSION_REQUEST_ENTRY_TYPE,
+  type PermissionRequestAgent,
+  type PermissionRequestHost,
+  type PermissionRequestRecord,
+} from "./registry.js";
+
+type Log = { info: (message: string) => void; warn: (message: string) => void };
+
+export type PermissionRequestHostDeps = {
+  /** `appendSystemEntryInSessionLane`: a passive transcript entry. */
+  appendSystemEntry: (params: Parameters<PermissionRequestHost["appendPassive"]>[0]) => Promise<unknown>;
+  /** `deliverSystemSessionInput`: a system turn into the chat. */
+  deliverSystemSessionInput: (params: Parameters<PermissionRequestHost["deliverTurn"]>[0]) => Promise<unknown>;
+  log: Log;
+};
+
+function bellKey(record: PermissionRequestRecord): string {
+  return `${PERMISSION_REQUEST_ENTRY_TYPE}:${record.id}`;
+}
+
+/** The agent's own mode in the approvals file; everything else in the file is kept. */
+function setAgentMode(agentId: string, mode: string): void {
+  const file = loadExecApprovals();
+  const agents = { ...file.agents };
+  agents[agentId] = { ...agents[agentId], mode: mode as never };
+  saveExecApprovals({ ...file, agents });
+}
+
+async function checkChange(_target: PermissionRequestAgent, change: PermissionRequestChange): Promise<string | null> {
+  if (change.kind === "tools") {
+    const unknown = [...change.allow, ...change.deny].find((tool) => !isKnownToolName(tool));
+    if (unknown) {
+      return `there is no tool "${unknown}"; check the name with tools_search`;
+    }
+    if (change.group !== undefined && !isKnownGroup(change.group)) {
+      return `there is no tool group "${change.group}"`;
+    }
+  }
+  if (change.kind === "workspaces") {
+    for (const workspaceId of change.share) {
+      const workspace = await workspaceGet(workspaceId);
+      if (!workspace?.localPath) {
+        return `there is no workspace "${workspaceId}"`;
+      }
+    }
+  }
+  return null;
+}
+
+export function createPermissionRequestHost(deps: PermissionRequestHostDeps): PermissionRequestHost {
+  return {
+    describeAgent: async (agentId) => {
+      const entry = await readAgentEntry(agentId);
+      if (!entry) {
+        return null;
+      }
+      const identityName = typeof entry.identity?.name === "string" ? entry.identity.name.trim() : "";
+      const name = typeof entry.name === "string" ? entry.name.trim() : "";
+      return {
+        id: agentId,
+        name: identityName || name || agentId,
+        sandboxed: isActiveSandboxMode(entry.sandbox),
+        // An agent nobody was named for is main's to configure, by convention.
+        ownerId: getAgentOwner(agentId) ?? "main",
+      };
+    },
+    checkChange,
+    apply: async (record) => {
+      const change = record.change;
+      switch (change.kind) {
+        case "mode":
+          setAgentMode(record.targetId, change.mode);
+          return;
+        case "tools":
+          await applyAgentToolRequest(
+            record.targetId,
+            { ...(change.group ? { group: change.group } : {}), allow: change.allow, deny: change.deny },
+            deps.log,
+          );
+          return;
+        case "workspaces":
+          await applyWorkspaceShares({
+            agentId: record.targetId,
+            share: change.share,
+            unshare: change.unshare,
+            sharedBy: record.requesterId,
+          });
+          return;
+        case "sandbox-admin":
+          await setSandboxAdminRights(record.targetId, change.enabled);
+          return;
+      }
+    },
+    appendPassive: async (params) => await deps.appendSystemEntry(params),
+    deliverTurn: async (params) => await deps.deliverSystemSessionInput(params),
+    ringBell: async (record) =>
+      await askOperator({
+        question: record.question,
+        context: [record.reason, "Answer it on the card in the chat that asked."].filter(Boolean).join("\n\n"),
+        source: { kind: "agent", agentId: record.requesterId, sessionKey: record.sessionKey },
+        urgency: "normal",
+        expectReply: false,
+        dedupeKey: bellKey(record),
+      }),
+    clearBell: async (record) =>
+      await cancelOperatorRequestByDedupeKey({ dedupeKey: bellKey(record), reason: "answered on the card" }),
+    log: deps.log,
+  };
+}

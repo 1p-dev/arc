@@ -39,6 +39,20 @@ export type AgentForgeDeps = {
 // `deps` is REQUIRED: without the refresh a forged agent's pack skills stay
 // invisible to the UI until a restart, and nothing errors. Optional here
 // would make that easy to forget at a registration site.
+/**
+ * A sandboxed template stays sandboxed when an agent forges it
+ * (planning/exec-approvals/agent-permission-modes.md, section 9): taking the
+ * sandbox away would give the new agent this computer, which is the
+ * operator's to give. The operator can still make it from the Forge page.
+ */
+function sandboxedTemplateRefusal(name: string) {
+  return toolText({
+    created: false,
+    error: "template_is_sandboxed",
+    message: `The template for '${name}' is sandboxed, and an agent cannot make it without its sandbox: that would give it this computer. Forge it sandboxed, or ask the operator to make it unsandboxed from the Forge page.`,
+  });
+}
+
 export function createAgentForgeTool(sessionKey: string | undefined, deps: AgentForgeDeps) {
   return {
     name: "agent_forge",
@@ -123,6 +137,9 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         if (!spec.owner) {
           spec.owner = tmpl.owner;
         }
+        if (tmpl.sandbox === true && p.sandbox === false) {
+          return sandboxedTemplateRefusal(name);
+        }
         if (p.sandbox === undefined && tmpl.sandbox !== undefined) {
           spec.sandbox = tmpl.sandbox;
         }
@@ -172,6 +189,9 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         }
         if (!spec.owner) {
           spec.owner = tmpl.owner;
+        }
+        if (tmpl.sandbox === true && p.sandbox === false) {
+          return sandboxedTemplateRefusal(name);
         }
         if (p.sandbox === undefined && tmpl.sandbox !== undefined) {
           spec.sandbox = tmpl.sandbox;

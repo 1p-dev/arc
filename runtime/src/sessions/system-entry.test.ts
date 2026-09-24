@@ -116,6 +116,18 @@ describe("normalizeSystemEntryMeta", () => {
     });
   });
 
+  it("accepts a permission request's card and its answer", () => {
+    expect(SYSTEM_ENTRY_TYPE_VALUES).toContain("permission-request");
+    expect(
+      normalizeSystemEntryMeta({
+        type: "permission-request",
+        severity: "info",
+        rollupKey: "permission-request:req-1",
+        data: { source: "permission-request", event: "requested", requestId: "req-1", cardOnly: true },
+      }),
+    ).toMatchObject({ type: "permission-request", severity: "info" });
+  });
+
   it("accepts the bounded compaction warning metadata", () => {
     expect(SYSTEM_ENTRY_TYPE_VALUES).toContain("compaction-warning");
     expect(

@@ -16,7 +16,9 @@ import { resolveEasyConfigPath } from "../../../canon/paths.js";
  */
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import { workspaceGet } from "../../../workspaces/manager.js";
-import { insertShare, deleteShare, getShare, listSharesForAgent } from "../../../workspaces/sandbox.js";
+import { deleteShare, getShare, listSharesForAgent } from "../../../workspaces/sandbox.js";
+import { askForAccess } from "../../tools/permission-request-tool.js";
+import type { OperatorDeviceTurn } from "../../tools/policy/operator-devices.js";
 import { assertOwnerOrThrow } from "../ownership.js";
 import { isActiveSandboxMode } from "../sandboxed-agents.js";
 
@@ -67,12 +69,15 @@ const ACCESS_HINT =
 
 // ── sandbox_workspace_share ──────────────────────────────────────────
 
-export function createSandboxWorkspaceShareTool(callerAgentId: string) {
+export function createSandboxWorkspaceShareTool(
+  callerAgentId: string,
+  ask: { sessionKey?: string; operatorDeviceTurn?: OperatorDeviceTurn; reason?: string } = {},
+) {
   return {
     name: "sandbox_workspace_share",
     label: "Share workspace with sandboxed agent",
     description:
-      "Grant a sandboxed agent read access to a named workspace. Creates an access-grant row; the agent then reads the workspace's files host-side via its sandbox_search_get_file tool (no mounts, nothing copied). Owner-only (you must be the owner of the target agent). Reversible via sandbox_workspace_unshare.",
+      "Ask the operator to give a sandboxed agent read access to a named workspace: a share is access to their files, so they answer on a card in this chat and you are told the answer. Once approved the agent reads the workspace's files host-side via its sandbox_search_get_file tool (no mounts, nothing copied). Owner-only (you must be the owner of the target agent). Taken away at once with sandbox_workspace_unshare.",
     parameters: {
       type: "object",
       required: ["agentId", "workspaceId"],
@@ -143,19 +148,28 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
         });
       }
 
-      const share = insertShare({
-        agentId,
-        workspaceId: wsKey,
-        sharedBy: callerAgentId,
+      // Agents never give access themselves (planning/exec-approvals/
+      // agent-permission-modes.md, section 9): the operator approves the share
+      // on a card, and it is made then.
+      const asked = await askForAccess({
+        requesterId: callerAgentId,
+        targetId: agentId,
+        change: { kind: "workspaces", share: [wsKey] },
+        reason: ask.reason ?? `so ${agentId} can read the ${workspace.slug ?? wsKey} workspace`,
+        sessionKey: ask.sessionKey,
+        operatorDeviceTurn: ask.operatorDeviceTurn,
       });
-
+      if (!asked.ok) {
+        return err("not_asked", asked.message);
+      }
       return ok({
-        share,
-        created: true,
+        requested: true,
+        created: false,
+        requestId: asked.requestId,
         workspace_root_exists: rootExists,
         message: rootExists
-          ? `workspace '${workspace.slug}' granted read-only to '${agentId}'. ${ACCESS_HINT}`
-          : `grant created, but workspace '${workspace.slug}' has NO files on disk yet (${workspace.localPath}) -- the agent will see an empty listing until content exists.`,
+          ? asked.message
+          : `${asked.message} Note: workspace '${workspace.slug}' has NO files on disk yet (${workspace.localPath}).`,
       });
     },
   };

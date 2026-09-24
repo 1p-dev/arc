@@ -1,0 +1,146 @@
+/**
+ * permission_request: how an agent gets more access, for itself or for
+ * another agent (planning/exec-approvals/agent-permission-modes.md, section 9).
+ *
+ * Agents never change permissions themselves. This tool asks: the operator
+ * sees a card in this chat ("Nova asks to let Helper use Everything"), and the
+ * agent is told the answer as a turn of its own. A sandboxed agent is
+ * configured the same way, by its owner asking on its behalf.
+ *
+ * Only the operator's own chats may ask, decided by the facts that decide who
+ * may reach the operator's paired computer (`policy/operator-devices.ts`): a
+ * chat somebody else started, a stranger on a channel or a caller on the phone
+ * could otherwise talk an agent into asking the operator for Everything.
+ */
+
+import { Type } from "@sinclair/typebox";
+import { PERMISSION_MODES } from "../../canon/exec-permission-modes.js";
+import { PERMISSION_REQUEST_KINDS, PERMISSION_REQUEST_PENDING_TEXT } from "../../canon/permission-requests.js";
+import { raisePermissionRequest } from "../../permission-requests/registry.js";
+import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import type { AnyAgentTool } from "./common.js";
+import {
+  describeOperatorDeviceDenial,
+  resolveOperatorDeviceDenial,
+  type OperatorDeviceTurn,
+} from "./policy/operator-devices.js";
+
+export const PERMISSION_REQUEST_TOOL_NAME = "permission_request";
+
+function text(value: string, details: Record<string, unknown>) {
+  return { content: [{ type: "text" as const, text: value }], details };
+}
+
+export type AskForAccessResult =
+  | { ok: true; message: string; requestId: string; question: string; alreadyAsked: boolean }
+  | { ok: false; message: string; denial?: string };
+
+/**
+ * Ask the operator for access on an agent's behalf: the one path every tool
+ * that used to grant access itself now takes (`permission_request`, and the
+ * sandbox tools' shares). Refused, and nothing asked, from a chat that is not
+ * the operator's.
+ */
+export async function askForAccess(params: {
+  requesterId: string;
+  targetId?: string;
+  change: unknown;
+  reason: string;
+  sessionKey?: string;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+}): Promise<AskForAccessResult> {
+  const denial = resolveOperatorDeviceDenial(
+    params.operatorDeviceTurn ?? { sessionKey: params.sessionKey, agentId: params.requesterId },
+  );
+  if (denial) {
+    return {
+      ok: false,
+      denial,
+      message: `Refused: access can be asked for only from the operator's own chats, and ${describeOperatorDeviceDenial(denial)}. Nothing was asked. Tell the person to ask the operator.`,
+    };
+  }
+  const raised = await raisePermissionRequest({
+    requesterId: params.requesterId,
+    targetId: params.targetId,
+    change: params.change,
+    reason: params.reason,
+    sessionKey: params.sessionKey,
+  });
+  if (!raised.ok) {
+    return { ok: false, message: `Refused: ${raised.reason}. Nothing was asked.` };
+  }
+  return {
+    ok: true,
+    message: PERMISSION_REQUEST_PENDING_TEXT,
+    requestId: raised.record.id,
+    question: raised.record.question,
+    alreadyAsked: raised.deduplicated,
+  };
+}
+
+const PermissionRequestToolSchema = Type.Object({
+  agentId: Type.Optional(
+    Type.String({ description: "The agent the access is for. Leave it out to ask for yourself." }),
+  ),
+  kind: stringEnum(PERMISSION_REQUEST_KINDS, {
+    description:
+      "mode: a permission mode. tools: tools to allow or deny. workspaces: named workspaces a sandboxed agent may read. sandbox-admin: a sandboxed agent's admin rights over other sandboxes.",
+  }),
+  mode: optionalStringEnum(PERMISSION_MODES, {
+    description:
+      "kind=mode: conservative asks before any new program, most-things runs everyday tools, everything runs anything.",
+  }),
+  allow: Type.Optional(Type.Array(Type.String(), { description: "kind=tools: tool names to allow." })),
+  deny: Type.Optional(Type.Array(Type.String(), { description: "kind=tools: tool names to take away." })),
+  group: Type.Optional(Type.String({ description: "kind=tools: a tool group to move the agent to." })),
+  share: Type.Optional(Type.Array(Type.String(), { description: "kind=workspaces: workspace ids to share." })),
+  unshare: Type.Optional(Type.Array(Type.String(), { description: "kind=workspaces: workspace ids to stop sharing." })),
+  enabled: Type.Optional(
+    Type.Boolean({ description: "kind=sandbox-admin: true to give admin rights, false to take them away." }),
+  ),
+  reason: Type.String({ description: "Why the access is needed, in one sentence the operator reads on the card." }),
+});
+
+export function createPermissionRequestTool(options: {
+  agentId?: string;
+  sessionKey?: string;
+  operatorDeviceTurn: OperatorDeviceTurn;
+}): AnyAgentTool {
+  return {
+    name: PERMISSION_REQUEST_TOOL_NAME,
+    label: "Ask for access",
+    description:
+      "Ask the operator for more access, for yourself or for another agent: a permission mode (what it may run on this computer), tools, or for a sandboxed agent you own, workspaces shared with it or admin rights. Agents never change permissions themselves: the operator answers on a card in this chat and you are told the answer, so do not ask them about it again. Ask only for what the task needs, and say why in one sentence.",
+    parameters: PermissionRequestToolSchema,
+    execute: async (_toolCallId, args) => {
+      const params = (args ?? {}) as Record<string, unknown>;
+      const requesterId = options.agentId?.trim();
+      if (!requesterId) {
+        return text("Refused: this chat has no agent to ask for.", { status: "refused" });
+      }
+      const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+      const denial = resolveOperatorDeviceDenial(options.operatorDeviceTurn);
+      if (!reason && !denial) {
+        return text("Refused: give a reason, one sentence the operator reads on the card.", { status: "refused" });
+      }
+      const { agentId, reason: _reason, ...change } = params;
+      const asked = await askForAccess({
+        requesterId,
+        targetId: typeof agentId === "string" ? agentId : undefined,
+        change,
+        reason,
+        sessionKey: options.sessionKey,
+        operatorDeviceTurn: options.operatorDeviceTurn,
+      });
+      if (!asked.ok) {
+        return text(asked.message, { status: "refused", ...(asked.denial ? { denial: asked.denial } : {}) });
+      }
+      return text(asked.message, {
+        status: "pending",
+        requestId: asked.requestId,
+        question: asked.question,
+        ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+      });
+    },
+  };
+}

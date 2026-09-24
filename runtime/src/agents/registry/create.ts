@@ -206,6 +206,24 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         ownerAgentId?: string;
       };
 
+      // Admin rights over other sandboxes are the operator's to give
+      // (planning/exec-approvals/agent-permission-modes.md, section 9): the
+      // agent is made without them, and they are asked for once it exists.
+      if (admin) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "admin_needs_a_request",
+                message:
+                  "Admin rights are the operator's to give. Create the agent without admin, then ask for them with permission_request (kind sandbox-admin, agentId set to the new agent); the operator answers on a card.",
+              }),
+            },
+          ],
+        };
+      }
+
       let projectIds: string[];
       try {
         // The new agent lands in the Project of the chat that asked for it;

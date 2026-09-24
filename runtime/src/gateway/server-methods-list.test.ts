@@ -278,6 +278,10 @@ const ADVERTISED = [
   "operator.respondToRequest",
   "operator.setConfig",
   "operator.testChannel",
+  // An agent asks for more access and the operator answers on a card
+  // (planning/exec-approvals/agent-permission-modes.md, section 9).
+  "permission.request.list",
+  "permission.request.resolve",
   "poll",
   "project.avatar.icons.search",
   "project.avatar.set",

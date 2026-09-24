@@ -82,6 +82,8 @@ const BASE_METHODS = [
   "exec.approval.request",
   "exec.approval.waitDecision",
   "exec.approval.resolve",
+  "permission.request.list",
+  "permission.request.resolve",
   "wizard.start",
   "wizard.next",
   "wizard.cancel",

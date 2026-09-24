@@ -863,7 +863,7 @@ export const AgentCreateInput = {
     admin: {
       type: "boolean",
       description:
-        "Only valid with sandbox=true. Grants the sandboxed agent a narrow sudoers rule to run `/usr/local/bin/sandbox-agent` so it can manage other sandboxes (Mai, coordinator). Defaults to false.",
+        "Not accepted: admin rights are the operator's to give. Create the agent without them and ask with permission_request (kind sandbox-admin).",
     },
     emoji: {
       type: "string",

@@ -429,7 +429,12 @@ export function installCoreAgentTools(): void {
   api.registerTool((_ctx: any) => createProvidersTool());
 
   // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---
-  api.registerTool((ctx: any) => createSandboxWorkspaceShareTool(ctx.agentId));
+  api.registerTool((ctx: any) =>
+    createSandboxWorkspaceShareTool(ctx.agentId, {
+      sessionKey: ctx.sessionKey,
+      operatorDeviceTurn: ctx.operatorDeviceTurn,
+    }),
+  );
   api.registerTool((ctx: any) => createSandboxWorkspaceUnshareTool(ctx.agentId));
   api.registerTool((_ctx: any) => createSandboxWorkspaceListTool());
 
@@ -442,7 +447,12 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createSuggestionRecordTool(ctx.agentId, ctx.workspaceDir, ctx.config));
 
   // --- Sandbox agent editor (owner-only wrapper over group / skills / prompt / knowledge / shares) ---
-  api.registerTool((ctx: any) => createSandboxAgentEditTool(ctx.agentId, ctx.config));
+  api.registerTool((ctx: any) =>
+    createSandboxAgentEditTool(ctx.agentId, ctx.config, {
+      sessionKey: ctx.sessionKey,
+      operatorDeviceTurn: ctx.operatorDeviceTurn,
+    }),
+  );
 
   // --- Dynamic tool authoring (main-only; sandboxed agents never see these) ---
   {

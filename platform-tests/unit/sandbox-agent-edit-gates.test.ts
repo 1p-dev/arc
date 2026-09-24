@@ -123,21 +123,22 @@ describe("the sandbox_agent_edit refusals", () => {
     expect(gates.resolveWorkspace).not.toHaveBeenCalled();
   });
 
-  it("refuses an unknown tool group without writing anything", async () => {
-    gates.isKnownGroup.mockReturnValue(false);
-    const result = await run({ agentId: "jailbot", edits: { group: "nonsense", roleMd: "x" } });
-    expect(result).toMatchObject({ error: "invalid_group" });
-    // The tool config is step 1 and it bailed, so the ROLE.md write in step 2
-    // must not have happened either.
+  // A sandboxed agent's tools are pinned by its jail, so a tool edit here was
+  // stored and never used; and agents never change permissions
+  // (planning/exec-approvals/agent-permission-modes.md, section 9). It is
+  // refused before anything else is written.
+  it("refuses any tool change, before writing anything", async () => {
+    for (const edits of [
+      { group: "nonsense", roleMd: "x" },
+      { alsoAllow: ["read_file"], roleMd: "x" },
+      { deny: ["read"], roleMd: "x" },
+      { clearToolOverride: true, roleMd: "x" },
+    ]) {
+      const result = await run({ agentId: "jailbot", edits });
+      expect(result, JSON.stringify(edits)).toMatchObject({ error: "tools_fixed" });
+    }
+    expect(gates.setToolConfig).not.toHaveBeenCalled();
     expect(fs.existsSync(path.join(workspace, "ROLE.md"))).toBe(false);
-  });
-
-  it("defaults the group to support when only allow/deny are given", async () => {
-    await run({ agentId: "jailbot", edits: { alsoAllow: ["read_file"] } });
-    expect(gates.setToolConfig).toHaveBeenCalledWith(
-      "jailbot",
-      expect.objectContaining({ group: "support", alsoAllow: ["read_file"], deny: [] }),
-    );
   });
 });
 
