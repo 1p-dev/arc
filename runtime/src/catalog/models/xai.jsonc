@@ -226,4 +226,151 @@
   },
   "removed": [],
   "disabled": [],
+  // xAI's voice models (kind blocks), read 2026-09-24 from docs.x.ai/developers: model-capabilities/audio (voice,
+  // speech-to-speech, text-to-speech, speech-to-text), rest-api-reference/inference/voice and its realtime schema
+  // (/voice-realtime.ws.json), pricing, models and release-notes; and the x.ai/news posts. They take an xAI API key
+  // (Authorization: Bearer); the docs name no other credential for them.
+  //
+  // The voices, one roster for speech and live calls: "The same roster of voices works across the Speech to Speech
+  // API and Text to Speech API", "Voice IDs are case-insensitive", "eve is the default" (text-to-speech page; its
+  // voice table, read from the page itself, lists these 28). GET /v1/tts/voices lists them live; an account's custom
+  // voices (POST /v1/custom-voices) are its own and are not listed here.
+  "speech": {
+    "models": [
+      // "Model name: grok-tts" (models/grok-tts), but POST /v1/tts takes no model parameter: text (at most 60,000
+      // characters), voice_id, language (required: a BCP-47 code or auto) and output_format (mp3 at 24 kHz and 128
+      // kbps by default, wav, pcm, mulaw or alaw). Also a streaming socket, wss://api.x.ai/v1/tts. "Text to Speech |
+      // $15.00 / 1M chars" (pricing). Expressive delivery is speech tags in the text, inline ([pause], [laugh],
+      // [sigh]) and wrapping (<whisper>...</whisper>, <slow>), not ElevenLabs v3's; there is no instructions
+      // parameter. Generally available in March 2026 (release notes; no day given). xAI's only speech model, so the
+      // default for both jobs.
+      {
+        "id": "grok-tts",
+        "name": "Grok TTS",
+        "defaultFor": ["speech", "narration"],
+        "voices": [
+          "carina",
+          "zagan",
+          "helix",
+          "orion",
+          "luna",
+          "iris",
+          "altair",
+          "zenith",
+          "perseus",
+          "helios",
+          "lux",
+          "kepler",
+          "rigel",
+          "cosmo",
+          "celeste",
+          "ursa",
+          "sirius",
+          "lumen",
+          "castor",
+          "naksh",
+          "atlas",
+          "aurora",
+          "liora",
+          "ara",
+          "eve",
+          "leo",
+          "rex",
+          "sal",
+        ],
+        "price": { "perMillionCharacters": 15 },
+        "tagline": "Expressive speech with inline speech tags",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+  "transcription": {
+    "models": [
+      // "grok-voice-transcribe-2.0 | Our best transcription model. Default when model is omitted" (speech-to-text
+      // page; the September 2026 release note says 1.0 is the default, and the voice overview and API reference say
+      // 2.0). Files: POST /v1/stt, multipart, the file last, at most 500 MB. Streaming: wss://api.x.ai/v1/stt, raw
+      // audio as binary frames and transcript.partial / transcript.done events, xAI's own protocol, not OpenAI's
+      // Realtime transcription session. "Speech to Text | $0.10 / hr (REST), $0.20 / hr (Streaming)" (pricing), with
+      // no split by model; the row carries the streaming rate, a live call's. Released in September 2026 (release
+      // notes; no day given).
+      {
+        "id": "grok-voice-transcribe-2.0",
+        "name": "Grok Voice Transcribe 2.0",
+        "defaultFor": ["transcription", "realtime-transcription"],
+        "realtime": true,
+        "price": { "perHour": 0.2 },
+        "tagline": "Files and live calls, 25 languages",
+      },
+    ],
+    "superseded": {
+      // "grok-voice-transcribe-1.0 | Original model. Pin this slug to keep it" (speech-to-text page): still served,
+      // at the same price as 2.0 (pricing has one Speech to Text rate), and 2.0 is xAI's "best transcription model".
+      "grok-voice-transcribe-1.0": "grok-voice-transcribe-2.0",
+    },
+    "removed": [],
+    "disabled": [],
+  },
+  // Speech to speech for live calls. wss://api.x.ai/v1/realtime?model=<id>, which "is compatible with the OpenAI
+  // Realtime API" (speech-to-speech page), with differences: research/l8-live-voice.md in the model catalogue round,
+  // and the voice-bot's reader contract.
+  "realtime": {
+    "models": [
+      // "grok-voice-latest | Alias for grok-voice-think-fast-2.0", "grok-voice-think-fast-2.0 | Flagship voice model";
+      // the realtime schema's model enum holds only these two. "Pin to a versioned model name in production for
+      // stability" (speech-to-speech page), so the row is the versioned id and the alias is an other id, moved in
+      // the same revision when xAI moves it. "Speech to Speech (grok-voice-think-fast-2.0) | $0.08 / min ($4.80 /
+      // hr) audio" (pricing); the same line's "$0.004 / text input" gives no unit, so it is not carried. Reasoning
+      // effort is "high" (the default) or "none". Released 29 Jul 2026 (x.ai/news/grok-voice-think-fast-2).
+      {
+        "id": "grok-voice-think-fast-2.0",
+        "name": "Grok Voice Think Fast 2.0",
+        "otherIds": ["grok-voice-latest"],
+        "defaultFor": ["realtime-voice"],
+        "voices": [
+          "carina",
+          "zagan",
+          "helix",
+          "orion",
+          "luna",
+          "iris",
+          "altair",
+          "zenith",
+          "perseus",
+          "helios",
+          "lux",
+          "kepler",
+          "rigel",
+          "cosmo",
+          "celeste",
+          "ursa",
+          "sirius",
+          "lumen",
+          "castor",
+          "naksh",
+          "atlas",
+          "aurora",
+          "liora",
+          "ara",
+          "eve",
+          "leo",
+          "rex",
+          "sal",
+        ],
+        "price": { "perMinute": 0.08 },
+        "releasedAt": "2026-07-29",
+        "tagline": "Grok live voice, reasoning while it speaks",
+      },
+    ],
+    "superseded": {
+      // Released 23 Apr 2026 (x.ai/news/grok-voice-think-fast-1). "On August 5, 2026, grok-voice-latest will move
+      // from grok-voice-think-fast-1.0 to grok-voice-think-fast-2.0" (x.ai/news/grok-voice-think-fast-2), and the
+      // docs no longer list it: its model page answers 404 and the realtime schema's model enum omits it. Its price
+      // was not published on any page read; 2.0 is $0.08 a minute.
+      "grok-voice-think-fast-1.0": "grok-voice-think-fast-2.0",
+    },
+    "removed": [],
+    "disabled": [],
+  },
 }

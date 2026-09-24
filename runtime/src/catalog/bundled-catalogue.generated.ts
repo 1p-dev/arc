@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 137,
+  "revision": 138,
   "news": "## Live voice on OpenAI moves to GPT Realtime 2.1\\n\\nFull Realtime calls on OpenAI now run on GPT Realtime 2.1, OpenAI's replacement for gpt-realtime, which OpenAI retires on 20 January 2027. Audio costs the same, and a call can run about four times as long before its context fills. GPT Realtime 2.1 mini is also available, at about a third of the price. Agents set to the older models move across on their own.",
   "newsHistory": [
     {
@@ -49,8 +49,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "8fcb3e21776b126c9b9e3ec80be271b08a82717ebdf4a4df3611b83062fd06c0",
-      "url": "xai.8fcb3e21776b126c.json"
+      "sha256": "8f23f3db3dbd625642c1b61436986d2d5a3dc9f9acb0a66f7daf2377b5d84093",
+      "url": "xai.8f23f3db3dbd6256.json"
     },
     {
       "id": "google",
@@ -1447,7 +1447,132 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "grok-4-1-fast": "grok-4.20-0309-reasoning"
   },
   "removed": [],
-  "disabled": []
+  "disabled": [],
+  "speech": {
+    "models": [
+      {
+        "id": "grok-tts",
+        "name": "Grok TTS",
+        "defaultFor": [
+          "speech",
+          "narration"
+        ],
+        "voices": [
+          "carina",
+          "zagan",
+          "helix",
+          "orion",
+          "luna",
+          "iris",
+          "altair",
+          "zenith",
+          "perseus",
+          "helios",
+          "lux",
+          "kepler",
+          "rigel",
+          "cosmo",
+          "celeste",
+          "ursa",
+          "sirius",
+          "lumen",
+          "castor",
+          "naksh",
+          "atlas",
+          "aurora",
+          "liora",
+          "ara",
+          "eve",
+          "leo",
+          "rex",
+          "sal"
+        ],
+        "price": {
+          "perMillionCharacters": 15
+        },
+        "tagline": "Expressive speech with inline speech tags"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  },
+  "transcription": {
+    "models": [
+      {
+        "id": "grok-voice-transcribe-2.0",
+        "name": "Grok Voice Transcribe 2.0",
+        "defaultFor": [
+          "transcription",
+          "realtime-transcription"
+        ],
+        "realtime": true,
+        "price": {
+          "perHour": 0.2
+        },
+        "tagline": "Files and live calls, 25 languages"
+      }
+    ],
+    "superseded": {
+      "grok-voice-transcribe-1.0": "grok-voice-transcribe-2.0"
+    },
+    "removed": [],
+    "disabled": []
+  },
+  "realtime": {
+    "models": [
+      {
+        "id": "grok-voice-think-fast-2.0",
+        "name": "Grok Voice Think Fast 2.0",
+        "otherIds": [
+          "grok-voice-latest"
+        ],
+        "defaultFor": [
+          "realtime-voice"
+        ],
+        "voices": [
+          "carina",
+          "zagan",
+          "helix",
+          "orion",
+          "luna",
+          "iris",
+          "altair",
+          "zenith",
+          "perseus",
+          "helios",
+          "lux",
+          "kepler",
+          "rigel",
+          "cosmo",
+          "celeste",
+          "ursa",
+          "sirius",
+          "lumen",
+          "castor",
+          "naksh",
+          "atlas",
+          "aurora",
+          "liora",
+          "ara",
+          "eve",
+          "leo",
+          "rex",
+          "sal"
+        ],
+        "price": {
+          "perMinute": 0.08
+        },
+        "releasedAt": "2026-07-29",
+        "tagline": "Grok live voice, reasoning while it speaks"
+      }
+    ],
+    "superseded": {
+      "grok-voice-think-fast-1.0": "grok-voice-think-fast-2.0"
+    },
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
   google: `{
