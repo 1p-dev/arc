@@ -569,7 +569,7 @@ describe("a ranked search", () => {
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
         '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
         "0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.",
-        "0.66  file                    /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
+        "0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
         "0.60  tool                    transcribe                    Turn an audio file into text.",
         "0.55  job                     job:job-17                    Telegram onboarding [active]",
         "0.52  skill                   voice-notes                   Transcribe inbound voice notes.",
@@ -599,7 +599,7 @@ describe("a ranked search", () => {
       "c05 template support-desk",
       "c06 agent support-bot",
       "c07 file /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
-      "c08 file /data/memory/team-notes/decisions/telegram.md:1-30",
+      "c08 memory /data/memory/team-notes/decisions/telegram.md:1-30",
       "c09 chat chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3",
       "c10 skill voice-notes",
       "c11 tool transcribe",
@@ -661,7 +661,7 @@ describe("a ranked search", () => {
           },
           { kind: "tool", id: "telegram_send", source: "tools", probability: 0.71, shown: true },
           {
-            kind: "file",
+            kind: "memory",
             id: "/data/memory/team-notes/decisions/telegram.md:1-30",
             source: "fold:team-notes",
             probability: 0.66,
@@ -809,7 +809,7 @@ describe("a ranked search", () => {
   it("marks no tool when the attached set cannot be told", async () => {
     fakeDeps({ attachedToolNames: async () => null });
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
-    expect(out).toContain("0.71  tool   telegram_send ");
+    expect(out).toContain("0.71  tool    telegram_send ");
     expect(out).not.toContain("needs tools_load");
   });
 });

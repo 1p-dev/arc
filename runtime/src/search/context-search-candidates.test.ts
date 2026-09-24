@@ -359,6 +359,37 @@ describe("one builder per kind", () => {
     expect(c.label).toBe("");
   });
 
+  it("Fold hit from a Memory Space is a memory note", () => {
+    const built = buildCandidates(
+      [
+        hit({
+          provider: "fold:team-notes",
+          path: "decisions/telegram.md:1-30",
+          filePath: "decisions/telegram.md",
+          rank: { title: "Telegram decision", description: "One bot per tenant." },
+        }),
+      ],
+      { ...ROOTS, memorySpaceSlugs: new Set(["team-notes"]) },
+    );
+    expect(built.candidates[0]).toMatchObject({
+      kind: "memory",
+      id: "/data/memory/team-notes/decisions/telegram.md:1-30",
+      fileKey: "/data/memory/team-notes/decisions/telegram.md",
+    });
+  });
+
+  it("Fold hit from git history is a commit note", () => {
+    const c = one(
+      hit({
+        provider: "fold:easy-docs",
+        path: "[98a44f0] runtime-v4: split the gateway",
+        rank: { title: "[98a44f0] runtime-v4: split the gateway", description: "Split the gateway.", origin: "git" },
+      }),
+    );
+    expect(c.kind).toBe("commit");
+    expect(c.label).toBe("");
+  });
+
   it("Fold hit without a file is a note; with neither title nor summary it is dropped", () => {
     expect(
       one(
@@ -576,6 +607,27 @@ describe("chats", () => {
     expect(candidates[0].label).not.toContain("{");
     expect(candidates[0].text).toBe(
       '"Telegram setup" (30 Aug 2024): user: here is the image / assistant: I saved the image to your inbox',
+    );
+  });
+
+  it("leaves a raw session key out of the label: the date and the matched text say more", () => {
+    const key = "agent:eira:subagent:a2a-7f3c2b10";
+    const row = fts(
+      "session_message",
+      {
+        session_key: key,
+        entry_id: "e-1",
+        message_role: "assistant",
+        _formatted: { body: "the <mark>Local</mark> pilot starts in Malta" },
+      },
+      "chat:eira/subagent/a2a-7f3c2b10@e-1",
+      "the Local pilot starts in Malta",
+      { sessionKey: key, sessionTitle: key, role: "assistant", entryId: "e-1", entryTs: 1725000000 },
+    );
+    expect(one(row).label).toBe('30 Aug 2024: "the Local pilot starts in Malta"');
+    // A real title stays.
+    expect(one(message("a-3", "user", "can we setup <mark>telegram</mark>", "2026-07-26T10:00:00.000Z")).label).toBe(
+      '"Telegram setup" (26 Jul 2026): "can we setup telegram"',
     );
   });
 

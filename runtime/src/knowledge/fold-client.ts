@@ -498,6 +498,8 @@ export type FoldMemory = {
 export type FoldSearchResult = {
   id: string;
   title?: string;
+  /** Where the memory came from; the search answer carries it like a memory row. */
+  source?: "file" | "agent" | "git";
   content: string;
   snippet: string;
   score: number;

@@ -31,9 +31,11 @@ export const CANDIDATE_KINDS = [
   "agent",
   "flow",
   "trigger",
+  "memory",
   "chat",
   "job",
   "task",
+  "commit",
   "file",
   "note",
 ] as const;
@@ -75,6 +77,8 @@ export type CandidateRoots = {
   foldRoots: ReadonlyMap<string, string>;
   /** Workspace id -> its local root translated into Fold's path space. */
   workspaceRoots: ReadonlyMap<string, string>;
+  /** Fold slugs that are Memory Spaces: their hits are memory notes. */
+  memorySpaceSlugs?: ReadonlySet<string>;
 };
 
 // ---------------------------------------------------------------------------
@@ -278,6 +282,8 @@ function namesFor(result: UnifiedResult, kind: CandidateKind, id: string): strin
   const rank = result.rank ?? {};
   switch (kind) {
     case "file":
+    case "memory":
+    case "commit":
     case "note": {
       const path = result.filePath ?? rank.workspacePath;
       return namesOf(rank.title, path ? pathTail(path) : undefined);
@@ -481,7 +487,16 @@ function buildTemplate(result: UnifiedResult): Built {
 function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
   const source = sourceOf(result);
   const foldSlug = foldSlugOf(source);
-  const kind: CandidateKind = result.filePath ? "file" : "note";
+  // A commit from Fold's git source, a note in a Memory Space, else a file or
+  // a free-standing note.
+  const kind: CandidateKind =
+    result.rank?.origin === "git"
+      ? "commit"
+      : foldSlug && roots.memorySpaceSlugs?.has(foldSlug)
+        ? "memory"
+        : result.filePath
+          ? "file"
+          : "note";
   const filePath = result.filePath ?? "";
   const fileKey = filePath ? joinRoot(foldSlug ? roots.foldRoots.get(foldSlug) : undefined, filePath) : undefined;
   const lines = filePath && result.path.startsWith(filePath) ? result.path.slice(filePath.length) : "";
@@ -607,12 +622,16 @@ function buildChat(rows: UnifiedResult[]): Built {
   }
   const date = messages[0].date || formatCandidateDate(first.rank?.updatedAt ?? first.rank?.createdAt);
   const head = `"${title}"${date ? ` (${date})` : ""}`;
+  // A chat titled with its own session key ("agent:eira:subagent:...") says
+  // nothing in a label: the date and the matched text do.
+  const rawKeyTitle = title === sessionKey || /^agent:\S+$/.test(title);
+  const labelHead = rawKeyTitle ? date : head;
   const sources = [...new Set(rows.flatMap(sourcesOf))];
   return {
     candidate: {
       kind: "chat",
       id: toChatReference(sessionKey, messages[0].entryId),
-      label: candidateLabel(`${head}: "${messages[0].text}"`),
+      label: candidateLabel(labelHead ? `${labelHead}: "${messages[0].text}"` : `"${messages[0].text}"`),
       text: `${head}: ${messages
         .map((message) => `${message.role}: ${clip(message.text, CANDIDATE_TEXT_LIMITS.chatMessage, "message")}`)
         .join(" / ")}`,
@@ -851,7 +870,10 @@ function mergeGroups(
 export function mergeDuplicateCandidates(candidates: readonly Candidate[]): Candidate[] {
   let merged = mergeGroups(
     [...candidates],
-    (candidate) => (candidate.kind === "skill" || candidate.kind === "file" ? candidate.skillName : undefined),
+    (candidate) =>
+      candidate.kind === "skill" || candidate.kind === "file" || candidate.kind === "memory"
+        ? candidate.skillName
+        : undefined,
     skillPriority,
     // Two SKILL.md files that share a folder name are two files; they fold
     // into a skill only when the skill itself was found.
@@ -859,7 +881,7 @@ export function mergeDuplicateCandidates(candidates: readonly Candidate[]): Cand
   );
   merged = mergeGroups(
     merged,
-    (candidate) => (candidate.kind === "file" ? candidate.fileKey : undefined),
+    (candidate) => (candidate.kind === "file" || candidate.kind === "memory" ? candidate.fileKey : undefined),
     filePriority,
   );
   merged = mergeGroups(

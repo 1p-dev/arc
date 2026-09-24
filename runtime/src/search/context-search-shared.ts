@@ -230,6 +230,8 @@ export type RankFacts = {
   category?: string;
   /** Triggers: the event, schedule or binding that fires it. */
   event?: string;
+  /** Fold: where the memory came from (`file`, `agent` or `git`). */
+  origin?: string;
 };
 
 export type SessionSearchLocator = {

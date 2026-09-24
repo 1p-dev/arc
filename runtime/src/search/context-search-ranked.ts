@@ -267,7 +267,11 @@ export async function handleRankedSearch(
     ),
   ];
   const workspaceRoots = workspaceIds.length > 0 ? await deps.workspaceFoldRoots(workspaceIds) : new Map();
-  const { candidates, unjudgeable } = buildCandidates(results, { foldRoots: foldRootsOf(fan), workspaceRoots });
+  const { candidates, unjudgeable } = buildCandidates(results, {
+    foldRoots: foldRootsOf(fan),
+    workspaceRoots,
+    memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
+  });
   const { sent, overBudget } = fillCandidateBudget(
     prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
     rankedSourceCap,
@@ -353,7 +357,9 @@ export async function handleRankedSearch(
   const unrooted = [
     ...new Set(
       shownFold.flatMap(({ candidate }) =>
-        candidate.kind === "file" && !candidate.id.startsWith("/") ? [candidate.source] : [],
+        (candidate.kind === "file" || candidate.kind === "memory") && !candidate.id.startsWith("/")
+          ? [candidate.source]
+          : [],
       ),
     ),
   ];
