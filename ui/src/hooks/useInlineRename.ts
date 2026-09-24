@@ -23,7 +23,7 @@ export interface InlineRename<K> {
   inputRef: React.RefObject<HTMLInputElement>;
   /** Open the editor for `key`, prefilled with `current` and text selected. */
   begin: (key: K, current: string) => void;
-  /** Commit the trimmed value (only if non-empty) and close. */
+  /** Commit the trimmed value (only if non-empty and changed) and close. */
   commit: () => void;
   cancel: () => void;
   /** Wire to the input's onBlur; swallows the menu-close focus steal. */
@@ -34,19 +34,24 @@ export interface InlineRename<K> {
 
 /**
  * @param onCommit Called with (key, trimmedValue) when a rename is confirmed
- *                 with a non-empty value. Persist there.
+ *                 with a non-empty value that differs from the one the box
+ *                 opened with. Persist there. Opening the box and clicking
+ *                 away is not a rename (#754): saving the shown title back
+ *                 marked a generated title as the operator's own.
  */
 export function useInlineRename<K = string>(onCommit: (key: K, value: string) => void): InlineRename<K> {
   const [editingKey, setEditingKey] = useState<K | null>(null);
   const [value, setValue] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const startedAtRef = useRef(0);
+  const initialRef = useRef("");
   // Enter commits then unmounts the input, whose blur fires a second commit.
   const committedRef = useRef(false);
 
   const begin = useCallback((key: K, current: string) => {
     committedRef.current = false;
     startedAtRef.current = Date.now();
+    initialRef.current = current.trim();
     setEditingKey(key);
     setValue(current);
     setTimeout(() => inputRef.current?.select(), 50);
@@ -58,7 +63,7 @@ export function useInlineRename<K = string>(onCommit: (key: K, value: string) =>
       return;
     }
     const trimmed = value.trim();
-    if (editingKey != null && trimmed) {
+    if (editingKey != null && trimmed && trimmed !== initialRef.current) {
       committedRef.current = true;
       onCommit(editingKey, trimmed);
     }

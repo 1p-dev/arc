@@ -156,6 +156,9 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const panelHandoffRef = useRef<"info" | "actions" | null>(null);
   const renameReturnFocusRef = useRef<HTMLElement | null>(null);
+  // The title the dialog opened with. Saving it back is not a rename (#754):
+  // it stamped a generated title as the operator's own.
+  const renameInitialRef = useRef("");
 
   useEffect(() => {
     if (!meta || activeSession?.key !== sessionKey) return;
@@ -217,6 +220,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
 
   const startRename = useCallback((returnFocusTo: HTMLElement | null) => {
     renameReturnFocusRef.current = returnFocusTo;
+    renameInitialRef.current = title.trim();
     setRenameValue(title);
     setActionsOpen(false);
     setInfoOpen(false);
@@ -226,6 +230,10 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const confirmRename = useCallback(async () => {
     const nextTitle = renameValue.trim();
     if (!nextTitle || renameBusy) return;
+    if (nextTitle === renameInitialRef.current) {
+      setRenameOpen(false);
+      return;
+    }
     setRenameBusy(true);
     try {
       const ok = await renameSession(gw, sessionKey, nextTitle);
