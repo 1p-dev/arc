@@ -181,6 +181,15 @@ function gatewayRestartIdempotencyKey(rootRunId: string, restartId: string): str
   return `${rootRunId}${GATEWAY_RESTART_RUN_SUFFIX}:${restartId}`;
 }
 
+/**
+ * The key of a stop notice whose turn the next boot will resume. It must differ
+ * from the continuation's own key: a system-entry turn whose key is already in
+ * the transcript is a duplicate, and a duplicate never calls the model.
+ */
+function gatewayStopNoticeIdempotencyKey(runId: string, restartId: string): string {
+  return `${runId}:gateway-stop:${restartId}`;
+}
+
 function newestRun(runs: ActiveRun[]): ActiveRun {
   return runs.reduce((latest, run) => (run.startedAt >= latest.startedAt ? run : latest));
 }
@@ -313,8 +322,9 @@ function buildGatewayRestartText(restartCount: number, interruptedBy?: GatewayIn
       "unfinished work continued: before acting, review the message before this notice and " +
       "verify the state of any files, tool calls, or external actions that may have been " +
       "interrupted part-way. Anything already sent to the user is in the conversation above " +
-      "-- do not repeat it verbatim. Wait for the user's next instruction rather than " +
-      "resuming automatically."
+      "-- do not repeat it verbatim. Do not resume on the strength of this notice alone: if a " +
+      "restart notice follows it, the instance is running again and you continue as that " +
+      "notice says; otherwise wait for the user's next instruction."
     );
   }
   if (restartCount >= RESTART_LOOP_WARNING_AT) {
@@ -382,7 +392,9 @@ export type GatewayInterruptionFacts = {
  * sweep and the abort path that knows a stop cut a turn short -- and they must
  * produce the same shape under the same idempotency key, so a marker surviving
  * a crash dedupes against an entry already written instead of carding the
- * session twice (the drift {9a2} named on #524/#529).
+ * session twice (the drift {9a2} named on #524/#529). The one exception is a
+ * stop notice whose turn the next boot resumes: see
+ * {@link noteGatewayInterruptedRun}.
  */
 export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): {
   idempotencyKey: string;
@@ -462,6 +474,12 @@ function buildGatewayRestartEntry(
  *
  * Best-effort by construction: the caller has already been answered, and a
  * transcript write must never turn a served response into a failure.
+ *
+ * `resumeAtNextBoot` is for a chat turn, which the runtime owes a continuation
+ * when it comes back. It is honoured for a stop only: a stop always ends the
+ * process, so the next runtime has a new instance id and its boot sweep reads
+ * the marker. A restart can be in-process (EASY_NO_RESPAWN on Kubernetes),
+ * where the instance id stays and no boot sweep would ever read it.
  */
 export function noteGatewayInterruptedRun(params: {
   sessionKey: string;
@@ -469,7 +487,14 @@ export function noteGatewayInterruptedRun(params: {
   interruptedBy: GatewayInterruptionCause;
   deliveredChars: number;
   interruptedAt?: number;
+  resumeAtNextBoot?: boolean;
 }): void {
+  // The notice records what happened; the marker is what brings the turn back.
+  // mai, 2026-09-24: every deploy is a SIGTERM, so the drain read it as a stop,
+  // aborted the chat's turn after its 15 s wait and wrote this notice within
+  // milliseconds. Clearing the marker there left the boot 18 s later nothing to
+  // resume, on every stop since the stop learned to wait (#813).
+  const resumeAtNextBoot = params.resumeAtNextBoot === true && params.interruptedBy === "stop";
   try {
     const built = buildGatewayInterruptionInput({
       runId: params.runId,
@@ -491,18 +516,20 @@ export function noteGatewayInterruptedRun(params: {
         ...(built.input.severity ? { severity: built.input.severity } : {}),
         ...(built.input.rollupKey ? { rollupKey: built.input.rollupKey } : {}),
         ...(built.input.data ? { data: built.input.data } : {}),
-        idempotencyKey: built.idempotencyKey,
+        idempotencyKey: resumeAtNextBoot
+          ? gatewayStopNoticeIdempotencyKey(params.runId, CURRENT_INSTANCE_ID)
+          : built.idempotencyKey,
       },
       mode: "after-active-run",
       allowWhileDraining: true,
       // The marker outlives the run on purpose. This notice is queued on the
-      // very lane the shutdown is draining, and on a pod roll the process is
-      // gone before it runs (ai.host.example.com, 2026-09-10: a helper aborted at
+      // very lane the shutdown is draining, and on a pod roll the process can
+      // be gone before it runs (ai.host.example.com, 2026-09-10: a helper aborted at
       // 19:43:47Z, no notice in its transcript, no marker at the next boot,
-      // and it never resumed). Clearing the marker here, once the notice is
-      // in the transcript, means the next boot finds the marker in every
-      // other case and queues the continuation durably instead.
-      onSurfaced: () => markRunEnded({ runId: params.runId }),
+      // and it never resumed). A turn the next boot resumes keeps its marker
+      // even once the notice lands; any other caller's marker is cleared then,
+      // because nothing will resume it.
+      ...(resumeAtNextBoot ? {} : { onSurfaced: () => markRunEnded({ runId: params.runId }) }),
     });
   } catch (error) {
     logRestartNoticeFailure(params.sessionKey, error instanceof Error ? error.message : String(error));

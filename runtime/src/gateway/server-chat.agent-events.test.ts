@@ -517,6 +517,29 @@ describe("agent event handler", () => {
     );
   });
 
+  it("keeps a deploy-aborted chat turn's marker and asks for it to be resumed at the next boot", () => {
+    // mai, 2026-09-24: a deploy's SIGTERM drains as a stop. The turn is owed a
+    // continuation when the runtime comes back, and the marker is the only
+    // thing the next boot resumes from.
+    const { handler } = createHarness();
+    const runId = "run-cut-by-deploy";
+    markGatewayDraining("stop");
+
+    handler({
+      runId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "agent:main:main",
+      data: { phase: "end", aborted: true, stopReason: "aborted" },
+    });
+
+    expect(noteGatewayInterruptedRunMock).toHaveBeenCalledWith(
+      expect.objectContaining({ runId, interruptedBy: "stop", resumeAtNextBoot: true }),
+    );
+    expect(markRunEndedMock).not.toHaveBeenCalled();
+  });
+
   it("labels a restart as a restart, not a stop", () => {
     // site_admin restart reaches this same branch, and a restart is coming
     // back while a stop may not -- the user-facing copy differs on exactly

@@ -641,6 +641,82 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([expect.objectContaining({ sessionKey, runId: "aborted-by-drain" })]);
   });
 
+  // mai, 2026-09-24: a deploy's `systemctl restart` is a SIGTERM, so the drain
+  // reads it as a stop, waits 15 s, aborts the chat's turn and writes the stop
+  // notice. The notice landed within milliseconds, cleared the marker, and the
+  // next boot 18 s later found nothing to resume -- twice in one afternoon, and
+  // on every stop since the stop learned to wait. The notice says what
+  // happened; only the marker brings the turn back, so the notice must not
+  // consume it.
+  it("resumes a chat turn a stop cut short at the next boot, even after the stop notice landed", async () => {
+    const sessionKey = "agent:main:aa:video-work";
+    markRunActive({ sessionKey, runId: "aborted-by-deploy" });
+    const [{ instanceId: stoppedInstanceId }] = readStoredRuns() as Array<{ instanceId: string }>;
+
+    noteGatewayInterruptedRun({
+      sessionKey,
+      runId: "aborted-by-deploy",
+      interruptedBy: "stop",
+      deliveredChars: 62,
+      resumeAtNextBoot: true,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // The notice is in the transcript, and the marker is still there for the
+    // runtime that comes back.
+    expect(systemEntryMocks.appendSystemEntryInSessionLane).toHaveBeenCalledOnce();
+    const [notice] = systemEntryMocks.appendSystemEntryInSessionLane.mock.calls[0] as unknown as [
+      { idempotencyKey: string; data: Record<string, unknown> },
+    ];
+    expect(notice.data).toEqual(expect.objectContaining({ interruptedBy: "stop", deliveredChars: 62 }));
+    expect(readStoredRuns()).toEqual([expect.objectContaining({ sessionKey, runId: "aborted-by-deploy" })]);
+
+    // The next process has a fresh instance id; its boot sweep queues the
+    // continuation, under a key the stop notice does not already hold, so the
+    // queued turn is not swallowed as a duplicate of that notice.
+    vi.resetModules();
+    const nextProcess = await import("./active-runs.js");
+    const deliver = vi.fn((_params: Parameters<RecoveryDelivery>[0]) => ({
+      deliveryId: "resume",
+      status: "queued" as const,
+    }));
+    const summary = await nextProcess.recoverInterruptedRuns({
+      deliver,
+      deliverWithRunAuthority: (params) => deliver(params),
+    });
+
+    expect(summary).toEqual({ found: 1, queued: 1, alreadyOwned: 0, suppressed: 0, failed: 0 });
+    const [continuation] = deliver.mock.calls[0];
+    expect(continuation.idempotencyKey).toBe(`aborted-by-deploy:gateway-restart:${stoppedInstanceId}`);
+    expect(continuation.idempotencyKey).not.toBe(notice.idempotencyKey);
+    expect(continuation.input).toEqual(
+      expect.objectContaining({
+        kind: "system",
+        type: "gateway-restart",
+        data: expect.objectContaining({ restartCount: 1 }),
+      }),
+    );
+    expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("clears the marker once the notice lands for a restart, which may not be a new process", async () => {
+    // A restart can be in-process (EASY_NO_RESPAWN on Kubernetes), where the
+    // instance id does not change and no boot sweep will ever read the marker.
+    const sessionKey = "agent:main:aa:video-work";
+    markRunActive({ sessionKey, runId: "aborted-by-restart" });
+
+    noteGatewayInterruptedRun({
+      sessionKey,
+      runId: "aborted-by-restart",
+      interruptedBy: "restart",
+      deliveredChars: 0,
+      resumeAtNextBoot: true,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(readStoredRuns()).toEqual([]);
+  });
+
   it("appends synchronously when surfaced before dispatch", () => {
     const sessionKey = "agent:main:main";
     seedInterruptedRun(sessionKey);
