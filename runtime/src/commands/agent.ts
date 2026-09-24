@@ -733,6 +733,7 @@ function runAgentAttempt(params: {
     abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
     discardAbortedTurnWithoutReply:
       params.opts.discardAbortedTurnWithoutReply ?? isTelephonyRoutingScope(params.runContext.routing?.scope),
+    ...(isTelephonyRoutingScope(params.runContext.routing?.scope) ? { telephonyTurn: true } : {}),
     deferAttemptTimeoutLifecycle: true,
     extraSystemPrompt: params.opts.extraSystemPrompt,
     clientMessageId: params.opts.clientMessageId,

@@ -265,6 +265,12 @@ export function createEasyCodingTools(options?: {
   /** Whether the sender is an owner (required for owner-only tools). */
   senderIsOwner?: boolean;
   /**
+   * A phone call's turn (the telephony routing scope). It reaches the runtime
+   * as `webchat`, so this is how the operator-device rule knows `senderIsOwner`
+   * is the phone line's verdict on the caller.
+   */
+  telephonyTurn?: boolean;
+  /**
    * Which arm of the one owner-authority resolver made this an owner turn
    * (`agents/session-owner-authority.ts`). Carried for the `[tools-load]`
    * refusal line only: `session-stamp` there means the run held owner
@@ -426,6 +432,8 @@ export function createEasyCodingTools(options?: {
     spawnedBy: options?.spawnedBy,
     senderIsOwner: options?.senderIsOwner,
     messageChannel: options?.messageProvider,
+    telephonyTurn: options?.telephonyTurn,
+    teamChatChain: options?.teamChatChain,
   };
   const execTool = createExecTool({
     ...execDefaults,

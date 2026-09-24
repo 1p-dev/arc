@@ -48,6 +48,13 @@ export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
 export type TeamChatCausalChain = {
   id: string;
   hop: number;
+  /**
+   * Set when the chain began in, or passed through, a turn that may not reach
+   * the operator's paired devices (`agents/tools/policy/operator-devices.ts`
+   * names the reasons). Every later hop keeps it, so a local agent a message
+   * reaches is not used to reach them on that turn's behalf.
+   */
+  deviceDenial?: string;
 };
 
 export type TeamChatRecord = {
@@ -175,7 +182,8 @@ export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChai
   if (!id || typeof hop !== "number" || !Number.isSafeInteger(hop) || hop < 1) {
     return undefined;
   }
-  return { id, hop };
+  const deviceDenial = readOptionalString(raw.deviceDenial);
+  return deviceDenial ? { id, hop, deviceDenial } : { id, hop };
 }
 
 export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefined {

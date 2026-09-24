@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hostedKeys = new Set<string>();
 const rootOf = new Map<string, string>();
 const principalOf = new Map<string, "local" | "sandboxed" | "none">();
+const stampOf = new Map<string, string>();
 
 vi.mock("../../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -21,6 +22,15 @@ vi.mock("../../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
 vi.mock("../../../sessions/root-session-key.js", () => ({
   resolveRootSessionKey: (sessionKey: string | null | undefined) =>
     sessionKey ? (rootOf.get(sessionKey) ?? sessionKey) : undefined,
+}));
+
+vi.mock("../../../sessions/operator-device-stamp.js", () => ({
+  readOperatorDeviceStamp: (sessionKey: string) => {
+    if (sessionKey === "agent:main:subagent:unreadable") {
+      throw new Error("store will not read");
+    }
+    return stampOf.get(sessionKey);
+  },
 }));
 
 vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
@@ -40,6 +50,7 @@ beforeEach(() => {
   hostedKeys.clear();
   rootOf.clear();
   principalOf.clear();
+  stampOf.clear();
   hostedKeys.add(HOSTED);
 });
 
@@ -81,6 +92,60 @@ describe("turns that may not reach the operator's paired devices", () => {
   });
 });
 
+describe("work passed on from a turn that may not reach them", () => {
+  it("refuses a turn a team-chat message started, when the message's chain began in a denied turn", () => {
+    // The local agent's own chat, the owner's verdict on the delivery: the chain decides.
+    expect(
+      resolveOperatorDeviceDenial({
+        sessionKey: "agent:coordinator:main",
+        senderIsOwner: true,
+        messageChannel: "webchat",
+        teamChatChain: { id: "chain-1", hop: 2, deviceDenial: "hosted-chat" },
+      }),
+    ).toBe("passed-on");
+  });
+
+  it("refuses a helper whose chat was started by a denied turn, by the stamp on its session", () => {
+    stampOf.set(HELPER, "channel-stranger");
+    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, spawnedBy: "agent:main:whatsapp:group:1" })).toBe(
+      "passed-on",
+    );
+  });
+
+  it("refuses a helper whose stamp the store will not read", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:main:subagent:unreadable" })).toBe("passed-on");
+  });
+
+  it("does not read a stamp for an ordinary chat", () => {
+    stampOf.set(OWN_CHAT, "hosted-chat");
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, senderIsOwner: true })).toBe(undefined);
+  });
+});
+
+describe("phone callers", () => {
+  it("refuses a caller who is not the operator, though the call arrives as webchat", () => {
+    expect(
+      resolveOperatorDeviceDenial({
+        sessionKey: OWN_CHAT,
+        senderIsOwner: false,
+        messageChannel: "webchat",
+        telephonyTurn: true,
+      }),
+    ).toBe("phone-caller");
+  });
+
+  it("allows the operator calling from their own number", () => {
+    expect(
+      resolveOperatorDeviceDenial({
+        sessionKey: OWN_CHAT,
+        senderIsOwner: true,
+        messageChannel: "webchat",
+        telephonyTurn: true,
+      }),
+    ).toBe(undefined);
+  });
+});
+
 describe("turns that are the operator's", () => {
   it("allows the operator's own chat and their own channel account", () => {
     expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, senderIsOwner: true, messageChannel: "webchat" })).toBe(
@@ -119,6 +184,16 @@ describe("the refusal", () => {
     expect(text).toContain("Nothing was run on it.");
     expect(text).toContain("Only the operator's own chats");
     expect(operatorDeviceRefusal("channel-stranger", "browser")).toMatch(/the operator's own browser/);
+  });
+
+  it("tells the operator how to use their computers from a channel or a phone", () => {
+    expect(operatorDeviceRefusal("channel-stranger", "computer")).toContain(
+      '"Add your number to this channel\'s owner list to use your computers from here."',
+    );
+    expect(operatorDeviceRefusal("phone-caller", "computer")).toContain(
+      '"Call from your own number, the one this phone line has as the operator\'s, to use your computers from here."',
+    );
+    expect(operatorDeviceRefusal("hosted-chat", "computer")).not.toMatch(/may be the operator/);
   });
 
   it("is undefined for a turn that may proceed", () => {

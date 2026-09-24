@@ -17,6 +17,7 @@ import {
   resolveAgentProviderConnectedRefusal,
   resolveAgentModelCatalogueRefusal,
 } from "../agents/session-model-authority.js";
+import { isOperatorDeviceDenial } from "../agents/tools/policy/operator-device-denials.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
   formatThinkingLevels,
@@ -247,6 +248,30 @@ export async function applySessionsPatchToStore(params: {
         return invalid("spawnedWorkspaceDir cannot be changed once set");
       }
       next.spawnedWorkspaceDir = trimmed;
+    }
+  }
+
+  // A helper chat started by a turn that may not reach the operator's paired
+  // devices keeps that for good: set with its parentage, never cleared or
+  // changed (`agents/tools/policy/operator-devices.ts`).
+  if ("operatorDeviceDenial" in patch) {
+    const raw = patch.operatorDeviceDenial;
+    if (raw === null) {
+      if (existing?.operatorDeviceDenial) {
+        return invalid("operatorDeviceDenial cannot be cleared once set");
+      }
+    } else if (raw !== undefined) {
+      if (!supportsSpawnLineage(storeKey)) {
+        return invalid("operatorDeviceDenial is only supported for subagent:* or acp:* sessions");
+      }
+      const trimmed = raw.trim();
+      if (!isOperatorDeviceDenial(trimmed)) {
+        return invalid(`invalid operatorDeviceDenial: ${trimmed || "empty"}`);
+      }
+      if (existing?.operatorDeviceDenial && existing.operatorDeviceDenial !== trimmed) {
+        return invalid("operatorDeviceDenial cannot be changed once set");
+      }
+      next.operatorDeviceDenial = trimmed;
     }
   }
 

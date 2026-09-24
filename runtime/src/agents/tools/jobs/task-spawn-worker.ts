@@ -72,6 +72,7 @@ import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import type { Job } from "../../../orchestration/types.js";
 import { markWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
 import { resolveNamedEffortChoice } from "../../session-model-authority.js";
+import type { OperatorDeviceTurn } from "../policy/operator-devices.js";
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 
 const log = getTaggedLogger("task-spawn-worker");
@@ -132,6 +133,8 @@ const BRIEF_MARKER = `--- BRIEF FOLLOWS ---\n`;
 
 type SpawnFn = (params: {
   requesterSessionKey: string;
+  /** The spawning turn, so a worker a denied turn starts is stamped (`tools/policy/operator-devices.ts`). */
+  requesterDeviceTurn?: OperatorDeviceTurn;
   task: string;
   /** The chat's name and one-line description: the job task's own. */
   title?: string;
@@ -227,7 +230,13 @@ export const TaskSpawnWorkerInput = {
   },
 } as const;
 
-export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionKey?: string, spawn?: SpawnFn) {
+export function createTaskSpawnWorkerTool(
+  callerAgentId?: string,
+  callerSessionKey?: string,
+  spawn?: SpawnFn,
+  /** The turn calling the tool, for whether its worker may reach the operator's paired devices. */
+  callerDeviceTurn?: OperatorDeviceTurn,
+) {
   return {
     name: "task_spawn_worker",
     label: "Spawn Task Worker",
@@ -645,6 +654,7 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
         });
         const result = await spawn({
           requesterSessionKey: callerSessionKey,
+          ...(callerDeviceTurn ? { requesterDeviceTurn: callerDeviceTurn } : {}),
           task: message,
           // The chat is named after the job task, not after the task text's
           // first line, which is the worker-init envelope (operator,

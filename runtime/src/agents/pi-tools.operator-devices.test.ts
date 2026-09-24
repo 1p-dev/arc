@@ -11,7 +11,12 @@ import "./test-helpers/fast-coding-tools.js";
  */
 
 const hostedKeys = new Set<string>();
+const stampOf = new Map<string, string>();
 const listNodes = vi.fn(async () => [] as unknown[]);
+
+vi.mock("../sessions/operator-device-stamp.js", () => ({
+  readOperatorDeviceStamp: (sessionKey: string) => stampOf.get(sessionKey),
+}));
 
 vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -48,6 +53,7 @@ function toolNames(turn: Turn): string[] {
 
 beforeEach(() => {
   hostedKeys.clear();
+  stampOf.clear();
   hostedKeys.add(HOSTED);
   listNodes.mockClear();
   listNodes.mockResolvedValue([]);
@@ -144,5 +150,82 @@ describe("route: browser tool on a person's own browser", () => {
       /No connected browser-capable nodes/,
     );
     expect(listNodes).toHaveBeenCalled();
+  });
+});
+
+describe("route: a phone caller who is not the operator", () => {
+  it("is refused on a line bound to the operator's own chat, though the call arrives as webchat", async () => {
+    const turn: Turn = { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: false, telephonyTurn: true };
+    const exec = toolNamed(turn, "exec");
+    await expect(exec.execute("caller-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /somebody on the phone who is not the operator/,
+    );
+    expect(listNodes).not.toHaveBeenCalled();
+    const names = toolNames(turn);
+    expect(names).not.toContain("oc_nodes");
+    expect(names).not.toContain("nodes");
+  });
+
+  it("still reaches the computer when the operator calls from their own number", async () => {
+    const exec = toolNamed(
+      { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true, telephonyTurn: true },
+      "exec",
+    );
+    await expect(exec.execute("operator-call-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /the node registry is empty/,
+    );
+    expect(listNodes).toHaveBeenCalled();
+  });
+});
+
+describe("route: a helper started by a channel stranger's turn", () => {
+  const HELPER = "agent:main:subagent:a2a-thread-1";
+
+  it("is refused by the stamp its chat was created with", async () => {
+    stampOf.set(HELPER, "channel-stranger");
+    const turn: Turn = { sessionKey: HELPER, spawnedBy: "agent:main:whatsapp:group:123", messageProvider: "webchat" };
+    const exec = toolNamed(turn, "exec");
+    await expect(exec.execute("stranger-helper-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /passed on from a turn/,
+    );
+    expect(listNodes).not.toHaveBeenCalled();
+    expect(toolNames(turn)).not.toContain("oc_nodes");
+  });
+
+  it("is allowed for a helper the operator's own turn started", async () => {
+    const exec = toolNamed({ sessionKey: HELPER, spawnedBy: OWN_CHAT, messageProvider: "webchat" }, "exec");
+    await expect(exec.execute("own-helper-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /the node registry is empty/,
+    );
+  });
+});
+
+describe("route: a hosted chat relaying through a local agent by team chat", () => {
+  const LOCAL_CHAT = "agent:coordinator:main";
+  const relayed: Turn = {
+    sessionKey: LOCAL_CHAT,
+    messageProvider: "webchat",
+    senderIsOwner: true,
+    teamChatChain: { id: "chain-1", hop: 2, deviceDenial: "hosted-chat" } as never,
+  };
+
+  it("refuses exec host=node, the nodes tool and the person's browser in the relayed turn", async () => {
+    const exec = toolNamed(relayed, "exec");
+    await expect(exec.execute("relay-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /passed on from a turn/,
+    );
+    expect(toolNames(relayed)).not.toContain("oc_nodes");
+    const browser = toolNamed(relayed, "browser", "oc_browser");
+    await expect(browser.execute("relay-browser", { action: "tabs", node: "Brave on Windows" })).rejects.toThrow(
+      REFUSED_BROWSER,
+    );
+    expect(listNodes).not.toHaveBeenCalled();
+  });
+
+  it("leaves the same agent's own turns alone when the chain began with the operator", async () => {
+    const exec = toolNamed({ ...relayed, teamChatChain: { id: "chain-2", hop: 1 } }, "exec");
+    await expect(exec.execute("own-chain-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /the node registry is empty/,
+    );
   });
 });

@@ -1898,6 +1898,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       channelId: params.messageChannel ?? params.messageProvider ?? undefined,
       ...(params.senderIsOwner !== undefined ? { senderIsOwner: params.senderIsOwner } : {}),
       ...(params.spawnedBy ? { spawnedBy: params.spawnedBy } : {}),
+      ...(params.telephonyTurn ? { telephonyTurn: true } : {}),
+      ...(params.teamChat?.record.chain ? { teamChatChain: params.teamChat.record.chain } : {}),
     };
     // A turn that may not reach the operator's paired devices does not read
     // the entries about them its chat already holds either (#810): the same
@@ -1909,6 +1911,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       senderIsOwner: params.senderIsOwner,
       messageProvider: params.messageProvider ?? undefined,
       channelId: params.messageChannel ?? params.messageProvider ?? undefined,
+      telephonyTurn: params.telephonyTurn,
+      teamChatChain: params.teamChat?.record.chain,
     });
     const hookRunner = getGlobalHookRunner();
     const engramPromptBuild = isEngramAgentId(sessionAgentId)
@@ -1968,6 +1972,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           senderE164: params.senderE164,
           senderIsOwner: params.senderIsOwner,
           ownerAuthoritySource: params.ownerAuthoritySource,
+          telephonyTurn: params.telephonyTurn,
           allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
           sessionKey: sandboxSessionKey,
           sessionId: params.sessionId,

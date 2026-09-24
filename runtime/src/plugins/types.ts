@@ -14,6 +14,7 @@ import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
+import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
 import type { ToolVisibilityTurnInputs } from "../agents/tools/policy/turn-allow-list.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
@@ -127,6 +128,8 @@ export type EasyPluginToolContext = {
   senderIsOwner?: boolean;
   /** Which arm of the owner-authority resolver made this an owner turn. */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /** The run's facts for whether it may reach the operator's paired devices (`agents/tools/policy/operator-devices.ts`). */
+  operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;
 };
 
@@ -1458,9 +1461,13 @@ export type PluginHookAgentContext = {
    * The run's owner verdict and a helper's parent chat, as the device tools
    * receive them: the prompt build asks the operator-device decider
    * (`agents/tools/policy/operator-devices.ts`) the same question they do.
+   * With them, whether this is a phone call's turn, and the causal chain of the
+   * team-chat message that started it.
    */
   senderIsOwner?: boolean;
   spawnedBy?: string;
+  telephonyTurn?: boolean;
+  teamChatChain?: { id: string; hop: number; deviceDenial?: string };
 };
 
 // before_model_resolve hook

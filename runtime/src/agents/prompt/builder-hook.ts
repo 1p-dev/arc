@@ -385,6 +385,8 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       // channel's turn is judged a stranger's, so this fails closed.
       senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
       spawnedBy: typeof ctx.spawnedBy === "string" ? ctx.spawnedBy : undefined,
+      telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
+      teamChatChain: ctx.teamChatChain,
       reach: resolveRiderReach({
         toolNames: new Set(
           [...toolsVisibility.forceLoaded, ...toolsVisibility.hinted, ...toolsVisibility.discoverable].map(

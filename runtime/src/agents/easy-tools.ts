@@ -289,6 +289,7 @@ export function createEasyTools(
     agentId: options?.requesterAgentIdOverride,
     senderIsOwner: options?.senderIsOwner,
     messageChannel: options?.agentChannel,
+    teamChatChain: options?.teamChatChain,
   };
   // Every action of `nodes` is on one of the operator's paired devices, so a
   // turn that may not reach them is not given the tool at all.
@@ -377,6 +378,7 @@ export function createEasyTools(
     createTeammateTool({
       agentSessionKey: options?.agentSessionKey,
       teamChatChain: options?.teamChatChain,
+      operatorDeviceTurn,
       agentChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       agentTo: options?.agentTo,
@@ -393,6 +395,7 @@ export function createEasyTools(
     createSessionsSendTool({
       agentSessionKey: options?.agentSessionKey,
       teamChatChain: options?.teamChatChain,
+      operatorDeviceTurn,
       agentChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       agentTo: options?.agentTo,
@@ -409,6 +412,7 @@ export function createEasyTools(
     createAgentChatTool({
       agentSessionKey: options?.agentSessionKey,
       teamChatChain: options?.teamChatChain,
+      operatorDeviceTurn,
       agentChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       agentTo: options?.agentTo,
@@ -438,6 +442,7 @@ export function createEasyTools(
       sandboxed: options?.sandboxed,
       requesterAgentIdOverride: options?.requesterAgentIdOverride,
       workspaceDir: spawnWorkspaceDir,
+      operatorDeviceTurn,
     }),
     createSubagentsTool({
       agentSessionKey: options?.agentSessionKey,
@@ -477,6 +482,7 @@ export function createEasyTools(
       requesterSenderId: options?.requesterSenderId ?? undefined,
       senderIsOwner: options?.senderIsOwner ?? undefined,
       ownerAuthoritySource: options?.ownerAuthoritySource,
+      operatorDeviceTurn,
       sandboxed: options?.sandboxed,
     },
     existingToolNames: new Set(tools.map((tool) => tool.name)),

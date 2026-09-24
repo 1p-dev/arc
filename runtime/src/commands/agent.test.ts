@@ -4147,6 +4147,8 @@ describe("agentCommand", () => {
         const call = getLastEmbeddedCall();
         expect(call?.thinkLevel).toBe(plain?.thinkLevel);
         expect(call?.discardAbortedTurnWithoutReply).toBe(true);
+        // The caller's owner verdict is the device rule's for a phone turn, which reaches the runner as webchat.
+        expect(call?.telephonyTurn).toBe(true);
       });
     });
 
@@ -4238,6 +4240,7 @@ describe("agentCommand", () => {
         // The same thinking a plain chat turn gets: the telephony default is not applied.
         expect(call?.thinkLevel).toBe(plain?.thinkLevel);
         expect(call?.discardAbortedTurnWithoutReply).toBeFalsy();
+        expect(call?.telephonyTurn).toBeFalsy();
       });
     });
   });

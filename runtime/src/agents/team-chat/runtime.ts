@@ -14,6 +14,7 @@ import {
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
+import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
@@ -66,10 +67,21 @@ function gatewaySessionInput(): ReturnType<typeof createPluginRuntime>["sessionI
 }
 let agentProjectScopeResolver = resolveAgentProjectScope;
 
-function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
+/**
+ * The chain a waking send carries. A chain that began in, or passed through, a
+ * turn that may not reach the operator's paired devices keeps its mark on
+ * every hop, with the first reason; a denied sender marks a chain that had
+ * none (`tools/policy/operator-devices.ts`).
+ */
+function nextWakeChain(
+  current: TeamChatCausalChain | undefined,
+  senderDeviceDenial: string | undefined,
+): TeamChatCausalChain {
+  const deviceDenial = current?.deviceDenial ?? senderDeviceDenial;
   return {
     id: current?.id ?? crypto.randomUUID(),
     hop: (current?.hop ?? 0) + 1,
+    ...(deviceDenial ? { deviceDenial } : {}),
   };
 }
 
@@ -149,6 +161,15 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
+    // Whether the sending turn may reach the operator's paired devices. A
+    // message it sends must not get a local agent to do it on its behalf.
+    const senderDeviceDenial = resolveOperatorDeviceDenial(
+      options.operatorDeviceTurn ?? {
+        sessionKey: options.agentSessionKey,
+        messageChannel: options.agentChannel,
+        teamChatChain: parentChain,
+      },
+    );
     if ((action === "start" || action === "send") && parentChain && parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
       return jsonResult({
         status: "error",
@@ -363,7 +384,7 @@ export function createAgentChatRuntime(
         pin = { ...pin, model: namedModel };
       }
     }
-    const chain = nextWakeChain(parentChain);
+    const chain = nextWakeChain(parentChain, senderDeviceDenial);
     const started = await startTeamChatExchange({
       // What the new chat is called and what it is for, in the starter's own
       // words. Only `start` creates a session, so only `start` carries them;

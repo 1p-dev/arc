@@ -41,6 +41,7 @@ import { resolveSubagentCapabilities } from "./subagent-capabilities.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
 import { countActiveRunsForSession, registerSubagentRun } from "./subagent-registry.js";
 import { readStringParam } from "./tools/common.js";
+import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
 import {
   resolveDisplaySessionKey,
   resolveInternalSessionKey,
@@ -117,6 +118,12 @@ export type SpawnSubagentContext = {
   workspaceDir?: string;
   /** Internal test/runtime seam for Project-scoped cross-agent admission. */
   resolveAgentProjectScope?: typeof resolveAgentProjectScope;
+  /**
+   * The spawning turn, for whether its helper may reach the operator's paired
+   * devices (`tools/policy/operator-devices.ts`). Absent, the requester's
+   * session, agent and channel are judged with no owner verdict.
+   */
+  operatorDeviceTurn?: OperatorDeviceTurn;
 };
 
 export const SUBAGENT_SPAWN_ACCEPTED_NOTE =
@@ -880,8 +887,20 @@ export async function spawnSubagentDirect(
       explicitWorkspaceDir: targetAgentId !== requesterAgentId ? undefined : toolSpawnMetadata.workspaceDir,
     }),
   });
+  // A helper started by a turn that may not reach the operator's paired
+  // devices keeps that for good, stamped with its parentage. The spawning
+  // turn's verdict already folds in its own chain and stamp.
+  const operatorDeviceDenial = resolveOperatorDeviceDenial(
+    ctx.operatorDeviceTurn ?? {
+      sessionKey: spawnedByKey,
+      agentId: requesterAgentId,
+      messageChannel: ctx.agentChannel,
+      teamChatChain: params.teamChat?.record.chain,
+    },
+  );
   const spawnLineagePatchError = await patchChildSession({
     spawnedBy: spawnedByKey,
+    ...(operatorDeviceDenial ? { operatorDeviceDenial } : {}),
     // The team this chat belongs to, stamped at creation so the helper-chat
     // surfaces read a whole team with one indexed query instead of walking the
     // spawn chain. The lead's own row usually carries a root already, in which

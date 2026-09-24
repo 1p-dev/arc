@@ -4,6 +4,7 @@ import { listRiderLineNodes } from "../../infra/rider-node-prompt.js";
 import { planRiderLineEntries, type RiderLineEntry } from "../../infra/rider-session-lines.js";
 import { detectPromptSource } from "../../routing/prompt-source.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { isSpeakBackModeActive } from "../../voice/conversation-modes.js";
 import { hasActiveVoiceCall } from "../../voice/sessions.js";
 import { resolveAgentConfig } from "../agent-scope.js";
@@ -85,6 +86,10 @@ export type RiderTurn = {
   messageProvider?: string | undefined;
   /** The channel the turn arrived on (the message channel, else the provider). */
   channelId?: string | undefined;
+  /** A phone call's turn; the decider reads `senderIsOwner` as the caller's verdict. */
+  telephonyTurn?: boolean | undefined;
+  /** The causal chain of the team-chat message that started this turn, if one did. */
+  teamChatChain?: TeamChatCausalChain | undefined;
 };
 
 function deviceDenied(turn: RiderTurn, agentId: string): boolean {
@@ -95,6 +100,8 @@ function deviceDenied(turn: RiderTurn, agentId: string): boolean {
       spawnedBy: turn.spawnedBy,
       senderIsOwner: turn.senderIsOwner,
       messageChannel: turn.channelId ?? turn.messageProvider,
+      telephonyTurn: turn.telephonyTurn,
+      teamChatChain: turn.teamChatChain,
     }) !== undefined
   );
 }

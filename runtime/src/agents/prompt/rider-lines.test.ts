@@ -247,6 +247,20 @@ describe("riderEntriesHiddenFrom: whose model does not read the entries a chat a
     expect(riderEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true })).toBe(false);
   });
 
+  it("hides them from a turn a message passed on from a denied turn started, and from a phone caller by the decider", () => {
+    const relayed = { id: "chain-1", hop: 2, deviceDenial: "hosted-chat" };
+    expect(
+      riderEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true, teamChatChain: relayed }),
+    ).toBe(true);
+    expect(
+      riderLinesWithheld({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true, teamChatChain: relayed }),
+    ).toBe(true);
+    // No live call registered: the telephony turn itself says it is a phone call.
+    expect(
+      riderLinesWithheld({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: false, telephonyTurn: true }),
+    ).toBe(true);
+  });
+
   it("shows them to the owner's own turns", () => {
     expect(riderEntriesHiddenFrom({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true })).toBe(false);
     expect(riderEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat" })).toBe(false);

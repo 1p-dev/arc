@@ -56,6 +56,12 @@ export type RunEmbeddedPiAgentParams = {
   /** Whether the sender is an owner (required for owner-only tools). */
   senderIsOwner?: boolean;
   /**
+   * A phone call's turn (the telephony routing scope): `senderIsOwner` is the
+   * phone line's verdict on the caller. Such turns reach the runtime as
+   * `webchat`, so the operator-device rule reads this instead of the channel.
+   */
+  telephonyTurn?: boolean;
+  /**
    * Which arm of the one owner-authority resolver made this an owner turn
    * (`agents/session-owner-authority.ts`). Carried for the `[tools-load]`
    * refusal line only: `session-stamp` there means the run held owner
