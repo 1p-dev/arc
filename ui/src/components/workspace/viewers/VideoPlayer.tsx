@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plyr } from "plyr-react";
 import "plyr-react/plyr.css";
+// Plyr fetches its icon sprite from cdn.plyr.io by default, and the control
+// UI's CSP (connect-src 'self') blocks that, leaving every control button
+// blank. This is plyr 3.8.4's own dist/plyr.svg, served from the bundle. It
+// must stay a file: at 5.7 kB it is over Vite's 4 kB inline limit, and a
+// data: URL would be blocked by the same connect-src.
+import plyrIconUrl from "./plyr-icons.svg?url";
 
 // Lazy-loaded by FileViewer so plyr (~280 kB) + its CSS only download when a
 // video file is actually opened, not as part of the workspace route chunk.
@@ -136,6 +142,7 @@ export default function VideoPlayer({
       settings: ["speed", "quality"],
       speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 2] },
       ratio: "16:9",
+      iconUrl: plyrIconUrl,
     }),
     [],
   );
@@ -150,21 +157,23 @@ export default function VideoPlayer({
   }
 
   return (
-    <div ref={wrapperRef} className="plyr-workspace-video w-full max-w-5xl mx-auto relative">
-      <Plyr key={src} source={plyrSource} options={plyrOptions} />
+    <div className="flex h-full w-full items-center justify-center p-4">
+      <div ref={wrapperRef} className="plyr-workspace-video w-full max-w-5xl mx-auto relative">
+        <Plyr key={src} source={plyrSource} options={plyrOptions} />
 
-      {/* YouTube-style play/pause flash overlay -- always mounted, animated via CSS class toggle. */}
-      <div className="plyr-flash-overlay pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div ref={flashCircleRef} className="plyr-flash-circle flex items-center justify-center rounded-full bg-black/60 text-white">
-          {/* Solid play triangle -- wide/fat for bold look */}
-          <svg ref={flashPlayRef} viewBox="0 0 24 24" fill="currentColor" style={{ width: 72, height: 72, display: "none", marginLeft: 5 }}>
-            <polygon points="4,2 22,12 4,22" />
-          </svg>
-          {/* Solid pause bars -- thick bars for bold look */}
-          <svg ref={flashPauseRef} viewBox="0 0 24 24" fill="currentColor" style={{ width: 72, height: 72, display: "none" }}>
-            <rect x="3" y="2" width="7" height="20" rx="1.5" />
-            <rect x="14" y="2" width="7" height="20" rx="1.5" />
-          </svg>
+        {/* YouTube-style play/pause flash overlay -- always mounted, animated via CSS class toggle. */}
+        <div className="plyr-flash-overlay pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div ref={flashCircleRef} className="plyr-flash-circle flex items-center justify-center rounded-full bg-black/60 text-white">
+            {/* Solid play triangle -- wide/fat for bold look */}
+            <svg ref={flashPlayRef} viewBox="0 0 24 24" fill="currentColor" style={{ width: 72, height: 72, display: "none", marginLeft: 5 }}>
+              <polygon points="4,2 22,12 4,22" />
+            </svg>
+            {/* Solid pause bars -- thick bars for bold look */}
+            <svg ref={flashPauseRef} viewBox="0 0 24 24" fill="currentColor" style={{ width: 72, height: 72, display: "none" }}>
+              <rect x="3" y="2" width="7" height="20" rx="1.5" />
+              <rect x="14" y="2" width="7" height="20" rx="1.5" />
+            </svg>
+          </div>
         </div>
       </div>
     </div>
