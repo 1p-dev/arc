@@ -3,18 +3,33 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import { listSupersededModels } from "./curated-models.js";
+import { buildPublishedCatalogue } from "./catalogue-format.js";
+import {
+  buildCatalogueSnapshot,
+  bundledCatalogue,
+  bundledCatalogueDir,
+  readCatalogueSources,
+  replaceCatalogue,
+} from "./catalogue-holder.js";
+import { curatedRowsForProvider, listSupersededModels } from "./curated-models.js";
 import { checkAndFixModelRouting } from "./model-routing-check.js";
 
-// The scanner rewrites pins on the providers it knows (model-routing-check.ts),
-// so these cases run on the shipped catalogue, naming rows by role through the
+// These cases run on the shipped catalogue, naming rows by role through the
 // test helper, never by id. Flagships are each provider's `recommended: true`
 // row (NOT array[0], which is presentation-ordered) -- the exact value a stale
 // pin is rewritten to.
 const ANTHROPIC_FLAGSHIP = realCatalogue.recommended("anthropic").id;
 const OPENAI_FLAGSHIP = realCatalogue.recommended("openai").id;
 const CODEX_FLAGSHIP = realCatalogue.recommended("openai-codex").id;
-const SCANNED = new Set(["anthropic", "openai", "openai-codex"]);
+// Every provider with a row is scanned (the catalogue in hand says which).
+const SCANNED = new Set(realCatalogue.providers());
+const realCatalogueProviders = () => [...SCANNED];
+
+/** A provider's flagship as the scanner reads it: its recommended row, else its first. */
+function flagshipOf(provider: string): string {
+  const rows = curatedRowsForProvider(provider);
+  return (rows.find((row) => row.recommended === true) ?? rows[0])?.id ?? "";
+}
 
 // An id no catalogue row has ever carried: stale on any curated provider, and
 // with no named successor, so the scanner falls back to the flagship.
@@ -494,6 +509,144 @@ describe("checkAndFixModelRouting", () => {
       expect(cfg.channels.modelByChannel.slack.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
       // (The "non-curated provider left alone" case is covered by its own test above;
       // a root `pluginData` key is no longer schema-valid, so it's dropped from this fixture.)
+    });
+  });
+
+  describe("every curated provider", () => {
+    // A copy of the shipped catalogue in which every provider also names one
+    // superseded id, so each provider has all three cases. Swapped in the way
+    // a refresh swaps one; the scan reads it when it runs.
+    const SUPERSEDED_ID = "retired-superseded";
+    function catalogueWhereEveryProviderSupersedesOne() {
+      const { index, files } = readCatalogueSources(bundledCatalogueDir());
+      for (const provider of index.providers) {
+        const file = files.get(provider) as { models: Array<{ id: string }>; superseded: Record<string, string> };
+        files.set(provider, { ...file, superseded: { ...file.superseded, [SUPERSEDED_ID]: flagshipOf(provider) } });
+      }
+      const published = buildPublishedCatalogue({ ...index, revision: index.revision + 1 }, files);
+      const snapshot = buildCatalogueSnapshot({
+        index: published.index,
+        indexBytes: published.indexBytes,
+        files: new Map(published.providers.map((entry) => [entry.id, entry.bytes])),
+        origin: "cache",
+      });
+      if (!snapshot.ok) {
+        throw new Error(snapshot.errors.join("\n"));
+      }
+      return snapshot.value;
+    }
+
+    afterEach(() => {
+      replaceCatalogue(bundledCatalogue());
+    });
+
+    it("moves a superseded pin to its successor, repoints a stale one, and leaves a current one", async () => {
+      replaceCatalogue(catalogueWhereEveryProviderSupersedesOne());
+      for (const provider of realCatalogueProviders()) {
+        const rows = curatedRowsForProvider(provider);
+        const current = `${provider}/${rows[rows.length - 1]?.id ?? ""}`;
+        writeConfig({
+          agents: {
+            defaults: {
+              model: { primary: `${provider}/${SUPERSEDED_ID}` },
+              heartbeat: { model: `${provider}/${STALE}` },
+            },
+            list: [{ id: "main", model: { primary: current } }],
+          },
+        });
+        const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+        const cfg = readConfig();
+        expect(cfg.agents.defaults.model.primary, `${provider} superseded`).toBe(`${provider}/${flagshipOf(provider)}`);
+        expect(cfg.agents.defaults.heartbeat.model, `${provider} stale`).toBe(`${provider}/${flagshipOf(provider)}`);
+        expect(cfg.agents.list[0].model.primary, `${provider} current`).toBe(current);
+        expect(
+          result.edits.map((edit) => edit.path),
+          provider,
+        ).toEqual(["agents.defaults.model.primary", "agents.defaults.heartbeat.model"]);
+      }
+    });
+
+    it("moves a pin once a refresh supersedes the row it names", async () => {
+      // A current, non-default row on a provider outside the scanner's old
+      // anthropic/openai/codex list.
+      const row = realCatalogue.where(
+        "a non-default row on a provider the scanner did not cover before",
+        (candidate) =>
+          !["anthropic", "openai", "openai-codex"].includes(candidate.provider) &&
+          candidate.recommended !== true &&
+          candidate.capabilities?.chat !== "unsupported",
+      );
+      writeConfig({ agents: { defaults: { model: { primary: row.ref } } } });
+      expect((await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() })).edits).toEqual([]);
+
+      const { index, files } = readCatalogueSources(bundledCatalogueDir());
+      const file = files.get(row.provider) as { models: Array<{ id: string }>; superseded: Record<string, string> };
+      files.set(row.provider, {
+        ...file,
+        models: file.models.filter((candidate) => candidate.id !== row.id),
+        superseded: { ...file.superseded, [row.id]: flagshipOf(row.provider) },
+      });
+      const published = buildPublishedCatalogue({ ...index, revision: index.revision + 1 }, files);
+      const refreshed = buildCatalogueSnapshot({
+        index: published.index,
+        indexBytes: published.indexBytes,
+        files: new Map(published.providers.map((entry) => [entry.id, entry.bytes])),
+        origin: "cache",
+      });
+      if (!refreshed.ok) {
+        throw new Error(refreshed.errors.join("\n"));
+      }
+      replaceCatalogue(refreshed.value);
+
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits).toEqual([
+        {
+          path: "agents.defaults.model.primary",
+          before: row.ref,
+          after: `${row.provider}/${flagshipOf(row.provider)}`,
+          action: "replace",
+        },
+      ]);
+    });
+
+    it("replaces a superseded fallback in place and drops a stale one, on a newly covered provider", async () => {
+      const superseded = realCatalogue.superseded("google");
+      writeConfig({
+        agents: {
+          defaults: {
+            model: {
+              primary: `anthropic/${ANTHROPIC_FLAGSHIP}`,
+              fallbacks: [superseded.ref, `google/${STALE}`, `anthropic/${ANTHROPIC_FLAGSHIP}`],
+            },
+          },
+        },
+      });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits.map((edit) => edit.action).toSorted()).toEqual(["drop", "replace"]);
+      expect(readConfig().agents.defaults.model.fallbacks).toEqual([
+        superseded.successor.ref,
+        `anthropic/${ANTHROPIC_FLAGSHIP}`,
+      ]);
+    });
+
+    it("moves an allowlist key on a newly covered provider, and logs why", async () => {
+      const superseded = realCatalogue.superseded("zai");
+      writeConfig({
+        agents: {
+          defaults: {
+            models: {
+              [superseded.ref]: { alias: "glm" },
+              [`zai/${STALE}`]: { alias: "gone" },
+            },
+          },
+        },
+      });
+      const logger = makeLogger();
+      await checkAndFixModelRouting({ stateDir: tmpDir, logger });
+      expect(readConfig().agents.defaults.models).toEqual({ [superseded.successor.ref]: { alias: "glm" } });
+      expect(
+        logger.warns.some((m) => m.includes(superseded.ref) && m.includes(`superseded by ${superseded.successor.id}`)),
+      ).toBe(true);
     });
   });
 

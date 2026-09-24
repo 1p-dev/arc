@@ -20,8 +20,11 @@
 // rewriting at boot keeps installs current without operator intervention.
 //
 // Scope:
-//  - Only rewrites strings of the form `<curated-provider>/<id>`
-//    where the provider is one we curate (anthropic, openai, openai-codex).
+//  - Only rewrites strings of the form `<curated-provider>/<id>`, where the
+//    provider is one the catalogue in hand curates -- every provider with a
+//    row, read when the scan runs, so a provider the catalogue gains is covered
+//    with no code change. (Until 2026-09-24 this was a hard-coded anthropic /
+//    openai / openai-codex list, so a superseded Gemini or GLM pin never moved.)
 //  - Custom providers, openrouter, bare ids, aliases left alone.
 //  - Fallback arrays: a superseded entry is REPLACED in place by its
 //    successor (unless the successor is already listed); any other stale
@@ -50,14 +53,7 @@
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
-import {
-  CURATED,
-  type CuratedGroupKey,
-  curatedSuccessor,
-  isCuratedModel,
-  isCuratedProvider,
-  recommendedModelForProvider,
-} from "./curated-models.js";
+import { curatedRowsForProvider, curatedSuccessor, isCuratedModel, isCuratedProvider } from "./curated-models.js";
 import { isRemovedModel } from "./removed-models.js";
 
 // --- Provider flagship + curated lookup ------------------------------------
@@ -67,25 +63,18 @@ interface ProviderInfo {
   flagship: string | null;
 }
 
-// The curated providers this scan rewrites, keyed by config provider id and
-// naming their CURATED group. The rows are read when a scan runs, never at
-// import, so the boot scan sees the catalogue confirmed at startup.
-const PROVIDER_GROUPS: Readonly<Record<string, CuratedGroupKey>> = {
-  anthropic: "anthropic",
-  openai: "openai",
-  // CURATED keys the codex provider as "codex" (the config/provider id is
-  // "openai-codex").
-  "openai-codex": "codex",
-};
-
+// The provider's current row ids and its flagship: its `recommended: true` row,
+// else its first row, as recommendedModelForProvider answers. Read when a scan
+// runs, never at import, so the boot scan sees the catalogue confirmed at
+// startup and the scan after a refresh sees the refreshed one.
 function providerInfo(provider: string): ProviderInfo | undefined {
-  const group = Object.hasOwn(PROVIDER_GROUPS, provider) ? PROVIDER_GROUPS[provider] : undefined;
-  if (!group) {
+  if (!isCuratedProvider(provider)) {
     return undefined;
   }
+  const rows = curatedRowsForProvider(provider);
   return {
-    curated: new Set(CURATED[group].map((row) => row.id)),
-    flagship: recommendedModelForProvider(group),
+    curated: new Set(rows.map((row) => row.id)),
+    flagship: (rows.find((row) => row.recommended === true) ?? rows[0])?.id ?? null,
   };
 }
 
@@ -271,6 +260,16 @@ function migrateModelSettingKeys(config: unknown, edits: Edit[]): void {
   }
 }
 
+/** Why a pin was repointed: the catalogue named a successor, or the pin is no longer a row. */
+function whyReplaced(before: string): string {
+  const slash = before.indexOf("/");
+  const provider = before.slice(0, slash);
+  const id = before.slice(slash + 1);
+  // A per-model setting key is logged by its key; the key and the pin share the ref shape.
+  const successor = slash > 0 ? curatedSuccessor(provider, id) : undefined;
+  return successor ? `superseded by ${successor}` : "no longer a row; moved to the provider's recommended row";
+}
+
 // --- Public surface ---------------------------------------------------------
 
 export interface ModelRoutingCheckResult {
@@ -313,7 +312,9 @@ export async function checkAndFixModelRouting(params: {
 
     for (const edit of edits) {
       if (edit.action === "replace") {
-        params.logger.warn(`[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after}`);
+        params.logger.warn(
+          `[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after} (${whyReplaced(edit.before)})`,
+        );
       } else if (edit.reason === "removed") {
         params.logger.warn(`[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`);
       } else {
