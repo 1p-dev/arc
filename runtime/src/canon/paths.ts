@@ -286,6 +286,33 @@ export function toFoldPath(localPath: string, env: Env = process.env): string {
   return path.posix.join(foldPrefix, relative);
 }
 
+/**
+ * The inverse of `toFoldPath`: the local path of a path Fold answers with, or
+ * undefined when this host holds no copy of it. A Fold root under
+ * `FOLD_WORKSPACE_PREFIX` is a workspace Fold mounts from here; anything else
+ * (Fold's own clone of a GitHub project under `/data/repos`, say) exists only
+ * inside Fold. Without a prefix, Fold sees workspaces where the runtime does,
+ * so a path under the workspace base is local and nothing else is.
+ *
+ * Decided from the mapping alone, never by statting: a path from another
+ * service is not ours to stat (AGENTS.md). `fromFoldPath(toFoldPath(p)) === p`
+ * for every `p` under the workspace base, pinned in `paths.test.ts`.
+ */
+export function fromFoldPath(foldPath: string, env: Env = process.env): string | undefined {
+  const base = resolveEasyWorkspaceBase(env);
+  const normalised = path.posix.normalize(foldPath);
+  const foldPrefix = env.FOLD_WORKSPACE_PREFIX?.trim();
+  if (!foldPrefix) {
+    // Either spelling of the config home, and never the filesystem.
+    return relativeWithin(base, normalised, { env, realpath: false }) === null ? undefined : normalised;
+  }
+  const relative = path.posix.relative(path.posix.normalize(foldPrefix), normalised);
+  if (relative.startsWith("..") || path.posix.isAbsolute(relative)) {
+    return undefined;
+  }
+  return path.posix.join(base, relative);
+}
+
 /* ------------------------------------------------------------------------- *
  * The two spellings of one tree, and the comparison API built on them.
  *
