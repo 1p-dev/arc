@@ -36,3 +36,18 @@ export function authProfileOnPlan(
 export function accountPlanMetadata(onPlan: boolean): Record<string, string> {
   return { [ACCOUNT_PLAN_METADATA_KEY]: onPlan ? "on" : "off" };
 }
+
+/**
+ * The credential types that are a sign-in: an OAuth credential, or a static
+ * sign-in token (`type: "token"`, such as a Claude setup token, which draws on
+ * the subscription). On a provider whose catalogue says a sign-in is a plan
+ * (`account.plan: "oauth"`), an account of one of these types serves on the
+ * plan. The UI keeps a copy (ui/src/components/modelProviders.ts), pinned to
+ * this list by ui/src/test/sign-in-types-anchor.test.ts.
+ */
+export const SIGN_IN_CREDENTIAL_TYPES = ["oauth", "token"] as const;
+
+/** True when a credential of this type is a sign-in. */
+export function isSignInCredentialType(type: unknown): boolean {
+  return typeof type === "string" && (SIGN_IN_CREDENTIAL_TYPES as readonly string[]).includes(type);
+}

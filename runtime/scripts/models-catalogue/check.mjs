@@ -35,6 +35,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   catalogueContentSha256,
+  checkAccountReadableByLenientRuntimes,
   checkBundledCatalogueModule,
   checkCatalogueRules,
   checkSourceProviderFile,
@@ -109,6 +110,9 @@ for (const provider of index.providers) {
     continue;
   }
   files.set(provider, read.value);
+  for (const problem of checkAccountReadableByLenientRuntimes(read.value)) {
+    fail(problem);
+  }
 }
 
 if (indexRead.ok && files.size === index.providers.length) {

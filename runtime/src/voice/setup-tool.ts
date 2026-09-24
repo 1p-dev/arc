@@ -15,12 +15,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
 import { isNarrationModelAlias, realtimeVoicesFor } from "../canon/voice-speech-models.js";
-import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef } from "../vault/types.js";
-import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
+import { type AgentVoiceConfig, getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
 import {
   listProviderVoices,
   listVoiceCredentials,
@@ -30,33 +29,29 @@ import {
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
 
 type VoiceProviderDefaults = {
-  /** The model catalogue's live transcription model for the provider, when it has one. */
-  sttModel?: string;
-  /** The model catalogue's reply model for the provider, when it has one. */
-  ttsModel?: string;
   ttsVoiceId?: string;
   ttsVoiceName?: string;
 };
 
-/** What set_voice stores when the call leaves a field out, read when it runs (the models are the catalogue's). */
+/**
+ * What set_voice stores when the call leaves a voice out. It stores no model
+ * the call does not name: an agent with none follows the installation's voice
+ * models (Admin > Voice), then the model catalogue's defaults, read at each call.
+ */
 function providerDefaults(provider: string): VoiceProviderDefaults | undefined {
   switch (provider) {
     case "elevenlabs":
-      return {
-        sttModel: curatedDefaultFor("elevenlabs", "realtime-transcription"),
-        ttsModel: curatedDefaultFor("elevenlabs", "speech"),
-      };
+      return {};
     case "openai":
-      return {
-        sttModel: curatedDefaultFor("openai", "realtime-transcription"),
-        ttsModel: curatedDefaultFor("openai", "speech"),
-        ttsVoiceId: "alloy",
-        ttsVoiceName: "Alloy",
-      };
+      return { ttsVoiceId: "alloy", ttsVoiceName: "Alloy" };
     default:
       return undefined;
   }
 }
+
+/** What set_voice's result says about the models it did not store. */
+const MODELS_FOLLOW_DEFAULTS =
+  "Models this call did not name are not stored: the agent follows the installation's voice defaults (Admin > Voice), then the model catalogue's.";
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -379,7 +374,11 @@ const VoiceSetupInput = {
       description: "The voice to set (set_voice) or inspect (get_voice; default: the agent's voice).",
     },
     ttsVoiceName: { type: "string" },
-    ttsModel: { type: "string" },
+    ttsModel: {
+      type: "string",
+      description:
+        "The speech model this agent speaks with (set_voice). Leave it out to follow the installation's voice defaults (Admin > Voice), then the model catalogue's.",
+    },
     ttsInstructions: { type: "string" },
     ttsSpeed: { type: "number", description: "TTS speed (0.7-1.2). set_voice only." },
     narrationModel: {
@@ -523,19 +522,38 @@ export function createVoiceCredentialSaveTool(
                 "ttsVoiceId is required for ElevenLabs. Run list_voices and choose one of the returned IDs.",
               );
             }
-            const config = setAgentVoiceConfig(agentId, {
+            // A model stored for another provider cannot run on this one, so a
+            // provider change drops it unless the call names a new one.
+            const stored = provider ? getAgentVoiceConfig(agentId) : null;
+            const ttsModel = typeof params.ttsModel === "string" ? params.ttsModel.trim() : "";
+            const remove: Array<keyof AgentVoiceConfig> = [];
+            if (stored?.ttsProvider && stored.ttsProvider !== provider) {
+              if (!ttsModel) {
+                remove.push("ttsModel");
+              }
+              if (!narrationModel) {
+                remove.push("narrationModel");
+              }
+            }
+            if (stored?.sttProvider && stored.sttProvider !== provider) {
+              remove.push("sttModel");
+            }
+            const patch: Partial<AgentVoiceConfig> = {
               sttProvider: provider || undefined,
-              sttModel: defaults?.sttModel,
               ttsProvider: provider || undefined,
               ttsVoiceId: voiceId || defaults?.ttsVoiceId,
               ttsVoiceName: (params.ttsVoiceName as string | undefined) || defaults?.ttsVoiceName,
-              ttsModel: (params.ttsModel as string | undefined) || defaults?.ttsModel,
+              ttsModel: ttsModel || undefined,
               ttsInstructions: params.ttsInstructions as string | undefined,
               ttsSpeed: params.ttsSpeed != null ? Number(params.ttsSpeed) : undefined,
               narrationModel: narrationModel || undefined,
               narrationStability: typeof narrationStability === "number" ? narrationStability : undefined,
-            });
-            return ok({ agentId, config });
+            };
+            const config =
+              remove.length > 0
+                ? setAgentVoiceConfig(agentId, patch, undefined, { remove })
+                : setAgentVoiceConfig(agentId, patch);
+            return ok({ agentId, config, models: MODELS_FOLLOW_DEFAULTS });
           }
 
           case "get_config": {

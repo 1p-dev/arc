@@ -985,6 +985,16 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.imageGenerationModel.primary":
     "Optional image-generation model (provider/model) used by the shared image generation capability.",
   "agents.defaults.imageGenerationModel.fallbacks": "Ordered fallback image-generation models (provider/model).",
+  "agents.defaults.voiceModels":
+    "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice sets them.",
+  "agents.defaults.voiceModels.speech":
+    "Spoken replies, per voice provider: live calls and audio_say's default route, for agents with no speech model of their own.",
+  "agents.defaults.voiceModels.narration":
+    "audio_say's expressive narration route, per voice provider, for agents with no narration model of their own.",
+  "agents.defaults.voiceModels.realtimeTranscription":
+    "Live-call transcription, per voice provider, for agents with no transcription model of their own. It must be a model that streams; a config write naming one that does not is refused.",
+  "agents.defaults.voiceModels.realtimeVoice":
+    "The speech-to-speech model a Full Realtime call runs on, per voice provider. Full Realtime stays each agent's own switch, off by default; this only chooses its model.",
   "agents.defaults.pdfModel.primary":
     "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
   "agents.defaults.pdfModel.fallbacks": "Ordered fallback PDF models (provider/model).",

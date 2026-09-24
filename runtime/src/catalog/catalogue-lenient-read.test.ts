@@ -105,6 +105,24 @@ describe("the lenient read of a provider file", () => {
     expect(strict(api, API).ok).toBe(false);
   });
 
+  it("drops a plan kind it does not know, so the provider reads as per token", () => {
+    const provider = fixtureModel("oauth-priced").provider;
+    const file = fixtureFile(provider);
+    Object.assign(file.account as Json, { plan: "by-the-hour" });
+
+    const read = lenient(file, provider);
+    expect(read.ok && read.ignored).toEqual([`${provider}: unknown account.plan "by-the-hour"`]);
+    expect(read.ok && read.value.account).toEqual({ billingNote: (file.account as Json).billingNote });
+    expect(strict(file, provider).ok).toBe(false);
+
+    // A block holding only an unknown plan kind is emptied by that drop, and left out.
+    const planOnly = fixtureFile(provider);
+    planOnly.account = { plan: "by-the-hour" };
+    const readPlanOnly = lenient(planOnly, provider);
+    expect(readPlanOnly.ok ? [] : readPlanOnly.errors).toEqual([]);
+    expect(readPlanOnly.ok && "account" in readPlanOnly.value).toBe(false);
+  });
+
   it("drops a link it does not know, and a models endpoint whose auth it does not know, keeping the provider's rows", () => {
     const links = fixtureModel("links-default");
     const file = fixtureFile(links.provider);

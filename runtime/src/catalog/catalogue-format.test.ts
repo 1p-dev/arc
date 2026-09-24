@@ -5,11 +5,15 @@ import { fixtureCatalogue } from "../../test/helpers/models.js";
 import {
   buildPublishedCatalogue,
   canonicalJson,
+  checkAccountReadableByLenientRuntimes,
   checkCatalogueRules,
   checkRetirements,
   compileRemovedPattern,
+  LENIENT_READ_ACCOUNT_FIELDS,
   parseJsonc,
+  PROVIDER_PLANS,
   publishedProviderFile,
+  type ProviderAccount,
   publishedProviderFileName,
   readIndexSource,
   readProviderFile,
@@ -175,6 +179,40 @@ describe("the strict schema", () => {
     expect(errorsOf(providerFile({ account: {} }))).toEqual([
       "fixture-provider.account is empty; leave it out instead",
     ]);
+  });
+
+  it('accepts each provider plan kind, and refuses one it does not know or a switch "always" already answers', () => {
+    for (const plan of PROVIDER_PLANS) {
+      const result = read(providerFile({ account: { billingNote: "Plan billing.", plan } }));
+      expect(result.ok ? [] : result.errors, plan).toEqual([]);
+      expect(result.ok && result.value.account, plan).toEqual({ billingNote: "Plan billing.", plan });
+    }
+    expect(errorsOf(providerFile({ account: { plan: "sometimes" } }))).toEqual([
+      'fixture-provider.account.plan must be one of always, oauth, not "sometimes"',
+    ]);
+    expect(errorsOf(providerFile({ account: { plan: "always", accountPlan: true } }))).toEqual([
+      'fixture-provider.account.accountPlan asks a question plan "always" already answers; leave it out',
+    ]);
+    // "oauth" leaves room for the per-account answer on its API keys.
+    expect(errorsOf(providerFile({ account: { plan: "oauth", accountPlan: true } }))).toEqual([]);
+  });
+
+  it("gates an account block no older lenient runtime could read (publish only; the runtime reads it)", () => {
+    const check = (account: Record<string, unknown> | undefined) =>
+      checkAccountReadableByLenientRuntimes({
+        provider: "fixture-provider",
+        ...(account ? { account: account as ProviderAccount } : {}),
+      });
+    expect(check(undefined)).toEqual([]);
+    for (const field of LENIENT_READ_ACCOUNT_FIELDS) {
+      const value = field === "accountPlan" ? true : "A note.";
+      expect(check({ [field]: value, plan: "oauth" }), field).toEqual([]);
+    }
+    expect(check({ plan: "always" })).toEqual([
+      "fixture-provider.account carries none of termsNote, billingNote, accountPlan; an older runtime would drop the rest and refuse the empty block, so add one (a billingNote, say)",
+    ]);
+    // The strict read itself accepts a plan-only block: the rule is about older readers.
+    expect(errorsOf(providerFile({ account: { plan: "always" } }))).toEqual([]);
   });
 
   it("refuses a stateful regex flag on a removed entry", () => {

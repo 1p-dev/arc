@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
+import { defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { getMediaUnderstandingProvider } from "../../media-understanding/provider-registry.js";
 import { buildProviderRegistry } from "../../media-understanding/runner.js";
 import { loadWebMedia } from "../../media/web-media.js";
@@ -51,10 +52,21 @@ const IMAGE_CAPABLE_MEDIA_PROVIDERS: ReadonlySet<string> = new Set(
   ).map((provider) => provider.id),
 );
 
+/**
+ * One candidate per provider that can describe images, in catalogue order:
+ * the provider's image-description model (`defaultImageModelFor`, the one
+ * inbound images are described with and Admin > Image Models marks as the
+ * default), else the first row of the provider that takes images.
+ */
 function curatedImageModelCandidates(): string[] {
-  return curatedMediaFallbackChain("image").filter((ref) =>
-    IMAGE_CAPABLE_MEDIA_PROVIDERS.has(ref.slice(0, ref.indexOf("/"))),
-  );
+  return curatedMediaFallbackChain("image").flatMap((ref) => {
+    const provider = ref.slice(0, ref.indexOf("/"));
+    if (!IMAGE_CAPABLE_MEDIA_PROVIDERS.has(provider)) {
+      return [];
+    }
+    const described = defaultImageModelFor(provider);
+    return [described ? `${provider}/${described}` : ref];
+  });
 }
 
 const imageToolProviderDeps = {

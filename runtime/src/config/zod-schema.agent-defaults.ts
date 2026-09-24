@@ -17,6 +17,19 @@ export const AgentDefaultsSchema = z
     model: AgentModelSchema.optional(),
     imageModel: AgentModelSchema.optional(),
     imageGenerationModel: AgentModelSchema.optional(),
+    // The installation's voice models per purpose, each { [voice provider]: model id }:
+    // read between an agent's own voice setting and the model catalogue's default.
+    // No catalogue check here, so a catalogue change can never fail a config load;
+    // config writes refuse a live transcription model that does not stream.
+    voiceModels: z
+      .object({
+        speech: z.record(z.string(), z.string()).optional(),
+        narration: z.record(z.string(), z.string()).optional(),
+        realtimeTranscription: z.record(z.string(), z.string()).optional(),
+        realtimeVoice: z.record(z.string(), z.string()).optional(),
+      })
+      .strict()
+      .optional(),
     pdfModel: AgentModelSchema.optional(),
     modelPicks: z
       .object({

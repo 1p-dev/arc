@@ -53,6 +53,7 @@
   "provider": "github-copilot",
   "account": {
     "billingNote": "Usage draws your Copilot plan's GitHub AI Credits allowance; past it, GitHub bills each request per token at its published rates.",
+    "plan": "always",
   },
   "models": [
     // Models page: GA, 1M context and configurable reasoning. Rates: $2 in, $0.20 cached, $2.50 cache write, $10 out.

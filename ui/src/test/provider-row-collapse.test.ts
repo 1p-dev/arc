@@ -30,11 +30,25 @@ import {
  * fixture, since the whole point is that `collapseProviderRows` takes rows
  * where the field is optional.
  */
-type Row = { provider: string; source: "profile" | "env" | "config"; type?: string };
+type Row = {
+  provider: string;
+  source: "profile" | "env" | "config";
+  type?: string;
+  accountPlan?: boolean;
+  catalogueAccount?: unknown;
+};
 
-const OAUTH_PROFILE: Row = { provider: "anthropic", source: "profile", type: "oauth" };
-const ENV_ROW: Row = { provider: "anthropic", source: "env" };
-const API_KEY_PROFILE: Row = { provider: "anthropic", source: "profile", type: "api_key" };
+// The provider's catalogue account block, as the gateway attaches it to every
+// row: an OAuth sign-in is a plan, an API key is per token.
+const SIGN_IN_PLAN = { billingNote: "Sign-in billing.", plan: "oauth" };
+const OAUTH_PROFILE: Row = { provider: "anthropic", source: "profile", type: "oauth", catalogueAccount: SIGN_IN_PLAN };
+const ENV_ROW: Row = { provider: "anthropic", source: "env", catalogueAccount: SIGN_IN_PLAN };
+const API_KEY_PROFILE: Row = {
+  provider: "anthropic",
+  source: "profile",
+  type: "api_key",
+  catalogueAccount: SIGN_IN_PLAN,
+};
 
 describe("collapsing onboard.status rows", () => {
   // The issue itself, in the order the wire actually produces: profile first,
@@ -43,7 +57,7 @@ describe("collapsing onboard.status rows", () => {
     const map = collapseProviderRows([OAUTH_PROFILE, ENV_ROW]);
 
     expect(providerRow(map, "anthropic")?.type).toBe("oauth");
-    expect(isSubscriptionServed("anthropic", providerRow(map, "anthropic")?.type)).toBe(true);
+    expect(isSubscriptionServed(providerRow(map, "anthropic"))).toBe(true);
   });
 
   // Order must not decide it either way -- a fix that only worked because the
@@ -94,8 +108,59 @@ describe("collapsing onboard.status rows", () => {
     expect(collapseProviderRows([first, second]).get("xai")?.tag).toBe("first");
   });
 
+  // An account the operator marked on a plan proves a subscription too, so it
+  // must not lose the collapse to an unmarked key of the same provider.
+  it("prefers a profile marked on a plan over an unmarked one", () => {
+    const switchBlock = { billingNote: "Either.", accountPlan: true };
+    const metered: Row = { provider: "fixture-switch", source: "profile", type: "api_key", catalogueAccount: switchBlock };
+    const flat: Row = { ...metered, accountPlan: true };
+    for (const rows of [
+      [metered, flat],
+      [flat, metered],
+    ]) {
+      const map = collapseProviderRows(rows);
+      expect(providerRow(map, "fixture-switch")?.accountPlan).toBe(true);
+      expect(isSubscriptionServed(providerRow(map, "fixture-switch"))).toBe(true);
+    }
+    expect(isSubscriptionServed(metered)).toBe(false);
+  });
+
   it("survives an absent provider list", () => {
     expect(collapseProviderRows(undefined).size).toBe(0);
     expect(providerRow(collapseProviderRows(null), "anthropic")).toBeUndefined();
+  });
+});
+
+describe("isSubscriptionServed reads the catalogue's account block, not a list of providers", () => {
+  it("\"always\": every account of the provider, of any type or none", () => {
+    const always = { billingNote: "Plan billing.", plan: "always" };
+    expect(isSubscriptionServed({ catalogueAccount: always })).toBe(true);
+    expect(isSubscriptionServed({ type: "api_key", catalogueAccount: always })).toBe(true);
+  });
+
+  it("\"oauth\": only a sign-in, OAuth or a static sign-in token", () => {
+    expect(isSubscriptionServed({ type: "oauth", catalogueAccount: SIGN_IN_PLAN })).toBe(true);
+    // A Claude setup token is stored as a static token: a sign-in on the subscription.
+    expect(isSubscriptionServed({ type: "token", catalogueAccount: SIGN_IN_PLAN })).toBe(true);
+    expect(isSubscriptionServed({ type: "api_key", catalogueAccount: SIGN_IN_PLAN })).toBe(false);
+    expect(isSubscriptionServed({ catalogueAccount: SIGN_IN_PLAN })).toBe(false);
+  });
+
+  it("the per-account switch: only an account marked on, and only where the catalogue asks", () => {
+    const switchBlock = { billingNote: "Either.", accountPlan: true };
+    expect(isSubscriptionServed({ type: "api_key", accountPlan: true, catalogueAccount: switchBlock })).toBe(true);
+    expect(isSubscriptionServed({ type: "api_key", catalogueAccount: switchBlock })).toBe(false);
+    expect(isSubscriptionServed({ type: "api_key", accountPlan: true, catalogueAccount: { billingNote: "No." } })).toBe(
+      false,
+    );
+  });
+
+  it("reads per token for no block, an unknown plan kind or a malformed block", () => {
+    expect(isSubscriptionServed(undefined)).toBe(false);
+    expect(isSubscriptionServed({ type: "oauth" })).toBe(false);
+    expect(isSubscriptionServed({ type: "oauth", catalogueAccount: { plan: "by-the-hour" } })).toBe(false);
+    for (const malformed of [null, "always", ["always"], 7]) {
+      expect(isSubscriptionServed({ type: "oauth", catalogueAccount: malformed })).toBe(false);
+    }
   });
 });

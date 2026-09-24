@@ -432,7 +432,21 @@ async function resolveAutoEntries(params: {
   capability: MediaUnderstandingCapability;
   activeModel?: ActiveMediaModel;
 }): Promise<MediaUnderstandingModelConfig[]> {
+  // An image model the operator set (Admin > Image Models, agents.defaults.imageModel)
+  // describes images before the chat model's own provider does; the provider
+  // stays behind it for when the set model fails. Unset, the order below holds.
+  const imageModelEntries = params.capability === "image" ? resolveImageModelFromAgentDefaults(params.cfg) : [];
   const activeEntry = await resolveActiveModelEntry(params);
+  if (imageModelEntries.length > 0) {
+    // The chat model's provider joins behind them once: never a second try of the same model.
+    const sameAsActive = (entry: MediaUnderstandingModelConfig) =>
+      activeEntry !== null &&
+      normalizeMediaProviderId(entry.provider ?? "") === normalizeMediaProviderId(activeEntry.provider ?? "") &&
+      (entry.model?.trim() ?? "") === (activeEntry.model?.trim() ?? "");
+    return activeEntry && !imageModelEntries.some(sameAsActive)
+      ? [...imageModelEntries, activeEntry]
+      : imageModelEntries;
+  }
   if (activeEntry) {
     return [activeEntry];
   }
@@ -440,12 +454,6 @@ async function resolveAutoEntries(params: {
     const localAudio = await resolveLocalAudioEntry();
     if (localAudio) {
       return [localAudio];
-    }
-  }
-  if (params.capability === "image") {
-    const imageModelEntries = resolveImageModelFromAgentDefaults(params.cfg);
-    if (imageModelEntries.length > 0) {
-      return imageModelEntries;
     }
   }
   const gemini = await resolveGeminiCliEntry(params.capability);

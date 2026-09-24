@@ -20,6 +20,7 @@
   "provider": "minimax-portal",
   "account": {
     "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price.",
+    "plan": "always",
   },
   "models": [
     // Image description, as on pay as you go (minimax.jsonc): M3 describes images in place of MiniMax-VL-01.

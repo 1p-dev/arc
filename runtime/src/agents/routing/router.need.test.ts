@@ -140,6 +140,15 @@ describe("the need tier", () => {
     });
   });
 
+  it("is not narrowed by the config's model allowlist: a routed pick is not a chat's pin", () => {
+    // The allowlist (agents.defaults.models) governs pins and explicit overrides
+    // (resolveRunPrimaryRefusal, which #815 moved chat.send onto); the router's tiers
+    // never consult it, and the need tier is one of them.
+    connect(API, PLAN);
+    const cfg = { agents: { defaults: { models: { [FLAGSHIP.ref]: {} } } } } as unknown as EasyConfig;
+    expect(resolveRoute({ cfg, context: { need: "cheap" } }).primary).toEqual({ provider: PLAN, model: "plan-quick" });
+  });
+
   it("skips a model the operator told routing to ignore", () => {
     connect(API, PLAN);
     setModelIgnored(`${PLAN}/plan-quick`, true);

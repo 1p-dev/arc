@@ -1,31 +1,41 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { authProfileOnPlan } from "../canon/account-plan.js";
+import { authProfileOnPlan, isSignInCredentialType } from "../canon/account-plan.js";
+import type { ProviderAccount } from "../catalog/catalogue-format.js";
 import { curatedProviderAccount } from "../catalog/curated-models.js";
 import { type AuthProfileStore, ensureAuthProfileStore } from "./auth-profiles.js";
 
 /**
  * The cost seam for an account on a plan.
  *
- * A provider's catalogue file may declare `account.accountPlan`: the provider
- * sells a plan (a flat fee with a quota) through the same kind of key as its
- * per-token API, so the connect card asks the operator which one an account
- * is, and the answer is stored on the credential (`canon/account-plan.ts`).
- * A turn that account serves costs nothing per token, so its model is handed
+ * A turn a plan serves is recorded at $0 (operator ruling, 2026-09-24). A
+ * provider's catalogue file says which of its accounts are on a plan, in its
+ * `account` block:
+ *
+ *   - `plan: "always"`: every account is (ChatGPT Codex, the coding and token
+ *     plans);
+ *   - `plan: "oauth"`: a sign-in is a plan, an API key is per token (Claude
+ *     Pro or Max, SuperGrok). A sign-in is an OAuth credential or a static
+ *     sign-in token (`type: "token"`, such as a Claude setup token);
+ *   - `accountPlan: true`: the provider sells a plan through the same kind of
+ *     key as its per-token API, so the connect card asks the operator which one
+ *     an account is, and the answer is stored on the credential
+ *     (`canon/account-plan.ts`). A stored "on" for a provider whose catalogue
+ *     no longer declares the switch prices at the listed rate again, because
+ *     the question it answered is no longer asked.
+ *
+ * A turn such an account serves costs nothing per token, so its model is handed
  * to the provider call with a zero cost, and pi-ai's own pricing
  * (`calculateCost`, reading `model.cost`) then records zero on the message.
  * Everything downstream that reads the message's `usage.cost` -- the usage
- * ledger, the transcript scans, the Usage page -- follows without a change.
- *
- * Both halves must hold: the catalogue must declare the switch for the
- * provider, and the operator must have marked the account on. A stored "on"
- * for a provider whose catalogue no longer declares the switch prices at the
- * listed rate again, because the question it answered is no longer asked.
+ * ledger, the transcript scans, the Usage page -- follows without a change,
+ * and the run result's `accountPlan` carries the answer to the re-estimates.
  *
  * The check is made where a model meets the account resolved for it, beside
  * `applyLocalNoAuthHeaderOverride`: each attempt of the embedded runner (so it
  * follows the serving account across failover), an explicit compaction, and
- * the protocol proxy. The store is read only when the catalogue declares the
- * switch, so a provider without one never pays for the lookup.
+ * the protocol proxy. The store is read only when the answer depends on the
+ * account ("oauth" or the switch), so any other provider never pays for the
+ * lookup.
  *
  * Kind prices (speech, transcription, realtime, embeddings) are not read by
  * any runtime code yet; whatever reads them first asks `accountPlanZeroesCost`
@@ -39,14 +49,28 @@ function zeroCost(): Model<Api>["cost"] {
 
 /**
  * True when turns this credential serves on this provider cost nothing per
- * token: the provider's catalogue declares the plan switch, and the operator
- * marked the account on.
+ * token: the provider's catalogue says every account is on a plan; or that a
+ * sign-in is one, and this credential is a sign-in (OAuth, or a static sign-in
+ * token such as a Claude setup token); or it declares the per-account switch,
+ * and the operator marked this account on.
  */
 export function accountPlanZeroesCost(
   provider: string,
-  credential: { metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+  credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
 ): boolean {
-  return curatedProviderAccount(provider)?.accountPlan === true && authProfileOnPlan(credential);
+  const account = curatedProviderAccount(provider);
+  if (account?.plan === "always") {
+    return true;
+  }
+  if (account?.plan === "oauth" && isSignInCredentialType(credential?.type)) {
+    return true;
+  }
+  return account?.accountPlan === true && authProfileOnPlan(credential);
+}
+
+/** True when the answer for this provider depends on which account serves it. */
+function planDependsOnAccount(account: ProviderAccount | undefined): boolean {
+  return account?.plan === "oauth" || account?.accountPlan === true;
 }
 
 /**
@@ -57,15 +81,19 @@ export function accountPlanZeroesCost(
  *
  * `auth` is the resolution the call used; only its `profileId` is read. Pass
  * the auth store when the caller holds one; otherwise it is loaded from
- * `agentDir`, and only when the provider declares the switch.
+ * `agentDir`, and only when the answer depends on the account.
  */
 export function accountServesOnPlan(
   provider: string,
   auth: { profileId?: string } | null | undefined,
   source: { store?: AuthProfileStore; agentDir?: string } = {},
 ): boolean {
+  const account = curatedProviderAccount(provider);
+  if (account?.plan === "always") {
+    return true;
+  }
   const profileId = auth?.profileId;
-  if (!profileId || curatedProviderAccount(provider)?.accountPlan !== true) {
+  if (!profileId || !planDependsOnAccount(account)) {
     return false;
   }
   const store = source.store ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });

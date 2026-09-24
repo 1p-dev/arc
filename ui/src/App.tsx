@@ -68,6 +68,7 @@ const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
 const AdminProviders = lazyWithRetry(() => import("./pages/admin/AdminProviders"));
 const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
+const AdminMemoryModels = lazyWithRetry(() => import("./pages/admin/AdminMemoryModels"));
 const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
 const AdminPhoneLines = lazyWithRetry(() => import("./pages/admin/AdminPhoneLines"));
 const AdminSearch = lazyWithRetry(() => import("./pages/admin/AdminSearch"));
@@ -288,7 +289,9 @@ const App = () => (
                     <Route path="/admin/models/effort" element={<AdminModels />} />
                     <Route path="/admin/models/routing" element={<AdminModels />} />
                     <Route path="/admin/models/simulate" element={<AdminModels />} />
+                    <Route path="/admin/models/web-search" element={<AdminModels />} />
                     <Route path="/admin/images" element={<AdminImages />} />
+                    <Route path="/admin/memory-models" element={<AdminMemoryModels />} />
                     <Route path="/admin/voice" element={<AdminVoice />} />
                     <Route path="/admin/endpoints" element={<Endpoints />} />
                     <Route path="/admin/api-keys" element={<ApiKeys />} />

@@ -41,6 +41,7 @@
   "provider": "volcengine-plan",
   "account": {
     "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned.",
+    "plan": "always",
   },
   "models": [
     // 1925114: "Doubao-Seed-2.1-pro | 新一代旗舰级模型，综合能力全面提升。1024k 上下文窗口，256k 输出" (the new flagship,
