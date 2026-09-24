@@ -12,6 +12,11 @@ import "./test-helpers/fast-coding-tools.js";
 
 const hostedKeys = new Set<string>();
 const stampOf = new Map<string, string>();
+const jobMarkOf = new Map<string, string>();
+
+vi.mock("../jobs/store/job-device-mark.js", () => ({
+  readJobDeviceMarkForSession: (sessionKey: string) => jobMarkOf.get(sessionKey),
+}));
 const listNodes = vi.fn(async () => [] as unknown[]);
 
 vi.mock("../sessions/operator-device-stamp.js", () => ({
@@ -54,6 +59,7 @@ function toolNames(turn: Turn): string[] {
 beforeEach(() => {
   hostedKeys.clear();
   stampOf.clear();
+  jobMarkOf.clear();
   hostedKeys.add(HOSTED);
   listNodes.mockClear();
   listNodes.mockResolvedValue([]);
@@ -225,6 +231,32 @@ describe("route: a hosted chat relaying through a local agent by team chat", () 
   it("leaves the same agent's own turns alone when the chain began with the operator", async () => {
     const exec = toolNamed({ ...relayed, teamChatChain: { id: "chain-2", hop: 1 } }, "exec");
     await expect(exec.execute("own-chain-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /the node registry is empty/,
+    );
+  });
+});
+
+describe("route: a job a denied turn created, run later by the coordinator's own turn", () => {
+  const COORDINATOR = "agent:coordinator:subagent:job-j1-r2";
+  const WORKER = "agent:worker:subagent:job-j1-r2-w1";
+
+  it("refuses the coordinator and its workers, though the operator started this run", async () => {
+    jobMarkOf.set(COORDINATOR, "hosted-chat");
+    jobMarkOf.set(WORKER, "hosted-chat");
+    for (const sessionKey of [COORDINATOR, WORKER]) {
+      const turn: Turn = { sessionKey, spawnedBy: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true };
+      const exec = toolNamed(turn, "exec");
+      await expect(exec.execute(`job-node-${sessionKey}`, { command: "echo hi", host: "node" })).rejects.toThrow(
+        /passed on from a turn/,
+      );
+      expect(toolNames(turn)).not.toContain("oc_nodes");
+    }
+    expect(listNodes).not.toHaveBeenCalled();
+  });
+
+  it("leaves an unmarked job's coordinator alone", async () => {
+    const exec = toolNamed({ sessionKey: COORDINATOR, spawnedBy: OWN_CHAT, messageProvider: "webchat" }, "exec");
+    await expect(exec.execute("unmarked-job-node", { command: "echo hi", host: "node" })).rejects.toThrow(
       /the node registry is empty/,
     );
   });

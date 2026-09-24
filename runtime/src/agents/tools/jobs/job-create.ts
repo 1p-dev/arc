@@ -21,6 +21,7 @@ import { linkEntity } from "../../../projects/store.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
+import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "../policy/operator-devices.js";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
 
 function normalizeWhitespace(value: string): string {
@@ -150,6 +151,8 @@ export function resolveSlugAgainstExisting(
 
 export type StartJobCoordinator = (params: {
   requesterSessionKey: string;
+  /** The creating turn, so a coordinator a denied turn starts is stamped (`tools/policy/operator-devices.ts`). */
+  requesterDeviceTurn?: OperatorDeviceTurn;
   task: string;
   /** The coordinator chat's name and one-line description: the job's own,
    *  so the chat is not titled by the first line of its task (which the
@@ -200,6 +203,11 @@ export function createJobCreateTool(
   startCoordinator?: StartJobCoordinator,
   workspaceDir: string = process.cwd(),
   callerContext: WorkspaceCallerContext = {},
+  /**
+   * The turn calling the tool. A job it may not reach the operator's paired
+   * devices from is marked for good, and its coordinator and workers with it.
+   */
+  callerDeviceTurn?: OperatorDeviceTurn,
 ) {
   return {
     name: "job_create",
@@ -680,6 +688,11 @@ export function createJobCreateTool(
 
       const coordinationSessionKey = `agent:${COORDINATOR_AGENT_ID}:subagent:job-${id}-init`;
 
+      // Whether the creating turn may reach the operator's paired devices. A job
+      // it may not is marked for good, whoever runs the job later.
+      const callerDeviceDenial = resolveOperatorDeviceDenial(
+        callerDeviceTurn ?? { sessionKey: callerSessionKey, agentId: callerAgentId },
+      );
       const job: Job = {
         id,
         slug: metadata.slug,
@@ -710,6 +723,7 @@ export function createJobCreateTool(
         runs: [],
         createdByAgent: callerAgentId || undefined,
         createdBySession: createdBySessionKey || callerSessionKey || undefined,
+        ...(callerDeviceDenial ? { operatorDeviceDenial: callerDeviceDenial } : {}),
         plan: undefined,
         planUpdatedAt: undefined,
       };
@@ -811,6 +825,7 @@ export function createJobCreateTool(
       try {
         coordinatorStart = await startCoordinator!({
           requesterSessionKey: callerSessionKey!,
+          ...(callerDeviceTurn ? { requesterDeviceTurn: callerDeviceTurn } : {}),
           task: suggestedTask,
           title: job.title,
           ...(job.shortDescription ? { description: job.shortDescription } : {}),

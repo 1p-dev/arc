@@ -230,6 +230,7 @@ export function createSessionsSpawnTool(
             agentTo: opts?.agentTo,
             agentThreadId: opts?.agentThreadId,
             sandboxed: opts?.sandboxed,
+            operatorDeviceTurn: opts?.operatorDeviceTurn,
           },
         );
         return jsonResult(result);
