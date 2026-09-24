@@ -1821,6 +1821,7 @@ function ProviderCard({
   return (
     <button
       onClick={onClick}
+      data-provider-card={provider.id}
       className="w-full flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left hover:bg-accent transition-colors"
     >
       <div className="flex items-center gap-3 min-w-0">
