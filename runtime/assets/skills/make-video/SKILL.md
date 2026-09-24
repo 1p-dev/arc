@@ -29,7 +29,7 @@ Pillow and numpy are often not installed; install them when they are missing, an
 ## Voiceover
 
 - Read the provider's current prompting guide for the exact model before writing the script (for eleven_v3, elevenlabs.io/docs/best-practices/prompting/eleven-v3): tag, pause and emphasis syntax differ by model and change over time. Add anything a take teaches you about the provider to this skill's NOTES.md.
-- Check the voice is ready for the model: the provider lists each voice's verified languages, and an accented voice, a professional clone especially, can lose its accent on eleven_v3. Try one short line first; if v3 loses the accent, eleven_multilingual_v2 keeps it (and takes SSML `<break>` for pauses).
+- Check the voice is ready for the model: the provider lists each voice's verified languages. An accented voice, a professional clone especially, keeps its accent on eleven_v3 only with stability set to Natural (0.5). Try one short line first; if v3 still loses the accent, eleven_multilingual_v2 keeps it (and takes SSML `<break>` for pauses).
 - Write the script first, then record all of it in one pass through `audio_say`'s narration route (eleven_v3), so every line sounds like the same read.
 - When a line comes out wrong, re-render it; pitch-shifting, time-stretching or boosting a single word sounds processed.
 - Cut the take into phrases at its measured pauses (ffmpeg `silencedetect`) and place each phrase on the scene it describes.
