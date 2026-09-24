@@ -6,14 +6,15 @@
 // catalog/curated-models.ts); this module supplies what only the instance
 // knows: which providers are connected and in what order (the router's
 // implicit-default order, passed in), which of them are served on a plan
-// (`isSubscriptionServed`, the one account-plan predicate), and the
+// (the one account-plan predicate, answered from the in-memory auth store), and the
 // operator's own choice (`agents.defaults.modelPicks`). The router turns the
 // answer into a chain like any other (routing/router.ts, the need tier).
 
 import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import { curatedPicksForNeed, type RankedModelNeed } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
-import { isSubscriptionServed } from "./tools/model-billing.js";
+import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import { isSubscriptionServedByStore } from "./subscription-served.js";
 
 /** How many entries a need's chain carries: a primary and two fallbacks, as the implicit default does. */
 export const NEED_CHAIN_CAP = 3;
@@ -26,22 +27,35 @@ export const NEED_CHAIN_CAP = 3;
 const NEED_ENTRY_CAP = 8;
 
 /**
- * How long a provider's plan answer is reused. `isSubscriptionServed` reads the
- * auth store, and a need is resolved for every Fold summary; an account
- * connected or signed out is seen within this window.
+ * How long a provider's plan answer is reused. A need is resolved for every
+ * Fold summary; an account connected or signed out is seen within this window.
  */
 const PLAN_ANSWER_TTL_MS = 10_000;
 
 const planAnswers = new Map<string, { onPlan: boolean; at: number }>();
 
-function servedOnPlan(provider: string, now: number): boolean {
+/**
+ * Whether the provider is served on a plan here, from the auth profile store
+ * the runtime already holds in memory (`ensureAuthProfileStore`), never a file
+ * read of this module's own: the need tier runs on the turn path.
+ */
+function servedOnPlan(provider: string, now: number, store: () => { profiles?: Record<string, unknown> }): boolean {
   const cached = planAnswers.get(provider);
   if (cached && now - cached.at < PLAN_ANSWER_TTL_MS) {
     return cached.onPlan;
   }
-  const onPlan = isSubscriptionServed(provider);
+  const onPlan = isSubscriptionServedByStore(provider, store());
   planAnswers.set(provider, { onPlan, at: now });
   return onPlan;
+}
+
+function authProfileStore(): { profiles?: Record<string, unknown> } {
+  try {
+    return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  } catch {
+    // Unreadable auth state classifies nothing as plan-served, as isSubscriptionServed does.
+    return {};
+  }
 }
 
 /** The operator's own pick for a need (`agents.defaults.modelPicks`), as written, or undefined. */
@@ -67,7 +81,9 @@ export function needChainEntries(params: {
   now?: number;
 }): string[] {
   const now = params.now ?? Date.now();
-  const plan = new Set(params.orderedProviders.filter((provider) => servedOnPlan(provider, now)));
+  let store: { profiles?: Record<string, unknown> } | undefined;
+  const heldStore = () => (store ??= authProfileStore());
+  const plan = new Set(params.orderedProviders.filter((provider) => servedOnPlan(provider, now, heldStore)));
   const ranked = curatedPicksForNeed(params.need, { providers: params.orderedProviders, servedOnPlan: plan }).map(
     (pick) => formatChainEntry(`${pick.provider}/${pick.id}`, pick.effort),
   );

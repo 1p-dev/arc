@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
+import { isSubscriptionServedByStore } from "../subscription-served.js";
 import { isSubscriptionServed } from "./model-billing.js";
 
 /**
@@ -170,5 +171,42 @@ describe("isSubscriptionServed: any OAuth credential of the provider proves the 
     vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
     expect(() => isSubscriptionServed("anthropic")).not.toThrow();
     expect(isSubscriptionServed("anthropic")).toBe(false);
+  });
+});
+
+describe("isSubscriptionServedByStore: the same answer from the auth store already in memory", () => {
+  const cases: Array<{ profiles: Record<string, unknown>; provider: string }> = [
+    { profiles: { "anthropic:frank": OAUTH("anthropic") }, provider: "anthropic" },
+    {
+      profiles: { "anthropic:default": API_KEY("anthropic"), "anthropic:frank": OAUTH("anthropic") },
+      provider: "anthropic",
+    },
+    { profiles: { "anthropic:default": API_KEY("anthropic") }, provider: "anthropic" },
+    { profiles: { "anthropic:legacy": { type: "oauth", access: "x" } }, provider: "anthropic" },
+    { profiles: { "anthropic:borrowed-id": OAUTH("openai") }, provider: "anthropic" },
+    { profiles: { "anthropic:frank": { type: "OAuth", provider: " Anthropic " } }, provider: "ANTHROPIC" },
+    { profiles: { "xai:default": OAUTH("xai") }, provider: "xai" },
+    { profiles: { "google:default": OAUTH("google") }, provider: "google" },
+    { profiles: {}, provider: "openai-codex" },
+    { profiles: {}, provider: "anthropic" },
+  ];
+
+  it("agrees with the file-reading predicate on every store shape it classifies", () => {
+    for (const { profiles, provider } of cases) {
+      writeStore(profiles);
+      expect(isSubscriptionServedByStore(provider, { profiles }), JSON.stringify({ provider, profiles })).toBe(
+        isSubscriptionServed(provider),
+      );
+    }
+  });
+
+  it("reads no file: it answers from the store it is handed, or none", () => {
+    vi.mocked(resolveAuthStorePathForDisplay).mockClear();
+    expect(isSubscriptionServedByStore("anthropic", { profiles: { "anthropic:frank": OAUTH("anthropic") } })).toBe(
+      true,
+    );
+    expect(isSubscriptionServedByStore("anthropic", undefined)).toBe(false);
+    expect(isSubscriptionServedByStore("kimi", undefined)).toBe(true);
+    expect(vi.mocked(resolveAuthStorePathForDisplay)).not.toHaveBeenCalled();
   });
 });

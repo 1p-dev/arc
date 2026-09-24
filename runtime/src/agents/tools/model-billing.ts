@@ -36,28 +36,14 @@
 
 import * as fs from "node:fs";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
-
-const ALWAYS_SUBSCRIPTION = new Set([
-  "openai-codex",
-  "cloud-ollama",
-  "kimi",
-  "kimi-code",
-  "kimi-coding",
-  "xiaomi-token-plan",
-  "modelstudio",
-  "volcengine-plan",
-  "minimax-portal",
-  "qianfan-token-plan",
-  "opencode-go",
-  "github-copilot",
-]);
-const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
-
-type StoredCredentialShape = { type?: unknown; provider?: unknown };
-
-function normalizeProviderKey(value: unknown): string {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
+// The classification lives beside its store-taking form, which the turn path
+// uses (it must read no file of its own); this module adds the file read.
+import {
+  ALWAYS_SUBSCRIPTION,
+  normalizeProviderKey,
+  OAUTH_SUBSCRIPTION,
+  type StoredCredentialShape,
+} from "../subscription-served.js";
 
 /**
  * True when ANY credential stored for this provider is an OAuth one.

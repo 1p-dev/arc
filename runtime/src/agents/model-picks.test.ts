@@ -2,11 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 
-// The plan answer is the one account-plan predicate's; stub it so a fixture
-// provider can be "served on a plan" without an auth store.
+// The plan answer is the one account-plan predicate's, read from the auth store
+// the runtime holds in memory; stub both so a fixture provider can be "served on
+// a plan" with no auth store, and so the test can count the store reads.
 const isSubscriptionServed = vi.fn<(provider: string) => boolean>();
-vi.mock("./tools/model-billing.js", () => ({
-  isSubscriptionServed: (provider: string) => isSubscriptionServed(provider),
+vi.mock("./subscription-served.js", () => ({
+  isSubscriptionServedByStore: (provider: string) => isSubscriptionServed(provider),
+}));
+const ensureAuthProfileStore = vi.fn(() => ({ version: 1, profiles: {} }));
+vi.mock("./auth-profiles/store.js", () => ({
+  ensureAuthProfileStore: () => ensureAuthProfileStore(),
 }));
 
 const { configuredModelPick, needChainEntries, resetModelPicksForTests } = await import("./model-picks.js");
@@ -23,6 +28,7 @@ beforeEach(() => {
   resetModelPicksForTests();
   isSubscriptionServed.mockReset();
   isSubscriptionServed.mockReturnValue(false);
+  ensureAuthProfileStore.mockClear();
 });
 
 afterEach(() => {
@@ -51,6 +57,13 @@ describe("a need's chain entries", () => {
     expect(isSubscriptionServed).toHaveBeenCalledTimes(2);
     needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN], now: 12_000 });
     expect(isSubscriptionServed).toHaveBeenCalledTimes(4);
+  });
+
+  it("take the plan answer from the in-memory auth store, fetched once a call and not at all when every answer is fresh", () => {
+    needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN], now: 1_000 });
+    expect(ensureAuthProfileStore).toHaveBeenCalledTimes(1);
+    needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN], now: 2_000 });
+    expect(ensureAuthProfileStore).toHaveBeenCalledTimes(1);
   });
 
   it("lead with the operator's own pick, level and all, and keep the ranking behind it without a repeat", () => {
