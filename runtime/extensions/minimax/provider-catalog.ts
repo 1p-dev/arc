@@ -14,7 +14,11 @@ export const MINIMAX_PORTAL_PROVIDER_ID = "minimax-portal";
 
 // https://platform.minimax.io/docs/guides/text-generation: the recommended
 // Anthropic-compatible endpoint. The Token Plan uses the same hosts, global and
-// China (https://platform.minimax.io/docs/token-plan/claude-code).
+// China (https://platform.minimax.io/docs/token-plan/claude-code). MiniMax's
+// China docs give the same China host for the plan: ANTHROPIC_BASE_URL
+// "https://api.minimax.cn/anthropic"
+// (https://platform.minimax.cn/docs/token-plan/claude-code; the older
+// platform.minimaxi.com now redirects there).
 export const MINIMAX_BASE_URL = "https://api.minimax.io/anthropic";
 export const MINIMAX_CN_BASE_URL = "https://api.minimax.cn/anthropic";
 

@@ -49,7 +49,7 @@
       "method": "oauth-cn",
       "choiceId": "minimax-cn-oauth",
       "choiceLabel": "MiniMax OAuth (CN)",
-      "choiceHint": "CN endpoint - api.minimaxi.com",
+      "choiceHint": "CN endpoint - api.minimax.cn",
       "groupId": "minimax",
       "groupLabel": "MiniMax",
       "groupHint": "Pay as you go or Token Plan"

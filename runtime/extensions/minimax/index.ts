@@ -25,6 +25,7 @@ import {
   buildMinimaxProvider,
   createMinimaxThinkingPayloadWrapper,
   MINIMAX_BASE_URL,
+  MINIMAX_CN_BASE_URL,
   MINIMAX_PORTAL_PROVIDER_ID,
   MINIMAX_PROVIDER_ID,
 } from "./provider-catalog.js";
@@ -32,8 +33,10 @@ import {
 const API_PROVIDER_ID = MINIMAX_PROVIDER_ID;
 const PORTAL_PROVIDER_ID = MINIMAX_PORTAL_PROVIDER_ID;
 const PROVIDER_LABEL = "MiniMax";
-// The OAuth sign-in's China host; a sign-in's own resource URL wins over it.
-const DEFAULT_BASE_URL_CN = "https://api.minimaxi.com/anthropic";
+// The China sign-in runs on minimaxi.com (oauth.ts), but the models it
+// connects run on MiniMax's documented China host. A sign-in's own resource
+// URL wins over this default.
+const DEFAULT_BASE_URL_CN = MINIMAX_CN_BASE_URL;
 const DEFAULT_BASE_URL_GLOBAL = MINIMAX_BASE_URL;
 
 function getDefaultBaseUrl(region: MiniMaxRegion): string {
@@ -248,12 +251,12 @@ export default definePluginEntry({
         {
           id: "oauth-cn",
           label: "MiniMax OAuth (CN)",
-          hint: "CN endpoint - api.minimaxi.com",
+          hint: "CN endpoint - api.minimax.cn",
           kind: "device_code",
           wizard: {
             choiceId: "minimax-cn-oauth",
             choiceLabel: "MiniMax OAuth (CN)",
-            choiceHint: "CN endpoint - api.minimaxi.com",
+            choiceHint: "CN endpoint - api.minimax.cn",
             groupId: "minimax",
             groupLabel: "MiniMax",
             groupHint: "Pay as you go or Token Plan",
