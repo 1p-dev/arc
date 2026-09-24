@@ -701,6 +701,12 @@ type NeedCandidate = {
   power: number;
   speed: number;
   cost: number;
+  /**
+   * The row's own cost grade, from its list price. It differs from `cost` only
+   * on a provider served on a plan, where it stands in for how fast the row
+   * spends the plan's quota: among rows a plan pays for, the lower one goes first.
+   */
+  listCost: number;
   providerIndex: number;
   rowIndex: number;
 };
@@ -720,16 +726,20 @@ const NEED_RANK_CACHE_CAP = 64;
  * effective cost is its cost grade, or 0 when its provider is served on a plan
  * for this instance (`servedOnPlan`, the one account-plan predicate's answer).
  *
- *   - cheap: the lowest effective cost; then the higher speed; then the higher
- *     power; then provider order; then row order.
+ *   - cheap: the lowest effective cost; then the lower list-price cost (on a
+ *     plan, the row that spends the quota slower); then the higher speed; then
+ *     the higher power; then provider order; then row order.
  *   - fast: a row that costs nothing first (plan-served), per-token rows only
  *     after; then the highest speed; then the lower effective cost; then the
- *     higher power; then provider order; then row order.
+ *     lower list-price cost; then the higher power; then provider order; then
+ *     row order.
  *
  * Plan-served rows lead both needs: a per-token row costs real money on every
  * call, and routing it in unasked is the leak agency-agent#37 was. The list
  * then gives each provider's best row before any provider's second one, so a
- * fallback reaches another provider first, as the implicit default does.
+ * fallback reaches another provider first, as the implicit default does: among
+ * the rows that cost nothing first, then among the rest, so that spreading
+ * never puts a per-token row ahead of a plan row.
  * Every row runs at `pickEffort`, and its floor is checked at that effort
  * (`pickPower`). Memoised on the catalogue in hand
  * and the arguments, so it is cheap on a hot path.
@@ -772,6 +782,7 @@ export function curatedPicksForNeed(
         power,
         speed: grades.speed,
         cost: onPlan ? 0 : grades.cost,
+        listCost: grades.cost,
         providerIndex,
         rowIndex,
       });
@@ -781,22 +792,37 @@ export function curatedPicksForNeed(
     b.power - a.power || a.providerIndex - b.providerIndex || a.rowIndex - b.rowIndex;
   const order =
     need === "cheap"
-      ? (a: NeedCandidate, b: NeedCandidate) => a.cost - b.cost || b.speed - a.speed || tail(a, b)
+      ? (a: NeedCandidate, b: NeedCandidate) =>
+          a.cost - b.cost || a.listCost - b.listCost || b.speed - a.speed || tail(a, b)
       : (a: NeedCandidate, b: NeedCandidate) =>
-          Number(a.cost > 0) - Number(b.cost > 0) || b.speed - a.speed || a.cost - b.cost || tail(a, b);
+          Number(a.cost > 0) - Number(b.cost > 0) ||
+          b.speed - a.speed ||
+          a.cost - b.cost ||
+          a.listCost - b.listCost ||
+          tail(a, b);
   const ranked = candidates.toSorted(order);
-  const firstOfProvider = new Set<string>();
-  const leaders: NeedCandidate[] = [];
-  const rest: NeedCandidate[] = [];
-  for (const candidate of ranked) {
-    if (firstOfProvider.has(candidate.row.provider)) {
-      rest.push(candidate);
-    } else {
-      firstOfProvider.add(candidate.row.provider);
-      leaders.push(candidate);
+  // Each provider's best row before any provider's second, so a fallback reaches
+  // another provider first; but within rows that cost nothing, then within the
+  // rest, so a per-token row never falls in ahead of a plan row.
+  const spread = (group: NeedCandidate[]): NeedCandidate[] => {
+    const firstOfProvider = new Set<string>();
+    const leaders: NeedCandidate[] = [];
+    const rest: NeedCandidate[] = [];
+    for (const candidate of group) {
+      if (firstOfProvider.has(candidate.row.provider)) {
+        rest.push(candidate);
+      } else {
+        firstOfProvider.add(candidate.row.provider);
+        leaders.push(candidate);
+      }
     }
-  }
-  const picks = [...leaders, ...rest].map(
+    return [...leaders, ...rest];
+  };
+  const spreadRanked = [
+    ...spread(ranked.filter((candidate) => candidate.cost === 0)),
+    ...spread(ranked.filter((candidate) => candidate.cost > 0)),
+  ];
+  const picks = spreadRanked.map(
     ({ row, effort }): ModelPick => ({ provider: row.provider, id: row.id, ...(effort ? { effort } : {}) }),
   );
   if (needRankCache.size >= NEED_RANK_CACHE_CAP) {

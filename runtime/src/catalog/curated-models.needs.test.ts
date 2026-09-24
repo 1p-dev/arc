@@ -75,26 +75,32 @@ describe("the power a pick checks its floor against", () => {
 });
 
 describe("the cheap pick", () => {
-  it("takes the lowest cost that clears the power floor, then the faster, and each provider's best first", () => {
+  it("takes the lowest cost that clears the power floor, then the faster, and never a per-token row before a plan row", () => {
     // plan-quick and plan-strong cost nothing; l7-small (3) undercuts l7-mini (4) and the flagship (9).
     // l7-tiny is cheaper still but below the floor, and l7-ungraded carries no grades.
     expect(refs(curatedPicksForNeed("cheap", { providers: ALL }))).toEqual([
       `${PLAN}/plan-quick`,
-      `${API}/l7-small`,
       `${PLAN}/plan-strong[low]`,
+      `${API}/l7-small`,
       `${API}/l7-mini[low]`,
       `${API}/l7-flagship[low]`,
     ]);
   });
 
-  it("counts a provider served on a plan as costing nothing, so speed decides among its rows", () => {
+  it("counts a provider served on a plan as costing nothing, and among plan rows takes the one that spends the quota slower", () => {
+    // Every row now costs nothing per token, so the list price stands in for quota: the plan's own
+    // rows (list 0) first, then l7-small (3) before l7-mini (4) and the flagship (9).
     expect(refs(curatedPicksForNeed("cheap", { providers: ALL, servedOnPlan: new Set([API]) }))).toEqual([
-      `${API}/l7-mini[low]`,
       `${PLAN}/plan-quick`,
       `${API}/l7-small`,
       `${PLAN}/plan-strong[low]`,
+      `${API}/l7-mini[low]`,
       `${API}/l7-flagship[low]`,
     ]);
+    // Fast still goes by speed first among the rows that cost nothing.
+    expect(refs(curatedPicksForNeed("fast", { providers: ALL, servedOnPlan: new Set([API]) }))[0]).toBe(
+      `${API}/l7-mini[low]`,
+    );
   });
 });
 
@@ -103,8 +109,8 @@ describe("the fast pick", () => {
     // l7-small (power 3) clears cheap's floor but not fast's; l7-mini is the fastest per-token row.
     expect(refs(curatedPicksForNeed("fast", { providers: ALL }))).toEqual([
       `${PLAN}/plan-quick`,
-      `${API}/l7-mini[low]`,
       `${PLAN}/plan-strong[low]`,
+      `${API}/l7-mini[low]`,
       `${API}/l7-flagship[low]`,
     ]);
   });

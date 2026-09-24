@@ -39,8 +39,8 @@ describe("a need's chain entries", () => {
   it("are the catalogue's ranking in the chain-entry grammar, each with its effort", () => {
     expect(needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN] })).toEqual([
       `${PLAN}/plan-quick`,
-      `${API}/l7-small`,
       `${PLAN}/plan-strong[low]`,
+      `${API}/l7-small`,
       `${API}/l7-mini[low]`,
       `${API}/l7-flagship[low]`,
     ]);
@@ -48,7 +48,7 @@ describe("a need's chain entries", () => {
 
   it("count a provider the account-plan predicate serves on a plan as costing nothing", () => {
     isSubscriptionServed.mockImplementation((provider) => provider === API);
-    expect(needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN] })[0]).toBe(`${API}/l7-mini[low]`);
+    expect(needChainEntries({ cfg: {}, need: "fast", orderedProviders: [API, PLAN] })[0]).toBe(`${API}/l7-mini[low]`);
   });
 
   it("ask the predicate once per provider within its window, and again after it", () => {
@@ -73,8 +73,8 @@ describe("a need's chain entries", () => {
     expect(needChainEntries({ cfg, need: "cheap", orderedProviders: [API, PLAN] })).toEqual([
       `${API}/l7-mini[medium]`,
       `${PLAN}/plan-quick`,
-      `${API}/l7-small`,
       `${PLAN}/plan-strong[low]`,
+      `${API}/l7-small`,
       `${API}/l7-flagship[low]`,
     ]);
     // The other need is untouched.

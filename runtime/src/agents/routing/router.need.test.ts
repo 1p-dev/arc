@@ -78,7 +78,7 @@ describe("the need tier", () => {
     const route = resolveRoute({ cfg: {}, context: { need: "cheap" } });
     expect(route.source).toBe("need");
     expect(route.primary).toEqual({ provider: PLAN, model: "plan-quick" });
-    expect(route.fallbacks).toEqual([`${API}/l7-small`, `${PLAN}/plan-strong`]);
+    expect(route.fallbacks).toEqual([`${PLAN}/plan-strong`, `${API}/l7-small`]);
     expect(route.thinking).toMatchObject({ [`${PLAN}/plan-strong`]: "low" });
     expect(route.thinking?.[`${PLAN}/plan-quick`]).toBeUndefined();
   });
@@ -89,8 +89,8 @@ describe("the need tier", () => {
     expect(route.source).toBe("need");
     expect([route.primary && `${route.primary.provider}/${route.primary.model}`, ...route.fallbacks]).toEqual([
       `${PLAN}/plan-quick`,
-      `${API}/l7-mini`,
       `${PLAN}/plan-strong`,
+      `${API}/l7-mini`,
     ]);
     expect(route.fallbacks.some((ref) => ref.startsWith(`${TRIAL}/`))).toBe(false);
   });
@@ -155,7 +155,7 @@ describe("the need tier", () => {
     flushRouterCaches();
     prime();
     const route = resolveRoute({ cfg: {}, context: { need: "cheap" } });
-    expect(route.primary).toEqual({ provider: API, model: "l7-small" });
+    expect(route.primary).toEqual({ provider: PLAN, model: "plan-strong" });
     expect(route.dropped).toBeUndefined();
   });
 
