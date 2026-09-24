@@ -6,12 +6,14 @@ const {
   endVoiceRoutingSession,
   ensureAppendableSession,
   pinRemoteLiveVoiceSkill,
+  sessionIndexOnStart,
 } = vi.hoisted(() => ({
   appendSystemEntryInSessionLane: vi.fn(),
   beginVoiceRoutingSession: vi.fn(),
   endVoiceRoutingSession: vi.fn(),
   ensureAppendableSession: vi.fn(),
   pinRemoteLiveVoiceSkill: vi.fn(),
+  sessionIndexOnStart: vi.fn(),
 }));
 
 // Doubled at the modules `sessions.ts` imports, not at a seam: chunk 12 moved
@@ -33,6 +35,10 @@ vi.mock("../sessions/surface-presence.js", () => ({
 
 vi.mock("../sessions/chat-append-session.js", () => ({
   ensureAppendableSession,
+}));
+
+vi.mock("../chat-catalog/session-index.js", () => ({
+  sessionIndexOnStart,
 }));
 
 vi.mock("./remote-live-voice.js", async (importOriginal) => ({
@@ -347,6 +353,7 @@ describe("a remote live voice call's prime (#822)", () => {
       created: true,
     });
     pinRemoteLiveVoiceSkill.mockReset();
+    sessionIndexOnStart.mockReset();
     endVoiceRoutingSession.mockReset();
   });
 
@@ -364,6 +371,14 @@ describe("a remote live voice call's prime (#822)", () => {
       expect(appendSystemEntryInSessionLane).toHaveBeenCalledOnce();
       expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith({ sessionKey: session.sessionKey, ...entry });
       expect(pinRemoteLiveVoiceSkill).toHaveBeenCalledWith("main", session.sessionKey);
+      // Its catalogue row names the chat's session id from the start, as a
+      // turn's session_start did: trash.move refuses a row without one (#835).
+      expect(sessionIndexOnStart).toHaveBeenCalledWith({
+        sessionKey: session.sessionKey,
+        sessionId: "fresh-session",
+        agentId: "main",
+        easySessionVersion: undefined,
+      });
       // A fresh chat has no entry until something makes one: the pin and every
       // line of the call need it, so it comes first.
       const made = ensureAppendableSession.mock.invocationCallOrder[0];
