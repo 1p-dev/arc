@@ -31,7 +31,11 @@ describe("teammate tool", () => {
     expect(tool.description).toContain("active target is interrupted or steered");
     expect(tool.description).toContain("idle target starts a turn");
     expect(tool.description).toContain("hopsRemaining");
-    expect(tool.description).toContain("do not narrate, repeat, or announce");
+    // How a send shows is the operator's setting, and the tool names it, so an
+    // agent asked to show less changes the setting instead of how it answers.
+    expect(tool.description).toContain("How sends show is the operator's team_chat_display setting");
+    expect(tool.description).toContain("never narrate, repeat or announce one");
+    expect(tool.description).not.toContain("visible in chat");
     expect(tool.description).not.toContain("NO_REPLY");
     expect(tool.description).not.toContain("acknowledge");
     expect(tool.description).not.toContain("Job-tagged");

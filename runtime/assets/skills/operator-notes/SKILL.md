@@ -35,3 +35,7 @@ Agents in the operator's own chats are told to use the operator's local time, fr
 ## The language
 
 The operator's voice notes are transcribed in the card's `language`; with none set, the transcriber guesses the language of each note, and a short note is easily guessed wrong. Set it from the language you and the operator actually speak together, and change it only when they have switched to another language for good: never because of one message, a quote or a name in another language. A code such as `en` or `mt` only: names (`English`), regional tags (`en-GB`) and three-letter codes are refused with the nearest valid codes. The operator sees it on their card but cannot change it there: when they ask for another language, set it for them.
+
+## The team message display
+
+The card also holds how the operator's chats draw messages between agents: show, compact or hide. It is set with its own tool, `team_chat_display`, which any agent has on a turn the operator is driving; `operator_notes` does not read or write it.
