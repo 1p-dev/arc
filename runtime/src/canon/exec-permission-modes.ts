@@ -288,3 +288,40 @@ export function describeProgram(program: string): ProgramDescription {
   const icon = PROGRAM_ICON_GROUPS.find((group) => group.names.includes(name))?.icon ?? DEFAULT_PROGRAM_ICON;
   return { name, label: PROGRAM_LABELS[name] ?? name, icon };
 }
+
+/**
+ * The files permissions live in, as the guards name them (section 9 and
+ * decision 5: agents never change permissions, in any mode): the approvals file
+ * (modes and allowed programs), the per-agent tool settings
+ * (`plugin-state.json`), an agent's record (`agents/<id>/agent.json`: tools and
+ * sandbox) and the database holding the agents' tool groups
+ * (`jobs/orchestration.db` and its SQLite companions). The live config is
+ * guarded on its own, with its own advice (use `site_admin`).
+ *
+ * A name counts where it starts a path segment, so a rotated or companion file
+ * beside one (`orchestration.db-wal`) is covered and a file that merely ends in
+ * the name (`my-exec-approvals.json`) is not.
+ */
+const PERMISSION_FILE_NAMES: ReadonlyArray<{ pattern: RegExp; label: string }> = [
+  { pattern: /(?:^|\/)exec-approvals\.json/u, label: "the approvals file" },
+  { pattern: /(?:^|\/)plugin-state\.json/u, label: "the tool settings" },
+  { pattern: /(?:^|\/)agents\/[^/]+\/agent\.json/u, label: "an agent's record" },
+  { pattern: /(?:^|\/)orchestration\.db/u, label: "the agents' tool groups" },
+];
+
+/** Which permission file a path names, if any: its label, or null. */
+export function permissionFileNamedBy(filePath: string): string | null {
+  const normalized = filePath.replace(/\\/gu, "/").toLowerCase();
+  return PERMISSION_FILE_NAMES.find((file) => file.pattern.test(normalized))?.label ?? null;
+}
+
+/**
+ * Why a change to a permission file is refused, for every guard to say the same
+ * thing. No closing full stop, so each guard can end its own sentence.
+ */
+export function describePermissionChange(file: string): string {
+  return (
+    `this would change ${file}, and agents never change permissions, their own or another agent's. ` +
+    "Ask the operator: they change what an agent can run on its Permissions tab"
+  );
+}

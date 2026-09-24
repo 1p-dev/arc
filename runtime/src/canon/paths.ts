@@ -39,6 +39,7 @@
  * TypeScript and is source-pinned in `config-path.test.ts`.
  */
 
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolvePathViaExistingAncestorSync } from "../infra/boundary-path.js";
@@ -120,6 +121,54 @@ export function easyConfigHomeUnder(home: string, env: Env = process.env): strin
 /** A path under the config home. */
 export function easyConfigHomePath(...segments: string[]): string {
   return path.join(resolveEasyConfigHome(), ...segments);
+}
+
+/**
+ * Every place a config-home file may already be: under the config home first,
+ * then under each spelling of it (`~/.openclaw`, `~/.easy`). For a guard that
+ * must cover the file wherever it is, and for `resolveConfigHomeFile`.
+ */
+export function configHomeFileCandidates(
+  name: string,
+  env: Env = process.env,
+  homedir: () => string = os.homedir,
+): string[] {
+  const home = resolveRequiredHomeDir(env, homedir);
+  const preferred = path.join(
+    resolvePreferredConfigHome(() => home, env),
+    name,
+  );
+  const spellings = [NEW_STATE_DIRNAME, EASY_STATE_DIRNAME].map((dir) => path.join(home, dir, name));
+  return [preferred, ...spellings.filter((candidate) => candidate !== preferred)];
+}
+
+/**
+ * A file that belongs under the config home: there, unless the file already
+ * exists under the other spelling, which then stays in use so what it holds is
+ * never orphaned by a fresh copy beside it. Creates nothing. For files that
+ * were once written to a literal `~/.openclaw` path (the exec approvals file
+ * and its socket), which on a fresh `~/.easy` install created the old tree.
+ */
+export function resolveConfigHomeFile(
+  name: string,
+  env: Env = process.env,
+  homedir: () => string = os.homedir,
+): string {
+  const [preferred, ...others] = configHomeFileCandidates(name, env, homedir);
+  if (existsQuietly(preferred)) {
+    return preferred;
+  }
+  return others.find(existsQuietly) ?? preferred;
+}
+
+function existsQuietly(candidate: string): boolean {
+  try {
+    // lstat, so a socket or a dangling link still counts as there.
+    fs.lstatSync(candidate);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** `<stateDir>/agents`. */

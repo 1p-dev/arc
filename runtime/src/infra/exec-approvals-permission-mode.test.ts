@@ -37,12 +37,77 @@ describe("storing a permission mode", () => {
     expect(normalized.agents?.nova?.mode).toBeUndefined();
   });
 
-  it("keeps a blocked program on the list", () => {
+  it("keeps a blocked program on the list, by its name", () => {
     const normalized = normalizeExecApprovals(
       file({ version: 1, agents: { main: { allowlist: [{ id: "a", pattern: "/usr/bin/rsync", blocked: true }] } } }),
     );
 
-    expect(normalized.agents?.main?.allowlist?.[0]).toMatchObject({ pattern: "/usr/bin/rsync", blocked: true });
+    expect(normalized.agents?.main?.allowlist?.[0]).toMatchObject({ id: "a", pattern: "rsync", blocked: true });
+  });
+
+  it("drops a blocked entry that names no one program", () => {
+    const normalized = normalizeExecApprovals(
+      file({
+        version: 1,
+        agents: {
+          main: {
+            allowlist: [
+              { id: "all", pattern: "*", blocked: true },
+              { id: "glob", pattern: "/usr/bin/py*", blocked: true },
+              { id: "kept", pattern: "/usr/bin/git" },
+            ],
+          },
+        },
+      }),
+    );
+
+    expect(normalized.agents?.main?.allowlist?.map((entry) => entry.id)).toEqual(["kept"]);
+  });
+});
+
+describe("rolling back to an image from before modes", () => {
+  // An older image rebuilds `defaults` from the fields it knows, so its next
+  // write drops the site default, and after the upgrade again the migration's
+  // marker stops a re-stamp. It keeps agents and their entries as they are,
+  // and does not know `blocked`.
+
+  /** What the pre-modes normaliser (a4cbc34c7) keeps of a file. */
+  function rewrittenByAnOlderImage(stamped: ExecApprovalsFile): ExecApprovalsFile {
+    return {
+      version: 1,
+      socket: stamped.socket,
+      defaults: {
+        security: stamped.defaults?.security,
+        ask: stamped.defaults?.ask,
+        askFallback: stamped.defaults?.askFallback,
+        autoAllowSkills: stamped.defaults?.autoAllowSkills,
+      },
+      agents: stamped.agents,
+    };
+  }
+
+  it("leaves an agent without its own mode on the gate it had before modes", () => {
+    const stamped = normalizeExecApprovals(
+      file({ version: 1, defaults: { mode: "everything" }, agents: { main: { allowlist: [{ pattern: "python3" }] } } }),
+    );
+
+    const rolledBack = normalizeExecApprovals(rewrittenByAnOlderImage(stamped));
+
+    expect(resolveExecPermissionMode(rolledBack, "main")).toBeNull();
+    expect(resolveExecApprovalsFromFile({ file: rolledBack, agentId: "main" }).permission).toBeNull();
+  });
+
+  it("never leaves a blocked program where an older image would read it as allowed", () => {
+    // The older matcher skips an entry without a path, so a block stored by
+    // name is inert there: the program asks again rather than running.
+    const stamped = normalizeExecApprovals(
+      file({ version: 1, agents: { main: { allowlist: [{ pattern: "/usr/bin/rsync", blocked: true }] } } }),
+    );
+
+    const entry = rewrittenByAnOlderImage(stamped).agents?.main?.allowlist?.[0];
+
+    expect(entry?.pattern).toBe("rsync");
+    expect(entry?.pattern).not.toMatch(/[/\\~*?[]/u);
   });
 });
 

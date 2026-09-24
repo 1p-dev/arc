@@ -133,6 +133,17 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     expect(hostless.requests).toHaveLength(0);
   });
 
+  it("goes back to the old gate when an older image has rewritten the file and dropped the site default", async () => {
+    // A rollback: the older image keeps agents and entries but not
+    // `defaults.mode`, and the migration's marker stops a re-stamp.
+    await writeApprovals({ defaults: {}, agents: { main: { allowlist: [{ pattern: "python3" }] } } });
+
+    const hostless = await run("true");
+
+    expect(hostless.status).toBe("completed");
+    expect(hostless.requests).toHaveLength(0);
+  });
+
   it("puts a command that names no host through the same gate as one that names the gateway", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 
