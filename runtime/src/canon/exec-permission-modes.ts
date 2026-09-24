@@ -220,6 +220,34 @@ export function isRecursiveForceDelete(argv: readonly string[]): boolean {
 }
 
 /**
+ * Whether a recursive forced delete appears anywhere in a command line: in a
+ * chain or pipe, inside `sh -c '...'` or `$(...)`, after `sudo`, `xargs` or
+ * `find -exec`. Read from the text rather than a parse, because the places it
+ * hides are the ones a parse refuses or unwraps differently; a match inside a
+ * quoted `echo` asks once more than it needs to, which is the side to err on
+ * for this one command.
+ */
+export function mentionsRecursiveForceDelete(command: string): boolean {
+  const tokens = command.split(/[\s;&|()`'"]+/u).filter(Boolean);
+  for (const [index, token] of tokens.entries()) {
+    if (programNameOf(token) !== "rm") {
+      continue;
+    }
+    const flags: string[] = [];
+    for (const next of tokens.slice(index + 1)) {
+      if (!next.startsWith("-")) {
+        break;
+      }
+      flags.push(next);
+    }
+    if (isRecursiveForceDelete(["rm", ...flags])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * How a program is named in the question and which lucide icon draws it. The
  * label is the program's name unless people call it something else ("Python"
  * for `python3`); the icon is by kind, with a terminal for everything else.

@@ -3,7 +3,9 @@ import { resolveCommandResolutionFromArgv, type CommandResolution } from "./exec
 export { DEFAULT_SAFE_BINS } from "./exec-safe-bin-policy.js";
 
 export {
+  allowAlwaysEntryPattern,
   matchAllowlist,
+  matchBlockedProgram,
   parseExecArgvToken,
   resolveAllowlistCandidatePath,
   resolveApprovalAuditCandidatePath,

@@ -244,38 +244,169 @@ export function resolvePolicyAllowlistCandidatePath(
   return resolvePolicyTargetCandidatePath(resolution, cwd);
 }
 
+function tryRealpath(value: string): string | null {
+  try {
+    return fs.realpathSync(value);
+  } catch {
+    return null;
+  }
+}
+
+/** `/usr/bin/Python3.exe` -> `python3`, as program names are compared. */
+function programName(value: string): string {
+  const base = value.split(/[\\/]/u).pop() ?? value;
+  const lower = base.toLowerCase();
+  return lower.endsWith(".exe") ? lower.slice(0, -4) : lower;
+}
+
+/** The directories a PATH lookup searches, with their real paths as well. */
+function pathLookupDirs(env: NodeJS.ProcessEnv | undefined): Set<string> {
+  const raw = env?.PATH ?? env?.Path ?? process.env.PATH ?? "";
+  const dirs = new Set<string>();
+  for (const entry of raw.split(path.delimiter)) {
+    const trimmed = entry.trim();
+    if (!trimmed || !path.isAbsolute(trimmed)) {
+      continue;
+    }
+    dirs.add(path.resolve(trimmed));
+    const real = tryRealpath(trimmed);
+    if (real) {
+      dirs.add(real);
+    }
+  }
+  return dirs;
+}
+
+/**
+ * Whether the command reached this program the way a PATH lookup would: by
+ * bare name, or by a path in one of PATH's directories. A same-named file
+ * anywhere else (`./rsync`, a script in a workspace) is a different program.
+ */
+function isFoundByPathLookup(resolution: ExecutableResolution, env: NodeJS.ProcessEnv | undefined): boolean {
+  const resolvedPath = resolution.resolvedPath;
+  if (!resolvedPath) {
+    return false;
+  }
+  const dirs = pathLookupDirs(env);
+  if (dirs.has(path.dirname(path.resolve(resolvedPath)))) {
+    return true;
+  }
+  const real = resolution.resolvedRealPath ?? tryRealpath(resolvedPath);
+  return Boolean(real && dirs.has(path.dirname(real)));
+}
+
+function hasPathSyntax(pattern: string): boolean {
+  return pattern.includes("/") || pattern.includes("\\") || pattern.includes("~");
+}
+
+/**
+ * Whether one allow entry covers the program this command runs.
+ *
+ * "Can this computer use Python?" is per program (operator ruling,
+ * 2026-09-24). A bare program name (`rsync`) covers that program wherever a
+ * PATH lookup finds it. A path entry, which every entry written before that
+ * ruling is, covers what its glob matches, and a plain path also covers the
+ * same program reached another way: the same file through a symlinked alias
+ * (`/bin/ssh` for a stored `/usr/bin/ssh`) and a program of the same name that
+ * a PATH lookup finds elsewhere (a `node` that moved to `/usr/local/bin`).
+ */
+function allowEntryCovers(
+  pattern: string,
+  resolution: ExecutableResolution,
+  env: NodeJS.ProcessEnv | undefined,
+): boolean {
+  const resolvedPath = resolution.resolvedPath;
+  if (!resolvedPath) {
+    return false;
+  }
+  if (!hasPathSyntax(pattern)) {
+    return programName(pattern) === programName(resolvedPath) && isFoundByPathLookup(resolution, env);
+  }
+  if (matchesExecAllowlistPattern(pattern, resolvedPath)) {
+    return true;
+  }
+  const expanded = pattern.startsWith("~") ? expandHomePrefix(pattern) : pattern;
+  if (/[*?[\]{}]/u.test(expanded) || !path.isAbsolute(expanded)) {
+    return false;
+  }
+  const storedReal = tryRealpath(expanded);
+  const invokedReal = resolution.resolvedRealPath ?? tryRealpath(resolvedPath);
+  if (storedReal && invokedReal && storedReal === invokedReal) {
+    return true;
+  }
+  return programName(expanded) === programName(resolvedPath) && isFoundByPathLookup(resolution, env);
+}
+
+export type MatchAllowlistOptions = {
+  /** The command's environment, for the PATH a lookup would search. */
+  env?: NodeJS.ProcessEnv;
+};
+
 export function matchAllowlist(
   entries: ExecAllowlistEntry[],
   resolution: ExecutableResolution | null,
+  options: MatchAllowlistOptions = {},
 ): ExecAllowlistEntry | null {
-  if (!entries.length) {
+  // A blocked entry never allows anything; `matchBlockedProgram` reads those.
+  const allowEntries = entries.filter((entry) => entry.blocked !== true);
+  if (!allowEntries.length) {
     return null;
   }
   // A bare "*" wildcard allows any parsed executable command.
   // Check it before the resolvedPath guard so unresolved PATH lookups still
   // match (for example platform-specific executables without known extensions).
-  const bareWild = entries.find((e) => e.pattern?.trim() === "*");
+  const bareWild = allowEntries.find((e) => e.pattern?.trim() === "*");
   if (bareWild && resolution) {
     return bareWild;
   }
   if (!resolution?.resolvedPath) {
     return null;
   }
-  const resolvedPath = resolution.resolvedPath;
-  for (const entry of entries) {
+  for (const entry of allowEntries) {
     const pattern = entry.pattern?.trim();
-    if (!pattern) {
+    if (!pattern || pattern === "*") {
       continue;
     }
-    const hasPath = pattern.includes("/") || pattern.includes("\\") || pattern.includes("~");
-    if (!hasPath) {
-      continue;
-    }
-    if (matchesExecAllowlistPattern(pattern, resolvedPath)) {
+    if (allowEntryCovers(pattern, resolution, options.env)) {
       return entry;
     }
   }
   return null;
+}
+
+/**
+ * The blocked entry that names the program this command runs, or null.
+ * Blocking errs broad: a blocked name, or a blocked path's program name, stops
+ * that program however it is invoked, on PATH or not.
+ */
+export function matchBlockedProgram(
+  entries: ExecAllowlistEntry[],
+  resolution: ExecutableResolution | null,
+): ExecAllowlistEntry | null {
+  const invoked = resolution?.resolvedPath ?? resolution?.rawExecutable ?? "";
+  if (!invoked) {
+    return null;
+  }
+  const name = programName(invoked);
+  return (
+    entries.find((entry) => {
+      const pattern = entry.pattern?.trim();
+      return entry.blocked === true && Boolean(pattern) && programName(pattern) === name;
+    }) ?? null
+  );
+}
+
+/** How an Always answer is stored under a permission mode: the bare program name when a PATH lookup finds it, else the path. */
+export function allowAlwaysEntryPattern(pattern: string, env: NodeJS.ProcessEnv | undefined): string {
+  if (!path.isAbsolute(pattern)) {
+    return pattern;
+  }
+  const resolution: ExecutableResolution = {
+    rawExecutable: programName(pattern),
+    resolvedPath: pattern,
+    executableName: programName(pattern),
+  };
+  return isFoundByPathLookup(resolution, env) ? path.basename(pattern) : pattern;
 }
 
 export type ExecArgvToken =

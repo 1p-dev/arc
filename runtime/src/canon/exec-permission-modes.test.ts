@@ -16,6 +16,7 @@ import {
   isEverydayProgram,
   isPermissionMode,
   isRecursiveForceDelete,
+  mentionsRecursiveForceDelete,
 } from "./exec-permission-modes.js";
 
 const argv = (command: string) => command.split(" ");
@@ -116,6 +117,28 @@ describe("the one thing Everything asks about (section 4)", () => {
   ])("%s is not", (command) => {
     expect(isRecursiveForceDelete(argv(command))).toBe(false);
   });
+});
+
+describe("mentionsRecursiveForceDelete", () => {
+  it.each([
+    "rm -rf build",
+    "cd /tmp && rm -fr x",
+    "sh -c 'rm -rf build'",
+    'bash -lc "rm -r -f build"',
+    "echo $(rm -rf x)",
+    "sudo rm -rf /",
+    "find . -name tmp -exec rm -rf {} \\;",
+    "ls | xargs rm -rf",
+  ])("finds it in %s", (command) => {
+    expect(mentionsRecursiveForceDelete(command)).toBe(true);
+  });
+
+  it.each(["rm -r build", "rm notes.txt", "git rm -r --cached x", "npm run clean", "find . -delete"])(
+    "does not find it in %s",
+    (command) => {
+      expect(mentionsRecursiveForceDelete(command)).toBe(false);
+    },
+  );
 });
 
 describe("describeProgram", () => {

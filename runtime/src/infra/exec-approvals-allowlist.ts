@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isEverydayProgram } from "../canon/exec-permission-modes.js";
 import {
   analyzeShellCommand,
   isWindowsPlatform,
@@ -122,6 +123,11 @@ type ExecAllowlistContext = {
   trustedSafeBinDirs?: ReadonlySet<string>;
   skillBins?: readonly SkillBinTrustEntry[];
   autoAllowSkills?: boolean;
+  /**
+   * The everyday programs (`EVERYDAY_PROGRAMS`) satisfy the allowlist by name,
+   * when a PATH lookup found them. Set under the Most things permission mode.
+   */
+  everydayPrograms?: boolean;
 };
 
 function pickExecAllowlistContext(params: ExecAllowlistContext): ExecAllowlistContext {
@@ -135,7 +141,22 @@ function pickExecAllowlistContext(params: ExecAllowlistContext): ExecAllowlistCo
     trustedSafeBinDirs: params.trustedSafeBinDirs,
     skillBins: params.skillBins,
     autoAllowSkills: params.autoAllowSkills,
+    everydayPrograms: params.everydayPrograms,
   };
+}
+
+/**
+ * An everyday program reached by name, as a PATH lookup found it. A path the
+ * command spelled out (`./git`, `/tmp/python3`) is not the everyday program
+ * of that name, and is left to the list and the question.
+ */
+function isEverydaySegment(segment: ExecCommandSegment): boolean {
+  const execution = resolveExecutionTargetResolution(segment.resolution);
+  const rawExecutable = execution?.rawExecutable?.trim() ?? "";
+  if (!execution?.resolvedPath || !rawExecutable || isPathScopedExecutableToken(rawExecutable)) {
+    return false;
+  }
+  return isEverydayProgram(execution.executableName);
 }
 
 function normalizeSkillBinName(value: string | undefined): string | null {
@@ -227,7 +248,7 @@ function evaluateSegments(
       candidatePath && executableResolution
         ? { ...executableResolution, resolvedPath: candidatePath }
         : executableResolution;
-    const executableMatch = matchAllowlist(params.allowlist, candidateResolution);
+    const executableMatch = matchAllowlist(params.allowlist, candidateResolution, { env: params.env });
     const inlineCommand = extractShellWrapperInlineCommand(allowlistSegment.argv);
     const shellPositionalArgvCandidatePath = resolveShellWrapperPositionalArgvCandidatePath({
       segment: allowlistSegment,
@@ -272,7 +293,9 @@ function evaluateSegments(
       allowSkills,
       skillBinTrust,
     });
-    const by: ExecSegmentSatisfiedBy = match ? "allowlist" : safe ? "safeBins" : skillAllow ? "skills" : null;
+    const everyday = params.everydayPrograms === true && isEverydaySegment(segment);
+    const by: ExecSegmentSatisfiedBy =
+      match || everyday ? "allowlist" : safe ? "safeBins" : skillAllow ? "skills" : null;
     segmentSatisfiedBy.push(by);
     return Boolean(by);
   });
@@ -726,7 +749,13 @@ export function planAllowAlways(
     security: ExecSecurity;
     ask: ExecAsk;
     /** A gate that asks whatever the list holds. Inline code also stores nothing. */
-    gate?: "heredoc" | "inline-eval" | "obfuscation";
+    gate?: "heredoc" | "inline-eval" | "obfuscation" | "recursive-force-delete";
+    /**
+     * Under a permission mode, Always saves an interpreter like any program
+     * (the operator's decision 5 of 2026-09-24, undoing f52ffdd6e): inline
+     * code is gated by the mode instead.
+     */
+    interpretersAllowed?: boolean;
   } & ExecAllowlistContext,
 ): AllowAlwaysPlan {
   if (params.security !== "allowlist") {
@@ -736,12 +765,13 @@ export function planAllowAlways(
   if (!segments) {
     return { keep: [], interpreters: [], shortfall: "unreadable" };
   }
-  const { persist, interpreters } =
-    params.gate === "inline-eval"
-      ? { persist: [], interpreters: [] }
-      : splitAllowAlwaysPatterns(
-          resolveAllowAlwaysPatterns({ segments, cwd: params.cwd, env: params.env, platform: params.platform }),
-        );
+  const patterns =
+    params.gate === "inline-eval" || params.gate === "recursive-force-delete"
+      ? []
+      : resolveAllowAlwaysPatterns({ segments, cwd: params.cwd, env: params.env, platform: params.platform });
+  const { persist, interpreters } = params.interpretersAllowed
+    ? { persist: patterns, interpreters: [] }
+    : splitAllowAlwaysPatterns(patterns);
   const planned = (shortfall?: AllowAlwaysShortfall): AllowAlwaysPlan =>
     shortfall ? { keep: persist, interpreters, shortfall } : { keep: persist, interpreters };
   if (params.ask === "always") {
