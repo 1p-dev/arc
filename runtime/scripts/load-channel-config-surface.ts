@@ -13,19 +13,37 @@ function isBuiltChannelConfigSchema(
   return Boolean(candidate.schema && typeof candidate.schema === "object");
 }
 
-function resolveConfigSchemaExport(
-  imported: Record<string, unknown>,
-): { schema: Record<string, unknown>; uiHints?: Record<string, unknown> } | null {
-  for (const [name, value] of Object.entries(imported)) {
-    if (name.endsWith("ChannelConfigSchema") && isBuiltChannelConfigSchema(value)) {
-      return value;
-    }
-  }
+type ChannelConfigSurface = { schema: Record<string, unknown>; uiHints?: Record<string, unknown> };
 
-  for (const [name, value] of Object.entries(imported)) {
-    if (!name.endsWith("ConfigSchema") || name.endsWith("AccountConfigSchema")) {
+function exportStem(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function pascalCase(channelId: string): string {
+  return channelId
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join("");
+}
+
+/**
+ * The channel's own schema is the export NAMED for the channel: `<id>ChannelConfigSchema`, else
+ * `<id>ConfigSchema`, with the id compared case-insensitively and without its hyphens (so
+ * `nextcloud-talk` matches `NextcloudTalkConfigSchema` and `msteams` matches
+ * `MSTeamsChannelConfigSchema`). Either may be built (`{ schema }`) or raw zod. Every bundled
+ * channel follows this. Nothing else is guessed at: a module may export any number of other
+ * `*ConfigSchema`s (email exports its auth, inbound and outbound schemas, #806), and a module
+ * with no export named for its channel is refused rather than read from whatever came first.
+ */
+function resolveConfigSchemaExport(imported: Record<string, unknown>, channelId: string): ChannelConfigSurface {
+  const stem = exportStem(channelId);
+  for (const suffix of ["channelconfigschema", "configschema"]) {
+    const match = Object.entries(imported).find(([name]) => exportStem(name) === `${stem}${suffix}`);
+    if (!match) {
       continue;
     }
+    const [, value] = match;
     if (isBuiltChannelConfigSchema(value)) {
       return value;
     }
@@ -34,13 +52,12 @@ function resolveConfigSchemaExport(
     }
   }
 
-  for (const value of Object.values(imported)) {
-    if (isBuiltChannelConfigSchema(value)) {
-      return value;
-    }
-  }
-
-  return null;
+  const name = pascalCase(channelId);
+  const found = Object.keys(imported).filter((key) => key.endsWith("ConfigSchema"));
+  throw new Error(
+    `channel ${channelId}: its config-schema module exports no ${name}ChannelConfigSchema or ${name}ConfigSchema` +
+      ` (it exports: ${found.join(", ") || "no *ConfigSchema"})`,
+  );
 }
 
 function resolveRepoRoot(): string {
@@ -174,13 +191,13 @@ function copyModuleImportGraphWithoutNodeModules(params: { modulePath: string; r
 
 export async function loadChannelConfigSurfaceModule(
   modulePath: string,
-  options?: { repoRoot?: string },
-): Promise<{ schema: Record<string, unknown>; uiHints?: Record<string, unknown> } | null> {
-  const repoRoot = options?.repoRoot ?? resolveRepoRoot();
+  options: { repoRoot?: string; channelId: string },
+): Promise<ChannelConfigSurface> {
+  const repoRoot = options.repoRoot ?? resolveRepoRoot();
 
   try {
     const imported = (await import(pathToFileURL(modulePath).href)) as Record<string, unknown>;
-    return resolveConfigSchemaExport(imported);
+    return resolveConfigSchemaExport(imported, options.channelId);
   } catch (error) {
     if (!shouldRetryViaIsolatedCopy(error)) {
       throw error;
@@ -191,24 +208,21 @@ export async function loadChannelConfigSurfaceModule(
       const imported = (await import(
         `${pathToFileURL(isolatedCopy.copiedModulePath).href}?isolated=${Date.now()}`
       )) as Record<string, unknown>;
-      return resolveConfigSchemaExport(imported);
+      return resolveConfigSchemaExport(imported, options.channelId);
     } finally {
       isolatedCopy.cleanup();
     }
   }
 }
 
+// node --import tsx scripts/load-channel-config-surface.ts <config-schema module> <channel id>
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const modulePath = process.argv[2]?.trim();
-  if (!modulePath) {
+  const channelId = process.argv[3]?.trim();
+  if (!modulePath || !channelId) {
     process.exit(2);
   }
 
-  const resolved = await loadChannelConfigSurfaceModule(modulePath);
-  if (!resolved) {
-    process.exit(3);
-  }
-
-  process.stdout.write(JSON.stringify(resolved));
+  process.stdout.write(JSON.stringify(await loadChannelConfigSurfaceModule(modulePath, { channelId })));
   process.exit(0);
 }

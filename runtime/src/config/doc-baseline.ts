@@ -335,40 +335,83 @@ function resolveFirstExistingPath(candidates: string[]): string | null {
   return null;
 }
 
+export type ConfigDocBaselineSources = {
+  /** The whole environment plugin discovery and the channel catalog read. Nothing from the host. */
+  env: NodeJS.ProcessEnv;
+  /** External and official channel catalogs: a file in the empty scratch dir, so none is read. */
+  catalogPaths: string[];
+  officialCatalogPaths: string[];
+  dispose: () => void;
+};
+
+/**
+ * What the baseline may read plugins and channel metadata from: the checkout's own `extensions/`
+ * and nothing else, so the committed files are the same whichever machine writes them (#806).
+ *
+ * - The environment is built from nothing rather than spread from `process.env`. A host variable
+ *   such as `EASY_PLUGIN_CATALOG_PATHS` or `EASY_VERSION` would otherwise reach discovery; the
+ *   catalog one was measured rewriting `channels.mcp`'s label and help.
+ * - HOME and the state dir are a fresh scratch dir, not a fixed path under /tmp that anything
+ *   could have left a plugin or a catalog in. The state dir's `extensions/` is the global plugin
+ *   root, and a global plugin outranks a bundled one in the channel catalog.
+ * - No workspace, and the catalogs the checkout does not ship are pointed at a file that does not
+ *   exist: `dist/channel-catalog.json` is build output (a stale build would leak), and the others
+ *   live in the user's config dir.
+ *
+ * The state dir and bundled dir are pinned under both spellings, the Easy name so the canon's read
+ * cannot lose to a host-set value, the legacy name for any direct reader in the discovery graph.
+ */
+export function openConfigDocBaselineSources(repoRoot: string): ConfigDocBaselineSources {
+  const scratchDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "easy-config-doc-baseline-"));
+  const stateDir = path.join(scratchDir, "state");
+  const bundledPluginsDir = path.join(repoRoot, "extensions");
+  const bundledPluginsDirEnv = requireEasyEnvAlias("EASY_BUNDLED_PLUGINS_DIR");
+  const noCatalog = [path.join(scratchDir, "no-catalog.json")];
+  return {
+    env: {
+      HOME: scratchDir,
+      [EASY_STATE_DIR_ENV.easy]: stateDir,
+      [EASY_STATE_DIR_ENV.legacy]: stateDir,
+      [bundledPluginsDirEnv.easy]: bundledPluginsDir,
+      [bundledPluginsDirEnv.legacy]: bundledPluginsDir,
+    },
+    catalogPaths: noCatalog,
+    officialCatalogPaths: noCatalog,
+    dispose: () => fsSync.rmSync(scratchDir, { recursive: true, force: true }),
+  };
+}
+
 async function loadBundledConfigSchemaResponse(): Promise<ConfigSchemaResponse> {
+  const repoRoot = resolveRepoRoot();
+  const sources = openConfigDocBaselineSources(repoRoot);
+  try {
+    return await loadBundledConfigSchemaResponseFrom(repoRoot, sources);
+  } finally {
+    sources.dispose();
+  }
+}
+
+async function loadBundledConfigSchemaResponseFrom(
+  repoRoot: string,
+  sources: ConfigDocBaselineSources,
+): Promise<ConfigSchemaResponse> {
   const [{ listChannelPluginCatalogEntries }, { loadPluginManifestRegistry }, { buildConfigSchema }] =
     await Promise.all([
       import("../channels/plugins/catalog.js"),
       import("../plugins/manifest-registry.js"),
       import("./schema.js"),
     ]);
-  const repoRoot = resolveRepoRoot();
-  // The internally derived baseline state dir is pinned under BOTH spellings:
-  // the Easy name so the canon's read stays silent AND cannot lose to a
-  // host-set EASY_STATE_DIR (which would make the baseline read the dev box's
-  // real state), the legacy name for any direct reader in the plugin discovery
-  // graph (R1/D1 class, 2026-09-02). The bundled-plugins dir is pinned under
-  // both spellings too since the 1.2 flip converted its read site.
-  const baselineStateDir = path.join(os.tmpdir(), "openclaw-config-doc-baseline-state");
-  const bundledPluginsDir = path.join(repoRoot, "extensions");
-  const env = {
-    ...process.env,
-    HOME: os.tmpdir(),
-    [EASY_STATE_DIR_ENV.easy]: baselineStateDir,
-    [EASY_STATE_DIR_ENV.legacy]: baselineStateDir,
-    [requireEasyEnvAlias("EASY_BUNDLED_PLUGINS_DIR").easy]: bundledPluginsDir,
-    [requireEasyEnvAlias("EASY_BUNDLED_PLUGINS_DIR").legacy]: bundledPluginsDir,
-  };
 
   const manifestRegistry = loadPluginManifestRegistry({
     cache: false,
-    env,
+    env: sources.env,
     config: {},
   });
   const channelCatalogById = new Map(
     listChannelPluginCatalogEntries({
-      workspaceDir: repoRoot,
-      env,
+      env: sources.env,
+      catalogPaths: sources.catalogPaths,
+      officialCatalogPaths: sources.officialCatalogPaths,
     }).map((entry) => [entry.id, entry.meta] as const),
   );
   logConfigDocBaselineDebug(`loaded ${manifestRegistry.plugins.length} bundled plugin manifests`);
@@ -451,26 +494,20 @@ async function loadChannelSurfaceMetadata(
     return null;
   }
 
+  // A module that exists but will not load, or names no schema for its channel, FAILS the run.
+  // Falling back to the manifest's schema here used to turn a missing dependency on one machine
+  // into a silently different baseline (#806).
   logConfigDocBaselineDebug(`import channel config schema ${modulePath}`);
-  try {
-    const { loadChannelConfigSurfaceModule } = await import("../../scripts/load-channel-config-surface.ts");
-    const configSurface = await loadChannelConfigSurfaceModule(modulePath, { repoRoot });
-    if (!configSurface) {
-      logConfigDocBaselineDebug(`channel config schema export missing ${modulePath}`);
-      return null;
-    }
-    logConfigDocBaselineDebug(`completed channel config schema import ${modulePath}`);
-    return {
-      id,
-      label,
-      description,
-      configSchema: configSurface.schema,
-      configUiHints: configSurface.uiHints as ConfigSchemaResponse["uiHints"] | undefined,
-    };
-  } catch (error) {
-    logConfigDocBaselineDebug(`channel config schema import failed for ${modulePath}: ${String(error)}`);
-    return null;
-  }
+  const { loadChannelConfigSurfaceModule } = await import("../../scripts/load-channel-config-surface.ts");
+  const configSurface = await loadChannelConfigSurfaceModule(modulePath, { repoRoot, channelId: id });
+  logConfigDocBaselineDebug(`completed channel config schema import ${modulePath}`);
+  return {
+    id,
+    label,
+    description,
+    configSchema: configSurface.schema,
+    configUiHints: configSurface.uiHints as ConfigSchemaResponse["uiHints"] | undefined,
+  };
 }
 
 export function collectConfigDocBaselineEntries(
