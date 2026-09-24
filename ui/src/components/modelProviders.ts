@@ -47,6 +47,10 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // (`xiaomi`, per token) take separate keys and serve the same model ids.
   { id: "xiaomi-token-plan", label: "Xiaomi MiMo Token Plan", providers: ["xiaomi-token-plan"] },
   { id: "xiaomi", label: "Xiaomi MiMo API", providers: ["xiaomi"] },
+  // Alibaba Model Studio likewise: the Coding Plan (`modelstudio`, request
+  // quota) and pay as you go (`modelstudio-api`, per token) take separate keys.
+  { id: "modelstudio", label: "Model Studio Coding Plan", providers: ["modelstudio"] },
+  { id: "modelstudio-api", label: "Model Studio API", providers: ["modelstudio-api"] },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -132,6 +136,8 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //   - kimi is the Kimi Code coding subscription (plan quota, catalogue cost zero);
 //   - xiaomi-token-plan is the Xiaomi MiMo Token Plan (monthly Credits,
 //     catalogue cost zero);
+//   - modelstudio is Alibaba's Model Studio Coding Plan (request quota,
+//     catalogue cost zero; pay as you go is modelstudio-api);
 //   - anthropic / xai are subscriptions when connected via OAuth
 //     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
 // Routing should STRONGLY prefer subscription-served models -- the same model
@@ -143,6 +149,7 @@ const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set([
   "kimi-code",
   "kimi-coding",
   "xiaomi-token-plan",
+  "modelstudio",
 ]);
 const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 

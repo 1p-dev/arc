@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 110,
+  "revision": 112,
   "news": null,
   "providers": [
     {
@@ -103,6 +103,21 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "deepseek",
       "sha256": "152dcf38ca6ca2bc21a465196281401ad93140bcdc917aa8c5ef1467f10e8eeb",
       "url": "deepseek.152dcf38ca6ca2bc.json"
+    },
+    {
+      "id": "modelstudio",
+      "sha256": "a5ddd0b7df850e6ddb6608415f648715df95882ea4dccf4ae9d26f892cbbafd2",
+      "url": "modelstudio.a5ddd0b7df850e6d.json"
+    },
+    {
+      "id": "modelstudio-api",
+      "sha256": "3e67c3e44f01c5f04786e8f5eb0dbc9616f404894fa844704a417acb7e126732",
+      "url": "modelstudio-api.3e67c3e44f01c5f0.json"
+    },
+    {
+      "id": "nvidia",
+      "sha256": "3c380582f39cdf1af8e74db170367e2869d1bd777d4a5e50b8db79652c0a71a0",
+      "url": "nvidia.3c380582f39cdf1a.json"
     }
   ]
 }
@@ -3850,6 +3865,668 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "deepseek-v4-flash-vision-exp": "deepseek-flash",
     "deepseek-chat": "deepseek-flash",
     "deepseek-reasoner": "deepseek-flash"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  modelstudio: `{
+  "provider": "modelstudio",
+  "account": {
+    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked."
+  },
+  "models": [
+    {
+      "id": "qwen3.7-plus",
+      "name": "Qwen3.7 Plus (Coding Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen3.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "Qwen3.7 Plus on the Coding Plan, the recommended pick",
+      "description": "Qwen3.7 Plus on Alibaba's Coding Plan: Qwen's balanced model, with a 1M-token context, image input and hybrid thinking, billed from the plan's request quota. The plan's terms restrict it to interactive use in coding tools."
+    },
+    {
+      "id": "kimi-k2.5",
+      "name": "Kimi K2.5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "kimi-k2.5",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off."
+      },
+      "tokenUsage": "average",
+      "tagline": "Moonshot's Kimi K2.5, served on Alibaba's Coding Plan",
+      "description": "Kimi K2.5 as served on Alibaba's Coding Plan: Moonshot AI's open coding model, with a 256K-token context and image input, billed from the plan's request quota."
+    },
+    {
+      "id": "glm-5",
+      "name": "GLM-5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 202752,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "glm-5",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off."
+      },
+      "tokenUsage": "average",
+      "tagline": "Z.AI's GLM-5, served on Alibaba's Coding Plan",
+      "description": "GLM-5 as served on Alibaba's Coding Plan: Z.AI's open agentic model, with a 200K-token context and text input, billed from the plan's request quota."
+    },
+    {
+      "id": "MiniMax-M2.5",
+      "name": "MiniMax M2.5 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 196608,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "minimax",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
+      },
+      "tokenUsage": "average",
+      "tagline": "MiniMax M2.5, served on Alibaba's Coding Plan",
+      "description": "MiniMax M2.5 as served on Alibaba's Coding Plan: MiniMax's agentic coding model, with a 196K-token context and always-on thinking, billed from the plan's request quota."
+    }
+  ],
+  "superseded": {
+    "qwen3.6-plus": "qwen3.7-plus",
+    "qwen3.5-plus": "qwen3.7-plus",
+    "qwen3-max-2026-01-23": "qwen3.7-plus",
+    "qwen3-coder-plus": "qwen3.7-plus",
+    "qwen3-coder-next": "qwen3.7-plus",
+    "glm-4.7": "glm-5",
+    "qwen3.8-max": "qwen3.7-plus",
+    "qwen3.8-flash-next": "qwen3.7-plus"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "modelstudio-api": `{
+  "provider": "modelstudio-api",
+  "models": [
+    {
+      "id": "qwen3.8-max",
+      "name": "Qwen3.8 Max",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.25,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-08-02",
+      "tokenUsage": "high",
+      "tagline": "Alibaba's 2.4T flagship: 1M context, hybrid thinking",
+      "description": "Qwen3.8 Max (2 Aug 2026): Alibaba's 2.4-trillion-parameter MoE flagship, with a 1M-token context, image and video input and hybrid thinking that is on by default. Built for coding and long agent tasks. Singapore list price $2 in and $6 out per 1M tokens."
+    },
+    {
+      "id": "qwen3.8-flash",
+      "name": "Qwen3.8 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.15,
+        "output": 0.47,
+        "cacheRead": 0.016,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Qwen3.8's fast, low-cost tier with a 1M context",
+      "description": "Qwen3.8 Flash (26 Aug 2026): the cost-efficient tier of the Qwen3.8 line, with a 1M-token context, image and video input and hybrid thinking on by default. $0.15 in and $0.47 out per 1M tokens in Singapore."
+    },
+    {
+      "id": "qwen3.7-plus",
+      "name": "Qwen3.7 Plus",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.4,
+        "output": 1.6,
+        "cacheRead": 0.08,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen3.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "Qwen's balanced Plus tier, 1M context with vision",
+      "description": "Qwen3.7 Plus (1 Jun 2026): Qwen's balanced tier, with a 1M-token context, image and video input and hybrid thinking on by default. $0.40 in and $1.60 out per 1M tokens up to 256K input, and $1.20 / $4.80 beyond."
+    },
+    {
+      "id": "qwen3.7-flash",
+      "name": "Qwen3.7 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.1,
+        "output": 0.4,
+        "cacheRead": 0.02,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qwen3.7",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "forcedToolChoice": false,
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Qwen's default."
+      },
+      "releasedAt": "2026-07-21",
+      "tokenUsage": "low",
+      "tagline": "Qwen's cheapest tier, tiered by prompt length",
+      "description": "Qwen3.7 Flash (21 Jul 2026): Qwen's lowest-cost tier, with a 1M-token context, image and video input and hybrid thinking on by default. Priced by prompt length: $0.03 / $0.13 per 1M up to 32K input, $0.10 / $0.40 up to 256K, and $0.20 / $0.80 beyond."
+    }
+  ],
+  "superseded": {
+    "qwen3.7-max": "qwen3.8-max"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  nvidia: `{
+  "provider": "nvidia",
+  "account": {
+    "billingNote": "NVIDIA's hosted API is a free trial: for evaluation and prototyping only, not production use, and rate-limited (about 40 requests a minute)."
+  },
+  "models": [
+    {
+      "id": "nvidia/nemotron-3-ultra-550b-a55b",
+      "name": "Nemotron 3 Ultra 550B",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "nvidia/nemotron-3-ultra-550b-a55b",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
+      },
+      "releasedAt": "2026-06-04",
+      "tokenUsage": "high",
+      "tagline": "NVIDIA's flagship open agentic model, 1M context",
+      "description": "Nemotron 3 Ultra (4 Jun 2026): NVIDIA's 550B-parameter (55B active) hybrid Mamba-Transformer mixture-of-experts, with a 1M-token context, tool calling and reasoning on by default, built for complex agentic workflows and coding. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "nvidia/nemotron-3-super-120b-a12b",
+      "name": "Nemotron 3 Super 120B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "nvidia/nemotron-3-super-120b-a12b",
+      "capabilities": {
+        "agentic": "limited",
+        "coding": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
+      },
+      "releasedAt": "2026-03-11",
+      "tokenUsage": "average",
+      "tagline": "NVIDIA's efficient open agentic model",
+      "description": "Nemotron 3 Super (11 Mar 2026): NVIDIA's 120B-parameter (12B active) hybrid Mamba-Transformer mixture-of-experts, with a 1M-token context, tool calling and reasoning on by default. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "name": "Nemotron 3.5 Lightning 30B",
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-08-11",
+      "tokenUsage": "low",
+      "tagline": "NVIDIA's fastest small agentic model",
+      "description": "Nemotron 3.5 Lightning (11 Aug 2026): NVIDIA's fast 30B-parameter (3B active) mixture-of-experts with a 1M-token context and tool calling, for specialised agentic tasks. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "name": "Nemotron 3 Nano Omni 30B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
+      },
+      "releasedAt": "2026-04-28",
+      "tokenUsage": "low",
+      "tagline": "NVIDIA's small omni-modal reasoning model",
+      "description": "Nemotron 3 Nano Omni (28 Apr 2026): NVIDIA's 30B-parameter (3B active) omni-modal reasoning model that reads images, video, speech and text, with a 256K-token context and tool calling. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "moonshotai/kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "moonshotai/kimi-k3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the endpoint's default effort."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 2.8T multimodal flagship, free trial",
+      "description": "Kimi K3 (16 Jul 2026) on NVIDIA: Moonshot AI's 2.8T-parameter multimodal mixture-of-experts for long-horizon coding and agentic tool use, with a 1M-token context and always-on thinking. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "deepseek-ai/deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "deepseek-ai/deepseek-v4.1-flash",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the endpoint's default; this endpoint's thinking switch is not wired yet."
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's multimodal agent model, free trial",
+      "description": "DeepSeek V4.1 Flash (10 Sep 2026) on NVIDIA: DeepSeek's 552B mixture-of-experts with native vision, a 1M-token context and tool calling. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "z-ai/glm-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "z-ai/glm-5.3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Thinks at the endpoint's default effort, max."
+      },
+      "releasedAt": "2026-08-27",
+      "tokenUsage": "high",
+      "tagline": "Z.ai's coding and agent flagship, free trial",
+      "description": "GLM-5.3 (27 Aug 2026) on NVIDIA: Z.ai's 753B-parameter text mixture-of-experts for complex coding and long-horizon agentic work, with a 1M-token context, reasoning and tool calling. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "z-ai/glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "z-ai/glm-5.3-flash",
+      "capabilities": {
+        "agentic": "limited",
+        "coding": "limited"
+      },
+      "effort": {
+        "levels": [
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Thinks at the endpoint's default effort, max."
+      },
+      "releasedAt": "2026-08-25",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's efficient multimodal model, free trial",
+      "description": "GLM-5.3 Flash (25 Aug 2026) on NVIDIA: Z.ai's 320B-parameter (18B active) multimodal mixture-of-experts with a 1M-token context, reasoning and tool calling. Free on NVIDIA's trial API."
+    },
+    {
+      "id": "google/gemma-4-31b-it",
+      "name": "Gemma 4 31B",
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "google/gemma-4-31b-it",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-04-02",
+      "tokenUsage": "low",
+      "tagline": "Google's open 31B multimodal model, free trial",
+      "description": "Gemma 4 31B (2 Apr 2026) on NVIDIA: Google DeepMind's dense 31B open multimodal model for text, image and video understanding, coding and function calling, with a 256K-token context. Free on NVIDIA's trial API."
+    }
+  ],
+  "superseded": {
+    "nvidia/llama-3.1-nemotron-70b-instruct": "nvidia/nemotron-3-super-120b-a12b",
+    "meta/llama-3.3-70b-instruct": "nvidia/nemotron-3-super-120b-a12b",
+    "nvidia/mistral-nemo-minitron-8b-8k-instruct": "nvidia/nemotron-3.5-lightning-30b-a3b"
   },
   "removed": [],
   "disabled": []

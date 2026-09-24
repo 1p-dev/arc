@@ -30,6 +30,7 @@ import {
   buildCatalogueSnapshot,
   bundledCatalogue,
   type CatalogueSnapshot,
+  currentCatalogue,
   replaceCatalogue,
 } from "./catalogue-holder.js";
 
@@ -89,7 +90,9 @@ export interface TrustContext {
  * Builds a snapshot from an index, its signature and the provider files, and
  * trusts it only as the header says: a verified signature or the bundled
  * index's exact bytes, then every provider file against its hash, then the
- * strict schema.
+ * schema. The schema is read leniently: this catalogue was published, perhaps
+ * by a newer runtime, so what this one does not understand is set aside and
+ * named in the snapshot's `ignored`, never a reason to refuse it.
  */
 export function verifyCatalogue(
   params: {
@@ -118,17 +121,49 @@ export function verifyCatalogue(
   } catch (err) {
     return { ok: false, errors: [`the index is not valid JSON: ${err instanceof Error ? err.message : String(err)}`] };
   }
-  const index = readPublishedIndex(raw);
+  const index = readPublishedIndex(raw, { lenient: true });
   if (!index.ok) {
     return index;
   }
-  return buildCatalogueSnapshot({
+  const snapshot = buildCatalogueSnapshot({
     index: index.value,
     indexBytes: params.indexBytes,
     files: params.files,
     origin: params.origin,
     runtimeVersion: params.runtimeVersion,
+    lenient: true,
   });
+  if (!snapshot.ok || index.ignored.length === 0) {
+    return snapshot;
+  }
+  return { ok: true, value: { ...snapshot.value, ignored: [...index.ignored, ...(snapshot.value.ignored ?? [])] } };
+}
+
+const REPORTED_KEY = Symbol.for("easy.model-catalogue.ignored-reported");
+
+/**
+ * Logs, once per revision per process, what this runtime set aside from the
+ * catalogue in hand because it does not understand it. True when it logged.
+ * The confirm and the refresher call it; a check that finds the same revision
+ * again says nothing.
+ */
+export function reportIgnoredCatalogueParts(
+  snapshot: CatalogueSnapshot,
+  log: { info: (message: string) => void },
+): boolean {
+  if (!snapshot.ignored || snapshot.ignored.length === 0) {
+    return false;
+  }
+  const scope = globalThis as typeof globalThis & { [REPORTED_KEY]?: Set<number> };
+  scope[REPORTED_KEY] ??= new Set<number>();
+  if (scope[REPORTED_KEY].has(snapshot.revision)) {
+    return false;
+  }
+  scope[REPORTED_KEY].add(snapshot.revision);
+  log.info(
+    `[model-catalogue] revision ${snapshot.revision}: this runtime set aside what it does not understand, and uses the rest: ${snapshot.ignored.join("; ")}`,
+  );
+  return true;
 }
 
 export type CacheRead =
@@ -332,6 +367,9 @@ export function confirmCatalogueCacheOnce(log: {
   }
   scope[CONFIRMED_KEY] = true;
   const result = confirmCatalogueCache();
+  if (result.outcome === "cache") {
+    reportIgnoredCatalogueParts(currentCatalogue(), log);
+  }
   if (result.outcome === "cache") {
     log.info(`[model-catalogue] using the cached catalogue, revision ${result.revision}`);
   } else if (result.outcome === "seeded") {

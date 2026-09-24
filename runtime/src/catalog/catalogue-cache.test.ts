@@ -226,12 +226,14 @@ describe("the startup confirm", () => {
     );
     expect(isCuratedModel(provider, "future-row")).toBe(false);
 
-    // A runtime new enough to be sent the row reads it strictly, and refuses the field it does not know.
+    // A runtime new enough to be sent the row keeps it, and sets aside the
+    // field it does not know instead of refusing the catalogue over it.
     const newest = tempDir("catalogue-cache-");
     writeDownloaded(newest, published);
-    const refused = confirmCatalogueCache({ dir: newest, publicKey: keys.publicKey, runtimeVersion: "99.1.0" });
-    expect(refused.outcome).toBe("seeded");
-    expect(refused.outcome !== "cache" && refused.reason).toContain('unknown field "futureField"');
+    const kept = confirmCatalogueCache({ dir: newest, publicKey: keys.publicKey, runtimeVersion: "99.1.0" });
+    expect(kept.outcome).toBe("cache");
+    expect(isCuratedModel(provider, "future-row")).toBe(true);
+    expect(currentCatalogue().ignored).toEqual([`${provider}/future-row: unknown field futureField`]);
   });
 
   it("re-seeding removes the file of a provider this build does not name", () => {

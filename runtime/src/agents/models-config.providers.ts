@@ -10,8 +10,6 @@ import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normaliz
 export {
   buildKimiCodingProvider,
   buildKilocodeProvider,
-  MODELSTUDIO_BASE_URL,
-  MODELSTUDIO_DEFAULT_MODEL_ID,
   buildModelStudioProvider,
   buildNvidiaProvider,
   QIANFAN_BASE_URL,
@@ -44,12 +42,6 @@ type SecretDefaults = {
 };
 
 const MOONSHOT_NATIVE_BASE_URLS = new Set(["https://api.moonshot.ai/v1", "https://api.moonshot.cn/v1"]);
-const MODELSTUDIO_NATIVE_BASE_URLS = new Set([
-  "https://coding-intl.dashscope.aliyuncs.com/v1",
-  "https://coding.dashscope.aliyuncs.com/v1",
-  "https://dashscope.aliyuncs.com/compatible-mode/v1",
-  "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-]);
 
 const ENV_VAR_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
 
@@ -106,8 +98,9 @@ export function applyNativeStreamingUsageCompat(
   for (const [providerKey, provider] of Object.entries(providers)) {
     const normalizedBaseUrl = normalizeProviderBaseUrl(provider.baseUrl);
     const isNativeMoonshot = providerKey === "moonshot" && MOONSHOT_NATIVE_BASE_URLS.has(normalizedBaseUrl);
-    const isNativeModelStudio = providerKey === "modelstudio" && MODELSTUDIO_NATIVE_BASE_URLS.has(normalizedBaseUrl);
-    const nextProvider = isNativeMoonshot || isNativeModelStudio ? withStreamingUsageCompat(provider) : provider;
+    // Model Studio (Coding Plan and pay as you go) sets streaming usage itself, in its extension's
+    // normalizeResolvedModel, because it is a fact of the DashScope host.
+    const nextProvider = isNativeMoonshot ? withStreamingUsageCompat(provider) : provider;
     nextProviders[providerKey] = nextProvider;
     changed ||= nextProvider !== provider;
   }

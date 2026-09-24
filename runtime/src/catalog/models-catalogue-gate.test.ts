@@ -145,7 +145,45 @@ describe("the models-publish gate (check.mjs)", () => {
     expect(result.status).toBe(1);
     expect(result.output).toContain('unknown field "notAField"');
   });
+
+  // A runtime reading a hosted catalogue sets these aside (catalogue-lenient-read.test.ts).
+  // The gate refuses every one of them, even under a raised revision, so a typo never ships.
+  it.each([
+    [
+      "an unknown row field",
+      (doc: GateDoc) => Object.assign(doc.models[0], { futureField: true }),
+      'unknown field "futureField"',
+    ],
+    [
+      "an unknown provider-level field",
+      (doc: GateDoc) => Object.assign(doc, { futureSection: {} }),
+      'unknown field "futureSection"',
+    ],
+    [
+      "an unknown member of a known list",
+      (doc: GateDoc) => Object.assign(doc.models[0], { input: [...(doc.models[0].input as string[]), "audio"] }),
+      'not "audio"',
+    ],
+    [
+      "an unknown value of a known single-value field",
+      (doc: GateDoc) => Object.assign(doc.models[0], { api: "future-api" }),
+      'not "future-api"',
+    ],
+  ])("refuses %s, which a runtime would set aside", (_label, change, message) => {
+    const dir = copySources();
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    const file = path.join(dir, `${index.providers[0]}.jsonc`);
+    const doc = readJsonc(file) as GateDoc;
+    change(doc);
+    fs.writeFileSync(file, JSON.stringify(doc));
+    raiseRevision(dir);
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(message);
+  });
 });
+
+type GateDoc = Record<string, unknown> & { models: Array<Record<string, unknown>> };
 
 describe("the gate on the naming fields", () => {
   type Doc = { models: Array<Record<string, unknown> & { id: string; recommended?: boolean }> };
@@ -269,6 +307,45 @@ describe("the gate against a published per-provider catalogue", () => {
     const bumped = copySources();
     raiseRevision(bumped);
     expect(runCheck(bumped, previous).status).toBe(0);
+  });
+
+  it("refuses the published revision's news carried into a new revision, and passes a new item or none", () => {
+    const withNews = copySources();
+    const indexFile = path.join(withNews, "index.jsonc");
+    const writeNews = (dir: string, news: string | null) => {
+      const file = path.join(dir, "index.jsonc");
+      fs.writeFileSync(file, JSON.stringify({ ...readJsonc(file), news }));
+    };
+    writeNews(withNews, "## Published news\n\nThis item is live.");
+    raiseRevision(withNews);
+    const keys = generateKeyPairSync("ed25519");
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "models-gate-news-"));
+    temps.push(work);
+    const publicKey = path.join(work, "public-key.pem");
+    fs.writeFileSync(publicKey, keys.publicKey.export({ type: "spki", format: "pem" }));
+    execFileSync(process.execPath, [SIGN, withNews, path.join(work, "site")], {
+      env: {
+        ...process.env,
+        MODELS_CATALOGUE_SIGNING_KEY: keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        MODELS_CATALOGUE_PUBLIC_KEY: publicKey,
+      },
+      stdio: "pipe",
+    });
+    const previous = path.join(work, "site", "models");
+
+    // The next revision, with the news left as it was.
+    raiseRevision(withNews);
+    const stale = runCheck(withNews, previous);
+    expect(stale.status).toBe(1);
+    expect(stale.output).toContain("the news is the published revision's news; set it to null or write a new item");
+    expect(readJsonc(indexFile).news).toBe("## Published news\n\nThis item is live.");
+
+    writeNews(withNews, null);
+    raiseRevision(withNews);
+    expect(runCheck(withNews, previous).status).toBe(0);
+    writeNews(withNews, "## Newer news\n\nA new item.");
+    raiseRevision(withNews);
+    expect(runCheck(withNews, previous).status).toBe(0);
   });
 
   it("refuses a published provider file that does not match its index", () => {

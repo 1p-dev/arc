@@ -8,6 +8,8 @@
 //   - kimi is the Kimi Code coding subscription (plan quota, catalogue cost zero);
 //   - xiaomi-token-plan is the Xiaomi MiMo Token Plan (monthly Credits,
 //     catalogue cost zero);
+//   - modelstudio is Alibaba's Model Studio Coding Plan (request quota,
+//     catalogue cost zero; pay as you go is modelstudio-api);
 //   - anthropic / xai are subscriptions when connected via OAuth (Claude
 //     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
 //   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
@@ -32,6 +34,7 @@ const ALWAYS_SUBSCRIPTION = new Set([
   "kimi-code",
   "kimi-coding",
   "xiaomi-token-plan",
+  "modelstudio",
 ]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 

@@ -70,6 +70,12 @@ export interface CatalogueSnapshot {
   indexBytes: string;
   /** In index order, which is the catalogue's provider order. */
   providers: readonly LoadedProvider[];
+  /**
+   * What a lenient read set aside because this runtime does not understand it
+   * (unknown fields and list members, rows dropped for an unknown value), each
+   * naming where. Empty or absent when nothing was.
+   */
+  ignored?: readonly string[];
 }
 
 /** The running version the per-row `minRuntimeVersion` is compared against. */
@@ -92,8 +98,11 @@ export function buildCatalogueSnapshot(params: {
   files: ReadonlyMap<string, string>;
   origin: CatalogueSnapshot["origin"];
   runtimeVersion?: string;
+  /** Read a hosted or cached catalogue: set aside what this runtime does not know instead of refusing it. */
+  lenient?: boolean;
 }): FormatResult<CatalogueSnapshot> {
   const errors: string[] = [];
+  const ignored: string[] = [];
   const providers: LoadedProvider[] = [];
   const files: ProviderFile[] = [];
   for (const entry of params.index.providers) {
@@ -116,11 +125,13 @@ export function buildCatalogueSnapshot(params: {
     const read = readProviderFile(raw, {
       provider: entry.id,
       runtimeVersion: params.runtimeVersion ?? CATALOGUE_RUNTIME_VERSION,
+      lenient: params.lenient,
     });
     if (!read.ok) {
       errors.push(...read.errors);
       continue;
     }
+    ignored.push(...read.ignored);
     const file = read.value;
     files.push(file);
     providers.push({
@@ -151,6 +162,7 @@ export function buildCatalogueSnapshot(params: {
       index: params.index,
       indexBytes: params.indexBytes,
       providers,
+      ...(ignored.length > 0 ? { ignored } : {}),
     },
   };
 }

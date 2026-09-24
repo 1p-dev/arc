@@ -13,10 +13,15 @@
 // bundled-catalogue.generated.ts, which lock.mjs --write generates from them
 // (see "The bundled module" below), so every build carries the catalogue.
 //
-// STRICT BY DESIGN: a field this runtime does not know is refused, so a hosted
-// file can never carry a fact the runtime would silently ignore. A row that
-// needs a newer runtime says so in `minRuntimeVersion`, and an older runtime
-// drops that row BEFORE validation instead of refusing the whole file.
+// STRICT WHERE IT IS WRITTEN, LENIENT WHERE IT IS READ. The publish gate and
+// the build read strictly: a field this runtime does not know is refused, so a
+// typo never ships. A runtime reading a hosted or cached catalogue reads it
+// leniently (`lenient: true`), because that catalogue may be newer than the
+// runtime: what it does not understand is set aside in the smallest unit and
+// named in `ignored`, never a reason to refuse the whole catalogue (see "The
+// lenient read" below). Known fields are validated as strictly either way. A
+// row that needs a newer runtime says so in `minRuntimeVersion`, and an older
+// runtime drops that row BEFORE validation.
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -442,6 +447,12 @@ export interface PublishedIndex {
 
 export type FormatResult<T> = { ok: true; value: T } | { ok: false; errors: string[] };
 
+/**
+ * A read that may have set parts aside: `ignored` names each one (empty for a
+ * strict read, which refuses instead).
+ */
+export type LenientResult<T> = { ok: true; value: T; ignored: string[] } | { ok: false; errors: string[] };
+
 /** The one schema version this runtime reads. */
 export const CATALOGUE_SCHEMA_VERSION = 1;
 
@@ -640,6 +651,14 @@ const COST_FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 const EFFORT_FIELDS = ["levels", "native", "default", "adaptive", "binary", "toggles", "note"] as const;
 const COMPAT_FLAGS = ["supportsToolSearch", "supportsDeferredToolUniverse", "anthropicAdaptiveThinking"] as const;
 const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
+const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
+const FAST_KINDS = ["service-tier", "model-id"] as const;
+const FAST_SERVICE_TIERS = ["priority"] as const;
+const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan"] as const;
+const REMOVED_FIELDS = ["idPattern", "flags", "anyProvider"] as const;
+const PROVIDER_FILE_FIELDS = ["provider", "account", "models", "superseded", "removed", "disabled"] as const;
+const INDEX_FIELDS = ["schemaVersion", "revision", "news", "providers"] as const;
+const INDEX_ENTRY_FIELDS = ["id", "sha256", "url"] as const;
 /** An alias is typed bare, so it is one lowercase word: no provider slash, no effort brackets. */
 const ALIAS_SHAPE = /^[a-z0-9][a-z0-9.-]*$/;
 
@@ -679,7 +698,7 @@ function checkEffort(value: unknown, at: string, errors: string[]): void {
       if ("fast" in value.toggles) {
         errors.push(`${at}.toggles.fast is derived from the row's own "fast" field and must not be authored`);
       }
-      checkKeys(value.toggles, ["fast", "verbosity"], [], `${at}.toggles`, errors);
+      checkKeys(value.toggles, EFFORT_TOGGLE_FIELDS, [], `${at}.toggles`, errors);
       if (value.toggles.verbosity !== undefined) {
         checkBoolean(value.toggles.verbosity, `${at}.toggles.verbosity`, errors);
       }
@@ -808,7 +827,7 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
       errors.push(`${label}.fast must be an object`);
     } else if (fast.kind === "service-tier") {
       checkKeys(fast, ["kind", "tier"], ["kind", "tier"], `${label}.fast`, errors);
-      checkOneOf(fast.tier, ["priority"], `${label}.fast.tier`, errors);
+      checkOneOf(fast.tier, FAST_SERVICE_TIERS, `${label}.fast.tier`, errors);
     } else if (fast.kind === "model-id") {
       checkKeys(fast, ["kind", "id"], ["kind", "id"], `${label}.fast`, errors);
       if (!isNonEmptyString(fast.id)) {
@@ -871,7 +890,7 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
     errors.push(`${at} must be an object`);
     return;
   }
-  checkKeys(value, ["termsNote", "billingNote", "accountPlan"], [], at, errors);
+  checkKeys(value, ACCOUNT_FIELDS, [], at, errors);
   if (Object.keys(value).length === 0) {
     errors.push(`${at} is empty; leave it out instead`);
   }
@@ -898,7 +917,7 @@ function checkRemoved(value: unknown, provider: string, at: string, errors: stri
     errors.push(`${at} is not an object`);
     return;
   }
-  checkKeys(value, ["idPattern", "flags", "anyProvider"], ["idPattern"], at, errors);
+  checkKeys(value, REMOVED_FIELDS, ["idPattern"], at, errors);
   if (!isNonEmptyString(value.idPattern)) {
     errors.push(`${at}.idPattern must be a non-empty string`);
     return;
@@ -918,8 +937,12 @@ function checkRemoved(value: unknown, provider: string, at: string, errors: stri
   }
 }
 
-/** The rules across one provider's rows; `file` has already passed the schema. */
-function checkProviderRules(file: ProviderFile, errors: string[]): void {
+/**
+ * The rules across one provider's rows; `file` has already passed the schema.
+ * `droppedRecommended`: a lenient read dropped the recommended row, so the
+ * provider may have none (every reader then takes its first row).
+ */
+function checkProviderRules(file: ProviderFile, errors: string[], relaxed: { droppedRecommended: boolean }): void {
   const at = file.provider;
   const current = new Set(file.models.map((row) => row.id));
   const seen = new Set<string>();
@@ -933,7 +956,7 @@ function checkProviderRules(file: ProviderFile, errors: string[]): void {
   const recommended = file.models.filter((row) => row.recommended === true);
   // A provider that serves chat has exactly one default; a specialist-only
   // provider (image, judgement) may have none.
-  if (chatRows.length > 0 && recommended.length !== 1) {
+  if (chatRows.length > 0 && recommended.length !== 1 && !(relaxed.droppedRecommended && recommended.length === 0)) {
     errors.push(`${at} must have exactly one recommended row, has ${recommended.length}`);
   }
   if (chatRows.length === 0 && recommended.length > 1) {
@@ -1102,31 +1125,19 @@ export function checkCatalogueRules(files: CatalogueRulesInput): string[] {
 
 /**
  * Reads one provider file. Rows whose `minRuntimeVersion` is above
- * `runtimeVersion` are dropped FIRST, before the strict schema sees them, so an
- * older runtime keeps every row it understands. Omit `runtimeVersion` to
- * validate every row (the publish gate does).
+ * `runtimeVersion` are dropped FIRST, before the schema sees them, so an older
+ * runtime keeps every row it understands. Omit `runtimeVersion` to validate
+ * every row (the publish gate does). With `lenient`, what this runtime does not
+ * know is set aside first (relaxProviderFile) and named in `ignored`.
  */
 export function readProviderFile(
-  raw: unknown,
-  options: { provider: string; runtimeVersion?: string },
-): FormatResult<ProviderFile> {
+  input: unknown,
+  options: { provider: string; runtimeVersion?: string; lenient?: boolean },
+): LenientResult<ProviderFile> {
   const errors: string[] = [];
   const { provider } = options;
-  if (!isObject(raw)) {
+  if (!isObject(input)) {
     return { ok: false, errors: [`${provider}: the file is not an object`] };
-  }
-  checkKeys(
-    raw,
-    ["provider", "account", "models", "superseded", "removed", "disabled"],
-    ["provider", "models", "superseded", "removed", "disabled"],
-    provider,
-    errors,
-  );
-  if (raw.provider !== provider) {
-    errors.push(`${provider}: the file says provider ${JSON.stringify(raw.provider)}`);
-  }
-  if (raw.account !== undefined) {
-    checkAccount(raw.account, `${provider}.account`, errors);
   }
   const keep = (row: unknown): boolean => {
     if (options.runtimeVersion === undefined || !isObject(row) || typeof row.minRuntimeVersion !== "string") {
@@ -1134,6 +1145,15 @@ export function readProviderFile(
     }
     return runtimeSatisfiesMinimum(options.runtimeVersion, row.minRuntimeVersion);
   };
+  const relaxed = options.lenient ? relaxProviderFile(input, provider, keep) : undefined;
+  const raw = relaxed?.raw ?? input;
+  checkKeys(raw, PROVIDER_FILE_FIELDS, ["provider", "models", "superseded", "removed", "disabled"], provider, errors);
+  if (raw.provider !== provider) {
+    errors.push(`${provider}: the file says provider ${JSON.stringify(raw.provider)}`);
+  }
+  if (raw.account !== undefined) {
+    checkAccount(raw.account, `${provider}.account`, errors);
+  }
   const rows = (field: "models" | "disabled"): unknown[] => {
     const list = raw[field];
     if (!Array.isArray(list)) {
@@ -1171,8 +1191,8 @@ export function readProviderFile(
     removed: raw.removed as RemovedEntry[],
     disabled: disabled as CatalogueRow[],
   };
-  checkProviderRules(file, errors);
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: file };
+  checkProviderRules(file, errors, { droppedRecommended: relaxed?.droppedRecommended ?? false });
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: file, ignored: relaxed?.ignored ?? [] };
 }
 
 function checkIndexHead(raw: Record<string, unknown>, errors: string[]): void {
@@ -1225,14 +1245,19 @@ export function readIndexSource(raw: unknown): FormatResult<IndexSource> {
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: raw as unknown as IndexSource };
 }
 
-/** Reads a published index, `models/index.json`. */
-export function readPublishedIndex(raw: unknown): FormatResult<PublishedIndex> {
+/**
+ * Reads a published index, `models/index.json`. With `lenient`, fields this
+ * runtime does not know (at the top or on a provider entry) are set aside and
+ * named in `ignored`.
+ */
+export function readPublishedIndex(input: unknown, options: { lenient?: boolean } = {}): LenientResult<PublishedIndex> {
   const errors: string[] = [];
-  if (!isObject(raw)) {
+  if (!isObject(input)) {
     return { ok: false, errors: ["index: not an object"] };
   }
-  const fields = ["schemaVersion", "revision", "news", "providers"];
-  checkKeys(raw, fields, fields, "index", errors);
+  const ignored: string[] = [];
+  const raw = options.lenient ? relaxPublishedIndex(input, ignored) : input;
+  checkKeys(raw, INDEX_FIELDS, INDEX_FIELDS, "index", errors);
   checkIndexHead(raw, errors);
   if (!Array.isArray(raw.providers)) {
     errors.push("index: providers must be an array");
@@ -1243,7 +1268,7 @@ export function readPublishedIndex(raw: unknown): FormatResult<PublishedIndex> {
         errors.push(`${at} is not an object`);
         return;
       }
-      checkKeys(entry, ["id", "sha256", "url"], ["id", "sha256", "url"], at, errors);
+      checkKeys(entry, INDEX_ENTRY_FIELDS, INDEX_ENTRY_FIELDS, at, errors);
       if (typeof entry.sha256 !== "string" || !SHA256_HEX.test(entry.sha256)) {
         errors.push(`${at}.sha256 must be 64 lowercase hex characters`);
       } else if (typeof entry.id === "string" && entry.url !== publishedProviderFileName(entry.id, entry.sha256)) {
@@ -1255,7 +1280,231 @@ export function readPublishedIndex(raw: unknown): FormatResult<PublishedIndex> {
       errors,
     );
   }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: raw as unknown as PublishedIndex };
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: raw as unknown as PublishedIndex, ignored };
+}
+
+// ── The lenient read ────────────────────────────────────────────────────────
+// A runtime reading a hosted or cached catalogue may be older than the
+// catalogue. What it does not understand is set aside in the smallest unit,
+// never a reason to refuse the whole catalogue (which would freeze it on its
+// last good one until it is upgraded):
+//
+//   - a field it does not know, anywhere it reads fields (the index and its
+//     provider entries, a provider file's top level and account block, a row,
+//     a row's cost, capabilities, effort, effort toggles, fast and compat, a
+//     row's harness names, a removed entry): the field is dropped;
+//   - a member it does not know in a list it knows (a row's `input`,
+//     `defaultFor` or `effort.levels`): the member is dropped;
+//   - a value it does not know in a field it knows that takes one of a fixed
+//     set (a row's `api`, `tokenUsage`, a capability grade, `effort.native` or
+//     `effort.default`, `fast.kind` or `fast.tier`,
+//     `compat.openAiPayloadNormalization`): the ROW is dropped, as
+//     minRuntimeVersion drops one, because it cannot be used as written. A
+//     superseded entry whose successor went with it is dropped too, and a
+//     provider whose recommended row went has none, so every reader takes its
+//     first row.
+//
+// Everything left is validated exactly as a strict read validates it. A change
+// an older runtime must understand to stay correct goes through
+// minRuntimeVersion on the row (with the runtime shipped first), or a
+// schemaVersion bump, which keeps the last good catalogue.
+
+type Json = Record<string, unknown>;
+
+/** Drops each key of `value` not in `allowed`, naming it under `where`. */
+function dropUnknownFields(value: Json, allowed: readonly string[], where: string, prefix: string, ignored: string[]) {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) {
+      delete value[key];
+      ignored.push(`${where}: unknown field ${prefix}${key}`);
+    }
+  }
+}
+
+/** Drops each string member of `list` not in `allowed`, naming it; other members are left for the schema. */
+function dropUnknownMembers(
+  list: unknown[],
+  allowed: readonly string[],
+  where: string,
+  field: string,
+  ignored: string[],
+) {
+  return list.filter((member) => {
+    if (typeof member === "string" && !allowed.includes(member)) {
+      ignored.push(`${where}: unknown ${field} member ${JSON.stringify(member)}`);
+      return false;
+    }
+    return true;
+  });
+}
+
+/** A string that is not one of `allowed` (anything else is left for the schema to judge). */
+const isUnknownValue = (value: unknown, allowed: readonly string[]): value is string =>
+  typeof value === "string" && !allowed.includes(value);
+
+/** Why a row must be dropped: a known single-value field holds a value this runtime does not know. */
+function unknownValueIn(row: Json): string | undefined {
+  if (isUnknownValue(row.api, CURATED_MODEL_APIS)) {
+    return `api ${JSON.stringify(row.api)}`;
+  }
+  if (isUnknownValue(row.tokenUsage, TOKEN_USAGE_TIERS)) {
+    return `tokenUsage ${JSON.stringify(row.tokenUsage)}`;
+  }
+  if (isObject(row.capabilities)) {
+    for (const [role, grade] of Object.entries(row.capabilities)) {
+      if (isUnknownValue(grade, CAPABILITY_GRADES)) {
+        return `capabilities.${role} ${JSON.stringify(grade)}`;
+      }
+    }
+  }
+  if (isObject(row.effort)) {
+    for (const field of ["native", "default"] as const) {
+      if (isUnknownValue(row.effort[field], EFFORT_LEVELS)) {
+        return `effort.${field} ${JSON.stringify(row.effort[field])}`;
+      }
+    }
+  }
+  if (isObject(row.fast)) {
+    if (isUnknownValue(row.fast.kind, FAST_KINDS)) {
+      return `fast.kind ${JSON.stringify(row.fast.kind)}`;
+    }
+    if (row.fast.kind === "service-tier" && isUnknownValue(row.fast.tier, FAST_SERVICE_TIERS)) {
+      return `fast.tier ${JSON.stringify(row.fast.tier)}`;
+    }
+  }
+  if (isObject(row.compat) && isUnknownValue(row.compat.openAiPayloadNormalization, OPENAI_PAYLOAD_NORMALIZATIONS)) {
+    return `compat.openAiPayloadNormalization ${JSON.stringify(row.compat.openAiPayloadNormalization)}`;
+  }
+  return undefined;
+}
+
+/**
+ * Sets aside what this runtime does not know in one row, in place. Returns why
+ * the row must be dropped, or undefined to keep it.
+ */
+function relaxRow(row: Json, where: string, ignored: string[]): string | undefined {
+  dropUnknownFields(row, ROW_FIELDS, where, "", ignored);
+  if (isObject(row.cost)) {
+    dropUnknownFields(row.cost, COST_FIELDS, where, "cost.", ignored);
+  }
+  if (isObject(row.capabilities)) {
+    dropUnknownFields(row.capabilities, MODEL_ROLES, where, "capabilities.", ignored);
+  }
+  if (isObject(row.effort)) {
+    dropUnknownFields(row.effort, EFFORT_FIELDS, where, "effort.", ignored);
+    if (isObject(row.effort.toggles)) {
+      dropUnknownFields(row.effort.toggles, EFFORT_TOGGLE_FIELDS, where, "effort.toggles.", ignored);
+    }
+  }
+  if (isObject(row.fast) && row.fast.kind === "service-tier") {
+    dropUnknownFields(row.fast, ["kind", "tier"], where, "fast.", ignored);
+  } else if (isObject(row.fast) && row.fast.kind === "model-id") {
+    dropUnknownFields(row.fast, ["kind", "id"], where, "fast.", ignored);
+  }
+  if (isObject(row.compat)) {
+    dropUnknownFields(row.compat, COMPAT_FIELDS, where, "compat.", ignored);
+  }
+  if (isObject(row.harnessNames)) {
+    dropUnknownFields(row.harnessNames, HARNESS_NAME_KEYS, where, "harnessNames.", ignored);
+    if (Object.keys(row.harnessNames).length === 0) {
+      delete row.harnessNames;
+    }
+  }
+  const unknown = unknownValueIn(row);
+  if (unknown !== undefined) {
+    return `${unknown} is not a value this runtime knows`;
+  }
+  if (Array.isArray(row.input)) {
+    row.input = dropUnknownMembers(row.input, INPUT_KINDS, where, "input", ignored);
+    if (row.input.length === 0) {
+      return "it takes no input this runtime knows";
+    }
+  }
+  if (Array.isArray(row.defaultFor)) {
+    row.defaultFor = dropUnknownMembers(row.defaultFor, DEFAULT_PURPOSES, where, "defaultFor", ignored);
+    if (row.defaultFor.length === 0) {
+      delete row.defaultFor;
+    }
+  }
+  if (isObject(row.effort) && Array.isArray(row.effort.levels)) {
+    row.effort.levels = dropUnknownMembers(row.effort.levels, EFFORT_LEVELS, where, "effort.levels", ignored);
+  }
+  return undefined;
+}
+
+/**
+ * The lenient half of readProviderFile: a copy of `input` with what this
+ * runtime does not know set aside, each part named in `ignored`. Rows an older
+ * runtime drops by version (`keep`) are dropped first, so a gated row's new
+ * fields are never reported.
+ */
+function relaxProviderFile(
+  input: Json,
+  provider: string,
+  keep: (row: unknown) => boolean,
+): { raw: Json; ignored: string[]; droppedRecommended: boolean } {
+  const raw = structuredClone(input);
+  const ignored: string[] = [];
+  let droppedRecommended = false;
+  dropUnknownFields(raw, PROVIDER_FILE_FIELDS, provider, "", ignored);
+  if (isObject(raw.account)) {
+    dropUnknownFields(raw.account, ACCOUNT_FIELDS, provider, "account.", ignored);
+  }
+  const dropped = new Set<string>();
+  for (const field of ["models", "disabled"] as const) {
+    const list = raw[field];
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    raw[field] = list.filter((row) => {
+      if (!isObject(row) || !keep(row)) {
+        return true;
+      }
+      const where = typeof row.id === "string" ? `${provider}/${row.id}` : `${provider}.${field}`;
+      const reason = relaxRow(row, where, ignored);
+      if (reason === undefined) {
+        return true;
+      }
+      ignored.push(`${where}: row dropped, because ${reason}`);
+      if (typeof row.id === "string" && field === "models") {
+        dropped.add(row.id);
+      }
+      if (field === "models" && row.recommended === true) {
+        droppedRecommended = true;
+      }
+      return false;
+    });
+  }
+  if (isObject(raw.superseded)) {
+    for (const [id, successor] of Object.entries(raw.superseded)) {
+      if (typeof successor === "string" && dropped.has(successor)) {
+        delete raw.superseded[id];
+        ignored.push(`${provider}: superseded ${id} dropped with its successor ${successor}`);
+      }
+    }
+  }
+  if (Array.isArray(raw.removed)) {
+    raw.removed.forEach((entry, i) => {
+      if (isObject(entry)) {
+        dropUnknownFields(entry, REMOVED_FIELDS, `${provider}.removed[${i}]`, "", ignored);
+      }
+    });
+  }
+  return { raw, ignored, droppedRecommended };
+}
+
+/** The lenient half of readPublishedIndex: a copy with unknown fields set aside and named. */
+function relaxPublishedIndex(input: Json, ignored: string[]): Json {
+  const raw = structuredClone(input);
+  dropUnknownFields(raw, INDEX_FIELDS, "index", "", ignored);
+  if (Array.isArray(raw.providers)) {
+    raw.providers.forEach((entry, i) => {
+      if (isObject(entry)) {
+        dropUnknownFields(entry, INDEX_ENTRY_FIELDS, `index.providers[${i}]`, "", ignored);
+      }
+    });
+  }
+  return raw;
 }
 
 // ── Published layout ────────────────────────────────────────────────────────

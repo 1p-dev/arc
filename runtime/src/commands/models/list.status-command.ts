@@ -148,6 +148,8 @@ export async function modelsStatusCommand(
     "synthetic",
     "xiaomi",
     "xiaomi-token-plan",
+    "modelstudio",
+    "modelstudio-api",
   ];
   for (const provider of envProbeProviders) {
     if (resolveEnvApiKey(provider)) {

@@ -11,6 +11,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { curatedProviderAccount, curatedRowsForProvider } from "../catalog/curated-models.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { resolveApiKeyForProvider } from "./model-auth.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
@@ -48,12 +49,17 @@ describe("NVIDIA provider", () => {
     expect(provider.models.length).toBeGreaterThan(0);
   });
 
-  it("should include default nvidia models", () => {
+  it("builds its models from the catalogue's nvidia rows, free on the trial API", () => {
+    // The catalogue is NVIDIA's only model source: every dispatchable row, and
+    // nothing else, at cost 0 (the hosted API is a free trial).
     const provider = buildNvidiaProvider();
-    const modelIds = provider.models.map((m) => m.id);
-    expect(modelIds).toContain("nvidia/llama-3.1-nemotron-70b-instruct");
-    expect(modelIds).toContain("meta/llama-3.3-70b-instruct");
-    expect(modelIds).toContain("nvidia/mistral-nemo-minitron-8b-8k-instruct");
+    const dispatchable = curatedRowsForProvider("nvidia").filter((row) => row.api && row.cost);
+    expect(dispatchable.length).toBeGreaterThan(0);
+    expect(provider.models.map((m) => m.id)).toEqual(dispatchable.map((row) => row.id));
+    for (const model of provider.models) {
+      expect(model.cost, model.id).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+    }
+    expect(curatedProviderAccount("nvidia")?.billingNote).toBeTruthy();
   });
 });
 

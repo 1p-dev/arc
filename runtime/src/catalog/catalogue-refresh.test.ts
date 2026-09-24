@@ -10,6 +10,7 @@ import {
   catalogueCacheProviderFile,
   confirmCatalogueCache,
   readCatalogueCache,
+  reportIgnoredCatalogueParts,
   verifyCatalogueIndexSignature,
   writeCatalogueCacheEtag,
 } from "./catalogue-cache.js";
@@ -203,6 +204,34 @@ describe("the catalogue refresh", () => {
     expect(site.requests[0]).toEqual({ url: INDEX_URL, ifNoneMatch: undefined });
     const signature = fs.readFileSync(path.join(dir, CATALOGUE_SIGNATURE_FILE), "utf8");
     expect(verifyCatalogueIndexSignature(bundledCatalogue().indexBytes, signature, keys.publicKey)).toBe(true);
+  });
+
+  it("takes a newer revision holding a field this runtime does not know, and logs what it set aside once for that revision", async () => {
+    delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.model-catalogue.ignored-reported")];
+    const revision = bundledCatalogue().revision + 1;
+    const newer = sourcesAt(revision);
+    const provider = newer.index.providers[0];
+    const file = newer.files.get(provider) as { models: Array<Record<string, unknown> & { id: string }> };
+    const [first, ...rest] = file.models;
+    newer.files.set(provider, { ...file, models: [{ ...first, futureField: true }, ...rest] });
+    site.publish(newer);
+    const setAside = () => log.info.mock.calls.filter(([message]) => String(message).includes("set aside"));
+
+    expect(await checkForCatalogueUpdate(deps(), log)).toMatchObject({ outcome: "updated" });
+    expect(currentCatalogue().revision).toBe(revision);
+    expect(isCuratedModel(provider, first.id)).toBe(true);
+    expect(setAside()).toEqual([
+      [
+        `[model-catalogue] revision ${revision}: this runtime set aside what it does not understand, and uses the rest: ${provider}/${first.id}: unknown field futureField`,
+      ],
+    ]);
+
+    // Later checks of the same revision say nothing more: a 304, and the cache
+    // read a restart's confirm would make in this process.
+    expect(await checkForCatalogueUpdate(deps(), log)).toEqual({ outcome: "not-modified" });
+    const cached = readCatalogueCache(dir, { bundled: bundledCatalogue(), publicKey: keys.publicKey });
+    expect(cached.ok && reportIgnoredCatalogueParts(cached.snapshot, log)).toBe(false);
+    expect(setAside()).toHaveLength(1);
   });
 
   it("takes a revision above the one in hand and not one below", async () => {

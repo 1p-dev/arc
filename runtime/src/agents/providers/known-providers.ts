@@ -269,6 +269,82 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       docsUrl: "https://api-docs.deepseek.com/quick_start/pricing",
     },
   },
+  // Alibaba Cloud Model Studio Coding Plan: an `sk-sp-` key on the plan's own
+  // endpoints (international or China), billed from the plan. It keeps the
+  // `modelstudio` id it always had. Its terms note is the catalogue's.
+  // Key and endpoints: https://www.alibabacloud.com/help/en/model-studio/coding-plan.
+  modelstudio: {
+    id: "modelstudio",
+    displayName: "Alibaba Model Studio Coding Plan",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://coding-intl.dashscope.aliyuncs.com/v1",
+    curated: true,
+    envVars: ["MODELSTUDIO_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Subscription, uses your Coding Plan request quota",
+      keyPlaceholder: "sk-sp-...",
+      keyHelp: {
+        url: "https://modelstudio.console.aliyuncs.com/ap-southeast-1/subscription/coding-plan",
+        linkText: "Get your Coding Plan key",
+        hint: "Use the Coding Plan key (sk-sp-...). Pay-as-you-go Model Studio keys will not work here.",
+      },
+      docsUrl: "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+      endpoints: [
+        { label: "International", baseUrl: "https://coding-intl.dashscope.aliyuncs.com/v1" },
+        { label: "China", baseUrl: "https://coding.dashscope.aliyuncs.com/v1" },
+      ],
+    },
+  },
+  // Alibaba Cloud Model Studio, pay as you go, International (Singapore): a
+  // general Model Studio key, billed per token at the Singapore list price.
+  // Key help: https://www.alibabacloud.com/help/en/model-studio/get-api-key.
+  "modelstudio-api": {
+    id: "modelstudio-api",
+    displayName: "Alibaba Model Studio API",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    curated: true,
+    envVars: ["DASHSCOPE_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed per token by Alibaba Cloud (Singapore)",
+      keyPlaceholder: "sk-...",
+      keyHelp: {
+        url: "https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key",
+        linkText: "Create a Model Studio API key",
+        hint: "choose the Singapore region. A pay-as-you-go key connected before this provider existed should be reconnected here. Coding Plan keys (sk-sp-...) will not work here.",
+      },
+      docsUrl: "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+    },
+  },
+  // NVIDIA (build.nvidia.com), a free trial API. curated:true: its models are
+  // the catalogue's nvidia rows (catalog/models/nvidia.jsonc), registered by the
+  // generic curated gate; the trial caveat is the catalogue's billingNote. A key
+  // comes from any model page's Get API Key button
+  // (https://docs.api.nvidia.com/nim/docs/api-quickstart).
+  nvidia: {
+    id: "nvidia",
+    displayName: "NVIDIA",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    curated: true,
+    envVars: ["NVIDIA_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Hosted open models on NVIDIA's API",
+      keyPlaceholder: "nvapi-...",
+      keyHelp: {
+        url: "https://build.nvidia.com",
+        linkText: "Get an NVIDIA API key",
+        hint: "Open any model page and click Get API Key.",
+      },
+      docsUrl: "https://docs.api.nvidia.com/",
+    },
+  },
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",

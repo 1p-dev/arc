@@ -16,6 +16,7 @@ import {
   buildPublishedCatalogue,
   cataloguePublicKeySourcePath,
   checkBundledCatalogueModule,
+  parseJsonc,
 } from "./catalogue-format.js";
 import {
   buildCatalogueSnapshot,
@@ -206,6 +207,23 @@ describe("the build step that checks the catalogue", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("bundled-catalogue.generated.ts is out of date");
     expect(problems[0]).toContain("node scripts/models-catalogue/lock.mjs src/catalog/models --write");
+  });
+
+  it("reads strictly: a field this runtime does not know fails the build, even with the module regenerated", () => {
+    const { root, models } = runtimeRootCopy();
+    const index = readCatalogueSources(models).index;
+    const file = path.join(models, `${index.providers[0]}.jsonc`);
+    const doc = parseJsonc(fs.readFileSync(file, "utf8")) as { models: Array<Record<string, unknown>> };
+    doc.models[0] = { ...doc.models[0], futureField: true };
+    fs.writeFileSync(file, JSON.stringify(doc));
+    fs.writeFileSync(
+      bundledCatalogueModulePath(models),
+      bundledCatalogueModuleText(
+        buildPublishedCatalogue(index, readCatalogueSources(models).files),
+        BUNDLED_CATALOGUE_PUBLIC_KEY_PEM,
+      ),
+    );
+    expect(checkModelsCatalogue(root)).toEqual([expect.stringContaining('unknown field "futureField"')]);
   });
 
   it("fails on a missing module and on JSONC that does not validate", () => {

@@ -46,10 +46,10 @@ export type BuiltInAuthChoice =
   | "qwen-portal"
   | "xai-api-key"
   | "mistral-api-key"
+  | "nvidia-api-key"
   | "volcengine-api-key"
   | "byteplus-api-key"
   | "qianfan-api-key"
-  | "modelstudio-standard-api-key-cn"
   | "modelstudio-standard-api-key"
   | "modelstudio-api-key-cn"
   | "modelstudio-api-key"
@@ -77,6 +77,7 @@ export type BuiltInAuthChoiceGroupId =
   | "synthetic"
   | "venice"
   | "mistral"
+  | "nvidia"
   | "qwen"
   | "together"
   | "huggingface"
@@ -122,6 +123,7 @@ export type OnboardOptions = {
   deepseekApiKey?: string;
   openaiApiKey?: string;
   mistralApiKey?: string;
+  nvidiaApiKey?: string;
   openrouterApiKey?: string;
   kilocodeApiKey?: string;
   litellmApiKey?: string;
@@ -145,7 +147,6 @@ export type OnboardOptions = {
   volcengineApiKey?: string;
   byteplusApiKey?: string;
   qianfanApiKey?: string;
-  modelstudioStandardApiKeyCn?: string;
   modelstudioStandardApiKey?: string;
   modelstudioApiKeyCn?: string;
   modelstudioApiKey?: string;
