@@ -54,6 +54,13 @@ import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEnt
 
 const log = createSubsystemLogger("active-runs");
 const GATEWAY_RESTART_RUN_SUFFIX = ":gateway-restart";
+/**
+ * At this count the recovery turn tells the MODEL to stop. One restart past it
+ * the runtime stops starting the turn at all (#776): a turn whose own pre-call
+ * work kills the gateway -- a compaction that ran before any model call -- never
+ * reaches the model, so the model-facing stop could not act and every boot
+ * resumed it again, 43 times on one tenant.
+ */
 const RESTART_LOOP_WARNING_AT = 3;
 
 /** Per-process id, generated once at boot. Entries with a different id are stale. */
@@ -357,6 +364,12 @@ export type GatewayInterruptionFacts = {
   rootRunId: string;
   interruptedBy?: GatewayInterruptionCause;
   /**
+   * Boot recovery reached its limit and started no turn: the notice is all the
+   * session gets until someone sends a message (#776). The UI says so instead
+   * of claiming the agent is already aware.
+   */
+  recoveryStopped?: boolean;
+  /**
    * Characters of the answer the caller already RECEIVED, not the count
    * generated: the point is what the user can already see, so the agent does
    * not repeat it verbatim on the next turn.
@@ -394,13 +407,17 @@ export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): 
         restartCount: facts.restartCount,
         rootRunId: facts.rootRunId,
         ...(facts.interruptedBy ? { interruptedBy: facts.interruptedBy } : {}),
+        ...(facts.recoveryStopped ? { recoveryStopped: true } : {}),
         ...(facts.deliveredChars !== undefined ? { deliveredChars: facts.deliveredChars } : {}),
       },
     },
   };
 }
 
-function buildGatewayRestartInput(marker: ActiveRun): {
+function buildGatewayRestartInput(
+  marker: ActiveRun,
+  options?: { recoveryStopped?: boolean },
+): {
   idempotencyKey: string;
   input: SessionSystemInput;
   consumeOnClaim: true;
@@ -412,11 +429,16 @@ function buildGatewayRestartInput(marker: ActiveRun): {
     restartId: marker.instanceId,
     restartCount: previousRecovery.restartCount + 1,
     rootRunId: previousRecovery.rootRunId,
+    ...(options?.recoveryStopped ? { recoveryStopped: true } : {}),
   });
 }
 
-function buildGatewayRestartEntry(sessionKey: string, marker: ActiveRun): AppendSystemEntryParams {
-  const recovery = buildGatewayRestartInput(marker);
+function buildGatewayRestartEntry(
+  sessionKey: string,
+  marker: ActiveRun,
+  options?: { recoveryStopped?: boolean },
+): AppendSystemEntryParams {
+  const recovery = buildGatewayRestartInput(marker, options);
   return {
     sessionKey,
     type: recovery.input.type,
@@ -710,6 +732,36 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
       continue;
     }
     const marker = newestRun(sessionRuns);
+    const chain = gatewayRestartRecoveryMetadata(marker);
+    if (chain.restartCount + 1 > RESTART_LOOP_WARNING_AT) {
+      // The model already had its count-3 turn telling it to stop, and the
+      // gateway died under that turn too. Resuming again would hand boot back
+      // to whatever keeps killing it, so record the interruption and start
+      // nothing. Nothing is lost: the transcript is untouched and the next
+      // message continues from the notice. Written before-dispatch because
+      // nothing holds the transcript at boot; the marker stays for the next
+      // boot if the notice does not land.
+      let surfaced = false;
+      surfaceGatewayRestartEntry({
+        entry: buildGatewayRestartEntry(sessionKey, marker, { recoveryStopped: true }),
+        mode: "before-dispatch",
+        onSurfaced: () => {
+          surfaced = true;
+        },
+      });
+      if (!surfaced) {
+        summary.failed += 1;
+        continue;
+      }
+      settledSessions.add(sessionKey);
+      summary.suppressed += 1;
+      log.warn(
+        `gateway-restart: stopped resuming ${sessionKey} automatically after ${chain.restartCount + 1} ` +
+          `consecutive restarts in one recovery chain (root ${chain.rootRunId}); the notice is in its ` +
+          "transcript and the next message continues it",
+      );
+      continue;
+    }
     const recovery = buildGatewayRestartInput(marker);
     try {
       const params = {

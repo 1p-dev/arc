@@ -1383,6 +1383,46 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(identifiers).toContain("/tmp/x.log");
   });
 
+  // #776: the host:port alternative backtracked cubically on a long run of
+  // letters, digits and dots with no ":port" after it. 2,000 dots cost ~4 s and
+  // 4,500 cost the 56 s that held a tenant's event loop until the liveness
+  // probe killed it on every boot.
+  it("extracts identifiers from long dotted runs without backtracking (#776)", () => {
+    const dottedRuns = [
+      ".".repeat(2_000),
+      Array.from({ length: 400 }, (_, index) => `v${index % 10}.${index % 7}`).join("."),
+    ];
+    for (const run of dottedRuns) {
+      const started = performance.now();
+      extractOpaqueIdentifiers(`progress ${run} done`);
+      expect(performance.now() - started).toBeLessThan(100);
+    }
+  });
+
+  it("stays bounded on text far larger than any identifier (#776)", () => {
+    const hostile = [
+      ".".repeat(200_000),
+      "a.a/".repeat(50_000),
+      "_".repeat(200_000),
+      `${"7".repeat(200_000)}x`,
+      Array.from({ length: 20_000 }, (_, index) => `v${index % 10}.${index % 7}`).join(" "),
+    ];
+    for (const text of hostile) {
+      const started = performance.now();
+      extractOpaqueIdentifiers(text);
+      expect(performance.now() - started).toBeLessThan(250);
+    }
+  });
+
+  it("still finds identifiers beside a hostile run (#776)", () => {
+    const identifiers = extractOpaqueIdentifiers(
+      `${".".repeat(5_000)} reached api.example.com:8443 for build 0123456789abcdef via src/runner.ts:42`,
+    );
+    expect(identifiers).toContain("api.example.com:8443");
+    expect(identifiers).toContain("0123456789ABCDEF");
+    expect(identifiers).toContain("runner.ts:42");
+  });
+
   it("fails quality audit when required sections are missing", () => {
     const quality = auditSummaryQuality({
       summary: "Short summary without structure",

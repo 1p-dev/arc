@@ -1403,6 +1403,10 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
     "The runtime restarted mid-response. The agent knows what happened, and you can send again in a moment.",
   stop:
     "The installation stopped mid-response, so this turn was cut short. The agent knows what happened. It will answer when the installation is running again.",
+  // #776: boot recovery started no turn, so nothing is running and the agent
+  // has not read the notice yet. The conversation is intact.
+  recoveryStopped:
+    "The runtime kept restarting while it resumed this response, so it stopped resuming it automatically. The conversation is kept. Send a message to continue.",
 } as const;
 
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
@@ -1412,6 +1416,7 @@ const GATEWAY_RESTART_NOTICE_TEXT =
   "The runtime restarted mid-response, the agent is aware of the situation";
 
 function gatewayInterruptionText(data: Record<string, unknown> | undefined): string {
+  if (data?.recoveryStopped === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStopped;
   const interruptedBy = data?.interruptedBy;
   // "restart" is reserved and not emitted yet -- only the abort path sets
   // "stop" today. Kept because the distinction is the point of the field, and
