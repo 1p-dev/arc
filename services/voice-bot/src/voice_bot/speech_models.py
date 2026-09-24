@@ -22,7 +22,7 @@ OPENAI_STT_SERVER_VAD = frozenset({"gpt-4o-transcribe", "gpt-4o-mini-transcribe"
 
 # OpenAI's unified speech-to-speech path: the conversation model, and the
 # model that transcribes the caller's side of it.
-OPENAI_REALTIME = "gpt-realtime"
+OPENAI_REALTIME = "gpt-realtime-2.1"
 OPENAI_REALTIME_INPUT_TRANSCRIPTION = "gpt-4o-mini-transcribe"
 
 
