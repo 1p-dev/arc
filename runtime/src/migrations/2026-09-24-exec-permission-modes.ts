@@ -290,7 +290,7 @@ export function createExecPermissionModesMigration(
   const used = deps.used ?? (() => instanceHasSessionTranscripts());
   return {
     id: EXEC_PERMISSION_MODES_MIGRATION_ID,
-    introducedIn: "0.3.258",
+    introducedIn: "0.3.257",
     kind: "boot-once",
     run: ({ log }) => {
       const snapshot = readExecApprovalsSnapshot();
