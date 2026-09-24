@@ -30,9 +30,29 @@
 // own family.
 {
   "provider": "qianfan-token-plan",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). The Token Plan's one page carries its models,
+  // prices and usage rules, so `models`, `pricing` and `terms` are that page. No `status` confirmed (Baidu Cloud's
+  // dashboard, https://cloud.baidu.com/status.html, refuses anonymous reads of its product list) and no
+  // `modelsEndpoint`: Qianfan documents no model listing for the plan.
+  "links": {
+    "models": "https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6",
+    "pricing": "https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6",
+    "deprecations": "https://cloud.baidu.com/doc/qianfan/s/zmh4stou3",
+    "changelog": "https://cloud.baidu.com/doc/qianfan/s/Mmh8l4qwj",
+    "docs": "https://cloud.baidu.com/doc/qianfan/s/qmh4sv5vi",
+    "keys": "https://console.bce.baidu.com/qianfan/resource/token-plan",
+    "terms": "https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6",
+    // Qianfan's platform user agreement: "为免疑义，我们不会使用您的输入和模型输出数据、上传的知识文档、数据集进行训练" (it does not train on your inputs,
+    // outputs, documents or datasets).
+    "dataUse": "https://cloud.baidu.com/doc/qianfan/s/Cmh4stmpy",
+  },
   "account": {
     "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
-    "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance.",
+    // https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6 (read 2026-09-24): "抵扣顺序：国庆畅享套餐 > 国庆畅享积分包 > 普通套餐
+    // > 普通积分包；积分包需在有生效订阅套餐时方可使用" (the plan is drawn first, then credit packs, which work only with an
+    // active plan) and "套餐额度在时间周期内耗尽后，需要等待下一个周期自动恢复额度，不会消耗其他资源包或账户余额" (a used-up quota
+    // refills next period; the account balance is not drawn).
+    "billingNote": "Usage draws on your Token Plan's monthly quota first, then on any credit packs you have bought, which work only while the plan is active. When they run out, Qianfan waits for the next period to refill the quota; it never charges your account balance.",
     "plan": "always",
   },
   "models": [

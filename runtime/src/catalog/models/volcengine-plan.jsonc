@@ -39,8 +39,37 @@
 // vendors' models tokenise exactly like those vendors' own rows, so every row has its own family.
 {
   "provider": "volcengine-plan",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). Volcengine's pages are in Chinese and drawn by
+  // script in the browser. The plan's overview is its `models` and its `terms` (the usage limits; the umbrella is Ark's
+  // platform terms, https://docs.volcengine.com/docs/ark/volcengine-ark-platform-terms?lang=zh).
+  "links": {
+    "models": "https://docs.volcengine.com/docs/ark/coding-plan-personal-plan-overview?lang=zh",
+    "pricing": "https://www.volcengine.com/activity/codingplan",
+    "deprecations": "https://docs.volcengine.com/docs/ark/coding-plan-personal-model-deprecation?lang=zh",
+    "changelog": "https://docs.volcengine.com/docs/ark/coding-plan-personal-feature-release?lang=zh",
+    "docs": "https://docs.volcengine.com/docs/ark/chat-api?lang=zh",
+    "status": "https://status.volcengine.com/",
+    "keys": "https://ark.volcengine.com/region:cn-beijing/apikey",
+    "terms": "https://docs.volcengine.com/docs/ark/coding-plan-personal-plan-overview?lang=zh",
+    // The data authorisation agreement a buyer accepts at checkout, covering the plan's inputs and outputs:
+    // "授权目的：本规则项下的授权将用于开发机器学习、人工智能相关技术和模型的优化、开发" (for developing and optimising ML and AI models) and "授权期限为永久" (the
+    // licence is perpetual).
+    "dataUse": "https://docs.volcengine.com/docs/ark/volcengine-data-authorization-agreement?lang=zh",
+    "modelsEndpoint": { "url": "https://ark.cn-beijing.volces.com/api/coding/v3/models", "auth": "key" },
+  },
   "account": {
-    "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned.",
+    // https://docs.volcengine.com/docs/ark/coding-plan-personal-plan-overview?lang=zh (read 2026-09-24): "套餐额度仅在
+    // AI 编程工具中生效，不可用于 API 调用 ... 会导致订阅停用或账号封禁" (quota only in AI coding tools, not for API calls;
+    // misuse can stop the subscription or ban the account). The data authorisation agreement ticked at checkout,
+    // https://docs.volcengine.com/docs/ark/volcengine-data-authorization-agreement?lang=zh (read 2026-09-24), covers the
+    // plan's inputs and outputs: 2.1 "用于开发机器学习、人工智能相关技术和模型的优化、开发" (for developing ML and AI and
+    // optimising and developing models); 2.2 "免费的权利" (a free licence); 2.3 "授权期限为永久" (perpetual), stopping the
+    // plan ends the licence for new data only, and data already used "在技术上无法撤回" (cannot technically be withdrawn).
+    "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned. Buying the plan also grants Volcengine a perpetual, free licence to use the plan's prompts and outputs to develop and improve its models; stopping the plan stops new data only.",
+    // The same overview (read 2026-09-24): "套餐额度在时间周期内耗尽后，需要等待下一个周期自动恢复额度，不会消耗其他资源包或
+    // 账户余额" (a used-up quota refills next period; no other package or the balance is drawn), with "每5小时限额 ... 周限额
+    // ... 月限额" (5-hour, weekly and monthly limits).
+    "billingNote": "Usage draws on your Coding Plan's quota, which has 5-hour, weekly and monthly limits. When it runs out, Volcengine waits for the next period to refill it; it never draws on your other packages or account balance.",
     "plan": "always",
   },
   "models": [

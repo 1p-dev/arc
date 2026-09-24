@@ -13,6 +13,25 @@
 // values mirror the extension's connection (openai-completions).
 {
   "provider": "xai",
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). x.ai, console.x.ai and status.x.ai refuse
+  // non-browser clients (403): those links are the ones xAI's own docs name. No `deprecations`: xAI announces each
+  // retirement in its own migration guide and in the release notes. `terms` and `dataUse` are the API account's; the
+  // `subscription` pair is SuperGrok's (X Premium is billed by X, whose own terms also apply).
+  "links": {
+    "models": "https://docs.x.ai/developers/models",
+    "pricing": "https://docs.x.ai/developers/pricing",
+    "changelog": "https://docs.x.ai/developers/release-notes",
+    "docs": "https://docs.x.ai/developers/rest-api-reference/inference",
+    "status": "https://status.x.ai/",
+    "keys": "https://console.x.ai/team/default/api-keys",
+    "terms": "https://x.ai/legal/terms-of-service-enterprise",
+    // "xAI never trains on your API inputs or outputs without your explicit permission." Requests and responses are
+    // kept 30 days for auditing.
+    "dataUse": "https://docs.x.ai/developers/faq/security",
+    "subscriptionTerms": "https://x.ai/legal/terms-of-service",
+    "subscriptionDataUse": "https://x.ai/legal/faq",
+    "modelsEndpoint": { "url": "https://api.x.ai/v1/models", "auth": "key" },
+  },
   // Billing: xAI sells a SuperGrok or X Premium+ subscription, which the OAuth sign-in uses, and a per-token developer
   // API (api.x.ai) billed against prepaid API credits; the two are separate billing buckets.
   "account": {
