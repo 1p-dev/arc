@@ -18,6 +18,7 @@ import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
 import { VERSION } from "../version.js";
 import {
   buildPublishedCatalogue,
+  checkCatalogueRules,
   compileRemovedPattern,
   type CuratedModel,
   type CatalogueRow,
@@ -25,6 +26,7 @@ import {
   type IndexSource,
   parseJsonc,
   type ProviderAccount,
+  type ProviderFile,
   type PublishedIndex,
   readIndexSource,
   readProviderFile,
@@ -89,6 +91,7 @@ export function buildCatalogueSnapshot(params: {
 }): FormatResult<CatalogueSnapshot> {
   const errors: string[] = [];
   const providers: LoadedProvider[] = [];
+  const files: ProviderFile[] = [];
   for (const entry of params.index.providers) {
     const bytes = params.files.get(entry.id);
     if (bytes === undefined) {
@@ -115,6 +118,7 @@ export function buildCatalogueSnapshot(params: {
       continue;
     }
     const file = read.value;
+    files.push(file);
     providers.push({
       id: entry.id,
       ...(file.account ? { account: file.account } : {}),
@@ -126,6 +130,9 @@ export function buildCatalogueSnapshot(params: {
       removed: file.removed,
       removedPatterns: file.removed.map((removed) => compileRemovedPattern(entry.id, removed)),
     });
+  }
+  if (errors.length === 0) {
+    errors.push(...checkCatalogueRules(files));
   }
   if (errors.length > 0) {
     return { ok: false, errors };

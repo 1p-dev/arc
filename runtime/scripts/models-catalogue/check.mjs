@@ -13,6 +13,10 @@
 // legacy single models.json (revision 1). When it is given, the revision must
 // go up, and every model that left the catalogue must be named in its
 // provider's `superseded`, `removed` or `disabled` (operator ruling, 2026-09-24).
+// A row's `otherIds` are ids too, so one that leaves must be named the same way,
+// and a dropped id that is now a current row's other id still resolves, so it
+// needs nothing more. The rules across provider files (an alias is unique in the
+// whole catalogue and never a model id) run here as they run in the runtime.
 // The revision lock (revision-lock.jsonc, beside index.jsonc) must agree with
 // the content: changed content needs a raised revision and a rewritten lock
 // (scripts/models-catalogue/lock.mjs --write). Exits non-zero with one line per
@@ -22,6 +26,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   catalogueContentSha256,
+  checkCatalogueRules,
   checkRevisionLock,
   compileRemovedPattern,
   parseJsonc,
@@ -76,6 +81,12 @@ for (const provider of index.providers) {
   files.set(provider, read.value);
 }
 
+if (indexRead.ok && files.size === index.providers.length) {
+  for (const problem of checkCatalogueRules([...files.values()])) {
+    fail(problem);
+  }
+}
+
 // The revision lock, over the raw files as they will be published.
 if (indexRead.ok && files.size === index.providers.length) {
   const lockPath = join(sourceDir, REVISION_LOCK_FILE);
@@ -98,7 +109,11 @@ if (indexRead.ok && files.size === index.providers.length) {
   }
 }
 
-const isCurrent = (provider, id) => files.get(provider)?.models.some((row) => row.id === id) === true;
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const namesRow = (row, id) => same(row.id, id) || (row.otherIds ?? []).some((other) => same(other, id));
+
+/** True when `provider/id` is still a current row, by its id or one of its other ids. */
+const isCurrent = (provider, id) => files.get(provider)?.models.some((row) => namesRow(row, id)) === true;
 
 /** True when the catalogue says where `provider/id` went. */
 function accountedFor(provider, id) {
@@ -108,8 +123,8 @@ function accountedFor(provider, id) {
     f.removed.map((entry) => compileRemovedPattern(owner, entry)),
   );
   return (
-    file?.superseded[id] !== undefined ||
-    file?.disabled.some((row) => row.id === id) === true ||
+    Object.keys(file?.superseded ?? {}).some((key) => same(key, id)) ||
+    file?.disabled.some((row) => namesRow(row, id)) === true ||
     removed.some((pattern) => pattern.test(ref) || pattern.test(id))
   );
 }
@@ -150,6 +165,13 @@ if (previousPath) {
       for (const row of rows) {
         if (!isCurrent(provider, row.id) && !accountedFor(provider, row.id)) {
           fail(`${provider}/${row.id} left the catalogue without a superseded, removed or disabled entry`);
+        }
+        for (const otherId of row.otherIds ?? []) {
+          if (!isCurrent(provider, otherId) && !accountedFor(provider, otherId)) {
+            fail(
+              `${provider}/${otherId} (an other id of ${row.id}) left the catalogue without a superseded, removed or disabled entry`,
+            );
+          }
         }
       }
     }

@@ -69,6 +69,26 @@ const EFFORT_LEVELS: readonly EffortLevel[] = [...EFFORT_LEVEL_ORDER, "adaptive"
 
 const INPUT_KINDS = ["text", "image", "document"] as const;
 
+/**
+ * What a row can be the provider's default FOR (`defaultFor`): the model that
+ * does that job when the operator has named none. At most one row per provider
+ * per purpose.
+ */
+export const DEFAULT_PURPOSES = ["image-description"] as const;
+export type DefaultPurpose = (typeof DEFAULT_PURPOSES)[number];
+
+/**
+ * The coding harnesses whose CLI names a model in its own vocabulary
+ * (`harnessNames`): `claude` is the acpx Claude adapter, `claude-cli` the
+ * Claude CLI backend.
+ */
+export const HARNESS_NAME_KEYS = ["claude", "claude-cli"] as const;
+export type HarnessNameKey = (typeof HARNESS_NAME_KEYS)[number];
+
+/** Per-row OpenAI-compatible payload normalisations (`compat.openAiPayloadNormalization`). */
+export const OPENAI_PAYLOAD_NORMALIZATIONS = ["moonshot-thinking"] as const;
+export type OpenAiPayloadNormalization = (typeof OPENAI_PAYLOAD_NORMALIZATIONS)[number];
+
 // ── Row types ───────────────────────────────────────────────────────────────
 
 /**
@@ -156,6 +176,15 @@ export interface CuratedModelCompat {
    * entries, so the mechanism does not carry over.
    */
   supportsDeferredToolUniverse?: boolean;
+  /**
+   * The payload normalisation this model needs on an OpenAI-compatible
+   * endpoint, where the provider serving it does not already declare one: the
+   * per-row twin of the provider capability `openAiPayloadNormalizationMode`.
+   * `moonshot-thinking` is Moonshot's thinking plus tool_choice shape, which a
+   * Kimi model needs wherever it is served, for example as a local Ollama
+   * `<id>:cloud` model. OURS, like the flag above: pi reads nothing here.
+   */
+  openAiPayloadNormalization?: OpenAiPayloadNormalization;
 }
 
 /**
@@ -183,6 +212,38 @@ export interface CuratedModelMeta {
 export interface CuratedModel extends CuratedModelMeta {
   id: string;
   name: string;
+  /**
+   * Other ids that name EXACTLY this model on this provider: a `.` for `-`
+   * spelling, a preview or undated name the provider also serves, an id our
+   * own docs once used. Resolving one never changes which model runs, and it
+   * is never shown. Matching is case-insensitive, so a case variant is never
+   * listed. Unique within the provider across every row id, other id and
+   * superseded key. When a row is superseded, its other ids move into
+   * `superseded` beside its id: the old spelling of a dropped model is itself
+   * a dropped id.
+   */
+  otherIds?: string[];
+  /**
+   * The one short name an operator types for this model, with no provider
+   * (`/model <alias>`). It names a TIER, so it moves: when a new row takes the
+   * tier, the alias moves to it in the same revision. Lowercase, unique across
+   * the whole catalogue, and never equal to any row id, other id or superseded
+   * key on any provider, so a bare name has exactly one reading. It seeds the
+   * config's `agents.defaults.models[key].alias`. A disabled row holds none.
+   */
+  alias?: string;
+  /**
+   * The jobs this row does by default on its provider when the operator has
+   * named no model for them. At most one row per provider per purpose; a
+   * disabled row holds none. `image-description` needs image input.
+   */
+  defaultFor?: DefaultPurpose[];
+  /**
+   * The name a coding harness's CLI accepts for this model, where it differs
+   * from the row id (acpx Claude and the Claude CLI name tiers, not ids).
+   * Within a provider, each harness name is on at most one row.
+   */
+  harnessNames?: Partial<Record<HarnessNameKey, string>>;
   /**
    * The provider's DEFAULT pick -- exactly one row per provider. The picker
    * shows it as "Recommended", and the implicit routing default leads with
@@ -526,6 +587,10 @@ function checkBoolean(value: unknown, at: string, errors: string[]): void {
 const ROW_FIELDS = [
   "id",
   "name",
+  "otherIds",
+  "alias",
+  "defaultFor",
+  "harnessNames",
   "recommended",
   "minRuntimeVersion",
   "api",
@@ -551,7 +616,10 @@ const ROW_FIELDS = [
 const ROW_REQUIRED = ["id", "name", "reasoning", "input", "tokenizerFamily", "capabilities", "effort"] as const;
 const COST_FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 const EFFORT_FIELDS = ["levels", "native", "default", "adaptive", "binary", "toggles", "note"] as const;
-const COMPAT_FIELDS = ["supportsToolSearch", "supportsDeferredToolUniverse"] as const;
+const COMPAT_FLAGS = ["supportsToolSearch", "supportsDeferredToolUniverse"] as const;
+const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
+/** An alias is typed bare, so it is one lowercase word: no provider slash, no effort brackets. */
+const ALIAS_SHAPE = /^[a-z0-9][a-z0-9.-]*$/;
 
 function checkEffort(value: unknown, at: string, errors: string[]): void {
   if (!isObject(value)) {
@@ -597,6 +665,54 @@ function checkEffort(value: unknown, at: string, errors: string[]): void {
   }
 }
 
+const isTrimmedString = (value: unknown): value is string => isNonEmptyString(value) && value === value.trim();
+
+/** The shapes of the four naming fields; the rules across rows are checkProviderRules' and checkCatalogueRules'. */
+function checkNamingFields(value: Record<string, unknown>, label: string, errors: string[]): void {
+  if (value.otherIds !== undefined) {
+    const ids = value.otherIds;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      errors.push(`${label}.otherIds must be a non-empty array; leave it out instead`);
+    } else {
+      ids.forEach((id, i) => {
+        if (!isTrimmedString(id)) {
+          errors.push(`${label}.otherIds[${i}] must be a non-empty string without surrounding space`);
+        }
+      });
+    }
+  }
+  if (value.alias !== undefined && (typeof value.alias !== "string" || !ALIAS_SHAPE.test(value.alias))) {
+    errors.push(`${label}.alias must be one lowercase word of letters, digits, "." and "-"`);
+  }
+  if (value.defaultFor !== undefined) {
+    const purposes = value.defaultFor;
+    if (!Array.isArray(purposes) || purposes.length === 0) {
+      errors.push(`${label}.defaultFor must be a non-empty array; leave it out instead`);
+    } else {
+      purposes.forEach((purpose, i) => checkOneOf(purpose, DEFAULT_PURPOSES, `${label}.defaultFor[${i}]`, errors));
+      if (new Set(purposes).size !== purposes.length) {
+        errors.push(`${label}.defaultFor repeats a purpose`);
+      }
+      if (purposes.includes("image-description") && !(Array.isArray(value.input) && value.input.includes("image"))) {
+        errors.push(`${label} is a default for image-description but takes no image input`);
+      }
+    }
+  }
+  if (value.harnessNames !== undefined) {
+    const names = value.harnessNames;
+    if (!isObject(names) || Object.keys(names).length === 0) {
+      errors.push(`${label}.harnessNames must be a non-empty object; leave it out instead`);
+    } else {
+      checkKeys(names, HARNESS_NAME_KEYS, [], `${label}.harnessNames`, errors);
+      for (const [harness, name] of Object.entries(names)) {
+        if (!isTrimmedString(name)) {
+          errors.push(`${label}.harnessNames.${harness} must be a non-empty string without surrounding space`);
+        }
+      }
+    }
+  }
+}
+
 function checkRow(value: unknown, at: string, errors: string[]): void {
   if (!isObject(value)) {
     errors.push(`${at} is not an object`);
@@ -610,6 +726,7 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
   if (!isNonEmptyString(value.name)) {
     errors.push(`${label}.name must be a non-empty string`);
   }
+  checkNamingFields(value, label, errors);
   if (value.recommended !== undefined) {
     checkBoolean(value.recommended, `${label}.recommended`, errors);
   }
@@ -685,8 +802,18 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
     } else {
       // supportsTools is projected from capabilities["tool-use"] and never authored.
       checkKeys(value.compat, COMPAT_FIELDS, [], `${label}.compat`, errors);
-      for (const [field, flag] of Object.entries(value.compat)) {
-        checkBoolean(flag, `${label}.compat.${field}`, errors);
+      for (const field of COMPAT_FLAGS) {
+        if (value.compat[field] !== undefined) {
+          checkBoolean(value.compat[field], `${label}.compat.${field}`, errors);
+        }
+      }
+      if (value.compat.openAiPayloadNormalization !== undefined) {
+        checkOneOf(
+          value.compat.openAiPayloadNormalization,
+          OPENAI_PAYLOAD_NORMALIZATIONS,
+          `${label}.compat.openAiPayloadNormalization`,
+          errors,
+        );
       }
     }
   }
@@ -815,6 +942,137 @@ function checkProviderRules(file: ProviderFile, errors: string[]): void {
       errors.push(`superseded ${at}/${id} -> ${successor} takes two steps; point it at the final row`);
     }
   }
+  checkNamingRules(file, errors);
+}
+
+/**
+ * Every name a provider answers to (row ids, other ids, superseded keys) is
+ * one name, compared case-insensitively, because every lookup is. The one
+ * overlap allowed is a superseded key naming a disabled row. Roles
+ * (`alias`, `defaultFor`) belong to serving rows only, and each harness name
+ * picks out one row.
+ */
+function checkNamingRules(file: ProviderFile, errors: string[]): void {
+  const at = file.provider;
+  const current = new Set(file.models.map((row) => row.id));
+  const names = new Map<string, string>();
+  const claim = (name: string, owner: string): void => {
+    const key = name.toLowerCase();
+    const holder = names.get(key);
+    if (holder === undefined) {
+      names.set(key, owner);
+    } else if (holder !== owner) {
+      errors.push(`${at}: ${JSON.stringify(name)} (${owner}) is already ${holder}`);
+    }
+  };
+  const rows = [...file.models, ...file.disabled];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    // An exact duplicate id is reported as appearing twice.
+    if (!seen.has(row.id)) {
+      seen.add(row.id);
+      claim(row.id, `the id of ${at}/${row.id}`);
+    }
+  }
+  for (const row of rows) {
+    const own = new Set<string>();
+    for (const otherId of row.otherIds ?? []) {
+      if (own.has(otherId.toLowerCase())) {
+        errors.push(`${at}/${row.id} lists the other id ${JSON.stringify(otherId)} twice`);
+        continue;
+      }
+      own.add(otherId.toLowerCase());
+      claim(otherId, `an other id of ${at}/${row.id}`);
+      const ref = `${at}/${otherId}`;
+      if (file.removed.some((entry) => compileRemovedPattern(at, entry).test(ref))) {
+        errors.push(`${at}/${row.id}: the other id ${JSON.stringify(otherId)} is matched by a removed entry`);
+      }
+    }
+  }
+  // A disabled row may also be superseded: it is paused, and pins on it move to
+  // the successor meanwhile. Its id and other ids can be keys.
+  const paused = new Set(
+    file.disabled.flatMap((row) => [row.id, ...(row.otherIds ?? [])].map((name) => name.toLowerCase())),
+  );
+  for (const id of Object.keys(file.superseded)) {
+    // A key that is a current row is reported as still current.
+    if (!current.has(id) && !paused.has(id.toLowerCase())) {
+      claim(id, `a superseded key of ${at}`);
+    }
+  }
+  for (const row of file.disabled) {
+    for (const field of ["alias", "defaultFor"] as const) {
+      if (row[field] !== undefined) {
+        errors.push(`${at}/${row.id} is disabled, so it cannot carry ${field}; move it to a current row`);
+      }
+    }
+  }
+  for (const purpose of DEFAULT_PURPOSES) {
+    const defaults = file.models.filter((row) => row.defaultFor?.includes(purpose));
+    if (defaults.length > 1) {
+      errors.push(`${at} has ${defaults.length} defaults for ${purpose}: ${defaults.map((row) => row.id).join(", ")}`);
+    }
+  }
+  for (const harness of HARNESS_NAME_KEYS) {
+    const owners = new Map<string, string>();
+    for (const row of rows) {
+      const name = row.harnessNames?.[harness];
+      if (name === undefined) {
+        continue;
+      }
+      const owner = owners.get(name.toLowerCase());
+      if (owner !== undefined) {
+        errors.push(`${at}: the ${harness} harness name ${JSON.stringify(name)} is on both ${owner} and ${row.id}`);
+      } else {
+        owners.set(name.toLowerCase(), row.id);
+      }
+    }
+  }
+}
+
+/** What the rules across providers read from each validated provider file. */
+export type CatalogueRulesInput = ReadonlyArray<Pick<ProviderFile, "provider" | "models" | "disabled" | "superseded">>;
+
+/**
+ * The rules ACROSS provider files, for a whole catalogue whose files each
+ * passed readProviderFile: an alias is typed with no provider, so it is unique
+ * across the catalogue and never equal to any provider's row id, other id or
+ * superseded key. The runtime runs this where it builds a snapshot and the
+ * publish gate runs it too, so both refuse the same catalogue.
+ */
+export function checkCatalogueRules(files: CatalogueRulesInput): string[] {
+  const errors: string[] = [];
+  const ids = new Map<string, string>();
+  for (const file of files) {
+    for (const row of [...file.models, ...file.disabled]) {
+      for (const name of [row.id, ...(row.otherIds ?? [])]) {
+        ids.set(name.toLowerCase(), `${file.provider}/${row.id}`);
+      }
+    }
+    for (const id of Object.keys(file.superseded)) {
+      ids.set(id.toLowerCase(), `${file.provider}'s superseded ${id}`);
+    }
+  }
+  const aliases = new Map<string, string>();
+  for (const file of files) {
+    for (const row of file.models) {
+      if (row.alias === undefined) {
+        continue;
+      }
+      const where = `${file.provider}/${row.id}`;
+      const holder = aliases.get(row.alias);
+      if (holder !== undefined) {
+        errors.push(`the alias ${JSON.stringify(row.alias)} is on both ${holder} and ${where}`);
+      } else {
+        aliases.set(row.alias, where);
+      }
+      const id = ids.get(row.alias.toLowerCase());
+      if (id !== undefined) {
+        errors.push(`the alias ${JSON.stringify(row.alias)} of ${where} is also a model id (${id})`);
+      }
+    }
+  }
+  return errors;
 }
 
 /**

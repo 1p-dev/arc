@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { fixtureCatalogue } from "../../test/helpers/models.js";
 import {
   buildPublishedCatalogue,
   canonicalJson,
+  checkCatalogueRules,
   compileRemovedPattern,
   parseJsonc,
   publishedProviderFileName,
@@ -13,7 +15,12 @@ import {
   runtimeSatisfiesMinimum,
   sha256Hex,
 } from "./catalogue-format.js";
-import { bundledCatalogue, bundledCatalogueDir, readCatalogueSources } from "./catalogue-holder.js";
+import {
+  buildCatalogueSnapshot,
+  bundledCatalogue,
+  bundledCatalogueDir,
+  readCatalogueSources,
+} from "./catalogue-holder.js";
 
 // Synthetic rows only: this suite pins the FORMAT, so it must not move when a
 // real model is added or retired.
@@ -162,6 +169,215 @@ describe("the strict schema", () => {
     expect(errorsOf(providerFile({ removed: [{ idPattern: "x", flags: "g" }] })).join("\n")).toContain(
       "flags may only hold",
     );
+  });
+});
+
+describe("the naming fields", () => {
+  const named = chatRow("fixture-flagship", {
+    recommended: true,
+    input: ["text", "image"],
+    capabilities: { agentic: "native" },
+    otherIds: ["fixture-flagship-preview", "fixture.flagship"],
+    alias: "fixture-top",
+    defaultFor: ["image-description"],
+    harnessNames: { claude: "fixture-tier", "claude-cli": "fixture-tier" },
+    compat: { openAiPayloadNormalization: "moonshot-thinking" },
+  });
+
+  it("accepts each field on a current row and carries it through", () => {
+    const result = read(providerFile({ models: [named, chatRow("fixture-small")] }));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    const row = result.ok ? result.value.models[0] : undefined;
+    expect(row).toMatchObject({
+      otherIds: ["fixture-flagship-preview", "fixture.flagship"],
+      alias: "fixture-top",
+      defaultFor: ["image-description"],
+      harnessNames: { claude: "fixture-tier", "claude-cli": "fixture-tier" },
+      compat: { openAiPayloadNormalization: "moonshot-thinking" },
+    });
+  });
+
+  it("refuses a malformed field", () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ otherIds: [] }, "otherIds must be a non-empty array"],
+      [{ otherIds: [" fixture-x"] }, "otherIds[0] must be a non-empty string without surrounding space"],
+      [{ alias: "Fixture" }, "alias must be one lowercase word"],
+      [{ alias: "fixture/top" }, "alias must be one lowercase word"],
+      [{ alias: "fixture-top[high]" }, "alias must be one lowercase word"],
+      [{ defaultFor: ["compaction"] }, "defaultFor[0] must be one of image-description"],
+      [{ defaultFor: ["image-description", "image-description"] }, "defaultFor repeats a purpose"],
+      [{ harnessNames: {} }, "harnessNames must be a non-empty object"],
+      [{ harnessNames: { codex: "x" } }, 'harnessNames: unknown field "codex"'],
+      [{ harnessNames: { claude: "" } }, "harnessNames.claude must be a non-empty string"],
+      [{ compat: { openAiPayloadNormalization: "default" } }, "openAiPayloadNormalization must be one of"],
+    ];
+    for (const [extra, message] of cases) {
+      const row = chatRow("fixture-flagship", { recommended: true, input: ["text", "image"], ...extra });
+      expect(errorsOf(providerFile({ models: [row] })).join("\n"), JSON.stringify(extra)).toContain(message);
+    }
+  });
+
+  it("makes an image-description default take image input", () => {
+    const textOnly = chatRow("fixture-flagship", { recommended: true, defaultFor: ["image-description"] });
+    expect(errorsOf(providerFile({ models: [textOnly] }))).toEqual([
+      "fixture-provider.models[0] (fixture-flagship) is a default for image-description but takes no image input",
+    ]);
+  });
+
+  it("gives every name on a provider one owner, ignoring case", () => {
+    const clash = (models: unknown[], extra: Record<string, unknown> = {}) =>
+      errorsOf(providerFile({ models, ...extra })).join("\n");
+    const flagship = (extra: Record<string, unknown>) => chatRow("fixture-flagship", { recommended: true, ...extra });
+    expect(clash([flagship({ otherIds: ["FIXTURE-SMALL"] }), chatRow("fixture-small")])).toContain(
+      '"FIXTURE-SMALL" (an other id of fixture-provider/fixture-flagship) is already the id of fixture-provider/fixture-small',
+    );
+    expect(clash([flagship({ otherIds: ["fixture-old"] }), chatRow("fixture-small")])).toContain(
+      "is already an other id of fixture-provider/fixture-flagship",
+    );
+    expect(
+      clash([flagship({ otherIds: ["fixture-x"] }), chatRow("fixture-small", { otherIds: ["Fixture-X"] })]),
+    ).toContain('"Fixture-X" (an other id of fixture-provider/fixture-small) is already an other id of');
+    expect(clash([flagship({ otherIds: ["fixture-x", "FIXTURE-X"] }), chatRow("fixture-small")])).toContain(
+      'lists the other id "FIXTURE-X" twice',
+    );
+    expect(clash([flagship({ otherIds: ["fixture-gone"] }), chatRow("fixture-small")])).toContain(
+      'the other id "fixture-gone" is matched by a removed entry',
+    );
+    // A disabled row keeps its other ids, so they come back with it; they still count.
+    expect(
+      clash([flagship({ otherIds: ["fixture-paused-preview"] }), chatRow("fixture-small")], {
+        disabled: [chatRow("fixture-paused", { otherIds: ["fixture-paused-preview"] })],
+      }),
+    ).toContain('"fixture-paused-preview" (an other id of fixture-provider/fixture-paused) is already an other id of');
+    // The one overlap allowed: a paused row may be superseded meanwhile, by its id or an other id.
+    expect(
+      errorsOf(
+        providerFile({
+          superseded: { "fixture-paused": "fixture-flagship", "fixture.paused": "fixture-flagship" },
+          disabled: [chatRow("fixture-paused", { otherIds: ["fixture.paused"] })],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps roles on serving rows: one default per purpose, no alias or default on a disabled row", () => {
+    const image = { input: ["text", "image"], capabilities: { agentic: "native" }, defaultFor: ["image-description"] };
+    expect(
+      errorsOf(
+        providerFile({
+          models: [chatRow("fixture-flagship", { recommended: true, ...image }), chatRow("fixture-small", image)],
+        }),
+      ),
+    ).toEqual(["fixture-provider has 2 defaults for image-description: fixture-flagship, fixture-small"]);
+    const paused = chatRow("fixture-paused", { alias: "fixture-paused", ...image });
+    expect(errorsOf(providerFile({ disabled: [paused] }))).toEqual([
+      "fixture-provider/fixture-paused is disabled, so it cannot carry alias; move it to a current row",
+      "fixture-provider/fixture-paused is disabled, so it cannot carry defaultFor; move it to a current row",
+    ]);
+  });
+
+  it("points each harness name at one row", () => {
+    const tier = { harnessNames: { claude: "fixture-tier" } };
+    expect(
+      errorsOf(
+        providerFile({
+          models: [chatRow("fixture-flagship", { recommended: true, ...tier }), chatRow("fixture-small", tier)],
+        }),
+      ),
+    ).toEqual([
+      'fixture-provider: the claude harness name "fixture-tier" is on both fixture-flagship and fixture-small',
+    ]);
+    // The same name under two harnesses is two names.
+    const split = chatRow("fixture-small", { harnessNames: { "claude-cli": "fixture-tier" } });
+    expect(
+      errorsOf(providerFile({ models: [chatRow("fixture-flagship", { recommended: true, ...tier }), split] })),
+    ).toEqual([]);
+  });
+
+  it("is exercised by the fixture catalogue, one field at a time", () => {
+    const rows = fixtureCatalogue().providers.flatMap((provider) => provider.models);
+    expect(rows.some((row) => (row.otherIds?.length ?? 0) > 0)).toBe(true);
+    expect(rows.some((row) => row.alias !== undefined)).toBe(true);
+    expect(rows.some((row) => row.defaultFor?.includes("image-description"))).toBe(true);
+    expect(rows.some((row) => row.harnessNames?.claude !== row.harnessNames?.["claude-cli"])).toBe(true);
+    expect(rows.some((row) => row.compat?.openAiPayloadNormalization === "moonshot-thinking")).toBe(true);
+  });
+});
+
+describe("the rules across provider files", () => {
+  const provider = (id: string, rows: unknown[], superseded: Record<string, string> = {}) =>
+    ({ provider: id, models: rows, superseded, removed: [], disabled: [] }) as unknown as Parameters<
+      typeof checkCatalogueRules
+    >[0][number];
+  const flagship = (id: string, extra: Record<string, unknown> = {}) => chatRow(id, { recommended: true, ...extra });
+
+  it("accepts aliases that are unique and name no model", () => {
+    expect(
+      checkCatalogueRules([
+        provider("fixture-a", [flagship("fixture-a-top", { alias: "fixture-top" })]),
+        provider("fixture-b", [flagship("fixture-b-top", { alias: "fixture-other" })]),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("refuses an alias on two providers", () => {
+    expect(
+      checkCatalogueRules([
+        provider("fixture-a", [flagship("fixture-a-top", { alias: "fixture-top" })]),
+        provider("fixture-b", [flagship("fixture-b-top", { alias: "fixture-top" })]),
+      ]),
+    ).toEqual(['the alias "fixture-top" is on both fixture-a/fixture-a-top and fixture-b/fixture-b-top']);
+  });
+
+  it("refuses an alias that is any provider's row id, other id or superseded key", () => {
+    for (const [other, owner] of [
+      [provider("fixture-b", [flagship("fixture-top")]), "fixture-b/fixture-top"],
+      [provider("fixture-b", [flagship("fixture-b-top", { otherIds: ["FIXTURE-TOP"] })]), "fixture-b/fixture-b-top"],
+      [
+        provider("fixture-b", [flagship("fixture-b-top")], { "fixture-top": "fixture-b-top" }),
+        "fixture-b's superseded fixture-top",
+      ],
+    ] as const) {
+      expect(
+        checkCatalogueRules([provider("fixture-a", [flagship("fixture-a-top", { alias: "fixture-top" })]), other]),
+        owner,
+      ).toEqual([`the alias "fixture-top" of fixture-a/fixture-a-top is also a model id (${owner})`]);
+    }
+  });
+
+  it("runs where the runtime builds a snapshot, so a catalogue breaking them is refused whole", () => {
+    const index = { schemaVersion: 1, revision: 3, news: null, providers: ["fixture-a", "fixture-b"] };
+    const files = new Map<string, unknown>([
+      [
+        "fixture-a",
+        providerFile({
+          provider: "fixture-a",
+          models: [flagship("fixture-a-top", { alias: "fixture-top" })],
+          superseded: {},
+          removed: [],
+        }),
+      ],
+      [
+        "fixture-b",
+        providerFile({
+          provider: "fixture-b",
+          models: [flagship("fixture-b-top", { alias: "fixture-top" })],
+          superseded: {},
+          removed: [],
+        }),
+      ],
+    ]);
+    const published = buildPublishedCatalogue(index, files);
+    const snapshot = buildCatalogueSnapshot({
+      index: published.index,
+      indexBytes: published.indexBytes,
+      files: new Map(published.providers.map((entry) => [entry.id, entry.bytes])),
+      origin: "bundled",
+    });
+    expect(snapshot).toEqual({
+      ok: false,
+      errors: ['the alias "fixture-top" is on both fixture-a/fixture-a-top and fixture-b/fixture-b-top'],
+    });
   });
 });
 

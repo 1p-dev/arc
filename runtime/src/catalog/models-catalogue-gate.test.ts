@@ -149,6 +149,91 @@ describe("the models-publish gate (check.mjs)", () => {
   });
 });
 
+describe("the gate on the naming fields", () => {
+  type Doc = { models: Array<Record<string, unknown> & { id: string; recommended?: boolean }> };
+
+  /** Each provider's recommended row, edited in place on a copy. The names are fake and never real model ids. */
+  function editRecommended(dir: string, providers: string[], edit: (row: Record<string, unknown>) => void): void {
+    for (const provider of providers) {
+      const file = path.join(dir, `${provider}.jsonc`);
+      const doc = readJsonc(file) as Doc;
+      const row = doc.models.find((candidate) => candidate.recommended === true);
+      if (!row) {
+        throw new Error(`${provider} has no recommended row`);
+      }
+      edit(row);
+      fs.writeFileSync(file, JSON.stringify(doc));
+    }
+  }
+
+  const chatProviders = (dir: string): string[] =>
+    (readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] }).providers.filter((provider) =>
+      (readJsonc(path.join(dir, `${provider}.jsonc`)) as Doc).models.some((row) => row.recommended === true),
+    );
+
+  it("refuses an other id that leaves without a superseded, removed or disabled entry", () => {
+    const dir = copySources();
+    const [provider] = chatProviders(dir);
+    editRecommended(dir, [provider], (row) => {
+      row.otherIds = ["easy-gate-spelling"];
+    });
+    raiseRevision(dir);
+    const previous = legacyPublished(dir, 0);
+
+    editRecommended(dir, [provider], (row) => {
+      delete row.otherIds;
+    });
+    raiseRevision(dir);
+    const result = runCheck(dir, previous);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(`${provider}/easy-gate-spelling (an other id of`);
+
+    // A superseded key of its own says where it went.
+    const file = path.join(dir, `${provider}.jsonc`);
+    const doc = readJsonc(file) as Doc & { superseded: Record<string, string> };
+    const recommended = doc.models.find((row) => row.recommended === true)?.id ?? "";
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...doc, superseded: { ...doc.superseded, "easy-gate-spelling": recommended } }),
+    );
+    raiseRevision(dir);
+    expect(runCheck(dir, previous).status).toBe(0);
+  });
+
+  it("accepts a dropped row whose id is now a current row's other id", () => {
+    const dir = copySources();
+    const [provider] = chatProviders(dir);
+    const file = path.join(dir, `${provider}.jsonc`);
+    const doc = readJsonc(file) as Doc & { superseded: Record<string, string> };
+    const successors = new Set(Object.values(doc.superseded));
+    const dropped = doc.models.find((row) => row.recommended !== true && !successors.has(row.id));
+    if (!dropped) {
+      throw new Error(`${provider} has no droppable row`);
+    }
+    const previous = legacyPublished(dir, 0);
+    const models = doc.models
+      .filter((row) => row !== dropped)
+      .map((row) => (row.recommended === true ? { ...row, otherIds: [dropped.id] } : row));
+    fs.writeFileSync(file, JSON.stringify({ ...doc, models }));
+    raiseRevision(dir);
+    const result = runCheck(dir, previous);
+    expect(result.output).not.toContain(`${provider}/${dropped.id} left the catalogue`);
+    expect(result.status).toBe(0);
+  });
+
+  it("refuses one alias on two providers, as the runtime does", () => {
+    const dir = copySources();
+    const providers = chatProviders(dir).slice(0, 2);
+    editRecommended(dir, providers, (row) => {
+      row.alias = "easy-gate-alias";
+    });
+    raiseRevision(dir);
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('the alias "easy-gate-alias" is on both');
+  });
+});
+
 describe("the gate against a published per-provider catalogue", () => {
   /** Publishes the catalogue in the repository with a throwaway key, as the workflow would. */
   function publishedSite(): string {
