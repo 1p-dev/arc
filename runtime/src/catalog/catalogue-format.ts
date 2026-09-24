@@ -96,6 +96,10 @@ export type DefaultPurpose = (typeof DEFAULT_PURPOSES)[number];
 export const HARNESS_NAME_KEYS = ["claude", "claude-cli"] as const;
 export type HarnessNameKey = (typeof HARNESS_NAME_KEYS)[number];
 
+/** The parts of an image row's geometry (`imageGeometry`) a row can narrow. */
+export const IMAGE_GEOMETRY_FIELDS = ["sizes", "aspectRatios", "resolutions"] as const;
+export type CuratedImageGeometry = Partial<Record<(typeof IMAGE_GEOMETRY_FIELDS)[number], string[]>>;
+
 /** Per-row OpenAI-compatible payload normalisations (`compat.openAiPayloadNormalization`). */
 export const OPENAI_PAYLOAD_NORMALIZATIONS = ["moonshot-thinking"] as const;
 export type OpenAiPayloadNormalization = (typeof OPENAI_PAYLOAD_NORMALIZATIONS)[number];
@@ -271,6 +275,14 @@ export interface CuratedModel extends CuratedModelMeta {
    * Within a provider, each harness name is on at most one row.
    */
   harnessNames?: Partial<Record<HarnessNameKey, string>>;
+  /**
+   * The image geometry this image-generation row accepts where it is narrower
+   * than its provider's adapter: the sizes, aspect ratios or resolutions it
+   * takes. Only on a row with `capabilities.image: "native"`. The adapter
+   * offers the row exactly these, so a request the model would refuse (a lite
+   * model's 2K, say) is never sent. Absent means the adapter's own geometry.
+   */
+  imageGeometry?: CuratedImageGeometry;
   /**
    * The provider's DEFAULT pick -- exactly one row per provider. The picker
    * shows it as "Recommended", and the implicit routing default leads with
@@ -624,6 +636,7 @@ const ROW_FIELDS = [
   "alias",
   "defaultFor",
   "harnessNames",
+  "imageGeometry",
   "recommended",
   "minRuntimeVersion",
   "api",
@@ -754,6 +767,30 @@ function checkNamingFields(value: Record<string, unknown>, label: string, errors
   }
 }
 
+/** `imageGeometry`: known parts only, each a non-empty list of distinct strings, on an image row. */
+function checkImageGeometry(value: Record<string, unknown>, label: string, errors: string[]): void {
+  const geometry = value.imageGeometry;
+  if (geometry === undefined) {
+    return;
+  }
+  if (!isObject(geometry) || Object.keys(geometry).length === 0) {
+    errors.push(`${label}.imageGeometry must be a non-empty object; leave it out instead`);
+    return;
+  }
+  checkKeys(geometry, IMAGE_GEOMETRY_FIELDS, [], `${label}.imageGeometry`, errors);
+  for (const [field, list] of Object.entries(geometry)) {
+    if (!Array.isArray(list) || list.length === 0 || !list.every((entry) => isTrimmedString(entry))) {
+      errors.push(`${label}.imageGeometry.${field} must be a non-empty list of strings`);
+    } else if (new Set(list).size !== list.length) {
+      errors.push(`${label}.imageGeometry.${field} repeats a value`);
+    }
+  }
+  const capabilities = value.capabilities;
+  if (!isObject(capabilities) || capabilities.image !== "native") {
+    errors.push(`${label}.imageGeometry is only for a row with capabilities.image "native"`);
+  }
+}
+
 function checkRow(value: unknown, at: string, errors: string[]): void {
   if (!isObject(value)) {
     errors.push(`${at} is not an object`);
@@ -820,6 +857,7 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
       checkOneOf(grade, CAPABILITY_GRADES, `${label}.capabilities.${role}`, errors);
     }
   }
+  checkImageGeometry(value, label, errors);
   checkEffort(value.effort, `${label}.effort`, errors);
   if (value.fast !== undefined) {
     const fast = value.fast;
@@ -1292,7 +1330,8 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
 //   - a field it does not know, anywhere it reads fields (the index and its
 //     provider entries, a provider file's top level and account block, a row,
 //     a row's cost, capabilities, effort, effort toggles, fast and compat, a
-//     row's harness names, a removed entry): the field is dropped;
+//     row's harness names and image geometry, a removed entry): the field is
+//     dropped;
 //   - a member it does not know in a list it knows (a row's `input`,
 //     `defaultFor` or `effort.levels`): the member is dropped;
 //   - a value it does not know in a field it knows that takes one of a fixed
@@ -1408,6 +1447,12 @@ function relaxRow(row: Json, where: string, ignored: string[]): string | undefin
     dropUnknownFields(row.harnessNames, HARNESS_NAME_KEYS, where, "harnessNames.", ignored);
     if (Object.keys(row.harnessNames).length === 0) {
       delete row.harnessNames;
+    }
+  }
+  if (isObject(row.imageGeometry)) {
+    dropUnknownFields(row.imageGeometry, IMAGE_GEOMETRY_FIELDS, where, "imageGeometry.", ignored);
+    if (Object.keys(row.imageGeometry).length === 0) {
+      delete row.imageGeometry;
     }
   }
   const unknown = unknownValueIn(row);

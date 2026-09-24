@@ -105,6 +105,31 @@ describe("the lenient read of a provider file", () => {
     expect(strict(api, API).ok).toBe(false);
   });
 
+  it("drops a part of an image geometry it does not know, and the block when nothing is left", () => {
+    const file = fixtureFile(API);
+    const target = row(file, flagship.id);
+    Object.assign(target.capabilities as Json, { image: "native" });
+    Object.assign(target, { imageGeometry: { sizes: ["1024x1024"], futureQualities: ["high"] } });
+    const other = row(file, mini.id);
+    Object.assign(other.capabilities as Json, { image: "native" });
+    Object.assign(other, { imageGeometry: { futureQualities: ["high"] } });
+
+    const read = lenient(file, API);
+    expect(read.ok ? [] : read.errors).toEqual([]);
+    if (!read.ok) {
+      return;
+    }
+    expect(read.value.models.find((candidate) => candidate.id === flagship.id)?.imageGeometry).toEqual({
+      sizes: ["1024x1024"],
+    });
+    const kept = read.value.models.find((candidate) => candidate.id === mini.id);
+    expect(kept && "imageGeometry" in kept).toBe(false);
+    expect(read.ignored).toEqual([
+      `${API}/${flagship.id}: unknown field imageGeometry.futureQualities`,
+      `${API}/${mini.id}: unknown field imageGeometry.futureQualities`,
+    ]);
+  });
+
   it("drops a member it does not know from a list it knows, and keeps the row", () => {
     const file = fixtureFile(API);
     const target = row(file, thinker.id);

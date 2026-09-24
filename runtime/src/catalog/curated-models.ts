@@ -108,6 +108,7 @@ import { normalizeProviderId } from "../agents/provider-id.js";
 import {
   type CapabilityGrade,
   type CuratedFastMode,
+  type CuratedImageGeometry,
   type CuratedModel,
   type CuratedModelApi,
   type CuratedModelCompat,
@@ -126,6 +127,7 @@ import { type CatalogueSnapshot, currentCatalogue } from "./catalogue-holder.js"
 export type {
   CapabilityGrade,
   CuratedFastMode,
+  CuratedImageGeometry,
   CuratedModel,
   CuratedModelApi,
   CuratedModelCompat,
@@ -1258,6 +1260,21 @@ export function uncuratedFamilyEffortDefault(provider: string, id: string): Effo
  */
 export function curatedSystemRoleMessages(provider: string, id: string): boolean {
   return findCuratedRowFuzzy(provider, id)?.systemRoleMessages === true;
+}
+
+/**
+ * The image geometry a curated image row accepts where it is narrower than its
+ * provider's adapter (`imageGeometry`; dated snapshot ids resolve to their row),
+ * as a copy, or undefined when the row declares none or is uncurated.
+ */
+export function curatedImageGeometry(provider: string, id: string): CuratedImageGeometry | undefined {
+  const geometry = findCuratedRowFuzzy(provider, id)?.imageGeometry;
+  if (!geometry) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    Object.entries(geometry).map(([field, list]) => [field, [...list]]),
+  ) as CuratedImageGeometry;
 }
 
 /**

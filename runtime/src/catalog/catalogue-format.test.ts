@@ -309,6 +309,40 @@ describe("the naming fields", () => {
   });
 });
 
+describe("imageGeometry", () => {
+  const imageRow = (extra: Record<string, unknown> = {}) =>
+    chatRow("fixture-image", {
+      capabilities: { agentic: "limited", image: "native", chat: "unsupported" },
+      ...extra,
+    });
+  const withRows = (...rows: unknown[]) =>
+    providerFile({ models: [chatRow("fixture-flagship", { recommended: true }), ...rows] });
+
+  it("accepts a narrower geometry on an image row and carries it", () => {
+    const geometry = { sizes: ["1024x1024"], resolutions: ["1K"] };
+    const result = read(withRows(imageRow({ imageGeometry: geometry })));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.models[1]?.imageGeometry).toEqual(geometry);
+  });
+
+  it("refuses a malformed geometry, and one on a row that does not make images", () => {
+    const cases: Array<[unknown, string]> = [
+      [imageRow({ imageGeometry: {} }), "imageGeometry must be a non-empty object"],
+      [imageRow({ imageGeometry: { qualities: ["high"] } }), 'imageGeometry: unknown field "qualities"'],
+      [imageRow({ imageGeometry: { sizes: [] } }), "imageGeometry.sizes must be a non-empty list of strings"],
+      [imageRow({ imageGeometry: { sizes: "1024x1024" } }), "imageGeometry.sizes must be a non-empty list of strings"],
+      [imageRow({ imageGeometry: { sizes: ["1K", "1K"] } }), "imageGeometry.sizes repeats a value"],
+      [
+        chatRow("fixture-small", { imageGeometry: { sizes: ["1024x1024"] } }),
+        'imageGeometry is only for a row with capabilities.image "native"',
+      ],
+    ];
+    for (const [row, message] of cases) {
+      expect(errorsOf(withRows(row)).join("\n"), message).toContain(message);
+    }
+  });
+});
+
 describe("the rules across provider files", () => {
   const provider = (id: string, rows: unknown[], superseded: Record<string, string> = {}) =>
     ({ provider: id, models: rows, superseded, removed: [], disabled: [] }) as unknown as Parameters<
