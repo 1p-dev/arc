@@ -60,8 +60,9 @@ export type RankerModelFacts = {
   /** A connected judgement provider and its model, or null (the judge
    *  service's own cheap check, `resolveJudgementTarget`). */
   judgementTarget: () => { provider: string; model: string } | null;
-  /** The provider the calling agent runs on. */
-  agentProvider: () => string | undefined;
+  /** The providers the calling agent runs on: the one serving this turn,
+   *  then its configured default. */
+  agentProviders: () => readonly string[];
   /** The catalogue's cheapest chat model on a provider. */
   cheapestChatModel: (provider: string) => string | undefined;
 };
@@ -83,12 +84,14 @@ export function chooseRankerModel(facts: RankerModelFacts): RankerChoice | null 
   if (judgement) {
     return { kind: "judgement", provider: judgement.provider, model: judgement.model };
   }
-  const provider = facts.agentProvider()?.trim();
-  if (!provider) {
-    return null;
+  for (const raw of facts.agentProviders()) {
+    const provider = raw.trim();
+    const model = provider ? facts.cheapestChatModel(provider) : undefined;
+    if (model) {
+      return { kind: "chat", provider, model };
+    }
   }
-  const model = facts.cheapestChatModel(provider);
-  return model ? { kind: "chat", provider, model } : null;
+  return null;
 }
 
 // ---------------------------------------------------------------------------

@@ -191,15 +191,17 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
     chooseRanker: () =>
       chooseRankerModel({
         judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
-        agentProvider: () => {
-          if (ctx.modelProvider?.trim()) {
-            return ctx.modelProvider;
-          }
+        agentProviders: () => {
+          const providers = ctx.modelProvider?.trim() ? [ctx.modelProvider] : [];
           try {
-            return resolveDefaultModelForAgent({ cfg: ctx.config ?? loadConfig(), agentId: ctx.agentId })?.provider;
+            const fallback = resolveDefaultModelForAgent({ cfg: ctx.config ?? loadConfig(), agentId: ctx.agentId });
+            if (fallback?.provider) {
+              providers.push(fallback.provider);
+            }
           } catch {
-            return undefined;
+            // No configured default: the serving provider is all there is.
           }
+          return [...new Set(providers)];
         },
         cheapestChatModel: cheapestCuratedChatModelForProvider,
       }),

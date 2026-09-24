@@ -356,7 +356,7 @@ describe("which model ranks", () => {
     expect(
       chooseRankerModel({
         judgementTarget: () => ({ provider: "typesafe", model: "jev-1.13.0" }),
-        agentProvider: () => "anthropic",
+        agentProviders: () => ["anthropic"],
         cheapestChatModel: () => "cheap",
       }),
     ).toEqual({ kind: "judgement", provider: "typesafe", model: "jev-1.13.0" });
@@ -367,7 +367,7 @@ describe("which model ranks", () => {
     expect(
       chooseRankerModel({
         judgementTarget: () => null,
-        agentProvider: () => "openai",
+        agentProviders: () => ["openai"],
         cheapestChatModel: (provider) => {
           asked.push(provider);
           return "gpt-cheap";
@@ -377,9 +377,19 @@ describe("which model ranks", () => {
     expect(asked).toEqual(["openai"]);
   });
 
+  it("falls back from the serving provider to the agent's configured default", () => {
+    expect(
+      chooseRankerModel({
+        judgementTarget: () => null,
+        agentProviders: () => ["uncatalogued", "anthropic"],
+        cheapestChatModel: (provider) => (provider === "anthropic" ? "claude-cheap" : undefined),
+      }),
+    ).toEqual({ kind: "chat", provider: "anthropic", model: "claude-cheap" });
+  });
+
   it("is nothing when neither exists", () => {
     const none = { judgementTarget: () => null, cheapestChatModel: () => undefined };
-    expect(chooseRankerModel({ ...none, agentProvider: () => undefined })).toBeNull();
-    expect(chooseRankerModel({ ...none, agentProvider: () => "unknown-provider" })).toBeNull();
+    expect(chooseRankerModel({ ...none, agentProviders: () => [] })).toBeNull();
+    expect(chooseRankerModel({ ...none, agentProviders: () => ["unknown-provider"] })).toBeNull();
   });
 });
