@@ -129,6 +129,48 @@ describe("process supervisor", () => {
     expect(exit.stdout).toBe("");
   });
 
+  // #811: the guard reads the tree by PSS, so a Chrome render whose VmRSS sum
+  // is twice its real footprint is no longer stopped for memory it does not use.
+  it("lets a tree run whose RSS sum is over the limit but whose PSS is under it", async () => {
+    const supervisor = createProcessSupervisor({
+      measureTreeMemory: () => ({
+        rssBytes: 1735 * 1024 * 1024,
+        processCount: 10,
+        proportional: { bytes: 760 * 1024 * 1024, rssFallbackCount: 0 },
+      }),
+    });
+    const run = await spawnChild(supervisor, {
+      sessionId: "s-pss-under",
+      argv: [process.execPath, "-e", "setTimeout(() => {}, 50)"],
+      memoryLimitBytes: 1638 * 1024 * 1024,
+      memorySampleIntervalMs: 1,
+      stdinMode: "pipe-closed",
+    });
+    const exit = await run.wait();
+    expect(exit.reason).toBe("exit");
+    expect(exit.peakMemoryBytes).toBe(760 * 1024 * 1024);
+  });
+
+  it("stops a tree whose PSS crosses the limit", async () => {
+    const supervisor = createProcessSupervisor({
+      measureTreeMemory: () => ({
+        rssBytes: 3000 * 1024 * 1024,
+        processCount: 10,
+        proportional: { bytes: 1700 * 1024 * 1024, rssFallbackCount: 2 },
+      }),
+    });
+    const run = await spawnChild(supervisor, {
+      sessionId: "s-pss-over",
+      argv: [process.execPath, "-e", "setTimeout(() => {}, 1_000)"],
+      memoryLimitBytes: 1638 * 1024 * 1024,
+      memorySampleIntervalMs: 1,
+      stdinMode: "pipe-closed",
+    });
+    const exit = await run.wait();
+    expect(exit.reason).toBe("memory-limit");
+    expect(exit.peakMemoryBytes).toBe(1700 * 1024 * 1024);
+  });
+
   it("kills a command when its process tree crosses the memory limit", async () => {
     const supervisor = createProcessSupervisor({
       measureTreeMemory: () => ({ rssBytes: 65 * 1024 * 1024, processCount: 2 }),
@@ -145,7 +187,7 @@ describe("process supervisor", () => {
     expect(exit.reason).toBe("memory-limit");
     expect(exit.exitCode).toBeNull();
     expect(exit.memoryLimitBytes).toBe(64 * 1024 * 1024);
-    expect(exit.peakRssBytes).toBe(65 * 1024 * 1024);
+    expect(exit.peakMemoryBytes).toBe(65 * 1024 * 1024);
     expect(supervisor.getRecord(run.runId)?.memoryLimitBytes).toBe(64 * 1024 * 1024);
   });
 });
