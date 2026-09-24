@@ -1,5 +1,5 @@
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import { applyDeepSeekConfig, DEEPSEEK_DEFAULT_MODEL_REF } from "./onboard.js";
+import { applyDeepSeekConfig, deepSeekDefaultModelRef } from "./onboard.js";
 import { buildDeepSeekProvider } from "./provider-catalog.js";
 
 const PROVIDER_ID = "deepseek";
@@ -20,7 +20,7 @@ export default defineSingleProviderPluginEntry({
         flagName: "--deepseek-api-key",
         envVar: "DEEPSEEK_API_KEY",
         promptMessage: "Enter DeepSeek API key",
-        defaultModel: DEEPSEEK_DEFAULT_MODEL_REF,
+        defaultModel: deepSeekDefaultModelRef,
         applyConfig: (cfg) => applyDeepSeekConfig(cfg),
         wizard: {
           choiceId: "deepseek-api-key",

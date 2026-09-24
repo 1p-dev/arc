@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEEPSEEK_MODEL_CATALOG } from "../../src/agents/deepseek-models.js";
+import { curatedRowsForProvider } from "../../src/catalog/curated-models.js";
 import { resolveProviderPluginChoice } from "../../src/plugins/provider-wizard.js";
 import { registerSingleProviderPlugin } from "../../test/helpers/extensions/plugin-registration.js";
+import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import deepseekPlugin from "./index.js";
+import { applyDeepSeekConfig, applyDeepSeekProviderConfig } from "./onboard.js";
 
 describe("deepseek provider plugin", () => {
   it("registers DeepSeek with api-key auth wizard metadata", () => {
@@ -21,10 +23,9 @@ describe("deepseek provider plugin", () => {
     expect(resolved?.method.id).toBe("api-key");
   });
 
-  it("builds the static DeepSeek model catalog", async () => {
+  async function buildCatalogModels() {
     const provider = registerSingleProviderPlugin(deepseekPlugin);
     expect(provider.catalog).toBeDefined();
-
     const catalog = await provider.catalog!.run({
       config: {},
       env: {},
@@ -35,21 +36,25 @@ describe("deepseek provider plugin", () => {
         source: "env",
       }),
     } as never);
-
-    expect(catalog && "provider" in catalog).toBe(true);
     if (!catalog || !("provider" in catalog)) {
       throw new Error("expected single-provider catalog");
     }
+    return catalog.provider;
+  }
 
-    expect(catalog.provider.api).toBe("openai-completions");
-    expect(catalog.provider.baseUrl).toBe("https://api.deepseek.com");
+  it("builds its models from the catalogue's deepseek rows", async () => {
+    const provider = await buildCatalogModels();
+    expect(provider.api).toBe("openai-completions");
+    expect(provider.baseUrl).toBe("https://api.deepseek.com");
 
     // Invariants, never a hard-coded id list: the catalogue is the single
-    // source and this proves the plugin projects ALL of it, so adding or
-    // retiring a DeepSeek model is a one-file edit that cannot land here.
-    const models = catalog.provider.models ?? [];
+    // source and this proves the plugin projects ALL of its dispatchable rows,
+    // so adding or retiring a DeepSeek model is a catalogue edit that cannot
+    // land here.
+    const models = provider.models ?? [];
+    const dispatchable = curatedRowsForProvider("deepseek").filter((row) => row.api && row.cost);
     expect(models.length).toBeGreaterThan(0);
-    expect(models.map((model) => model.id)).toEqual(DEEPSEEK_MODEL_CATALOG.map((model) => model.id));
+    expect(models.map((model) => model.id)).toEqual(dispatchable.map((row) => row.id));
     for (const model of models) {
       expect(model.api, model.id).toBe("openai-completions");
       // A row without a complete cost crashes usage accounting on dispatch.
@@ -65,14 +70,36 @@ describe("deepseek provider plugin", () => {
     expect(models.some((model) => model.reasoning)).toBe(true);
   });
 
-  it("does not resurrect the retired V3-era aliases", async () => {
-    // A deliberate id pin, the one kind the testing rules allow: a
-    // removed-models guard whose whole point is the specific id. DeepSeek's
-    // pricing page dropped deepseek-chat and deepseek-reasoner from its current
-    // models, and both rows carried a zero-cost placeholder; this keeps them
-    // from creeping back through a well-meaning restore.
-    const ids = DEEPSEEK_MODEL_CATALOG.map((model) => model.id);
-    expect(ids).not.toContain("deepseek-chat");
-    expect(ids).not.toContain("deepseek-reasoner");
+  it("reads the catalogue in hand, and builds no model when it has no DeepSeek row", async () => {
+    // The fixture catalogue carries no DeepSeek file: a list captured at
+    // import or a hard-coded fallback would still answer here.
+    const restore = installFixtureCatalogue();
+    try {
+      expect((await buildCatalogModels()).models).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  it("keeps every retired id out of the current rows, pointed at a current one", () => {
+    // The V3-era aliases (deepseek-chat, deepseek-reasoner), the retired V4
+    // Flash names and V4 Pro are superseded keys: a pin on one moves to its
+    // successor, and none comes back as a row.
+    const superseded = realCatalogue.superseded("deepseek");
+    const rowIds = curatedRowsForProvider("deepseek").map((row) => row.id);
+    expect(rowIds).not.toContain(superseded.id);
+    expect(rowIds).toContain(superseded.successor.id);
+  });
+
+  it("onboards the connection and the catalogue's recommended row, and copies no row into config", () => {
+    const recommended = realCatalogue.recommended("deepseek");
+    const cfg = applyDeepSeekConfig({});
+    expect(cfg.models?.providers?.deepseek).toMatchObject({
+      baseUrl: "https://api.deepseek.com",
+      api: "openai-completions",
+      models: [],
+    });
+    expect(cfg.agents?.defaults?.model).toMatchObject({ primary: recommended.ref });
+    expect(applyDeepSeekProviderConfig({}).agents?.defaults?.models?.[recommended.ref]?.alias).toBe("DeepSeek");
   });
 });

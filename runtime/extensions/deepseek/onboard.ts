@@ -1,32 +1,36 @@
-import {
-  buildDeepSeekModelDefinition,
-  DEEPSEEK_BASE_URL,
-  DEEPSEEK_MODEL_CATALOG,
-} from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef, DEEPSEEK_BASE_URL } from "easy/plugin-sdk/provider-models";
 import {
   applyAgentDefaultModelPrimary,
-  applyProviderConfigWithModelCatalog,
+  applyProviderConfigWithDefaultModels,
+  withAgentModelAliases,
   type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
+import { DEEPSEEK_PROVIDER_ID } from "./provider-catalog.js";
 
-export const DEEPSEEK_DEFAULT_MODEL_REF = "deepseek/deepseek-chat";
+/** `deepseek/<id>` of DeepSeek's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
+export function deepSeekDefaultModelRef(): string | undefined {
+  return curatedDefaultModelRef(DEEPSEEK_PROVIDER_ID);
+}
 
+// The connection only, never a copy of a catalogue row: an inline config row
+// wins resolution over the catalogue and would freeze its price and window
+// against every refresh (the boot routing check drops such copies).
 export function applyDeepSeekProviderConfig(cfg: EasyConfig): EasyConfig {
-  const models = { ...cfg.agents?.defaults?.models };
-  models[DEEPSEEK_DEFAULT_MODEL_REF] = {
-    ...models[DEEPSEEK_DEFAULT_MODEL_REF],
-    alias: models[DEEPSEEK_DEFAULT_MODEL_REF]?.alias ?? "DeepSeek",
-  };
-
-  return applyProviderConfigWithModelCatalog(cfg, {
-    agentModels: models,
-    providerId: "deepseek",
+  const modelRef = deepSeekDefaultModelRef();
+  return applyProviderConfigWithDefaultModels(cfg, {
+    agentModels: modelRef
+      ? withAgentModelAliases(cfg.agents?.defaults?.models, [{ modelRef, alias: "DeepSeek" }])
+      : { ...cfg.agents?.defaults?.models },
+    providerId: DEEPSEEK_PROVIDER_ID,
     api: "openai-completions",
     baseUrl: DEEPSEEK_BASE_URL,
-    catalogModels: DEEPSEEK_MODEL_CATALOG.map(buildDeepSeekModelDefinition),
+    defaultModels: [],
   });
 }
 
+/** The connection, plus the catalogue's recommended DeepSeek model as the agent default. */
 export function applyDeepSeekConfig(cfg: EasyConfig): EasyConfig {
-  return applyAgentDefaultModelPrimary(applyDeepSeekProviderConfig(cfg), DEEPSEEK_DEFAULT_MODEL_REF);
+  const next = applyDeepSeekProviderConfig(cfg);
+  const modelRef = deepSeekDefaultModelRef();
+  return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

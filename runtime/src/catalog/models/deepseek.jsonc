@@ -1,0 +1,72 @@
+// DeepSeek. Per-token API at https://api.deepseek.com (OpenAI format; an Anthropic-format endpoint also exists at
+// https://api.deepseek.com/anthropic, unused here), bearer auth. Read 2026-09-24 from DeepSeek's own pages:
+//   models and prices: https://api-docs.deepseek.com/quick_start/pricing
+//   change log:        https://api-docs.deepseek.com/updates
+//   V4.1 Flash news:   https://api-docs.deepseek.com/news/news260910
+//   thinking mode:     https://api-docs.deepseek.com/guides/thinking_mode
+//   context caching:   https://api-docs.deepseek.com/guides/kv_cache
+//   weights:           https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash
+// No DeepSeek key is on the dev box, so no live GET /models read yet (it reports context_window, max_output_tokens
+// and the effort levels per model); that probe is an open follow-up in the {L4c} lane record.
+//
+// Prices: DeepSeek bills peak and off-peak hours ("Off-peak rates are half of the peak rates"; peak is 01:00-04:00
+// and 06:00-10:00 UTC on weekdays). The flat cost shape cannot express a time-of-day rate, so the row carries the peak
+// rate, the one that always applies at most. Caching is on for everyone with no write fee: cacheRead is the cache-hit
+// input price and cacheWrite is 0.
+//
+// Window and output: the pricing page gives "CONTEXT LENGTH 1M" and "MAX OUTPUT MAXIMUM: 384K". DeepSeek's own weights
+// define 1M as 1,048,576 (config.json max_position_embeddings 1048576), so 1M is 1048576 and 384K is 393216.
+//
+// Thinking: on by default at effort high. The OpenAI format switches it with thinking {"type": "enabled"|"disabled"}
+// and sets reasoning_effort low / high / max; DeepSeek maps minimal to low and medium and xhigh to high, so low, high
+// and max are the levels it distinguishes, and "off" genuinely disables thinking. The openai-completions adapter
+// sends exactly that for provider "deepseek" (its "deepseek" thinking format), and passes reasoning_content back on
+// tool turns as the docs require.
+{
+  "provider": "deepseek",
+  "models": [
+    // DeepSeek-V4.1-Flash, released 10 Sep 2026 (change log and news page): a 552B MoE with native vision, served as
+    // deepseek-flash. Peak $0.30 in (cache miss), $0.006 cache hit, $1.20 out. Tools, JSON output and the Responses
+    // and Anthropic APIs are all supported. DeepSeek reports it ahead of V4-Pro on its agent and coding benchmarks
+    // (Terminal-Bench 2.1 90.6 vs 87.9, DeepSWE 74.2 vs 62.7, NL2Repo 65.4 vs 61.5).
+    {
+      "id": "deepseek-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 393216,
+      "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0 },
+      "tokenizerFamily": "deepseek",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "low", "high", "max"],
+        "native": "high",
+        "default": "high",
+        "note": "Thinks by default; effort is reasoning_effort low, high or max.",
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's fast multimodal agent model, 1M context",
+      "description": "DeepSeek V4.1 Flash (10 Sep 2026): DeepSeek's 552B mixture-of-experts model with native vision, a 1M-token context and up to 384K output tokens, built for agentic and coding work. It thinks by default (off, low, high or max), and bills off-peak hours at half the peak rate shown.",
+    },
+  ],
+  "superseded": {
+    // V4-Pro-0813 is still served (the change log reverses the 14 Sep switch-off: "we have decided to continue
+    // providing API services for DeepSeek V4 Pro after September 14, 2026"). V4.1 Flash costs less ($0.30 / $1.20
+    // against $1.32 / $3.96 at peak), adds vision, keeps the 1M window, tools and thinking, and beats it on DeepSeek's
+    // own benchmarks, so V4-Pro is superseded by the same-or-cheaper-and-better rule.
+    "deepseek-v4-pro": "deepseek-flash",
+    // Retired with V4.1 Flash's release; both names "are temporarily routed to V4.1 Flash".
+    "deepseek-v4-flash": "deepseek-flash",
+    "deepseek-v4-flash-vision-exp": "deepseek-flash",
+    // Discontinued on 2026-07-24 (change log, V4 release entry); until then they pointed at V4 Flash's non-thinking
+    // and thinking modes, whose successor is V4.1 Flash.
+    "deepseek-chat": "deepseek-flash",
+    "deepseek-reasoner": "deepseek-flash",
+  },
+  "removed": [],
+  "disabled": [],
+}

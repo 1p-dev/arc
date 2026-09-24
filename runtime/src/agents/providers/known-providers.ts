@@ -249,6 +249,26 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       docsUrl: "https://mistral.ai/pricing/api/",
     },
   },
+  // DeepSeek, per-token. curated:true: its models are the catalogue's deepseek
+  // rows (catalog/models/deepseek.jsonc), registered by the generic curated
+  // gate. Keys are made on the DeepSeek Platform
+  // (https://api-docs.deepseek.com/, "apply for an API key").
+  deepseek: {
+    id: "deepseek",
+    displayName: "DeepSeek",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.deepseek.com",
+    curated: true,
+    envVars: ["DEEPSEEK_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed by DeepSeek",
+      keyPlaceholder: "sk-...",
+      keyHelp: { url: "https://platform.deepseek.com/api_keys", linkText: "Create a DeepSeek API key" },
+      docsUrl: "https://api-docs.deepseek.com/quick_start/pricing",
+    },
+  },
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",

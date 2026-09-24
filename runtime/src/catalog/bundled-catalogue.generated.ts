@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 109,
+  "revision": 110,
   "news": null,
   "providers": [
     {
@@ -98,6 +98,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "mistral",
       "sha256": "1e7dc0fa9059157bca369a71d056cf484a1b5e935fd0b86e3bc18713d3282521",
       "url": "mistral.1e7dc0fa9059157b.json"
+    },
+    {
+      "id": "deepseek",
+      "sha256": "152dcf38ca6ca2bc21a465196281401ad93140bcdc917aa8c5ef1467f10e8eeb",
+      "url": "deepseek.152dcf38ca6ca2bc.json"
     }
   ]
 }
@@ -3791,6 +3796,60 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "codestral-2501": "codestral-2508",
     "codestral-2405": "codestral-2508",
     "open-codestral-mamba": "codestral-2508"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  deepseek: `{
+  "provider": "deepseek",
+  "models": [
+    {
+      "id": "deepseek-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 393216,
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.006,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "deepseek",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Thinks by default; effort is reasoning_effort low, high or max."
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's fast multimodal agent model, 1M context",
+      "description": "DeepSeek V4.1 Flash (10 Sep 2026): DeepSeek's 552B mixture-of-experts model with native vision, a 1M-token context and up to 384K output tokens, built for agentic and coding work. It thinks by default (off, low, high or max), and bills off-peak hours at half the peak rate shown."
+    }
+  ],
+  "superseded": {
+    "deepseek-v4-pro": "deepseek-flash",
+    "deepseek-v4-flash": "deepseek-flash",
+    "deepseek-v4-flash-vision-exp": "deepseek-flash",
+    "deepseek-chat": "deepseek-flash",
+    "deepseek-reasoner": "deepseek-flash"
   },
   "removed": [],
   "disabled": []

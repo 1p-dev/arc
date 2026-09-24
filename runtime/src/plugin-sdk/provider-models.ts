@@ -72,7 +72,7 @@ export {
   SYNTHETIC_DEFAULT_MODEL_REF,
   SYNTHETIC_MODEL_CATALOG,
 } from "../agents/synthetic-models.js";
-export { buildDeepSeekModelDefinition, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL_CATALOG } from "../agents/deepseek-models.js";
+export { DEEPSEEK_BASE_URL } from "../agents/deepseek-models.js";
 export {
   BYTEPLUS_BASE_URL,
   BYTEPLUS_CODING_BASE_URL,
