@@ -7403,3 +7403,131 @@ describe("useChatSync progress overlay", () => {
     });
   });
 });
+
+describe("stuck reply notice (#778)", () => {
+  // The runtime tells a chat when its turn has made no progress for its stuck
+  // threshold. The chat shows a quiet line pointing at Stop, takes it down the
+  // moment the turn moves again, and never stops the turn itself.
+  function runningActivity(sessionKey: string, stuck: boolean) {
+    return {
+      sessionKey,
+      state: "running",
+      active: true,
+      compacting: false,
+      awaitingUser: false,
+      source: "active_run",
+      activeRunId: "run-stuck",
+      updatedAt: Date.now(),
+      ...(stuck ? { stuck: { noticeAt: Date.now(), lastProgressAt: Date.now() - 300_000 } } : {}),
+    };
+  }
+
+  it("shows the runtime's notice on a running turn and drops it at the turn's next event", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:stuck-reply";
+    gateway.historyPayload = {
+      messages: [],
+      status: "running",
+      activeRunId: "run-stuck",
+      sessionActivity: runningActivity(sessionKey, true),
+    };
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+
+    await waitFor(() => expect(result.current.replyStuck).toBe(true));
+    expect(result.current.isRunning).toBe(true);
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-stuck",
+        stream: "assistant",
+        data: { text: "Back again", delta: "Back again" },
+      });
+    });
+
+    expect(result.current.replyStuck).toBe(false);
+    // Nothing was stopped: the run carries on.
+    expect(result.current.isRunning).toBe(true);
+    expect(gateway.request.mock.calls.some(([method]) => method === "chat.abort")).toBe(false);
+  });
+
+  it("reads the notice as soon as the runtime says a reply is stuck, and takes it down when it clears", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:stuck-reply-event";
+      gateway.historyPayload = {
+        messages: [],
+        status: "running",
+        activeRunId: "run-stuck",
+        sessionActivity: runningActivity(sessionKey, false),
+      };
+      const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+        wrapper: createWrapper(gateway),
+      });
+      // Past the quiet-run watchdog's first probe (it asks at six seconds of
+      // silence, then not again for fifteen), so what follows is the event's.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7_000);
+      });
+      expect(result.current.isRunning).toBe(true);
+      expect(result.current.replyStuck).toBe(false);
+
+      gateway.historyPayload = { ...gateway.historyPayload, sessionActivity: runningActivity(sessionKey, true) };
+      gateway.orchestrationEvents.push({ type: "chat.reply.stuck", entityId: sessionKey });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(result.current.replyStuck).toBe(true);
+
+      gateway.historyPayload = { ...gateway.historyPayload, sessionActivity: runningActivity(sessionKey, false) };
+      gateway.orchestrationEvents.push({
+        type: "chat.reply.stuck.cleared",
+        entityId: sessionKey,
+        payload: { reason: "progress" },
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(result.current.replyStuck).toBe(false);
+      expect(result.current.isRunning).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes with the run, even when no event of the run arrives", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:stuck-reply-end";
+      gateway.historyPayload = {
+        messages: [],
+        status: "running",
+        activeRunId: "run-stuck",
+        sessionActivity: runningActivity(sessionKey, true),
+      };
+      const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+        wrapper: createWrapper(gateway),
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(result.current.replyStuck).toBe(true);
+
+      // Stopped elsewhere (another tab, a restart): the quiet-run probe finds
+      // the run gone, and the notice goes with it.
+      gateway.historyPayload = { messages: [], status: "stopped", activeRunId: null };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+
+      expect(result.current.isRunning).toBe(false);
+      expect(result.current.replyStuck).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

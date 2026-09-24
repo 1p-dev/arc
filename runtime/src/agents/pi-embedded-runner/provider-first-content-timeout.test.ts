@@ -6,8 +6,14 @@ import {
   type AssistantMessageEventStream,
   type Model,
 } from "@earendil-works/pi-ai";
+import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { wrapStreamFnFirstContentTimeout } from "./provider-first-content-timeout.js";
+import { classifyFailoverReason } from "../pi-embedded-helpers.js";
+import {
+  formatProviderStreamStallMessage,
+  PROVIDER_STREAM_STALL_TIMEOUT_MS,
+  wrapStreamFnFirstContentTimeout,
+} from "./provider-first-content-timeout.js";
 
 const usage = {
   input: 1,
@@ -58,15 +64,17 @@ async function collectEvents(stream: AssistantMessageEventStream | Promise<Assis
 function createHarness(timeoutMs = 25) {
   const upstream = createAssistantMessageEventStream();
   const onTimeout = vi.fn();
+  const onStall = vi.fn();
+  const onEvent = vi.fn();
   let signal: AbortSignal | undefined;
   const baseFn = vi.fn<StreamFn>((_model, _context, options) => {
     signal = options?.signal;
     signal?.addEventListener("abort", () => upstream.end(), { once: true });
     return upstream;
   });
-  const wrapped = wrapStreamFnFirstContentTimeout(baseFn, { timeoutMs, onTimeout });
+  const wrapped = wrapStreamFnFirstContentTimeout(baseFn, { timeoutMs, onTimeout, onStall, onEvent });
   const output = wrapped(model, { messages: [] });
-  return { onTimeout, output, signal: () => signal, upstream };
+  return { onEvent, onStall, onTimeout, output, signal: () => signal, upstream };
 }
 
 afterEach(() => {
@@ -192,5 +200,103 @@ describe("provider first-content timeout", () => {
     const events = await eventsPromise;
 
     expect(events.at(-1)?.type).toBe("done");
+  });
+});
+
+describe("provider stream stall (#778)", () => {
+  // A chat hung for ten hours: the provider stream started, then went silent,
+  // and only the 48-hour run timeout bounded it, because the first-content
+  // deadline clears on the first chunk.
+  it("ends a stream that goes silent after its first chunk at five minutes, as a fallback-able error", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness();
+    const eventsPromise = collectEvents(harness.output);
+    const partial = assistantMessage([{ type: "text", text: "Hel" }]);
+
+    harness.upstream.push({ type: "start", partial: assistantMessage() });
+    harness.upstream.push({ type: "text_delta", contentIndex: 0, delta: "Hel", partial });
+    await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS - 1);
+
+    expect(harness.onStall).not.toHaveBeenCalled();
+    expect(harness.signal()?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    const events = await eventsPromise;
+
+    const last = events.at(-1);
+    expect(last?.type).toBe("error");
+    if (last?.type !== "error") {
+      throw new Error("expected the stall to end the stream with an error");
+    }
+    const message = formatProviderStreamStallMessage(PROVIDER_STREAM_STALL_TIMEOUT_MS);
+    expect(last.error.errorMessage).toBe(message);
+    expect(last.error.stopReason).toBe("error");
+    // What was already streamed stays on the failed message.
+    expect(last.error.content).toEqual([{ type: "text", text: "Hel" }]);
+    expect(harness.signal()?.aborted).toBe(true);
+    expect(harness.onStall).toHaveBeenCalledOnce();
+    expect(harness.onStall).toHaveBeenCalledWith({
+      provider: model.provider,
+      model: model.id,
+      timeoutMs: PROVIDER_STREAM_STALL_TIMEOUT_MS,
+      message,
+    });
+    expect(harness.onTimeout).not.toHaveBeenCalled();
+    // Easy's fallback reads it as a timeout; Pi's own retry does not, so the
+    // silent model is not tried again before the next candidate.
+    expect(classifyFailoverReason(message)).toBe("timeout");
+    expect(isRetryableAssistantError(message)).toBe(false);
+  });
+
+  it("never ends a slow stream whose events keep arriving, however long it runs", async () => {
+    vi.useFakeTimers();
+    // First-content deadline off: this is the stall deadline's case alone.
+    const harness = createHarness(0);
+    const eventsPromise = collectEvents(harness.output);
+    const gap = PROVIDER_STREAM_STALL_TIMEOUT_MS - 1_000;
+
+    harness.upstream.push({ type: "start", partial: assistantMessage() });
+    // Thinking first, then text, each event just inside the stall deadline,
+    // for over half an hour in total.
+    for (let index = 0; index < 4; index += 1) {
+      await vi.advanceTimersByTimeAsync(gap);
+      harness.upstream.push({
+        type: "thinking_delta",
+        contentIndex: 0,
+        delta: "hmm",
+        partial: assistantMessage([{ type: "thinking", thinking: "hmm" }]),
+      });
+    }
+    for (let index = 0; index < 4; index += 1) {
+      await vi.advanceTimersByTimeAsync(gap);
+      harness.upstream.push({
+        type: "text_delta",
+        contentIndex: 1,
+        delta: "x",
+        partial: assistantMessage([{ type: "text", text: "x" }]),
+      });
+    }
+    await vi.advanceTimersByTimeAsync(gap);
+    harness.upstream.push({ type: "done", reason: "stop", message: assistantMessage([{ type: "text", text: "x" }]) });
+    const events = await eventsPromise;
+    await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS * 2);
+
+    expect(events.at(-1)?.type).toBe("done");
+    expect(harness.onStall).not.toHaveBeenCalled();
+    expect(harness.signal()?.aborted).toBe(false);
+    // Every upstream event reaches the progress observer.
+    expect(harness.onEvent).toHaveBeenCalledTimes(10);
+  });
+
+  it("does not bound the wait for the first event: that is the first-content deadline's", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness(0);
+    const eventsPromise = collectEvents(harness.output);
+
+    await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS * 2);
+    expect(harness.onStall).not.toHaveBeenCalled();
+
+    harness.upstream.push({ type: "done", reason: "stop", message: assistantMessage([{ type: "text", text: "ok" }]) });
+    expect((await eventsPromise).at(-1)?.type).toBe("done");
   });
 });

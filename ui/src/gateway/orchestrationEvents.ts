@@ -26,6 +26,8 @@ export const ORCHESTRATION_EVENT_TYPES = [
   "session_index.read_scope",
   "chat.compaction.start",
   "chat.compaction.end",
+  "chat.reply.stuck",
+  "chat.reply.stuck.cleared",
   "skills.updated",
   "agents.updated",
   "flow.run.updated",

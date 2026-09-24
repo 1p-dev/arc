@@ -201,4 +201,16 @@ describe("session activity resolver", () => {
       activeRunId: "run-9",
     });
   });
+
+  it("carries the stuck-turn notice on a running turn only (#778)", () => {
+    const stuck = { noticeAt: 2_000, lastProgressAt: 1_000 };
+
+    expect(resolveSessionActivity({ sessionKey, activeRunId: "run-1", stuck })).toMatchObject({
+      state: "running",
+      stuck,
+    });
+    expect(resolveSessionActivity({ sessionKey, activeRunId: "run-1", stuck: null })).not.toHaveProperty("stuck");
+    // A finished turn has nothing to be stuck on, whatever the caller passes.
+    expect(resolveSessionActivity({ sessionKey, status: "done", stuck })).not.toHaveProperty("stuck");
+  });
 });

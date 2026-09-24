@@ -27,7 +27,13 @@ export type DomainEventType =
   // runner's before_compaction / after_compaction hooks. These are refresh
   // hints; the typed transcript lifecycle is authoritative display state.
   | "chat.compaction.start"
-  | "chat.compaction.end";
+  | "chat.compaction.end"
+  // A turn made no progress for the stuck threshold, and the pair that says
+  // the notice is down again (progress resumed, or the run ended). The durable
+  // record of a hung reply (#778) and a hint for the chat to re-read its
+  // activity; `chat.activity` carries the notice itself.
+  | "chat.reply.stuck"
+  | "chat.reply.stuck.cleared";
 
 export type DomainEntityType =
   | "job"
@@ -44,7 +50,8 @@ export type DomainEntityType =
   | "memory_systems"
   | "context_connections"
   | "flow_run"
-  | "chat_compaction";
+  | "chat_compaction"
+  | "chat_reply";
 
 export type DomainEvent = {
   type: DomainEventType;

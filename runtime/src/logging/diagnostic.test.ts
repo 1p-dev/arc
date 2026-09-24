@@ -1,6 +1,16 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  __testing as embeddedRunsTesting,
+  clearActiveEmbeddedRun,
+  isEmbeddedPiRunActive,
+  setActiveEmbeddedRun,
+} from "../agents/pi-embedded-runner/runs.js";
+import { startStuckReplyEvents } from "../gateway/stuck-reply-events.js";
+import { emitAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
 import { onDiagnosticEvent, resetDiagnosticEventsForTest } from "../infra/diagnostic-events.js";
+import { resetDomainEventBusForTests, subscribeDomainEvents } from "../infra/domain-events/bus.js";
+import type { DomainEvent } from "../infra/domain-events/types.js";
 import {
   diagnosticSessionStates,
   getDiagnosticSessionStateCountForTest,
@@ -9,7 +19,10 @@ import {
   resetDiagnosticSessionStateForTest,
 } from "./diagnostic-session-state.js";
 import {
+  DEFAULT_STUCK_SESSION_WARN_MS,
+  getStuckTurnNotice,
   logSessionStateChange,
+  noteDiagnosticSessionProgress,
   resetDiagnosticStateForTest,
   resolveStuckSessionWarnMs,
   startDiagnosticHeartbeat,
@@ -133,8 +146,123 @@ describe("stuck session diagnostics threshold", () => {
   });
 
   it("uses default threshold for invalid values", () => {
-    expect(resolveStuckSessionWarnMs({ diagnostics: { stuckSessionWarnMs: -1 } })).toBe(120_000);
-    expect(resolveStuckSessionWarnMs({ diagnostics: { stuckSessionWarnMs: 0 } })).toBe(120_000);
-    expect(resolveStuckSessionWarnMs()).toBe(120_000);
+    expect(resolveStuckSessionWarnMs({ diagnostics: { stuckSessionWarnMs: -1 } })).toBe(DEFAULT_STUCK_SESSION_WARN_MS);
+    expect(resolveStuckSessionWarnMs({ diagnostics: { stuckSessionWarnMs: 0 } })).toBe(DEFAULT_STUCK_SESSION_WARN_MS);
+    expect(resolveStuckSessionWarnMs()).toBe(DEFAULT_STUCK_SESSION_WARN_MS);
+  });
+});
+
+describe("stuck-turn notice (#778)", () => {
+  // A webchat reply hung for ten hours and left no trace: stuck detection ran
+  // only with diagnostics enabled, counted turn length rather than silence, and
+  // said nothing to the chat.
+  const sessionId = "stuck-session";
+  const sessionKey = "agent:main:web:stuck";
+  const runId = "stuck-run";
+  const FIVE_MINUTES = 5 * 60_000;
+  let published: DomainEvent[] = [];
+  let handle: Parameters<typeof setActiveEmbeddedRun>[1];
+
+  const noticesOf = (type: DomainEvent["type"]) => published.filter((event) => event.type === type);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetDiagnosticStateForTest();
+    resetDiagnosticEventsForTest();
+    resetDomainEventBusForTests();
+    resetAgentEventsForTest();
+    embeddedRunsTesting.resetActiveEmbeddedRuns();
+    published = [];
+    subscribeDomainEvents((event) => published.push(event));
+    // The gateway's bridge from the heartbeat to the durable event outbox, as
+    // the server starts it beside the heartbeat.
+    startStuckReplyEvents();
+    handle = {
+      queueMessage: vi.fn(async () => {}),
+      steerCustom: vi.fn(() => ({})),
+      isStreaming: () => true,
+      isCompacting: () => false,
+      abort: vi.fn(),
+    } as unknown as Parameters<typeof setActiveEmbeddedRun>[1];
+    // Diagnostics off, as on every install by default: the notice does not
+    // depend on the telemetry switch.
+    startDiagnosticHeartbeat({ diagnostics: { enabled: false } });
+    setActiveEmbeddedRun(sessionId, handle, sessionKey, "main");
+  });
+
+  afterEach(() => {
+    embeddedRunsTesting.resetActiveEmbeddedRuns();
+    resetDomainEventBusForTests();
+    resetAgentEventsForTest();
+    resetDiagnosticEventsForTest();
+    resetDiagnosticStateForTest();
+    vi.useRealTimers();
+  });
+
+  it("waits five minutes of no progress by default", () => {
+    expect(DEFAULT_STUCK_SESSION_WARN_MS).toBe(FIVE_MINUTES);
+  });
+
+  it("tells the chat once, keeps saying it while the turn is silent, and never stops the turn", () => {
+    vi.advanceTimersByTime(FIVE_MINUTES - 1_000);
+    expect(noticesOf("chat.reply.stuck")).toHaveLength(0);
+    expect(getStuckTurnNotice(sessionKey)).toBeNull();
+
+    // The heartbeat ticks every 30 s, so the notice lands within one tick.
+    vi.advanceTimersByTime(31_000);
+    expect(noticesOf("chat.reply.stuck")).toHaveLength(1);
+    expect(noticesOf("chat.reply.stuck")[0]).toMatchObject({
+      entityType: "chat_reply",
+      entityId: sessionKey,
+      payload: { sessionId },
+    });
+    expect(getStuckTurnNotice(sessionKey)).not.toBeNull();
+
+    // Twenty more silent minutes: still one notice, still standing.
+    vi.advanceTimersByTime(20 * 60_000);
+    expect(noticesOf("chat.reply.stuck")).toHaveLength(1);
+    expect(getStuckTurnNotice(sessionKey)).not.toBeNull();
+
+    // Only Stop ends it.
+    expect(handle.abort).not.toHaveBeenCalled();
+    expect(isEmbeddedPiRunActive(sessionId)).toBe(true);
+  });
+
+  it("goes when the turn makes progress again, and comes back for a later stall", () => {
+    vi.advanceTimersByTime(FIVE_MINUTES + 30_000);
+    expect(noticesOf("chat.reply.stuck")).toHaveLength(1);
+
+    emitAgentEvent({ runId, sessionKey, stream: "tool", data: { phase: "result", name: "exec" } });
+
+    expect(getStuckTurnNotice(sessionKey)).toBeNull();
+    expect(noticesOf("chat.reply.stuck.cleared")).toHaveLength(1);
+    expect(noticesOf("chat.reply.stuck.cleared")[0]).toMatchObject({
+      entityId: sessionKey,
+      payload: { reason: "progress" },
+    });
+
+    vi.advanceTimersByTime(FIVE_MINUTES + 30_000);
+    expect(noticesOf("chat.reply.stuck")).toHaveLength(2);
+    expect(handle.abort).not.toHaveBeenCalled();
+  });
+
+  it("never calls a turn stuck while it keeps making progress, however long it runs", () => {
+    // A provider event every four minutes (thinking, say) for forty minutes.
+    for (let index = 0; index < 10; index += 1) {
+      vi.advanceTimersByTime(4 * 60_000);
+      noteDiagnosticSessionProgress({ sessionId, sessionKey });
+    }
+    expect(noticesOf("chat.reply.stuck")).toHaveLength(0);
+    expect(getStuckTurnNotice(sessionKey)).toBeNull();
+  });
+
+  it("takes the notice down when the run ends", () => {
+    vi.advanceTimersByTime(FIVE_MINUTES + 30_000);
+    expect(getStuckTurnNotice(sessionKey)).not.toBeNull();
+
+    clearActiveEmbeddedRun(sessionId, handle, sessionKey);
+
+    expect(getStuckTurnNotice(sessionKey)).toBeNull();
+    expect(noticesOf("chat.reply.stuck.cleared")[0]).toMatchObject({ payload: { reason: "ended" } });
   });
 });

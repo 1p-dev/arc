@@ -30,6 +30,7 @@ import {
   ensureGlobalUndiciEnvProxyDispatcher,
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
+import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
@@ -195,7 +196,7 @@ import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
-import { withEphemeralModelContent, withTrailingModelContext } from "../trailing-model-context.js";
+import { withEphemeralModelContent } from "../trailing-model-context.js";
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
@@ -205,6 +206,7 @@ import {
   stripSilentAbortedTurn,
   type TurnInputBoundary,
 } from "./aborted-turn.js";
+import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
@@ -3187,6 +3189,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
           );
         },
+        onStall: ({ provider, model, timeoutMs }) => {
+          log.warn(
+            `provider mid-stream stall: runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
+          );
+        },
+        // Every provider event is progress for the stuck-turn notice, thinking
+        // included: a model that only thinks emits no agent event (#778).
+        onEvent: () => noteDiagnosticSessionProgress({ sessionId: params.sessionId, sessionKey: params.sessionKey }),
       });
       let requiredTurnPersistenceIdempotencyKey: string | undefined;
       if (
@@ -3639,12 +3650,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // agent with a suppressed base prompt still gets its own context.
           // Model-only -- appended to the provider Context and never handed to
           // SessionManager, so a per-turn value cannot grow the transcript.
-          // See trailing-model-context.ts.
+          // See trailing-model-context.ts. Speak back's "call audio_say first"
+          // block leaves it once audio_say has spoken in this run (#748).
           const trailingModelContext = hookResult?.appendTrailingModelContext?.trim();
           if (trailingModelContext) {
-            const innerStreamFn = activeSession.agent.streamFunction;
-            activeSession.agent.streamFunction = (model, context, options) =>
-              innerStreamFn(model, withTrailingModelContext(context, trailingModelContext), options);
+            attachTrailingModelContext(activeSession.agent, { runId: params.runId, trailingModelContext });
           }
         }
 

@@ -11,7 +11,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithModelFallback, type ModelFallbackTransition } from "../../model-fallback.js";
 import { AuthProfilesCredentialStore, installRuntimeApiKeyResolver } from "../../pi-model-discovery.js";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
-import { wrapStreamFnFirstContentTimeout } from "../provider-first-content-timeout.js";
+import {
+  PROVIDER_STREAM_STALL_TIMEOUT_MS,
+  wrapStreamFnFirstContentTimeout,
+} from "../provider-first-content-timeout.js";
 import {
   appendFallbackTransitionSystemEntry,
   continueFailedTurn,
@@ -538,6 +541,82 @@ describe("fallback continuation with the real Pi agent loop", () => {
     ]);
     expect(baseStreamFn).toHaveBeenCalledOnce();
     expect(onTimeout).toHaveBeenCalledOnce();
+    expect(retryEvents).toEqual([]);
+  });
+
+  it("hands a stream that goes silent after its first chunk to Easy fallback at five minutes (#778)", async () => {
+    // Only the timers: the Pi session reads its resources through real I/O,
+    // which a real setImmediate lets through while the clock stands still.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const baseStreamFn = vi.fn<StreamFn>((_model, _context, options) => {
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "start", partial: stopMessage("") });
+      stream.push({ type: "text_delta", contentIndex: 0, delta: "Half an ans", partial: stopMessage("Half an ans") });
+      options?.signal?.addEventListener("abort", () => stream.end(), { once: true });
+      return stream;
+    });
+    const onStall = vi.fn();
+    const streamFn = wrapStreamFnFirstContentTimeout(baseStreamFn, { timeoutMs: 20, onStall });
+    const candidateCalls: string[] = [];
+    const retryEvents: AgentSessionEvent[] = [];
+
+    const resultPromise = runWithModelFallback({
+      cfg: undefined,
+      provider: fallbackModel.provider,
+      model: fallbackModel.id,
+      fallbacksOverride: ["next-provider/next-model"],
+      run: async (provider, model) => {
+        candidateCalls.push(`${provider}/${model}`);
+        if (provider === "next-provider" && model === "next-model") {
+          return "NEXT_OK";
+        }
+
+        const session = await createRetryAwareSession(streamFn);
+        const agentEnded = new Promise<void>((resolve) => {
+          session.subscribe((event) => {
+            if (event.type === "auto_retry_start" || event.type === "auto_retry_end") {
+              retryEvents.push(event);
+            }
+            if (event.type === "agent_end") {
+              resolve();
+            }
+          });
+        });
+        try {
+          await session.agent.prompt("original task");
+          await agentEnded;
+          const lastMessage = session.agent.state.messages.at(-1);
+          if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
+            throw new Error(lastMessage.errorMessage);
+          }
+          throw new Error("expected the stall to finish the Pi attempt with an error");
+        } finally {
+          session.dispose();
+        }
+      },
+    });
+
+    while (baseStreamFn.mock.calls.length === 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS - 1);
+    expect(onStall).not.toHaveBeenCalled();
+    expect(candidateCalls).toEqual([`${fallbackModel.provider}/${fallbackModel.id}`]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await resultPromise;
+
+    expect(result.result).toBe("NEXT_OK");
+    expect(candidateCalls).toEqual([`${fallbackModel.provider}/${fallbackModel.id}`, "next-provider/next-model"]);
+    expect(result.attempts).toMatchObject([
+      {
+        provider: fallbackModel.provider,
+        model: fallbackModel.id,
+        reason: "timeout",
+      },
+    ]);
+    expect(baseStreamFn).toHaveBeenCalledOnce();
+    expect(onStall).toHaveBeenCalledOnce();
     expect(retryEvents).toEqual([]);
   });
 });

@@ -66,6 +66,8 @@ describe("orchestration event type filter", () => {
     for (const type of [
       "chat.compaction.start",
       "chat.compaction.end",
+      "chat.reply.stuck",
+      "chat.reply.stuck.cleared",
       "workspace.files.updated",
       "flow.run.updated",
       "agents.updated",

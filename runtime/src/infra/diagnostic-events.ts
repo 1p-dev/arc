@@ -101,6 +101,18 @@ export type DiagnosticSessionStuckEvent = DiagnosticBaseEvent & {
   queueDepth?: number;
 };
 
+/**
+ * The stuck notice for a session is down again (#778): the turn made progress,
+ * or the run ended. Pairs with `session.stuck`, which is said once per stall.
+ */
+export type DiagnosticSessionStuckClearedEvent = DiagnosticBaseEvent & {
+  type: "session.stuck.cleared";
+  sessionKey?: string;
+  sessionId?: string;
+  reason: "progress" | "ended";
+  noticeAt: number;
+};
+
 export type DiagnosticLaneEnqueueEvent = DiagnosticBaseEvent & {
   type: "queue.lane.enqueue";
   lane: string;
@@ -156,6 +168,7 @@ export type DiagnosticEventPayload =
   | DiagnosticMessageProcessedEvent
   | DiagnosticSessionStateEvent
   | DiagnosticSessionStuckEvent
+  | DiagnosticSessionStuckClearedEvent
   | DiagnosticLaneEnqueueEvent
   | DiagnosticLaneDequeueEvent
   | DiagnosticRunAttemptEvent

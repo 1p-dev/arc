@@ -7,6 +7,20 @@ import {
 
 export const DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS = 180_000;
 
+/**
+ * How long a provider stream that has started may go without producing a
+ * single event before the attempt ends as a stall (#778).
+ *
+ * Any event re-arms it: a delta, a thinking delta, a block start or end, an
+ * empty delta. So a slow stream whose events keep arriving is never cut,
+ * however slow it is; only a stream that has gone completely silent is. Five
+ * minutes is far longer than any gap between the events of a live stream, and
+ * short enough that a stalled reply falls back instead of holding the chat for
+ * the 48-hour run timeout. Provider keep-alive pings are not surfaced by the
+ * transports as stream events, so they do not re-arm it.
+ */
+export const PROVIDER_STREAM_STALL_TIMEOUT_MS = 5 * 60_000;
+
 export type ProviderFirstContentTimeoutEvent = {
   provider: string;
   model: string;
@@ -31,6 +45,13 @@ export function formatProviderFirstContentStallMessage(timeoutMs: number): strin
   // inside the same model, which would multiply the stall before Easy can
   // move to the next fallback candidate.
   return `Provider response stalled before first content (${seconds}s).`;
+}
+
+export function formatProviderStreamStallMessage(timeoutMs: number): string {
+  const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
+  // Same rule as the first-content text: no "timeout" here, so Pi does not
+  // retry the silent model before Easy's fallback can move on.
+  return `Provider response stalled mid-stream (no events for ${seconds}s).`;
 }
 
 // pi 0.61.1 turned an instantly-closed empty 200 stream into an error ("...
@@ -79,43 +100,61 @@ function isMeaningfulProviderEvent(event: AssistantMessageEvent): boolean {
 }
 
 /**
- * Bound each provider call until it emits meaningful content. The provider's
- * bare `start` event does not count: Codex emits it as soon as a WebSocket
- * request is sent, before the server has produced a response.
+ * The two deadlines on every provider call, in the one place provider streams
+ * are consumed.
  *
- * The private abort signal releases the stalled transport. The wrapper emits a
- * provider error while Pi's own run signal remains active, so the outer
- * model-fallback chain can select the next candidate. Tool execution and the
- * remainder of a stream that has begun producing content are unbounded.
+ * First content: bound each call until it emits meaningful content. The
+ * provider's bare `start` event does not count: Codex emits it as soon as a
+ * WebSocket request is sent, before the server has produced a response.
+ *
+ * Stall (#778): once the stream has produced any event, bound the gap to the
+ * next one by `PROVIDER_STREAM_STALL_TIMEOUT_MS`. Every event re-arms it, so it
+ * only ends a stream that has gone completely silent; tool execution happens
+ * after the stream has finished and is not bounded by it.
+ *
+ * Either way the private abort signal releases the stalled transport, and the
+ * wrapper emits a provider error while Pi's own run signal remains active, so
+ * the outer model-fallback chain can select the next candidate.
+ *
+ * `onEvent` hears every upstream event, so a caller can count the stream as
+ * progress (the stuck-turn detection in `logging/diagnostic.ts` does).
  */
 export function wrapStreamFnFirstContentTimeout(
   baseFn: StreamFn,
   opts: {
     timeoutMs?: number;
     onTimeout?: (event: ProviderFirstContentTimeoutEvent) => void;
+    onStall?: (event: ProviderFirstContentTimeoutEvent) => void;
+    onEvent?: () => void;
   } = {},
 ): StreamFn {
-  const timeoutMs = opts.timeoutMs ?? resolveProviderFirstContentTimeoutMs();
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    return baseFn;
-  }
+  const configuredFirstContentMs = opts.timeoutMs ?? resolveProviderFirstContentTimeoutMs();
+  const firstContentMs =
+    Number.isFinite(configuredFirstContentMs) && configuredFirstContentMs > 0 ? configuredFirstContentMs : 0;
+  const stallMs = PROVIDER_STREAM_STALL_TIMEOUT_MS;
 
   return (model, context, options) => {
     const output = createAssistantMessageEventStream();
     const transportAbort = new AbortController();
     const parentSignal = options?.signal;
     const signal = parentSignal ? AbortSignal.any([parentSignal, transportAbort.signal]) : transportAbort.signal;
-    const message = formatProviderFirstContentStallMessage(timeoutMs);
-    const timeoutError = new Error(message);
-    let timer: NodeJS.Timeout | undefined;
+    let firstContentTimer: NodeJS.Timeout | undefined;
+    let stallTimer: NodeJS.Timeout | undefined;
     let settled = false;
     let latestPartial: AssistantMessage | undefined;
 
-    const onParentAbort = () => clearDeadline();
-    const clearDeadline = () => {
-      if (timer) {
-        clearTimeout(timer);
-        timer = undefined;
+    const onParentAbort = () => clearDeadlines();
+    const clearFirstContentDeadline = () => {
+      if (firstContentTimer) {
+        clearTimeout(firstContentTimer);
+        firstContentTimer = undefined;
+      }
+    };
+    const clearDeadlines = () => {
+      clearFirstContentDeadline();
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = undefined;
       }
       parentSignal?.removeEventListener("abort", onParentAbort);
     };
@@ -144,7 +183,7 @@ export function wrapStreamFnFirstContentTimeout(
         return;
       }
       settled = true;
-      clearDeadline();
+      clearDeadlines();
       output.push({
         type: "error",
         reason: stopReason,
@@ -153,33 +192,45 @@ export function wrapStreamFnFirstContentTimeout(
       output.end();
     };
 
+    // One exit for both deadlines: release the transport, tell the caller,
+    // and end the stream with an ordinary provider error.
+    const expire = (timeoutMs: number, message: string, notify: typeof opts.onTimeout) => {
+      if (parentSignal?.aborted || settled) {
+        clearDeadlines();
+        return;
+      }
+      settled = true;
+      clearDeadlines();
+      const error = new Error(message);
+      transportAbort.abort(error);
+      try {
+        notify?.({ provider: model.provider, model: model.id, timeoutMs, message });
+      } catch {
+        // Diagnostics must not prevent the provider call from being released.
+      }
+      output.push({
+        type: "error",
+        reason: "error",
+        error: buildErrorMessage(error, "error"),
+      });
+      output.end();
+    };
+
+    const armStallDeadline = () => {
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+      }
+      stallTimer = setTimeout(() => expire(stallMs, formatProviderStreamStallMessage(stallMs), opts.onStall), stallMs);
+    };
+
     if (!parentSignal?.aborted) {
       parentSignal?.addEventListener("abort", onParentAbort, { once: true });
-      timer = setTimeout(() => {
-        if (parentSignal?.aborted || settled) {
-          clearDeadline();
-          return;
-        }
-        settled = true;
-        clearDeadline();
-        transportAbort.abort(timeoutError);
-        try {
-          opts.onTimeout?.({
-            provider: model.provider,
-            model: model.id,
-            timeoutMs,
-            message,
-          });
-        } catch {
-          // Diagnostics must not prevent the provider call from being released.
-        }
-        output.push({
-          type: "error",
-          reason: "error",
-          error: buildErrorMessage(timeoutError, "error"),
-        });
-        output.end();
-      }, timeoutMs);
+      if (firstContentMs > 0) {
+        firstContentTimer = setTimeout(
+          () => expire(firstContentMs, formatProviderFirstContentStallMessage(firstContentMs), opts.onTimeout),
+          firstContentMs,
+        );
+      }
     }
 
     void (async () => {
@@ -189,11 +240,19 @@ export function wrapStreamFnFirstContentTimeout(
           if (settled) {
             return;
           }
+          if (!parentSignal?.aborted) {
+            armStallDeadline();
+          }
+          try {
+            opts.onEvent?.();
+          } catch {
+            // A progress observer must never break the stream.
+          }
           if ("partial" in event) {
             latestPartial = event.partial;
           }
           if (isMeaningfulProviderEvent(event)) {
-            clearDeadline();
+            clearFirstContentDeadline();
           }
           if (event.type === "done" && isEmptyProviderResponse(event.message)) {
             finishWithError(new Error(formatEmptyProviderResponseMessage(model.provider)), "error");
@@ -202,7 +261,7 @@ export function wrapStreamFnFirstContentTimeout(
           output.push(event);
           if (event.type === "done" || event.type === "error") {
             settled = true;
-            clearDeadline();
+            clearDeadlines();
             output.end();
             return;
           }
@@ -211,7 +270,7 @@ export function wrapStreamFnFirstContentTimeout(
         if (!settled) {
           const result = await upstream.result();
           settled = true;
-          clearDeadline();
+          clearDeadlines();
           output.end(result);
         }
       } catch (error) {

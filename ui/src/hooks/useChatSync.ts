@@ -376,6 +376,15 @@ export interface UseChatSyncResult {
    * flag is the live signal.
    */
   isCompacting: boolean;
+  /**
+   * The runtime says this chat's turn has made no progress for its stuck
+   * threshold (#778): the thread shows a quiet "looks stuck" line pointing at
+   * Stop. Read from `chat.activity` (the watchdog probe already asks it while a
+   * run is silent, and `chat.reply.stuck` asks it at once), and dropped the
+   * moment any live event for the chat arrives or the run stops. Nothing here
+   * stops the turn.
+   */
+  replyStuck: boolean;
   /** True until the first history fetch for this session resolves. Lets the
    *  Thread drive its open skeleton off the single authoritative loader instead
    *  of a separate seed fetch in SessionContext. */
@@ -652,6 +661,8 @@ interface SessionActivityInfo {
   queuedRunPending?: boolean;
   autoContinuationPending?: AutoContinuationPendingInfo | null;
   status?: string | null;
+  /** The turn has made no progress for the runtime's stuck threshold (#778). */
+  stuck: boolean;
 }
 
 interface AutoContinuationPendingState extends AutoContinuationPendingInfo {
@@ -772,6 +783,7 @@ function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
     queuedRunPending: data.queuedRunPending === true || state === "queued",
     autoContinuationPending,
     status: typeof data.status === "string" ? data.status : null,
+    stuck: Boolean(data.stuck && typeof data.stuck === "object"),
   };
 }
 
@@ -2772,6 +2784,15 @@ export function useChatSync(
     isCompactingRef.current = v;
     _setIsCompacting(v);
   }, []);
+  // The runtime's stuck-turn notice (#778). The ref keeps the per-event clear
+  // below to a comparison: a live delta must not cost a state update.
+  const [replyStuck, _setReplyStuck] = useState(false);
+  const replyStuckRef = useRef(false);
+  const setReplyStuck = useCallback((v: boolean) => {
+    if (replyStuckRef.current === v) return;
+    replyStuckRef.current = v;
+    _setReplyStuck(v);
+  }, []);
   // Streaming state
   const [isRunning, _setIsRunning] = useState(false);
   const isRunningRef = useRef(false);
@@ -2779,9 +2800,12 @@ export function useChatSync(
     const wasRunning = isRunningRef.current;
     isRunningRef.current = v;
     if (v && !wasRunning) runAdoptedAtRef.current = Date.now();
-    if (!v) setIsCompacting(false);
+    if (!v) {
+      setIsCompacting(false);
+      setReplyStuck(false);
+    }
     _setIsRunning(v);
-  }, [setIsCompacting]);
+  }, [setIsCompacting, setReplyStuck]);
   const streamTextRef = useRef("");           // Full target text from runtime
   const displayedTextRef = useRef("");        // Currently displayed (animated) text
   const streamToolsRef = useRef<ActiveTool[]>([]);
@@ -3293,6 +3317,7 @@ export function useChatSync(
       }
       if (!isRunningRef.current) streamGenRef.current += 1;
       setIsRunning(true);
+      setReplyStuck(activity.stuck);
       setStreamingMessage((prev) => prev ?? {
         role: "assistant",
         content: [],
@@ -3328,6 +3353,7 @@ export function useChatSync(
     getActiveAutoContinuationPending,
     markAutoContinuationPending,
     setIsRunning,
+    setReplyStuck,
   ]);
 
   // Cleanup on unmount
@@ -3368,12 +3394,13 @@ export function useChatSync(
     scheduledMutationSyncRef.current = null;
     lastWatchdogActivityProbeAtRef.current = 0;
     loadingOlderRef.current = null;
+    setReplyStuck(false);
     clearAutoContinuationPending("session-change", sessionKey ?? undefined);
     if (activityReconcileTimerRef.current) {
       clearTimeout(activityReconcileTimerRef.current);
       activityReconcileTimerRef.current = null;
     }
-  }, [clearAutoContinuationPending, sessionKey]);
+  }, [clearAutoContinuationPending, sessionKey, setReplyStuck]);
 
   useEffect(() => {
     sendBusyRef.current = false;
@@ -4398,6 +4425,16 @@ export function useChatSync(
       scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "compaction-end", "reset");
       return;
     }
+    // The stuck-turn notice (#778) is the activity snapshot's; these say to
+    // read it now rather than at the watchdog's next probe.
+    if (event.type === "chat.reply.stuck") {
+      scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "reply-stuck");
+      return;
+    }
+    if (event.type === "chat.reply.stuck.cleared") {
+      setReplyStuck(false);
+      return;
+    }
 
     // session_index.updated is a coarse metadata feed, polled every 2.5s. Normal
     // runtime rows arrive through the targeted session.message push and must not
@@ -4448,7 +4485,7 @@ export function useChatSync(
       }
       return;
     }
-  }, [scheduleActivityReconcile, scheduleMutationReconcile]));
+  }, [scheduleActivityReconcile, scheduleMutationReconcile, setReplyStuck]));
 
   // Runtime reconnection: repair both the lifecycle snapshot and any transcript
   // gap. The transcript request is cursor-bounded, not a recent-window replay.
@@ -4743,6 +4780,8 @@ export function useChatSync(
       // Filter: only events for our session
       if (p.sessionKey !== sessionKey) return;
       lastWsEventRef.current = Date.now();
+      // Any event of the run is progress: a stuck notice goes at once.
+      setReplyStuck(false);
 
       // Debug: log every event for this session
       const evtLabel = p.stream === "lifecycle" || p.stream === "tool"
@@ -5000,6 +5039,7 @@ export function useChatSync(
     resetStreamState,
     scheduleActivityReconcile,
     setIsRunning,
+    setReplyStuck,
     startAnimation,
     syncTranscriptDelta,
   ]);
@@ -5012,6 +5052,7 @@ export function useChatSync(
     return gateway.on("session.tool", (raw: unknown) => {
       const payload = raw as AgentEventPayload;
       if (payload.sessionKey !== sessionKey || payload.stream !== "tool") return;
+      setReplyStuck(false);
       if (!activeRunIdRef.current) {
         bindUnnamedSteerTargetsToRun(payload.runId);
         liveToolFramesRef.current.clear();
@@ -5028,6 +5069,7 @@ export function useChatSync(
     ingestLiveToolEvent,
     sessionKey,
     setIsRunning,
+    setReplyStuck,
   ]);
 
   // Typed transcript appends are already broadcast after persistence by the
@@ -7531,6 +7573,7 @@ export function useChatSync(
     queuedCount,
     isRunning,
     isCompacting,
+    replyStuck,
     isLoadingHistory,
     initialHistoryReady,
     seededFromRevisitCache,

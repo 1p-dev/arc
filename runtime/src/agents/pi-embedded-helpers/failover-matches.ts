@@ -106,7 +106,10 @@ const ERROR_PATTERNS = {
     /\benotfound\b/i,
     /\beai_again\b/i,
     /without sending (?:any )?chunks?/i,
-    /provider response stalled before first content/i,
+    // The embedded runner's two stream deadlines (provider-first-content-timeout.ts):
+    // no content within the first-content deadline, or a started stream silent
+    // for the stall deadline (#778). Both hand the turn to model fallback.
+    /provider response stalled (?:before first content|mid-stream)/i,
     // pi 0.8x guards that turn a mid-stream provider disconnect into an error
     // (0.61.1 completed silently with a truncated message, or via the SDK):
     // "... stream ended before a terminal response event", "... stream ended

@@ -37,6 +37,11 @@ disable-model-invocation: true
   and clears the stale entry. There is no boot-time scan; detection happens on
   the session's next turn.
 
+## A reply that stops moving
+
+- **A silent model stream ends on its own.** A provider stream that has started and then sends nothing for five minutes is ended, and the turn moves to the next fallback model, as a first-content stall does. The log line is `provider mid-stream stall`.
+- **The stuck notice.** When a running turn makes no progress at all for five minutes (no model output, no tool starting or finishing; `diagnostics.stuckSessionWarnMs` sets it), its chat shows "This reply looks stuck" with a pointer to Stop, the log gets a `stuck session:` warning, and a `chat.reply.stuck` event is kept in the events store, which survives a restart. The notice goes the moment the turn moves again or ends (`chat.reply.stuck.cleared`). It never stops the turn: only Stop does. A notice that stays up with no fallback after it usually means a tool that never returned.
+
 ## How to read the output
 
 - `distinctInstances > 1` — the runtime restarted while runs were in flight.

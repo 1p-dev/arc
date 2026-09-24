@@ -30,6 +30,8 @@ import {
   emitAgentsUpdated,
   emitChatCompactionEnd,
   emitChatCompactionStart,
+  emitChatReplyStuck,
+  emitChatReplyStuckCleared,
   emitContextConnectionsUpdated,
   emitFlowRunCancelled,
   emitFlowRunUpdated,
@@ -87,6 +89,8 @@ const DOMAIN_EVENT_TYPES = [
   "flow.run.cancelled",
   "chat.compaction.start",
   "chat.compaction.end",
+  "chat.reply.stuck",
+  "chat.reply.stuck.cleared",
 ] as const;
 
 describe("job-scoped publishers", () => {
@@ -367,6 +371,30 @@ describe("chat compaction publishers", () => {
   });
 });
 
+describe("stuck reply publishers (#778)", () => {
+  it("emitChatReplyStuck", () => {
+    emitChatReplyStuck("agent:main:main", { idleMs: 300_000 });
+    expect(only()).toMatchObject({
+      type: "chat.reply.stuck",
+      scopeKey: "chat_reply:agent:main:main",
+      entityType: "chat_reply",
+      entityId: "agent:main:main",
+      payload: { idleMs: 300_000 },
+    });
+  });
+
+  it("emitChatReplyStuckCleared pairs with it on the same scope", () => {
+    emitChatReplyStuckCleared("agent:main:main", { reason: "progress" });
+    expect(only()).toMatchObject({
+      type: "chat.reply.stuck.cleared",
+      scopeKey: "chat_reply:agent:main:main",
+      entityType: "chat_reply",
+      entityId: "agent:main:main",
+      payload: { reason: "progress" },
+    });
+  });
+});
+
 describe("catalogue publishers", () => {
   it("emitMemorySystemsUpdated keys the row by slug under a shared scope", () => {
     emitMemorySystemsUpdated("engram", { action: "create" });
@@ -508,6 +536,8 @@ describe("every publisher's common contract", () => {
     emitFlowRunCancelled("r", "w");
     emitChatCompactionStart("agent:main:main");
     emitChatCompactionEnd("agent:main:main");
+    emitChatReplyStuck("agent:main:main");
+    emitChatReplyStuckCleared("agent:main:main");
 
     const emitted = bus.published.map((event) => String(event.type));
     expect(emitted).toHaveLength(DOMAIN_EVENT_TYPES.length);

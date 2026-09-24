@@ -1,14 +1,17 @@
 import { loadConfig } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
+import { getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { emitDiagnosticEvent } from "../infra/diagnostic-events.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import {
   diagnosticSessionStates,
+  findDiagnosticSessionState,
   getDiagnosticSessionState,
   getDiagnosticSessionStateCountForTest as getDiagnosticSessionStateCountForTestImpl,
   pruneDiagnosticSessionStates,
   resetDiagnosticSessionStateForTest,
   type SessionRef,
+  type SessionState,
   type SessionStateValue,
 } from "./diagnostic-session-state.js";
 import { createSubsystemLogger } from "./subsystem.js";
@@ -23,7 +26,22 @@ const webhookStats = {
 };
 
 let lastActivityAt = 0;
-const DEFAULT_STUCK_SESSION_WARN_MS = 120_000;
+/**
+ * How long a turn may make no progress before its chat is told it looks stuck
+ * (#778). Progress is any event of the run -- a provider event, thinking
+ * included, a tool starting or finishing, a lifecycle step -- so this measures
+ * silence, not the length of the turn.
+ *
+ * Five minutes, the top of the operator's three-to-five range, for two
+ * reasons. The automatic recoveries come first: a provider that never answers
+ * is cut at three minutes (the first-content deadline) and one that goes
+ * silent mid-stream at five (`PROVIDER_STREAM_STALL_TIMEOUT_MS`), and either
+ * hands the turn to fallback, which is progress; the notice is for what
+ * nothing else recovers, such as a tool that never returns. And quiet but
+ * healthy work is common -- a long command, a wait on a helper chat -- so a
+ * shorter threshold would show the notice on turns that were fine.
+ */
+export const DEFAULT_STUCK_SESSION_WARN_MS = 5 * 60_000;
 const MIN_STUCK_SESSION_WARN_MS = 1_000;
 const MAX_STUCK_SESSION_WARN_MS = 24 * 60 * 60 * 1000;
 let commandPollBackoffRuntimePromise: Promise<typeof import("../agents/command-poll-backoff.runtime.js")> | null = null;
@@ -193,6 +211,8 @@ export function logSessionStateChange(
   const prevState = state.state;
   state.state = params.state;
   state.lastActivity = Date.now();
+  // A new attempt starting is progress; the run ending takes the notice with it.
+  clearStuckNotice(state, params.state === "processing" ? "progress" : "ended", state.lastActivity);
   if (params.state === "idle") {
     state.queueDepth = Math.max(0, state.queueDepth - 1);
   }
@@ -215,12 +235,23 @@ export function logSessionStateChange(
   markActivity();
 }
 
+/**
+ * A turn has made no progress for the stuck threshold (#778). Said once per
+ * stall: the warning goes to the log, and the `session.stuck` event reaches the
+ * gateway, which records it in the durable domain event outbox and tells the
+ * chat to show its "this reply looks stuck" notice
+ * (`gateway/stuck-reply-events.ts`). Nothing here stops the turn; only the
+ * person pressing Stop does.
+ */
 export function logSessionStuck(params: SessionRef & { state: SessionStateValue; ageMs: number }) {
   const state = getDiagnosticSessionState(params);
+  const now = Date.now();
+  state.stuckNoticeAt = now;
   diag.warn(
     `stuck session: sessionId=${state.sessionId ?? "unknown"} sessionKey=${
       state.sessionKey ?? "unknown"
-    } state=${params.state} age=${Math.round(params.ageMs / 1000)}s queueDepth=${state.queueDepth}`,
+    } state=${params.state} age=${Math.round(params.ageMs / 1000)}s queueDepth=${state.queueDepth} ` +
+      `(no progress; the chat shows a stuck notice, the turn keeps running until Stop)`,
   );
   emitDiagnosticEvent({
     type: "session.stuck",
@@ -231,6 +262,51 @@ export function logSessionStuck(params: SessionRef & { state: SessionStateValue;
     queueDepth: state.queueDepth,
   });
   markActivity();
+}
+
+function clearStuckNotice(state: SessionState, reason: "progress" | "ended", now: number): void {
+  const noticeAt = state.stuckNoticeAt;
+  if (noticeAt === undefined) {
+    return;
+  }
+  state.stuckNoticeAt = undefined;
+  diag.info(
+    `stuck session cleared: sessionId=${state.sessionId ?? "unknown"} sessionKey=${
+      state.sessionKey ?? "unknown"
+    } reason=${reason} noticeFor=${Math.round((now - noticeAt) / 1000)}s`,
+  );
+  emitDiagnosticEvent({
+    type: "session.stuck.cleared",
+    sessionId: state.sessionId,
+    sessionKey: state.sessionKey,
+    reason,
+    noticeAt,
+  });
+}
+
+/**
+ * The run for this session did something: a provider event, a tool step, a
+ * lifecycle step. Keeps the stuck threshold measuring silence rather than turn
+ * length, and takes down a stuck notice the moment the turn moves again. One
+ * map lookup, so it can sit on the per-event path.
+ */
+export function noteDiagnosticSessionProgress(ref: SessionRef): void {
+  const state = findDiagnosticSessionState(ref);
+  if (!state) {
+    return;
+  }
+  const now = Date.now();
+  state.lastActivity = now;
+  clearStuckNotice(state, "progress", now);
+}
+
+/** The stuck notice currently standing for this chat, for its activity snapshot. */
+export function getStuckTurnNotice(sessionKey: string): { noticeAt: number; lastProgressAt: number } | null {
+  const state = findDiagnosticSessionState({ sessionKey });
+  if (!state || state.state !== "processing" || state.stuckNoticeAt === undefined) {
+    return null;
+  }
+  return { noticeAt: state.stuckNoticeAt, lastProgressAt: state.lastActivity };
 }
 
 export function logLaneEnqueue(lane: string, queueSize: number) {
@@ -315,21 +391,21 @@ export function logActiveRuns() {
 }
 
 let heartbeatInterval: NodeJS.Timeout | null = null;
+let stopProgressListener: (() => void) | null = null;
 
 export function startDiagnosticHeartbeat(config?: EasyConfig) {
   if (heartbeatInterval) {
     return;
   }
-  const runHeartbeat = () => {
-    let heartbeatConfig = config;
-    if (!heartbeatConfig) {
-      try {
-        heartbeatConfig = loadConfig();
-      } catch {
-        heartbeatConfig = undefined;
-      }
+  // Every agent event is progress for its session: tool steps and lifecycle
+  // steps here, provider events through the stream wrapper's own hook.
+  stopProgressListener = onAgentEvent((evt) => {
+    const sessionKey = evt.sessionKey ?? getAgentRunContext(evt.runId)?.sessionKey;
+    if (sessionKey) {
+      noteDiagnosticSessionProgress({ sessionKey });
     }
-    const stuckSessionWarnMs = resolveStuckSessionWarnMs(heartbeatConfig);
+  });
+  const runHeartbeat = () => {
     const now = Date.now();
     pruneDiagnosticSessionStates(now, true);
     const activeCount = Array.from(diagnosticSessionStates.values()).filter((s) => s.state === "processing").length;
@@ -369,9 +445,23 @@ export function startDiagnosticHeartbeat(config?: EasyConfig) {
         diag.debug(`command-poll-backoff prune failed: ${String(err)}`);
       });
 
+    if (activeCount === 0) {
+      return;
+    }
+    // Read only when a turn is running: the heartbeat now runs on every
+    // install (#778), and an idle one has nothing to measure.
+    let heartbeatConfig = config;
+    if (!heartbeatConfig) {
+      try {
+        heartbeatConfig = loadConfig();
+      } catch {
+        heartbeatConfig = undefined;
+      }
+    }
+    const stuckSessionWarnMs = resolveStuckSessionWarnMs(heartbeatConfig);
     for (const [, state] of diagnosticSessionStates) {
       const ageMs = now - state.lastActivity;
-      if (state.state === "processing" && ageMs > stuckSessionWarnMs) {
+      if (state.state === "processing" && ageMs > stuckSessionWarnMs && state.stuckNoticeAt === undefined) {
         logSessionStuck({
           sessionId: state.sessionId,
           sessionKey: state.sessionKey,
@@ -397,6 +487,8 @@ export function stopDiagnosticHeartbeat() {
     clearInterval(heartbeatInterval);
     heartbeatInterval = null;
   }
+  stopProgressListener?.();
+  stopProgressListener = null;
 }
 
 export function getDiagnosticSessionStateCountForTest(): number {

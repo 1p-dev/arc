@@ -29,7 +29,7 @@ vi.mock("../infra/domain-events/publishers.js", () => events);
 vi.mock("./config.js", () => config);
 vi.mock("./credentials.js", () => credentials);
 
-const { createAudioSayTool } = await import("./audio-say-tool.js");
+const { createAudioSayTool, isAudioSaySpokenResult } = await import("./audio-say-tool.js");
 
 type Result = { content: Array<{ type: string; text: string }> };
 
@@ -355,45 +355,30 @@ describe("what it writes and what the UI is told", () => {
   });
 });
 
-describe("the same words are spoken once per run (#748)", () => {
-  // A Speak back reply produced dozens of identical clips: the standing
-  // "call audio_say first" line is re-read after every tool result, and each
-  // success has a fresh file name, so no loop guard saw a repeat. The tool is
-  // built per attempt, so its own record is the run's.
+describe("whether a result spoke (#748)", () => {
+  // Speak back stops asking for the clip once audio_say has spoken in a run, so
+  // the predicate has to read what the tool actually returns. A repeat call is
+  // the model's to make and is spoken like any other: there is no guard here.
   async function call(tool: ReturnType<typeof createAudioSayTool>, text: string) {
-    const result = (await tool.execute("audio-test", { text })) as Result;
-    return JSON.parse(result.content[0].text) as Record<string, unknown>;
+    return (await tool.execute("audio-test", { text })) as Result;
   }
 
-  it("answers a repeat of the words already spoken without a second clip", async () => {
+  it("is true for a clip, and every call speaks", async () => {
     const fetchMock = stubFetch();
     const tool = createAudioSayTool({ agentId: "main" });
 
-    expect(await call(tool, "Your meeting is at three.")).toMatchObject({ provider: "elevenlabs" });
-    const repeat = await call(tool, "  your meeting is at three.  ");
-
-    expect(repeat).toMatchObject({ error: "already_spoken" });
-    expect(textFromUnknown(repeat.message)).toContain("do not call audio_say again");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(files.writeWorkspaceFileFromBuffer).toHaveBeenCalledTimes(1);
+    expect(isAudioSaySpokenResult(await call(tool, "Your meeting is at three."))).toBe(true);
+    expect(isAudioSaySpokenResult(await call(tool, "Your meeting is at three."))).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("still speaks different words in the same run, and the same words in the next run", async () => {
-    const fetchMock = stubFetch();
-    const tool = createAudioSayTool({ agentId: "main" });
-
-    await call(tool, "First.");
-    expect(await call(tool, "Second.")).toMatchObject({ provider: "elevenlabs" });
-    expect(await call(createAudioSayTool({ agentId: "main" }), "First.")).toMatchObject({ provider: "elevenlabs" });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it("lets a failed attempt at the same words be retried", async () => {
+  it("is false for a failure and for no result at all", async () => {
     stubFetch(Buffer.from("nope"), { status: 500 });
     const tool = createAudioSayTool({ agentId: "main" });
-    expect(await call(tool, "Hello.")).toMatchObject({ error: "tts_failed" });
 
-    stubFetch();
-    expect(await call(tool, "Hello.")).toMatchObject({ provider: "elevenlabs" });
+    expect(isAudioSaySpokenResult(await call(tool, "Hello."))).toBe(false);
+    expect(isAudioSaySpokenResult(await call(tool, "   "))).toBe(false);
+    expect(isAudioSaySpokenResult(undefined)).toBe(false);
+    expect(isAudioSaySpokenResult({ content: [{ type: "text", text: "not json" }] })).toBe(false);
   });
 });

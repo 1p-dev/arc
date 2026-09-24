@@ -13273,7 +13273,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "diagnostics.stuckSessionWarnMs": {
       label: "Stuck Session Warning Threshold (ms)",
-      help: "Age threshold in milliseconds for emitting stuck-session warnings while a session remains in processing state. Increase for long multi-tool turns to reduce false positives; decrease for faster hang detection.",
+      help: "Milliseconds a running turn may go without progress (any provider, tool or lifecycle event) before it counts as stuck: the gateway logs a stuck-session warning and the chat shows a notice pointing at Stop. Default 300000 (5 minutes). Runs whether or not diagnostics are enabled, and never stops the turn.",
       tags: ["observability", "storage"],
     },
     "diagnostics.otel.enabled": {
