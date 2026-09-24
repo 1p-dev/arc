@@ -1,0 +1,240 @@
+/** @vitest-environment jsdom */
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PROVIDER_FAMILIES, resolveProviderFamily } from "@/components/modelProviders";
+import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
+import { providerLogoSrc } from "@/lib/providerConnectCards";
+import { MENU_LOGO_PLATES, PROVIDER_LOGOS } from "@/lib/providerLogos";
+import { parseJsonc } from "@/test/helpers/models";
+import { KNOWN_PROVIDERS } from "../../../runtime/src/agents/providers/known-providers";
+
+/**
+ * Every provider the UI can show has its own logo, and every logo is square.
+ *
+ * The providers come from where they are declared: the curated catalogue's
+ * index, the KNOWN_PROVIDERS connect cards, the model families, the provider
+ * plugins' manifests and the hand-written cards on the setup screen. A
+ * provider added to any of them without a logo fails here. Square matters
+ * because each surface trims, rounds and rings the image itself.
+ */
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const PUBLIC_DIR = join(REPO_ROOT, "ui/public");
+const LOGO_DIR = join(PUBLIC_DIR, "provider-logos");
+
+/** Providers that show initials on purpose. */
+const NO_LOGO: Record<string, string> = {
+  "copilot-proxy": "the operator's own local proxy, with no brand of its own",
+  "easy-dev-fake": "a development fixture",
+};
+
+function curatedProviders(): string[] {
+  const index = parseJsonc(readFileSync(join(REPO_ROOT, "runtime/src/catalog/models/index.jsonc"), "utf8")) as {
+    providers: string[];
+  };
+  return index.providers;
+}
+
+function pluginProviders(): string[] {
+  const extensions = join(REPO_ROOT, "runtime/extensions");
+  return readdirSync(extensions).flatMap((name) => {
+    const manifest = join(extensions, name, "openclaw.plugin.json");
+    if (!existsSync(manifest)) return [];
+    const { providers } = JSON.parse(readFileSync(manifest, "utf8")) as { providers?: string[] };
+    return providers ?? [];
+  });
+}
+
+/** The side of a square logo file, or a sentence saying why it is not one. */
+function squareSide(file: string): number | string {
+  const bytes = readFileSync(file);
+  if (file.endsWith(".png")) {
+    const signature = "89504e470d0a1a0a";
+    if (bytes.subarray(0, 8).toString("hex") !== signature || bytes.subarray(12, 16).toString("ascii") !== "IHDR") {
+      return "not a PNG";
+    }
+    const width = bytes.readUInt32BE(16);
+    const height = bytes.readUInt32BE(20);
+    return width === height ? width : `${width}x${height}`;
+  }
+  if (file.endsWith(".svg")) {
+    const root = /<svg\b[^>]*>/u.exec(bytes.toString("utf8"))?.[0];
+    if (!root) return "no <svg> root";
+    const viewBox = /\sviewBox="([^"]*)"/u.exec(root)?.[1]?.trim().split(/[\s,]+/u).map(Number);
+    if (!viewBox || viewBox.length !== 4) return "no viewBox";
+    const [, , width, height] = viewBox;
+    if (width !== height) return `viewBox ${width}x${height}`;
+    const w = /\swidth="([^"]*)"/u.exec(root)?.[1];
+    const h = /\sheight="([^"]*)"/u.exec(root)?.[1];
+    if (w !== h) return `width ${w} and height ${h}`;
+    return width;
+  }
+  return "neither SVG nor PNG";
+}
+
+/** Where a logo path points on disk. */
+const onDisk = (src: string) => join(PUBLIC_DIR, src);
+
+describe("every provider has a logo", () => {
+  it.each(curatedProviders())("curated provider %s", (provider) => {
+    const logo = PROVIDER_LOGOS[provider];
+    expect(logo, `${provider} is curated but has no entry in PROVIDER_LOGOS`).toBeDefined();
+    expect(existsSync(onDisk(logo.src)), `${logo.src} does not exist`).toBe(true);
+  });
+
+  it.each(pluginProviders().filter((id) => !(id in NO_LOGO)))("plugin provider %s", (provider) => {
+    expect(PROVIDER_LOGOS[provider], `${provider} has a plugin but no entry in PROVIDER_LOGOS`).toBeDefined();
+  });
+
+  it.each(Object.values(KNOWN_PROVIDERS).filter((known) => known.card).map((known) => [known.id, known.card?.logo]))(
+    "connect card %s names its provider's logo",
+    (provider, logo) => {
+      expect(logo, `${provider}'s card names no logo`).toBeDefined();
+      expect(providerLogoSrc(logo as string)).toBe(PROVIDER_LOGOS[provider]?.src);
+    },
+  );
+
+  it.each(PROVIDER_FAMILIES.filter((family) => !(family.id in NO_LOGO)).map((family) => [family.id, family]))(
+    "model family %s shows its providers' logo",
+    (_id, family) => {
+      expect(family.logo, `family ${family.id} has no logo`).toBeDefined();
+      for (const provider of family.providers) {
+        expect(PROVIDER_LOGOS[provider]?.src, `${provider} in family ${family.id}`).toBe(family.logo);
+      }
+    },
+  );
+});
+
+describe("every logo file is square", () => {
+  const referenced = [...new Set(Object.values(PROVIDER_LOGOS).map((logo) => logo.src))];
+
+  it.each(referenced)("%s", (src) => {
+    expect(existsSync(onDisk(src)), `${src} does not exist`).toBe(true);
+    const side = squareSide(onDisk(src));
+    expect(typeof side, `${src}: ${side}`).toBe("number");
+  });
+
+  it("names every file under /provider-logos/, so none is left unused", () => {
+    const files = readdirSync(LOGO_DIR).map((name) => `/provider-logos/${name}`);
+    expect(files.filter((src) => !referenced.includes(src))).toEqual([]);
+  });
+
+  it("keeps a raster logo at 256 pixels or more", () => {
+    const small = readdirSync(LOGO_DIR)
+      .filter((name) => name.endsWith(".png"))
+      .filter((name) => (squareSide(join(LOGO_DIR, name)) as number) < 256);
+    expect(small).toEqual([]);
+  });
+});
+
+/**
+ * The marks that vanish on the dark theme's bare rows (the chat model menu
+ * draws a family's logo with no plate), found on the contact sheet of
+ * 2026-09-24. Each family showing one gets a white plate. A new dark mark
+ * goes here and in MENU_LOGO_PLATES together.
+ */
+const DARK_MARKS = [
+  "chutes",
+  "github-copilot",
+  "openai",
+  "openai-codex",
+  "opencode",
+  "opencode-go",
+  "sglang",
+  "synthetic",
+  "venice",
+  "vercel-ai-gateway",
+];
+
+describe("a dark mark on a bare row", () => {
+  const whitePlated = Object.entries(MENU_LOGO_PLATES)
+    .filter(([, plate]) => plate === "bg-white")
+    .map(([family]) => family)
+    .sort();
+
+  it("gets a white plate in the chat model menu, for exactly the listed marks", () => {
+    expect(whitePlated).toEqual(DARK_MARKS);
+  });
+
+  it.each(DARK_MARKS)("%s's family shows a logo, so its plate is drawn", (id) => {
+    expect(resolveProviderFamily(id).logo).toBeDefined();
+  });
+
+  it("is plated wherever a family shows one of those files", () => {
+    const darkFiles = new Set(DARK_MARKS.map((id) => resolveProviderFamily(id).logo));
+    // The menu groups a model's provider id (never a setup card's id) into its family.
+    const providers = [...curatedProviders(), ...pluginProviders()];
+    const families = [...PROVIDER_FAMILIES, ...providers.map(resolveProviderFamily)];
+    const unplated = families.filter((family) => darkFiles.has(family.logo) && !MENU_LOGO_PLATES[family.id]);
+    expect(unplated.map((family) => family.id)).toEqual([]);
+  });
+});
+
+const mocks = vi.hoisted(() => ({ request: vi.fn() }));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => ({ request: mocks.request, httpBaseUrl: "https://gateway.example.test", token: "test-token" }),
+  useGatewayStatus: () => ({ status: "connected" }),
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    scope: { kind: "project", projectId: "test-project" },
+    scopeProjectId: "test-project",
+    requireProjectId: () => "test-project",
+    lastProjectId: "test-project",
+    selectedProjectId: "test-project",
+  }),
+}));
+
+/** The providers.available rows for the real connect cards, as the gateway sends them. */
+const cardRows = Object.values(KNOWN_PROVIDERS)
+  .filter((known) => known.card)
+  .map((known) => ({ id: known.id, label: known.displayName, baseUrl: known.baseUrl, card: known.card }));
+
+beforeEach(() => {
+  mocks.request.mockReset();
+  mocks.request.mockImplementation(async (method: string) => {
+    if (method === "providers.available") return { ok: true, payload: { providers: cardRows } };
+    throw new Error(`Unexpected request: ${method}`);
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+/** Each card on screen, by id, with the logo it draws (or null when it draws initials). */
+function shownCards(): Array<[string, string | null]> {
+  return [...document.querySelectorAll<HTMLElement>("[data-provider-card]")]
+    .map((card) => [card.dataset.providerCard ?? "", card.querySelector("img")?.getAttribute("src") ?? null] as [string, string | null])
+    .filter(([id]) => id !== "__custom");
+}
+
+describe("the setup screen's cards", () => {
+  it("draw a logo on every card, on both lists", async () => {
+    render(<ProviderSetupScreen embedded recheck={() => {}} />);
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
+    const first = shownCards();
+    fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
+    // The generic cards arrive with the connectable list, so the second list
+    // holds every card-bearing provider as well as the hand-written API cards.
+    await waitFor(() =>
+      expect(shownCards().map(([id]) => id)).toEqual(expect.arrayContaining(cardRows.map((row) => row.id))),
+    );
+    const more = shownCards();
+
+    expect(first.length).toBeGreaterThan(0);
+    for (const [id, src] of [...first, ...more]) {
+      expect(src, `the ${id} card draws initials`).not.toBeNull();
+      expect(existsSync(onDisk(src as string)), `the ${id} card's ${src} does not exist`).toBe(true);
+    }
+  });
+});

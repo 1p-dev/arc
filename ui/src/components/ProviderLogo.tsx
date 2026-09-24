@@ -1,30 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-
-const PROVIDER_LOGOS: Record<string, { src: string; backgroundClassName?: string }> = {
-  anthropic: { src: "/claude-logo.png" },
-  "anthropic-api": { src: "/claude-logo.png" },
-  "claude-code": { src: "/claude-logo.png" },
-  codex: { src: "/chatgpt-logo.png" },
-  openai: { src: "/chatgpt-logo.png" },
-  "openai-api": { src: "/chatgpt-logo.png" },
-  "openai-codex": { src: "/chatgpt-logo.png" },
-  gemini: { src: "/google-logo.png" },
-  google: { src: "/google-logo.png" },
-  "google-api": { src: "/google-logo.png" },
-  "google-vertex": { src: "/google-logo.png" },
-  ollama: { src: "/ollama-logo.png" },
-  "cloud-ollama": { src: "/ollama-logo.png" },
-  xai: { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" },
-  "xai-api": { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" },
-  zai: { src: "/zai-logo.svg" },
-  "z-ai": { src: "/zai-logo.svg" },
-  fal: { src: "/fal-logo.svg" },
-  kimi: { src: "/kimi-logo.svg" },
-  "kimi-code": { src: "/kimi-logo.svg" },
-  "kimi-coding": { src: "/kimi-logo.svg" },
-  moonshot: { src: "/kimi-logo.svg" },
-};
+import { PROVIDER_LOGOS, type ProviderLogoAsset } from "@/lib/providerLogos";
 
 function providerInitials(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || "?";
@@ -47,7 +23,7 @@ export function ProviderLogo({
   fallback?: ReactNode;
   fallbackClassName?: string;
 }) {
-  const logo: { src: string; backgroundClassName?: string } | undefined = src
+  const logo: ProviderLogoAsset | undefined = src
     ? { src }
     : providerId
       ? PROVIDER_LOGOS[providerId]

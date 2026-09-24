@@ -12,6 +12,8 @@
  * pickers share one set; this module only decides display + grouping.
  */
 
+import { PROVIDER_LOGOS } from "@/lib/providerLogos";
+
 /** A display family collapses one or more raw provider ids under a single
  *  operator-facing label + brand logo (e.g. `openai` and `openai-codex` both
  *  show as "ChatGPT"; the Google variants all show as "Gemini"). */
@@ -45,31 +47,31 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // Xiaomi MiMo is two families for the same reason: the Token Plan
   // (`xiaomi-token-plan`, monthly Credits) and the pay-as-you-go API
   // (`xiaomi`, per token) take separate keys and serve the same model ids.
-  { id: "xiaomi-token-plan", label: "Xiaomi MiMo Token Plan", providers: ["xiaomi-token-plan"] },
-  { id: "xiaomi", label: "Xiaomi MiMo API", providers: ["xiaomi"] },
+  { id: "xiaomi-token-plan", label: "Xiaomi MiMo Token Plan", providers: ["xiaomi-token-plan"], logo: "/provider-logos/xiaomi.png" },
+  { id: "xiaomi", label: "Xiaomi MiMo API", providers: ["xiaomi"], logo: "/provider-logos/xiaomi.png" },
   // Alibaba Model Studio likewise: the Coding Plan (`modelstudio`, request
   // quota) and pay as you go (`modelstudio-api`, per token) take separate keys.
-  { id: "modelstudio", label: "Model Studio Coding Plan", providers: ["modelstudio"] },
-  { id: "modelstudio-api", label: "Model Studio API", providers: ["modelstudio-api"] },
-  { id: "volcengine-plan", label: "Volcengine Coding Plan", providers: ["volcengine-plan"] },
+  { id: "modelstudio", label: "Model Studio Coding Plan", providers: ["modelstudio"], logo: "/provider-logos/modelstudio.svg" },
+  { id: "modelstudio-api", label: "Model Studio API", providers: ["modelstudio-api"], logo: "/provider-logos/modelstudio.svg" },
+  { id: "volcengine-plan", label: "Volcengine Coding Plan", providers: ["volcengine-plan"], logo: "/provider-logos/volcengine.svg" },
   // MiniMax likewise: the Token Plan (`minimax-portal`, a Subscription Key or
   // sign-in) and pay as you go (`minimax`, per token) take separate keys.
-  { id: "minimax-portal", label: "MiniMax Token Plan", providers: ["minimax-portal"] },
-  { id: "minimax", label: "MiniMax API", providers: ["minimax"] },
-  { id: "qianfan-token-plan", label: "Qianfan Token Plan", providers: ["qianfan-token-plan"] },
+  { id: "minimax-portal", label: "MiniMax Token Plan", providers: ["minimax-portal"], logo: "/provider-logos/minimax.svg" },
+  { id: "minimax", label: "MiniMax API", providers: ["minimax"], logo: "/provider-logos/minimax.svg" },
+  { id: "qianfan-token-plan", label: "Qianfan Token Plan", providers: ["qianfan-token-plan"], logo: "/provider-logos/qianfan.svg" },
   // OpenCode likewise: Go (`opencode-go`, a subscription with usage limits) and
   // Zen (`opencode`, per token) serve the same model ids on one key.
-  { id: "opencode-go", label: "OpenCode Go", providers: ["opencode-go"] },
-  { id: "opencode", label: "OpenCode Zen", providers: ["opencode"] },
-  { id: "github-copilot", label: "GitHub Copilot", providers: ["github-copilot"] },
+  { id: "opencode-go", label: "OpenCode Go", providers: ["opencode-go"], logo: "/provider-logos/opencode.svg" },
+  { id: "opencode", label: "OpenCode Zen", providers: ["opencode"], logo: "/provider-logos/opencode.svg" },
+  { id: "github-copilot", label: "GitHub Copilot", providers: ["github-copilot"], logo: "/provider-logos/github-copilot.svg" },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
-  { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
-  { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
-  { id: "groq", label: "Groq", providers: ["groq"] },
-  { id: "mistral", label: "Mistral", providers: ["mistral"] },
+  { id: "openrouter", label: "OpenRouter", providers: ["openrouter"], logo: "/provider-logos/openrouter.svg" },
+  { id: "deepseek", label: "DeepSeek", providers: ["deepseek"], logo: "/provider-logos/deepseek.svg" },
+  { id: "groq", label: "Groq", providers: ["groq"], logo: "/provider-logos/groq.svg" },
+  { id: "mistral", label: "Mistral", providers: ["mistral"], logo: "/provider-logos/mistral.svg" },
   // Judgement-only (no chat models): listed for its label; its rows only ever
   // show in a picker that includes non-chat specialists.
-  { id: "typesafe", label: "TypeSafe", providers: ["typesafe"] },
+  { id: "typesafe", label: "TypeSafe", providers: ["typesafe"], logo: "/provider-logos/typesafe.png" },
   // Dev fake-provider (echo models, only present when EASY_DEV_FAKE_PROVIDER=1).
   // Listed here only to give it a friendlier label than the auto-derived
   // "Easy Dev Fake"; the open fallback below would show it regardless.
@@ -94,15 +96,18 @@ export function prettifyProviderId(id: string): string {
 
 /**
  * Resolve any raw provider id to a family. Unknown providers get a synthesized
- * family (prettified label, no logo) so they are NEVER dropped from a picker --
- * this is the open fallback that keeps both pickers showing the same set.
+ * family (prettified label, and the provider's logo when the brand map has
+ * one) so they are NEVER dropped from a picker -- this is the open fallback
+ * that keeps both pickers showing the same set.
  */
 export function resolveProviderFamily(provider: string): ProviderFamily {
+  const logo = PROVIDER_LOGOS[provider]?.src;
   return (
     FAMILY_BY_PROVIDER[provider] ?? {
       id: provider,
       label: prettifyProviderId(provider),
       providers: [provider],
+      ...(logo ? { logo } : {}),
     }
   );
 }
