@@ -31,6 +31,12 @@ function markDismissed(): void {
   }
 }
 
+/** True while this browser has not yet dismissed the announcement, so another
+ *  home-page modal (the model news) can wait its turn instead of stacking. */
+export function isHomeAnnouncementPending(): boolean {
+  return !readDismissed();
+}
+
 export default function HomeAnnouncementModal() {
   // Lazy initialiser — runs once on first render, no flicker.
   const [open, setOpen] = useState(() => !readDismissed());

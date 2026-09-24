@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, Scale, UserX, SlidersHorizontal, Ban, Power } from "lucide-react";
+import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { ASSIST_PILL_CLASS, AssistPromptButton } from "@/site-assist/AssistPrompt";
+import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
@@ -390,14 +390,7 @@ export function ProvidersHeaderActions() {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ProviderHelpVideo className="shrink-0" />
-      <AssistPromptButton
-        prompt="Help me update my model routing. Show me what my agents use now, ask what I want to change, and make the change once I confirm."
-        title="Update model routing with the assistant"
-        icon={<SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
-        className={ASSIST_PILL_CLASS}
-      >
-        Update routing
-      </AssistPromptButton>
+      <UpdateRoutingButton />
     </div>
   );
 }
