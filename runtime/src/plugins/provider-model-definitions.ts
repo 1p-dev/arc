@@ -22,13 +22,6 @@ const MINIMAX_API_COST = { input: 0.3, output: 1.2, cacheRead: 0.03, cacheWrite:
 const MINIMAX_HOSTED_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const MINIMAX_LM_STUDIO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
-const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
-const MISTRAL_DEFAULT_MODEL_ID = "mistral-large-latest";
-const MISTRAL_DEFAULT_MODEL_REF = `mistral/${MISTRAL_DEFAULT_MODEL_ID}`;
-const MISTRAL_DEFAULT_CONTEXT_WINDOW = 262144;
-const MISTRAL_DEFAULT_MAX_TOKENS = 16384;
-const MISTRAL_DEFAULT_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-
 const MODELSTUDIO_CN_BASE_URL = "https://coding.dashscope.aliyuncs.com/v1";
 const MODELSTUDIO_GLOBAL_BASE_URL = "https://coding-intl.dashscope.aliyuncs.com/v1";
 const MODELSTUDIO_DEFAULT_MODEL_ID = "qwen3.5-plus";
@@ -141,18 +134,6 @@ function buildMinimaxApiModelDefinition(modelId: string): ModelDefinitionConfig 
   });
 }
 
-function buildMistralModelDefinition(): ModelDefinitionConfig {
-  return {
-    id: MISTRAL_DEFAULT_MODEL_ID,
-    name: "Mistral Large",
-    reasoning: false,
-    input: ["text", "image"],
-    cost: MISTRAL_DEFAULT_COST,
-    contextWindow: MISTRAL_DEFAULT_CONTEXT_WINDOW,
-    maxTokens: MISTRAL_DEFAULT_MAX_TOKENS,
-  };
-}
-
 function buildModelStudioModelDefinition(params: {
   id: string;
   name?: string;
@@ -202,10 +183,6 @@ export {
   MINIMAX_HOSTED_MODEL_ID,
   MINIMAX_HOSTED_MODEL_REF,
   MINIMAX_LM_STUDIO_COST,
-  MISTRAL_BASE_URL,
-  MISTRAL_DEFAULT_COST,
-  MISTRAL_DEFAULT_MODEL_ID,
-  MISTRAL_DEFAULT_MODEL_REF,
   MODELSTUDIO_CN_BASE_URL,
   MODELSTUDIO_DEFAULT_COST,
   MODELSTUDIO_DEFAULT_MODEL_ID,
@@ -229,7 +206,6 @@ export {
   KILOCODE_DEFAULT_MODEL_ID,
   buildMinimaxApiModelDefinition,
   buildMinimaxModelDefinition,
-  buildMistralModelDefinition,
   buildModelStudioDefaultModelDefinition,
   buildModelStudioModelDefinition,
   resolveZaiBaseUrl,

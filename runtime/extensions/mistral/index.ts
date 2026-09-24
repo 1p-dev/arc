@@ -1,6 +1,7 @@
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
 import { mistralMediaUnderstandingProvider } from "./media-understanding-provider.js";
-import { applyMistralConfig, MISTRAL_DEFAULT_MODEL_REF } from "./onboard.js";
+import { mistralDefaultModelRef } from "./model-definitions.js";
+import { applyMistralConfig } from "./onboard.js";
 import { buildMistralProvider } from "./provider-catalog.js";
 
 const PROVIDER_ID = "mistral";
@@ -21,7 +22,7 @@ export default defineSingleProviderPluginEntry({
         flagName: "--mistral-api-key",
         envVar: "MISTRAL_API_KEY",
         promptMessage: "Enter Mistral API key",
-        defaultModel: MISTRAL_DEFAULT_MODEL_REF,
+        defaultModel: mistralDefaultModelRef,
         applyConfig: (cfg) => applyMistralConfig(cfg),
         wizard: {
           groupLabel: "Mistral AI",

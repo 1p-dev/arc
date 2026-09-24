@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { applyModelDefaults } from "./defaults.js";
 import type { EasyConfig } from "./types.js";
@@ -29,7 +30,7 @@ describe("applyModelDefaults", () => {
     } satisfies EasyConfig;
   }
 
-  function buildMistralProviderConfig(overrides?: { modelId?: string; contextWindow?: number; maxTokens?: number }) {
+  function buildMistralProviderConfig(overrides: { modelId: string; contextWindow: number; maxTokens: number }) {
     return {
       models: {
         providers: {
@@ -39,13 +40,13 @@ describe("applyModelDefaults", () => {
             api: "openai-completions",
             models: [
               {
-                id: overrides?.modelId ?? "mistral-large-latest",
+                id: overrides.modelId,
                 name: "Mistral",
                 reasoning: false,
                 input: ["text", "image"],
                 cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-                contextWindow: overrides?.contextWindow ?? 262_144,
-                maxTokens: overrides?.maxTokens ?? 262_144,
+                contextWindow: overrides.contextWindow,
+                maxTokens: overrides.maxTokens,
               },
             ],
           },
@@ -128,14 +129,37 @@ describe("applyModelDefaults", () => {
     expect(model?.maxTokens).toBe(32768);
   });
 
-  it("normalizes stale mistral maxTokens that matched the full context window", () => {
-    const cfg = buildMistralProviderConfig();
+  it("gives a stale mistral row whose output cap matched its window the catalogue row's output budget", () => {
+    // Mistral bounds prompt plus max_tokens by the window, so a cap equal to
+    // the window fails on any real prompt. The row is found by its id or by
+    // any other id it answers to (a `-latest` alias).
+    const { id, row } = realCatalogue.recommended("mistral");
+    const window = row.contextWindow ?? 0;
+    expect(row.maxTokens).toBeLessThan(window);
+    for (const modelId of [id, ...(row.otherIds ?? [])]) {
+      const next = applyModelDefaults(
+        buildMistralProviderConfig({ modelId, contextWindow: window, maxTokens: window }),
+      );
+      const model = next.models?.providers?.mistral?.models?.[0];
+      expect(model?.contextWindow, modelId).toBe(window);
+      expect(model?.maxTokens, modelId).toBe(row.maxTokens);
+    }
+  });
 
-    const next = applyModelDefaults(cfg);
-    const model = next.models?.providers?.mistral?.models?.[0];
+  it("gives a stale mistral row the catalogue does not name the default output cap", () => {
+    const next = applyModelDefaults(
+      buildMistralProviderConfig({ modelId: "easy-uncatalogued-model", contextWindow: 262_144, maxTokens: 262_144 }),
+    );
+    expect(next.models?.providers?.mistral?.models?.[0]?.maxTokens).toBe(8192);
+  });
 
-    expect(model?.contextWindow).toBe(262144);
-    expect(model?.maxTokens).toBe(16384);
+  it("leaves a mistral output cap below the window alone", () => {
+    const { id, row } = realCatalogue.recommended("mistral");
+    const window = row.contextWindow ?? 0;
+    const next = applyModelDefaults(
+      buildMistralProviderConfig({ modelId: id, contextWindow: window, maxTokens: 4096 }),
+    );
+    expect(next.models?.providers?.mistral?.models?.[0]?.maxTokens).toBe(4096);
   });
 
   it("defaults anthropic provider and model api to anthropic-messages", () => {

@@ -4,7 +4,6 @@ import path from "node:path";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { applyMinimaxApiConfig, applyMinimaxApiProviderConfig } from "../../extensions/minimax/onboard.js";
-import { buildMistralModelDefinition as buildBundledMistralModelDefinition } from "../../extensions/mistral/model-definitions.js";
 import { applyMistralConfig, applyMistralProviderConfig } from "../../extensions/mistral/onboard.js";
 import { applyOpencodeGoConfig, applyOpencodeGoProviderConfig } from "../../extensions/opencode-go/onboard.js";
 import { applyOpencodeZenConfig, applyOpencodeZenProviderConfig } from "../../extensions/opencode/onboard.js";
@@ -16,6 +15,7 @@ import {
 } from "../../extensions/synthetic/onboard.js";
 import { applyXaiConfig, applyXaiProviderConfig, XAI_DEFAULT_MODEL_REF } from "../../extensions/xai/onboard.js";
 import { applyZaiConfig, applyZaiProviderConfig, ZAI_DEFAULT_MODEL_REF } from "../../extensions/zai/onboard.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { SYNTHETIC_DEFAULT_MODEL_ID } from "../agents/synthetic-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
@@ -26,12 +26,7 @@ import {
   setMinimaxApiKey,
   writeOAuthCredentials,
 } from "../plugins/provider-auth-storage.js";
-import {
-  MISTRAL_DEFAULT_MODEL_REF,
-  buildMistralModelDefinition as buildCoreMistralModelDefinition,
-  ZAI_CODING_CN_BASE_URL,
-  ZAI_GLOBAL_BASE_URL,
-} from "../plugins/provider-model-definitions.js";
+import { ZAI_CODING_CN_BASE_URL, ZAI_GLOBAL_BASE_URL } from "../plugins/provider-model-definitions.js";
 import { applyLitellmProviderConfig } from "./onboard-auth.config-litellm.js";
 import { createAuthTestLifecycle, readAuthProfilesForAgent, setupAuthTestEnv } from "./test-wizard-helpers.js";
 
@@ -572,18 +567,18 @@ describe("applyXaiProviderConfig", () => {
 });
 
 describe("applyMistralConfig", () => {
-  it("adds Mistral provider with correct settings", () => {
+  it("adds the Mistral connection and makes the catalogue's recommended row the default", () => {
     const cfg = applyMistralConfig({});
     expect(cfg.models?.providers?.mistral).toMatchObject({
       baseUrl: "https://api.mistral.ai/v1",
       api: "openai-completions",
     });
-    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(MISTRAL_DEFAULT_MODEL_REF);
+    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(realCatalogue.recommended("mistral").ref);
   });
 });
 
 describe("applyMistralProviderConfig", () => {
-  it("merges Mistral models and keeps existing provider overrides", () => {
+  it("keeps existing provider overrides and copies no catalogue row into config", () => {
     const cfg = applyMistralProviderConfig(
       createLegacyProviderConfig({
         providerId: "mistral",
@@ -596,21 +591,9 @@ describe("applyMistralProviderConfig", () => {
     expect(cfg.models?.providers?.mistral?.baseUrl).toBe("https://api.mistral.ai/v1");
     expect(cfg.models?.providers?.mistral?.api).toBe("openai-completions");
     expect(cfg.models?.providers?.mistral?.apiKey).toBe("old-key");
-    expect(cfg.models?.providers?.mistral?.models.map((m) => m.id)).toEqual(["custom-model", "mistral-large-latest"]);
-    const mistralDefault = cfg.models?.providers?.mistral?.models.find((model) => model.id === "mistral-large-latest");
-    expect(mistralDefault?.contextWindow).toBe(262144);
-    expect(mistralDefault?.maxTokens).toBe(16384);
-  });
-
-  it("keeps the core and bundled mistral defaults aligned", () => {
-    const bundled = buildBundledMistralModelDefinition();
-    const core = buildCoreMistralModelDefinition();
-
-    expect(core).toMatchObject({
-      id: bundled.id,
-      contextWindow: bundled.contextWindow,
-      maxTokens: bundled.maxTokens,
-    });
+    // The catalogue is Mistral's model source: an inline copy of a row would
+    // win resolution and freeze its price and window against every refresh.
+    expect(cfg.models?.providers?.mistral?.models.map((m) => m.id)).toEqual(["custom-model"]);
   });
 });
 
@@ -639,7 +622,7 @@ describe("provider alias defaults", () => {
       },
       {
         applyConfig: () => applyMistralProviderConfig({}),
-        modelRef: MISTRAL_DEFAULT_MODEL_REF,
+        modelRef: realCatalogue.recommended("mistral").ref,
         alias: "Mistral",
       },
     ] as const;

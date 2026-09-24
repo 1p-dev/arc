@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 108,
+  "revision": 109,
   "news": null,
   "providers": [
     {
@@ -93,6 +93,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "chutes",
       "sha256": "040bab5ab70c2587038550a1b9fa5643c12a47e6230900328ac6f31c45adaab5",
       "url": "chutes.040bab5ab70c2587.json"
+    },
+    {
+      "id": "mistral",
+      "sha256": "1e7dc0fa9059157bca369a71d056cf484a1b5e935fd0b86e3bc18713d3282521",
+      "url": "mistral.1e7dc0fa9059157b.json"
     }
   ]
 }
@@ -3472,6 +3477,320 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "zai-org/GLM-4.7-FP8": "zai-org/GLM-5.2-TEE",
     "zai-org/GLM-5-TEE": "zai-org/GLM-5.2-TEE",
     "moonshotai/Kimi-K2.5-TEE": "moonshotai/Kimi-K3-TEE"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  mistral: `{
+  "provider": "mistral",
+  "models": [
+    {
+      "id": "mistral-medium-3-5",
+      "name": "Mistral Medium 3.5",
+      "otherIds": [
+        "mistral-medium-3",
+        "mistral-medium-latest"
+      ],
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "mistral-tekken-2603",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off",
+        "note": "Thinking is not requested: Mistral returns it in a shape this adapter cannot read yet."
+      },
+      "releasedAt": "2026-04-28",
+      "tokenUsage": "high",
+      "tagline": "Mistral's frontier model for agents and coding",
+      "description": "Mistral Medium 3.5 (28 Apr 2026): Mistral AI's 128B dense frontier model, open weights under a modified MIT licence, with a 256k context, vision and function calling, built for long-horizon agentic and coding work. It can reason (reasoning_effort), which Easy does not request yet."
+    },
+    {
+      "id": "mistral-large-2512",
+      "name": "Mistral Large 3",
+      "otherIds": [
+        "mistral-large-latest"
+      ],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0.5,
+        "output": 1.5,
+        "cacheRead": 0.05,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "mistral-tekken-large-3",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2025-12-02",
+      "tokenUsage": "average",
+      "tagline": "Mistral's open multimodal generalist",
+      "description": "Mistral Large 3 (2 Dec 2025): Mistral AI's 675B open-weight general-purpose multimodal model (Apache 2.0) with a 256k context, vision, function calling and strong multilingual output. No reasoning mode; priced below Medium 3.5."
+    },
+    {
+      "id": "mistral-small-2603",
+      "name": "Mistral Small 4",
+      "otherIds": [
+        "mistral-small-latest"
+      ],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.015,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "mistral-tekken-2603",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off",
+        "note": "Thinking is not requested: Mistral returns it in a shape this adapter cannot read yet."
+      },
+      "releasedAt": "2026-03-16",
+      "tokenUsage": "low",
+      "tagline": "Mistral's efficient multimodal all-rounder",
+      "description": "Mistral Small 4 (16 Mar 2026): Mistral AI's 119B open model (Apache 2.0) that unifies instruct, reasoning and coding, with a 256k context, vision and function calling at a low per-token price. It can reason (reasoning_effort), which Easy does not request yet."
+    },
+    {
+      "id": "ministral-14b-2512",
+      "name": "Ministral 3 14B",
+      "otherIds": [
+        "ministral-14b-latest"
+      ],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0.2,
+        "output": 0.2,
+        "cacheRead": 0.02,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "mistral-tekken-ministral-3",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2025-12-02",
+      "tokenUsage": "low",
+      "tagline": "Mistral's largest small model, text and vision",
+      "description": "Ministral 3 14B (2 Dec 2025): the largest of Mistral AI's open Ministral 3 edge models (Apache 2.0), with a 256k context, vision and function calling."
+    },
+    {
+      "id": "ministral-8b-2512",
+      "name": "Ministral 3 8B",
+      "otherIds": [
+        "ministral-8b-latest"
+      ],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0.15,
+        "output": 0.15,
+        "cacheRead": 0.015,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "mistral-tekken-ministral-3",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2025-12-02",
+      "tokenUsage": "low",
+      "tagline": "Mistral's efficient small model, text and vision",
+      "description": "Ministral 3 8B (2 Dec 2025): Mistral AI's mid-size open Ministral 3 edge model (Apache 2.0), with a 256k context, vision and function calling."
+    },
+    {
+      "id": "ministral-3b-2512",
+      "name": "Ministral 3 3B",
+      "otherIds": [
+        "ministral-3b-latest"
+      ],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0.1,
+        "output": 0.1,
+        "cacheRead": 0.01,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "mistral-tekken-ministral-3",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2025-12-02",
+      "tokenUsage": "low",
+      "tagline": "Mistral's smallest model, text and vision",
+      "description": "Ministral 3 3B (2 Dec 2025): the smallest of Mistral AI's open Ministral 3 edge models (Apache 2.0), with a 256k context, vision and function calling, for light, high-volume work."
+    },
+    {
+      "id": "codestral-2508",
+      "name": "Codestral 25.08",
+      "otherIds": [
+        "codestral-latest"
+      ],
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 131072,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0.3,
+        "output": 0.9,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "mistral-codestral-2508",
+      "capabilities": {
+        "agentic": "limited",
+        "coding": "limited",
+        "vision": "unsupported",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2025-07-30",
+      "tokenUsage": "average",
+      "tagline": "Mistral's low-latency code model",
+      "description": "Codestral 25.08 (30 Jul 2025): Mistral AI's low-latency coding model for high-frequency completion, fill-in-the-middle and code generation, with a 128k context. Text only."
+    }
+  ],
+  "superseded": {
+    "mistral-medium-2508": "mistral-medium-3-5",
+    "mistral-medium-2505": "mistral-medium-3-5",
+    "mistral-medium-2312": "mistral-medium-3-5",
+    "magistral-medium-2509": "mistral-medium-3-5",
+    "magistral-medium-2507": "mistral-medium-3-5",
+    "magistral-medium-2506": "mistral-medium-3-5",
+    "magistral-medium-latest": "mistral-medium-3-5",
+    "devstral-2512": "mistral-medium-3-5",
+    "devstral-medium-2507": "mistral-medium-3-5",
+    "devstral-medium-latest": "mistral-medium-3-5",
+    "devstral-small-2505": "mistral-medium-3-5",
+    "labs-devstral-small-2512": "mistral-medium-3-5",
+    "mistral-large-2411": "mistral-medium-3-5",
+    "pixtral-large-2411": "mistral-medium-3-5",
+    "pixtral-large-latest": "mistral-medium-3-5",
+    "mistral-large-2407": "mistral-large-2512",
+    "mistral-large-2402": "mistral-large-2512",
+    "mistral-small-2506": "mistral-small-2603",
+    "mistral-small-2503": "mistral-small-2603",
+    "mistral-small-2501": "mistral-small-2603",
+    "mistral-small-2409": "mistral-small-2603",
+    "mistral-small-2402": "mistral-small-2603",
+    "magistral-small-2509": "mistral-small-2603",
+    "magistral-small-2507": "mistral-small-2603",
+    "magistral-small-2506": "mistral-small-2603",
+    "magistral-small-latest": "mistral-small-2603",
+    "magistral-small": "mistral-small-2603",
+    "devstral-small-2507": "mistral-small-2603",
+    "mistral-saba-2502": "mistral-small-2603",
+    "open-mixtral-8x22b": "mistral-small-2603",
+    "open-mixtral-8x7b": "mistral-small-2603",
+    "ministral-8b-2410": "ministral-8b-2512",
+    "ministral-3b-2410": "ministral-3b-2512",
+    "pixtral-12b-2409": "ministral-14b-2512",
+    "open-mistral-nemo-2407": "ministral-8b-2512",
+    "open-mistral-7b": "ministral-8b-2512",
+    "labs-mistral-small-creative": "ministral-8b-2512",
+    "codestral-2501": "codestral-2508",
+    "codestral-2405": "codestral-2508",
+    "open-codestral-mamba": "codestral-2508"
   },
   "removed": [],
   "disabled": []

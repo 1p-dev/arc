@@ -414,7 +414,7 @@ describe("onboard (non-interactive): provider auth", () => {
 
       expect(cfg.auth?.profiles?.["mistral:default"]?.provider).toBe("mistral");
       expect(cfg.auth?.profiles?.["mistral:default"]?.mode).toBe("api_key");
-      expect(cfg.agents?.defaults?.model?.primary).toBe("mistral/mistral-large-latest");
+      expect(cfg.agents?.defaults?.model?.primary).toBe(realCatalogue.recommended("mistral").ref);
       await expectApiKeyProfile({
         profileId: "mistral:default",
         provider: "mistral",

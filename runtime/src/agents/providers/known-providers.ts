@@ -224,6 +224,31 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       ],
     },
   },
+  // Mistral (La Plateforme), per-token. curated:true: its models are the
+  // catalogue's mistral rows (catalog/models/mistral.jsonc), registered by the
+  // generic curated gate, so no /models scan runs.
+  mistral: {
+    id: "mistral",
+    displayName: "Mistral",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.mistral.ai/v1",
+    curated: true,
+    envVars: ["MISTRAL_API_KEY"],
+    // Keys are made in Mistral Studio (console.mistral.ai), under API Keys
+    // (https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key).
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed by Mistral",
+      keyPlaceholder: "Mistral API key",
+      keyHelp: {
+        url: "https://console.mistral.ai",
+        linkText: "Open Mistral Studio",
+        hint: "Go to API Keys in the left sidebar, then Create new key.",
+      },
+      docsUrl: "https://mistral.ai/pricing/api/",
+    },
+  },
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",

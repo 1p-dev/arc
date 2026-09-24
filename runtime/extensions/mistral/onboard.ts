@@ -1,24 +1,31 @@
-import { createDefaultModelPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
-import { buildMistralModelDefinition, MISTRAL_BASE_URL, MISTRAL_DEFAULT_MODEL_ID } from "./model-definitions.js";
+import {
+  applyAgentDefaultModelPrimary,
+  applyProviderConfigWithDefaultModels,
+  withAgentModelAliases,
+  type EasyConfig,
+} from "easy/plugin-sdk/provider-onboard";
+import { MISTRAL_BASE_URL, mistralDefaultModelRef } from "./model-definitions.js";
 
-export const MISTRAL_DEFAULT_MODEL_REF = `mistral/${MISTRAL_DEFAULT_MODEL_ID}`;
-
-const mistralPresetAppliers = createDefaultModelPresetAppliers({
-  primaryModelRef: MISTRAL_DEFAULT_MODEL_REF,
-  resolveParams: (_cfg: EasyConfig) => ({
+// Onboarding writes the connection only, never a copy of a catalogue row: an
+// inline config row wins resolution over the catalogue and would freeze its
+// price and window against every refresh (the boot routing check drops such
+// copies). The models come from the catalogue through the curated registry.
+export function applyMistralProviderConfig(cfg: EasyConfig): EasyConfig {
+  const modelRef = mistralDefaultModelRef();
+  return applyProviderConfigWithDefaultModels(cfg, {
+    agentModels: modelRef
+      ? withAgentModelAliases(cfg.agents?.defaults?.models, [{ modelRef, alias: "Mistral" }])
+      : { ...cfg.agents?.defaults?.models },
     providerId: "mistral",
     api: "openai-completions",
     baseUrl: MISTRAL_BASE_URL,
-    defaultModel: buildMistralModelDefinition(),
-    defaultModelId: MISTRAL_DEFAULT_MODEL_ID,
-    aliases: [{ modelRef: MISTRAL_DEFAULT_MODEL_REF, alias: "Mistral" }],
-  }),
-});
-
-export function applyMistralProviderConfig(cfg: EasyConfig): EasyConfig {
-  return mistralPresetAppliers.applyProviderConfig(cfg);
+    defaultModels: [],
+  });
 }
 
+/** The connection, plus the catalogue's recommended Mistral model as the agent default. */
 export function applyMistralConfig(cfg: EasyConfig): EasyConfig {
-  return mistralPresetAppliers.applyConfig(cfg);
+  const next = applyMistralProviderConfig(cfg);
+  const modelRef = mistralDefaultModelRef();
+  return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

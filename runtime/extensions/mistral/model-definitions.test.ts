@@ -1,53 +1,46 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildMistralCatalogModels,
-  buildMistralModelDefinition,
-  MISTRAL_DEFAULT_CONTEXT_WINDOW,
-  MISTRAL_DEFAULT_COST,
-  MISTRAL_DEFAULT_MAX_TOKENS,
-  MISTRAL_DEFAULT_MODEL_ID,
-} from "./model-definitions.js";
+import { curatedRowsForProvider } from "../../src/catalog/curated-models.js";
+import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
+import { buildMistralCatalogModels, mistralDefaultModelRef } from "./model-definitions.js";
 
+// The catalogue is Mistral's only model source: these pin that the extension
+// projects exactly the catalogue's dispatchable rows, reads them when called,
+// and names no model of its own. No id is written here; the rows come from the
+// catalogue by role.
 describe("mistral model definitions", () => {
-  it("uses current Pi pricing for the bundled default model", () => {
-    expect(buildMistralModelDefinition()).toMatchObject({
-      id: MISTRAL_DEFAULT_MODEL_ID,
-      contextWindow: MISTRAL_DEFAULT_CONTEXT_WINDOW,
-      maxTokens: MISTRAL_DEFAULT_MAX_TOKENS,
-      cost: MISTRAL_DEFAULT_COST,
-    });
-
-    expect(MISTRAL_DEFAULT_COST).toEqual({
-      input: 0.5,
-      output: 1.5,
-      cacheRead: 0,
-      cacheWrite: 0,
-    });
+  it("projects every dispatchable catalogue row, complete enough for pi to dispatch", () => {
+    const models = buildMistralCatalogModels();
+    const dispatchable = curatedRowsForProvider("mistral").filter((row) => row.api && row.cost);
+    expect(models.length).toBeGreaterThan(0);
+    expect(models.map((model) => model.id)).toEqual(dispatchable.map((row) => row.id));
+    for (const model of models) {
+      expect(model.api, model.id).toBe("openai-completions");
+      expect(model.cost, model.id).toEqual({
+        input: expect.any(Number),
+        output: expect.any(Number),
+        cacheRead: expect.any(Number),
+        cacheWrite: expect.any(Number),
+      });
+      // Mistral bounds prompt plus max_tokens by the window, so the output
+      // budget must sit below it.
+      expect(model.maxTokens, model.id).toBeLessThan(model.contextWindow);
+    }
   });
 
-  it("publishes a curated set of current Mistral catalog models", () => {
-    expect(buildMistralCatalogModels()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "codestral-latest",
-          input: ["text"],
-          contextWindow: 256000,
-          maxTokens: 4096,
-        }),
-        expect.objectContaining({
-          id: "magistral-small",
-          reasoning: true,
-          input: ["text"],
-          contextWindow: 128000,
-          maxTokens: 40000,
-        }),
-        expect.objectContaining({
-          id: "pixtral-large-latest",
-          input: ["text", "image"],
-          contextWindow: 128000,
-          maxTokens: 32768,
-        }),
-      ]),
-    );
+  it("defaults to the catalogue's recommended row", () => {
+    const recommended = realCatalogue.recommended("mistral");
+    expect(mistralDefaultModelRef()).toBe(recommended.ref);
+  });
+
+  it("reads the catalogue in hand, and names no model when it has no Mistral row", () => {
+    // The fixture catalogue carries no Mistral file: a value captured at import
+    // or a hard-coded fallback would still answer here.
+    const restore = installFixtureCatalogue();
+    try {
+      expect(buildMistralCatalogModels()).toEqual([]);
+      expect(mistralDefaultModelRef()).toBeUndefined();
+    } finally {
+      restore();
+    }
   });
 });

@@ -21,7 +21,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 108,
+  "revision": 109,
   "news": null,
   "providers": [
     "anthropic",
@@ -40,5 +40,6 @@
     "xiaomi-token-plan",
     "together",
     "chutes",
+    "mistral",
   ],
 }

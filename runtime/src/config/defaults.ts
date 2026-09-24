@@ -1,5 +1,6 @@
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
+import { curatedRowIdForSpelling, curatedRowsForProvider } from "../catalog/curated-models.js";
 import { DEFAULT_AGENT_MAX_CONCURRENT, DEFAULT_SUBAGENT_MAX_CONCURRENT } from "./agent-limits.js";
 import {
   DEFAULT_TALK_PROVIDER,
@@ -40,14 +41,6 @@ const DEFAULT_MODEL_COST: ModelDefinitionConfig["cost"] = {
 };
 const DEFAULT_MODEL_INPUT: ModelDefinitionConfig["input"] = ["text"];
 const DEFAULT_MODEL_MAX_TOKENS = 8192;
-const MISTRAL_SAFE_MAX_TOKENS_BY_MODEL = {
-  "devstral-medium-latest": 32_768,
-  "magistral-small": 40_000,
-  "mistral-large-latest": 16_384,
-  "mistral-medium-2508": 8_192,
-  "mistral-small-latest": 16_384,
-  "pixtral-large-latest": 32_768,
-} as const;
 
 type ModelDefinitionLike = Partial<ModelDefinitionConfig> & Pick<ModelDefinitionConfig, "id" | "name">;
 
@@ -85,10 +78,13 @@ export function resolveNormalizedProviderModelMaxTokens(params: {
     return clamped;
   }
 
-  const safeMaxTokens =
-    MISTRAL_SAFE_MAX_TOKENS_BY_MODEL[params.modelId as keyof typeof MISTRAL_SAFE_MAX_TOKENS_BY_MODEL] ??
-    DEFAULT_MODEL_MAX_TOKENS;
-  return Math.min(safeMaxTokens, params.contextWindow);
+  // Mistral bounds the prompt plus max_tokens by the context window, so a
+  // config row whose output cap equals its window fails on any real prompt.
+  // Such a row takes the catalogue row's output budget, read when asked (an
+  // other id such as a `-latest` alias names its row), else the default.
+  const rowId = curatedRowIdForSpelling("mistral", params.modelId) ?? params.modelId;
+  const row = curatedRowsForProvider("mistral").find((candidate) => candidate.id === rowId);
+  return Math.min(row?.maxTokens ?? DEFAULT_MODEL_MAX_TOKENS, params.contextWindow);
 }
 
 function resolveAnthropicDefaultAuthMode(cfg: EasyConfig): AnthropicAuthDefaultsMode | null {
