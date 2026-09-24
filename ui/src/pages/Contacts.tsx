@@ -792,7 +792,6 @@ function OperatorCardStrip({ contact, onOpen }: { contact: Contact; onOpen: () =
 
 function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => void }) {
   const channels = contact.channels ?? [];
-  const handle = contactHandle(contact);
   const visible = channels.slice(0, 2);
   const more = channels.length - visible.length;
 
@@ -821,7 +820,6 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
           ) : null}
           <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <span data-contact-party={contact.id}>{contact.operatorCard ? "You" : contact.isAgent ? "Agent" : "Person"}</span>
-            {handle ? <ContactHandle handle={handle} /> : null}
           </div>
           {contact.lastSeenAt ? (
             <div
