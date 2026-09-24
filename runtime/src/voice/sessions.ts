@@ -55,6 +55,12 @@ export type VoiceSessionRecord = {
   ttsInstructions?: string;
   ttsSpeed?: number;
   ttsCredentialId?: string;
+  /**
+   * The speech-to-speech model a call runs on when both of its directions are
+   * one provider's (the model catalogue's `realtime-voice` default). The
+   * voice-bot reads it in realtime mode.
+   */
+  realtimeModel?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -75,6 +81,7 @@ export type VoiceSessionStartInput = {
   ttsInstructions?: string;
   ttsSpeed?: number;
   ttsCredentialId?: string;
+  realtimeModel?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -310,6 +317,7 @@ function buildRecord(
     ttsInstructions: cleanString(input.ttsInstructions) ?? existing?.ttsInstructions,
     ttsSpeed: input.ttsSpeed ?? existing?.ttsSpeed,
     ttsCredentialId: cleanString(input.ttsCredentialId) ?? existing?.ttsCredentialId,
+    realtimeModel: cleanString(input.realtimeModel) ?? existing?.realtimeModel,
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
   };
 }

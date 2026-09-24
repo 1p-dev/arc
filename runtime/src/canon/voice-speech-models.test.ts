@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
-import { isNarrationModelAlias, NARRATION_MODEL_ALIAS, OPENAI_REALTIME_VOICE_MODELS } from "./voice-speech-models.js";
+import { isNarrationModelAlias, NARRATION_MODEL_ALIAS, realtimeVoicesFor } from "./voice-speech-models.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
@@ -25,6 +25,7 @@ const reply = (provider: string) => realCatalogue.kindDefault("speech", provider
 const narration = (provider: string) => realCatalogue.kindDefault("speech", provider, "narration");
 const liveTranscription = (provider: string) =>
   realCatalogue.kindDefault("transcription", provider, "realtime-transcription");
+const realtimeModel = (provider: string) => realCatalogue.kindDefault("realtime", provider, "realtime-voice");
 
 describe("the speech defaults", () => {
   it("gives each voice provider a reply model and a narration model in the catalogue", () => {
@@ -42,6 +43,11 @@ describe("the speech defaults", () => {
     for (const provider of ["elevenlabs", "openai"]) {
       expect(liveTranscription(provider).row.realtime, provider).toBe(true);
     }
+  });
+
+  it("names a provider's live-call voices from its realtime row, and none where voices are the account's", () => {
+    expect(realtimeVoicesFor("openai")).toEqual(realtimeModel("openai").row.voices);
+    expect(realtimeVoicesFor("elevenlabs")).toBeUndefined();
   });
 
   it("reads the narration alias whatever its case or padding, and nothing else", () => {
@@ -109,7 +115,7 @@ describe("one owner", () => {
     expect(constant("OPENAI_STT")).toBe(liveTranscription("openai").id);
     // The unified realtime path transcribes the caller with the live transcription model.
     expect(constant("OPENAI_REALTIME_INPUT_TRANSCRIPTION")).toBe(liveTranscription("openai").id);
-    expect(constant("OPENAI_REALTIME")).toBe(OPENAI_REALTIME_VOICE_MODELS.conversation);
+    expect(constant("OPENAI_REALTIME")).toBe(realtimeModel("openai").id);
     // A chained call's server-VAD session takes exactly OpenAI's transcription
     // rows that stream.
     const set = source.match(/^OPENAI_STT_SERVER_VAD = frozenset\(\{([^}]*)\}\)$/m)?.[1];

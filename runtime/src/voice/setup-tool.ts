@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
-import { isNarrationModelAlias } from "../canon/voice-speech-models.js";
+import { isNarrationModelAlias, realtimeVoicesFor } from "../canon/voice-speech-models.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
@@ -57,19 +57,6 @@ function providerDefaults(provider: string): VoiceProviderDefaults | undefined {
       return undefined;
   }
 }
-
-const OPENAI_VOICE_IDS = new Set([
-  "alloy",
-  "ash",
-  "ballad",
-  "coral",
-  "echo",
-  "sage",
-  "shimmer",
-  "verse",
-  "marin",
-  "cedar",
-]);
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -521,7 +508,10 @@ export function createVoiceCredentialSaveTool(
             // OpenAI's built-in IDs are lowercase names. ElevenLabs IDs are
             // opaque and case-sensitive, so never normalise those values.
             const voiceId = provider === "openai" ? rawVoiceId.toLowerCase() : rawVoiceId;
-            if (provider === "openai" && voiceId && !OPENAI_VOICE_IDS.has(voiceId)) {
+            // A provider with built-in voices (OpenAI's live calls run on its
+            // realtime model) takes only the voices that model lists.
+            const builtInVoices = provider ? realtimeVoicesFor(provider) : undefined;
+            if (voiceId && builtInVoices && !builtInVoices.includes(voiceId)) {
               return fail(
                 "invalid_voice",
                 `Unknown OpenAI voice '${voiceId}'. Run list_voices for openai and choose one of the returned IDs.`,

@@ -320,4 +320,39 @@
     "removed": [],
     "disabled": [],
   },
+  // Speech to speech for live calls (a kind block): when both directions of a call are OpenAI, the voice-bot runs the
+  // call on the Realtime API with this model. Read 2026-09-24 from developers.openai.com/api/docs: the model page,
+  // the pricing page, the realtime conversations guide and the Realtime reference.
+  "realtime": {
+    "models": [
+      // "Text tokens ... Input $4.00 Cached input $0.40 Output $16.00", "Audio tokens ... Input $32.00 Cached input
+      // $0.40 Output $64.00", "Image tokens ... Input $5.00 Cached input $0.50" (model page; 32,000-token context,
+      // 4,096 output). The Realtime voices: "Current voice options are alloy, ash, ballad, coral, echo, sage, shimmer,
+      // verse, marin, and cedar" (guide and reference); fable, nova and onyx are speech-only voices. Released with
+      // the Realtime API's general availability on 28 Aug 2025 (changelog; snapshot gpt-realtime-2025-08-28).
+      //
+      // DEPRECATED: "Jan 20, 2027 | gpt-realtime | gpt-realtime-2.1" (deprecations page). gpt-realtime-1.5 is current
+      // at exactly this price; the move to it, with a live call on mai, is agency-agent#820.
+      {
+        "id": "gpt-realtime",
+        "name": "GPT Realtime",
+        "defaultFor": ["realtime-voice"],
+        "voices": ["alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"],
+        "price": {
+          "textInput": 4,
+          "textCachedInput": 0.4,
+          "textOutput": 16,
+          "audioInput": 32,
+          "audioCachedInput": 0.4,
+          "audioOutput": 64,
+          "imageInput": 5,
+        },
+        "releasedAt": "2025-08-28",
+        "tagline": "Speech-to-speech live calls",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
 }

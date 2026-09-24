@@ -12,6 +12,8 @@
  * runner needs `api.runtime.subagent` and is still registered by the plugin.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
+import { bundledCatalogue } from "../../catalog/catalogue-holder.js";
 
 const {
   armVoiceSessionPreparationLease,
@@ -224,6 +226,55 @@ describe("voice.* as core handlers", () => {
     const input = startVoiceSession.mock.calls[0]?.[0];
     expect(input).not.toHaveProperty("llmProvider");
     expect(input).not.toHaveProperty("llmModel");
+  });
+
+  it("starts a call on the catalogue's models, each sent as the catalogue's current id", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    const api = makeApi();
+
+    // One provider for both directions: its live transcription and reply models,
+    // and its realtime model where it has one (ElevenLabs has none).
+    await expect(api.callStart()).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sttModel: realCatalogue.kindDefault("transcription", "elevenlabs", "realtime-transcription").id,
+        ttsModel: realCatalogue.kindDefault("speech", "elevenlabs", "speech").id,
+        realtimeModel: undefined,
+      }),
+    );
+
+    await expect(api.callStart({ sttProvider: "openai", ttsProvider: "openai" })).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        realtimeModel: realCatalogue.kindDefault("realtime", "openai", "realtime-voice").id,
+      }),
+    );
+
+    // A stored model the catalogue superseded speaks on its successor.
+    const speech = bundledCatalogue().providers.find((entry) => entry.id === "elevenlabs")?.kinds?.speech;
+    const [dropped, successor] = Object.entries(speech?.superseded ?? {})[0] ?? [];
+    expect(dropped).toBeDefined();
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsModel: dropped });
+    await expect(api.callStart()).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ ttsModel: successor }));
+  });
+
+  it("refuses to start when the catalogue names no model for the call", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    // The fixture catalogue has no ElevenLabs rows at all.
+    const restore = installFixtureCatalogue();
+    try {
+      await expect(makeApi().callStart()).resolves.toMatchObject({
+        ok: false,
+        error: {
+          code: "voice_session_start_error",
+          message: expect.stringContaining("The model catalogue has no elevenlabs live transcription model"),
+        },
+      });
+    } finally {
+      restore();
+    }
+    expect(startVoiceSession).not.toHaveBeenCalled();
   });
 
   it("rejects a missing matching provider key before registering a call", async () => {

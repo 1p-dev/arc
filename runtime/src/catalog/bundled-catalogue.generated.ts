@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 132,
+  "revision": 133,
   "news": "## More providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue:\\n\\n- MiniMax, pay as you go and the Token Plan\\n- OpenCode Zen and OpenCode Go\\n- Hugging Face, each model pinned to one serving provider\\n- GitHub Copilot, on your Copilot plan\\n- Vercel AI Gateway\\n- The Volcengine Coding Plan and the Qianfan Token Plan\\n- Anthropic on Vertex\\n\\nModels a provider has retired now move to their successor, so a saved choice keeps working.\\n\\nConnect them under Settings, Providers, More providers.",
   "newsHistory": [
     {
@@ -31,8 +31,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "0310cfd71c6e051b97202c97fdc50658ebf318b52f89bdaaa801d48618570515",
-      "url": "openai.0310cfd71c6e051b.json"
+      "sha256": "8ccea8baf9f96b05c64ee2e9caaf3a1738094cc3d4c1fda02279e1ff53276bef",
+      "url": "openai.8ccea8baf9f96b05.json"
     },
     {
       "id": "openai-codex",
@@ -858,6 +858,43 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "perMinute": 0.006
         },
         "tagline": "The original Whisper model"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  },
+  "realtime": {
+    "models": [
+      {
+        "id": "gpt-realtime",
+        "name": "GPT Realtime",
+        "defaultFor": [
+          "realtime-voice"
+        ],
+        "voices": [
+          "alloy",
+          "ash",
+          "ballad",
+          "coral",
+          "echo",
+          "sage",
+          "shimmer",
+          "verse",
+          "marin",
+          "cedar"
+        ],
+        "price": {
+          "textInput": 4,
+          "textCachedInput": 0.4,
+          "textOutput": 16,
+          "audioInput": 32,
+          "audioCachedInput": 0.4,
+          "audioOutput": 64,
+          "imageInput": 5
+        },
+        "releasedAt": "2025-08-28",
+        "tagline": "Speech-to-speech live calls"
       }
     ],
     "superseded": {},

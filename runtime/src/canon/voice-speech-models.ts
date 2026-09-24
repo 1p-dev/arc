@@ -1,6 +1,7 @@
 /**
  * The voice words that are not model ids: the `"narration"` model alias
- * `audio_say` takes, and ElevenLabs' stability presets.
+ * `audio_say` takes, ElevenLabs' stability presets, and the reader for the
+ * built-in voices a provider's live calls take (from its realtime row).
  *
  * The models themselves are the model catalogue's, each provider's default for
  * a purpose, read when asked (`curatedDefaultFor`):
@@ -10,27 +11,19 @@
  * - `narration`: `audio_say`'s expressive route (`model: "narration"`) when the
  *   agent has no stored `narrationModel`;
  * - `realtime-transcription`: live-call transcription (`voice_setup` stores it
- *   as the agent's `sttModel`).
+ *   as the agent's `sttModel`);
+ * - `realtime-voice`: a live call whose two directions are one provider's runs
+ *   speech to speech on it (the voice-bot's realtime mode).
  *
  * The reply default used to be spelled in three places that disagreed:
  * `voice_setup` and the live-call start wrote Flash, while `audio_say` fell
  * back to Turbo and its description named Turbo, which no configured agent
  * ever got (#802). Out-of-package copies (the Voice settings page's defaults,
- * the voice-bot's env defaults) are pinned to the catalogue by
+ * the voice-bot's `voice_bot/speech_models.py`) are pinned to the catalogue by
  * `voice-speech-models.test.ts`.
  */
 
-/**
- * OpenAI's speech-to-speech model for the voice-bot's unified realtime path,
- * until the model catalogue carries realtime rows: then it is OpenAI's
- * `realtime-voice` default, and this goes. The voice-bot's copy is
- * `voice_bot/speech_models.py`, pinned by `voice-speech-models.test.ts`, whose
- * transcription constants are pinned to the catalogue's transcription rows.
- * OpenAI retires gpt-realtime on 20 January 2027 (#820).
- */
-export const OPENAI_REALTIME_VOICE_MODELS = {
-  conversation: "gpt-realtime",
-} as const;
+import { curatedDefaultFor, curatedKindModel } from "../catalog/curated-models.js";
 
 /** The `audio_say` `model` value that asks for the agent's narration model. */
 export const NARRATION_MODEL_ALIAS = "narration";
@@ -51,3 +44,16 @@ export function isNarrationModelAlias(value: unknown): boolean {
  * applies, and which preset suits a voice is found by listening.
  */
 export const ELEVENLABS_STABILITY_PRESETS = { creative: 0, natural: 0.5, robust: 1 } as const;
+
+/**
+ * The built-in voices a provider's live calls take: the voices of its realtime
+ * model (the catalogue's `realtime-voice` default), read when asked. A call
+ * whose two directions are one provider's runs on that model, so these are the
+ * voices it can speak with. Undefined for a provider with no realtime model or
+ * no fixed voices (ElevenLabs voices come from the account's own library).
+ */
+export function realtimeVoicesFor(provider: string): string[] | undefined {
+  const model = curatedDefaultFor(provider, "realtime-voice");
+  const voices = model ? curatedKindModel("realtime", provider, model)?.voices : undefined;
+  return voices ? [...voices] : undefined;
+}

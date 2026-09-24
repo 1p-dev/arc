@@ -294,6 +294,41 @@ export const voiceHandlers: GatewayRequestHandlers = {
         );
       }
 
+      // The models: the request's, else the agent's stored one on the same
+      // provider, else the catalogue's default, each sent as the catalogue's
+      // current id. A call never starts without both, so the voice-bot never
+      // has to pick one.
+      const sttModel = modelToSend(
+        "transcription",
+        resolvedSttProvider,
+        withDefault(
+          readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+          (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
+            defaultVoiceModel(resolvedSttProvider, "stt"),
+        ),
+      );
+      const ttsModel = modelToSend(
+        "speech",
+        resolvedTtsProvider,
+        withDefault(
+          readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+          (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
+            defaultVoiceModel(resolvedTtsProvider, "tts"),
+        ),
+      );
+      if (!sttModel || !ttsModel) {
+        const missing = !sttModel ? `${resolvedSttProvider} live transcription` : `${resolvedTtsProvider} speech`;
+        throw new Error(
+          `The model catalogue has no ${missing} model. Set one for this agent with voice_setup, then try again.`,
+        );
+      }
+      // A call whose two directions are one provider's can run speech to
+      // speech (the voice-bot's realtime mode) on that provider's realtime model.
+      const realtimeModel =
+        resolvedSttProvider === resolvedTtsProvider
+          ? curatedDefaultFor(resolvedSttProvider, "realtime-voice")
+          : undefined;
+
       const requestedSttCredentialId = readVoiceParam(params, "sttCredentialId", "stt_credential_id") as
         | string
         | undefined;
@@ -322,30 +357,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
         sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
         transport: readVoiceParam(params, "transport") as string | undefined,
         sttProvider: resolvedSttProvider,
-        sttModel: modelToSend(
-          "transcription",
-          resolvedSttProvider,
-          withDefault(
-            readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
-            (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
-              defaultVoiceModel(resolvedSttProvider, "stt"),
-          ),
-        ),
+        sttModel,
         sttLanguage: withDefault(
           readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
           agentVoice?.sttLanguage,
         ),
         sttCredentialId: runtime.sttCredentialId,
         ttsProvider: resolvedTtsProvider,
-        ttsModel: modelToSend(
-          "speech",
-          resolvedTtsProvider,
-          withDefault(
-            readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
-            (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
-              defaultVoiceModel(resolvedTtsProvider, "tts"),
-          ),
-        ),
+        ttsModel,
         ttsVoiceId: withDefault(
           readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
           ttsProviderMatchesStored ? agentVoice?.ttsVoiceId : undefined,
@@ -362,6 +381,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
           return ttsProviderMatchesStored ? (agentVoice?.ttsSpeed ?? undefined) : undefined;
         })(),
         ttsCredentialId: runtime.ttsCredentialId,
+        realtimeModel,
         metadata:
           params?.metadata && typeof params.metadata === "object" && !Array.isArray(params.metadata)
             ? (params.metadata as Record<string, unknown>)
