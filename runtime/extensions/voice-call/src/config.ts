@@ -331,8 +331,12 @@ export const VoiceCallConfigSchema = z
     /** Store path for call logs */
     store: z.string().optional(),
 
-    /** Model for generating voice responses (e.g., "anthropic/claude-sonnet-4", "openai/gpt-4o") */
-    responseModel: z.string().default("openai/gpt-4o-mini"),
+    /**
+     * Model for generating voice responses, as `provider/model` (a bare id is
+     * read on the default model's provider). Unset: the instance's default
+     * model, read when a response is generated.
+     */
+    responseModel: z.string().optional(),
 
     /** System prompt for voice responses */
     responseSystemPrompt: z.string().optional(),

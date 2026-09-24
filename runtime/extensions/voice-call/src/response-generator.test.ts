@@ -54,10 +54,12 @@ async function runGenerateVoiceResponse(
   overrides?: {
     runtime?: CoreAgentDeps;
     transcript?: Array<{ speaker: "user" | "bot"; text: string }>;
+    responseModel?: string;
   },
 ) {
   const voiceConfig = VoiceCallConfigSchema.parse({
     responseTimeoutMs: 5000,
+    ...(overrides?.responseModel ? { responseModel: overrides.responseModel } : {}),
   });
   const coreConfig = {} as CoreConfig;
   const runtime = overrides?.runtime ?? createAgentRuntime(payloads).runtime;
@@ -76,6 +78,28 @@ async function runGenerateVoiceResponse(
 }
 
 describe("generateVoiceResponse", () => {
+  it("answers with the instance's default model when no response model is configured", async () => {
+    // The config names no model of its own: unset, it is the default read when a response is made.
+    expect(VoiceCallConfigSchema.parse({}).responseModel).toBeUndefined();
+    const { runtime, runEmbeddedPiAgent } = createAgentRuntime([{ text: "Hello." }]);
+    await runGenerateVoiceResponse([], { runtime });
+
+    const model = fixtureModel("api-flagship");
+    expect(runEmbeddedPiAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: model.provider, model: model.id }),
+    );
+  });
+
+  it("answers with the configured response model", async () => {
+    const { runtime, runEmbeddedPiAgent } = createAgentRuntime([{ text: "Hello." }]);
+    const model = fixtureModel("api-mini");
+    await runGenerateVoiceResponse([], { runtime, responseModel: `${model.provider}/${model.id}` });
+
+    expect(runEmbeddedPiAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: model.provider, model: model.id }),
+    );
+  });
+
   it("suppresses reasoning payloads and reads structured spoken output", async () => {
     const { runtime, runEmbeddedPiAgent } = createAgentRuntime([
       { text: "Reasoning: hidden", isReasoning: true },

@@ -31,7 +31,6 @@ export function createVoiceCallBaseConfig(params?: {
     streaming: {
       enabled: false,
       sttProvider: "openai-realtime",
-      sttModel: "gpt-4o-transcribe",
       silenceDurationMs: 800,
       vadThreshold: 0.5,
       streamPath: "/voice/stream",
@@ -41,12 +40,13 @@ export function createVoiceCallBaseConfig(params?: {
       maxConnections: 128,
     },
     skipSignatureVerification: false,
-    stt: { provider: "openai", model: "whisper-1" },
+    // No models: each is read from the model catalogue, or the instance's
+    // default model for responses, when it is used.
+    stt: { provider: "openai" },
     tts: {
       provider: "openai",
-      openai: { model: "gpt-4o-mini-tts", voice: "coral" },
+      openai: { voice: "coral" },
     },
-    responseModel: "openai/gpt-4o-mini",
     responseTimeoutMs: 30000,
   };
 }
