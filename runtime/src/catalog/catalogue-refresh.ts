@@ -4,7 +4,8 @@
 //
 // One check (checkForCatalogueUpdate):
 //   1. GET the index with If-None-Match (the ETag stored beside the cached
-//      index). A 304 ends the check.
+//      index), sent only while the cached index is the one in hand and its
+//      signature verifies. A 304 ends the check.
 //   2. GET its signature and verify it against the public key this build
 //      ships; read the index with the strict schema; its revision must be
 //      higher than the one in hand (the bundled revision included).
@@ -160,6 +161,22 @@ async function keepPublishedSignature(deps: RefreshDeps, indexBytes: string): Pr
   return true;
 }
 
+/**
+ * The stored ETag, when the cached index is the catalogue in hand and carries
+ * a signature that verifies; otherwise undefined, and the check GETs the
+ * index in full.
+ */
+function etagWorthSending(deps: RefreshDeps, inHandIndexBytes: string): string | undefined {
+  if (readCachedIndexBytes(deps.dir) !== inHandIndexBytes) {
+    return undefined;
+  }
+  const signature = readCachedSignature(deps.dir);
+  if (signature === undefined || !verifyCatalogueIndexSignature(inHandIndexBytes, signature, deps.publicKey)) {
+    return undefined;
+  }
+  return readCatalogueCacheEtag(deps.dir);
+}
+
 function readCachedSignature(dir: string): string | undefined {
   try {
     return fs.readFileSync(path.join(dir, CATALOGUE_SIGNATURE_FILE), "utf8");
@@ -176,9 +193,12 @@ function readCachedSignature(dir: string): string | undefined {
 export async function checkForCatalogueUpdate(deps: RefreshDeps, log: RefreshLog): Promise<RefreshOutcome> {
   const inHand = currentCatalogue();
   try {
-    // The stored ETag belongs to the cached index; send it only while that is
-    // also the catalogue in hand, or a 304 could hide a newer catalogue.
-    const etag = readCachedIndexBytes(deps.dir) === inHand.indexBytes ? readCatalogueCacheEtag(deps.dir) : undefined;
+    // The stored ETag belongs to the cached index. Send it only while that is
+    // also the catalogue in hand, or a 304 could hide a newer catalogue, and
+    // only while a signature beside it verifies, or a 304 would never let the
+    // check below fetch one. (A cache seeded before the check kept the
+    // signature has an index and an ETag but no signature.)
+    const etag = etagWorthSending(deps, inHand.indexBytes);
     const index = await get(deps, deps.indexUrl, etag ? { "if-none-match": etag } : {});
     if (index.status === 304) {
       return { outcome: "not-modified" };

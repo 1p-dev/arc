@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CATALOGUE_ETAG_FILE,
   CATALOGUE_INDEX_FILE,
+  CATALOGUE_SIGNATURE_FILE,
   catalogueCacheProviderFile,
   confirmCatalogueCache,
   readCatalogueCache,
+  verifyCatalogueIndexSignature,
+  writeCatalogueCacheEtag,
 } from "./catalogue-cache.js";
 import { buildPublishedCatalogue, canonicalJson, type IndexSource } from "./catalogue-format.js";
 import {
@@ -160,6 +163,46 @@ describe("the catalogue refresh", () => {
     expect(await checkForCatalogueUpdate(deps(), log)).toEqual({ outcome: "not-modified" });
     expect(site.requests).toEqual([{ url: INDEX_URL, ifNoneMatch: `"rev-${bundledCatalogue().revision}"` }]);
     expect(events).toEqual([]);
+  });
+
+  it("fetches the signature of a cache that kept an ETag but no signature, then ends the next check on a 304", async () => {
+    // The cache a build before the signature-keeping check left: the seeded
+    // index and the published ETag, with no signature beside them. Sending
+    // that ETag would end every check on a 304 and never fetch one.
+    const etag = `"rev-${bundledCatalogue().revision}"`;
+    site.publish(sourcesAt(bundledCatalogue().revision));
+    writeCatalogueCacheEtag(dir, etag);
+    const signatureFile = path.join(dir, CATALOGUE_SIGNATURE_FILE);
+    expect(fs.existsSync(signatureFile)).toBe(false);
+
+    expect(await checkForCatalogueUpdate(deps(), log)).toEqual({
+      outcome: "unchanged",
+      revision: bundledCatalogue().revision,
+    });
+    expect(site.requests).toEqual([
+      { url: INDEX_URL, ifNoneMatch: undefined },
+      { url: `${INDEX_URL}.sig`, ifNoneMatch: undefined },
+    ]);
+    const signature = fs.readFileSync(signatureFile, "utf8");
+    expect(verifyCatalogueIndexSignature(bundledCatalogue().indexBytes, signature, keys.publicKey)).toBe(true);
+    expect(fs.readFileSync(path.join(dir, CATALOGUE_ETAG_FILE), "utf8")).toBe(etag);
+
+    site.requests = [];
+    expect(await checkForCatalogueUpdate(deps(), log)).toEqual({ outcome: "not-modified" });
+    expect(site.requests).toEqual([{ url: INDEX_URL, ifNoneMatch: etag }]);
+    expect(events).toEqual([]);
+  });
+
+  it("does not send the ETag beside a signature that does not verify", async () => {
+    const etag = `"rev-${bundledCatalogue().revision}"`;
+    site.publish(sourcesAt(bundledCatalogue().revision));
+    writeCatalogueCacheEtag(dir, etag);
+    fs.writeFileSync(path.join(dir, CATALOGUE_SIGNATURE_FILE), "bm90IGEgc2lnbmF0dXJl\n");
+
+    expect(await checkForCatalogueUpdate(deps(), log)).toMatchObject({ outcome: "unchanged" });
+    expect(site.requests[0]).toEqual({ url: INDEX_URL, ifNoneMatch: undefined });
+    const signature = fs.readFileSync(path.join(dir, CATALOGUE_SIGNATURE_FILE), "utf8");
+    expect(verifyCatalogueIndexSignature(bundledCatalogue().indexBytes, signature, keys.publicKey)).toBe(true);
   });
 
   it("takes a revision above the one in hand and not one below", async () => {
