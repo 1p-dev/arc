@@ -1,7 +1,7 @@
 ---
 name: audio-respond
-description: "Reply with inline audio in webchat through the audio_say tool, which renders as a compact player. Use when asked to say it, read this out, voice this, pronounce or speak that, or when the answer is better heard than read. No TTS credential: load voice-setup first. Never oc_tts for webchat; it produces nothing visible there."
-tags: [audio, tts, speak, voice, say, read-aloud, pronounce, audio_say, webchat, player, speech]
+description: "Speak through audio_say: an inline audio reply in webchat, or a narration or voiceover file where delivery matters. Use when asked to say, read out, pronounce, narrate or voice something. No TTS credential: load voice-setup. Never oc_tts for webchat."
+tags: [audio, tts, speak, voice, say, read-aloud, pronounce, audio_say, webchat, player, speech, narration, voiceover, elevenlabs, eleven_v3, audio-tags]
 metadata:
   easy:
     emoji: "🔊"
@@ -11,10 +11,7 @@ disable-model-invocation: true
 
 # Inline Audio Reply
 
-For audio you want the operator to hear **inside the chat bubble**, use
-`audio_say`. It generates a short MP3 from text, saves it to the workspace,
-and returns media metadata that the web UI consumes automatically. The tool
-result, not model-written HTML, is the authority for when the player appears.
+For audio you want the operator to hear **inside the chat bubble**, and for narration or voiceover files, use `audio_say`. It renders an MP3 from text, saves it to the workspace, and returns media metadata that the web UI consumes automatically. The tool result, not model-written HTML, is the authority for when the player appears.
 
 ## Speak-back mode
 
@@ -37,15 +34,13 @@ Speak-back mode. Do not call `skills_load` or `tools_load` for them.
   ambience-style response for a casual chat.
 - You want a short voice clip embedded in your normal text reply -- not a
   live voice call.
+- A narration or voiceover: see *Narration and delivery* below.
 
 ## When NOT to use this
 
 - **Live voice calls** -- the operator started a real voice call. The voice
   pipeline speaks your reply text itself, so you need no audio tool at all.
   `audio_say` is for inline chat bubbles only.
-- **Long-form narration** -- if it's more than a few sentences, ask first.
-  Inline audio is for short clips; long clips bloat the workspace and
-  burn provider credits.
 - **Every reply by default** -- only whilst Speak back is active and live voice
   is not. Otherwise use audio when the operator asked or the medium is clearly
   better.
@@ -98,7 +93,23 @@ If the tool returns `error: no_credential`, no TTS provider key is configured. D
 
 Once `voice_setup` reports `validated: true`, retry `audio_say` with the original text.
 
-### 3. Voice selection (when it matters)
+### 3. Narration and delivery
+
+The default model is the agent's fast reply model (ElevenLabs Flash), right for replies where latency matters. When delivery matters (narration, voiceover, emphasis, emotion), pass `model: "narration"`: the agent's narration model, `eleven_v3` on ElevenLabs unless voice setup names another. v3 is slower and costs twice Flash per character.
+
+Before writing a voiceover script, read the provider's current prompting guide for the exact model: context7 `/websites/elevenlabs_io`, or <https://elevenlabs.io/docs/best-practices/prompting/eleven-v3.md>. Syntax differs per model and changes, so the guide is the reference. What stays true:
+
+- v3 takes direction from the text: an audio tag right before the words it shapes (`[whispers] I never knew.`), capitals for stress (`for YOUR neighbourhood`), an ellipsis for a weighted pause. It ignores SSML `<break>`. A tag the guide does not show is a guess that can leave audible gaps.
+- Flash, Turbo and Multilingual v2 take no audio tags; pause with `<break time="0.35s" />`. Capitals did nothing audible on Flash.
+- `stability` is v3's main setting: lower is more expressive, and Robust (1) follows the least direction.
+- A rejected take is rendered again with a changed script or one changed setting, never pitch-shifted, stretched or boosted afterwards.
+- For a cloned or accented voice, check `voice_setup get_voice` `verifiedLanguages` before a v3 narration and render one short line first. Professional Voice Clones are not fully optimised for v3; if the accent drifts, try `eleven_multilingual_v2` or change one setting at a time.
+- The result names the `model` and the `voiceSettings` sent; anything unlisted was the voice's own (`get_voice` shows it). Reuse an approved take's model and settings for the rest of the script.
+- One call takes up to 4000 characters and bills per character. Agree a long script first, then render a section per call, so a rejected take costs only its section. Pass `filename` when another tool will use the file.
+
+Record a new provider lesson with `save_memory({ skill: "audio-respond", lesson })`.
+
+### 4. Voice selection (when it matters)
 
 `audio_say` defaults to:
 - the agent's per-agent `ttsVoiceId` from `voice-config.json` (the same
@@ -128,8 +139,4 @@ via `voice_setup list_voices` first, then pass the id to `audio_say`).
 
 ## Speed / personality
 
-If the operator wants a different speed, instruction, or voice persona,
-use `voice_setup set_voice` to persist it on the agent (then future
-`audio_say` calls pick it up). One-off tweaks per call are not supported
-yet -- if the operator asks for a one-off, set it, use it, and offer to
-revert if they want.
+`audio_say` takes `speed`, `stability`, `similarityBoost` and `style` per call on ElevenLabs. `voice_setup set_voice` stores the agent's voice, reply model, narration model and narration stability for `audio_say`; its `ttsSpeed` and `ttsInstructions` apply to live calls.

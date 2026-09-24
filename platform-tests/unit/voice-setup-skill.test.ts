@@ -29,4 +29,16 @@ describe("voice setup skill", () => {
     expect(audioRespondSkill).toContain("Load `voice-setup`");
     expect(audioRespondSkill).not.toContain('type: "secret"');
   });
+
+  it("teaches the narration route and points at the provider's guide instead of copying it", () => {
+    expect(audioRespondSkill).toContain('model: "narration"');
+    expect(audioRespondSkill).toContain("https://elevenlabs.io/docs/best-practices/prompting/eleven-v3.md");
+    expect(audioRespondSkill).toContain('save_memory({ skill: "audio-respond", lesson })');
+    // A free-form tag that left audible gaps in a live test; never taught.
+    expect(audioRespondSkill).not.toContain("[emphasized]");
+    expect(audioRespondSkill).not.toMatch(/Long-form narration/);
+    expect(voiceSetupSkill).toContain("narrationModel");
+    expect(voiceSetupSkill).toContain('voice_setup(action: "get_voice"');
+    expect(voiceSetupSkill).toContain('voice_setup(action: "get_account")');
+  });
 });
