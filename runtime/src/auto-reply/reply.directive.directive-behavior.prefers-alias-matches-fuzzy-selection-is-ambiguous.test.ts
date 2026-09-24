@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
+import { recommendedModelForProvider } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
@@ -20,6 +21,16 @@ import {
   withTempHome,
 } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { getReplyFromConfig } from "./reply.js";
+
+/**
+ * A CURRENT moonshot row, read from the catalogue. Moonshot is a curated
+ * provider, so its catalogue is its only model source: an allowlist key naming
+ * a row it no longer lists admits nothing (`admittedAllowlistRef` in
+ * agents/model-selection.ts). These cases used the retired
+ * `kimi-k2-0905-preview` until 2026-09-23, when that stopped admitting it and
+ * every `/model kimi` form fell through to "not allowed".
+ */
+const KIMI = recommendedModelForProvider("moonshot") ?? "";
 
 function makeModelDefinition(id: string, name: string): ModelDefinitionConfig {
   return {
@@ -64,7 +75,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
         workspace: path.join(home, "openclaw"),
         models: {
           [TEST_MODEL_REF]: {},
-          "moonshot/kimi-k2-0905-preview": {},
+          [`moonshot/${KIMI}`]: {},
         },
       },
     },
@@ -79,7 +90,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
           baseUrl: "https://api.moonshot.ai/v1",
           apiKey: "sk-test", // pragma: allowlist secret
           api: "openai-completions",
-          models: [makeModelDefinition("kimi-k2-0905-preview", "Kimi K2")],
+          models: [makeModelDefinition(KIMI, "Kimi")],
         },
       },
     },
@@ -108,10 +119,10 @@ describe("directive behavior", () => {
     storePath: string;
   }) {
     const text = Array.isArray(params.response) ? params.response[0]?.text : params.response?.text;
-    expect(text).toContain("Model set to moonshot/kimi-k2-0905-preview.");
+    expect(text).toContain(`Model set to moonshot/${KIMI}.`);
     assertModelSelection(params.storePath, {
       provider: "moonshot",
-      model: "kimi-k2-0905-preview",
+      model: KIMI,
     });
     expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
   }
@@ -120,7 +131,8 @@ describe("directive behavior", () => {
     await withTempHome(async (home) => {
       const storePath = path.join(home, "sessions.json");
 
-      for (const body of ["/model kimi", "/model kimi-k2-0905-preview", "/model moonshot/kimi"]) {
+      expect(KIMI).toMatch(/^kimi/);
+      for (const body of ["/model kimi", `/model ${KIMI}`, "/model moonshot/kimi"]) {
         const res = await runMoonshotModelDirective({
           home,
           storePath,
@@ -248,8 +260,8 @@ describe("directive behavior", () => {
               workspace: path.join(home, "openclaw"),
               models: {
                 [TEST_MODEL_REF]: {},
-                "moonshot/kimi-k2-0905-preview": { alias: "Kimi" },
-                "lmstudio/kimi-k2-0905-preview": {},
+                [`moonshot/${KIMI}`]: { alias: "Kimi" },
+                [`lmstudio/${KIMI}`]: {},
               },
             },
           },
@@ -262,13 +274,13 @@ describe("directive behavior", () => {
                 baseUrl: "https://api.moonshot.ai/v1",
                 apiKey: "sk-test", // pragma: allowlist secret
                 api: "openai-completions",
-                models: [makeModelDefinition("kimi-k2-0905-preview", "Kimi K2")],
+                models: [makeModelDefinition(KIMI, "Kimi")],
               },
               lmstudio: {
                 baseUrl: "http://127.0.0.1:1234/v1",
                 apiKey: "lmstudio", // pragma: allowlist secret
                 api: "openai-responses",
-                models: [makeModelDefinition("kimi-k2-0905-preview", "Kimi K2 (Local)")],
+                models: [makeModelDefinition(KIMI, "Kimi (Local)")],
               },
             },
           },
@@ -277,10 +289,10 @@ describe("directive behavior", () => {
       );
 
       const text = replyText(res);
-      expect(text).toContain("Model set to Kimi (moonshot/kimi-k2-0905-preview).");
+      expect(text).toContain(`Model set to Kimi (moonshot/${KIMI}).`);
       assertModelSelection(storePath, {
         provider: "moonshot",
-        model: "kimi-k2-0905-preview",
+        model: KIMI,
       });
       expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });

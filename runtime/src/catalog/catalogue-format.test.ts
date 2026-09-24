@@ -252,7 +252,7 @@ describe("the index", () => {
     const published = buildPublishedCatalogue(index, files);
     const [entry] = published.index.providers;
     expect(entry?.sha256).toBe(sha256Hex(canonicalJson(providerFile())));
-    expect(entry?.url).toBe(publishedProviderFileName("fixture-provider", entry!.sha256));
+    expect(entry?.url).toBe(publishedProviderFileName("fixture-provider", entry.sha256));
     expect(entry?.url).toMatch(/^fixture-provider\.[0-9a-f]{16}\.json$/);
     expect(readPublishedIndex(JSON.parse(published.indexBytes))).toMatchObject({ ok: true });
     const tampered = { ...published.index, providers: [{ ...entry, url: "fixture-provider.0000000000000000.json" }] };

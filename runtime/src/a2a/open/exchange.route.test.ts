@@ -12,6 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CONNECTIONS_LIST_ID, listContacts } from "../../flowdown/runtime/contacts.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
 import { A2A_OPEN_SSE_KEEP_ALIVE, a2aOpenHttpHandler, resetA2aOpenRouteForTests } from "../http/open-route.js";
@@ -145,7 +146,16 @@ describe("a stranger's complete Easy envelope changes nothing", () => {
     expect(lit.delivered).toHaveLength(1);
     const input = lit.delivered[0]?.input;
     const provenance = input?.kind === "user" ? input.inputProvenance : undefined;
-    expect(provenance?.remoteAuthor).toEqual(buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }));
+    // The contact is the server's as well: the one filed under the conversation
+    // id this instance issued, and the stranger's name is not on it.
+    const address = `${harness.publicationId}/${storedA2aOpenVisitorId(task.contextId)}`;
+    const contact = listContacts({ listId: CONNECTIONS_LIST_ID }).find((row) => row.channels[0]?.address === address);
+    expect(contact).toBeDefined();
+    expect(JSON.stringify(contact)).not.toContain("The Owner");
+    expect(provenance?.remoteAuthor).toEqual({
+      ...buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }),
+      contactId: contact?.id,
+    });
     const queued = JSON.stringify(lit.delivered[0]);
     expect(queued).not.toContain("The Owner");
     expect(queued).not.toContain("chain-the-stranger-chose");

@@ -124,8 +124,12 @@ export function isAcceptedTimeZone(value: unknown): value is string {
 // suggestions only save a round trip.
 // ---------------------------------------------------------------------------
 
+const REGION_SET: ReadonlySet<string> = new Set(REGIONS);
+
+/** True when the zone's first segment is one of the IANA regions above. */
 function isRegionZone(name: string): boolean {
-  return REGIONS.some((region) => name.startsWith(`${region}/`));
+  const slash = name.indexOf("/");
+  return slash > 0 && REGION_SET.has(name.slice(0, slash));
 }
 
 function cityOf(zone: string): string {
