@@ -192,8 +192,7 @@ export async function getStatusSummary(
 
   // The configured model, else the router's default; none with no provider
   // connected.
-  const resolved =
-    resolveConfiguredStatusModelRef({ cfg }) ?? resolveRoutedDefaultModelRef(cfg);
+  const resolved = resolveConfiguredStatusModelRef({ cfg }) ?? resolveRoutedDefaultModelRef(cfg);
   const configModel = resolved?.model;
   const configContextTokens =
     resolveContextTokensForModel({
