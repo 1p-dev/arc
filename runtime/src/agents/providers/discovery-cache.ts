@@ -11,6 +11,7 @@ import {
   type ProviderDiscoveryFailure,
 } from "../models-config.providers.discovery.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
+import { isCuratedKnownProvider } from "./known-providers.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -264,10 +265,17 @@ export async function resolveProviderApiKeyFromAuthStore(providerId: string): Pr
   });
 }
 
-/** discovery=true, enabled providers worth discovering (fail-open to []). */
+/**
+ * discovery=true, enabled providers worth discovering (fail-open to []). A
+ * curated built-in is never one, whatever its stored flag says: the catalogue
+ * is its model source (see isCuratedKnownProvider), and polling it would also
+ * keep the refresh on the short retry window while its cache stays empty.
+ */
 function discoverableProviders(): ProviderRecord[] {
   try {
-    return readProviders().filter((p) => p.discovery && p.enabled && Boolean(p.baseUrl));
+    return readProviders().filter(
+      (p) => p.discovery && p.enabled && Boolean(p.baseUrl) && !isCuratedKnownProvider(p.id),
+    );
   } catch {
     return [];
   }

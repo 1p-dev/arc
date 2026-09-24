@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
+import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "../agents/providers/known-providers.js";
 import {
   CURATED,
   curatedRowsForProvider,
@@ -273,6 +274,16 @@ describe("registerCuratedProviders generic gated providers", () => {
 });
 
 describe("registerCuratedProviders keeps each hand-wired provider on its own rule", () => {
+  it("gives every hand-wired provider a KNOWN_PROVIDERS entry marked curated, so discovery never replaces it", () => {
+    // Discovery skips a providers-store record by isCuratedKnownProvider alone,
+    // which is sound only while every hand-wired provider is also a curated
+    // KNOWN_PROVIDERS entry.
+    const ids = new Set([...realCatalogue.providers(), ...Object.keys(KNOWN_PROVIDERS)]);
+    const handWired = [...ids].filter((id) => isHandWiredCuratedProvider(id));
+    expect(handWired.length).toBeGreaterThan(0);
+    expect(handWired.filter((id) => !isCuratedKnownProvider(id))).toEqual([]);
+  });
+
   it("never lets a gated entry stand in for a hand-wired provider or override its connection", () => {
     const calls: Array<{ id: string; baseUrl?: string; apiKey?: string }> = [];
     const registry = {

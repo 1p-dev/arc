@@ -20,7 +20,7 @@ import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 import { loadPiNativeRuntimeProviders } from "./pi-native-providers.js";
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
-import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
+import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { readProviders } from "./providers/store.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
 
@@ -376,7 +376,8 @@ type DiscoveredProviderConfigInput = Parameters<ModelRegistry["registerProvider"
  * how they resolve via registry.find(). Sync (reads the
  * cache + store, no network); a background refresh is kicked separately. Fail-open.
  */
-function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProvider">): void {
+/** Exported for tests. */
+export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProvider">): void {
   let providers: ReturnType<typeof readProviders>;
   try {
     providers = readProviders();
@@ -385,6 +386,14 @@ function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProv
   }
   for (const rec of providers) {
     if (!rec.discovery || !rec.enabled || !rec.baseUrl) {
+      continue;
+    }
+    // A curated built-in's models are its catalogue rows, registered above by
+    // registerCuratedProviders. This runs after it and would REPLACE them with
+    // whatever the live /models returns, so a store record connected with
+    // discovery on before the provider was curated is skipped here, whatever
+    // its stored flag says.
+    if (isCuratedKnownProvider(rec.id)) {
       continue;
     }
     const discovered = getDiscoveredModels(rec.id);

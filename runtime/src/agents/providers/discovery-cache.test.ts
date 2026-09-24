@@ -10,6 +10,14 @@ const logMocks = vi.hoisted(() => ({
   debug: vi.fn(),
 }));
 
+// The stored records the default refresh reads (tests that pass `providers`
+// never reach it).
+const storeMocks = vi.hoisted(() => ({ records: [] as ProviderRecord[] }));
+vi.mock("./store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./store.js")>()),
+  readProviders: () => storeMocks.records,
+}));
+
 vi.mock("../../logging/subsystem.js", () => ({
   createSubsystemLogger: () => ({
     warn: logMocks.warn,
@@ -27,6 +35,7 @@ import {
   resetDiscoveryCacheForTests,
 } from "./discovery-cache.js";
 import { setProviderCredentialRefusedSink, type ProviderCredentialRefusedEvent } from "./events.js";
+import { KNOWN_PROVIDERS } from "./known-providers.js";
 import type { ProviderRecord } from "./store.js";
 
 const model = (id: string): ModelDefinitionConfig => ({
@@ -297,5 +306,32 @@ describe("provider discovery cache", () => {
     expect(getDiscoveredModels("p")).toHaveLength(1);
     resetDiscoveryCacheForTests();
     expect(getDiscoveredModels("p")).toEqual([]);
+  });
+});
+
+describe("provider discovery skips curated providers", () => {
+  const CURATED_ID = "easy-fixture-curated-connection";
+
+  afterEach(() => {
+    delete KNOWN_PROVIDERS[CURATED_ID];
+    storeMocks.records = [];
+  });
+
+  it("never polls a curated provider whose stored record still says discovery, and still polls a custom one", async () => {
+    KNOWN_PROVIDERS[CURATED_ID] = {
+      id: CURATED_ID,
+      displayName: "Fixture curated connection",
+      type: "openai_compat",
+      api: "openai-completions",
+      baseUrl: "http://127.0.0.1:8000",
+      curated: true,
+    };
+    storeMocks.records = [rec({ id: CURATED_ID }), rec({ id: "vllm-box" })];
+    const openaiCompat = vi.fn(async () => [model("listed")]);
+    await refreshProviderDiscovery({ discover: { ollama: vi.fn(async () => []), openaiCompat }, now: 1000 });
+    expect(openaiCompat).toHaveBeenCalledTimes(1);
+    expect(openaiCompat).toHaveBeenCalledWith(expect.objectContaining({ label: "vllm-box" }));
+    expect(getDiscoveredModels(CURATED_ID)).toEqual([]);
+    expect(getDiscoveredModels("vllm-box").map((m) => m.id)).toEqual(["listed"]);
   });
 });

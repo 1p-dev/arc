@@ -274,6 +274,17 @@ export function knownProviderCardProblems(known: KnownProvider): string[] {
   return problems;
 }
 
+/**
+ * Whether a built-in provider's models come from the model catalogue
+ * (`curated: true`). A providers-store record for such a provider is never
+ * live-discovered, whatever its stored `discovery` flag says: a record
+ * connected while the provider was uncurated still carries `discovery: true`,
+ * and discovered models would replace the catalogue's rows in the registry.
+ */
+export function isCuratedKnownProvider(id: string): boolean {
+  return getKnownProvider(id)?.curated === true;
+}
+
 /** Look up a known built-in provider by id (case-insensitive). */
 export function getKnownProvider(id: string): KnownProvider | undefined {
   return KNOWN_PROVIDERS[id.toLowerCase().trim()];
