@@ -113,7 +113,7 @@ describe("which calls run on OpenAI Realtime", () => {
 });
 
 describe("the Realtime model the installation picks", () => {
-  // Full Realtime runs only on OpenAI, so the fixture's voice provider is
+  // Fast voice runs only on OpenAI, so the fixture's voice provider is
   // served under OpenAI's id: its realtime rows and superseded ids are fake.
   let restore: (() => void) | undefined;
   beforeEach(() => {

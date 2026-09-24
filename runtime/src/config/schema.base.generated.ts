@@ -15387,8 +15387,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["advanced"],
     },
     "agents.defaults.voiceModels.realtimeVoice": {
-      label: "Realtime Voice Models",
-      help: "The speech-to-speech model a Full Realtime call runs on, per voice provider. Full Realtime stays each agent's own switch, off by default; this only chooses its model.",
+      label: "Fast Voice Models",
+      help: "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
       tags: ["advanced"],
     },
     "agents.defaults.judgementModel": {

@@ -449,7 +449,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.voiceModels.speech": "Speech Models",
   "agents.defaults.voiceModels.narration": "Narration Models",
   "agents.defaults.voiceModels.realtimeTranscription": "Live Transcription Models",
-  "agents.defaults.voiceModels.realtimeVoice": "Realtime Voice Models",
+  "agents.defaults.voiceModels.realtimeVoice": "Fast Voice Models",
   "agents.defaults.judgementModel": "Judgement Model",
   "agents.defaults.pdfModel.primary": "PDF Model",
   "agents.defaults.pdfModel.fallbacks": "PDF Model Fallbacks",

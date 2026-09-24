@@ -125,7 +125,7 @@ export type VoiceModelsConfig = {
   narration?: Record<string, string>;
   /** Live-call transcription: a model that streams. */
   realtimeTranscription?: Record<string, string>;
-  /** The speech-to-speech model a Full Realtime call runs on. */
+  /** The speech-to-speech model a Fast voice call runs on. */
   realtimeVoice?: Record<string, string>;
 };
 

@@ -11,7 +11,7 @@ import type { VoiceModelsConfig } from "../config/types.agent-defaults.js";
  * The installation's voice models (`agents.defaults.voiceModels`, which Admin
  * > Voice writes): for each voice job, a model per voice provider, read between
  * an agent's own voice setting and the model catalogue's default. One owner for
- * the live call (voice.session.start), audio_say and Full Realtime.
+ * the live call (voice.session.start), audio_say and Fast voice.
  *
  * A saved id is sent as the catalogue's current id for it, so a superseded one
  * runs on its successor with no config edit. One the provider no longer offers

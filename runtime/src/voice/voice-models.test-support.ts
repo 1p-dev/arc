@@ -1,7 +1,7 @@
 /**
  * The fixture catalogue with a fixture voice provider's file (easy-fixture-am,
  * its speech, transcription and realtime blocks) also served under a real voice
- * provider's id. audio_say and Full Realtime only run on a real provider
+ * provider's id. audio_say and Fast voice only run on a real provider
  * (ElevenLabs, OpenAI), so a test of their model resolution needs that
  * provider's blocks to hold fixture rows, never real ones. The fake ids stay
  * fake; only the provider's name is real.
