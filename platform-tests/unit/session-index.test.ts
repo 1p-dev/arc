@@ -1359,7 +1359,16 @@ describe("verified Trash moves", () => {
     const sessionKey = "agent:main:aa:purged-report-cleanup";
     const sessionId = "sid-purged-report-cleanup";
     insertRow({ sessionKey, sessionId });
+    getChatCatalogDb()
+      .prepare("INSERT INTO session_turn_state (sessionKey, nextTurnNo, updatedAt) VALUES (?, 4, ?)")
+      .run(sessionKey, "2026-08-02T12:00:00.000Z");
     expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
+    // A chat in the Trash can still be restored, so its turn numbering stays.
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT nextTurnNo FROM session_turn_state WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ nextTurnNo: 4 });
     for (let index = 0; index <= 200; index += 1) {
       upsertCompactionReport(reportRecord(sessionKey, `purged-report-${index}`));
     }
@@ -1395,9 +1404,9 @@ describe("verified Trash moves", () => {
     });
     expect(getCompactionReport(sessionKey, "purged-report-200")).toBeNull();
 
-    // The collector reclaims everything the seed covered in one bounded pass,
-    // then hands the session back to the repair sweep. Leaving it at 'pruning'
-    // would strand it: that sweep only considers NULL, 'unindexed' and 'failed'.
+    // The collector reclaims everything the seed covered in one bounded pass.
+    // The chat is gone for good, so its locator row and its turn-number latch
+    // go with the reports: every deleted chat used to leave both behind (#784).
     expect(runSessionCompactionReportPruneSliceForTests()).toMatchObject({
       status: "pruned",
       sessionKey,
@@ -1410,16 +1419,14 @@ describe("verified Trash moves", () => {
     ).toEqual({ count: 0 });
     expect(
       getChatCatalogDb()
-        .prepare(
-          `SELECT reportState, reportPruneSessionId, reportPruneThroughRowId
-             FROM session_locator_state WHERE sessionKey = ?`,
-        )
+        .prepare("SELECT 1 FROM session_locator_state WHERE sessionKey = ?")
         .get(sessionKey),
-    ).toEqual({
-      reportState: "unindexed",
-      reportPruneSessionId: null,
-      reportPruneThroughRowId: null,
-    });
+    ).toBeUndefined();
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT 1 FROM session_turn_state WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toBeUndefined();
   });
 
   it("keeps a preserved newer generation hidden until its authoritative report rebuild", () => {
@@ -1427,6 +1434,9 @@ describe("verified Trash moves", () => {
     const purgedSessionId = "sid-preserved-old";
     const currentSessionId = "sid-preserved-current";
     insertRow({ sessionKey, sessionId: purgedSessionId });
+    getChatCatalogDb()
+      .prepare("INSERT INTO session_turn_state (sessionKey, nextTurnNo, updatedAt) VALUES (?, 7, ?)")
+      .run(sessionKey, "2026-08-02T12:00:00.000Z");
     expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
     const oldReport = reportRecord(sessionKey, "preserved-old-report");
     const currentReport = reportRecord(sessionKey, "preserved-current-report");
@@ -1487,6 +1497,12 @@ describe("verified Trash moves", () => {
         )
         .get(sessionKey),
     ).toEqual({ reportState: "unindexed", reportPruneSessionId: null });
+    // The surviving generation keeps its turn numbering.
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT nextTurnNo FROM session_turn_state WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ nextTurnNo: 7 });
 
     // Releasing the session is the point: 'unindexed' is what the repair sweep
     // accepts, so the surviving generation can be re-derived from its

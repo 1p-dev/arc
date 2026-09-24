@@ -1641,13 +1641,27 @@ export function foldIndexedRoot(systemRoot: string): string {
   return dirname(inboxPath(systemRoot));
 }
 
+/**
+ * Whether a direct child of a Space's inbox is pending work: any file a writer
+ * dropped there, whatever its type, not only Markdown notes. Engram's own
+ * instructions name documents, archives and exports as things that arrive in
+ * the inbox and are deposited intact in the library, so a PDF that did not
+ * count sat there unnoticed (#788). Dotfiles and folders are not work. A
+ * folder named like a note (`x.md`) is still offered, so the scan refuses it
+ * as an unsafe entry rather than passing over it.
+ */
+function isPendingInboxChild(entry: { name: string; isDirectory(): boolean }): boolean {
+  return !entry.name.startsWith(".") && (!entry.isDirectory() || entry.name.endsWith(".md"));
+}
+
 export function countInboxFiles(memory: string | Pick<MemorySystemRow, "system_root" | "is_legacy_engram">): number {
   const p = typeof memory === "string" ? inboxPath(memory) : memorySystemInboxPath(memory);
   if (!isDir(p)) {
     return 0;
   }
   try {
-    return readdirSync(p).filter((f) => !f.startsWith(".") && f.endsWith(".md")).length;
+    return readdirSync(p, { withFileTypes: true }).filter((entry) => !entry.isDirectory() && isPendingInboxChild(entry))
+      .length;
   } catch {
     return 0;
   }
@@ -1857,7 +1871,7 @@ export interface PendingInboxEntry {
 
 export interface PendingWork {
   inboxFiles: number;
-  /** Direct Markdown entries in the resolved inbox, sorted by filename. */
+  /** Direct file entries of any type in the resolved inbox, sorted by filename. */
   inboxEntries: PendingInboxEntry[];
   /** organize-once zones holding unmanifested (freshly-dropped) files. */
   organizeOnce: ZonePendingWork[];
@@ -1954,7 +1968,7 @@ function pendingInboxEntries(row: MemorySystemRow, excludedRoots: readonly strin
     throw new Error("engram_pending_inbox_unreadable");
   }
   return entries
-    .filter((entry) => !entry.name.startsWith(".") && entry.name.endsWith(".md"))
+    .filter(isPendingInboxChild)
     .map((entry) => {
       if (!entry.isFile()) {
         throw new Error(`engram_pending_inbox_entry_unsafe:${entry.name}`);

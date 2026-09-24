@@ -9,6 +9,7 @@ import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../runtime/src/m
 import type { MemorySystemRow } from "../../runtime/src/knowledge/memory-systems.js";
 import {
   __testing,
+  countInboxFiles,
   memorySystemPendingWork,
   pendingWorkSnapshot,
   readOptionalMemorySystemSleepNotes,
@@ -207,6 +208,44 @@ describe("Memory Space nested organize-once zones", () => {
     );
     expect(() => entry(() => ({ ...regular, size: Number.MAX_SAFE_INTEGER + 1 }))).toThrow(
       "engram_pending_inbox_entry_unreadable:validated.md",
+    );
+  });
+
+  it("counts a dropped document of any type as pending work, not only Markdown (#788)", () => {
+    const root = createSystemRoot();
+    const inbox = path.join(root, "memory", "inbox");
+    fs.writeFileSync(path.join(inbox, "report.pdf"), Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d]));
+
+    const alone = memorySystemPendingWork(rowFor(root));
+    expect(alone.hasWork).toBe(true);
+    expect(alone.inboxEntries).toEqual([{ name: "report.pdf", sizeBytes: 5 }]);
+    expect(pendingWorkSnapshot(alone)).toEqual(["inbox:report.pdf"]);
+
+    fs.writeFileSync(path.join(inbox, "export.zip"), "zip\n");
+    fs.writeFileSync(path.join(inbox, "note.md"), "note\n");
+    fs.writeFileSync(path.join(inbox, ".DS_Store"), "finder\n");
+    fs.mkdirSync(path.join(inbox, "attachments"));
+
+    const mixed = memorySystemPendingWork(rowFor(root));
+    expect(mixed.inboxEntries.map((entry) => entry.name)).toEqual([
+      "export.zip",
+      "note.md",
+      "report.pdf",
+    ]);
+    expect(mixed.inboxFiles).toBe(3);
+    expect(countInboxFiles(rowFor(root))).toBe(3);
+  });
+
+  it("rejects a symlinked document in the inbox whatever its type (#788)", () => {
+    const root = createSystemRoot();
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "memory-zone-outside-"));
+    roots.push(outside);
+    const outsideFile = path.join(outside, "secret.pdf");
+    fs.writeFileSync(outsideFile, "outside\n");
+    fs.symlinkSync(outsideFile, path.join(root, "memory", "inbox", "linked.pdf"), "file");
+
+    expect(() => memorySystemPendingWork(rowFor(root))).toThrow(
+      "engram_pending_inbox_entry_unsafe:linked.pdf",
     );
   });
 
