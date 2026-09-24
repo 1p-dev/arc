@@ -35,6 +35,7 @@ describe("Chutes's models come from the curated catalogue", () => {
 
     const cfg = applyChutesApiKeyConfig({});
     expect(primaryOf(cfg)).toBe(recommended.ref);
+    expect(cfg.agents?.defaults?.models).toHaveProperty([recommended.ref]);
     expect(cfg.models?.providers?.chutes).toMatchObject({
       baseUrl: CHUTES_BASE_URL,
       api: "openai-completions",

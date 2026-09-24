@@ -7,17 +7,20 @@ export function togetherDefaultModelRef(): string | undefined {
   return curatedDefaultModelRef(TOGETHER_PROVIDER_ID);
 }
 
-// The connection only. Together's models come from the curated catalogue
-// through the per-run registry, so onboarding writes no model rows into the
-// config: a config row would win resolution over the catalogue and keep its
-// price and window after the catalogue moves on. Rows an older onboarding wrote
-// are kept as they are.
+// The connection, and the recommended model in the allowlist. Together's
+// models come from the curated catalogue through the per-run registry, so
+// onboarding writes no model rows into the config: a config row would win
+// resolution over the catalogue and keep its price and window after the
+// catalogue moves on. Rows an older onboarding wrote are kept as they are.
 function applyTogetherPreset(cfg: EasyConfig, primaryModelRef?: string): EasyConfig {
+  const defaultModelRef = togetherDefaultModelRef();
   return applyProviderConfigWithModelCatalogPreset(cfg, {
     providerId: TOGETHER_PROVIDER_ID,
     api: "openai-completions",
     baseUrl: TOGETHER_BASE_URL,
     catalogModels: [],
+    // The recommended model joins the model allowlist, with no label.
+    aliases: defaultModelRef ? [defaultModelRef] : [],
     primaryModelRef,
   });
 }

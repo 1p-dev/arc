@@ -35,6 +35,7 @@ describe("Together's models come from the curated catalogue", () => {
 
     const cfg = applyTogetherConfig({});
     expect(primaryOf(cfg)).toBe(recommended.ref);
+    expect(cfg.agents?.defaults?.models).toHaveProperty([recommended.ref]);
     expect(cfg.models?.providers?.together).toMatchObject({
       baseUrl: TOGETHER_BASE_URL,
       api: "openai-completions",

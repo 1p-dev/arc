@@ -35,6 +35,7 @@ describe("Venice's models come from the curated catalogue", () => {
 
     const cfg = applyVeniceConfig({});
     expect(primaryOf(cfg)).toBe(recommended.ref);
+    expect(cfg.agents?.defaults?.models).toHaveProperty([recommended.ref]);
     expect(cfg.models?.providers?.venice).toMatchObject({
       baseUrl: VENICE_BASE_URL,
       api: "openai-completions",
