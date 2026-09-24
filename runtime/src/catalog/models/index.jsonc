@@ -28,8 +28,14 @@
   // update still shows every item it skipped. A revision that clears news moves the published item here, unchanged;
   // the publish gate refuses one that drops or edits a published item.
   "newsHistory": [
-    { "revision": 113, "text": "## Nine more providers in the model catalogue\n\nThese providers now take their models from Easy's catalogue, with their prices and limits kept up to date:\n\n- Venice, billed per token\n- Xiaomi MiMo, pay as you go and the Token Plan\n- Together AI\n- Chutes\n- Mistral\n- DeepSeek\n- Alibaba Model Studio, the Coding Plan and pay as you go\n- NVIDIA, a free trial API for evaluation only\n- OpenRouter\n\nConnect them under Settings, Providers, More providers." },
-    { "revision": 105, "text": "## Venice is now a curated provider\n\nVenice joins the model catalogue with ten models, billed per token by Venice:\n\n- Kimi K3 (recommended)\n- Claude Opus 5.5 and Claude Sonnet 5\n- GPT-6 Sol and GPT-6 Luna\n- GLM 5.3 Flash\n- DeepSeek V4.1 Flash and DeepSeek V4 Pro\n- Kimi K2.7 Code\n- Venice Uncensored 1.2\n\nConnect it under Settings, Providers, More providers." },
+    {
+      "revision": 113,
+      "text": "## Nine more providers in the model catalogue\n\nThese providers now take their models from Easy's catalogue, with their prices and limits kept up to date:\n\n- Venice, billed per token\n- Xiaomi MiMo, pay as you go and the Token Plan\n- Together AI\n- Chutes\n- Mistral\n- DeepSeek\n- Alibaba Model Studio, the Coding Plan and pay as you go\n- NVIDIA, a free trial API for evaluation only\n- OpenRouter\n\nConnect them under Settings, Providers, More providers.",
+    },
+    {
+      "revision": 105,
+      "text": "## Venice is now a curated provider\n\nVenice joins the model catalogue with ten models, billed per token by Venice:\n\n- Kimi K3 (recommended)\n- Claude Opus 5.5 and Claude Sonnet 5\n- GPT-6 Sol and GPT-6 Luna\n- GLM 5.3 Flash\n- DeepSeek V4.1 Flash and DeepSeek V4 Pro\n- Kimi K2.7 Code\n- Venice Uncensored 1.2\n\nConnect it under Settings, Providers, More providers.",
+    },
   ],
   "providers": [
     "anthropic",
