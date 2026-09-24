@@ -576,30 +576,164 @@ export function curatedCatalogueNewsSince(lastSeenRevision: number): { revision:
   };
 }
 
+// ── Picking a model by need ──────────────────────────────────────────────────
+
 /**
- * The cheapest curated model a provider offers that can still hold a chat and
- * drive tools: the row tagged `tokenUsage: "low"` (Haiku, Nano, Flash) when
- * one exists, otherwise the lowest-priced dispatchable row. A telephone call
- * with no voice route runs on this rather than on the chat's flagship
- * (planning/voice/telephony-bridge.md, build step 8): speech turns are short
- * and latency-bound, and the caller pays by the second. Undefined for a
- * provider the catalogue does not know, so the caller keeps the chat's model.
+ * What a job needs from a model, when it is not the chat itself. `default` is
+ * the model a chat would get (the route's own answer, nothing to rank).
+ * `cheap` is about as low as cost goes while still doing text work and
+ * categorisation; `fast` is very quick with OK quality. Neither needs an
+ * agentic model: both are for bounded, tool-less jobs (Fold's summaries,
+ * titles, labels).
  */
-export function cheapestCuratedChatModelForProvider(provider: string): string | undefined {
-  const candidates = view()
-    .rowGroups.flat()
-    .filter((m) => m.provider === provider && m.api && !isDisabledModel(`${m.provider}/${m.id}`))
-    .filter((m) => {
-      const caps = effectiveCapabilities(m);
-      return caps.chat !== "unsupported" && caps.agentic !== "unsupported" && m.input.includes("text");
-    });
-  if (candidates.length === 0) {
-    return undefined;
+export const MODEL_NEEDS = ["default", "fast", "cheap"] as const;
+export type ModelNeed = (typeof MODEL_NEEDS)[number];
+/** The needs the catalogue ranks; `default` is the route's own answer. */
+export type RankedModelNeed = Exclude<ModelNeed, "default">;
+
+export function isModelNeed(value: unknown): value is ModelNeed {
+  return typeof value === "string" && (MODEL_NEEDS as readonly string[]).includes(value);
+}
+
+/**
+ * The least power a need accepts (the power grade, 0 to 10, at the row's
+ * default effort). Constants here, not catalogue data, because they are the
+ * platform's policy for what the jobs asking for a need can live with, not a
+ * fact about any model:
+ *   - cheap, 2: the power anchor for "classification, short rewrites,
+ *     extraction from clear text". The operator's floor for cheap is "text
+ *     and basic work like categorisation", and a 2 does exactly that.
+ *   - fast, 4: between the small-model anchor (2) and the capable mid tier
+ *     (5). "OK quality" means a title or a spoken summary a person reads, so
+ *     it must write well, and a pick for speed runs the row at its lowest
+ *     effort rung, which is a little weaker than its default-effort grade.
+ */
+export const NEED_POWER_FLOOR: Readonly<Record<RankedModelNeed, number>> = { cheap: 2, fast: 4 };
+
+/** One row a need picked, with the effort it should run at (absent: the row's own default). */
+export interface ModelPick {
+  provider: string;
+  id: string;
+  effort?: EffortLevel;
+}
+
+/**
+ * The lowest effort RUNG a row distinguishes: its lowest level other than
+ * `off` (an absence) and `adaptive` (a delegation). Undefined when the row has
+ * no rung (a non-reasoning row, or one that only self-calibrates), which means
+ * it runs at its own default. A pick for speed or cost runs a row here, which
+ * is also where its speed grade is measured.
+ */
+export function lowestEffortRung(spec: EffortSpec): EffortLevel | undefined {
+  return spec.levels
+    .filter((level) => level !== "off" && level !== "adaptive")
+    .toSorted((a, b) => EFFORT_LEVEL_ORDER.indexOf(a) - EFFORT_LEVEL_ORDER.indexOf(b))[0];
+}
+
+type NeedCandidate = {
+  row: CuratedModel;
+  power: number;
+  speed: number;
+  cost: number;
+  providerIndex: number;
+  rowIndex: number;
+};
+
+const needRankCache = new Map<string, ModelPick[]>();
+let needRankSnapshot: CatalogueSnapshot | undefined;
+const NEED_RANK_CACHE_CAP = 64;
+
+/**
+ * The catalogue's ranking of the rows a need can use, among `providers` (the
+ * instance's connected providers, in its provider order), best first.
+ *
+ * A candidate dispatches, takes text, is not a chat-unsupported specialist,
+ * carries power and speed, clears the need's power floor, and belongs to a
+ * provider whose terms allow unattended work (`account.unattended`). Its
+ * effective cost is its cost grade, or 0 when its provider is served on a plan
+ * for this instance (`servedOnPlan`, the one account-plan predicate's answer).
+ *
+ *   - cheap: the lowest effective cost; then the higher speed; then the higher
+ *     power; then provider order; then row order.
+ *   - fast: a row that costs nothing first (plan-served), per-token rows only
+ *     after; then the highest speed; then the lower effective cost; then the
+ *     higher power; then provider order; then row order.
+ *
+ * Plan-served rows lead both needs: a per-token row costs real money on every
+ * call, and routing it in unasked is the leak agency-agent#37 was. The list
+ * then gives each provider's best row before any provider's second one, so a
+ * fallback reaches another provider first, as the implicit default does.
+ * Every row runs at its lowest effort rung. Memoised on the catalogue in hand
+ * and the arguments, so it is cheap on a hot path.
+ */
+export function curatedPicksForNeed(
+  need: RankedModelNeed,
+  params: { providers: readonly string[]; servedOnPlan?: ReadonlySet<string> },
+): ModelPick[] {
+  const snapshot = currentCatalogue();
+  if (needRankSnapshot !== snapshot) {
+    needRankCache.clear();
+    needRankSnapshot = snapshot;
   }
-  const price = (m: CuratedModel) => (m.cost ? m.cost.input + m.cost.output : Number.POSITIVE_INFINITY);
-  const low = candidates.filter((m) => m.tokenUsage === "low");
-  const pool = low.length > 0 ? low : candidates;
-  return pool.toSorted((a, b) => price(a) - price(b))[0]?.id;
+  const plan = [...(params.servedOnPlan ?? [])].toSorted();
+  const key = `${need}|${params.providers.join(",")}|${plan.join(",")}`;
+  const cached = needRankCache.get(key);
+  if (cached) {
+    return cached.map((pick) => ({ ...pick }));
+  }
+  const floor = NEED_POWER_FLOOR[need];
+  const candidates: NeedCandidate[] = [];
+  params.providers.forEach((provider, providerIndex) => {
+    if (curatedProviderAccount(provider)?.unattended === false) {
+      return;
+    }
+    const onPlan = params.servedOnPlan?.has(provider) === true;
+    curatedRowsForProvider(provider).forEach((row, rowIndex) => {
+      const grades = effectiveGrades(row);
+      if (!row.api || !row.input.includes("text") || grades?.cost === undefined) {
+        return;
+      }
+      if (effectiveCapabilities(row).chat === "unsupported" || grades.power < floor) {
+        return;
+      }
+      candidates.push({
+        row,
+        power: grades.power,
+        speed: grades.speed,
+        cost: onPlan ? 0 : grades.cost,
+        providerIndex,
+        rowIndex,
+      });
+    });
+  });
+  const tail = (a: NeedCandidate, b: NeedCandidate) =>
+    b.power - a.power || a.providerIndex - b.providerIndex || a.rowIndex - b.rowIndex;
+  const order =
+    need === "cheap"
+      ? (a: NeedCandidate, b: NeedCandidate) => a.cost - b.cost || b.speed - a.speed || tail(a, b)
+      : (a: NeedCandidate, b: NeedCandidate) =>
+          Number(a.cost > 0) - Number(b.cost > 0) || b.speed - a.speed || a.cost - b.cost || tail(a, b);
+  const ranked = candidates.toSorted(order);
+  const firstOfProvider = new Set<string>();
+  const leaders: NeedCandidate[] = [];
+  const rest: NeedCandidate[] = [];
+  for (const candidate of ranked) {
+    if (firstOfProvider.has(candidate.row.provider)) {
+      rest.push(candidate);
+    } else {
+      firstOfProvider.add(candidate.row.provider);
+      leaders.push(candidate);
+    }
+  }
+  const picks = [...leaders, ...rest].map(({ row }): ModelPick => {
+    const effort = lowestEffortRung(effectiveEffortSpec(row));
+    return { provider: row.provider, id: row.id, ...(effort ? { effort } : {}) };
+  });
+  if (needRankCache.size >= NEED_RANK_CACHE_CAP) {
+    needRankCache.clear();
+  }
+  needRankCache.set(key, picks);
+  return picks.map((pick) => ({ ...pick }));
 }
 
 /**

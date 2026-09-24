@@ -1,0 +1,159 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import type { EasyConfig } from "../../config/config.js";
+import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
+import { resetModelPicksForTests } from "../model-picks.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
+import { setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
+
+/**
+ * The need tier: a job that is not the chat itself asks for `fast` or `cheap`
+ * and, with no operator rule matching, gets the connected providers' best
+ * graded rows, each at its lowest effort rung. Fixture providers throughout
+ * ({L7}'s graded ones), so no real model is named.
+ */
+
+useFixtureCatalogue();
+
+const FLAGSHIP = fixtureModel("l7-flagship");
+const API = FLAGSHIP.provider;
+const PLAN = fixtureModel("plan-strong").provider;
+const TRIAL = fixtureModel("trial-free").provider;
+
+function connect(...providers: string[]): void {
+  for (const id of providers) {
+    upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
+  }
+  flushRouterCaches();
+  prime();
+}
+
+function prime(): void {
+  const rows = [API, PLAN, TRIAL].flatMap((provider) =>
+    ["l7-flagship", "l7-tiny", "l7-mini", "l7-small", "l7-ungraded", "plan-strong", "plan-quick", "trial-free"].map(
+      (id) => `${provider}/${id}`,
+    ),
+  );
+  _routerInternals.primedCatalogForTests = {
+    known: new Set(rows),
+    capabilities: new Map(),
+    contextWindows: new Map(),
+    inputs: new Map(),
+    firstModelByProvider: new Map([
+      [API, "l7-flagship"],
+      [PLAN, "plan-strong"],
+      [TRIAL, "trial-free"],
+    ]),
+    signature: "router-need-fixture",
+  };
+}
+
+describe("the need tier", () => {
+  beforeEach(() => {
+    setLoggerOverride({ level: "silent" });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-need-"));
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+    setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    resetModelPicksForTests();
+    flushRouterCaches();
+    prime();
+  });
+
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    _routerInternals.primedCatalogForTests = null;
+    resetModelPicksForTests();
+    flushRouterCaches();
+    setLoggerOverride(null);
+    resetLogger();
+  });
+
+  it("answers cheap from the connected providers' graded rows, each carrying its effort, capped at three", () => {
+    connect(API, PLAN, TRIAL);
+    const route = resolveRoute({ cfg: {}, context: { need: "cheap" } });
+    expect(route.source).toBe("need");
+    expect(route.primary).toEqual({ provider: PLAN, model: "plan-quick" });
+    expect(route.fallbacks).toEqual([`${API}/l7-small`, `${PLAN}/plan-strong`]);
+    expect(route.thinking).toMatchObject({ [`${PLAN}/plan-strong`]: "low" });
+    expect(route.thinking?.[`${PLAN}/plan-quick`]).toBeUndefined();
+  });
+
+  it("answers fast from plan rows first, and never from a provider whose terms rule out unattended work", () => {
+    connect(API, PLAN, TRIAL);
+    const route = resolveRoute({ cfg: {}, context: { need: "fast" } });
+    expect(route.source).toBe("need");
+    expect([route.primary && `${route.primary.provider}/${route.primary.model}`, ...route.fallbacks]).toEqual([
+      `${PLAN}/plan-quick`,
+      `${API}/l7-mini`,
+      `${PLAN}/plan-strong`,
+    ]);
+    expect(route.fallbacks.some((ref) => ref.startsWith(`${TRIAL}/`))).toBe(false);
+  });
+
+  it("ranks only connected providers", () => {
+    connect(API);
+    const route = resolveRoute({ cfg: {}, context: { need: "cheap" } });
+    expect(route.primary).toEqual({ provider: API, model: "l7-small" });
+    expect(route.fallbacks).toEqual([`${API}/l7-mini`, `${API}/l7-flagship`]);
+  });
+
+  it("leaves a run with no need on the ordinary chain", () => {
+    connect(API, PLAN);
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.source).toBe("platform");
+    expect(route.primary).toEqual({ provider: API, model: "l7-flagship" });
+  });
+
+  it("gives way to an operator rule that matches the same run", () => {
+    connect(API, PLAN);
+    writeRoutingTable({
+      rules: [{ id: "fold", when: [{ provider: "surface", value: "fold" }], use: { models: [FLAGSHIP.ref] } }],
+    });
+    flushRouterCaches();
+    prime();
+    const route = resolveRoute({ cfg: {}, context: { need: "cheap", surface: "fold" } });
+    expect(route.source).toBe("rule");
+    expect(route.primary).toEqual({ provider: API, model: "l7-flagship" });
+  });
+
+  it("leads with the operator's own pick at its own level, and falls through when its provider is not connected", () => {
+    connect(API, PLAN);
+    const cfg = {
+      agents: { defaults: { modelPicks: { cheap: `${API}/l7-flagship[high]` } } },
+    } as unknown as EasyConfig;
+    const route = resolveRoute({ cfg, context: { need: "cheap" } });
+    expect(route.primary).toEqual({ provider: API, model: "l7-flagship" });
+    expect(route.thinking?.[`${API}/l7-flagship`]).toBe("high");
+    expect(route.fallbacks[0]).toBe(`${PLAN}/plan-quick`);
+
+    const elsewhere = {
+      agents: { defaults: { modelPicks: { cheap: "easy-fixture-not-connected/some-model" } } },
+    } as unknown as EasyConfig;
+    expect(resolveRoute({ cfg: elsewhere, context: { need: "cheap" } }).primary).toEqual({
+      provider: PLAN,
+      model: "plan-quick",
+    });
+  });
+
+  it("skips a model the operator told routing to ignore", () => {
+    connect(API, PLAN);
+    setModelIgnored(`${PLAN}/plan-quick`, true);
+    flushRouterCaches();
+    prime();
+    const route = resolveRoute({ cfg: {}, context: { need: "cheap" } });
+    expect(route.primary).toEqual({ provider: API, model: "l7-small" });
+    expect(route.dropped).toBeUndefined();
+  });
+
+  it("falls to the ordinary chain when nothing connected can serve the need", () => {
+    connect(TRIAL);
+    const route = resolveRoute({ cfg: {}, context: { need: "fast" } });
+    expect(route.source).toBe("platform");
+    expect(route.primary).toEqual({ provider: TRIAL, model: "trial-free" });
+  });
+});

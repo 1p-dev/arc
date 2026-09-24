@@ -1,3 +1,4 @@
+import type { RankedModelNeed } from "../../catalog/curated-models.js";
 import type { RoutingListRef, RoutingPredicate } from "../../config/types.model-routing.js";
 import { type ModelRole, roleForSurface } from "./roles.js";
 
@@ -38,6 +39,13 @@ export type RoutingContext = {
    * already reads, so it costs nothing extra.
    */
   sessionRouting?: RoutingListRef;
+  /**
+   * What a job that is not the chat itself needs from its model: `fast` or
+   * `cheap` (catalog/curated-models.ts, MODEL_NEEDS). Absent is the chat's
+   * own need, `default`. With no operator rule matching, the router answers
+   * the need from the connected providers' graded rows (the need tier).
+   */
+  need?: RankedModelNeed;
 };
 
 /**

@@ -117,6 +117,14 @@ export type CliBackendConfig = {
   };
 };
 
+/** `agents.defaults.modelPicks`: one chain entry per need the catalogue ranks. */
+export type AgentModelPicksConfig = {
+  /** Very quick with OK quality. */
+  fast?: string;
+  /** About as low as cost goes while still doing text work and categorisation. */
+  cheap?: string;
+};
+
 export type AgentDefaultsConfig = {
   /** Primary model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
   model?: AgentModelConfig;
@@ -126,6 +134,13 @@ export type AgentDefaultsConfig = {
   imageGenerationModel?: AgentModelConfig;
   /** Optional PDF-capable model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
   pdfModel?: AgentModelConfig;
+  /**
+   * The operator's own model for a need a background job asks for, instead of
+   * the catalogue's pick (agents/model-picks.ts). Each is one chain entry,
+   * `provider/model` with an optional thinking level in brackets. Unset, the
+   * catalogue picks from the connected providers.
+   */
+  modelPicks?: AgentModelPicksConfig;
   /** Maximum PDF file size in megabytes (default: 10). */
   pdfMaxBytesMb?: number;
   /** Maximum number of PDF pages to process (default: 20). */

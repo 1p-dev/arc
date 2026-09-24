@@ -1577,6 +1577,20 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   },
                 ],
               },
+              modelPicks: {
+                type: "object",
+                properties: {
+                  fast: {
+                    type: "string",
+                    minLength: 1,
+                  },
+                  cheap: {
+                    type: "string",
+                    minLength: 1,
+                  },
+                },
+                additionalProperties: false,
+              },
               pdfMaxBytesMb: {
                 type: "number",
                 exclusiveMinimum: 0,
@@ -15334,6 +15348,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "PDF Max Size (MB)",
       help: "Maximum PDF file size in megabytes for the PDF tool (default: 10).",
       tags: ["performance"],
+    },
+    "agents.defaults.modelPicks": {
+      label: "Model Picks",
+      help: "Your own model for a need a background job asks for, instead of the catalogue's pick from the connected providers.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.modelPicks.fast": {
+      label: "Fast Model",
+      help: "Model for background jobs that need a very quick answer of OK quality (provider/model, optionally [level]). Unset: the catalogue picks from the connected providers.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.modelPicks.cheap": {
+      label: "Cheap Model",
+      help: "Model for background jobs that need the lowest cost that still does text work (provider/model, optionally [level]). Unset: the catalogue picks from the connected providers.",
+      tags: ["advanced"],
     },
     "agents.defaults.pdfMaxPages": {
       label: "PDF Max Pages",

@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
+import { curatedPicksForNeed, isModelNeed, lowestEffortRung, MODEL_NEEDS, NEED_POWER_FLOOR } from "./curated-models.js";
+
+// Behaviour on the fixture only (router-testing): the {L7} fixture providers carry
+// grades and prices chosen for these cases, so a real row moving cannot break them.
+useFixtureCatalogue();
+
+const API = fixtureModel("l7-flagship").provider;
+const PLAN = fixtureModel("plan-strong").provider;
+const TRIAL = fixtureModel("trial-free").provider;
+const ALL = [API, PLAN, TRIAL];
+
+const refs = (picks: Array<{ provider: string; id: string; effort?: string }>) =>
+  picks.map((pick) => `${pick.provider}/${pick.id}${pick.effort ? `[${pick.effort}]` : ""}`);
+
+describe("the needs", () => {
+  it("are default, fast and cheap", () => {
+    expect(MODEL_NEEDS).toEqual(["default", "fast", "cheap"]);
+    expect(isModelNeed("cheap")).toBe(true);
+    expect(isModelNeed("lowest")).toBe(false);
+    expect(NEED_POWER_FLOOR).toEqual({ cheap: 2, fast: 4 });
+  });
+});
+
+describe("the lowest effort rung", () => {
+  it("is the lowest level other than off and adaptive, or none", () => {
+    expect(lowestEffortRung({ levels: ["off", "low", "medium", "high"], native: "off", default: "high" })).toBe("low");
+    expect(lowestEffortRung({ levels: ["high", "minimal", "off"], native: "off", default: "high" })).toBe("minimal");
+    expect(lowestEffortRung({ levels: ["off"], native: "off", default: "off" })).toBeUndefined();
+    expect(lowestEffortRung({ levels: ["adaptive"], native: "adaptive", default: "adaptive" })).toBeUndefined();
+  });
+});
+
+describe("the cheap pick", () => {
+  it("takes the lowest cost that clears the power floor, then the faster, and each provider's best first", () => {
+    // plan-quick and plan-strong cost nothing; l7-small (3) undercuts l7-mini (4) and the flagship (9).
+    // l7-tiny is cheaper still but below the floor, and l7-ungraded carries no grades.
+    expect(refs(curatedPicksForNeed("cheap", { providers: ALL }))).toEqual([
+      `${PLAN}/plan-quick`,
+      `${API}/l7-small`,
+      `${PLAN}/plan-strong[low]`,
+      `${API}/l7-mini[low]`,
+      `${API}/l7-flagship[low]`,
+    ]);
+  });
+
+  it("counts a provider served on a plan as costing nothing, so speed decides among its rows", () => {
+    expect(refs(curatedPicksForNeed("cheap", { providers: ALL, servedOnPlan: new Set([API]) }))).toEqual([
+      `${API}/l7-mini[low]`,
+      `${PLAN}/plan-quick`,
+      `${API}/l7-small`,
+      `${PLAN}/plan-strong[low]`,
+      `${API}/l7-flagship[low]`,
+    ]);
+  });
+});
+
+describe("the fast pick", () => {
+  it("takes rows that cost nothing first, then the fastest that clears its higher floor", () => {
+    // l7-small (power 3) clears cheap's floor but not fast's; l7-mini is the fastest per-token row.
+    expect(refs(curatedPicksForNeed("fast", { providers: ALL }))).toEqual([
+      `${PLAN}/plan-quick`,
+      `${API}/l7-mini[low]`,
+      `${PLAN}/plan-strong[low]`,
+      `${API}/l7-flagship[low]`,
+    ]);
+  });
+
+  it("falls to per-token rows only when no plan row is connected", () => {
+    expect(refs(curatedPicksForNeed("fast", { providers: [API] }))).toEqual([
+      `${API}/l7-mini[low]`,
+      `${API}/l7-flagship[low]`,
+    ]);
+  });
+});
+
+describe("what a need never picks", () => {
+  it("never chooses a provider whose terms rule out unattended work, however fast and free", () => {
+    for (const need of ["cheap", "fast"] as const) {
+      expect(curatedPicksForNeed(need, { providers: [TRIAL] }), need).toEqual([]);
+      expect(
+        curatedPicksForNeed(need, { providers: ALL }).some((pick) => pick.provider === TRIAL),
+        need,
+      ).toBe(false);
+    }
+  });
+
+  it("answers nothing for providers it does not know, or none", () => {
+    expect(curatedPicksForNeed("cheap", { providers: ["no-such-provider"] })).toEqual([]);
+    expect(curatedPicksForNeed("cheap", { providers: [] })).toEqual([]);
+  });
+
+  it("hands each caller its own copy, so a caller's edit cannot leak into the next answer", () => {
+    const first = curatedPicksForNeed("cheap", { providers: ALL });
+    first[0].id = "edited";
+    expect(curatedPicksForNeed("cheap", { providers: ALL })[0]?.id).toBe("plan-quick");
+  });
+});

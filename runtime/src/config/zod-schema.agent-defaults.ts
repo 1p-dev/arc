@@ -7,6 +7,7 @@ import {
   HumanDelaySchema,
   TypingModeSchema,
 } from "./zod-schema.core.js";
+import { ChainEntrySchema } from "./zod-schema.model-routing.js";
 
 export const AgentDefaultsSchema = z
   .object({
@@ -17,6 +18,13 @@ export const AgentDefaultsSchema = z
     imageModel: AgentModelSchema.optional(),
     imageGenerationModel: AgentModelSchema.optional(),
     pdfModel: AgentModelSchema.optional(),
+    modelPicks: z
+      .object({
+        fast: ChainEntrySchema.optional(),
+        cheap: ChainEntrySchema.optional(),
+      })
+      .strict()
+      .optional(),
     pdfMaxBytesMb: z.number().positive().optional(),
     pdfMaxPages: z.number().int().positive().optional(),
     models: z
