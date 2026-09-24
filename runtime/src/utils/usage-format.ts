@@ -164,10 +164,20 @@ export function resolveModelCostConfig(params: {
   provider?: string;
   model?: string;
   config?: EasyConfig;
+  /**
+   * The run was served by an account on a plan (the run result's
+   * `accountPlan`, or the session's `usageAccountPlan`): its messages were
+   * priced at zero (agents/account-plan-cost.ts), so an estimate from its
+   * token counts is zero too.
+   */
+  accountPlan?: boolean;
 }): ModelCostConfig | undefined {
   const key = toResolvedModelKey(params);
   if (!key) {
     return undefined;
+  }
+  if (params.accountPlan === true) {
+    return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   }
 
   const modelsJsonCost = loadModelsJsonCostIndex().get(key);

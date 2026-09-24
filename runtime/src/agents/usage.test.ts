@@ -199,6 +199,26 @@ describe("deriveLastCallOutputTokens", () => {
 });
 
 describe("deriveSessionTokenUsageSnapshot", () => {
+  it("remembers that the account which produced the snapshot was on a plan", () => {
+    const usage = { input: 1_000, output: 200 };
+    const lastCallUsage = { input: 1_000, output: 200 };
+    const onPlan = deriveSessionTokenUsageSnapshot({
+      usage,
+      lastCallUsage,
+      measuredOn: { provider: "easy-fixture-l5-plan", model: "plan-priced", accountPlan: true },
+    });
+    expect(onPlan).toMatchObject({ usageModelProvider: "easy-fixture-l5-plan", usageAccountPlan: true });
+
+    for (const accountPlan of [false, undefined]) {
+      const perToken = deriveSessionTokenUsageSnapshot({
+        usage,
+        lastCallUsage,
+        measuredOn: { provider: "easy-fixture-l5-plan", model: "plan-priced", accountPlan },
+      });
+      expect(perToken?.usageAccountPlan).toBeUndefined();
+    }
+  });
+
   it("ignores an all-zero synthetic completion instead of replacing provider usage", () => {
     expect(
       deriveSessionTokenUsageSnapshot({

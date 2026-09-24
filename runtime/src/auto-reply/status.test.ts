@@ -35,6 +35,52 @@ afterEach(() => {
 // provider/model overrides still win over the routed default without seeding.
 
 describe("buildStatusMessage", () => {
+  it("prices the last run at zero when an account on a plan served it", () => {
+    // The fixture's priced provider with the plan switch, priced in config.
+    const ref = "easy-fixture-l5-plan/plan-priced";
+    seedRoutingDefaultChain([ref]);
+    const config = {
+      models: {
+        providers: {
+          "easy-fixture-l5-plan": {
+            apiKey: "test-key", // secret-scan-ok: test fixture
+            models: [
+              {
+                id: "plan-priced",
+                cost: { input: 3, output: 15, cacheRead: 0, cacheWrite: 0 },
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as EasyConfig;
+    const status = (usageAccountPlan: true | undefined, usageModelProvider: string) =>
+      normalizeTestText(
+        buildStatusMessage({
+          config,
+          agent: { model: ref, contextTokens: 32_000 },
+          sessionEntry: {
+            sessionId: "abc",
+            updatedAt: 0,
+            inputTokens: 100_000,
+            outputTokens: 10_000,
+            usageModelProvider,
+            usageModel: "plan-priced",
+            usageAccountPlan,
+          },
+          sessionKey: "agent:main:main",
+          sessionScope: "per-sender",
+          queue: { mode: "collect", depth: 0 },
+          modelAuth: "api-key",
+        }),
+      );
+
+    expect(status(true, "easy-fixture-l5-plan")).toContain("Cost: $0.0000");
+    expect(status(undefined, "easy-fixture-l5-plan")).toContain("Cost: $0.45");
+    // A plan answer recorded on another provider says nothing about this one.
+    expect(status(true, "easy-fixture-api")).toContain("Cost: $0.45");
+  });
+
   it("summarizes agent readiness and context usage", () => {
     seedRoutingDefaultChain(["anthropic/pi:opus"]);
     const text = buildStatusMessage({

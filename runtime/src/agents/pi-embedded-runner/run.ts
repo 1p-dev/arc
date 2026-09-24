@@ -24,7 +24,7 @@ import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
-import { applyAccountPlanCost } from "../account-plan-cost.js";
+import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolveEasyCodingAgentDir } from "../agent-paths.js";
 import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
@@ -1617,6 +1617,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   model: applyAccountPlanCost(applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo), apiKeyInfo, {
                     store: authStore,
                   }),
+                  listedModelCost: effectiveModel.cost,
                   authProfileId: lastProfileId,
                   credentialType,
                   authProfileIdSource:
@@ -2606,6 +2607,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   lastCallUsage: lastCallUsage ?? undefined,
                   promptTokens,
                   compactionCount: autoCompactionCount > 0 ? autoCompactionCount : undefined,
+                  ...(accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore })
+                    ? { accountPlan: true as const }
+                    : {}),
                 };
 
                 const payloads = params.suppressAssistantDisplay
