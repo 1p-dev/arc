@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useFixtureCatalogue } from "../../test/helpers/models.js";
 
 const {
   loadModelCatalogMock,
@@ -38,6 +39,12 @@ vi.mock("../agents/model-selection.js", async (importOriginal) => ({
 }));
 
 import { resolveCronModelSelection } from "./isolated-agent/model-selection.js";
+
+// These cases are about parsing and precedence, with admission doubled. Cron
+// also moves a superseded model to its successor, which reads the catalogue
+// in hand; the fake-provider fixture supersedes none of the refs used here,
+// so each case sees exactly the ref it names.
+useFixtureCatalogue();
 
 const DEFAULT_MESSAGE = "do it";
 const DEFAULT_PROVIDER = "anthropic";

@@ -1,11 +1,14 @@
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
+  buildModelAliasIndex,
   getModelRefStatus,
   normalizeModelSelection,
   resolveAllowedModelRef,
   resolveConfiguredModelRef,
   resolveHooksGmailModel,
+  resolveModelRefFromString,
+  type ModelRef,
 } from "../../agents/model-selection.js";
 import { resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
 import {
@@ -15,6 +18,7 @@ import {
   type SessionModelChoiceParams,
 } from "../../agents/session-model-authority.js";
 import { normalizeThinkLevel, type ThinkLevel } from "../../auto-reply/thinking.shared.js";
+import { curatedSuccessor } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { CronJob } from "../types.js";
 
@@ -61,6 +65,38 @@ export type ResolveCronModelSelectionResult =
       ok: false;
       error: string;
     };
+
+/**
+ * A ref moved to the model that replaced it, when the catalogue superseded it.
+ * Every other way a model reaches a turn already takes this step (the chat's
+ * pin, routing chains, config pins); a model named on the job itself arrives
+ * raw, so without it a superseded id is refused as unknown, or is run as-is,
+ * instead of running on its successor.
+ */
+function supersededRef(ref: ModelRef): ModelRef {
+  const successor = curatedSuccessor(ref.provider, ref.model);
+  return successor ? { provider: ref.provider, model: successor } : ref;
+}
+
+/**
+ * A tier's raw model string with a superseded model replaced by its successor,
+ * parsed the way admission parses it (aliases and the default provider), so a
+ * bare or aliased name moves too. Admission then checks the successor, which
+ * is what an allowlist naming the superseded model admits. Anything that does
+ * not parse, or names a current model, is returned as written.
+ */
+function supersedeRawModel(params: { cfg: EasyConfig; raw: string; defaultProvider: string }): string {
+  const resolved = resolveModelRefFromString({
+    raw: params.raw,
+    defaultProvider: params.defaultProvider,
+    aliasIndex: buildModelAliasIndex({ cfg: params.cfg, defaultProvider: params.defaultProvider }),
+  });
+  if (!resolved) {
+    return params.raw;
+  }
+  const moved = supersededRef(resolved.ref);
+  return moved === resolved.ref ? params.raw : `${moved.provider}/${moved.model}`;
+}
 
 /**
  * Which model and effort run one scheduled fire.
@@ -163,12 +199,13 @@ export async function resolveCronModelSelection(
   // when the payload named nothing, because a payload model either wins or
   // fails the run below.
   if (ladder[0]?.source !== "run") {
-    const hooksGmailModelRef = params.isGmailHook
+    const configuredGmailModelRef = params.isGmailHook
       ? resolveHooksGmailModel({
           cfg: params.cfg,
           defaultProvider: DEFAULT_PROVIDER,
         })
       : null;
+    const hooksGmailModelRef = configuredGmailModelRef ? supersededRef(configuredGmailModelRef) : null;
     if (hooksGmailModelRef) {
       const status = getModelRefStatus({
         cfg: params.cfg,
@@ -188,10 +225,14 @@ export async function resolveCronModelSelection(
     // the run's default provider when it has none -- as cron has always read
     // it, so a bare pinned id never reaches the alias index. Every other tier
     // is passed as written, aliases and all.
-    const raw =
-      candidate.source === "session-pin"
-        ? `${candidate.provider ?? resolvedDefault.provider}/${candidate.model}`
-        : candidate.model;
+    const raw = supersedeRawModel({
+      cfg: params.cfgWithAgentDefaults,
+      raw:
+        candidate.source === "session-pin"
+          ? `${candidate.provider ?? resolvedDefault.provider}/${candidate.model}`
+          : candidate.model,
+      defaultProvider: resolvedDefault.provider,
+    });
     const resolved = resolveAllowedModelRef({
       cfg: params.cfgWithAgentDefaults,
       catalog: await loadCatalogOnce(),
