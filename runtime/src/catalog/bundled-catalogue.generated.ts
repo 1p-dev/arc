@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 121,
+  "revision": 122,
   "news": null,
   "newsHistory": [
     {
@@ -173,6 +173,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "opencode-go",
       "sha256": "80119c60e7cf9f775267a698c52b7aadbcf846e007dd3ed40f513b33177f1a80",
       "url": "opencode-go.80119c60e7cf9f77.json"
+    },
+    {
+      "id": "huggingface",
+      "sha256": "c0258e9a1ccfdc81a5794ed386d6550065c6219fe3669595065e365312d9e3c4",
+      "url": "huggingface.c0258e9a1ccfdc81.json"
     }
   ]
 }
@@ -7512,6 +7517,206 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "mimo-v2-omni": "mimo-v2.6-flash",
     "qwen3.7-max": "qwen3.8-max",
     "gpt-5.6-luna": "gpt-6-luna"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  huggingface: `{
+  "provider": "huggingface",
+  "models": [
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
+      "name": "DeepSeek V4.1 Flash",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 393216,
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "huggingface-deepseek",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the model's own depth; effort is not configurable on Hugging Face."
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "low",
+      "tagline": "DeepSeek's multimodal Flash, served by Novita via Hugging Face",
+      "description": "DeepSeek V4.1 Flash through Hugging Face, served by Novita: DeepSeek's multimodal mixture-of-experts model with a 1M-token context and up to 384K output, built for agentic and coding work. $0.30/$1.20 per 1M tokens at Novita's rate."
+    },
+    {
+      "id": "moonshotai/Kimi-K3:together",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "huggingface-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the model's own depth; effort is not configurable on Hugging Face."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship, served by Together via Hugging Face",
+      "description": "Kimi K3 through Hugging Face, served by Together: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens."
+    },
+    {
+      "id": "moonshotai/Kimi-K2.7-Code:novita",
+      "name": "Kimi K2.7 Code",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": {
+        "input": 0.95,
+        "output": 4,
+        "cacheRead": 0.95,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "huggingface-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; effort is not configurable."
+      },
+      "releasedAt": "2026-06-12",
+      "tokenUsage": "average",
+      "tagline": "Moonshot's coding agent, served by Novita via Hugging Face",
+      "description": "Kimi K2.7 Code through Hugging Face, served by Novita: Moonshot's coding-dedicated open model with a 256K-token context and vision, tuned for end-to-end software engineering. $0.95/$4 per 1M tokens."
+    },
+    {
+      "id": "zai-org/GLM-5.3:novita",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 1.4,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "huggingface-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the model's own depth; effort is not configurable on Hugging Face."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship, served by Novita via Hugging Face",
+      "description": "GLM-5.3 through Hugging Face, served by Novita: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. $1.40/$4.40 per 1M tokens."
+    },
+    {
+      "id": "zai-org/GLM-5.3-Flash:novita",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.15,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "huggingface-zai",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the model's own depth; effort is not configurable on Hugging Face."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5, served by Novita via Hugging Face",
+      "description": "GLM-5.3 Flash through Hugging Face, served by Novita: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens."
+    }
+  ],
+  "superseded": {
+    "deepseek-ai/DeepSeek-V4.1-Flash": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
+    "moonshotai/Kimi-K3": "moonshotai/Kimi-K3:together",
+    "moonshotai/Kimi-K2.7-Code": "moonshotai/Kimi-K2.7-Code:novita",
+    "zai-org/GLM-5.3": "zai-org/GLM-5.3:novita",
+    "zai-org/GLM-5.3-Flash": "zai-org/GLM-5.3-Flash:novita",
+    "deepseek-ai/DeepSeek-R1": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
+    "zai-org/GLM-5.2": "zai-org/GLM-5.3:novita",
+    "zai-org/GLM-5": "zai-org/GLM-5.3-Flash:novita"
   },
   "removed": [],
   "disabled": []

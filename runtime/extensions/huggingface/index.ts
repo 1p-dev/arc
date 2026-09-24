@@ -1,9 +1,10 @@
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import { applyHuggingfaceConfig, HUGGINGFACE_DEFAULT_MODEL_REF } from "./onboard.js";
-import { buildHuggingfaceProvider } from "./provider-catalog.js";
+import { applyHuggingfaceConfig, huggingfaceDefaultModelRef } from "./onboard.js";
+import { buildHuggingfaceProvider, HUGGINGFACE_PROVIDER_ID } from "./provider-catalog.js";
+import { wrapHuggingfaceStream } from "./stream.js";
 
-const PROVIDER_ID = "huggingface";
+const PROVIDER_ID = HUGGINGFACE_PROVIDER_ID;
 
 export default definePluginEntry({
   id: PROVIDER_ID,
@@ -25,7 +26,7 @@ export default definePluginEntry({
           flagName: "--huggingface-api-key",
           envVar: "HUGGINGFACE_HUB_TOKEN",
           promptMessage: "Enter Hugging Face API key",
-          defaultModel: HUGGINGFACE_DEFAULT_MODEL_REF,
+          defaultModel: huggingfaceDefaultModelRef,
           expectedProviders: ["huggingface"],
           applyConfig: (cfg) => applyHuggingfaceConfig(cfg),
           wizard: {
@@ -41,18 +42,19 @@ export default definePluginEntry({
       catalog: {
         order: "simple",
         run: async (ctx) => {
-          const { apiKey, discoveryApiKey } = ctx.resolveProviderApiKey(PROVIDER_ID);
+          const { apiKey } = ctx.resolveProviderApiKey(PROVIDER_ID);
           if (!apiKey) {
             return null;
           }
           return {
             provider: {
-              ...(await buildHuggingfaceProvider(discoveryApiKey)),
+              ...buildHuggingfaceProvider(),
               apiKey,
             },
           };
         },
       },
+      wrapStreamFn: (ctx) => wrapHuggingfaceStream(ctx.streamFn, ctx.thinkingLevel),
     });
   },
 });

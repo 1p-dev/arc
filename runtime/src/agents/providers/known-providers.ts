@@ -549,6 +549,34 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       docsUrl: "https://opencode.ai/docs/go/",
     },
   },
+  // Hugging Face Inference Providers: an OpenAI-compatible router over many
+  // inference providers, billed per token on the Hugging Face account at each
+  // provider's own rate ("the same rates as the provider, with no additional
+  // fees": https://huggingface.co/docs/inference-providers/pricing).
+  // curated:true: its models are the catalogue's huggingface rows, each pinned
+  // to one provider, registered by the generic curated gate. The token needs
+  // the "Make calls to Inference Providers" permission
+  // (https://huggingface.co/docs/inference-providers/index, Authentication).
+  huggingface: {
+    id: "huggingface",
+    displayName: "Hugging Face",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://router.huggingface.co/v1",
+    curated: true,
+    envVars: ["HUGGINGFACE_HUB_TOKEN", "HF_TOKEN"],
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed per token by Hugging Face at each provider's rate",
+      keyPlaceholder: "Hugging Face access token",
+      keyHelp: {
+        url: "https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained",
+        linkText: "Create a Hugging Face access token",
+        hint: "A fine-grained token with Make calls to Inference Providers.",
+      },
+      docsUrl: "https://huggingface.co/docs/inference-providers/pricing",
+    },
+  },
   // fal -- IMAGE GENERATION only (FLUX). fal has no chat models, so it connects
   // via the centralised store path purely to (a) store a `fal:default`
   // auth-profile -- which is what lights fal up in the Settings -> Images

@@ -519,7 +519,7 @@ describe("plugin-sdk subpath exports", () => {
     expectSourceMentions("provider-oauth-refresh", ["refreshProviderOAuthProfile"]);
     expectSourceOmits("core", ["buildOauthProviderAuthResult"]);
     expectSourceContract("provider-models", {
-      mentions: ["applyOpenAIConfig", "buildKilocodeModelDefinition", "discoverHuggingfaceModels"],
+      mentions: ["applyOpenAIConfig", "buildKilocodeModelDefinition", "curatedModelDefinitionsForProvider"],
       omits: ["buildMinimaxModelDefinition", "buildMoonshotProvider", "QIANFAN_BASE_URL", "resolveZaiBaseUrl"],
     });
 

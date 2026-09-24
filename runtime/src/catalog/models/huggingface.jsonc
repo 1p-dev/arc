@@ -1,0 +1,180 @@
+// Hugging Face Inference Providers (router.huggingface.co). An OpenAI-compatible router over many inference
+// providers, at https://router.huggingface.co/v1, billed per token in USD on the Hugging Face account.
+//
+// Facts come from Hugging Face's own API and docs, read on 2026-09-24:
+//   https://router.huggingface.co/v1/models (per model and per serving provider: status, context_length, pricing
+//     input and output per 1M tokens, supports_tools)
+//   https://huggingface.co/docs/inference-providers/index ("You can also select the provider of your choice by
+//     appending the provider name to the model id"; with no suffix the router picks the fastest provider)
+//   https://huggingface.co/docs/inference-providers/pricing ("Hugging Face charges you the same rates as the
+//     provider, with no additional fees")
+//
+// PRICE ({f3e} ruling, 2026-09-24): the router bills each request at the serving provider's rate, and one model has
+// several providers at several prices. So every row pins one provider with the `<model>:<provider>` id and carries
+// that provider's price: the first live provider in the router's list that has a price and supports tools. The
+// router lists no cache prices, so a cached token is priced as input (cacheRead equals input) and cacheWrite is 0.
+//
+// OUTPUT: the router lists no output cap, so a row takes its maker's own cap from this catalogue (deepseek.jsonc,
+// moonshot.jsonc, zai.jsonc), the smaller of that and the provider's context ({f3e} ruling, 2026-09-24).
+//
+// EFFORT: Hugging Face documents no reasoning control on the router, so every reasoning row has the fixed "adaptive"
+// level: the extension sends no effort and the model thinks at its own depth.
+//
+// TOKENISER: Hugging Face-scoped families; nothing here shares a family with another provider.
+//
+// Left out on purpose (2026-09-24): MiniMax M3 (no first-party output cap), Qwen, Gemma and gpt-oss (no maker row or
+// page here to take an output cap from), the older generations each maker supersedes, and every model not listed
+// here (a curated provider's catalogue is its only model source).
+{
+  "provider": "huggingface",
+  "models": [
+    // Recommended: the old onboarding default (DeepSeek R1) brought up to date, as deepseek.jsonc moves DeepSeek's
+    // reasoner to V4.1 Flash. Pinned to Novita, the first priced provider with tools: $0.30/$1.20, 1M context.
+    // Output 393,216 (deepseek.jsonc).
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
+      "name": "DeepSeek V4.1 Flash",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 393216,
+      "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.3, "cacheWrite": 0 },
+      "tokenizerFamily": "huggingface-deepseek",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the model's own depth; effort is not configurable on Hugging Face.",
+      },
+      // DeepSeek V4.1 Flash's public release, as deepseek.jsonc records it.
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "low",
+      "tagline": "DeepSeek's multimodal Flash, served by Novita via Hugging Face",
+      "description": "DeepSeek V4.1 Flash through Hugging Face, served by Novita: DeepSeek's multimodal mixture-of-experts model with a 1M-token context and up to 384K output, built for agentic and coding work. $0.30/$1.20 per 1M tokens at Novita's rate.",
+    },
+    // Pinned to Together, the first priced provider with tools: $3/$15, Moonshot's own list price (moonshot.jsonc).
+    // 1M context; output 131,072 (moonshot.jsonc).
+    {
+      "id": "moonshotai/Kimi-K3:together",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 3, "output": 15, "cacheRead": 3, "cacheWrite": 0 },
+      "tokenizerFamily": "huggingface-moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the model's own depth; effort is not configurable on Hugging Face.",
+      },
+      // Kimi K3's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship, served by Together via Hugging Face",
+      "description": "Kimi K3 through Hugging Face, served by Together: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens.",
+    },
+    // Pinned to Novita: $0.95/$4, Moonshot's own list price (moonshot.jsonc). 256K context; output 32,768, Moonshot's
+    // own cap (moonshot.jsonc).
+    {
+      "id": "moonshotai/Kimi-K2.7-Code:novita",
+      "name": "Kimi K2.7 Code",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0.95, "output": 4, "cacheRead": 0.95, "cacheWrite": 0 },
+      "tokenizerFamily": "huggingface-moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; effort is not configurable.",
+      },
+      // Kimi K2.7 Code's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-06-12",
+      "tokenUsage": "average",
+      "tagline": "Moonshot's coding agent, served by Novita via Hugging Face",
+      "description": "Kimi K2.7 Code through Hugging Face, served by Novita: Moonshot's coding-dedicated open model with a 256K-token context and vision, tuned for end-to-end software engineering. $0.95/$4 per 1M tokens.",
+    },
+    // Pinned to Novita: $1.40/$4.40, Z.ai's own list price (zai.jsonc). 1M context; output 131,072 (zai.jsonc).
+    {
+      "id": "zai-org/GLM-5.3:novita",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 1.4, "output": 4.4, "cacheRead": 1.4, "cacheWrite": 0 },
+      "tokenizerFamily": "huggingface-zai",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the model's own depth; effort is not configurable on Hugging Face.",
+      },
+      // GLM-5.3's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship, served by Novita via Hugging Face",
+      "description": "GLM-5.3 through Hugging Face, served by Novita: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. $1.40/$4.40 per 1M tokens.",
+    },
+    // Pinned to Novita: $0.15/$0.50, Z.ai's own list price (zai.jsonc). 1M context; output 131,072 (zai.jsonc).
+    {
+      "id": "zai-org/GLM-5.3-Flash:novita",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.15, "cacheWrite": 0 },
+      "tokenizerFamily": "huggingface-zai",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks, at the model's own depth; effort is not configurable on Hugging Face.",
+      },
+      // GLM-5.3 Flash's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5, served by Novita via Hugging Face",
+      "description": "GLM-5.3 Flash through Hugging Face, served by Novita: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens.",
+    },
+  ],
+  "superseded": {
+    // The same models with no provider suffix, which the router sends to its fastest provider at that provider's
+    // price. A pin on one moves to the row that names a provider and a price.
+    "deepseek-ai/DeepSeek-V4.1-Flash": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
+    "moonshotai/Kimi-K3": "moonshotai/Kimi-K3:together",
+    "moonshotai/Kimi-K2.7-Code": "moonshotai/Kimi-K2.7-Code:novita",
+    "zai-org/GLM-5.3": "zai-org/GLM-5.3:novita",
+    "zai-org/GLM-5.3-Flash": "zai-org/GLM-5.3-Flash:novita",
+    // DeepSeek R1, the old onboarding default, which the router no longer lists. DeepSeek names V4.1 Flash as its
+    // reasoner's successor (deepseek.jsonc), and a withdrawn model's pins go to the maker's named replacement.
+    "deepseek-ai/DeepSeek-R1": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
+    // Older generations the router still serves, each moved as the makers' own files move them and at the same or a
+    // lower price on the same provider: GLM-5.2 ($1.40/$4.40 on Novita) -> GLM-5.3; GLM-5 ($1/$3.20) -> GLM-5.3 Flash.
+    "zai-org/GLM-5.2": "zai-org/GLM-5.3:novita",
+    "zai-org/GLM-5": "zai-org/GLM-5.3-Flash:novita",
+  },
+  "removed": [],
+  "disabled": [],
+}

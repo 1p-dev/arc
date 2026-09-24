@@ -43,12 +43,6 @@ export {
 } from "../plugins/provider-model-defaults.js";
 export { resolveCloudflareAiGatewayBaseUrl } from "../agents/cloudflare-ai-gateway.js";
 export { resolveAnthropicVertexRegion } from "../agents/anthropic-vertex-provider.js";
-export {
-  discoverHuggingfaceModels,
-  HUGGINGFACE_BASE_URL,
-  HUGGINGFACE_MODEL_CATALOG,
-  buildHuggingfaceModelDefinition,
-} from "../agents/huggingface-models.js";
 export { discoverKilocodeModels } from "../agents/kilocode-models.js";
 export { resolveOllamaApiBase } from "../agents/ollama-models.js";
 export {

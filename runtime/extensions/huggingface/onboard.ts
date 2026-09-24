@@ -1,27 +1,34 @@
-import {
-  buildHuggingfaceModelDefinition,
-  HUGGINGFACE_BASE_URL,
-  HUGGINGFACE_MODEL_CATALOG,
-} from "easy/plugin-sdk/provider-models";
-import { createModelCatalogPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { HUGGINGFACE_BASE_URL, HUGGINGFACE_PROVIDER_ID } from "./provider-catalog.js";
 
-export const HUGGINGFACE_DEFAULT_MODEL_REF = "huggingface/deepseek-ai/DeepSeek-R1";
+/** `huggingface/<id>` of Hugging Face's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
+export function huggingfaceDefaultModelRef(): string | undefined {
+  return curatedDefaultModelRef(HUGGINGFACE_PROVIDER_ID);
+}
 
-const huggingfacePresetAppliers = createModelCatalogPresetAppliers({
-  primaryModelRef: HUGGINGFACE_DEFAULT_MODEL_REF,
-  resolveParams: (_cfg: EasyConfig) => ({
-    providerId: "huggingface",
+// The connection, and the recommended model in the allowlist. The models come
+// from the curated catalogue through the per-run registry, so onboarding writes
+// no model rows into the config: a config row would win resolution over the
+// catalogue and keep its price and window after the catalogue moves on. Rows an
+// older onboarding wrote are kept as they are.
+function applyHuggingfacePreset(cfg: EasyConfig, primaryModelRef?: string): EasyConfig {
+  const defaultModelRef = huggingfaceDefaultModelRef();
+  return applyProviderConfigWithModelCatalogPreset(cfg, {
+    providerId: HUGGINGFACE_PROVIDER_ID,
     api: "openai-completions",
     baseUrl: HUGGINGFACE_BASE_URL,
-    catalogModels: HUGGINGFACE_MODEL_CATALOG.map(buildHuggingfaceModelDefinition),
-    aliases: [{ modelRef: HUGGINGFACE_DEFAULT_MODEL_REF, alias: "Hugging Face" }],
-  }),
-});
+    catalogModels: [],
+    // The recommended model joins the model allowlist, with no label.
+    aliases: defaultModelRef ? [defaultModelRef] : [],
+    primaryModelRef,
+  });
+}
 
 export function applyHuggingfaceProviderConfig(cfg: EasyConfig): EasyConfig {
-  return huggingfacePresetAppliers.applyProviderConfig(cfg);
+  return applyHuggingfacePreset(cfg);
 }
 
 export function applyHuggingfaceConfig(cfg: EasyConfig): EasyConfig {
-  return huggingfacePresetAppliers.applyConfig(cfg);
+  return applyHuggingfacePreset(cfg, huggingfaceDefaultModelRef());
 }
