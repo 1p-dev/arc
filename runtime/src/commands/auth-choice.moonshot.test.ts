@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SecretRef } from "../config/types.secrets.js";
@@ -60,6 +61,10 @@ async function resolveStoredApiKey(profile: StoredProfile | undefined) {
   });
 }
 
+// The catalogue is Moonshot's model source: setup writes the connection and
+// copies no row into config. The default is the recommended row, read by role.
+const MOONSHOT_DEFAULT_MODEL = realCatalogue.recommended("moonshot").ref;
+
 function createPrompter(overrides: Partial<WizardPrompter>): WizardPrompter {
   return createWizardPrompter(overrides, { defaultSelect: "" });
 }
@@ -119,8 +124,8 @@ describe("applyAuthChoice (moonshot)", () => {
     expect(text).toHaveBeenCalledWith(expect.objectContaining({ message: "Enter Kimi API key (.cn)" }));
     expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe("anthropic/claude-opus-4-5");
     expect(result.config.models?.providers?.moonshot?.baseUrl).toBe("https://api.moonshot.cn/v1");
-    expect(result.config.models?.providers?.moonshot?.models?.[0]?.input).toContain("image");
-    expect(result.agentModelOverride).toBe("moonshot/kimi-k3");
+    expect(result.config.models?.providers?.moonshot?.models).toEqual([]);
+    expect(result.agentModelOverride).toBe(MOONSHOT_DEFAULT_MODEL);
 
     const parsed = await readAuthProfiles();
     expect(await resolveStoredApiKey(parsed.profiles?.["moonshot:default"])).toBe("sk-moonshot-cn-test");
@@ -134,9 +139,9 @@ describe("applyAuthChoice (moonshot)", () => {
       setDefaultModel: true,
     });
 
-    expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe("moonshot/kimi-k3");
+    expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(MOONSHOT_DEFAULT_MODEL);
     expect(result.config.models?.providers?.moonshot?.baseUrl).toBe("https://api.moonshot.cn/v1");
-    expect(result.config.models?.providers?.moonshot?.models?.[0]?.input).toContain("image");
+    expect(result.config.models?.providers?.moonshot?.models).toEqual([]);
     expect(result.agentModelOverride).toBeUndefined();
 
     const parsed = await readAuthProfiles();

@@ -3,8 +3,8 @@ import { normalizeProviderId, type ModelProviderConfig } from "easy/plugin-sdk/p
 import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "easy/plugin-sdk/provider-stream";
 import { fetchMoonshotUsage } from "easy/plugin-sdk/provider-usage";
 import { moonshotMediaUnderstandingProvider } from "./media-understanding-provider.js";
-import { applyMoonshotConfig, applyMoonshotConfigCn, MOONSHOT_DEFAULT_MODEL_REF } from "./onboard.js";
-import { buildMoonshotProvider, MOONSHOT_BASE_URL } from "./provider-catalog.js";
+import { applyMoonshotConfig, applyMoonshotConfigCn } from "./onboard.js";
+import { buildMoonshotProvider, MOONSHOT_BASE_URL, moonshotDefaultModelRef } from "./provider-catalog.js";
 import { createKimiWebSearchProvider } from "./src/kimi-web-search-provider.js";
 
 const PROVIDER_ID = "moonshot";
@@ -54,7 +54,7 @@ export default defineSingleProviderPluginEntry({
         flagName: "--moonshot-api-key",
         envVar: "MOONSHOT_API_KEY",
         promptMessage: "Enter Kimi API key",
-        defaultModel: MOONSHOT_DEFAULT_MODEL_REF,
+        defaultModel: moonshotDefaultModelRef,
         applyConfig: (cfg) => applyMoonshotConfig(cfg),
         wizard: {
           groupLabel: "Kimi API",
@@ -68,7 +68,7 @@ export default defineSingleProviderPluginEntry({
         flagName: "--moonshot-api-key",
         envVar: "MOONSHOT_API_KEY",
         promptMessage: "Enter Kimi API key (.cn)",
-        defaultModel: MOONSHOT_DEFAULT_MODEL_REF,
+        defaultModel: moonshotDefaultModelRef,
         applyConfig: (cfg) => applyMoonshotConfigCn(cfg),
         wizard: {
           groupLabel: "Kimi API",

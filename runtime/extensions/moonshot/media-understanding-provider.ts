@@ -1,4 +1,4 @@
-import { CURATED } from "easy/plugin-sdk/curated-models";
+import { curatedRowsForProvider, recommendedModelForProvider } from "easy/plugin-sdk/curated-models";
 import {
   describeImageWithModel,
   describeImagesWithModel,
@@ -9,19 +9,25 @@ import {
   normalizeBaseUrl,
   postJsonRequest,
 } from "easy/plugin-sdk/media-understanding";
-import { MOONSHOT_DEFAULT_MODEL_ID } from "./provider-catalog.js";
 
 export const DEFAULT_MOONSHOT_VIDEO_BASE_URL = "https://api.moonshot.ai/v1";
-// The cheapest curated moonshot row that accepts image input, DERIVED from the
-// catalogue rather than pinned. Media understanding is high-volume, so it wants
-// the cheapest vision tier -- and deriving it means a retirement can't strand a
-// hardcoded id here (this line chased k2.5 -> k2.6 -> k2.7 Code by hand). Falls
-// back to the recommended moonshot model if no vision row exists.
-const DEFAULT_MOONSHOT_VIDEO_MODEL =
-  [...CURATED.moonshot]
-    .filter((m) => m.api && m.input.includes("image"))
-    .sort((a, b) => (a.cost?.input ?? Number.POSITIVE_INFINITY) - (b.cost?.input ?? Number.POSITIVE_INFINITY))[0]?.id ??
-  MOONSHOT_DEFAULT_MODEL_ID;
+
+/**
+ * The cheapest curated Moonshot row that accepts image input, read from the
+ * catalogue when a video is described, never at import. Media understanding
+ * is high-volume, so it wants the cheapest vision tier. Falls back to the
+ * recommended row when no row takes images.
+ */
+function defaultMoonshotVideoModel(): string {
+  const cheapestVision = curatedRowsForProvider("moonshot")
+    .filter((row) => row.api && row.input.includes("image"))
+    .toSorted((a, b) => (a.cost?.input ?? Number.POSITIVE_INFINITY) - (b.cost?.input ?? Number.POSITIVE_INFINITY))[0];
+  const id = cheapestVision?.id ?? recommendedModelForProvider("moonshot");
+  if (!id) {
+    throw new Error("The model catalogue has no Moonshot model for video description");
+  }
+  return id;
+}
 const DEFAULT_MOONSHOT_VIDEO_PROMPT = "Describe the video.";
 
 type MoonshotVideoPayload = {
@@ -35,7 +41,7 @@ type MoonshotVideoPayload = {
 
 function resolveModel(model?: string): string {
   const trimmed = model?.trim();
-  return trimmed || DEFAULT_MOONSHOT_VIDEO_MODEL;
+  return trimmed || defaultMoonshotVideoModel();
 }
 
 function resolvePrompt(prompt?: string): string {
