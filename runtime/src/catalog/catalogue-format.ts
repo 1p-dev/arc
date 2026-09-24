@@ -475,8 +475,8 @@ export function runtimeSatisfiesMinimum(running: string, minimum: string): boole
     return false;
   }
   for (let i = 0; i < 3; i++) {
-    if (have[i]! !== need[i]!) {
-      return have[i]! > need[i]!;
+    if (have[i] !== need[i]) {
+      return have[i] > need[i];
     }
   }
   return true;
