@@ -8,6 +8,7 @@ import {
   CURATED,
   type CuratedModel,
   curatedCanonicalModelId,
+  curatedMakerPrefixedModelId,
   curatedSuccessor,
   isCuratedModel,
   isCuratedProvider,
@@ -86,11 +87,10 @@ function normalizeProviderModelId(provider: string, model: string): string {
   // id, ignoring case. A no-op for a provider the catalogue does not curate.
   const canonical = curatedCanonicalModelId(catalogueProviderFor(provider), model);
   if (provider === "vercel-ai-gateway" && !model.includes("/")) {
-    // Allow Vercel-specific Claude refs without an upstream prefix.
-    const anthropicModel = curatedCanonicalModelId("anthropic", model);
-    if (anthropicModel.startsWith("claude-")) {
-      return `anthropic/${anthropicModel}`;
-    }
+    // Vercel's ids carry the maker's prefix (`<maker>/<model>`). A bare id names
+    // the Vercel row, or superseded id, that ends with it. Anything else passes
+    // as written.
+    return curatedMakerPrefixedModelId(provider, model) ?? canonical;
   }
   // OpenRouter-native models (`openrouter/<name>`) need the full
   // "openrouter/<name>" as the model ID sent to the API. Models from external

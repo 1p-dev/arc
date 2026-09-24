@@ -220,12 +220,6 @@ describe("model-selection", () => {
         expected: { provider: "openrouter", model: "anthropic/claude-sonnet-4-5" },
       },
       {
-        name: "normalizes Vercel Claude shorthand to anthropic-prefixed model ids",
-        variants: ["vercel-ai-gateway/claude-opus-4.6"],
-        defaultProvider: "openai",
-        expected: { provider: "vercel-ai-gateway", model: "anthropic/claude-opus-4.6" },
-      },
-      {
         name: "keeps already-prefixed Vercel Anthropic models unchanged",
         variants: ["vercel-ai-gateway/anthropic/claude-opus-4.6"],
         defaultProvider: "openai",
@@ -274,11 +268,34 @@ describe("model-selection", () => {
       });
     });
 
-    it("prefixes a bare Anthropic row id on the Vercel gateway", () => {
-      const row = realCatalogue.recommended("anthropic");
-      expectParsedModelVariants([`vercel-ai-gateway/${row.id}`], "openai", {
+    // Vercel's ids carry the maker's prefix (`<maker>/<model>`), and a bare id
+    // names the Vercel row or superseded id that ends with it.
+    const withoutMaker = (id: string) => id.slice(id.indexOf("/") + 1);
+
+    it("gives a bare id on the Vercel gateway the id of the Vercel row it names", () => {
+      const row = realCatalogue.recommended("vercel-ai-gateway");
+      const bare = withoutMaker(row.id);
+      expect(bare).not.toBe(row.id);
+      expectParsedModelVariants([`vercel-ai-gateway/${bare}`, `vercel-ai-gateway/${bare.toUpperCase()}`], "openai", {
         provider: "vercel-ai-gateway",
-        model: `anthropic/${row.id}`,
+        model: row.id,
+      });
+    });
+
+    it("gives a bare superseded id on the Vercel gateway its full id, for the superseded pass to move", () => {
+      const superseded = realCatalogue.superseded("vercel-ai-gateway");
+      const bare = withoutMaker(superseded.id);
+      expect(bare).not.toBe(superseded.id);
+      expectParsedModelVariants([`vercel-ai-gateway/${bare}`], "openai", {
+        provider: "vercel-ai-gateway",
+        model: superseded.id,
+      });
+    });
+
+    it("leaves a bare id that ends no Vercel id as written", () => {
+      expectParsedModelVariants(["vercel-ai-gateway/not-a-vercel-model"], "openai", {
+        provider: "vercel-ai-gateway",
+        model: "not-a-vercel-model",
       });
     });
 

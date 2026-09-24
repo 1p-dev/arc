@@ -845,6 +845,32 @@ export function curatedCanonicalModelId(provider: string, id: string): string {
 }
 
 /**
+ * The full id a bare model name stands for on a provider whose ids carry the
+ * model maker's prefix (`<maker>/<model>`, as a gateway's do): the one current
+ * row whose id or other id is `<maker>/<name>`, answered as the row's id, or
+ * else the one superseded key that is, answered as written for the superseded
+ * pass to move. Case is ignored. Undefined when `name` already has a prefix,
+ * or when no id or more than one id ends with it.
+ */
+export function curatedMakerPrefixedModelId(provider: string, name: string): string | undefined {
+  const bare = name.trim().toLowerCase();
+  if (!bare || bare.includes("/")) {
+    return undefined;
+  }
+  const endsWithName = (id: string): boolean => {
+    const slash = id.indexOf("/");
+    return slash > 0 && id.slice(slash + 1).toLowerCase() === bare;
+  };
+  const rows = curatedRowsForProvider(provider).filter((row) => namesOf(row).some(endsWithName));
+  if (rows.length > 0) {
+    return rows.length === 1 ? rows[0]?.id : undefined;
+  }
+  const superseded = currentCatalogue().providers.find((entry) => entry.id === provider.trim())?.superseded ?? {};
+  const keys = Object.keys(superseded).filter(endsWithName);
+  return keys.length === 1 ? keys[0] : undefined;
+}
+
+/**
  * The id to SEND for `provider/id`: a spelling becomes its row's id, and a
  * superseded id (a dated snapshot of one included) becomes the row that
  * replaced it. Anything else passes as written. For a path that takes a model
