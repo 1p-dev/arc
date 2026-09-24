@@ -128,44 +128,44 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Default discovery search across skills, tools, flows, triggers, agents, Forge templates, chats, jobs, tasks, workspace files and Fold memory. Give a `brief` and a ranker model reads every result against it: you get back only the items worth checking, best first, each with the probability that you need it and the identifier your next call takes. `query`, `query2` and `keywords` decide what is found; `brief` decides what is kept. `raw: true` returns the unranked list grouped by source instead.",
+      "Default discovery search across skills, tools, flows, triggers, agents, Forge templates, chats, jobs, tasks, workspace files and Fold memory. `query`, `query2` and `keywords` find; a ranker reads what they find against your `brief` and returns only what you likely need, best first.",
     parameters: {
       type: "object",
       properties: {
         brief: {
           type: "string",
           description:
-            "What you are working on, what you need to find and what kind of thing it is (a skill or tool to use, a flow, an agent to hand work to, a past decision, a chat, a job, code, a file), what you already know, and any exact names or error text. Name every kind you would use: the ranker reads the brief literally and drops kinds it does not ask for. Nothing else from the chat reaches it.",
+            "Needed unless raw. The task, what you need and what kind of thing it is (skill, tool, flow, agent to hand work to, past decision, chat, job, code, file), what you already know, and exact names or error text. Name every kind you would use: the ranker sees only the brief and keeps only what it asks for.",
         },
         query: {
           type: "string",
           description:
-            "Natural-language question for semantic search (Fold). Without keywords it also drives the keyword sources.",
+            "Natural-language question for semantic (Fold) search, and keyword search when keywords is absent. A search needs query or keywords.",
         },
         query2: {
           type: "string",
           description:
-            'Optional second query from a GENUINELY DIFFERENT angle, e.g. the concrete task plus the catalogue it belongs to ("upload telegram voice note and transcribe" + "skill for channel file handling"). Never a paraphrase.',
+            "A genuinely different second angle, by default the capability behind the task (writing, connecting, researching), which reaches the skill and tool catalogues. Never a paraphrase.",
         },
         keywords: {
           type: "string",
           description:
-            "Exact words for the full-text, skill, tool and flow sources. Falls back to query. Without query, Fold is not searched.",
+            "A few exact terms, not a sentence, for the full-text, skill, tool and flow sources. Without query, Fold is skipped.",
         },
         after: {
           type: "string",
           description:
-            'ISO date or RFC 3339 datetime, e.g. "2026-04-01" (a bare date is 00:00 UTC). Only timestamped results on or after it; sources without timestamps are skipped.',
+            'ISO date or datetime ("2026-04-01" is 00:00 UTC). Only timestamped results on or after it; catalogue sources are skipped.',
         },
         before: {
           type: "string",
-          description: "Same form as after. Only timestamped results before it.",
+          description: "Same form as after; only results before it.",
         },
         sources: {
           type: "array",
           items: { type: "string" },
           description:
-            'Dynamic source IDs to search (e.g. ["fold:agency-agent"]). Narrows this call to available sources within project, Memory and Workspace access; it never widens access. Max 8 -- more fails fast.',
+            'Fold source IDs to search, e.g. ["fold:agency-agent"]. Narrows within your access, never widens it. Max 8.',
         },
         providers: {
           type: "object",
@@ -180,52 +180,49 @@ export function createContextSearchTool(
             agents: { type: "number" },
           },
           description:
-            "Per-source switches: 0 turns a source off. Ranked, a number caps a source below its own cap (15 for Fold and full text, 10 for skills and tools, 5 for the rest). With raw: true it is that source's result limit (defaults: fold 5 per source, fts5 5, skills 3 and at most 5, tools 2, flows 2, triggers 2, agents 5, forge_templates 0).",
+            "Per source: 0 turns it off, a number caps it. With raw, forge_templates is off unless set.",
         },
         raw: {
           type: "boolean",
           description:
-            "true returns the unranked list grouped by source, as before ranking: for when ranking failed or you need the whole list. Only raw takes limit, timeout, types, verbose, detail and relaxed.",
+            "true: the unranked list grouped by source, whatever else is sent. For exact lookups, catalogue sweeps, or after ranking failed. Only raw takes limit, timeout, types, verbose, detail and relaxed.",
         },
         limit: {
           type: "number",
-          description: "raw: true only. Top-level result cap; a chat counts as one result.",
+          description: "Top-level result cap; a chat counts as one.",
         },
         timeout: {
           type: "number",
-          description: "raw: true only. Override every source's timeout in ms.",
+          description: "Timeout for every source, in ms.",
         },
         types: {
           type: "array",
           items: { type: "string" },
           description:
-            'raw: true only. Full-text document types, default all: "job", "task", "session", "session_message", "compaction_report", "workspace_file", "agent", "skill".',
+            "Full-text document types, default all: job, task, session, session_message, compaction_report, workspace_file, agent, skill.",
         },
         verbose: {
           type: "boolean",
-          description:
-            "raw: true only. Expand each forge_templates hit to its full catalogue section (the Forge matching flow).",
+          description: "Each forge_templates hit as its full catalogue section (Forge matching).",
         },
         detail: {
           type: "boolean",
-          description: "raw: true only. Include diagnostic metadata such as transcript lineage.",
+          description: "Diagnostic metadata such as transcript lineage.",
         },
         relaxed: {
           type: "boolean",
-          description:
-            "raw: true only. Loosen forge_templates matching so weaker matches surface (the Forge matching flow, with verbose).",
+          description: "Looser forge_templates matching (Forge matching, with verbose).",
         },
         action: {
           type: "string",
           enum: ["sources", "sync", "set_defaults", "add_defaults", "remove_defaults"],
           description:
-            "Current-project custom standalone Fold-source management. sources lists only explicitly added custom sources; Memory Space, Workspace and discovered catalogue sources are excluded. sync re-discovers Fold sources. Legacy aliases set_defaults/add_defaults/remove_defaults replace/add/remove custom standalone connections for the current project.",
+            "Manage the current project's custom standalone Fold sources instead of searching: sources lists them, sync re-discovers Fold sources, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
         },
         sourceIds: {
           type: "array",
           items: { type: "string" },
-          description:
-            "Explicitly added custom standalone Fold-source IDs for current-project set_defaults / add_defaults / remove_defaults. Resource-derived and discovered non-custom IDs are rejected.",
+          description: "Custom standalone Fold-source IDs for the three defaults actions; any other ID is rejected.",
         },
       },
     },
