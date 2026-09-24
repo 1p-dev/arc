@@ -1,32 +1,52 @@
-import { describe, expect, it, vi } from "vitest";
-
-// Bedrock is not curated: its region-prefixed ids are ones no catalogue row
-// names, so its default thinking level comes from the catalogue module's family
-// rules. The test decides the family answer, so it names no model: it pins that
-// the hook asks that one owner, and asks it about Bedrock.
-const family = vi.hoisted(() => ({ calls: [] as Array<[string, string]>, answer: "adaptive" as string | undefined }));
-vi.mock("easy/plugin-sdk/curated-models", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/curated-models")>()),
-  uncuratedFamilyEffortDefault: (provider: string, id: string) => {
-    family.calls.push([provider, id]);
-    return family.answer;
-  },
-}));
-
+import { curatedEffortSpec } from "easy/plugin-sdk/curated-models";
+import { describe, expect, it } from "vitest";
 import { registerSingleProviderPlugin } from "../../test/helpers/extensions/plugin-registration.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import amazonBedrockPlugin from "./index.js";
 
+// Bedrock is not curated: it names Anthropic's models its own way
+// (`[<region>.]anthropic.<model>[-v<n>[:<m>]]`), and a model's default thinking
+// level is the anthropic catalogue row's default for the model that id names.
+// Every row here is found by what it is.
+const anthropicRows = realCatalogue.all().filter((model) => model.provider === "anthropic");
+
 describe("amazon-bedrock provider plugin", () => {
-  it("takes a model's default thinking level from the catalogue's family rules", () => {
+  it("defaults each current Anthropic model to its catalogue row's level, however Bedrock spells it", () => {
     const provider = registerSingleProviderPlugin(amazonBedrockPlugin);
-    const modelId = "easy-fixture-bedrock-family-model";
+    const defaultFor = (modelId: string) =>
+      provider.resolveDefaultThinkingLevel?.({ provider: "amazon-bedrock", modelId } as never);
+    expect(anthropicRows.length).toBeGreaterThan(0);
+    for (const { id } of anthropicRows) {
+      const expected = curatedEffortSpec("anthropic", id)?.default;
+      expect(expected, id).toBeDefined();
+      expect(defaultFor(`anthropic.${id}-v1:0`), id).toBe(expected);
+      expect(defaultFor(`us.anthropic.${id}-v1:0`), id).toBe(expected);
+      expect(defaultFor(`global.anthropic.${id}-20260101-v1:0`), id).toBe(expected);
+      expect(defaultFor(`arn:aws:bedrock:us-east-1:000000000000:inference-profile/eu.anthropic.${id}-v2:0`), id).toBe(
+        expected,
+      );
+    }
+  });
 
-    family.answer = "adaptive";
-    expect(provider.resolveDefaultThinkingLevel?.({ provider: "amazon-bedrock", modelId } as never)).toBe("adaptive");
-    expect(family.calls).toContainEqual(["amazon-bedrock", modelId]);
+  it("defaults a superseded Anthropic model to the row that replaced it", () => {
+    const provider = registerSingleProviderPlugin(amazonBedrockPlugin);
+    const superseded = realCatalogue.superseded("anthropic");
+    expect(
+      provider.resolveDefaultThinkingLevel?.({
+        provider: "amazon-bedrock",
+        modelId: `us.anthropic.${superseded.id}-v1:0`,
+      } as never),
+    ).toBe(curatedEffortSpec("anthropic", superseded.successor.id)?.default);
+  });
 
-    family.answer = undefined;
-    expect(provider.resolveDefaultThinkingLevel?.({ provider: "amazon-bedrock", modelId } as never)).toBeUndefined();
+  it("has no default for a model the anthropic catalogue does not name", () => {
+    const provider = registerSingleProviderPlugin(amazonBedrockPlugin);
+    expect(
+      provider.resolveDefaultThinkingLevel?.({
+        provider: "amazon-bedrock",
+        modelId: "easy-fixture.non-anthropic-model-v1:0",
+      } as never),
+    ).toBeUndefined();
   });
 
   it("disables prompt caching for non-Anthropic Bedrock models", () => {

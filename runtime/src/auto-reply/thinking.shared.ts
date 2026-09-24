@@ -1,4 +1,8 @@
-import { curatedEffortSpec, uncuratedFamilyEffortDefault } from "../catalog/curated-models.js";
+import {
+  curatedEffortDefault,
+  curatedEffortSpec,
+  curatedHostedAnthropicEffortDefault,
+} from "../catalog/curated-models.js";
 
 export type ThinkLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
 export type VerboseLevel = "off" | "on" | "full";
@@ -141,18 +145,20 @@ export function resolveThinkingDefaultForModel(params: {
 }): ThinkLevel {
   const normalizedProvider = normalizeProviderId(params.provider);
   const modelId = params.model.trim();
-  // Curated models: the catalogue effort spec carries the platform default.
-  const spec = curatedEffortSpec(normalizedProvider, modelId);
-  if (spec) {
-    return spec.default;
+  // Curated models: the row's effort spec carries the platform default. A
+  // superseded id takes its successor's, since that is what runs.
+  const curatedDefault = curatedEffortDefault(normalizedProvider, modelId);
+  if (curatedDefault) {
+    return curatedDefault;
   }
-  // Uncurated models the catalogue still has an opinion about, by family
-  // rather than by id: a self-hosted or Bedrock Claude 4.6 carries an id no row
-  // can name. The rule itself lives with the rows, so every effort default is
-  // decided in one file.
-  const familyDefault = uncuratedFamilyEffortDefault(normalizedProvider, modelId);
-  if (familyDefault) {
-    return familyDefault;
+  // Bedrock stays on live discovery and names Anthropic's models its own way
+  // (`us.anthropic.<model>-v1:0`); its default comes from the anthropic row
+  // that id names.
+  if (normalizedProvider === "amazon-bedrock") {
+    const hostedDefault = curatedHostedAnthropicEffortDefault(modelId);
+    if (hostedDefault) {
+      return hostedDefault;
+    }
   }
   // Anything else: a reasoning model starts at low, everything else off.
   const candidate = params.catalog?.find((entry) => entry.provider === params.provider && entry.id === params.model);

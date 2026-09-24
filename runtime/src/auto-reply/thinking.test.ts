@@ -11,6 +11,8 @@ vi.mock("../plugins/provider-thinking.js", () => ({
   resolveActiveProviderDefaultThinkingLevel: providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel,
   resolveActiveProviderXHighThinking: providerRuntimeMocks.resolveActiveProviderXHighThinking,
 }));
+import { realCatalogue } from "../../test/helpers/models.js";
+import { curatedEffortSpec } from "../catalog/curated-models.js";
 import {
   listThinkingLevelLabels,
   listThinkingLevels,
@@ -148,17 +150,27 @@ describe("resolveThinkingDefaultForModel", () => {
     expect(resolveThinkingDefaultForModel({ provider: "aws-bedrock", model: "claude-sonnet-4-6" })).toBe("adaptive");
   });
 
-  it("keeps built-in adaptive defaults without provider runtime", () => {
-    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-6" })).toBe("adaptive");
-    expect(resolveThinkingDefaultForModel({ provider: "aws-bedrock", model: "claude-sonnet-4-6" })).toBe("adaptive");
+  it("takes a superseded model's default from its successor, without provider runtime", () => {
+    // Found by role: a superseded Anthropic id runs as its successor, so it
+    // starts at the successor's level, on Anthropic and in Bedrock's spelling.
+    const superseded = realCatalogue.superseded("anthropic");
+    const successorDefault = curatedEffortSpec(superseded.provider, superseded.successor.id)?.default;
+    expect(successorDefault).toBeDefined();
+    expect(resolveThinkingDefaultForModel({ provider: superseded.provider, model: superseded.id })).toBe(
+      successorDefault,
+    );
+    expect(resolveThinkingDefaultForModel({ provider: "aws-bedrock", model: superseded.id })).toBe(successorDefault);
   });
 
   it("defaults reasoning-capable catalog models to low", () => {
+    // An id the curated catalogue does not name, so only the model catalog's
+    // reasoning flag speaks for it. (A superseded curated id would take its
+    // successor's default instead.)
     expect(
       resolveThinkingDefaultForModel({
-        provider: "openai",
-        model: "gpt-5.4",
-        catalog: [{ provider: "openai", id: "gpt-5.4", reasoning: true }],
+        provider: "custom",
+        model: "easy-fixture-uncurated-reasoner",
+        catalog: [{ provider: "custom", id: "easy-fixture-uncurated-reasoner", reasoning: true }],
       }),
     ).toBe("low");
   });

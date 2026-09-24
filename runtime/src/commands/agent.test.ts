@@ -31,6 +31,7 @@ import {
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import * as workspaceModule from "../agents/workspace.js";
 import * as memoryReminderModule from "../auto-reply/reply/agent-runner-memory.js";
+import { curatedEffortSpec } from "../catalog/curated-models.js";
 import {
   closeChatCatalogDbForTests,
   ensureBoundChatSessionIdentity,
@@ -3662,18 +3663,23 @@ describe("agentCommand", () => {
     });
   });
 
-  it("defaults thinking to adaptive for Anthropic Claude 4.6 models", async () => {
+  it("defaults thinking for a superseded Anthropic model to its successor's level", async () => {
+    // Found by role: the id runs as its successor, so it starts at the
+    // successor's catalogue default.
+    const superseded = realCatalogue.superseded("anthropic");
+    const expected = curatedEffortSpec(superseded.provider, superseded.successor.id)?.default;
+    expect(expected).toBeDefined();
     await expectDefaultThinkLevel({
       agentOverrides: {
-        models: { "anthropic/claude-opus-4-6": {} },
+        models: { [superseded.ref]: {} },
       },
       catalogEntry: {
-        id: "claude-opus-4-6",
-        name: "Opus 4.6",
-        provider: "anthropic",
+        id: superseded.id,
+        name: superseded.id,
+        provider: superseded.provider,
         reasoning: true,
       },
-      expected: "adaptive",
+      expected: expected ?? "",
     });
   });
 

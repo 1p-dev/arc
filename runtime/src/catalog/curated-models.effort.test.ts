@@ -169,20 +169,15 @@ describe("the thinking surface reads the shipped catalogue", () => {
   });
 
   it("gives an uncurated reasoning model a valid derived default", () => {
-    // Uncurated FAMILY fallbacks. These moved out of auto-reply and into this
-    // module on 2026-08-16, so that every effort default -- by row or by family
-    // -- is decided in one file. The two patterns are anchored differently on
-    // purpose: a direct anthropic id starts with the model name, a Bedrock one
-    // carries a region and vendor prefix. Each derived default must be a level
-    // its own derived spec can express, the same invariant the curated rows hold.
-    // The ids below name model FAMILIES, which the family rules in
-    // curated-models.ts match by id text; that logic, and these ids with it,
-    // belongs to the no-ids-in-code stage ({L3}).
+    // Each derived default must be a level its own derived spec can express,
+    // the same invariant the curated rows hold. The refs are found by role: a
+    // superseded Anthropic id (it takes its successor's default), the Bedrock
+    // spelling of it, an Anthropic-named id no row or superseded key matches,
+    // and an id nobody curates.
+    const superseded = realCatalogue.superseded("anthropic");
     const derived = [
-      { provider: "amazon-bedrock", model: "claude-opus-4-6-v1" },
-      { provider: "amazon-bedrock", model: "us.anthropic.claude-sonnet-4-6-v1:0" },
-      { provider: "anthropic", model: "claude-opus-4-6-selfhosted" },
-      { provider: "openrouter", model: "claude-opus-4-6" },
+      { provider: "amazon-bedrock", model: `us.anthropic.${superseded.id}-v1:0` },
+      { provider: "anthropic", model: `${superseded.id}-selfhosted` },
       { provider: "custom", model: "mystery" },
     ];
     for (const ref of derived) {
@@ -190,18 +185,24 @@ describe("the thinking surface reads the shipped catalogue", () => {
       expect(level, `${ref.provider}/${ref.model}`).toBeTruthy();
       expect(normalizeThinkLevel(level), `${ref.provider}/${ref.model}`).toBe(level);
     }
-    // KNOWN GAP, found by this invariant on 2026-08-21 and reported rather than
-    // papered over: for an uncurated Bedrock Claude id the DEFAULT resolver
-    // answers "adaptive" (the anthropic family fallback) while effortSpecForModel
-    // advertises only ["off"], so the default is not a level that surface can
-    // express. Curated rows do not have this problem -- the assertion above them
-    // binds row default to row levels -- so the fix belongs in the uncurated
-    // family lookup, not here. Asserting the consistency now would land red.
-    expect(effortSpecForModel({ provider: "amazon-bedrock", id: "claude-opus-4-6-v1" }).levels).not.toContain(
-      resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: "claude-opus-4-6-v1" }),
+    // A superseded id and its Bedrock spelling take the successor's default.
+    const successorDefault = curatedEffortSpec(superseded.provider, superseded.successor.id)?.default;
+    expect(resolveThinkingDefaultForModel({ provider: superseded.provider, model: superseded.id })).toBe(
+      successorDefault,
     );
-    // A curated row still wins over its own family: the family answer and the
-    // row answer are different mechanisms and the row is the more specific one.
+    expect(
+      resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: `us.anthropic.${superseded.id}-v1:0` }),
+    ).toBe(successorDefault);
+    // KNOWN GAP, found by this invariant on 2026-08-21 and still open: for an
+    // uncurated Bedrock Claude id the DEFAULT comes from the anthropic row, while
+    // effortSpecForModel advertises the derived ["off"], so the default is not a
+    // level that surface lists. The default now follows the rows; the level list
+    // does not yet (a Bedrock level list from the anthropic row is the fix).
+    const bedrockId = `us.anthropic.${superseded.successor.id}-v1:0`;
+    expect(effortSpecForModel({ provider: "amazon-bedrock", id: bedrockId }).levels).not.toContain(
+      resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: bedrockId }),
+    );
+    // A curated row answers for itself.
     const anthropic = realCatalogue.recommended("anthropic");
     expect(resolveThinkingDefaultForModel({ provider: anthropic.provider, model: anthropic.id })).toBe(
       curatedEffortSpec(anthropic.provider, anthropic.id)?.default,

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, expect } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import { CURATED, curatedSuccessor } from "../catalog/curated-models.js";
+import { CURATED, curatedEffortSpec, curatedSuccessor } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import { DEFAULT_PROVIDER } from "./defaults.js";
@@ -945,26 +945,30 @@ describe("model-selection", () => {
       expect(resolveAnthropicOpusThinking(cfg)).toBe("adaptive");
     });
 
-    it("defaults Anthropic Claude 4.6 models to adaptive", () => {
+    it("defaults a superseded Anthropic model, and its Bedrock spelling, to its successor's level", () => {
+      // Found by role: the id runs as its successor once the pin moves, so it
+      // starts at the successor's catalogue default.
       const cfg = {} as EasyConfig;
-
-      expect(resolveAnthropicOpusThinking(cfg)).toBe("adaptive");
-
+      const superseded = realCatalogue.superseded("anthropic");
+      const expected = curatedEffortSpec(superseded.provider, superseded.successor.id)?.default;
+      expect(expected).toBeDefined();
+      expect(
+        resolveThinkingDefault({
+          cfg,
+          provider: superseded.provider,
+          model: superseded.id,
+          catalog: [{ provider: superseded.provider, id: superseded.id, name: superseded.id, reasoning: true }],
+        }),
+      ).toBe(expected);
+      const bedrockId = `us.anthropic.${superseded.id}-v1:0`;
       expect(
         resolveThinkingDefault({
           cfg,
           provider: "amazon-bedrock",
-          model: "us.anthropic.claude-sonnet-4-6-v1:0",
-          catalog: [
-            {
-              provider: "amazon-bedrock",
-              id: "us.anthropic.claude-sonnet-4-6-v1:0",
-              name: "Claude Sonnet 4.6",
-              reasoning: true,
-            },
-          ],
+          model: bedrockId,
+          catalog: [{ provider: "amazon-bedrock", id: bedrockId, name: bedrockId, reasoning: true }],
         }),
-      ).toBe("adaptive");
+      ).toBe(expected);
     });
   });
 });

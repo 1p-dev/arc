@@ -1262,50 +1262,43 @@ export function isCuratedProvider(provider: string): boolean {
 }
 
 /**
- * Effort defaults for model FAMILIES the catalogue cannot hold as rows.
- *
- * The catalogue is keyed by provider plus exact id, and a self-hosted or
- * Bedrock Claude carries an id it will never know, so the default is matched by
- * family instead. These live here, beside the catalogue's projections, because
- * EffortSpec's contract is that per-model effort knowledge sits in ONE place: a
- * family rule kept somewhere else is the same drift the rows warn about, only
- * at a coarser grain. They were in `auto-reply/thinking.shared.ts` until
- * 2026-08-16.
- *
- * The anchoring differs on purpose. A direct anthropic id starts with the model
- * name, while a Bedrock id carries a region and vendor prefix
- * (`us.anthropic.claude-...`), so only the anthropic pattern can be anchored.
+ * The default effort level the catalogue gives `provider/id`: its row's, or for
+ * a superseded id the row that replaced it, which is what runs once the pin
+ * moves. Undefined for an id the catalogue does not name. Only the DEFAULT
+ * falls back to the successor: level lists, validation and dispatch keep
+ * reading the id's own row through curatedEffortSpec.
  */
-const UNCURATED_FAMILY_EFFORT_DEFAULTS: ReadonlyArray<{
-  provider: string;
-  match: RegExp;
-  effortDefault: EffortLevel;
-}> = [
-  {
-    provider: "anthropic",
-    match: /^claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i,
-    effortDefault: "adaptive",
-  },
-  {
-    provider: "amazon-bedrock",
-    match: /claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i,
-    effortDefault: "adaptive",
-  },
-];
+export function curatedEffortDefault(provider: string, id: string): EffortLevel | undefined {
+  const own = curatedEffortSpec(provider, id);
+  if (own) {
+    return own.default;
+  }
+  const successor = curatedSuccessor(provider, id);
+  return successor ? curatedEffortSpec(provider, successor)?.default : undefined;
+}
+
+/** A hosted id's model version suffix (`-v1`, `-v1:0`), which names no model of its own. */
+const HOSTED_MODEL_VERSION_SUFFIX = /-v\d+(?::\d+)?$/i;
+/** The vendor segment a host puts before an Anthropic model id (`us.anthropic.<model>`). */
+const HOSTED_ANTHROPIC_VENDOR_SEGMENT = "anthropic.";
 
 /**
- * The family default for an uncurated model, or undefined when no family
- * claims it. Consulted only AFTER `curatedEffortSpec` misses: a real row always
- * wins. `provider` must already be normalised (see `normalizeProviderId`).
+ * The default effort level for an Anthropic model served under a host's own
+ * id, as Amazon Bedrock serves them: `[<region>.]anthropic.<model>[-v<n>[:<m>]]`,
+ * optionally inside an inference-profile ARN. The host's naming is parsed, not
+ * matched against model names: the text after the vendor segment (or the whole
+ * id, when there is none), without its version suffix, is looked up in the
+ * anthropic catalogue like any id, so a dated snapshot finds its row and a
+ * superseded id its successor. Undefined when that names no anthropic model.
  */
-export function uncuratedFamilyEffortDefault(provider: string, id: string): EffortLevel | undefined {
-  const providerId = provider.trim().toLowerCase();
-  const modelId = id.trim();
-  if (!providerId || !modelId) {
-    return undefined;
-  }
-  return UNCURATED_FAMILY_EFFORT_DEFAULTS.find((row) => row.provider === providerId && row.match.test(modelId))
-    ?.effortDefault;
+export function curatedHostedAnthropicEffortDefault(hostedId: string): EffortLevel | undefined {
+  const trimmed = hostedId.trim();
+  const vendorAt = trimmed.toLowerCase().lastIndexOf(HOSTED_ANTHROPIC_VENDOR_SEGMENT);
+  const model = (vendorAt >= 0 ? trimmed.slice(vendorAt + HOSTED_ANTHROPIC_VENDOR_SEGMENT.length) : trimmed).replace(
+    HOSTED_MODEL_VERSION_SUFFIX,
+    "",
+  );
+  return model ? curatedEffortDefault("anthropic", model) : undefined;
 }
 
 /**
