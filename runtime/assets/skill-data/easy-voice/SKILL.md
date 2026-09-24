@@ -35,9 +35,11 @@ The caller's words appear as their own turns, headed "Caller" with the number, o
 
 ## Speech pipeline
 
-Voice goes through a dedicated Python service running a streaming speech-to-text → LLM → text-to-speech pipeline. Live calls use ElevenLabs by default, or OpenAI's realtime voice when both directions are set to OpenAI; voice messages recorded in chat are transcribed by a separate Groq speech-to-text service. The LLM turn runs through the same agent session as text chat, so the agent's memory and tool calls are identical. Every spoken turn — not just the first of the call — is chosen by the Model Router as the voice surface, so a voice routing rule governs the whole call; a model pinned on the call itself still wins.
+Voice goes through a dedicated Python service running a streaming speech-to-text → LLM → text-to-speech pipeline. Live calls use ElevenLabs by default, or OpenAI when both directions are set to OpenAI; voice messages recorded in chat are transcribed by a separate Groq speech-to-text service. The LLM turn runs through the same agent session as text chat, so the agent's memory and tool calls are identical. Every spoken turn, not just the first of the call, is chosen by the Model Router as the voice surface, so a voice routing rule governs the whole call; a model pinned on the call itself still wins.
 
-Per-agent voice settings (which voice, speed, style) are stored with the agent. The first time an operator taps voice on a new agent, a lightweight setup runs automatically to pick a default voice.
+An agent with **Fast voice (OpenAI Realtime)** switched on (beta, off by default) runs the whole call on OpenAI Realtime instead: OpenAI's model hears, thinks and speaks, which is faster, but it is not the agent's usual model and has no tools. The call's words are still saved in the chat.
+
+Per-agent voice settings (which voice, speed, style, fast voice) are stored with the agent. The first time an operator taps voice on a new agent, a lightweight setup runs automatically to pick a default voice.
 
 ## How interrupts work
 
