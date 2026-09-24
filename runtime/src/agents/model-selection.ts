@@ -7,6 +7,7 @@ import {
 import {
   CURATED,
   type CuratedModel,
+  curatedCanonicalModelId,
   curatedSuccessor,
   isCuratedModel,
   isCuratedProvider,
@@ -20,7 +21,6 @@ import { modelKey } from "./model-key.js";
 // Re-exported so the seven existing importers keep their path; the derivation
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
-import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normalization.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
   findNormalizedProviderKey,
@@ -73,53 +73,33 @@ export function isCliProvider(provider: string, cfg?: EasyConfig): boolean {
   return Object.keys(backends).some((key) => normalizeProviderId(key) === normalized);
 }
 
-function normalizeAnthropicModelId(model: string): string {
-  const trimmed = model.trim();
-  if (!trimmed) {
-    return trimmed;
-  }
-  const lower = trimmed.toLowerCase();
-  // Keep alias resolution local so bundled startup paths cannot trip a TDZ on
-  // a module-level alias table while config parsing is still initializing.
-  switch (lower) {
-    case "opus-4.6":
-      return "claude-opus-4-6";
-    case "opus-4.5":
-      return "claude-opus-4-5";
-    case "sonnet-4.6":
-      return "claude-sonnet-4-6";
-    case "sonnet-4.5":
-      return "claude-sonnet-4-5";
-    default:
-      return trimmed;
-  }
+/**
+ * The catalogue provider whose rows name a provider's model ids: its own, except
+ * google-vertex, which serves Google's Gemini ids.
+ */
+function catalogueProviderFor(provider: string): string {
+  return provider === "google-vertex" ? "google" : provider;
 }
 
 function normalizeProviderModelId(provider: string, model: string): string {
-  if (provider === "anthropic") {
-    return normalizeAnthropicModelId(model);
-  }
+  // A spelling the catalogue lists for a row (its otherIds) becomes the row's
+  // id, ignoring case. A no-op for a provider the catalogue does not curate.
+  const canonical = curatedCanonicalModelId(catalogueProviderFor(provider), model);
   if (provider === "vercel-ai-gateway" && !model.includes("/")) {
     // Allow Vercel-specific Claude refs without an upstream prefix.
-    const normalizedAnthropicModel = normalizeAnthropicModelId(model);
-    if (normalizedAnthropicModel.startsWith("claude-")) {
-      return `anthropic/${normalizedAnthropicModel}`;
+    const anthropicModel = curatedCanonicalModelId("anthropic", model);
+    if (anthropicModel.startsWith("claude-")) {
+      return `anthropic/${anthropicModel}`;
     }
   }
-  if (provider === "google" || provider === "google-vertex") {
-    return normalizeGoogleModelId(model);
-  }
-  if (provider === "xai") {
-    return normalizeXaiModelId(model);
-  }
-  // OpenRouter-native models (e.g. "openrouter/aurora-alpha") need the full
+  // OpenRouter-native models (`openrouter/<name>`) need the full
   // "openrouter/<name>" as the model ID sent to the API. Models from external
-  // providers already contain a slash (e.g. "anthropic/claude-sonnet-4-5") and
-  // are passed through as-is (#12924).
+  // providers already contain a slash (`<upstream>/<model>`) and are passed
+  // through as-is (#12924).
   if (provider === "openrouter" && !model.includes("/")) {
     return `openrouter/${model}`;
   }
-  return model;
+  return canonical;
 }
 
 export function normalizeModelRef(provider: string, model: string): ModelRef {
@@ -459,11 +439,10 @@ export function buildAllowedModelSet(params: {
 // useful with a credential, so merging them unconditionally would advertise
 // dead ids; their dispatch comes from the per-run
 // registry instead.
-const CURATED_CONFIGURED_SNAPSHOT: readonly CuratedModel[] = [
-  ...CURATED.anthropic,
-  ...CURATED.openai,
-  ...CURATED.codex,
-];
+function curatedConfiguredSnapshot(): readonly CuratedModel[] {
+  // Read when needed, never at import: a hosted catalogue can change these rows while the gateway runs.
+  return [...CURATED.anthropic, ...CURATED.openai, ...CURATED.codex];
+}
 
 /**
  * The operator-off provider set for run-primary admission (#488), read once
@@ -503,7 +482,7 @@ export function formatProviderSwitchedOffRefusal(provider: string, model: string
 export type ProviderSwitchedOffRefusal = {
   kind: "PROVIDER_SWITCHED_OFF";
   provider: string;
-  /** Provider-qualified model id, e.g. `anthropic/claude-opus-5`. */
+  /** Provider-qualified model id, `<provider>/<model>`. */
   candidate: string;
   message: string;
 };
@@ -674,7 +653,7 @@ export function buildConfiguredModelCatalog(params: { cfg: EasyConfig }): ModelC
  */
 function mergeCuratedSnapshot(catalog: ModelCatalogEntry[]): ModelCatalogEntry[] {
   const seen = new Set(catalog.map((entry) => modelKey(entry.provider, entry.id)));
-  for (const model of CURATED_CONFIGURED_SNAPSHOT) {
+  for (const model of curatedConfiguredSnapshot()) {
     const provider = normalizeProviderId(model.provider);
     if (!provider) {
       continue;

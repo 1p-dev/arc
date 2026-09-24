@@ -249,15 +249,6 @@ function resolveApiKeyFromProfiles(params: {
   return undefined;
 }
 
-const ANTIGRAVITY_BARE_PRO_IDS = new Set(["gemini-3-pro", "gemini-3.1-pro", "gemini-3-1-pro"]);
-
-export function normalizeAntigravityModelId(id: string): string {
-  if (ANTIGRAVITY_BARE_PRO_IDS.has(id)) {
-    return `${id}-low`;
-  }
-  return id;
-}
-
 function normalizeProviderModels(provider: ProviderConfig, normalizeId: (id: string) => string): ProviderConfig {
   let mutated = false;
   const models = provider.models.map((model) => {
@@ -273,10 +264,6 @@ function normalizeProviderModels(provider: ProviderConfig, normalizeId: (id: str
 
 function normalizeGoogleProvider(provider: ProviderConfig): ProviderConfig {
   return normalizeProviderModels(provider, normalizeGoogleModelId);
-}
-
-function normalizeAntigravityProvider(provider: ProviderConfig): ProviderConfig {
-  return normalizeProviderModels(provider, normalizeAntigravityModelId);
 }
 
 function normalizeSourceProviderLookup(
@@ -549,14 +536,6 @@ export function normalizeProviders(params: {
         mutated = true;
       }
       normalizedProvider = googleNormalized;
-    }
-
-    if (normalizedKey === "google-antigravity") {
-      const antigravityNormalized = normalizeAntigravityProvider(normalizedProvider);
-      if (antigravityNormalized !== normalizedProvider) {
-        mutated = true;
-      }
-      normalizedProvider = antigravityNormalized;
     }
 
     const existing = next[normalizedKey];

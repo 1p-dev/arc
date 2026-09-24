@@ -2,8 +2,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { normalizeGoogleModelId } from "./model-id-normalization.js";
-import { normalizeAntigravityModelId, normalizeProviders, type ProviderConfig } from "./models-config.providers.js";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { normalizeProviders, type ProviderConfig } from "./models-config.providers.js";
 
 function buildModel(id: string): NonNullable<ProviderConfig["models"]>[number] {
   return {
@@ -26,62 +26,15 @@ function buildProvider(modelIds: string[]): ProviderConfig {
   };
 }
 
-describe("normalizeAntigravityModelId", () => {
-  it.each(["gemini-3-pro", "gemini-3.1-pro", "gemini-3-1-pro"])("adds default -low suffix to bare pro id: %s", (id) => {
-    expect(normalizeAntigravityModelId(id)).toBe(`${id}-low`);
-  });
-
-  it.each(["gemini-3-pro-low", "gemini-3-pro-high", "gemini-3.1-flash", "claude-opus-4-6-thinking"])(
-    "keeps already-tiered and non-pro ids unchanged: %s",
-    (id) => {
-      expect(normalizeAntigravityModelId(id)).toBe(id);
-    },
-  );
-});
-
-describe("normalizeGoogleModelId", () => {
-  it("maps the deprecated 3.1 flash alias to the real preview model", () => {
-    expect(normalizeGoogleModelId("gemini-3.1-flash")).toBe("gemini-3-flash-preview");
-    expect(normalizeGoogleModelId("gemini-3.1-flash-preview")).toBe("gemini-3-flash-preview");
-  });
-
-  it("maps the shut-down gemini 3.1 flash-lite preview id to the GA id", () => {
-    expect(normalizeGoogleModelId("gemini-3.1-flash-lite-preview")).toBe("gemini-3.1-flash-lite");
-    expect(normalizeGoogleModelId("gemini-3.1-flash-lite")).toBe("gemini-3.1-flash-lite");
-  });
-});
-
 describe("google-antigravity provider normalization", () => {
-  it("normalizes bare gemini pro IDs only for google-antigravity providers", () => {
+  // google-antigravity has no catalogue rows: its ids are the operator's own
+  // config, written the way the provider serves them (a thinking tier suffix
+  // included). Nothing rewrites them (the bare-Pro "-low" table went on
+  // 2026-09-24).
+  it("leaves google-antigravity model ids exactly as the operator wrote them", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const providers = {
-      "google-antigravity": buildProvider([
-        "gemini-3-pro",
-        "gemini-3.1-pro",
-        "gemini-3-1-pro",
-        "gemini-3-pro-high",
-        "claude-opus-4-6-thinking",
-      ]),
-      openai: buildProvider(["gpt-5"]),
-    };
-
-    const normalized = normalizeProviders({ providers, agentDir });
-
-    expect(normalized).not.toBe(providers);
-    expect(normalized?.["google-antigravity"]?.models.map((model) => model.id)).toEqual([
-      "gemini-3-pro-low",
-      "gemini-3.1-pro-low",
-      "gemini-3-1-pro-low",
-      "gemini-3-pro-high",
-      "claude-opus-4-6-thinking",
-    ]);
-    expect(normalized?.openai).toBe(providers.openai);
-  });
-
-  it("returns original providers object when no antigravity IDs need normalization", () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
-    const providers = {
-      "google-antigravity": buildProvider(["gemini-3-pro-low", "claude-opus-4-6-thinking"]),
+      "google-antigravity": buildProvider(["easy-operator-model", "easy-operator-model-low"]),
     };
 
     const normalized = normalizeProviders({ providers, agentDir });
@@ -91,28 +44,31 @@ describe("google-antigravity provider normalization", () => {
 });
 
 describe("google-vertex provider normalization", () => {
-  it("normalizes gemini flash-lite IDs for google-vertex providers", () => {
+  // google-vertex serves Google's ids, so Google's catalogue spellings apply.
+  // The row is found by what it is, never by id.
+  const spelled = realCatalogue.where(
+    "a google row with an other id",
+    (row) => row.provider === "google" && (row.otherIds?.length ?? 0) > 0,
+  );
+  const otherId = spelled.row.otherIds?.[0] ?? "";
+
+  it("rewrites a Google row's other id to the row id for google-vertex providers", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const providers = {
-      "google-vertex": buildProvider(["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview"]),
-      openai: buildProvider(["gpt-5"]),
+      "google-vertex": buildProvider([otherId, spelled.id]),
+      "easy-operator-proxy": buildProvider([otherId]),
     };
 
     const normalized = normalizeProviders({ providers, agentDir });
 
     expect(normalized).not.toBe(providers);
-    expect(normalized?.["google-vertex"]?.models.map((model) => model.id)).toEqual([
-      "gemini-3.1-flash-lite",
-      "gemini-3-flash-preview",
-    ]);
-    expect(normalized?.openai).toBe(providers.openai);
+    expect(normalized?.["google-vertex"]?.models.map((model) => model.id)).toEqual([spelled.id, spelled.id]);
+    expect(normalized?.["easy-operator-proxy"]).toBe(providers["easy-operator-proxy"]);
   });
 
   it("returns original providers object when no google-vertex IDs need normalization", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
-    const providers = {
-      "google-vertex": buildProvider(["gemini-3.1-flash-lite", "gemini-3-flash-preview"]),
-    };
+    const providers = { "google-vertex": buildProvider([spelled.id]) };
 
     const normalized = normalizeProviders({ providers, agentDir });
 

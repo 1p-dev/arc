@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, expect } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED, curatedSuccessor } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
@@ -183,18 +184,6 @@ describe("model-selection", () => {
         expected: { provider: "nvidia", model: "moonshotai/kimi-k2.5" },
       },
       {
-        name: "normalizes anthropic shorthand aliases",
-        variants: ["anthropic/opus-4.6", "opus-4.6", " anthropic / opus-4.6 "],
-        defaultProvider: "anthropic",
-        expected: { provider: "anthropic", model: "claude-opus-4-6" },
-      },
-      {
-        name: "normalizes anthropic sonnet aliases",
-        variants: ["anthropic/sonnet-4.6", "sonnet-4.6"],
-        defaultProvider: "anthropic",
-        expected: { provider: "anthropic", model: "claude-sonnet-4-6" },
-      },
-      {
         name: "keeps dated anthropic model ids unchanged",
         variants: ["anthropic/claude-sonnet-4-20250514", "claude-sonnet-4-20250514"],
         defaultProvider: "anthropic",
@@ -211,12 +200,6 @@ describe("model-selection", () => {
         variants: ["google/gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite-preview"],
         defaultProvider: "google",
         expected: { provider: "google", model: "gemini-3.1-flash-lite" },
-      },
-      {
-        name: "normalizes deprecated xai grok 4.20 beta ids",
-        variants: ["xai/grok-4.20-experimental-beta-0304-reasoning", "grok-4.20-experimental-beta-0304-reasoning"],
-        defaultProvider: "xai",
-        expected: { provider: "xai", model: "grok-4.20-beta-latest-reasoning" },
       },
       {
         name: "keeps OpenAI codex refs on the openai provider",
@@ -241,12 +224,6 @@ describe("model-selection", () => {
         variants: ["vercel-ai-gateway/claude-opus-4.6"],
         defaultProvider: "openai",
         expected: { provider: "vercel-ai-gateway", model: "anthropic/claude-opus-4.6" },
-      },
-      {
-        name: "normalizes Vercel Anthropic aliases without double-prefixing",
-        variants: ["vercel-ai-gateway/opus-4.6"],
-        defaultProvider: "openai",
-        expected: { provider: "vercel-ai-gateway", model: "anthropic/claude-opus-4-6" },
       },
       {
         name: "keeps already-prefixed Vercel Anthropic models unchanged",
@@ -276,10 +253,39 @@ describe("model-selection", () => {
       expectParsedModelVariants(variants, defaultProvider, expected);
     });
 
-    it("round-trips normalized refs through modelKey", () => {
-      const parsed = parseModelRef(" opus-4.6 ", "anthropic");
-      expect(parsed).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
-      expect(modelKey(parsed?.provider ?? "", parsed?.model ?? "")).toBe("anthropic/claude-opus-4-6");
+    // The catalogue owns a model's spellings (a row's otherIds); the rows are
+    // found by what they are, never by id.
+    const spelled = realCatalogue.where("a row with an other id", (row) => (row.otherIds?.length ?? 0) > 0);
+    const otherId = spelled.row.otherIds?.[0] ?? "";
+
+    it("parses a row's other id, in any case, to the row id", () => {
+      expectParsedModelVariants(
+        [`${spelled.provider}/${otherId}`, otherId, ` ${spelled.provider} / ${otherId.toUpperCase()} `],
+        spelled.provider,
+        { provider: spelled.provider, model: spelled.id },
+      );
+    });
+
+    it("leaves a superseded id as written, for the superseded pass to move", () => {
+      const superseded = realCatalogue.superseded();
+      expectParsedModelVariants([superseded.ref, superseded.id], superseded.provider, {
+        provider: superseded.provider,
+        model: superseded.id,
+      });
+    });
+
+    it("prefixes a bare Anthropic row id on the Vercel gateway", () => {
+      const row = realCatalogue.recommended("anthropic");
+      expectParsedModelVariants([`vercel-ai-gateway/${row.id}`], "openai", {
+        provider: "vercel-ai-gateway",
+        model: `anthropic/${row.id}`,
+      });
+    });
+
+    it("round-trips a spelled ref through modelKey", () => {
+      const parsed = parseModelRef(` ${otherId} `, spelled.provider);
+      expect(parsed).toEqual({ provider: spelled.provider, model: spelled.id });
+      expect(modelKey(parsed?.provider ?? "", parsed?.model ?? "")).toBe(spelled.ref);
     });
     it.each(["", "  ", "/", "anthropic/", "/model"])("returns null for invalid ref %j", (raw) => {
       expect(parseModelRef(raw, "anthropic")).toBeNull();

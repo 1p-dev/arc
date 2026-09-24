@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { installModelsConfigTestHooks, withModelsTempHome } from "./models-config.e2e-harness.js";
@@ -30,33 +31,28 @@ async function expectGeneratedGoogleModelIds(ids: string[]) {
 describe("models-config", () => {
   installModelsConfigTestHooks();
 
-  it("normalizes gemini 3 ids to preview for google providers", async () => {
+  it("rewrites a Google row's other id to the row id, and leaves a superseded id for the boot check", async () => {
+    // Found by what they are, never by id: a row with an other id, and a superseded id.
+    const spelled = realCatalogue.where(
+      "a google row with an other id",
+      (row) => row.provider === "google" && (row.otherIds?.length ?? 0) > 0,
+    );
+    const superseded = realCatalogue.superseded("google");
+    const definition = (id: string): ModelDefinitionConfig => ({
+      id,
+      name: id,
+      api: "google-generative-ai",
+      reasoning: true,
+      input: ["text", "image"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1048576,
+      maxTokens: 65536,
+    });
     await withModelsTempHome(async () => {
-      const cfg = createGoogleModelsConfig([
-        {
-          id: "gemini-3-pro",
-          name: "Gemini 3 Pro",
-          api: "google-generative-ai",
-          reasoning: true,
-          input: ["text", "image"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 1048576,
-          maxTokens: 65536,
-        },
-        {
-          id: "gemini-3-flash",
-          name: "Gemini 3 Flash",
-          api: "google-generative-ai",
-          reasoning: false,
-          input: ["text", "image"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 1048576,
-          maxTokens: 65536,
-        },
-      ]);
+      const cfg = createGoogleModelsConfig([definition(spelled.row.otherIds?.[0] ?? ""), definition(superseded.id)]);
 
       await ensureEasyModelsJson(cfg);
-      await expectGeneratedGoogleModelIds(["gemini-3-pro-preview", "gemini-3-flash-preview"]);
+      await expectGeneratedGoogleModelIds([spelled.id, superseded.id]);
     });
   });
 

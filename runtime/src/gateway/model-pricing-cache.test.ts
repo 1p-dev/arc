@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { modelKey } from "../agents/model-selection.js";
 import type { EasyConfig } from "../config/config.js";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
@@ -19,11 +20,16 @@ describe("model-pricing-cache", () => {
   });
 
   it("collects configured model refs while ignoring the deprecated compaction model", () => {
+    // A Google row's other id (found by role) is collected under the row's own id.
+    const spelled = realCatalogue.where(
+      "a google row with an other id",
+      (row) => row.provider === "google" && (row.otherIds?.length ?? 0) > 0,
+    );
     const config = {
       agents: {
         defaults: {
           model: { primary: "gpt", fallbacks: ["anthropic/claude-sonnet-4-6"] },
-          imageModel: { primary: "google/gemini-3-pro" },
+          imageModel: { primary: `google/${spelled.row.otherIds?.[0] ?? ""}` },
           compaction: { model: "legacy-provider/legacy-compactor" },
           heartbeat: { model: "xai/grok-4" },
           models: {
@@ -72,7 +78,7 @@ describe("model-pricing-cache", () => {
       expect.arrayContaining([
         "openai/gpt-5.4",
         "anthropic/claude-sonnet-4-6",
-        "google/gemini-3-pro-preview",
+        spelled.ref,
         "anthropic/claude-opus-4-6",
         "xai/grok-4",
         "openrouter/anthropic/claude-opus-4-6",
@@ -177,12 +183,6 @@ describe("model-pricing-cache", () => {
         model: "grok-4.20-experimental-beta-0304-reasoning",
       }),
     ).toEqual({
-      input: 2,
-      output: 10,
-      cacheRead: 0,
-      cacheWrite: 0,
-    });
-    expect(getCachedGatewayModelPricing({ provider: "xai", model: "grok-4.20-reasoning" })).toEqual({
       input: 2,
       output: 10,
       cacheRead: 0,

@@ -1,23 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { normalizeXaiModelId } from "./model-id-normalization.js";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normalization.js";
 
-describe("normalizeXaiModelId", () => {
-  it("maps deprecated grok 4.20 beta ids to GA ids", () => {
-    expect(normalizeXaiModelId("grok-4.20-experimental-beta-0304-reasoning")).toBe("grok-4.20-beta-latest-reasoning");
-    expect(normalizeXaiModelId("grok-4.20-experimental-beta-0304-non-reasoning")).toBe(
-      "grok-4.20-beta-latest-non-reasoning",
-    );
+// The spellings live in the catalogue (a row's otherIds). These pin that the
+// two named normalisers answer from it: rows are found by what they are, never
+// by id.
+const normalisers = { google: normalizeGoogleModelId, xai: normalizeXaiModelId } as const;
+
+describe.each(Object.entries(normalisers))("normalise %s model ids from the catalogue", (provider, normalise) => {
+  it("answers a row's id as itself and each of its other ids, in any case, as the row id", () => {
+    const handles = realCatalogue.all().filter((handle) => handle.provider === provider);
+    expect(handles.length).toBeGreaterThan(0);
+    for (const handle of handles) {
+      expect(normalise(handle.id)).toBe(handle.id);
+      for (const otherId of handle.row.otherIds ?? []) {
+        expect(normalise(otherId)).toBe(handle.id);
+        expect(normalise(otherId.toUpperCase())).toBe(handle.id);
+      }
+    }
   });
 
-  it("maps older fast and 4.20 ids to the current Pi-backed ids", () => {
-    expect(normalizeXaiModelId("grok-4-fast-reasoning")).toBe("grok-4-fast");
-    expect(normalizeXaiModelId("grok-4-1-fast-reasoning")).toBe("grok-4-1-fast");
-    expect(normalizeXaiModelId("grok-4.20-reasoning")).toBe("grok-4.20-beta-latest-reasoning");
-    expect(normalizeXaiModelId("grok-4.20-non-reasoning")).toBe("grok-4.20-beta-latest-non-reasoning");
-  });
-
-  it("leaves current xai model ids unchanged", () => {
-    expect(normalizeXaiModelId("grok-4.20-beta-latest-reasoning")).toBe("grok-4.20-beta-latest-reasoning");
-    expect(normalizeXaiModelId("grok-4")).toBe("grok-4");
+  it("leaves a superseded id and an unknown id as written", () => {
+    const superseded = realCatalogue.superseded(provider);
+    expect(normalise(superseded.id)).toBe(superseded.id);
+    expect(normalise("easy-unlisted-model")).toBe("easy-unlisted-model");
   });
 });
