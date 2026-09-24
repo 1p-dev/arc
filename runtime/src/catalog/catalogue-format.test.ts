@@ -533,13 +533,9 @@ describe("the kind blocks", () => {
     price: { perMillionCharacters: 15 },
     ...extra,
   });
-  const block = (models: unknown[], extra: Record<string, unknown> = {}) => ({
-    models,
-    superseded: {},
-    removed: [],
-    disabled: [],
-    ...extra,
-  });
+  function block<T>(models: T[], extra: Record<string, unknown> = {}) {
+    return { models, superseded: {}, removed: [], disabled: [], ...extra };
+  }
   const allKinds = () => ({
     speech: block([speechRow("speech-a", { defaultFor: ["speech"], voices: ["v1"], instructions: true })]),
     transcription: block([

@@ -1267,7 +1267,7 @@ function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: strin
           errors.push(`${label}.dimensionOptions must be a non-empty list of positive whole numbers`);
         } else if (new Set(options).size !== options.length) {
           errors.push(`${label}.dimensionOptions repeats a value`);
-        } else if (!options.includes(value.dimensions)) {
+        } else if (!options.some((option) => option === value.dimensions)) {
           errors.push(
             `${label}.dimensionOptions must include its default dimensions ${JSON.stringify(value.dimensions)}`,
           );

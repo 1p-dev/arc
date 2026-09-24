@@ -240,7 +240,8 @@ describe("the lenient read of the kind blocks", () => {
   // reads the four blocks: it drops them whole and never sees their rows.
   const KINDS = "easy-fixture-l6";
   type Block = { models: Row[]; superseded: Record<string, string> };
-  const kindFile = () => fixtureFile(KINDS) as Json & Record<"speech" | "transcription" | "embedding", Block>;
+  const kindFile = () =>
+    fixtureFile(KINDS) as unknown as Json & Record<"speech" | "transcription" | "embedding", Block>;
 
   it("drops a kind block it does not know whole, as an older runtime drops all four", () => {
     const file = kindFile();
