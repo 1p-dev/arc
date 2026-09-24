@@ -331,6 +331,34 @@ describe("the lenient read of the kind blocks", () => {
     expect(read.ok && read.value.transcription?.superseded).toEqual({});
   });
 
+  it("sets aside a voice fact it does not know, never the voice's other facts or the row", () => {
+    const file = kindFile();
+    Object.assign(row(file.speech, "speech-fast"), {
+      voiceDetails: {
+        "voice-a": { gender: "fluid", accent: "Scottish", age: "young" },
+        "voice-b": { gender: "fluid" },
+      },
+    });
+    const read = lenient(file, KINDS);
+    expect(read.ok && read.ignored).toEqual([
+      `${KINDS}.speech/speech-fast: unknown field voiceDetails.voice-a.age`,
+      `${KINDS}.speech/speech-fast: unknown voiceDetails.voice-a.gender "fluid"`,
+      `${KINDS}.speech/speech-fast: unknown voiceDetails.voice-b.gender "fluid"`,
+    ]);
+    const fast = read.ok ? read.value.speech?.models.find((candidate) => candidate.id === "speech-fast") : undefined;
+    expect(fast?.voiceDetails).toEqual({ "voice-a": { accent: "Scottish" } });
+    expect(fast?.voices).toEqual(row(kindFile().speech, "speech-fast").voices);
+    expect(strict(file, KINDS).ok).toBe(false);
+    // A map left with nothing it can read goes too.
+    const allUnknown = kindFile();
+    Object.assign(row(allUnknown.speech, "speech-fast"), { voiceDetails: { "voice-a": { gender: "fluid" } } });
+    const bare = lenient(allUnknown, KINDS);
+    const bareFast = bare.ok
+      ? bare.value.speech?.models.find((candidate) => candidate.id === "speech-fast")
+      : undefined;
+    expect(bareFast && "voiceDetails" in bareFast).toBe(false);
+  });
+
   it("reads a kind block it fully understands exactly as the strict read does", () => {
     const read = lenient(kindFile(), KINDS);
     const exact = strict(kindFile(), KINDS);
