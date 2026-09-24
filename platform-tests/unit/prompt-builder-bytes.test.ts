@@ -2046,4 +2046,33 @@ describe("the Easy Rider standing line", () => {
     expect(result.appendTrailingModelContext).toContain("[Active surfaces: webchat, site-assist]");
     expect(result.appendTrailingModelContext).toContain(PC_LINE);
   });
+
+  it("stays out of a turn that gets only the operator's name: a sandboxed agent's, and a chat somebody on another instance started", async () => {
+    // The line names the operator's own computers, what they are and the
+    // access the operator granted on each. `withholdsOperatorFacts` is the one
+    // rule for which turns get the operator's name and nothing else
+    // (agents/prompt/operator-section.ts), and these lines are the operator's
+    // facts as much as their notes and zone are. A sandboxed agent cannot reach
+    // a Rider computer in any case: its fourteen-tool floor has no exec, no
+    // nodes tool and no browser. Found on mai on 2026-09-24, where every
+    // session of every agent read the operator's PC on every turn.
+    fullFixture();
+    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+
+    const jailed = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:j1"));
+    expect(jailed.appendTrailingModelContext ?? "").not.toContain("Easy Rider");
+
+    const HOSTED = "[Hosted chat: a fixture of the reminder]";
+    state.hostedTurn = HOSTED;
+    const hosted = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(hosted.appendTrailingModelContext ?? "").not.toContain("Easy Rider");
+    // Only the Rider lines go: the rest of the tail is untouched.
+    expect(hosted.appendTrailingModelContext).toContain("[Active surfaces: webchat, site-assist]");
+    expect(hosted.appendTrailingModelContext).toContain(HOSTED);
+
+    // THE CONTROL: the operator's own chat with the same agent still reads them.
+    state.hostedTurn = undefined;
+    const own = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(own.appendTrailingModelContext).toContain(`${MAC_LINE}\n${PC_LINE}`);
+  });
 });
