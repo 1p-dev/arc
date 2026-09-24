@@ -19,6 +19,7 @@ import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 import { loadPiNativeRuntimeProviders } from "./pi-native-providers.js";
+import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { readProviders } from "./providers/store.js";
@@ -243,8 +244,14 @@ function resolveGenericCuratedProviders(credentials: PiCredentialMap | undefined
     if (!known.curated || isHandWiredCuratedProvider(known.id) || !isCuratedProvider(known.id)) {
       continue;
     }
-    const hasEnvKey = getProviderEnvVars(known.id).some((envVar) => (process.env[envVar] ?? "").trim().length > 0);
-    if (hasEnvKey || credentials?.[known.id]) {
+    // Ids compare through the auth-id normaliser, so a plan variant and its
+    // base provider share one credential (a key stored as `<base>:default`
+    // lights up the plan's rows, and the other way round).
+    const authId = normalizeProviderIdForAuth(known.id);
+    const envVars = new Set([...getProviderEnvVars(known.id), ...getProviderEnvVars(authId)]);
+    const hasEnvKey = [...envVars].some((envVar) => (process.env[envVar] ?? "").trim().length > 0);
+    const hasProfile = Object.keys(credentials ?? {}).some((id) => normalizeProviderIdForAuth(id) === authId);
+    if (hasEnvKey || hasProfile) {
       providers.push({
         id: known.id,
         baseUrl: known.baseUrl,

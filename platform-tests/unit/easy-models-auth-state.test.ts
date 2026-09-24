@@ -110,6 +110,24 @@ describe("easy-models provider auth state", () => {
     expect(providerAuthState(["xai"], ["XAI_API_KEY"])).toBe("absent");
   });
 
+  it("compares provider ids through the normaliser it is given, on both sides", () => {
+    // A plan variant shares its base provider's key: with a normaliser that
+    // maps the plan id to the base id, a credential stored under either id
+    // counts for both. The ids are fixture names, not real providers.
+    const normalize = (id: string) => (id === "easy-fixture-plan" ? "easy-fixture-base" : id);
+    writeProfiles({
+      "easy-fixture-base:default": {
+        type: "api_key",
+        provider: "easy-fixture-base",
+        keyRef: { source: "vault", provider: "easy", id: "base-item" },
+      },
+    });
+
+    expect(providerAuthState(["easy-fixture-plan"], [], normalize)).toBe("present");
+    // Without the normaliser the ids are only lowercased, so the plan has no key.
+    expect(providerAuthState(["easy-fixture-plan"], [])).toBe("absent");
+  });
+
   it("fails open when no auth store can be read", () => {
     expect(providerAuthState(["xai"], ["XAI_API_KEY"])).toBe("unknown");
   });

@@ -20,6 +20,7 @@
 // glm-*-flash/-v rows, any stale pi built-ins). Do NOT reintroduce an augment
 // hook here — curated display data has ONE home: curated-models.ts.
 
+import { normalizeProviderIdForAuth } from "easy/plugin-sdk/agent-runtime";
 import { curatedRowsForProvider, isCuratedProvider, isCurrentRowOrDatedSnapshot } from "easy/plugin-sdk/curated-models";
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { getProviderEnvVars } from "easy/plugin-sdk/provider-env-vars";
@@ -61,6 +62,14 @@ const PROVIDERS_WITH_OWN_HOOK: ReadonlySet<string> = new Set([
   "kimi-code",
   "kimi-coding",
 ]);
+
+// The env vars that carry a key for a provider taking the generic hook: its
+// own manifest's, and those of the provider its auth id normalises to (a plan
+// variant shares its base provider's key).
+function genericHookEnvVars(provider: string): string[] {
+  const authId = normalizeProviderIdForAuth(provider);
+  return [...new Set([...getProviderEnvVars(provider), ...(authId === provider ? [] : getProviderEnvVars(authId))])];
+}
 
 // ── Provider auth detection ─────────────────────────────────────────────────
 // xai/zai suppression is GATED on the provider credential: a box without that
@@ -267,7 +276,9 @@ export default definePluginEntry({
         const provider = ctx.provider.trim().toLowerCase();
         if (PROVIDERS_WITH_OWN_HOOK.has(provider) || !isCuratedProvider(provider)) return undefined;
         if (!curatedRowsForProvider(provider).some((row) => row.api !== undefined)) return undefined;
-        if (providerAuthState([provider], getProviderEnvVars(provider)) === "absent") return { suppress: true };
+        if (providerAuthState([provider], genericHookEnvVars(provider), normalizeProviderIdForAuth) === "absent") {
+          return { suppress: true };
+        }
         if (isCuratedId(provider, ctx.modelId)) return undefined;
         return { suppress: true };
       },

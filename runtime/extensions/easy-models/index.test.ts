@@ -1,14 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeProviderIdForAuth } from "../../src/agents/provider-id.js";
 import { getProviderEnvVars } from "../../src/secrets/provider-env-vars.js";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { AuthState } from "./auth-state.js";
 
 // The hooks read the credential from the auth store on disk; the test decides
 // it instead, so no case depends on the machine's own store.
-const authState = vi.hoisted(() => ({ value: "present" as AuthState, calls: [] as Array<[string[], string[]]> }));
+const authState = vi.hoisted(() => ({
+  value: "present" as AuthState,
+  calls: [] as Array<[string[], string[]]>,
+  normalizers: [] as Array<((id: string) => string) | undefined>,
+}));
 vi.mock("./auth-state.js", () => ({
-  providerAuthState: (providerIds: readonly string[], envVars: readonly string[] = []) => {
+  providerAuthState: (
+    providerIds: readonly string[],
+    envVars: readonly string[] = [],
+    normalizeId?: (id: string) => string,
+  ) => {
     authState.calls.push([[...providerIds], [...envVars]]);
+    authState.normalizers.push(normalizeId);
     return authState.value;
   },
 }));
@@ -34,6 +44,7 @@ describe("easy-models generic hook: curated providers with no hook of their own"
   beforeEach(() => {
     authState.value = "present";
     authState.calls.length = 0;
+    authState.normalizers.length = 0;
   });
 
   const hook = (): SuppressHook => {
@@ -63,6 +74,14 @@ describe("easy-models generic hook: curated providers with no hook of their own"
     authState.value = "absent";
     expect(hook()({ provider: flagship.provider, modelId: flagship.id })).toEqual({ suppress: true });
     expect(authState.calls).toContainEqual([[flagship.provider], getProviderEnvVars(flagship.provider)]);
+  });
+
+  it("compares credential ids through the auth-id normaliser, so a plan shares its base provider's key", () => {
+    const flagship = fixtureModel("api-flagship");
+    authState.value = "present";
+    authState.normalizers.length = 0;
+    hook()({ provider: flagship.provider, modelId: flagship.id });
+    expect(authState.normalizers.at(-1)).toBe(normalizeProviderIdForAuth);
   });
 
   it("fails open when the credential cannot be read", () => {

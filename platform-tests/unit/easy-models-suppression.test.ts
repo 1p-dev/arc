@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CURATED, curatedRowsForProvider } from "easy/plugin-sdk/curated-models";
+import { normalizeProviderIdForAuth } from "../../runtime/src/agents/provider-id.js";
 import { getProviderEnvVars } from "easy/plugin-sdk/provider-env-vars";
 
 /**
@@ -211,8 +212,14 @@ describe("the credential gate", () => {
     for (const provider of GENERIC_PROVIDERS) {
       hooks.get(GENERIC)!.suppressBuiltInModel({ provider, modelId: "x" });
     }
+    // A provider's own env vars, plus those of the provider its auth id
+    // normalises to (a plan variant shares its base's key).
+    const envVarsOf = (provider: string) => {
+      const authId = normalizeProviderIdForAuth(provider);
+      return [...new Set([...getProviderEnvVars(provider), ...(authId === provider ? [] : getProviderEnvVars(authId))])];
+    };
     expect(authQueries).toEqual(
-      GENERIC_PROVIDERS.map((provider) => ({ providers: [provider], envVars: getProviderEnvVars(provider) })),
+      GENERIC_PROVIDERS.map((provider) => ({ providers: [provider], envVars: envVarsOf(provider) })),
     );
   });
 

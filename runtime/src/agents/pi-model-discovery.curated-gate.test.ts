@@ -18,6 +18,18 @@ import { KNOWN_PROVIDERS, type KnownProvider } from "./providers/known-providers
 // fixture providers have no plugin, so each is given one fake env var here;
 // every real provider keeps its manifest's list.
 const FIXTURE_ENV_SUFFIX = "_FIXTURE_GATE_KEY";
+
+// The auth-id normaliser maps only real plan variants onto their base
+// provider; a test that needs a fixture pair adds it here.
+const authPairs = vi.hoisted(() => new Map<string, string>());
+vi.mock("./provider-id.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./provider-id.js")>();
+  return {
+    ...actual,
+    normalizeProviderIdForAuth: (provider: string) =>
+      authPairs.get(provider.trim().toLowerCase()) ?? actual.normalizeProviderIdForAuth(provider),
+  };
+});
 vi.mock("../secrets/provider-env-vars.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../secrets/provider-env-vars.js")>();
   return {
@@ -230,6 +242,44 @@ describe("curated gate: the generic rule for providers not wired by hand", () =>
       agentDir,
     );
     expect(gated(agentDir)).toContain(provider());
+  });
+
+  it("lights up a plan variant from a credential stored under its base provider, through the auth-id normaliser", () => {
+    // The fixture's plan provider stands for a plan variant whose auth id is
+    // the per-token provider: a key stored as `<base>:default` counts for it,
+    // and so does the base's env var.
+    const plan = fixtureModel("plan-default").provider;
+    authPairs.set(plan, provider());
+    KNOWN_PROVIDERS[plan] = { ...known(), id: plan, api: "anthropic-messages" };
+    try {
+      const { agentDir } = makeDirs();
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: { [`${provider()}:default`]: { type: "api_key", provider: provider(), key: "fixture-key" } }, // secret-scan-ok: fixture
+        } as never,
+        agentDir,
+      );
+      expect(gated(agentDir)).toEqual(expect.arrayContaining([provider(), plan]));
+    } finally {
+      authPairs.clear();
+      delete KNOWN_PROVIDERS[plan];
+    }
+  });
+
+  it("lights up a plan variant from its base provider's env var, through the auth-id normaliser", () => {
+    const plan = fixtureModel("plan-default").provider;
+    authPairs.set(plan, provider());
+    KNOWN_PROVIDERS[plan] = { ...known(), id: plan, api: "anthropic-messages" };
+    try {
+      const { agentDir } = makeDirs();
+      expect(gated(agentDir)).not.toContain(plan);
+      process.env[envVar()] = "fixture-env-key"; // secret-scan-ok: fixture
+      expect(gated(agentDir)).toContain(plan);
+    } finally {
+      authPairs.clear();
+      delete KNOWN_PROVIDERS[plan];
+    }
   });
 
   it("skips a KNOWN_PROVIDERS entry that is not marked curated", () => {
