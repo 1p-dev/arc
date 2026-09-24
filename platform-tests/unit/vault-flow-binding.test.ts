@@ -271,6 +271,50 @@ describe("oc_vault request: flow-only HTTP credential bindings (#731)", () => {
     expect(result.message).toMatch(/policy\.protocol to be one of: command, http, ssh-sign/u);
   });
 
+  // #769: the reporter's exact shape -- only the members the ticket listed, a
+  // GET-only proxy policy with bearer injection, for a flow principal -- was
+  // answered `missing_request_fields: request needs a valid policy` on builds
+  // before 0.3.235. It mints, and the old sentence cannot come back.
+  it("mints a GET-only proxy binding with bearer injection for a flow principal", async () => {
+    const ref = await seedGrantedItem();
+    const tool = requireTool(createOcVaultTool(context("compiler")));
+    const consumer = "flow:0f8e7a52-1b2c-4d3e-9f40-5a6b7c8d9e0f:crm-refresh";
+
+    const result = payload(
+      (await tool.execute("flow-binding-get-proxy", {
+        action: "request",
+        ref,
+        consumer,
+        purpose: "refresh CRM contacts on the flow's schedule",
+        policy: {
+          protocol: "http",
+          transport: "proxy",
+          scheme: "https",
+          host: "services.example.com",
+          methods: ["GET"],
+          pathPrefixes: ["/contacts/"],
+          injection: { type: "bearer", header: "Authorization" },
+        },
+      })) as ToolResult,
+    );
+
+    expect(result.message ?? "").not.toMatch(/a valid policy/u);
+    expect(result).toMatchObject({
+      ok: true,
+      status: "already_granted",
+      binding: expect.objectContaining({
+        consumer,
+        policy: expect.objectContaining({
+          transport: "proxy",
+          methods: ["GET"],
+          pathPrefixes: ["/contacts/"],
+          injection: { type: "bearer", header: "Authorization" },
+        }),
+      }),
+      execution: expect.objectContaining({ status: "vault_grant_validated" }),
+    });
+  });
+
   it("refuses the request without minting a binding when the injection is malformed", async () => {
     const ref = await seedGrantedItem();
     const tool = requireTool(createOcVaultTool(context("compiler")));

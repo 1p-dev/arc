@@ -92,6 +92,35 @@ function resolveWorkspacePath(value: string | undefined, workspaceRoot: string):
   return candidate;
 }
 
+/**
+ * Refuse a working directory that is not there, before anything is prepared (#765).
+ *
+ * Node reports a missing `cwd` as the PROGRAM being missing: spawning
+ * `/bin/bash` into a directory that does not exist fails with
+ * `spawn /bin/bash ENOENT`, although bash is installed. That is what an agent
+ * met on a tenant, and it read as a broken launcher it could do nothing about.
+ * Naming the directory is what makes it fixable: create it, or pass one that
+ * exists. Nothing is prepared and no capability is issued for a command that
+ * cannot start.
+ */
+function assertWorkingDirectory(cwd: string, workspaceRoot: string): void {
+  let isDirectory = false;
+  try {
+    isDirectory = fs.statSync(cwd).isDirectory();
+  } catch {
+    isDirectory = false;
+  }
+  if (isDirectory) {
+    return;
+  }
+  const relative = nodePath.relative(workspaceRoot, cwd).split(nodePath.sep).join("/");
+  throw new Error(
+    relative
+      ? `cli_mirror: the working directory "${relative}" does not exist in this workspace, so nothing was run. Create it first, or pass a cwd that exists.`
+      : "cli_mirror: this agent's workspace directory does not exist on disk, so nothing was run. The workspace needs repairing before a command can start in it.",
+  );
+}
+
 /** Resolve a path that may contain a single `*` segment to the newest match. */
 function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string): string | undefined {
   const abs = nodePath.isAbsolute(pattern) ? pattern : nodePath.join(cwd, pattern);
@@ -231,6 +260,9 @@ export function createCliMirrorTool(context: CliMirrorContext) {
       if (!command.trim() && !tailFile) {
         return { content: [{ type: "text", text: "cli_mirror: provide `command` and/or `tailFile`." }] };
       }
+      if (command.trim()) {
+        assertWorkingDirectory(cwd, workspaceRoot);
+      }
 
       let buf = "";
       let lastEmit = 0;
@@ -310,7 +342,12 @@ export function createCliMirrorTool(context: CliMirrorContext) {
             };
             signal?.addEventListener("abort", onAbort);
             child.on("error", (err) => {
-              append(`\n[cli_mirror spawn error] ${String(err)}\n`);
+              // ENOENT names the program even when it is the cwd that is gone (#765).
+              const cwdNote =
+                (err as NodeJS.ErrnoException).code === "ENOENT" && !fs.existsSync(cwd)
+                  ? " (the working directory no longer exists)"
+                  : "";
+              append(`\n[cli_mirror spawn error] ${String(err)}${cwdNote}\n`);
               clearTimeout(killTimer);
               signal?.removeEventListener("abort", onAbort);
               resolve(1);

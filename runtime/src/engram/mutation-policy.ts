@@ -194,6 +194,22 @@ function assertMoveMutation(target: NativeEngramActiveTarget, rawSource: unknown
   }
 }
 
+/**
+ * The reserved deposit area for large sources, relative to the indexed root.
+ *
+ * The base prompt tells Engram to move a large inbox file intact into numbered
+ * shards below this route, and the baseline scaffold creates `inbox` and
+ * `library` but not this one. Protection is about deletion: nothing may remove
+ * a reserved route. Refusing its CREATION as well left the first deposit in any
+ * Space with no possible move -- the shard's parent could not be made -- and
+ * the run's blocked finish paused every Space's sleep for the cooldown (#768).
+ */
+const LIBRARY_DEPOSIT_ROUTE = "library/inbox";
+
+function isCreatableReservedRoute(kind: "create-directory" | "delete-directory", policy: ResolvedPathPolicy): boolean {
+  return kind === "create-directory" && policy.relativeToIndex === LIBRARY_DEPOSIT_ROUTE;
+}
+
 function isProtectedDirectoryRoot(binding: EngramTargetBinding, policy: ResolvedPathPolicy): boolean {
   if (!policy.relativeToIndex) {
     return true;
@@ -208,7 +224,7 @@ function isProtectedDirectoryRoot(binding: EngramTargetBinding, policy: Resolved
   return (
     policy.relativeToIndex === "inbox" ||
     policy.relativeToIndex === "library" ||
-    policy.relativeToIndex === "library/inbox"
+    policy.relativeToIndex === LIBRARY_DEPOSIT_ROUTE
   );
 }
 
@@ -230,7 +246,7 @@ function assertDirectoryMutation(
     !policy.zone ||
     policy.zone.policy === "untouched" ||
     isManifestPath(policy) ||
-    isProtectedDirectoryRoot(target.targetBinding, policy)
+    (isProtectedDirectoryRoot(target.targetBinding, policy) && !isCreatableReservedRoute(kind, policy))
   ) {
     deny(policy.targetPath);
   }

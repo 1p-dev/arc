@@ -159,6 +159,61 @@ describe("cli_mirror runtime boundary", () => {
     expect(runtimeMocks.revokeCapability).toHaveBeenCalledWith("capability-1");
   });
 
+  // #765: Node reports a missing cwd as `spawn /bin/bash ENOENT`, naming the
+  // shell although the shell is installed. The tool now names the directory
+  // and prepares nothing: no runtime, no capability, no spawn.
+  it("names a missing working directory instead of spawning into it", async () => {
+    const tool = createCliMirrorTool({ agentId: "worker-a", workspaceDir: workspace });
+
+    await expect(tool.execute("call-missing-cwd", { command: "printf ok", cwd: "build/out" })).rejects.toThrow(
+      'cli_mirror: the working directory "build/out" does not exist in this workspace, so nothing was run.',
+    );
+    expect(runtimeMocks.prepareAgentExecRuntime).not.toHaveBeenCalled();
+    expect(runtimeMocks.issueCapability).not.toHaveBeenCalled();
+    expect(runtimeMocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("names a workspace root that is missing on disk", async () => {
+    const tool = createCliMirrorTool({ agentId: "worker-a", workspaceDir: path.join(workspace, "gone") });
+
+    await expect(tool.execute("call-missing-root", { command: "printf ok" })).rejects.toThrow(
+      "cli_mirror: this agent's workspace directory does not exist on disk, so nothing was run.",
+    );
+    expect(runtimeMocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cwd that is a file rather than a directory", async () => {
+    fs.writeFileSync(path.join(workspace, "notes.txt"), "x");
+    const tool = createCliMirrorTool({ agentId: "worker-a", workspaceDir: workspace });
+
+    await expect(tool.execute("call-file-cwd", { command: "printf ok", cwd: "notes.txt" })).rejects.toThrow(
+      /"notes\.txt" does not exist in this workspace/u,
+    );
+    expect(runtimeMocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("control: an existing subdirectory is spawned into", async () => {
+    fs.mkdirSync(path.join(workspace, "build"));
+    runtimeMocks.prepareAgentExecRuntime.mockImplementationOnce(async (input) => ({
+      command: input.command,
+      argv: ["/bin/bash", "-lc", input.command],
+      workdir: input.workdir,
+      env: await input.augmentEnvironment({ env: {}, runtimeIdentity: "uid:1000", runtimeUid: 1000 }),
+      usePty: false,
+      runtimeIdentity: "uid:1000",
+      runtimeUid: 1000,
+    }));
+    const tool = createCliMirrorTool({ agentId: "worker-a", workspaceDir: workspace });
+
+    await tool.execute("call-existing-cwd", { command: "printf ok", cwd: "build" });
+
+    expect(runtimeMocks.spawn).toHaveBeenCalledWith(
+      "/bin/bash",
+      ["-lc", "printf ok"],
+      expect.objectContaining({ cwd: path.join(workspace, "build") }),
+    );
+  });
+
   it("rejects a working directory outside the current workspace", async () => {
     const tool = createCliMirrorTool({ agentId: "worker-a", workspaceDir: workspace });
 

@@ -252,11 +252,21 @@ export async function listAccessibleWorkspaces(context: WorkspaceCallerContext):
  * the real cause showed up on 2026-08-16: a Workspace created in mai's test
  * Project and then deleted from sessions in another one. The access decision
  * is unchanged here; only the wording is.
+ *
+ * A Workspace that holds Memory Spaces is never reached as a whole: a file in
+ * it is reached through the Space whose root contains it, and the Workspace
+ * itself refuses a project link. Answering "linked to no project" there sent a
+ * customer to link it, which the platform then refused, and read as a gate
+ * that only non-main agents hit (#762) -- when the write had simply landed
+ * outside every Space root. Name the route that works instead.
  */
 function describeInaccessibleWorkspace(workspace: Workspace, context: WorkspaceCallerContext): string {
   const label = workspace.name || workspace.slug || workspace.id;
   if (workspace.kind === "agent" && workspace.agentId) {
     return `workspace_owned_by_another_agent: '${label}' is agent ${workspace.agentId}'s private workspace`;
+  }
+  if ((projectWorkspaceOwnershipById().get(workspace.id)?.memorySpaceIds.length ?? 0) > 0) {
+    return `workspace_holds_memory_spaces: '${label}' holds Memory Spaces, so it is reached through one Space at a time, never as a whole or by linking it to a project. Call save_memory with the Space's target_slug and write with exactly the workspaceId and basePath it returns`;
   }
   const callerProjectId = resolveWorkspaceCallerProjectId(context);
   const callerProject = callerProjectId ? getProject(callerProjectId) : null;
