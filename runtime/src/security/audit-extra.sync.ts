@@ -1,16 +1,29 @@
-import { resolveSandboxConfigForAgent } from "../agents/sandbox/config.js";
-import { isDangerousNetworkMode, normalizeNetworkMode } from "../agents/sandbox/network-mode.js";
 /**
  * Synchronous security audit collector functions.
  *
  * These functions analyze config-based security properties without I/O.
  */
+import { normalizeProviderId } from "../agents/provider-id.js";
+import { resolveSandboxConfigForAgent } from "../agents/sandbox/config.js";
+import { isDangerousNetworkMode, normalizeNetworkMode } from "../agents/sandbox/network-mode.js";
 import { resolveSandboxToolPolicyForAgent } from "../agents/sandbox/tool-policy.js";
 import type { SandboxToolPolicy } from "../agents/sandbox/types.js";
 import { getBlockedBindReason } from "../agents/sandbox/validate-sandbox-security.js";
 import { isToolAllowedByPolicies } from "../agents/tool-policy-match.js";
 import { resolveToolProfilePolicy } from "../agents/tool-policy.js";
 import { resolveBrowserConfig } from "../browser/config.js";
+import {
+  type CuratedModel,
+  curatedBareModelCandidates,
+  curatedCanonicalModelId,
+  curatedRowsForProvider,
+  curatedSuccessor,
+  isCuratedProvider,
+  isCurrentRowOrDatedSnapshot,
+  isDisabledModel,
+  toModelEntry,
+} from "../catalog/curated-models.js";
+import { isRemovedModel } from "../catalog/removed-models.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
@@ -135,31 +148,79 @@ function collectModels(cfg: EasyConfig): ModelRef[] {
   return out;
 }
 
-const LEGACY_MODEL_PATTERNS: Array<{ id: string; re: RegExp; label: string }> = [
-  { id: "openai.gpt35", re: /\bgpt-3\.5\b/i, label: "GPT-3.5 family" },
-  { id: "anthropic.claude2", re: /\bclaude-(instant|2)\b/i, label: "Claude 2/Instant family" },
-  { id: "openai.gpt4_legacy", re: /\bgpt-4-(0314|0613)\b/i, label: "Legacy GPT-4 snapshots" },
-];
+/**
+ * The catalogue's verdict on one configured model. The catalogue grades every
+ * row it curates, so the audit reads that grade instead of guessing from the
+ * name; a provider it does not curate has no grade to read.
+ */
+type ConfiguredModelVerdict =
+  | { kind: "row"; provider: string; row: CuratedModel }
+  | { kind: "not-current"; reason: string }
+  | { kind: "ungraded" }
+  // A bare name several curated providers carry: each reading is a current
+  // row, and which one runs depends on what is connected, so no row is graded.
+  | { kind: "ambiguous" };
 
-const WEAK_TIER_MODEL_PATTERNS: Array<{ id: string; re: RegExp; label: string }> = [
-  { id: "anthropic.haiku", re: /\bhaiku\b/i, label: "Haiku tier (smaller model)" },
-];
-
-function isGptModel(id: string): boolean {
-  return /\bgpt-/i.test(id);
+/** The current row `id` names on `provider`: by id or other id, or as a dated snapshot of one. */
+function currentCuratedRow(provider: string, id: string): CuratedModel | undefined {
+  const rows = curatedRowsForProvider(provider);
+  const canonical = curatedCanonicalModelId(provider, id);
+  const exact = rows.find((row) => row.id === canonical);
+  if (exact || !isCurrentRowOrDatedSnapshot(provider, id)) {
+    return exact;
+  }
+  // A dated snapshot: the row whose name it extends furthest (a snapshot of a
+  // longer id is never read as a snapshot of its prefix).
+  const lower = id.trim().toLowerCase();
+  let best: CuratedModel | undefined;
+  let bestLength = 0;
+  for (const row of rows) {
+    for (const name of [row.id, ...(row.otherIds ?? [])]) {
+      const known = name.toLowerCase();
+      if (lower.startsWith(known) && known.length > bestLength) {
+        best = row;
+        bestLength = known.length;
+      }
+    }
+  }
+  return best;
 }
 
-function isGpt5OrHigher(id: string): boolean {
-  return /\bgpt-5(?:\b|[.-])/i.test(id);
+function gradeConfiguredModel(raw: string): ConfiguredModelVerdict {
+  if (isRemovedModel(raw)) {
+    return { kind: "not-current", reason: "withdrawn by its provider" };
+  }
+  if (isDisabledModel(raw)) {
+    return { kind: "not-current", reason: "paused in the catalogue" };
+  }
+  const slash = raw.indexOf("/");
+  let provider: string;
+  let id: string;
+  if (slash > 0) {
+    provider = normalizeProviderId(raw.slice(0, slash));
+    id = raw.slice(slash + 1).trim();
+  } else {
+    const [only, ...others] = curatedBareModelCandidates(raw);
+    if (!only) {
+      return { kind: "ungraded" };
+    }
+    if (others.length > 0) {
+      return { kind: "ambiguous" };
+    }
+    ({ provider, id } = only);
+  }
+  if (!isCuratedProvider(provider)) {
+    return { kind: "ungraded" };
+  }
+  // A superseded id runs on its successor (the config is repaired at boot),
+  // so the successor's grade is the one that counts.
+  const row = currentCuratedRow(provider, curatedSuccessor(provider, id) ?? id);
+  return row ? { kind: "row", provider, row } : { kind: "not-current", reason: "not in the catalogue" };
 }
 
-function isClaudeModel(id: string): boolean {
-  return /\bclaude-/i.test(id);
-}
-
-function isClaude45OrHigher(id: string): boolean {
-  // Match claude-*-4-5+, claude-*-45+, claude-*4.5+, or future 5.x+ majors.
-  return /\bclaude-[^\s/]*?(?:-4-?(?:[5-9]|[1-9]\d)\b|4\.(?:[5-9]|[1-9]\d)\b|-[5-9](?:\b|[.-]))/i.test(id);
+/** Whether `source` (a collectModels path) is where an agent's primary model is set. */
+function isAgentPrimarySource(source: string): boolean {
+  return source === "agents.defaults.model.primary" || /^agents\.list\.[^.]*\.model(?:\.primary)?$/.test(source);
 }
 
 function extractAgentIdFromSource(source: string): string | null {
@@ -1045,6 +1106,14 @@ export function collectMinimalProfileOverrideFindings(cfg: EasyConfig): Security
   return findings;
 }
 
+/**
+ * Model hygiene, read from the catalogue's own grades. A configured model on a
+ * provider the catalogue curates is flagged when the catalogue no longer
+ * carries it (withdrawn, paused, or no row), and when an agent's primary runs
+ * on a row graded `limited` or `unsupported` for agentic work. A provider the
+ * catalogue does not curate gets no verdict: the audit says once that its
+ * models are not graded, rather than guessing from the name.
+ */
 export function collectModelHygieneFindings(cfg: EasyConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const models = collectModels(cfg);
@@ -1052,73 +1121,61 @@ export function collectModelHygieneFindings(cfg: EasyConfig): SecurityAuditFindi
     return findings;
   }
 
-  const weakMatches = new Map<string, { model: string; source: string; reasons: string[] }>();
-  const addWeakMatch = (model: string, source: string, reason: string) => {
-    const key = `${model}@@${source}`;
-    const existing = weakMatches.get(key);
-    if (!existing) {
-      weakMatches.set(key, { model, source, reasons: [reason] });
-      return;
+  const notCurrent: Array<{ model: string; source: string; reason: string }> = [];
+  const weak: Array<{ model: string; source: string; grade: string }> = [];
+  const ungraded: Array<{ model: string; source: string }> = [];
+  for (const entry of models) {
+    const verdict = gradeConfiguredModel(entry.id);
+    if (verdict.kind === "not-current") {
+      notCurrent.push({ model: entry.id, source: entry.source, reason: verdict.reason });
+    } else if (verdict.kind === "ungraded") {
+      ungraded.push({ model: entry.id, source: entry.source });
+    } else if (verdict.kind === "row" && isAgentPrimarySource(entry.source)) {
+      const grade = toModelEntry(verdict.row).capabilities?.agentic;
+      if (grade === "limited" || grade === "unsupported") {
+        weak.push({ model: entry.id, source: entry.source, grade });
+      }
     }
-    if (!existing.reasons.includes(reason)) {
-      existing.reasons.push(reason);
-    }
+  }
+
+  const list = <T>(items: T[], line: (item: T) => string): string => {
+    const lines = items.slice(0, 12).map(line).join("\n");
+    return items.length > 12 ? `${lines}\n…${items.length - 12} more` : lines;
   };
 
-  for (const entry of models) {
-    for (const pat of WEAK_TIER_MODEL_PATTERNS) {
-      if (pat.re.test(entry.id)) {
-        addWeakMatch(entry.id, entry.source, pat.label);
-        break;
-      }
-    }
-    if (isGptModel(entry.id) && !isGpt5OrHigher(entry.id)) {
-      addWeakMatch(entry.id, entry.source, "Below GPT-5 family");
-    }
-    if (isClaudeModel(entry.id) && !isClaude45OrHigher(entry.id)) {
-      addWeakMatch(entry.id, entry.source, "Below Claude 4.5");
-    }
-  }
-
-  const matches: Array<{ model: string; source: string; reason: string }> = [];
-  for (const entry of models) {
-    for (const pat of LEGACY_MODEL_PATTERNS) {
-      if (pat.re.test(entry.id)) {
-        matches.push({ model: entry.id, source: entry.source, reason: pat.label });
-        break;
-      }
-    }
-  }
-
-  if (matches.length > 0) {
-    const lines = matches
-      .slice(0, 12)
-      .map((m) => `- ${m.model} (${m.reason}) @ ${m.source}`)
-      .join("\n");
-    const more = matches.length > 12 ? `\n…${matches.length - 12} more` : "";
+  if (notCurrent.length > 0) {
     findings.push({
-      checkId: "models.legacy",
+      checkId: "models.not_current",
       severity: "warn",
-      title: "Some configured models look legacy",
-      detail: "Older/legacy models can be less robust against prompt injection and tool misuse.\n" + lines + more,
-      remediation: "Prefer modern, instruction-hardened models for any bot that can run tools.",
+      title: "Some configured models are not current catalogue models",
+      detail:
+        "The catalogue no longer carries these models, so nothing grades them or keeps them up to date.\n" +
+        list(notCurrent, (m) => `- ${m.model} (${m.reason}) @ ${m.source}`),
+      remediation: "Replace each with a current model from the catalogue, or remove the entry.",
     });
   }
 
-  if (weakMatches.size > 0) {
-    const lines = Array.from(weakMatches.values())
-      .slice(0, 12)
-      .map((m) => `- ${m.model} (${m.reasons.join("; ")}) @ ${m.source}`)
-      .join("\n");
-    const more = weakMatches.size > 12 ? `\n…${weakMatches.size - 12} more` : "";
+  if (weak.length > 0) {
     findings.push({
       checkId: "models.weak_tier",
       severity: "warn",
-      title: "Some configured models are below recommended tiers",
+      title: "Some agents run on a model the catalogue does not grade as agentic",
       detail:
-        "Smaller/older models are generally more susceptible to prompt injection and tool misuse.\n" + lines + more,
+        "A model graded limited or unsupported for agentic work is more likely to misuse tools or follow injected instructions.\n" +
+        list(weak, (m) => `- ${m.model} (agentic: ${m.grade}) @ ${m.source}`),
       remediation:
-        "Use the latest, top-tier model for any bot with tools or untrusted inboxes. Avoid Haiku tiers; prefer GPT-5+ and Claude 4.5+.",
+        "Give any agent with tools or untrusted inboxes a model graded native for agentic work, and keep the others on narrow jobs.",
+    });
+  }
+
+  if (ungraded.length > 0) {
+    findings.push({
+      checkId: "models.ungraded",
+      severity: "info",
+      title: "Some configured models are not graded",
+      detail:
+        "The catalogue does not curate these models' providers, so the audit cannot say how well they resist prompt injection and tool misuse.\n" +
+        list(ungraded, (m) => `- ${m.model} @ ${m.source}`),
     });
   }
 

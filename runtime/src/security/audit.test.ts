@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import type { EasyConfig } from "../config/config.js";
 import { saveExecApprovals } from "../infra/exec-approvals.js";
@@ -2921,27 +2922,30 @@ description: test skill
     );
   });
 
-  it("classifies legacy and weak-tier model identifiers", async () => {
+  it("grades configured models by the catalogue", async () => {
+    // The detailed cases live in audit-extra.model-hygiene.test.ts; this pins
+    // that the audit report carries them. Rows come from the catalogue by role.
+    const limited = realCatalogue.withCapability("agentic", "limited");
     const cases: Array<{
       name: string;
       model: string;
-      expectedFindings?: Array<{ checkId: string; severity: "warn" }>;
+      expectedFindings?: Array<{ checkId: string; severity: "info" | "warn" }>;
       expectedAbsentCheckId?: string;
     }> = [
       {
-        name: "legacy model",
-        model: "openai/gpt-3.5-turbo",
-        expectedFindings: [{ checkId: "models.legacy", severity: "warn" }],
+        name: "a curated provider's model with no row",
+        model: `${limited.provider}/no-such-model`,
+        expectedFindings: [{ checkId: "models.not_current", severity: "warn" }],
       },
       {
-        name: "weak-tier model",
-        model: "anthropic/claude-haiku-4-5",
+        name: "a primary graded limited for agentic work",
+        model: limited.ref,
         expectedFindings: [{ checkId: "models.weak_tier", severity: "warn" }],
       },
       {
-        // Venice uses "claude-opus-45" format (no dash between 4 and 5).
-        name: "venice opus-45",
-        model: "venice/claude-opus-45",
+        name: "an uncurated provider's model",
+        model: "custom-proxy/some-model",
+        expectedFindings: [{ checkId: "models.ungraded", severity: "info" }],
         expectedAbsentCheckId: "models.weak_tier",
       },
     ];
