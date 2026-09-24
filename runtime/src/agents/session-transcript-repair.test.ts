@@ -414,6 +414,43 @@ describe("sanitizeToolCallInputs", () => {
     const attachments = (inputObj.attachments ?? []) as Array<Record<string, unknown>>;
     expect(attachments[0]?.content).toBe("__OPENCLAW_REDACTED__");
   });
+
+  it("redacts sessions_spawn attachments carried as a tools_load call, and leaves other carried calls alone", () => {
+    // #807: a spawn made before the tool was loaded is recorded as
+    // tools_load({ tools: ["sessions_spawn"], call }), so its attachments sit in `call`.
+    const input = castAgentMessages([
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "call_1",
+            name: "tools_load",
+            arguments: {
+              tools: ["sessions_spawn"],
+              call: { task: "hello", attachments: [{ name: "a.txt", content: "SECRET" }] },
+            },
+          },
+          {
+            type: "toolCall",
+            id: "call_2",
+            name: "tools_load",
+            arguments: { tools: ["write"], call: { path: "a.md", content: "kept" } },
+          },
+        ],
+      },
+    ]);
+
+    const out = sanitizeToolCallInputs(input);
+    const toolCalls = getAssistantToolCallBlocks(out) as Array<{ arguments?: Record<string, unknown> }>;
+
+    expect(toolCalls[0]?.arguments).toEqual({
+      tools: ["sessions_spawn"],
+      call: { task: "hello", attachments: [{ name: "a.txt", content: "__OPENCLAW_REDACTED__" }] },
+    });
+    expect(Object.keys(toolCalls[0]?.arguments ?? {})).toEqual(["tools", "call"]);
+    expect(toolCalls[1]?.arguments).toEqual({ tools: ["write"], call: { path: "a.md", content: "kept" } });
+  });
   it("preserves other block properties when trimming tool names", () => {
     const toolCalls = sanitizeAssistantToolCalls([
       { type: "toolCall", id: "call_1", name: " read ", arguments: { path: "/tmp/test" } },

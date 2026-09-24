@@ -8,6 +8,13 @@
  *   tools_load({ tools: ["<name>"] })
  *   tools_load({ toolsets: ["<id>"] })
  *   tools_load({ tools: ["<name>"], toolsets: ["<id>"] })
+ *   tools_load({ tools: ["<name>"], call: { ...<name>'s arguments } })
+ *
+ * `call` loads one tool and runs it in the same step: the runtime's live
+ * attach executes `<name>` with those arguments once it is live and returns
+ * that tool's result (live-tool-attach.ts). The progressive-disclosure guard
+ * writes this shape when a model calls a tool before loading it, so the call
+ * the model made stays on the record.
  *
  * Loaded tools attach to the LIVE run: the runtime (pi 0.8x) appends the new
  * definitions to the running agent's tool state when this result lands, so
@@ -37,6 +44,7 @@ import { policyDeniedRemedy } from "./not-found.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
 import { loadTools } from "./session-loaded-tools.js";
 import { toolHardExclusion } from "./tool-hard-exclusions.js";
+import { readToolsLoadNameList } from "./tools-load-call.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -136,19 +144,7 @@ export function buildOwnerOnlyLoadRefusalLog(params: {
 // Tool factory
 // ---------------------------------------------------------------------------
 
-function asStringArray(value: unknown): string[] {
-  if (typeof value === "string") {
-    const t = value.trim();
-    return t ? [t] : [];
-  }
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .filter((x): x is string => typeof x === "string")
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
+const asStringArray = readToolsLoadNameList;
 
 // readAgentToolAllowlist is the runtime's reader, shared with the dispatch-time
 // not-found classifier, so load-time and dispatch-time verdicts about "is this
@@ -168,7 +164,8 @@ export function createToolsLoadTool(
       "Name what you need: `tools_load({ tools: ['<name>', ...] })`, every name you already know you need in one call. Attached tools are callable at once, in this same turn, and stay attached for the session; never re-load one that is already live.\n\n" +
       "A toolset (`tools_load({ toolsets: ['<id>'] })`) attaches every tool in a named group, and each of those schemas then rides every later turn. Load one only when the work ahead needs most of the group; to reach one tool, name that tool.\n\n" +
       "Silent to the user: continue the task with the new tools. Never `exec` to imitate a tool you just loaded, never spawn a placeholder helper for it, never end the turn to wait for it.\n\n" +
-      'RECOVERY: when a named tool is absent from the live tool list, or a call answers "Tool not found", load it by name ONCE and retry the call in the same turn. If the result says it could not attach to the current run, it is available next turn. If it says the tool is denied or unknown, stop calling it and say so.',
+      'RECOVERY: when a named tool is absent from the live tool list, or a call answers "Tool not found", load it by name ONCE and retry the call in the same turn. If the result says it could not attach to the current run, it is available next turn. If it says the tool is denied or unknown, stop calling it and say so.\n\n' +
+      "To load one tool and call it in one step, pass its arguments as `call`: `tools_load({ tools: ['<name>'], call: { ... } })` returns that tool's result.",
     parameters: {
       type: "object",
       properties: {
@@ -181,6 +178,13 @@ export function createToolsLoadTool(
           type: "array",
           items: { type: "string" },
           description: "Toolset ids. Each attaches every tool in its group for the rest of the chat.",
+        },
+        call: {
+          type: "object",
+          properties: {},
+          additionalProperties: true,
+          description:
+            "Arguments for the one tool named in `tools`. It runs with them as soon as it is attached, and its result is returned.",
         },
       },
     },
@@ -206,6 +210,19 @@ export function createToolsLoadTool(
             "invalid_argument",
             '`toolset` is not valid for tools_load. Use `tools: ["<name>"]` or `toolsets: ["<id>"]`.',
           );
+        }
+
+        if (Object.hasOwn(params, "call") && params.call !== undefined) {
+          const call = params.call;
+          if (!call || typeof call !== "object" || Array.isArray(call)) {
+            return err("invalid_argument", "`call` must be an object: the arguments for the tool named in `tools`.");
+          }
+          if (requestedTools.length !== 1 || requestedToolsets.length > 0) {
+            return err(
+              "invalid_argument",
+              '`call` runs one tool: name exactly one in `tools` and no `toolsets`, as in `tools_load({ tools: ["<name>"], call: { ... } })`.',
+            );
+          }
         }
 
         if (requestedTools.length === 0 && requestedToolsets.length === 0) {

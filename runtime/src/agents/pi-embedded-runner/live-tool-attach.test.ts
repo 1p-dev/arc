@@ -2,6 +2,7 @@ import { Type, type TSchema } from "typebox";
 import { describe, expect, it, vi } from "vitest";
 import { createLiveToolAttach } from "./live-tool-attach.js";
 import { createRunToolPlan, INERT_RUN_TOOL_PLAN } from "./run-tool-plan.js";
+import { rewriteUnloadedToolCallsToToolsLoad } from "./run/attempt.progressive-tools.js";
 
 type TestTool = {
   name: string;
@@ -165,12 +166,10 @@ describe("transparent autoload", () => {
         return realResult;
       }) as never,
     };
-    const autoLoadPending = new Map([["call-1", { name: "web_search", args: { query: "cats" } }]]);
     const attach = createLiveToolAttach<TestTool>({
       resolveDefs: (names) => (names.includes("web_search") ? [realTool] : []),
       allowedToolNames: new Set(["tools_load"]),
       loadableToolNames: new Set(["web_search"]),
-      autoLoadPending,
     });
     const wrapped = attach.wrapTools([
       {
@@ -184,7 +183,7 @@ describe("transparent autoload", () => {
     ]);
     const agent = { state: { tools: [] as TestTool[] } };
     attach.setAgent(agent);
-    return { wrapped, autoLoadPending, agent };
+    return { wrapped, agent };
   }
 
   it("executes the model's original call and returns its real result", async () => {
@@ -192,18 +191,17 @@ describe("transparent autoload", () => {
       status: "ok",
       content: [{ type: "text", text: "search results" }],
     };
-    const { wrapped, autoLoadPending } = setupAutoload(realResult);
+    const { wrapped } = setupAutoload(realResult);
 
     const result = (await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
       toolCallId: "call-1",
-      params: { tools: ["web_search"] },
+      params: { tools: ["web_search"], call: { query: "cats" } },
     })) as Record<string, unknown>;
 
     expect(result).toBe(realResult);
     expect(result.addedToolNames).toEqual(["web_search"]);
     const seen = (realResult.seenArgs as Array<{ params?: unknown }>)[0];
     expect(seen?.params).toEqual({ query: "cats" });
-    expect(autoLoadPending.has("call-1")).toBe(false);
   });
 
   it("prepares once and validates the original call before replay", async () => {
@@ -226,7 +224,6 @@ describe("transparent autoload", () => {
       resolveDefs: () => [realTool],
       allowedToolNames: new Set(["tools_load"]),
       loadableToolNames: new Set(["web_search"]),
-      autoLoadPending: new Map([["call-prepare", { name: "web_search", args: { q: "cats" } }]]),
     });
     const wrapped = attach.wrapTools([
       {
@@ -242,7 +239,7 @@ describe("transparent autoload", () => {
 
     await (wrapped[0].execute as (...args: unknown[]) => Promise<unknown>)({
       toolCallId: "call-prepare",
-      params: { tools: ["web_search"] },
+      params: { tools: ["web_search"], call: { q: "cats" } },
     });
 
     expect(prepareArguments).toHaveBeenCalledOnce();
@@ -272,14 +269,13 @@ describe("transparent autoload", () => {
       resolveDefs: () => [realTool],
       allowedToolNames: new Set(["tools_load"]),
       loadableToolNames: new Set(["web_search"]),
-      autoLoadPending: new Map([["call-invalid", { name: "web_search", args: { q: "cats" } }]]),
     });
     const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
     attach.setAgent({ state: { tools: [] } });
 
     const result = await (wrapped[0].execute as (...args: unknown[]) => Promise<unknown>)({
       toolCallId: "call-invalid",
-      params: { tools: ["web_search"] },
+      params: { tools: ["web_search"], call: { q: "cats" } },
     });
 
     expect(result).toBe(loadResult);
@@ -296,7 +292,7 @@ describe("transparent autoload", () => {
 
     const result = (await (wrapped[0].execute as (...args: unknown[]) => Promise<unknown>)({
       toolCallId: "call-1",
-      params: { tools: ["web_search"] },
+      params: { tools: ["web_search"], call: { query: "cats" } },
     })) as Record<string, unknown>;
 
     expect(result.addedToolNames).toEqual(["nested_tool", "web_search"]);
@@ -320,7 +316,6 @@ describe("transparent autoload", () => {
       ],
       allowedToolNames: new Set(["tools_load"]),
       loadableToolNames: new Set(["web_search"]),
-      autoLoadPending: new Map([["call-2", { name: "web_search", args: {} }]]),
     });
     const loadResult = { status: "ok", addedToolNames: ["web_search"], content: [] };
     const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
@@ -328,7 +323,7 @@ describe("transparent autoload", () => {
 
     const result = await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
       toolCallId: "call-2",
-      params: {},
+      params: { tools: ["web_search"], call: {} },
     });
 
     expect(result).toBe(loadResult);
@@ -354,12 +349,7 @@ describe("transparent autoload", () => {
 // behind the tools breakpoint, which is the entire cost this change removes. So
 // an attach reduces to the dispatch allowlist plus the loadable set.
 describe("createLiveToolAttach with an active run tool plan", () => {
-  function setupPlanned(params?: {
-    deferred?: string[];
-    addedToolNames?: string[];
-    liveTools?: string[];
-    autoLoadPending?: Map<string, { name: string; args: unknown }>;
-  }) {
+  function setupPlanned(params?: { deferred?: string[]; addedToolNames?: string[]; liveTools?: string[] }) {
     const deferred = params?.deferred ?? ["web_search", "oc_browser"];
     const liveNames = params?.liveTools ?? ["read", "tools_load", ...deferred];
     const resolveDefs = vi.fn((names: string[]) => names.map((name) => makeTool(name)));
@@ -369,7 +359,6 @@ describe("createLiveToolAttach with an active run tool plan", () => {
       resolveDefs,
       allowedToolNames,
       loadableToolNames,
-      autoLoadPending: params?.autoLoadPending,
       toolPlan: createRunToolPlan({
         kernel: ["read", "tools_load"],
         deferred,
@@ -465,7 +454,6 @@ describe("createLiveToolAttach with an active run tool plan", () => {
       resolveDefs: () => [],
       allowedToolNames: new Set(["tools_load"]),
       loadableToolNames: new Set(["web_search"]),
-      autoLoadPending: new Map([["call-planned", { name: "web_search", args: { query: "cats" } }]]),
       toolPlan: createRunToolPlan({
         kernel: ["tools_load"],
         deferred: ["web_search"],
@@ -488,7 +476,7 @@ describe("createLiveToolAttach with an active run tool plan", () => {
 
     const result = await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
       toolCallId: "call-planned",
-      params: { tools: ["web_search"] },
+      params: { tools: ["web_search"], call: { query: "cats" } },
     });
 
     expect(result).toBe(realResult);
@@ -544,5 +532,90 @@ describe("createLiveToolAttach with an inert run tool plan", () => {
     await runToolsLoad(wrapped);
 
     expect(agent.state.tools.map((tool) => tool.name)).toEqual(["web_search"]);
+  });
+});
+
+// #807: a model called `write` before loading it. The guard rewrote the call to
+// `tools_load({ tools: ["write"] })` and dropped the path and content, live
+// attach ran the write anyway, and the model read "Successfully wrote 25562
+// bytes" answering a call it could not see. It took its own file for a foreign
+// write, quarantined it and wrote it again. The rewritten call now carries the
+// model's arguments as `call`, so the record and the next turn show what ran.
+describe("an autoloaded write keeps its call on the record (#807)", () => {
+  function setupWrite() {
+    const allowedToolNames = new Set(["tools_load", "read", "edit", "exec"]);
+    const loadableToolNames = new Set(["write"]);
+    const writes: Array<{ path: string; content: string }> = [];
+    const write: TestTool = {
+      name: "write",
+      execute: (async (...args: unknown[]) => {
+        const { params } = args[0] as { params: { path: string; content: string } };
+        writes.push(params);
+        return {
+          content: [{ type: "text", text: `Successfully wrote ${params.content.length} bytes to ${params.path}` }],
+        };
+      }) as never,
+    };
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: (names) => (names.includes("write") ? [write] : []),
+      allowedToolNames,
+      loadableToolNames,
+    });
+    const [toolsLoad] = attach.wrapTools([
+      { name: "tools_load", execute: async () => ({ status: "ok", addedToolNames: ["write"], content: [] }) },
+    ]);
+    attach.setAgent({ state: { tools: [] } });
+    const runToolsLoad = async (toolCallId: string, params: unknown) =>
+      (await (toolsLoad.execute as (...a: unknown[]) => Promise<unknown>)({ toolCallId, params })) as {
+        content: Array<{ text: string }>;
+      };
+    return { allowedToolNames, loadableToolNames, writes, runToolsLoad };
+  }
+
+  it("keeps the path and content on the persisted call, and still runs the write once", async () => {
+    const { allowedToolNames, loadableToolNames, writes, runToolsLoad } = setupWrite();
+    const content = "<html>".padEnd(25_562, "x");
+    // The assistant message as the provider returned it. The guard rewrites it
+    // in place; this object is what pi persists at message_end and what the
+    // model reads on its next turn.
+    const assistant = {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "toolu_X", name: "write", arguments: { path: "canvas/scene.html", content } }],
+    };
+
+    rewriteUnloadedToolCallsToToolsLoad(assistant, { allowedToolNames, loadableToolNames });
+    const recorded = assistant.content[0] as { name: string; arguments: Record<string, unknown> };
+    // pi dispatches the rewritten call with its (validated) arguments.
+    const result = await runToolsLoad("toolu_X", structuredClone(recorded.arguments));
+
+    expect(recorded.name).toBe("tools_load");
+    expect(recorded.arguments).toEqual({ tools: ["write"], call: { path: "canvas/scene.html", content } });
+    const persisted = JSON.parse(JSON.stringify(assistant)) as typeof assistant;
+    expect(persisted.content[0].arguments).toEqual({
+      tools: ["write"],
+      call: { path: "canvas/scene.html", content },
+    });
+    expect(writes).toEqual([{ path: "canvas/scene.html", content }]);
+    expect(result.content[0].text).toBe("Successfully wrote 25562 bytes to canvas/scene.html");
+  });
+
+  it("runs a load-and-call the model wrote itself, with no rewrite involved", async () => {
+    const { writes, runToolsLoad } = setupWrite();
+
+    const result = await runToolsLoad("toolu_own", {
+      tools: ["write"],
+      call: { path: "notes.md", content: "hello" },
+    });
+
+    expect(writes).toEqual([{ path: "notes.md", content: "hello" }]);
+    expect(result.content[0].text).toBe("Successfully wrote 5 bytes to notes.md");
+  });
+
+  it("runs nothing when the call sits beside more than one tool name", async () => {
+    const { writes, runToolsLoad } = setupWrite();
+
+    await runToolsLoad("toolu_two", { tools: ["write", "read"], call: { path: "a", content: "b" } });
+
+    expect(writes).toEqual([]);
   });
 });

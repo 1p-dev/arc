@@ -55,6 +55,7 @@ import {
 } from "@/lib/chat-attachment-store";
 import { rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import { chatDebug } from "@/lib/chat-debug";
+import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
 import { toGatewayAttachment } from "@/lib/gateway-attachment";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
 import {
@@ -4698,9 +4699,11 @@ export function useChatSync(
       liveToolFramesRef.current.add(frameKey);
     }
 
-    const { toolCallId, name, args, result, partialResult } = payload.data;
+    const { toolCallId, name, result, partialResult } = payload.data;
     const phase = payload.data.phase;
     if (!toolCallId || !name) return;
+    // A tools_load carrying a call is shown as the tool it ran (#807).
+    const { toolName: shownName, args } = unwrapToolsLoadCall(name, payload.data.args);
 
     ingestToolTeamChatEvent(payload);
     const existing = streamToolsRef.current.find((tool) => tool.toolCallId === toolCallId);
@@ -4708,7 +4711,7 @@ export function useChatSync(
       if (!existing) {
         streamToolsRef.current = [
           ...streamToolsRef.current,
-          { toolCallId, toolName: name, args, done: false },
+          { toolCallId, toolName: shownName, args, done: false },
         ];
         chatDebug.log("state", "tool-added", { sessionKey, runId: payload.runId },
           `${name} [${toolCallId.slice(-6)}] total=${streamToolsRef.current.length}`);
@@ -4720,7 +4723,7 @@ export function useChatSync(
       // completion so side effects and completed cards still land immediately.
       let tool = existing;
       if (!tool) {
-        tool = { toolCallId, toolName: name, args, done: false };
+        tool = { toolCallId, toolName: shownName, args, done: false };
         streamToolsRef.current = [...streamToolsRef.current, tool];
         chatDebug.log("state", "tool-end-without-start", { sessionKey, runId: payload.runId },
           `${name} [${toolCallId.slice(-6)}] synthesized (start missed)`);

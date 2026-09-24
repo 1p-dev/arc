@@ -1,8 +1,8 @@
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readToolsLoadCall } from "../tools/policy/tools-load-call.js";
 import { isDeferredToolName, type RunToolPlan } from "./run-tool-plan.js";
-import type { AutoLoadPendingCalls } from "./run/attempt.progressive-tools.js";
 
 const log = createSubsystemLogger("agent/live-tool-attach");
 
@@ -167,6 +167,15 @@ function readToolCallId(args: unknown[]): string | undefined {
   return undefined;
 }
 
+/** The call's params from either execute-args shape. */
+function readParams(args: unknown[]): unknown {
+  const first = args[0];
+  if (first && typeof first === "object" && !Array.isArray(first)) {
+    return (first as { params?: unknown }).params;
+  }
+  return args[1];
+}
+
 /** Same execute-args shape with the params slot swapped for the original call's. */
 function withParams(args: unknown[], nextParams: unknown): unknown[] {
   const first = args[0];
@@ -217,13 +226,6 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
    * catalogue flag off, a non-Anthropic provider) means today's path.
    */
   toolPlan?: RunToolPlan;
-  /**
-   * Calls the progressive-disclosure guard rewrote into `tools_load`, keyed by
-   * tool-call id. When the load succeeds, the original call is executed here
-   * and ITS result is returned, so an autoloaded tool behaves exactly like one
-   * that was loaded all along.
-   */
-  autoLoadPending?: AutoLoadPendingCalls;
   runId?: string;
   sessionKey?: string;
 }): LiveToolAttach<T> {
@@ -459,18 +461,17 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
             // tool failure. The next run recovers from persisted loadedTools.
             log.warn(`live tool attach failed: ${String(error)}`);
           }
-          // Transparent autoload: this call was the model asking for a real
-          // tool, rewritten to tools_load by the progressive-disclosure guard.
-          // Now that the tool is live, run the call the model actually made.
-          const callId = readToolCallId(args);
-          const pending = callId ? params.autoLoadPending?.get(callId) : undefined;
-          if (callId) {
-            params.autoLoadPending?.delete(callId);
-          }
+          // Transparent autoload: the load carries the call the model made
+          // (the progressive-disclosure guard rewrote a call to an unloaded
+          // tool into this shape, or the model wrote it). Now that the tool is
+          // live, run that call. The call stays on the record, so the model
+          // reads what it did.
+          const callId = readToolCallId(args) ?? "";
+          const pending = readToolsLoadCall(readParams(args));
           if (noopShape && identicalNoops >= IDENTICAL_NOOP_LIMIT && !pending) {
             return repeatedNoopResult(noopShape, identicalNoops);
           }
-          if (!callId || !pending || !liveNames.includes(pending.name)) {
+          if (!pending || !liveNames.includes(pending.name)) {
             return result;
           }
           const target = agent?.state.tools.find((tool) => tool.name === pending.name);

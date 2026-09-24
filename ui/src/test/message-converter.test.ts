@@ -2539,3 +2539,51 @@ describe("message-converter failed attempts (#510)", () => {
     ]);
   });
 });
+
+// #807: a call the runtime rewrote into tools_load carries the model's
+// arguments as `call`, and the result is that tool's. The card shows the tool
+// that ran, with its arguments, not a "Tools loaded" widget.
+describe("message-converter tools_load carrying a call", () => {
+  function run(id: string, args: Record<string, unknown>, resultText: string): RawChatMessage[] {
+    return [
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id, name: "tools_load", arguments: args }],
+      },
+      {
+        role: "toolResult",
+        content: [{ type: "text", text: resultText }],
+        toolCallId: id,
+        toolName: "tools_load",
+      },
+    ];
+  }
+
+  function toolParts(messages: RawChatMessage[]) {
+    return convertToThreadMessages(messages)
+      .flatMap((message) => message.content as ReadonlyArray<{ type: string }>)
+      .filter((part): part is { type: "tool-call"; toolName: string; args?: unknown; result?: unknown } =>
+        part.type === "tool-call");
+  }
+
+  it("shows the carried call as the tool it ran, with its arguments and result", () => {
+    const [part] = toolParts(
+      run(
+        "carried-1",
+        { tools: ["write"], call: { path: "canvas/scene.html", content: "<html></html>" } },
+        "Successfully wrote 13 bytes to canvas/scene.html",
+      ),
+    );
+
+    expect(part?.toolName).toBe("write");
+    expect(part?.args).toEqual({ path: "canvas/scene.html", content: "<html></html>" });
+    expect(JSON.stringify(part?.result)).toContain("Successfully wrote 13 bytes");
+  });
+
+  it("leaves an ordinary tools_load as it is", () => {
+    const [part] = toolParts(run("plain-1", { tools: ["write"] }, JSON.stringify({ status: "ok", loaded: ["write"] })));
+
+    expect(part?.toolName).toBe("tools_load");
+    expect(part?.args).toEqual({ tools: ["write"] });
+  });
+});

@@ -222,11 +222,7 @@ import {
   finalizeAttemptContextEngineTurn,
   runAttemptContextEngineBootstrap,
 } from "./attempt.context-engine-helpers.js";
-import {
-  buildLoadableToolNameSet,
-  wrapStreamFnAutoLoadUnloadedToolCalls,
-  type AutoLoadPendingCalls,
-} from "./attempt.progressive-tools.js";
+import { buildLoadableToolNameSet, wrapStreamFnAutoLoadUnloadedToolCalls } from "./attempt.progressive-tools.js";
 import {
   appendAttemptCacheTtlIfNeeded,
   captureEasyCompactionSafeSeamSnapshot,
@@ -2184,11 +2180,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         }
       }
     }
-    // Shared by the progressive-disclosure stream guard (which captures the
-    // model's original call when it rewrites one into tools_load) and the
-    // live-attach layer (which replays that call once the tool is live), so an
-    // autoloaded tool is indistinguishable from a preloaded one.
-    const autoLoadPending: AutoLoadPendingCalls = new Map();
     const loadableToolNames = engramPromptBuild
       ? new Set<string>()
       : buildLoadableToolNameSet({
@@ -2574,7 +2565,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // draws from the full pre-visibility tool universe and applies the same
       // sandbox split the initial tool set went through.
       const liveToolAttach = createLiveToolAttach({
-        autoLoadPending,
         resolveDefs: (names) => {
           if (names.length === 0) {
             return [];
@@ -3136,15 +3126,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       }
 
       // Progressive-disclosure guard: if the model calls a permitted but not
-      // currently loaded tool, convert that call into tools_load. This must wrap
-      // the response normalizers above so it captures canonical names and repaired
+      // currently loaded tool, convert that call into
+      // tools_load({ tools: [name], call: <its arguments> }); live attach runs
+      // the carried call once the tool is live. This must wrap the response
+      // normalizers above so it captures canonical names and repaired
       // arguments, then performs the final rewrite seen by pi-agent-core.
       const autoLoadRewriteLogged = new Set<string>();
       if (allowedToolNames.has("tools_load") && loadableToolNames.size > 0) {
         activeSession.agent.streamFunction = wrapStreamFnAutoLoadUnloadedToolCalls(activeSession.agent.streamFunction, {
           allowedToolNames,
           loadableToolNames,
-          autoLoadPending,
           onRewrite: (toolName) => {
             if (autoLoadRewriteLogged.has(toolName)) {
               return;

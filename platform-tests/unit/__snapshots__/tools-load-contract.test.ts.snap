@@ -10,11 +10,19 @@ A toolset (\`tools_load({ toolsets: ['<id>'] })\`) attaches every tool in a name
 
 Silent to the user: continue the task with the new tools. Never \`exec\` to imitate a tool you just loaded, never spawn a placeholder helper for it, never end the turn to wait for it.
 
-RECOVERY: when a named tool is absent from the live tool list, or a call answers "Tool not found", load it by name ONCE and retry the call in the same turn. If the result says it could not attach to the current run, it is available next turn. If it says the tool is denied or unknown, stop calling it and say so.",
+RECOVERY: when a named tool is absent from the live tool list, or a call answers "Tool not found", load it by name ONCE and retry the call in the same turn. If the result says it could not attach to the current run, it is available next turn. If it says the tool is denied or unknown, stop calling it and say so.
+
+To load one tool and call it in one step, pass its arguments as \`call\`: \`tools_load({ tools: ['<name>'], call: { ... } })\` returns that tool's result.",
   "label": "Load Tools",
   "name": "tools_load",
   "parameters": {
     "properties": {
+      "call": {
+        "additionalProperties": true,
+        "description": "Arguments for the one tool named in \`tools\`. It runs with them as soon as it is attached, and its result is returned.",
+        "properties": {},
+        "type": "object",
+      },
       "tools": {
         "description": "Exact tool names to attach.",
         "items": {
