@@ -130,7 +130,7 @@ export default function FilePreviewPane({
   const gateway = useGateway();
   const api = useJobsApi();
   const isMobile = useIsMobile();
-  const { openPreview } = useRightPanel();
+  const { openPreview, setPreviewDownload } = useRightPanel();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -348,6 +348,15 @@ export default function FilePreviewPane({
     }
   }, [api, fileName, target.workspaceId, target.path, useDirectStream, signedUrl]);
 
+  // Mobile hides the controls pill; the Chat/Preview tab bar offers this same
+  // download instead.
+  useEffect(() => {
+    setPreviewDownload(() => {
+      void handleDownload();
+    });
+    return () => setPreviewDownload(null);
+  }, [handleDownload, setPreviewDownload]);
+
   const handleRename = useCallback(async () => {
     const next = window.prompt("Rename file", fileName)?.trim();
     if (!next || next === fileName) return;
@@ -395,21 +404,12 @@ export default function FilePreviewPane({
     toast.success(`Copied "${fileName}"`);
   }, [setClipboard, clipboardEntry, target.workspaceId, fileName]);
 
+  // Download sits on the pill itself, not in this menu.
   const fileActions: RowAction[] = [
-    {
-      key: "download",
-      label: downloading ? "Downloading..." : "Download",
-      icon: Download,
-      disabled: downloading,
-      onSelect: () => {
-        void handleDownload();
-      },
-    },
     {
       key: "rename",
       label: "Rename",
       icon: Pencil,
-      separatorBefore: true,
       onSelect: () => {
         void handleRename();
       },
@@ -520,6 +520,18 @@ export default function FilePreviewPane({
             aria-label="Refresh preview"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void handleDownload();
+            }}
+            disabled={downloading}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
+            title={downloading ? "Downloading..." : "Download"}
+            aria-label={`Download ${fileName}`}
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
