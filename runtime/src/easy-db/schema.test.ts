@@ -912,6 +912,9 @@ describe("easy.db schema", () => {
         "fault_category",
         "fault_code",
         "cooldown_until",
+        "park_signature",
+        "parked_at",
+        "consecutive_parks",
         "successful_runs_since_cleanup",
         "last_cleanup_attempt_at",
         "last_cleanup_completed_at",
@@ -1045,7 +1048,8 @@ describe("easy.db schema", () => {
       db
         .prepare(
           `SELECT slug, sleep_enabled, fault_reason, fault_scope, fault_permanence, fault_category, fault_code,
-                  cooldown_until, successful_runs_since_cleanup, last_cleanup_attempt_at, last_cleanup_completed_at,
+                  cooldown_until, park_signature, parked_at, consecutive_parks,
+                  successful_runs_since_cleanup, last_cleanup_attempt_at, last_cleanup_completed_at,
                   initial_cleanup_pending
              FROM engram_memory_settings WHERE slug = 'legacy-memory'`,
         )
@@ -1059,6 +1063,9 @@ describe("easy.db schema", () => {
       fault_category: null,
       fault_code: null,
       cooldown_until: null,
+      park_signature: null,
+      parked_at: null,
+      consecutive_parks: 0,
       successful_runs_since_cleanup: 0,
       last_cleanup_attempt_at: null,
       last_cleanup_completed_at: null,

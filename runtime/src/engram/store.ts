@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
-import { engramRecoveredLeaseFailure, isPermanentMemorySpaceFailure } from "./failure-classification.js";
+import {
+  engramFailureSignature,
+  engramRecoveredLeaseFailure,
+  isParkableMemorySpaceFailure,
+  isPermanentMemorySpaceFailure,
+} from "./failure-classification.js";
 import {
   ENGRAM_HEALTH_LEASE_GRACE_MS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
@@ -73,6 +78,9 @@ type MemorySettingsRow = {
   fault_category: string | null;
   fault_code: string | null;
   cooldown_until: number | null;
+  park_signature: string | null;
+  parked_at: number | null;
+  consecutive_parks: number;
   successful_runs_since_cleanup: number;
   last_cleanup_attempt_at: string | null;
   last_cleanup_completed_at: string | null;
@@ -165,6 +173,34 @@ type RunHistoryDailyRow = {
 
 export const ENGRAM_CIRCUIT_FAILURE_LIMIT = 7;
 export const ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+/**
+ * Distinct Memory Spaces parked with the same failure signature inside the
+ * window that make the fault systemic: the first Space plus three others
+ * (agency-agent#775). The fourth pauses sleep everywhere through the ordinary
+ * global episode, which is what stops a shared fault spending model budget on
+ * every Space in turn.
+ */
+export const ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT = 4;
+/**
+ * How far back a park still counts. Two days, not one: that is the default
+ * sleep interval (`ENGRAM_DEFAULT_THRESHOLD_MINUTES`), so every Space with
+ * work gets its turn inside one window. A shorter window lets a shared fault
+ * walk through a tenant whose Spaces sleep every other day without ever
+ * holding four failures at once; failures spread across a week never add up.
+ */
+export const ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+/** The longest a repeatedly parked Space waits between attempts. */
+export const ENGRAM_MEMORY_PARK_MAX_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * A Space's cooldown for its Nth park in a row: a day, then doubling to a
+ * week. A Space that keeps failing on its own therefore costs at most one
+ * failing pass a week, and every park still tells the operator.
+ */
+export function engramMemoryParkCooldownMs(consecutiveParks: number): number {
+  const exponent = Math.max(0, Math.min(Math.trunc(consecutiveParks) - 1, 16));
+  return Math.min(ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS * 2 ** exponent, ENGRAM_MEMORY_PARK_MAX_COOLDOWN_MS);
+}
 export const ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES = 10;
 export const ENGRAM_HEALTH_REPLY_MINUTES = 5;
 const MINUTE_MS = 60_000;
@@ -413,6 +449,9 @@ function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
     faultCategory: row.fault_category,
     faultCode: row.fault_code,
     cooldownUntil: row.cooldown_until,
+    parkSignature: row.park_signature,
+    parkedAt: row.parked_at,
+    consecutiveParks: row.consecutive_parks,
     successfulRunsSinceCleanup: row.successful_runs_since_cleanup,
     lastCleanupAttemptAt: row.last_cleanup_attempt_at,
     lastCleanupCompletedAt: row.last_cleanup_completed_at,
@@ -870,9 +909,15 @@ export function clearEngramCircuitCooldown(
       throw new Error("engram_coordinator_settings_missing");
     }
     // One operator gesture clears every pause the coordinator set: the global
-    // cooldown and each Memory Space's own (#710).
+    // cooldown and each Memory Space's own (#710). The clear is the operator
+    // saying the cause is dealt with, so it also empties the systemic counter
+    // and restarts each Space's park backoff (#775), just as it resets the
+    // global streak below the lock.
     db.prepare(
-      `UPDATE engram_memory_settings SET cooldown_until = NULL, updated_at = ? WHERE cooldown_until IS NOT NULL`,
+      `UPDATE engram_memory_settings
+          SET cooldown_until = NULL, park_signature = NULL, parked_at = NULL, consecutive_parks = 0,
+              updated_at = ?
+        WHERE cooldown_until IS NOT NULL OR park_signature IS NOT NULL OR consecutive_parks <> 0`,
     ).run(updatedAt);
     db.exec("COMMIT");
   } catch (error) {
@@ -2252,6 +2297,9 @@ export function finishEngramRun(
               fault_permanence = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_permanence END,
               fault_category = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_category END,
               fault_code = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_code END,
+              park_signature = CASE WHEN ? = 1 THEN NULL ELSE park_signature END,
+              parked_at = CASE WHEN ? = 1 THEN NULL ELSE parked_at END,
+              consecutive_parks = CASE WHEN ? = 1 THEN 0 ELSE consecutive_parks END,
               successful_runs_since_cleanup = CASE
                 WHEN ? = 0 THEN successful_runs_since_cleanup
                 WHEN ? = 1 THEN 0
@@ -2287,6 +2335,12 @@ export function finishEngramRun(
         advancesLastSleep ? 1 : 0,
         recordsFault ? 1 : 0,
         params.failure?.code ?? null,
+        advancesLastSleep ? 1 : 0,
+        // A useful run is the evidence that this Space's own failure did not
+        // persist: it leaves the systemic counter and its backoff restarts
+        // (#775). A success elsewhere says nothing about this signature.
+        advancesLastSleep ? 1 : 0,
+        advancesLastSleep ? 1 : 0,
         advancesLastSleep ? 1 : 0,
         advancesLastSleep ? 1 : 0,
         cleanupSucceeded ? 1 : 0,
@@ -2490,56 +2544,165 @@ export function faultEngramQueueItem(
 }
 
 /**
- * Park ONE Memory Space after its run ended without verified completion
- * (agency-agent#710). The run is settled as failed with the classification,
- * exactly as a global episode would settle it, and the space's own
- * `cooldown_until` is set. Nothing else moves: the coordinator row keeps its
- * streak and its global cooldown, and sibling runs are not cancelled. Until
- * this existed one model skipping one tool call on one space parked memory
- * work everywhere for a day.
+ * Cancel every other active Engram and open the global safety cooldown, inside
+ * the caller's transaction. The trigger must already be settled, so whatever
+ * is still active is a sibling. Shared by the ordinary failure episode and the
+ * systemic pause (#775), so the two cannot drift apart.
+ */
+function applyGlobalFailureInTransaction(
+  params: { reason: string; now: number; cooldownMs?: number },
+  db: DatabaseSync,
+): { cancelledRunIds: string[]; settings: EngramCoordinatorSettings; circuitTripped: boolean } {
+  const siblings = db
+    .prepare(
+      `SELECT * FROM engram_queue
+        WHERE status IN ('launching', 'running')
+        ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, started_at, queued_at, id`,
+    )
+    .all() as QueueRow[];
+  const cancelledRunIds: string[] = [];
+  const siblingReason = `Cancelled because another Engram run triggered the global safety cooldown: ${params.reason}`;
+  for (const sibling of siblings) {
+    cancelledRunIds.push(cancelQueueRowInTransaction(sibling, siblingReason, params.now, db));
+  }
+  const transition = recordEngramSuspiciousFailureInTransaction(
+    { reason: params.reason, now: params.now, cooldownMs: params.cooldownMs },
+    db,
+  );
+  return { cancelledRunIds, ...transition };
+}
+
+export type EngramMemorySpaceParkResult = {
+  /** False when the trigger was no longer active (another settlement won); nothing was written. */
+  applied: boolean;
+  faultedRunIds: string[];
+  cooldownUntil: number | null;
+  /** This park's place in the Space's run of parks without a useful run between. */
+  consecutiveParks: number;
+  signature: string | null;
+  /** Distinct Spaces parked with this signature inside the window, this one included. */
+  sameFailureSlugs: string[];
+  /** Set when this park reached the systemic limit and paused sleep for every Space. */
+  systemic: {
+    reason: string;
+    cancelledRunIds: string[];
+    settings: EngramCoordinatorSettings;
+    circuitTripped: boolean;
+  } | null;
+};
+
+/**
+ * Park ONE Memory Space after its run ended with a fault confined to it that is
+ * not certainly permanent: a clean end without verified completion (#710), or
+ * an accepted `memory_space` fault that is `transient` or `unknown` (#775).
  *
- * `applied: false` means the trigger was no longer active (another settlement
- * won), and nothing was written.
+ * The run is settled as failed with its classification, exactly as a global
+ * episode would settle it, and the Space's own `cooldown_until` is set. The
+ * cooldown backs off with each park in a row (`engramMemoryParkCooldownMs`),
+ * so one Space failing alone costs at most one pass a week.
+ *
+ * The Space also becomes an entry in the systemic counter: its failure
+ * signature and when it was parked. One row per Space, so a Space failing again
+ * refreshes its entry rather than adding a second. When the distinct Spaces
+ * with this signature inside `ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS` reach
+ * `ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT`, the same transaction takes the
+ * ordinary global path: siblings cancelled, the 24-hour cooldown opened and the
+ * failure streak advanced, so repeated systemic pauses still reach the
+ * seven-failure lock. Everything lives in easy.db, so a gateway restart cannot
+ * reset a systemic problem to zero.
  */
 export function recordEngramMemorySpaceCooldown(
   params: {
     triggerQueueId: string;
     reason: string;
     failure: EngramFailureClassification;
+    /** What the run said was still pending, for a fault it accepted (#644). */
+    pendingSnapshotAfter?: readonly string[] | null;
     now?: number;
-    cooldownMs?: number;
   },
   db: DatabaseSync = getEasyDb(),
-): { applied: boolean; faultedRunIds: string[]; cooldownUntil: number | null } {
+): EngramMemorySpaceParkResult {
   const triggerQueueId = requireNonEmpty(params.triggerQueueId, "trigger_queue_id");
   const reason = requireNonEmpty(params.reason, "failure_reason");
   const now = requireTimestamp(params.now ?? Date.now(), "now");
-  const cooldownMs = positiveInteger(
-    params.cooldownMs ?? ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS,
-    "cooldown_ms",
-    1,
-    365 * 24 * 60 * 60 * 1000,
-  );
-  let result: { applied: boolean; faultedRunIds: string[]; cooldownUntil: number | null };
+  if (!isParkableMemorySpaceFailure(params.failure)) {
+    throw new Error("engram_memory_park_requires_local_non_permanent_fault");
+  }
+  const failure = params.failure;
+  let result: EngramMemorySpaceParkResult;
   db.exec("BEGIN IMMEDIATE");
   try {
     const trigger = db
       .prepare("SELECT * FROM engram_queue WHERE id = ? AND status IN ('launching', 'running')")
       .get(triggerQueueId) as QueueRow | undefined;
     if (!trigger) {
-      result = { applied: false, faultedRunIds: [], cooldownUntil: null };
+      result = {
+        applied: false,
+        faultedRunIds: [],
+        cooldownUntil: null,
+        consecutiveParks: 0,
+        signature: null,
+        sameFailureSlugs: [],
+        systemic: null,
+      };
       db.exec("COMMIT");
       return result;
     }
-    const faulted = faultQueueRowInTransaction(trigger, reason, "failed", now, db, false, params.failure, null);
-    const cooldownUntil = now + cooldownMs;
+    const memory = db
+      .prepare("SELECT consecutive_parks FROM engram_memory_settings WHERE slug = ?")
+      .get(trigger.slug) as { consecutive_parks: number } | undefined;
+    if (!memory) {
+      throw new Error("engram_memory_space_not_found");
+    }
+    const faulted = faultQueueRowInTransaction(
+      trigger,
+      reason,
+      "failed",
+      now,
+      db,
+      false,
+      failure,
+      params.pendingSnapshotAfter ?? null,
+    );
+    const consecutiveParks = memory.consecutive_parks + 1;
+    const cooldownUntil = now + engramMemoryParkCooldownMs(consecutiveParks);
+    const signature = engramFailureSignature(failure);
     const parked = db
-      .prepare("UPDATE engram_memory_settings SET cooldown_until = ?, updated_at = ? WHERE slug = ?")
-      .run(cooldownUntil, new Date(now).toISOString(), trigger.slug);
+      .prepare(
+        `UPDATE engram_memory_settings
+            SET cooldown_until = ?, park_signature = ?, parked_at = ?, consecutive_parks = ?, updated_at = ?
+          WHERE slug = ?`,
+      )
+      .run(cooldownUntil, signature, now, consecutiveParks, new Date(now).toISOString(), trigger.slug);
     if (Number(parked.changes) !== 1) {
       throw new Error("engram_memory_space_not_found");
     }
-    result = { applied: true, faultedRunIds: faulted.runIds, cooldownUntil };
+    const sameFailureSlugs = (
+      db
+        .prepare(
+          `SELECT slug FROM engram_memory_settings
+            WHERE park_signature = ? AND parked_at > ?
+            ORDER BY parked_at, slug`,
+        )
+        .all(signature, now - ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS) as Array<{ slug: string }>
+    ).map((row) => row.slug);
+    let systemic: EngramMemorySpaceParkResult["systemic"] = null;
+    if (sameFailureSlugs.length >= ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT) {
+      const hours = Math.round(ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS / (60 * 60 * 1000));
+      const systemicReason =
+        `${sameFailureSlugs.length} Memory Spaces failed the same way (${signature}) within ${hours} hours: ` +
+        `${sameFailureSlugs.map((slug) => JSON.stringify(slug)).join(", ")}. Latest: ${failure.reason}`;
+      systemic = { reason: systemicReason, ...applyGlobalFailureInTransaction({ reason: systemicReason, now }, db) };
+    }
+    result = {
+      applied: true,
+      faultedRunIds: faulted.runIds,
+      cooldownUntil,
+      consecutiveParks,
+      signature,
+      sameFailureSlugs,
+      systemic,
+    };
     db.exec("COMMIT");
   } catch (error) {
     rollback(db, error);
@@ -2615,20 +2778,11 @@ export function recordEngramFailureEpisode(
       // did not report anything, so there is nothing true to record for them.
       params.pendingSnapshotAfter ?? null,
     );
-    const cancelledRunIds: string[] = [];
-    const siblingReason = `Cancelled because another Engram run triggered the global safety cooldown: ${reason}`;
-    for (const sibling of active) {
-      if (sibling.id === trigger.id) {
-        continue;
-      }
-      cancelledRunIds.push(cancelQueueRowInTransaction(sibling, siblingReason, now, db));
-    }
-    const transition = recordEngramSuspiciousFailureInTransaction({ reason, now, cooldownMs: params.cooldownMs }, db);
+    const episode = applyGlobalFailureInTransaction({ reason, now, cooldownMs: params.cooldownMs }, db);
     result = {
       applied: true,
       faultedRunIds: faulted.runIds,
-      cancelledRunIds,
-      ...transition,
+      ...episode,
     };
     db.exec("COMMIT");
   } catch (error) {

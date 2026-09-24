@@ -73,7 +73,7 @@ export function createEngramSleepCompleteTool(
     name: "memory_system_sleep_complete",
     label: "Complete Memory Space Sleep",
     description:
-      "Finish the active sleep run exactly once. The platform derives the Memory Space and verifies real progress. For a blocked run, supply a complete structured failure. Only a certainly permanent fault confined to this Memory Space is isolated locally; every missing, invalid, transient, unknown or system-wide classification takes the cautious global safety path.",
+      "Finish the active sleep run exactly once. The platform derives the Memory Space and verifies real progress. For a blocked run, supply a complete structured failure. A certainly permanent fault confined to this Memory Space disables it; a transient or unknown one pauses only this Memory Space, until several Memory Spaces report the same category and code; every missing, invalid or system-wide classification takes the cautious global safety path.",
     parameters: {
       type: "object",
       additionalProperties: false,

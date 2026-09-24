@@ -1120,6 +1120,16 @@ function ensureEngramFailureColumns(db: DatabaseSync): void {
   // A per-Memory-Space safety cooldown (agency-agent#710): a run that ends
   // without verified completion parks its own space, not the coordinator.
   ensureColumn("engram_memory_settings", "cooldown_until", "INTEGER");
+  // The Space's entry in the systemic-failure counter and its park backoff
+  // (agency-agent#775): a fault confined to one Space parks that Space, and
+  // enough Spaces parked the same way pause sleep everywhere.
+  ensureColumn("engram_memory_settings", "park_signature", "TEXT");
+  ensureColumn("engram_memory_settings", "parked_at", "INTEGER");
+  ensureColumn(
+    "engram_memory_settings",
+    "consecutive_parks",
+    "INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_parks >= 0)",
+  );
   ensureColumn(
     "engram_runs",
     "failure_scope",
@@ -1496,6 +1506,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
       fault_category    TEXT,
       fault_code        TEXT,
       cooldown_until    INTEGER,
+      park_signature    TEXT,
+      parked_at         INTEGER,
+      consecutive_parks INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_parks >= 0),
       successful_runs_since_cleanup INTEGER NOT NULL DEFAULT 0 CHECK (successful_runs_since_cleanup >= 0),
       last_cleanup_attempt_at TEXT,
       last_cleanup_completed_at TEXT,

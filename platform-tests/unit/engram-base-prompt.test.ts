@@ -237,8 +237,12 @@ describe("Engram base prompt contract", () => {
     expect(prompt).toContain('Use `scope: "system"` for gateway, coordinator, provider');
     expect(prompt).toContain("The top-level `error` field is legacy unclassified failure input");
     expect(prompt).toContain(
-      "A missing or invalid `failure` classification, or any transient, unknown or system-wide classification",
+      "A missing or invalid `failure` classification, or any system-wide classification, takes the cautious global safety path.",
     );
+    // A transient or unknown fault confined to one Space parks that Space, and
+    // the systemic counter keys on category and code (agency-agent#775).
+    expect(prompt).toContain("A transient or unknown `memory_space` fault pauses only the current Memory Space");
+    expect(prompt).toContain("name the kind of fault in those two fields, never this Memory Space, a path or a file");
     expect(prompt).toContain("The tools enforce the active target and its zone policies");
     expect(prompt).toContain(
       "The typed internal `engram-session-context` entry is the run's sole turn input.",

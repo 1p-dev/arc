@@ -129,6 +129,32 @@ export function isPermanentMemorySpaceFailure(
   return failure?.scope === "memory_space" && failure.permanence === "permanent";
 }
 
+/**
+ * A fault confined to one Memory Space that is not certainly permanent
+ * (agency-agent#775). It parks only that Space for a cooldown; the systemic
+ * counter decides whether several Spaces failing the same way pause sleep
+ * everywhere.
+ */
+export function isParkableMemorySpaceFailure(
+  failure: EngramFailureClassification | null | undefined,
+): failure is EngramFailureClassification & {
+  scope: "memory_space";
+  permanence: "transient" | "unknown";
+} {
+  return failure?.scope === "memory_space" && (failure.permanence === "transient" || failure.permanence === "unknown");
+}
+
+/**
+ * What "failed the same way" means to the systemic counter: the
+ * classification's own category and code, never its free-text reason. A
+ * hyphen and an underscore are the same separator, so a code spelt both ways
+ * by two runs still counts once per Space.
+ */
+export function engramFailureSignature(failure: Pick<EngramFailureClassification, "category" | "code">): string {
+  const key = (value: string) => value.trim().toLowerCase().replaceAll("-", "_");
+  return `${key(failure.category)}/${key(failure.code)}`;
+}
+
 export function unclassifiedEngramFailureReason(input: { failure?: unknown; error?: unknown }): string {
   const error = requiredText(input.error, 2_000);
   if (error) {

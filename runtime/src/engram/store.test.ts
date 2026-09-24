@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateEasyDb } from "../easy-db/schema.js";
@@ -33,6 +36,9 @@ import {
   recordEngramCheckpoint,
   recordEngramBaselineMaintenance,
   recordEngramFailureEpisode,
+  ENGRAM_MEMORY_PARK_MAX_COOLDOWN_MS,
+  ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS,
+  engramMemoryParkCooldownMs,
   recordEngramMemorySpaceCooldown,
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
@@ -200,6 +206,10 @@ describe("a Memory Space's own cooldown (#710)", () => {
       applied: true,
       faultedRunIds: [trigger.run.id],
       cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+      consecutiveParks: 1,
+      signature: "completion/completion_unverified",
+      sameFailureSlugs: ["affiliate-websites"],
+      systemic: null,
     });
 
     // The trigger's run is settled as failed, with its classification, and
@@ -240,7 +250,15 @@ describe("a Memory Space's own cooldown (#710)", () => {
         { triggerQueueId: trigger.queueId, reason: "late", failure: UNVERIFIED, now: BASE_TIME + 1 },
         db,
       ),
-    ).toEqual({ applied: false, faultedRunIds: [], cooldownUntil: null });
+    ).toEqual({
+      applied: false,
+      faultedRunIds: [],
+      cooldownUntil: null,
+      consecutiveParks: 0,
+      signature: null,
+      sameFailureSlugs: [],
+      systemic: null,
+    });
     expect(getEngramMemorySettings("affiliate-websites", db)?.cooldownUntil).toBeNull();
   });
 
@@ -286,6 +304,264 @@ describe("a Memory Space's own cooldown (#710)", () => {
     clearEngramCircuitCooldown(BASE_TIME + 60_000, db);
     expect(getEngramMemorySettings("affiliate-websites", db)?.cooldownUntil).toBeNull();
     expect(() => enqueue(db, "affiliate-websites")).not.toThrow();
+  });
+});
+
+describe("one Space's fault parks that Space; the same fault in four pauses them all (#775)", () => {
+  const DAY = 24 * 60 * 60_000;
+  const DEPOSIT_REJECTED = {
+    scope: "memory_space",
+    permanence: "transient",
+    category: "target_access",
+    code: "library_deposit_route_rejected",
+    reason: "The workspace guard rejected memory/library/inbox.",
+    remediation: "Check the Memory Space's zone policy.",
+  } as const;
+  const CONTRACT_UNREADABLE = {
+    scope: "memory_space",
+    permanence: "unknown",
+    category: "contract",
+    code: "write_contract_unreadable",
+    reason: "WRITE.md could not be read.",
+    remediation: "Check WRITE.md.",
+  } as const;
+
+  function park(
+    db: DatabaseSync,
+    slug: string,
+    runId: string,
+    failure: typeof DEPOSIT_REJECTED | typeof CONTRACT_UNREADABLE = DEPOSIT_REJECTED,
+  ) {
+    const trigger = startRun(db, slug, runId);
+    const parked = recordEngramMemorySpaceCooldown(
+      { triggerQueueId: trigger.queueId, reason: failure.reason, failure, now: Date.now() },
+      db,
+    );
+    return { trigger, parked };
+  }
+
+  it("counts distinct Spaces with one signature: three stay parked alone, the fourth pauses every Space", () => {
+    const db = createDb();
+    seedSpaces(db, ["a", "b", "c", "d", "bystander"]);
+    const bystander = startRun(db, "bystander", "bystander-run");
+
+    for (const slug of ["a", "b", "c"]) {
+      const { parked } = park(db, slug, `${slug}-run`);
+      expect(parked.systemic).toBeNull();
+      expect(getEngramMemorySettings(slug, db)).toMatchObject({
+        sleepEnabled: true,
+        cooldownUntil: BASE_TIME + DAY,
+        parkSignature: "target_access/library_deposit_route_rejected",
+        parkedAt: BASE_TIME,
+        consecutiveParks: 1,
+      });
+    }
+    // Three: the bystander still sleeps and the coordinator row never moved.
+    expect(getEngramRun(bystander.run.id, db)?.status).toBe("running");
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({ consecutiveFailures: 0, cooldownUntil: null });
+
+    const fourth = park(db, "d", "d-run");
+
+    expect(fourth.parked.sameFailureSlugs).toEqual(["a", "b", "c", "d"]);
+    expect(fourth.parked.systemic).toMatchObject({
+      cancelledRunIds: [bystander.run.id],
+      circuitTripped: false,
+    });
+    expect(fourth.parked.systemic?.reason).toContain(
+      '4 Memory Spaces failed the same way (target_access/library_deposit_route_rejected) within 48 hours: "a", "b", "c", "d".',
+    );
+    expect(getEngramRun(fourth.trigger.run.id, db)).toMatchObject({
+      status: "failed",
+      failureScope: "memory_space",
+      failureCode: "library_deposit_route_rejected",
+    });
+    expect(getEngramRun(bystander.run.id, db)?.status).toBe("cancelled");
+    expect(listActiveEngramQueueItems(db)).toEqual([]);
+    // The ordinary global path: a day's cooldown, the streak advanced, probation armed.
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + DAY,
+      probationAfterAt: BASE_TIME + DAY,
+      lastFailureReason: expect.stringContaining("target_access/library_deposit_route_rejected"),
+    });
+  });
+
+  it("does not count the same Space twice when it fails again the same way", () => {
+    const db = createDb();
+    seedSpaces(db, ["a", "b", "c"]);
+    park(db, "a", "a-run-1");
+    vi.setSystemTime(BASE_TIME + DAY + 1);
+    const again = park(db, "a", "a-run-2");
+    expect(again.parked.sameFailureSlugs).toEqual(["a"]);
+    // Its entry moves to the latest park rather than adding a second one.
+    expect(getEngramMemorySettings("a", db)).toMatchObject({ parkedAt: BASE_TIME + DAY + 1, consecutiveParks: 2 });
+
+    park(db, "b", "b-run");
+    const third = park(db, "c", "c-run");
+    // a, b and c: three Spaces, four parks, no pause.
+    expect(third.parked.sameFailureSlugs).toEqual(["a", "b", "c"]);
+    expect(third.parked.systemic).toBeNull();
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({ consecutiveFailures: 0, cooldownUntil: null });
+  });
+
+  it("never adds different signatures together, but reads a hyphenated code as the same one", () => {
+    const db = createDb();
+    seedSpaces(db, ["a", "b", "c", "d", "e"]);
+    park(db, "a", "a-run", DEPOSIT_REJECTED);
+    park(db, "b", "b-run", CONTRACT_UNREADABLE);
+    park(db, "c", "c-run", DEPOSIT_REJECTED);
+    const fourth = park(db, "d", "d-run", CONTRACT_UNREADABLE);
+    expect(fourth.parked.sameFailureSlugs).toEqual(["b", "d"]);
+    expect(fourth.parked.systemic).toBeNull();
+    expect(getEngramCoordinatorSettings(db).cooldownUntil).toBeNull();
+
+    const hyphenated = { ...DEPOSIT_REJECTED, code: "library-deposit-route-rejected" };
+    const trigger = startRun(db, "e", "e-run");
+    const parked = recordEngramMemorySpaceCooldown(
+      { triggerQueueId: trigger.queueId, reason: hyphenated.reason, failure: hyphenated, now: Date.now() },
+      db,
+    );
+    expect(parked.signature).toBe("target_access/library_deposit_route_rejected");
+    expect(parked.sameFailureSlugs).toEqual(["a", "c", "e"]);
+  });
+
+  it("takes a Space out of the count when it next runs usefully, and a success elsewhere clears nothing", () => {
+    const db = createDb();
+    seedSpaces(db, ["a", "b", "c", "d", "unrelated"]);
+    park(db, "a", "a-run");
+    park(db, "b", "b-run");
+    park(db, "c", "c-run");
+
+    // A Space that never failed this way succeeds: it proves nothing about
+    // the signature, so the three entries stand.
+    const unrelated = startRun(db, "unrelated", "unrelated-run");
+    finishEngramRun({ runId: unrelated.run.id, status: "completed", pendingAfter: 0, now: Date.now() }, db);
+    expect(getEngramMemorySettings("a", db)?.parkSignature).toBe("target_access/library_deposit_route_rejected");
+
+    // b's own next pass, after its cooldown, succeeds: b leaves the count and
+    // its backoff restarts.
+    vi.setSystemTime(BASE_TIME + DAY + 1);
+    const retry = startRun(db, "b", "b-retry");
+    finishEngramRun({ runId: retry.run.id, status: "completed", pendingAfter: 0, now: Date.now() }, db);
+    expect(getEngramMemorySettings("b", db)).toMatchObject({
+      parkSignature: null,
+      parkedAt: null,
+      consecutiveParks: 0,
+      faultAt: null,
+    });
+
+    const fourth = park(db, "d", "d-run");
+    expect(fourth.parked.sameFailureSlugs).toEqual(["a", "c", "d"]);
+    expect(fourth.parked.systemic).toBeNull();
+    expect(getEngramCoordinatorSettings(db).cooldownUntil).toBeNull();
+  });
+
+  it.each([
+    { name: "a park just inside the window still counts", at: ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS - 1, count: 4 },
+    { name: "a park the window has passed no longer counts", at: ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS, count: 1 },
+  ])("$name", ({ at, count }) => {
+    const db = createDb();
+    seedSpaces(db, ["a", "b", "c", "d"]);
+    park(db, "a", "a-run");
+    park(db, "b", "b-run");
+    park(db, "c", "c-run");
+    vi.setSystemTime(BASE_TIME + at);
+    const fourth = park(db, "d", "d-run");
+    expect(fourth.parked.sameFailureSlugs).toHaveLength(count);
+    expect(fourth.parked.systemic === null).toBe(count < 4);
+  });
+
+  it("keeps the count across a gateway restart", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "engram-775-"));
+    const file = path.join(dir, "easy.db");
+    try {
+      const before = new (requireNodeSqlite().DatabaseSync)(file);
+      migrateEasyDb(before);
+      seedSpaces(before, ["a", "b", "c", "d"]);
+      park(before, "a", "a-run");
+      park(before, "b", "b-run");
+      park(before, "c", "c-run");
+      before.close();
+
+      // A restart is a fresh connection and the boot migration running again.
+      const after = new (requireNodeSqlite().DatabaseSync)(file);
+      openDatabases.push(after);
+      migrateEasyDb(after);
+      const fourth = park(after, "d", "d-run");
+      expect(fourth.parked.sameFailureSlugs).toEqual(["a", "b", "c", "d"]);
+      expect(fourth.parked.systemic).not.toBeNull();
+      expect(getEngramCoordinatorSettings(after).cooldownUntil).toBe(BASE_TIME + DAY);
+    } finally {
+      for (const db of openDatabases.splice(0)) {
+        db.close();
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("backs off each park in a row, capped at a week, and starts again after a useful run", () => {
+    expect([1, 2, 3, 4, 5, 9].map(engramMemoryParkCooldownMs)).toEqual([
+      DAY,
+      2 * DAY,
+      4 * DAY,
+      ENGRAM_MEMORY_PARK_MAX_COOLDOWN_MS,
+      ENGRAM_MEMORY_PARK_MAX_COOLDOWN_MS,
+      ENGRAM_MEMORY_PARK_MAX_COOLDOWN_MS,
+    ]);
+    const db = createDb();
+    seedSpaces(db, ["a"]);
+    const cooldowns: number[] = [];
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const { parked } = park(db, "a", `a-run-${attempt}`);
+      expect(parked.consecutiveParks).toBe(attempt);
+      cooldowns.push(parked.cooldownUntil! - Date.now());
+      vi.setSystemTime(parked.cooldownUntil! + 1);
+    }
+    expect(cooldowns).toEqual([DAY, 2 * DAY, 4 * DAY, 7 * DAY]);
+
+    const useful = startRun(db, "a", "a-useful");
+    finishEngramRun({ runId: useful.run.id, status: "partial", pendingAfter: 1, now: Date.now() }, db);
+    vi.setSystemTime(Date.now() + 60 * 60_000 + 1);
+    const { parked } = park(db, "a", "a-run-after-success");
+    expect(parked.consecutiveParks).toBe(1);
+    expect(parked.cooldownUntil! - Date.now()).toBe(DAY);
+  });
+
+  it("is emptied by the operator's cooldown clear, which also restarts the backoff", () => {
+    const db = createDb();
+    seedSpaces(db, ["a", "b", "c", "d"]);
+    park(db, "a", "a-run");
+    park(db, "b", "b-run");
+    park(db, "c", "c-run");
+
+    clearEngramCircuitCooldown(BASE_TIME + 60_000, db);
+    for (const slug of ["a", "b", "c"]) {
+      expect(getEngramMemorySettings(slug, db)).toMatchObject({
+        cooldownUntil: null,
+        parkSignature: null,
+        parkedAt: null,
+        consecutiveParks: 0,
+      });
+    }
+    const fourth = park(db, "d", "d-run");
+    expect(fourth.parked.sameFailureSlugs).toEqual(["d"]);
+    expect(fourth.parked.systemic).toBeNull();
+  });
+
+  it.each([
+    { name: "a permanent fault", failure: { ...DEPOSIT_REJECTED, permanence: "permanent" } },
+    { name: "a system fault", failure: { ...DEPOSIT_REJECTED, scope: "system" } },
+  ] as const)("refuses to park $name", ({ failure }) => {
+    const db = createDb();
+    seedSpaces(db, ["a"]);
+    const trigger = startRun(db, "a", "a-run");
+    expect(() =>
+      recordEngramMemorySpaceCooldown(
+        { triggerQueueId: trigger.queueId, reason: failure.reason, failure, now: Date.now() },
+        db,
+      ),
+    ).toThrow("engram_memory_park_requires_local_non_permanent_fault");
+    expect(getEngramRun(trigger.run.id, db)?.status).toBe("running");
   });
 });
 

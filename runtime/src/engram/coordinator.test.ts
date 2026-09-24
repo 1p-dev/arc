@@ -24,7 +24,7 @@ import {
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
 } from "./store.js";
-import type { EngramRuntimeAdapter, EngramTargetBinding } from "./types.js";
+import type { EngramOperatorFaultNotice, EngramRuntimeAdapter, EngramTargetBinding } from "./types.js";
 
 vi.mock("../easy-db/database.js", () => ({
   getEasyDb: () => {
@@ -67,6 +67,16 @@ const LOCAL_PERMANENT_FAILURE = {
   reason: "WRITE.md is missing a valid filing contract.",
   remediation: "Repair WRITE.md, then re-enable sleep for this Memory Space.",
 } as const;
+/** Confined to one Space, not certainly permanent: parks that Space (#775). */
+const PARKABLE_FAULT = {
+  scope: "memory_space",
+  permanence: "transient",
+  category: "target_access",
+  code: "library_deposit_route_rejected",
+  reason: "The workspace guard rejected memory/library/inbox.",
+  remediation: "Check the Memory Space's zone policy.",
+} as const;
+const DAY = 24 * 60 * 60_000;
 const openDatabases: DatabaseSync[] = [];
 
 function deferred<T>() {
@@ -215,6 +225,23 @@ function startStoredRun(params: {
     params.db,
   );
   return { queued, run };
+}
+
+/** The run reports a blocked pass, and the completion tool's result is persisted. */
+async function reportAcceptedFault(
+  coordinator: EngramCoordinator,
+  run: { sessionKey: string | null },
+  failure: Record<string, unknown>,
+  toolCallId: string,
+): Promise<void> {
+  if (!run.sessionKey) {
+    throw new Error("test run was not launched");
+  }
+  const caller = { agentId: "engram", sessionKey: run.sessionKey };
+  await expect(coordinator.completeSleep({ caller, toolCallId, failure })).resolves.toMatchObject({
+    status: "faulted",
+  });
+  await expect(coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId })).resolves.toBe(true);
 }
 
 /**
@@ -657,6 +684,202 @@ describe("Engram coordinator safety loop", () => {
       slug: "third",
     });
     internal.started = false;
+  });
+
+  it.each(["transient", "unknown"] as const)(
+    "parks only the Space whose run reported a %s fault confined to it; the others keep sleeping (#775)",
+    async (permanence) => {
+      const db = createDb();
+      seedSpaces(db, ["legal-memory", "travel-memory", "third"]);
+      const abortAll = vi.fn();
+      const notifyOperator = vi.fn();
+      const adapter = createAdapter((slug) => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: [`inbox:${slug}.md`],
+        hasZoneWork: false,
+      }));
+      const coordinator = new EngramCoordinator({
+        db,
+        getRuntimeAdapter: () => adapter,
+        abortAllEngramSessions: abortAll,
+        notifyOperator,
+      });
+      vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+      const failure = { ...PARKABLE_FAULT, permanence };
+      const first = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
+      const sibling = startStoredRun({ coordinator, db, slug: "travel-memory" }).run;
+      const internal = coordinator as unknown as { hasAcceptedGlobalFaultIntent(): boolean };
+      const caller = { agentId: "engram", sessionKey: first.sessionKey };
+
+      await expect(
+        coordinator.completeSleep({ caller, toolCallId: "complete-parkable", failure }),
+      ).resolves.toMatchObject({ status: "faulted", failure });
+      // Waiting for its own settlement holds up nobody else's dispatch.
+      expect(internal.hasAcceptedGlobalFaultIntent()).toBe(false);
+      await expect(
+        coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-parkable" }),
+      ).resolves.toBe(true);
+
+      expect(getEngramRun(first.id, db)).toMatchObject({
+        status: "failed",
+        failureScope: "memory_space",
+        failurePermanence: permanence,
+        failureCode: "library_deposit_route_rejected",
+      });
+      expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+        sleepEnabled: true,
+        cooldownUntil: BASE_TIME + DAY,
+        parkSignature: "target_access/library_deposit_route_rejected",
+        consecutiveParks: 1,
+      });
+      // Only its own session is stopped, and the notice names only this Space.
+      expect(abortAll).toHaveBeenCalledTimes(1);
+      expect(abortAll).toHaveBeenCalledWith(failure.reason, new Set([first.sessionKey]));
+      expect(notifyOperator).toHaveBeenCalledTimes(1);
+      expect(notifyOperator).toHaveBeenCalledWith({
+        kind: "memory_cooldown",
+        slug: "legal-memory",
+        reason: failure.reason,
+        cooldownUntil: BASE_TIME + DAY,
+        failure,
+        consecutiveParks: 1,
+        sameFailureSpaces: 1,
+        systemicLimit: 4,
+        windowMs: 2 * DAY,
+      });
+
+      // The sibling still sleeps, a third Space can still queue, and the
+      // coordinator's global row never moved.
+      expect(getEngramRun(sibling.id, db)?.status).toBe("running");
+      expect(getEngramMemorySettings("travel-memory", db)).toMatchObject({ cooldownUntil: null, faultAt: null });
+      expect(getEngramCoordinatorSettings(db)).toMatchObject({
+        consecutiveFailures: 0,
+        cooldownUntil: null,
+        lastFailureReason: null,
+      });
+      expect(
+        enqueueEngram({ slug: "third", triggerKind: "manual", reason: "manual", priority: 100 }, db),
+      ).toMatchObject({ slug: "third" });
+      expect(() =>
+        enqueueEngram({ slug: "legal-memory", triggerKind: "manual", reason: "manual", priority: 100 }, db),
+      ).toThrow("engram_memory_space_cooldown");
+    },
+  );
+
+  it("still pauses every Space at once for a system fault with the same code (#775)", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory", "travel-memory"]);
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    const adapter = createAdapter((slug) => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: [`inbox:${slug}.md`],
+      hasZoneWork: false,
+    }));
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    // The same input as the parked case with only the scope changed.
+    const failure = { ...PARKABLE_FAULT, scope: "system" } as const;
+    const first = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
+    const sibling = startStoredRun({ coordinator, db, slug: "travel-memory" }).run;
+    const internal = coordinator as unknown as { hasAcceptedGlobalFaultIntent(): boolean };
+    const caller = { agentId: "engram", sessionKey: first.sessionKey };
+
+    await expect(coordinator.completeSleep({ caller, toolCallId: "complete-system", failure })).resolves.toMatchObject({
+      status: "faulted",
+      failure,
+    });
+    expect(internal.hasAcceptedGlobalFaultIntent()).toBe(true);
+    await expect(
+      coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-system" }),
+    ).resolves.toBe(true);
+
+    expect(getEngramRun(first.id, db)?.status).toBe("failed");
+    expect(getEngramRun(sibling.id, db)?.status).toBe("cancelled");
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + DAY,
+    });
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      cooldownUntil: null,
+      parkSignature: null,
+      consecutiveParks: 0,
+    });
+    expect(abortAll).toHaveBeenCalledWith(failure.reason);
+    expect(notifyOperator).toHaveBeenCalledWith(expect.objectContaining({ kind: "global_fault", failure }));
+  });
+
+  it("pauses sleep for every Space when a fourth Space fails the same way, across coordinator restarts (#775)", async () => {
+    const db = createDb();
+    seedSpaces(db, ["a", "b", "c", "d", "bystander"]);
+    const notices: EngramOperatorFaultNotice[] = [];
+    let abortAll = vi.fn();
+    let bystander: { id: string } | null = null;
+    for (const slug of ["a", "b", "c", "d"]) {
+      // A fresh coordinator for every failure, as after a gateway restart: the
+      // count lives in easy.db, so a restart cannot set it back to zero.
+      abortAll = vi.fn();
+      const coordinator = new EngramCoordinator({
+        db,
+        getRuntimeAdapter: () =>
+          createAdapter((space) => ({
+            hasWork: true,
+            inboxFiles: 1,
+            pendingKeys: [`inbox:${space}.md`],
+            hasZoneWork: false,
+          })),
+        abortAllEngramSessions: abortAll,
+        notifyOperator: (notice) => {
+          notices.push(notice);
+        },
+      });
+      vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+      if (slug === "d") {
+        bystander = startStoredRun({ coordinator, db, slug: "bystander" }).run;
+      }
+      const run = startStoredRun({ coordinator, db, slug }).run;
+      await reportAcceptedFault(coordinator, run, PARKABLE_FAULT, `complete-${slug}`);
+    }
+
+    expect(notices.map((notice) => notice.kind)).toEqual([
+      "memory_cooldown",
+      "memory_cooldown",
+      "memory_cooldown",
+      "systemic_fault",
+    ]);
+    expect(
+      notices.slice(0, 3).map((notice) => (notice.kind === "memory_cooldown" ? notice.sameFailureSpaces : null)),
+    ).toEqual([1, 2, 3]);
+    expect(notices[3]).toEqual({
+      kind: "systemic_fault",
+      slug: "d",
+      reason: expect.stringContaining(
+        "4 Memory Spaces failed the same way (target_access/library_deposit_route_rejected)",
+      ),
+      signature: "target_access/library_deposit_route_rejected",
+      slugs: ["a", "b", "c", "d"],
+      windowMs: 2 * DAY,
+      cooldownUntil: BASE_TIME + DAY,
+      consecutiveFailures: 1,
+      globallyDisabled: false,
+      failure: PARKABLE_FAULT,
+    });
+    // The fourth failure stops every Engram session, not only its own.
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(abortAll).toHaveBeenCalledWith(expect.stringContaining("4 Memory Spaces failed the same way"));
+    expect(getEngramRun(bystander!.id, db)?.status).toBe("cancelled");
+    expect(countActiveEngrams(db)).toBe(0);
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + DAY,
+    });
   });
 
   it("fails closed when a successful completion result was not durably persisted", async () => {
@@ -1267,7 +1490,9 @@ describe("Engram coordinator safety loop", () => {
     );
   });
 
-  it("keeps every non-local or incomplete classification on the global safety path", async () => {
+  // A transient or unknown fault confined to one Space parks that Space
+  // instead (#775); the "parks only the Space ..." cases pin that side.
+  it("keeps every system, invalid or incomplete classification on the global safety path", async () => {
     const cases: Array<{
       name: string;
       failure?: unknown;
@@ -1275,13 +1500,13 @@ describe("Engram coordinator safety loop", () => {
       preservesClassification?: boolean;
     }> = [
       {
-        name: "transient target fault",
-        failure: { ...LOCAL_PERMANENT_FAILURE, permanence: "transient" },
+        name: "transient system fault",
+        failure: { ...LOCAL_PERMANENT_FAILURE, scope: "system", permanence: "transient" },
         preservesClassification: true,
       },
       {
-        name: "unknown target fault",
-        failure: { ...LOCAL_PERMANENT_FAILURE, permanence: "unknown" },
+        name: "unknown system fault",
+        failure: { ...LOCAL_PERMANENT_FAILURE, scope: "system", permanence: "unknown" },
         preservesClassification: true,
       },
       {
