@@ -1,3 +1,4 @@
+import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { materialiseBranding, type BrandingIndex } from "../branding/materialise.js";
@@ -10,10 +11,27 @@ import { brandSourceFromSettings } from "../branding/source.js";
  */
 export const DEFAULT_SITE_USER_NAME = "User";
 
+/**
+ * The operator's own fields Branding held until 2026-09-23: their name, the
+ * line under it and their picture. They are the operator's contact card's now
+ * (`flowdown/runtime/operator-card.ts`), and Branding neither reads, writes,
+ * sends nor serves them. What is left of them in an older install's file is
+ * read ONCE, by the move onto the card
+ * (`migrations/2026-09-23-operator-card-from-branding.ts`, through
+ * `readLegacyOperatorSiteSettings`), carried untouched through any settings
+ * write until then, and removed by the cleanup that runs after it
+ * (`migrations/2026-09-24-branding-operator-fields-cleanup.ts`).
+ */
+export const LEGACY_OPERATOR_SITE_SETTING_KEYS = ["userName", "userRole", "userAvatarDataUrl"] as const;
+
+type LegacyOperatorSiteSettingKey = (typeof LEGACY_OPERATOR_SITE_SETTING_KEYS)[number];
+
+/** What an older install's Branding said about the operator, cleaned as it always was. */
+export type LegacyOperatorSiteSettings = { userName?: string; userRole?: string; userAvatarDataUrl?: string };
+
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: "Easy",
   siteDescription: "AI agent orchestration platform",
-  userName: DEFAULT_SITE_USER_NAME,
 };
 
 const MAX_LOGO_DATA_URL_CHARS = 3_000_000;
@@ -58,7 +76,6 @@ function resolveHelpUrl(): string | undefined {
 export interface SiteSettings {
   siteName: string;
   siteDescription: string;
-  userName: string;
   /** Proportional display logo for dashboards, previews, and sharing. */
   siteLogoDataUrl?: string;
   /** Independent square icon source for browser and installed-app icons. */
@@ -82,10 +99,6 @@ export interface SiteSettings {
    *  buttons render with the operator's chosen colour instead of the
    *  auto-contrast `--foreground` derived from the topbar luminance. */
   topbarIconColor?: string;
-  /** Signed-in user's avatar — distinct from the brand logo. */
-  userAvatarDataUrl?: string;
-  /** Role/title shown under the user's name in the sidebar card. */
-  userRole?: string;
   brandingCompletedAt?: string;
   updatedAt?: number;
 }
@@ -118,12 +131,50 @@ async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
   await fs.rename(tmpPath, filePath);
 }
 
-async function readSiteSettingsFile(stateDir: string): Promise<StoredSiteSettings | null> {
+/**
+ * The stored settings as they are on disk, before any cleaning: the settings
+ * file, or the shared plugin state's copy for an install that saved branding
+ * before the file existed (the same fallback `readSiteSettings` takes).
+ */
+async function readRawSiteSettings(stateDir: string): Promise<{ value: Record<string, unknown> }> {
   try {
-    return normaliseSiteSettings(JSON.parse(await fs.readFile(siteSettingsPath(stateDir), "utf-8")));
+    const parsed: unknown = JSON.parse(await fs.readFile(siteSettingsPath(stateDir), "utf-8"));
+    return { value: parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {} };
   } catch {
-    return null;
+    const state = await readPluginState(stateDir);
+    const legacy = state.siteSettings;
+    return { value: legacy && typeof legacy === "object" ? (legacy as Record<string, unknown>) : {} };
   }
+}
+
+/**
+ * The operator's name, line and picture an older install's Branding held, as
+ * the one-time move onto their card reads them. Empty for an install that
+ * never set them, or once the cleanup has removed them.
+ */
+export async function readLegacyOperatorSiteSettings(stateDir: string): Promise<LegacyOperatorSiteSettings> {
+  const { value } = await readRawSiteSettings(stateDir);
+  const userName = cleanOptionalString(value.userName, 80);
+  const userRole = cleanOptionalString(value.userRole, 80);
+  const userAvatarDataUrl = cleanRasterDataUrl(value.userAvatarDataUrl);
+  return {
+    ...(userName ? { userName } : {}),
+    ...(userRole ? { userRole } : {}),
+    ...(userAvatarDataUrl ? { userAvatarDataUrl } : {}),
+  };
+}
+
+/** The legacy operator fields exactly as stored, for a write to carry through untouched. */
+function pickLegacyOperatorFields(
+  value: Record<string, unknown>,
+): Partial<Record<LegacyOperatorSiteSettingKey, unknown>> {
+  const carried: Partial<Record<LegacyOperatorSiteSettingKey, unknown>> = {};
+  for (const key of LEGACY_OPERATOR_SITE_SETTING_KEYS) {
+    if (value[key] !== undefined) {
+      carried[key] = value[key];
+    }
+  }
+  return carried;
 }
 
 function cleanString(value: unknown, fallback: string, maxLength: number): string {
@@ -191,7 +242,6 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   const settings: StoredSiteSettings = {
     siteName: cleanString(value.siteName, DEFAULT_SITE_SETTINGS.siteName, 80),
     siteDescription: cleanString(value.siteDescription, DEFAULT_SITE_SETTINGS.siteDescription, 240),
-    userName: cleanString(value.userName, DEFAULT_SITE_SETTINGS.userName, 80),
   };
   // Site logos saved before raw/aspect-preserving output were square canvases.
   // Treat an unmarked source as absent so it is omitted from the next settings
@@ -227,14 +277,6 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   if (topbarIconColor) {
     settings.topbarIconColor = topbarIconColor;
   }
-  const avatar = cleanRasterDataUrl(value.userAvatarDataUrl);
-  if (avatar) {
-    settings.userAvatarDataUrl = avatar;
-  }
-  const role = cleanOptionalString(value.userRole, 80);
-  if (role) {
-    settings.userRole = role;
-  }
   const completedAt = cleanOptionalString(value.brandingCompletedAt, 64);
   if (completedAt) {
     settings.brandingCompletedAt = completedAt;
@@ -246,15 +288,9 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
 }
 
 export async function readSiteSettings(stateDir: string): Promise<StoredSiteSettings> {
-  const fileSettings = await readSiteSettingsFile(stateDir);
-  if (fileSettings) {
-    return fileSettings;
-  }
-
-  // Migration path for installs that saved branding in the shared
-  // plugin-state.json before branding had its own state file.
-  const state = await readPluginState(stateDir);
-  return normaliseSiteSettings(state.siteSettings);
+  // The settings file, or, for installs that saved branding in the shared
+  // plugin-state.json before branding had its own state file, that copy.
+  return normaliseSiteSettings((await readRawSiteSettings(stateDir)).value);
 }
 
 /**
@@ -272,9 +308,6 @@ type ClearableSiteSettingKey =
   | "topbarIconColor"
   | "brandingCompletedAt";
 
-/** The operator's own fields, kept in the file but no longer the site's (see `writeSiteSettings`). */
-type OperatorSiteSettingKey = "userName" | "userRole" | "userAvatarDataUrl";
-
 /**
  * A patch for `writeSiteSettings`.
  *
@@ -286,12 +319,16 @@ type OperatorSiteSettingKey = "userName" | "userRole" | "userAvatarDataUrl";
  * the type. Overriding the keys instead of intersecting them says what the
  * function does.
  */
-export type SiteSettingsPatch = Partial<Omit<SiteSettings, ClearableSiteSettingKey | OperatorSiteSettingKey>> & {
+export type SiteSettingsPatch = Partial<Omit<SiteSettings, ClearableSiteSettingKey>> & {
   [K in ClearableSiteSettingKey]?: SiteSettings[K] | null;
 };
 
 export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPatch): Promise<StoredSiteSettings> {
   const current = await readSiteSettings(stateDir);
+  // What an older install left of the operator's own fields, carried through
+  // exactly as stored so the one-time move onto their card still finds them
+  // if it has not run yet. Nothing sets them: they only go, with the cleanup.
+  const legacy = pickLegacyOperatorFields((await readRawSiteSettings(stateDir)).value);
   const raw = patch && typeof patch === "object" ? (patch as Record<string, unknown>) : {};
   const merged: Record<string, unknown> = { ...current };
 
@@ -301,12 +338,8 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   if ("siteDescription" in raw) {
     merged.siteDescription = raw.siteDescription;
   }
-  // `userName`, `userRole` and `userAvatarDataUrl` are no longer written here:
-  // the operator's name, line and picture are on their contact card
-  // (`flowdown/runtime/operator-card.ts`, operator ruling 2026-09-23), moved
-  // there once by `migrations/2026-09-23-operator-card-from-branding.ts`. The
-  // stored values stay as they were, for the previous image; a patch naming
-  // them changes nothing.
+  // `userName`, `userRole` and `userAvatarDataUrl` are not settings any more
+  // (`LEGACY_OPERATOR_SITE_SETTING_KEYS`): a patch naming them changes nothing.
 
   if ("siteLogoDataUrl" in raw) {
     const logo = cleanLogoDataUrl(raw.siteLogoDataUrl);
@@ -385,7 +418,7 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   }
 
   const next = normaliseSiteSettings({ ...merged, updatedAt: Date.now() });
-  await writeJsonFile(siteSettingsPath(stateDir), next);
+  await writeJsonFile(siteSettingsPath(stateDir), { ...next, ...legacy });
   // Regenerate the hosted branding assets (resized logo + favicon/icon set +
   // web manifest) from the new brand so /__branding__ serves current files.
   // Best-effort: a transcode failure must never fail the settings save.
@@ -425,7 +458,7 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
  * is also echoed PRE-AUTH at `/__branding__/settings.json`, where the
  * operator's name had no business being published to anonymous origins.
  */
-export type ClientSiteSettings = Omit<SiteSettings, OperatorSiteSettingKey> & {
+export type ClientSiteSettings = SiteSettings & {
   hasSiteLogo: boolean;
   hasSiteIcon: boolean;
   hasTopbarLogo: boolean;
@@ -443,9 +476,8 @@ export function toClientSettings(
   // would point the UI at a 404. The index reflects what was actually written.
   // Falls back to the dataURL presence when no index exists yet (pre-first
   // materialise — the boot reconcile writes one before any real GET).
-  const { userName: _userName, userRole: _userRole, userAvatarDataUrl: _userAvatar, ...site } = settings;
   const out: ClientSiteSettings = {
-    ...site,
+    ...settings,
     // Source presence is the first gate: during boot a legacy source may have
     // normalised away while the old BrandingIndex still says hasLogo=true.
     // Requiring both prevents that stale hosted logo from flashing before the
@@ -472,3 +504,70 @@ export function toClientSettings(
 // Site settings remain the source of truth; writeSiteSettings materialises the
 // hosted assets from the new brand on every change (see above), and the boot
 // reconcile regenerates them if the dir is missing or stale.
+
+// ---------------------------------------------------------------------------
+// The one-time cleanup of the operator's old Branding fields
+// ---------------------------------------------------------------------------
+
+/** The files that may still hold them: the settings file, and the shared plugin state an older install saved into. */
+function legacyOperatorFieldHomes(
+  stateDir: string,
+): Array<{ filePath: string; read: (json: Record<string, unknown>) => Record<string, unknown> | null }> {
+  return [
+    { filePath: siteSettingsPath(stateDir), read: (json) => json },
+    {
+      filePath: pluginStatePath(stateDir),
+      read: (json) =>
+        json.siteSettings && typeof json.siteSettings === "object"
+          ? (json.siteSettings as Record<string, unknown>)
+          : null,
+    },
+  ];
+}
+
+function readJsonFileSync(filePath: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(fsSync.readFileSync(filePath, "utf-8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether any file still holds one of the operator's old Branding fields. Synchronous, for a migration's `verify`. */
+export function hasLegacyOperatorSiteSettingsSync(stateDir: string): boolean {
+  return legacyOperatorFieldHomes(stateDir).some(({ filePath, read }) => {
+    const json = readJsonFileSync(filePath);
+    const holder = json ? read(json) : null;
+    return holder !== null && LEGACY_OPERATOR_SITE_SETTING_KEYS.some((key) => key in holder);
+  });
+}
+
+/**
+ * Remove the operator's old Branding fields from every file that holds them,
+ * leaving every other setting as it was, each file replaced by rename.
+ * Synchronous, for a migration's `run`. Answers what was removed, as
+ * `<file>:<key>`, for its one log line.
+ */
+export function removeLegacyOperatorSiteSettingsSync(stateDir: string): string[] {
+  const removed: string[] = [];
+  for (const { filePath, read } of legacyOperatorFieldHomes(stateDir)) {
+    const json = readJsonFileSync(filePath);
+    const holder = json ? read(json) : null;
+    if (!json || !holder) {
+      continue;
+    }
+    const keys = LEGACY_OPERATOR_SITE_SETTING_KEYS.filter((key) => key in holder);
+    if (keys.length === 0) {
+      continue;
+    }
+    for (const key of keys) {
+      delete holder[key];
+      removed.push(`${path.basename(filePath)}:${key}`);
+    }
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fsSync.writeFileSync(tmpPath, JSON.stringify(json, null, 2) + "\n", "utf-8");
+    fsSync.renameSync(tmpPath, filePath);
+  }
+  return removed;
+}

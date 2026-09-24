@@ -28,7 +28,6 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { readSiteSettings, writeSiteSettings } from "../../runtime/src/platform/site-settings.js";
 
 let stateDir: string;
@@ -52,7 +51,6 @@ describe("site settings defaults", () => {
     expect(settings).toEqual({
       siteName: "Easy",
       siteDescription: "AI agent orchestration platform",
-      userName: "User",
     });
   });
 });
@@ -90,12 +88,7 @@ describe("a site settings patch", () => {
       brandingCompletedAt: null,
     });
 
-    for (const key of [
-      "topbarColor",
-      "accentColor",
-      "topbarIconColor",
-      "brandingCompletedAt",
-    ] as const) {
+    for (const key of ["topbarColor", "accentColor", "topbarIconColor", "brandingCompletedAt"] as const) {
       expect(cleared, key).not.toHaveProperty(key);
       expect(storedFile(), key).not.toHaveProperty(key);
     }
@@ -119,9 +112,11 @@ describe("a site settings patch", () => {
     expect(storedFile()).toMatchObject({ topbarColor: "#0b1b3a", accentColor: "#5354D8" });
   });
 
-  it("no longer writes the operator's own name, role or picture, and keeps what was stored", async () => {
-    // Those moved onto the operator's contact card (2026-09-23); the stored
-    // values stay for the previous image, and a patch naming them changes nothing.
+  it("neither writes nor answers the operator's own name, role or picture, and carries what an older install stored", async () => {
+    // Those moved onto the operator's contact card (2026-09-23). A patch naming
+    // them changes nothing and a read does not answer them; what an older
+    // install stored is carried through the write, exactly as it was, for the
+    // one-time move to read, and goes with the cleanup that follows it.
     nodeFs.writeFileSync(
       nodePath.join(stateDir, "site-settings.json"),
       JSON.stringify({ siteName: "Acme", siteDescription: "d", userName: "Ada Example", userRole: "Head of AI" }),
@@ -131,8 +126,19 @@ describe("a site settings patch", () => {
       userRole: null,
       userAvatarDataUrl: null,
     } as never);
-    expect(next).toMatchObject({ userName: "Ada Example", userRole: "Head of AI" });
+    for (const key of ["userName", "userRole", "userAvatarDataUrl"]) {
+      expect(next, key).not.toHaveProperty(key);
+      expect(await readSiteSettings(stateDir), key).not.toHaveProperty(key);
+    }
     expect(storedFile()).toMatchObject({ userName: "Ada Example", userRole: "Head of AI" });
+    expect(storedFile()).not.toHaveProperty("userAvatarDataUrl");
+
+    // A fresh install's file never gains them.
+    nodeFs.rmSync(nodePath.join(stateDir, "site-settings.json"));
+    await writeSiteSettings(stateDir, { siteName: "Fresh" });
+    for (const key of ["userName", "userRole", "userAvatarDataUrl"]) {
+      expect(storedFile(), key).not.toHaveProperty(key);
+    }
   });
 
   it("stamps updatedAt on every write, which is what cache-busts the hosted assets", async () => {

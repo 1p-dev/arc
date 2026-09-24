@@ -23,8 +23,6 @@ import {
   MASTER_FILE,
   MASTER_MAX_EDGE,
   TOPBAR_LOGO_FILE,
-  USER_AVATAR_FILE,
-  USER_AVATAR_MAX_EDGE,
 } from "./spec.js";
 import { buildIco, compressMaster, renderIcon } from "./transcode.js";
 
@@ -34,7 +32,6 @@ export interface BrandingIndex {
   /** Whether the square favicon/PWA derivatives were rendered successfully.
    *  A raw master logo can still be served when this is false. */
   hasIconAssets: boolean;
-  hasUserAvatar: boolean;
   hasTopbarLogo: boolean;
   sourceHash: string;
   generatedAt: number;
@@ -47,14 +44,13 @@ export function brandSourceHash(src: BrandSource): string {
   h.update(src.siteDescription).update("\0");
   h.update(src.accentColor ?? "").update("\0");
   h.update(src.logo ?? Buffer.from("nologo")).update("\0icon\0");
-  h.update(src.icon ?? Buffer.from("noicon")).update("\0avatar\0");
-  h.update(src.userAvatar ?? Buffer.from("noavatar")).update("\0topbar\0");
+  h.update(src.icon ?? Buffer.from("noicon")).update("\0topbar\0");
   h.update(src.topbarLogo ?? Buffer.from("notopbar"));
   return h.digest("hex");
 }
 
 /**
- * Render one bounded PNG asset (display logo, operator avatar, topbar wordmark)
+ * Render one bounded PNG asset (display logo, topbar wordmark)
  * into the branding dir, or remove it when the source is absent. If sharp can't
  * load, the original bytes are served
  * un-resized rather than dropping the asset. Each source is independent, so
@@ -126,9 +122,9 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     await Promise.all(ICON_RASTER_FILES.map((file) => fs.rm(brandingFile(stateDir, file), { force: true })));
   }
 
-  // Operator avatar (square) and topbar wordmark — hosted as single PNGs,
-  // materialised independently of both site branding sources.
-  await materialiseSingle(stateDir, src.userAvatar, USER_AVATAR_FILE, USER_AVATAR_MAX_EDGE);
+  // The topbar wordmark, hosted as a single PNG, independent of both site
+  // branding sources. The operator's own avatar is not branding any more: it
+  // is their contact card's picture.
   await materialiseSingle(stateDir, src.topbarLogo, TOPBAR_LOGO_FILE, MASTER_MAX_EDGE);
 
   const manifest = buildWebManifest({
@@ -144,7 +140,6 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     version: src.version,
     hasLogo: Boolean(src.logo),
     hasIconAssets,
-    hasUserAvatar: Boolean(src.userAvatar),
     hasTopbarLogo: Boolean(src.topbarLogo),
     sourceHash: brandSourceHash(src),
     generatedAt: Date.now(),

@@ -1,3 +1,6 @@
+import { promises as fs } from "fs";
+import * as os from "os";
+import * as path from "path";
 /**
  * Unit tests for the branding asset pipeline (runtime/src/branding/).
  *
@@ -8,9 +11,6 @@
  * dataURL decoding, and the traversal guard — without a native dependency.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import * as os from "os";
-import * as path from "path";
-import { promises as fs } from "fs";
 
 const sharpControl = vi.hoisted(() => ({ fail: false }));
 
@@ -49,20 +49,13 @@ vi.mock("../../runtime/src/branding/transcode.js", async (importOriginal) => ({
   },
 }));
 
+import { ogSvg } from "../../runtime/src/branding/defaults.js";
+import { createBrandingHttpHandler } from "../../runtime/src/branding/http-handler.js";
 import { buildWebManifest } from "../../runtime/src/branding/manifest.js";
-import { decodeDataUrl, brandSourceFromSettings } from "../../runtime/src/branding/source.js";
+import { materialiseBranding, readBrandingIndex, brandSourceHash } from "../../runtime/src/branding/materialise.js";
 import { brandingFile } from "../../runtime/src/branding/paths.js";
-import {
-  materialiseBranding,
-  readBrandingIndex,
-  brandSourceHash,
-} from "../../runtime/src/branding/materialise.js";
-import {
-  readSiteSettings,
-  toClientSettings,
-  writeSiteSettings,
-} from "../../runtime/src/platform/site-settings.js";
 import { reconcileBranding } from "../../runtime/src/branding/reconcile.js";
+import { decodeDataUrl, brandSourceFromSettings } from "../../runtime/src/branding/source.js";
 import {
   ICONS,
   MASTER_FILE,
@@ -70,8 +63,10 @@ import {
   INDEX_FILE,
   ICO_FILE,
   BRANDING_DIRNAME,
+  LEGACY_USER_AVATAR_FILE,
+  TOPBAR_LOGO_FILE,
 } from "../../runtime/src/branding/spec.js";
-import { ogSvg } from "../../runtime/src/branding/defaults.js";
+import { readSiteSettings, toClientSettings, writeSiteSettings } from "../../runtime/src/platform/site-settings.js";
 
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo="; // tiny, contents irrelevant (sharp mocked)
 
@@ -200,12 +195,15 @@ describe("branding/materialise", () => {
   });
 
   it("materialises an app-icon-only source into square derivatives and a raster manifest", async () => {
-    const index = await materialiseBranding(dir, brandSourceFromSettings({
-      siteName: "X",
-      siteDescription: "d",
-      siteIconDataUrl: PNG_DATA_URL,
-      updatedAt: 1,
-    }));
+    const index = await materialiseBranding(
+      dir,
+      brandSourceFromSettings({
+        siteName: "X",
+        siteDescription: "d",
+        siteIconDataUrl: PNG_DATA_URL,
+        updatedAt: 1,
+      }),
+    );
 
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);
     for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(true);
@@ -217,13 +215,16 @@ describe("branding/materialise", () => {
   });
 
   it("materialises display and icon sources together", async () => {
-    const index = await materialiseBranding(dir, brandSourceFromSettings({
-      siteName: "X",
-      siteDescription: "d",
-      siteLogoDataUrl: PNG_DATA_URL,
-      siteIconDataUrl: PNG_DATA_URL,
-      updatedAt: 1,
-    }));
+    const index = await materialiseBranding(
+      dir,
+      brandSourceFromSettings({
+        siteName: "X",
+        siteDescription: "d",
+        siteLogoDataUrl: PNG_DATA_URL,
+        siteIconDataUrl: PNG_DATA_URL,
+        updatedAt: 1,
+      }),
+    );
 
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
     for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(true);
@@ -233,29 +234,38 @@ describe("branding/materialise", () => {
   });
 
   it("clears either source without removing the other source's assets", async () => {
-    await materialiseBranding(dir, brandSourceFromSettings({
-      siteName: "X",
-      siteDescription: "d",
-      siteLogoDataUrl: PNG_DATA_URL,
-      siteIconDataUrl: PNG_DATA_URL,
-      updatedAt: 1,
-    }));
+    await materialiseBranding(
+      dir,
+      brandSourceFromSettings({
+        siteName: "X",
+        siteDescription: "d",
+        siteLogoDataUrl: PNG_DATA_URL,
+        siteIconDataUrl: PNG_DATA_URL,
+        updatedAt: 1,
+      }),
+    );
 
-    await materialiseBranding(dir, brandSourceFromSettings({
-      siteName: "X",
-      siteDescription: "d",
-      siteIconDataUrl: PNG_DATA_URL,
-      updatedAt: 2,
-    }));
+    await materialiseBranding(
+      dir,
+      brandSourceFromSettings({
+        siteName: "X",
+        siteDescription: "d",
+        siteIconDataUrl: PNG_DATA_URL,
+        updatedAt: 2,
+      }),
+    );
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);
     for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(true);
 
-    await materialiseBranding(dir, brandSourceFromSettings({
-      siteName: "X",
-      siteDescription: "d",
-      siteLogoDataUrl: PNG_DATA_URL,
-      updatedAt: 3,
-    }));
+    await materialiseBranding(
+      dir,
+      brandSourceFromSettings({
+        siteName: "X",
+        siteDescription: "d",
+        siteLogoDataUrl: PNG_DATA_URL,
+        updatedAt: 3,
+      }),
+    );
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
     for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(false);
     expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
@@ -300,6 +310,60 @@ describe("branding/materialise", () => {
     ]);
     expect(index.hasLogo).toBe(true);
     expect(index.hasIconAssets).toBe(false);
+  });
+});
+
+describe("branding: the operator's old avatar", () => {
+  let dir: string;
+  beforeEach(async () => {
+    sharpControl.fail = false;
+    dir = await makeTmpDir();
+  });
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  async function get(url: string): Promise<{ status: number; body: string }> {
+    const handler = createBrandingHttpHandler(dir, async () => ({
+      siteName: "Acme",
+      siteDescription: "desc",
+      version: 1,
+      hasLogo: false,
+      hasIconAssets: false,
+    }));
+    let status = 0;
+    let body = "";
+    const res = {
+      writeHead: (code: number) => {
+        status = code;
+      },
+      end: (chunk?: string | Buffer) => {
+        body = chunk === undefined ? "" : String(chunk);
+      },
+    };
+    expect(await handler({ url, method: "GET" }, res as never)).toBe(true);
+    return { status, body };
+  }
+
+  it("is a plain 404 at /__branding__/user-avatar.png, even with an older build's copy on disk, never a redirect", async () => {
+    await fs.mkdir(path.join(dir, BRANDING_DIRNAME), { recursive: true });
+    await fs.writeFile(brandingFile(dir, LEGACY_USER_AVATAR_FILE), "OLDFACE");
+    await fs.writeFile(brandingFile(dir, TOPBAR_LOGO_FILE), "WORDMARK");
+
+    expect(await get(`/__branding__/${LEGACY_USER_AVATAR_FILE}`)).toEqual({ status: 404, body: "not found" });
+    // The standalone asset beside it is still served: the route itself works.
+    expect(await get(`/__branding__/${TOPBAR_LOGO_FILE}`)).toEqual({ status: 200, body: "WORDMARK" });
+  });
+
+  it("is no longer materialised, whatever an older settings file still holds", async () => {
+    const src = brandSourceFromSettings({
+      siteName: "Meadow",
+      siteDescription: "desc",
+      userAvatarDataUrl: PNG_DATA_URL,
+    } as never);
+    const index = await materialiseBranding(dir, src);
+    expect(await exists(brandingFile(dir, LEGACY_USER_AVATAR_FILE))).toBe(false);
+    expect(index).not.toHaveProperty("hasUserAvatar");
   });
 });
 
@@ -411,7 +475,6 @@ describe("site-settings/toClientSettings", () => {
       {
         siteName: "Meadow",
         siteDescription: "desc",
-        userName: "Op",
         siteLogoDataUrl: PNG_DATA_URL,
         siteIconDataUrl: PNG_DATA_URL,
         topbarLogoDataUrl: PNG_DATA_URL,
@@ -438,10 +501,10 @@ describe("site-settings/toClientSettings", () => {
       {
         siteName: "Meadow",
         siteDescription: "desc",
-        userName: "Op",
         siteLogoDataUrl: PNG_DATA_URL,
         siteIconDataUrl: PNG_DATA_URL,
       },
+      // An index an older build wrote still says whether it had the operator's avatar.
       { hasLogo: false, hasIconAssets: true, hasTopbarLogo: false, hasUserAvatar: true } as any,
     );
     expect(client.hasSiteLogo).toBe(false);
@@ -454,9 +517,8 @@ describe("site-settings/toClientSettings", () => {
       {
         siteName: "Meadow",
         siteDescription: "desc",
-        userName: "Op",
       },
-      { hasLogo: true, hasIconAssets: true, hasTopbarLogo: false, hasUserAvatar: false } as any,
+      { hasLogo: true, hasIconAssets: true, hasTopbarLogo: false } as any,
     );
     expect(client.hasSiteLogo).toBe(false);
     expect(client.hasSiteIcon).toBe(false);
@@ -567,16 +629,18 @@ describe("site-settings site-logo format migration", () => {
     expect(settings).toMatchObject({
       siteName: "Legacy",
       siteDescription: "legacy desc",
-      userName: "Operator",
       topbarLogoDataUrl: PNG_DATA_URL,
-      userAvatarDataUrl: PNG_DATA_URL,
       topbarColor: "#111111",
       accentColor: "#222222",
       topbarIconColor: "#eeeeee",
-      userRole: "Owner",
       updatedAt: 2,
     });
     expect(settings).not.toHaveProperty("logoScale");
+    // The operator's own fields are not Branding's: read only by the move onto
+    // their card, never as a setting.
+    for (const key of ["userName", "userRole", "userAvatarDataUrl"]) {
+      expect(settings, key).not.toHaveProperty(key);
+    }
 
     await reconcileBranding(dir, brandSourceFromSettings(settings));
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);
@@ -605,7 +669,7 @@ describe("site-settings/toClientSettings helpUrl (HELP_URL env)", () => {
   // never persisted, and the pre-auth /__branding__/settings.json echo opts
   // out. The client hands it to window.open() behind a strict ^https?://
   // check, so only canonical http(s) hrefs may go on the wire.
-  const base = { siteName: "Meadow", siteDescription: "desc", userName: "Op" };
+  const base = { siteName: "Meadow", siteDescription: "desc" };
   const saved = process.env.HELP_URL;
   afterEach(() => {
     if (saved === undefined) delete process.env.HELP_URL;
@@ -655,10 +719,7 @@ describe("site-settings/toClientSettings helpUrl (HELP_URL env)", () => {
     ];
     for (const value of bad) {
       process.env.HELP_URL = value;
-      expect(
-        toClientSettings(base, null).helpUrl,
-        `should reject: ${value.slice(0, 40)}`,
-      ).toBeUndefined();
+      expect(toClientSettings(base, null).helpUrl, `should reject: ${value.slice(0, 40)}`).toBeUndefined();
     }
   });
 });

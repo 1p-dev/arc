@@ -101,7 +101,7 @@ vi.mock("@/hooks/useAgentUsage", async () => {
 });
 
 vi.mock("@/contexts/SiteSettingsContext", () => ({
-  useSiteSettings: () => ({ settings: { userName: "Tester" } }),
+  useSiteSettings: () => ({ settings: { siteName: "Easy", siteDescription: "" } }),
 }));
 
 vi.mock("@/hooks/useChatFolders", async (importOriginal) => {

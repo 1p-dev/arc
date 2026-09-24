@@ -161,7 +161,6 @@ beforeEach(() => {
   mocks.readSiteSettings.mockResolvedValue({
     siteName: "Acme",
     siteDescription: "",
-    userName: "",
     accentColor: "#123456",
     siteLogoDataUrl: "data:image/png;base64,AA",
   });
@@ -169,7 +168,6 @@ beforeEach(() => {
     hasLogo: true,
     hasIconAssets: false,
     hasTopbarLogo: false,
-    hasUserAvatar: false,
   });
   mocks.peekProcessEasyAuthService.mockReturnValue(undefined);
 });

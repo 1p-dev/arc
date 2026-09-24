@@ -16,9 +16,6 @@ export interface BrandSource {
   logo: Buffer | null;
   /** Decoded square site-icon source, or null when the generated initial is used. */
   icon: Buffer | null;
-  /** Decoded operator-avatar bytes, or null when none is set. Hosted as a
-   *  single square PNG, independent of the logo. */
-  userAvatar: Buffer | null;
   /** Decoded light-on-dark topbar wordmark bytes, or null when unset. Hosted
    *  as a single PNG, independent of the master logo. */
   topbarLogo: Buffer | null;
@@ -34,7 +31,6 @@ export interface BrandSettingsLike {
   siteLogoDataUrl?: string;
   siteIconDataUrl?: string;
   topbarLogoDataUrl?: string;
-  userAvatarDataUrl?: string;
   updatedAt?: number;
 }
 
@@ -61,7 +57,6 @@ export function brandSourceFromSettings(s: BrandSettingsLike): BrandSource {
     accentColor: s.accentColor,
     logo: decodeDataUrl(s.siteLogoDataUrl),
     icon: decodeDataUrl(s.siteIconDataUrl),
-    userAvatar: decodeDataUrl(s.userAvatarDataUrl),
     topbarLogo: decodeDataUrl(s.topbarLogoDataUrl),
     version: s.updatedAt ?? 0,
   };
