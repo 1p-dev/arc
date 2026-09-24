@@ -29,6 +29,7 @@ import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { CONTACTS_CHANGED_MAX_IDS, emitContactsChanged } from "./contact-events.js";
 import { CONTACT_HANDLE_PATTERN, issueContactHandle } from "./contact-handle.js";
 import {
   type Contact,
@@ -251,6 +252,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     channels,
     createdAt: String(row.createdAt),
     updatedAt: String(row.updatedAt),
+    ...(typeof row.lastSeenAt === "string" && row.lastSeenAt ? { lastSeenAt: row.lastSeenAt } : {}),
   };
 }
 
@@ -302,8 +304,14 @@ function handleOf(row: Row): string {
   }
   const db = getDb();
   const id = String(row.id);
-  db.prepare("UPDATE contacts SET handle = ? WHERE id = ? AND handle IS NULL").run(issueContactHandle(db), id);
+  const issued = db
+    .prepare("UPDATE contacts SET handle = ? WHERE id = ? AND handle IS NULL")
+    .run(issueContactHandle(db), id);
   const stored = db.prepare("SELECT handle FROM contacts WHERE id = ?").get(id) as { handle?: unknown } | undefined;
+  if (Number(issued.changes) > 0) {
+    // Only the reader that issued it: a page that shows the contact shows the handle.
+    emitContactsChanged([id]);
+  }
   return typeof stored?.handle === "string" ? stored.handle : "";
 }
 
@@ -401,6 +409,7 @@ export function createContact(input: CreateContactInput): Contact {
   if (!created) {
     throw new Error(`createContact: row ${id} not visible after insert`);
   }
+  emitContactsChanged([id]);
   return created;
 }
 
@@ -557,6 +566,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
       .prepare(`UPDATE contacts SET listId = ? WHERE mergedInto = ?`)
       .run(...sqlParams(next.listId, liveId));
   }
+  emitContactsChanged([liveId]);
   return getContact(liveId);
 }
 
@@ -598,6 +608,7 @@ export function deleteContact(id: string): boolean {
     for (const row of uploaded) {
       void removeA2aSharedAvatar(contactAvatarKey(String(row.id))).catch(() => undefined);
     }
+    emitContactsChanged([liveId, ...tombstones.map((row) => String(row.id))]);
   }
   return removed;
 }
@@ -744,16 +755,27 @@ export interface ListContactsFilter {
   /** Contacts with (true) or without (false) a verified channel row. */
   verified?: boolean;
   /**
+   * Only these contacts (row ids), still subject to every other filter: how a
+   * page reads again just the contacts `contacts.changed` named. A merged or
+   * deleted id matches nothing, which is how the page learns to drop it.
+   */
+  ids?: readonly string[];
+  /**
    * `name` (the default): primary first, then by name. `updated`: the contact
    * changed most recently first. There is no last-seen column: a speaker's
    * later messages read the directory and write nothing, so `updated` is when
    * the contact row itself was created or last edited (a rename, a tag). A
-   * channel change (a re-key, a verification) does not move it.
+   * channel change (a re-key, a verification) does not move it. `lastSeen`:
+   * the contact heard from most recently first (`lastSeenAt`, kept to the
+   * minute), then everybody never heard from, by name.
    */
-  sort?: "name" | "updated";
+  sort?: "name" | "updated" | "lastSeen";
   limit?: number;
   offset?: number;
 }
+
+/** The most ids one `ids` filter reads: what one `contacts.changed` frame names. */
+export const CONTACT_IDS_FILTER_MAX = CONTACTS_CHANGED_MAX_IDS;
 
 /**
  * Build the shared WHERE clause for listContacts / countContacts so the
@@ -809,11 +831,24 @@ function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: un
       `${filter.verified ? "" : "NOT "}EXISTS (SELECT 1 FROM contact_channels cv WHERE cv.contactId = contacts.id AND cv.verified = 1)`,
     );
   }
+  if (filter.ids) {
+    // Bounded by the caller (`contacts.list` takes at most a page); an empty
+    // list matches nothing rather than everything.
+    const ids = [...new Set(filter.ids)].slice(0, CONTACT_IDS_FILTER_MAX);
+    clauses.push(ids.length ? `id IN (${ids.map(() => "?").join(", ")})` : "0");
+    args.push(...ids);
+  }
   return { clauses, args };
 }
 
 function contactOrder(filter: ListContactsFilter): string {
-  return filter.sort === "updated" ? "updatedAt DESC, id ASC" : "isPrimary DESC, displayName ASC";
+  if (filter.sort === "updated") {
+    return "updatedAt DESC, id ASC";
+  }
+  if (filter.sort === "lastSeen") {
+    return "lastSeenAt IS NULL, lastSeenAt DESC, displayName ASC, id ASC";
+  }
+  return "isPrimary DESC, displayName ASC";
 }
 
 export function listContacts(filter: ListContactsFilter): Contact[] {
@@ -1019,6 +1054,7 @@ export function addChannel(input: AddChannelInput): ContactChannel {
   if (!created) {
     throw new Error(`addChannel: row ${id} not visible after insert`);
   }
+  emitContactsChanged([contactId]);
   return created;
 }
 
@@ -1093,12 +1129,18 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
     }
     throw err;
   }
+  emitContactsChanged([current.contactId]);
   return getChannel(id);
 }
 
 export function deleteChannel(id: string): boolean {
+  const held = getDb().prepare("SELECT contactId FROM contact_channels WHERE id = ?").get(id) as Row | undefined;
   const result = getDb().prepare("DELETE FROM contact_channels WHERE id = ?").run(id);
-  return Number(result.changes) > 0;
+  const removed = Number(result.changes) > 0;
+  if (removed) {
+    emitContactsChanged([textFromUnknown(held?.contactId ?? "")]);
+  }
+  return removed;
 }
 
 export function getChannel(id: string): ContactChannel | null {
@@ -1174,6 +1216,8 @@ export type ChannelContactRef = {
   avatarRef: string | null;
   /** Who filed that picture, or null with none. An `operator` picture is never replaced by a peer's. */
   avatarSource: ContactAvatarSource | null;
+  /** When the contact was last heard from, or null. Read so `touchContactLastSeen` needs no read of its own. */
+  lastSeenAt: string | null;
 };
 
 function readChannelContactRef(channel: string, address: string): ChannelContactRef | null {
@@ -1185,7 +1229,7 @@ function readChannelContactRef(channel: string, address: string): ChannelContact
     .prepare(
       `SELECT ch.id AS channelId, ch.contactId AS contactId, ch.verified AS verified,
               ch.verifiedBy AS verifiedBy, c.isAgent AS isAgent, c.avatarRef AS avatarRef,
-              c.avatarSource AS avatarSource
+              c.avatarSource AS avatarSource, c.lastSeenAt AS lastSeenAt
          FROM contact_channels ch JOIN contacts c ON c.id = ch.contactId
         WHERE ch.channel = ? AND ch.address = ?
         ORDER BY (ch.listId = ?) DESC
@@ -1204,6 +1248,7 @@ function readChannelContactRef(channel: string, address: string): ChannelContact
     verifiedBy: (row.verifiedBy as string | null) ?? null,
     avatarRef,
     avatarSource: avatarRef ? readAvatarSource(row.avatarSource) : null,
+    lastSeenAt: typeof row.lastSeenAt === "string" && row.lastSeenAt ? row.lastSeenAt : null,
   };
 }
 
@@ -1286,10 +1331,12 @@ function ensureConnectionsListInTx(now: string): boolean {
  * back, and answered by a re-read.
  */
 export async function ensureChannelContact(input: EnsureChannelContactInput): Promise<EnsureChannelContactResult> {
-  const { result, listCreated } = await runOrchestrationWrite(
+  const { result, listCreated, changed } = await runOrchestrationWrite(
     (): {
       result: EnsureChannelContactResult;
       listCreated: boolean;
+      /** The contact or its channel was written: created, upgraded or re-keyed. */
+      changed: boolean;
     } => {
       const db = getDb();
       // Taken first and alone, so a busy failure has written nothing and the
@@ -1314,6 +1361,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
               rekeyed: false,
             },
             listCreated: false,
+            changed: upgrade,
           };
         }
         const earlier = input.rekeyFrom ? readChannelContactRef(input.channel, input.rekeyFrom) : null;
@@ -1350,6 +1398,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
               rekeyed: true,
             },
             listCreated: false,
+            changed: true,
           };
         }
         const listCreated = ensureConnectionsListInTx(now);
@@ -1357,8 +1406,8 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
         const channelId = `cch_${ulid()}`;
         const avatarRef = localContactAvatarRef(input.create.avatarRef);
         db.prepare(
-          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, avatarRef, avatarSource, isPrimary, metadata, tags, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
+          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, avatarRef, avatarSource, isPrimary, metadata, tags, createdAt, updatedAt, lastSeenAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?, ?)`,
         ).run(
           ...sqlParams(
             contactId,
@@ -1372,6 +1421,8 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             avatarRef ? "peer" : null,
             input.create.metadata == null ? null : JSON.stringify(input.create.metadata),
             now,
+            now,
+            // Created because they spoke: heard from now, in the same insert.
             now,
           ),
         );
@@ -1403,17 +1454,19 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             verifiedBy: input.verified ? (input.verifiedBy ?? null) : null,
             avatarRef,
             avatarSource: avatarRef ? "peer" : null,
+            lastSeenAt: now,
             created: true,
             rekeyed: false,
           },
           listCreated,
+          changed: true,
         };
       } catch (err) {
         db.exec("ROLLBACK");
         if (isUniqueViolation(err)) {
           const winner = readChannelContactRef(input.channel, input.address);
           if (winner) {
-            return { result: { ...winner, created: false, rekeyed: false }, listCreated: false };
+            return { result: { ...winner, created: false, rekeyed: false }, listCreated: false, changed: false };
           }
         }
         throw err;
@@ -1429,6 +1482,9 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
     } catch {
       // Best effort, see above.
     }
+  }
+  if (changed) {
+    emitContactsChanged([result.contactId]);
   }
   return result;
 }
@@ -1457,13 +1513,63 @@ export async function setContactAvatarRef(contactId: string, avatarRef: string):
   if (!ref) {
     return false;
   }
-  return await runOrchestrationWrite(() => {
+  const changed = await runOrchestrationWrite(() => {
     const result = getDb()
       .prepare(
         `UPDATE contacts SET avatarRef = ?, avatarSource = 'peer'
           WHERE id = ? AND avatarRef IS NOT ? AND avatarSource IS NOT 'operator'`,
       )
       .run(...sqlParams(ref, contactId, ref));
+    return Number(result.changes) > 0;
+  });
+  if (changed) {
+    emitContactsChanged([contactId]);
+  }
+  return changed;
+}
+
+/** A contact's `lastSeenAt` is written at most this often. */
+export const CONTACT_LAST_SEEN_WRITE_THROTTLE_MS = 60_000;
+
+/**
+ * Note that a contact was just heard from, at most once a minute.
+ *
+ * For the ingress, which already holds the contact's `lastSeenAt` from the one
+ * read it makes (`ChannelContactRef`, or the contact `findChannelByAddress`
+ * returned), so a speaker heard from within the last minute costs nothing
+ * here: no read, no write. Otherwise one point write through the write slot,
+ * guarded again under the lock the way the MCP key's last use is
+ * (`gateway/api-keys-store.ts`): a stamp newer than the window is left alone,
+ * so two messages at once write once.
+ *
+ * NOT a change to the contact: `updatedAt` is left alone (the "last changed"
+ * sort says so) and no `contacts.changed` is sent, or a busy chat would tell
+ * every open page once a minute per speaker.
+ *
+ * @returns true when it wrote.
+ */
+export async function touchContactLastSeen(
+  contactId: string,
+  lastSeenAt: string | null | undefined,
+  nowMs: number = Date.now(),
+): Promise<boolean> {
+  // Fresh is within the window either side of now: a stamp far AHEAD (a clock
+  // that ran fast, a restored bundle) is corrected rather than kept for ever,
+  // and two callers a moment apart are never mistaken for one.
+  const seenMs = lastSeenAt ? Date.parse(lastSeenAt) : Number.NaN;
+  if (Number.isFinite(seenMs) && Math.abs(nowMs - seenMs) < CONTACT_LAST_SEEN_WRITE_THROTTLE_MS) {
+    return false;
+  }
+  const now = new Date(nowMs).toISOString();
+  const staleBefore = new Date(nowMs - CONTACT_LAST_SEEN_WRITE_THROTTLE_MS).toISOString();
+  const aheadAfter = new Date(nowMs + CONTACT_LAST_SEEN_WRITE_THROTTLE_MS).toISOString();
+  return await runOrchestrationWrite(() => {
+    const result = getDb()
+      .prepare(
+        `UPDATE contacts SET lastSeenAt = ?
+          WHERE id = ? AND (lastSeenAt IS NULL OR lastSeenAt <= ? OR lastSeenAt >= ?)`,
+      )
+      .run(...sqlParams(now, contactId, staleBefore, aheadAfter));
     return Number(result.changes) > 0;
   });
 }
@@ -1484,7 +1590,11 @@ export function setOperatorContactAvatarRef(contactId: string, avatarRef: string
   const result = getDb()
     .prepare("UPDATE contacts SET avatarRef = ?, avatarSource = 'operator', updatedAt = ? WHERE id = ?")
     .run(...sqlParams(ref, nowIso(), contactId));
-  return Number(result.changes) > 0 ? getContact(contactId) : null;
+  if (Number(result.changes) === 0) {
+    return null;
+  }
+  emitContactsChanged([contactId]);
+  return getContact(contactId);
 }
 
 /**
@@ -1495,11 +1605,14 @@ export function setOperatorContactAvatarRef(contactId: string, avatarRef: string
  * @returns the contact as it now is, or null when there is no such contact.
  */
 export function clearOperatorContactAvatarRef(contactId: string): Contact | null {
-  getDb()
+  const result = getDb()
     .prepare(
       "UPDATE contacts SET avatarRef = NULL, avatarSource = NULL, updatedAt = ? WHERE id = ? AND avatarSource = 'operator'",
     )
     .run(...sqlParams(nowIso(), contactId));
+  if (Number(result.changes) > 0) {
+    emitContactsChanged([contactId]);
+  }
   return getContact(contactId);
 }
 
@@ -1612,7 +1725,14 @@ function tagsOf(row: Row): string[] {
 export async function mergeContacts(params: { from: string; into: string; by: string }): Promise<MergeContactsResult> {
   const outcome = await runOrchestrationWrite(
     ():
-      | { ok: true; intoId: string; movedChannels: number; droppedChannels: number; orphanedUpload: string | null }
+      | {
+          ok: true;
+          fromId: string;
+          intoId: string;
+          movedChannels: number;
+          droppedChannels: number;
+          orphanedUpload: string | null;
+        }
       | MergeRefusedSignal => {
       const db = getDb();
       db.exec("BEGIN IMMEDIATE");
@@ -1637,6 +1757,8 @@ export async function mergeContacts(params: { from: string; into: string; by: st
     // The operator's upload of `from` that `into` did not take is nobody's now.
     void removeA2aSharedAvatar(contactAvatarKey(outcome.orphanedUpload)).catch(() => undefined);
   }
+  // Both sides: a page showing `from` drops it, one showing `into` reads it again.
+  emitContactsChanged([outcome.fromId, outcome.intoId]);
   const contact = getContact(outcome.intoId);
   if (!contact) {
     throw new Error(`mergeContacts: ${outcome.intoId} not visible after merge`);
@@ -1653,7 +1775,14 @@ function mergeInTx(
   db: ReturnType<typeof getDb>,
   params: { from: string; into: string; by: string },
 ):
-  | { ok: true; intoId: string; movedChannels: number; droppedChannels: number; orphanedUpload: string | null }
+  | {
+      ok: true;
+      fromId: string;
+      intoId: string;
+      movedChannels: number;
+      droppedChannels: number;
+      orphanedUpload: string | null;
+    }
   | MergeRefusedSignal {
   const from = readContactRowByRef(params.from);
   const into = readContactRowByRef(params.into);
@@ -1802,7 +1931,7 @@ function mergeInTx(
   db.prepare("UPDATE contacts SET mergedInto = ?, listId = ? WHERE mergedInto = ?").run(
     ...sqlParams(intoId, intoListId, fromId),
   );
-  return { ok: true, intoId, movedChannels, droppedChannels, orphanedUpload };
+  return { ok: true, fromId, intoId, movedChannels, droppedChannels, orphanedUpload };
 }
 
 // ---------------------------------------------------------------------------

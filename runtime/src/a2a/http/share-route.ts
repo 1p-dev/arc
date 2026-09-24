@@ -79,6 +79,7 @@ import { loadA2aInstanceIdentity } from "../identity.js";
 import { A2A_HTTP_ROUTE_PREFIX, A2A_SHARE_ROUTE_SEGMENT } from "../pairing/peer-client.js";
 import { A2A_SHARED_AVATAR_TYPES } from "../profile/avatar-store.js";
 import { a2aShareablePictureFile } from "../profile/own-picture.js";
+import { a2aPictureVersionOfFile } from "../profile/picture-version.js";
 import { buildA2aShareCardBody, type A2aShareCardBody } from "../profile/share-profile.js";
 import { getA2aPeerByKeyId } from "../store/peers.js";
 import { findA2aPublishedAgentByShareToken } from "../store/publications.js";
@@ -223,10 +224,14 @@ function buildCardBody(token: string): A2aShareCardBody {
     // the same answer an empty profile gives.
     return NEUTRAL_BODY;
   }
+  const pictureFile = pictureFileForPublication(publication);
+  // Which picture it is, so a refresh that already holds it fetches nothing.
+  const pictureVersion = pictureFile ? a2aPictureVersionOfFile(pictureFile) : undefined;
   return buildA2aShareCardBody({
     displayName: publication.displayName,
     description: publication.description,
-    picture: pictureFileForPublication(publication) !== null,
+    picture: pictureFile !== null,
+    ...(pictureVersion ? { pictureVersion } : {}),
   });
 }
 

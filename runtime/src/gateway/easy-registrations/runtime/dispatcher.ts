@@ -14,7 +14,7 @@ import { randomBytes } from "node:crypto";
 import { resolveConversationBindingRecord } from "../../../bindings/records.js";
 import { findExpiredWebhooks, revokeWebhook } from "../../../flowdown/ingress/webhook-registry.js";
 import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
-import { findChannelByAddress } from "../../../flowdown/runtime/contacts.js";
+import { findChannelByAddress, touchContactLastSeen } from "../../../flowdown/runtime/contacts.js";
 import { getInternalBus, publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { findWinningChildMatcher, matchEvent } from "../../../flowdown/runtime/matcher.js";
 import {
@@ -323,7 +323,9 @@ function sourceForAskKind(kind: string): string {
  * Mutate the channel.message event's payload in-place to add a
  * `contact` field if the sender's (channel, address) tuple is in the
  * directory. Used by flows and agents to skip address→identity
- * derivation logic. Quiet no-op when no match.
+ * derivation logic. Quiet no-op when no match. A match was just heard from:
+ * its `lastSeenAt` moves, at most once a minute, from the contact this read
+ * already returned, and never holds the event.
  */
 function enrichInboundWithContact(event: FlowEvent): void {
   if (event.type !== "channel.message") {
@@ -350,6 +352,7 @@ function enrichInboundWithContact(event: FlowEvent): void {
   if (!hit) {
     return;
   }
+  void touchContactLastSeen(hit.contact.id, hit.contact.lastSeenAt).catch(() => undefined);
 
   payload.contact = {
     id: hit.contact.id,

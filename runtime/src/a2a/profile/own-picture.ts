@@ -18,7 +18,11 @@
 import { resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
 import { loadConfig } from "../../config/config.js";
 import { readA2aWireAvatarPath } from "../wire/envelope.js";
-import { A2A_SHARED_AVATAR_TYPES, A2A_SHARED_AVATAR_URL_PREFIX } from "./avatar-store.js";
+import { A2A_SHARED_AVATAR_TYPES, A2A_SHARED_AVATAR_URL_PREFIX, findA2aSharedAvatar } from "./avatar-store.js";
+import { a2aPictureVersionOfFile } from "./picture-version.js";
+
+/** A picture this instance names to another: where it is served, and which picture it is. */
+export type A2aOwnPicture = { path: string; version?: string };
 
 /** The file behind an agent's picture, or null when it has none another instance may see. */
 export function a2aShareablePictureFile(agentId: string): string | null {
@@ -40,13 +44,29 @@ export function a2aShareablePictureFile(agentId: string): string | null {
  * Where this instance serves an agent's picture publicly, as a bare path.
  *
  * The `/__avatars__/<agentId>` route every roster row already uses, without the
- * `?v=` stamp: the receiving side imports once and keeps it (operator ruling,
- * 2026-09-22), so a version would only turn a changed picture into a second
- * file nobody refreshes. Undefined when the agent has no picture, so the wire
- * carries nothing rather than a path that would answer with a fallback.
+ * `?v=` stamp: the receiving side keys its copy on the path, so a stamp in it
+ * would turn a changed picture into a second file nobody refreshes. Which
+ * picture it is travels beside the path instead (`a2aOwnAgentPicture`), and the
+ * receiver replaces its copy under the same key when that changes. Undefined
+ * when the agent has no picture, so the wire carries nothing rather than a
+ * path that would answer with a fallback.
  */
 export function a2aOwnAgentPicturePath(agentId: string): string | undefined {
-  return a2aShareablePictureFile(agentId) ? `/__avatars__/${encodeURIComponent(agentId)}` : undefined;
+  return a2aOwnAgentPicture(agentId)?.path;
+}
+
+/**
+ * An agent's picture as the wire names it: the path, and the version of the
+ * file behind it (`picture-version.ts`), so the other side replaces its copy
+ * when the picture changes and fetches nothing while it does not.
+ */
+export function a2aOwnAgentPicture(agentId: string): A2aOwnPicture | undefined {
+  const file = a2aShareablePictureFile(agentId);
+  if (!file) {
+    return undefined;
+  }
+  const version = a2aPictureVersionOfFile(file);
+  return { path: `/__avatars__/${encodeURIComponent(agentId)}`, ...(version ? { version } : {}) };
 }
 
 /**
@@ -70,4 +90,19 @@ export function a2aOperatorPicturePath(avatarRef: string | undefined): string | 
     return undefined;
   }
   return readA2aWireAvatarPath(path);
+}
+
+/**
+ * The operator's picture as the wire names it: the path
+ * (`a2aOperatorPicturePath`), and the version of the stored copy behind it.
+ */
+export function a2aOperatorPicture(avatarRef: string | undefined): A2aOwnPicture | undefined {
+  const path = a2aOperatorPicturePath(avatarRef);
+  if (!path) {
+    return undefined;
+  }
+  const key = decodeURIComponent(path.slice(`${A2A_SHARED_AVATAR_URL_PREFIX}/`.length));
+  const file = findA2aSharedAvatar(key)?.filePath;
+  const version = file ? a2aPictureVersionOfFile(file) : undefined;
+  return { path, ...(version ? { version } : {}) };
 }

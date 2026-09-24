@@ -40,6 +40,7 @@ import {
   readA2aDisplayName,
   readA2aShareDescription,
 } from "../peer-text.js";
+import { readA2aPictureVersion } from "./picture-version.js";
 
 export { A2A_DISPLAY_NAME_MAX_CHARS, A2A_SHARE_DESCRIPTION_MAX_CHARS };
 
@@ -71,6 +72,13 @@ export type A2aShareCardBody = {
   description?: string;
   /** Whether `/__a2a__/share/<token>/picture` will answer with an image. */
   picture: boolean;
+  /**
+   * Which picture that is (`picture-version.ts`), only with `picture: true`. A
+   * refresh whose kept copy has this version fetches no picture; a different
+   * one replaces the copy. Optional: an older instance sends none, and every
+   * refresh fetches the picture, as before.
+   */
+  pictureVersion?: string;
 };
 
 /** What the runtime hands the UI, on either side of a share. */
@@ -114,14 +122,17 @@ export function buildA2aShareCardBody(profile: {
   displayName?: string;
   description?: string;
   picture: boolean;
+  pictureVersion?: string;
 }): A2aShareCardBody {
   const displayName = readA2aDisplayName(profile.displayName);
   const description = readA2aShareDescription(profile.description);
+  const pictureVersion = profile.picture ? readA2aPictureVersion(profile.pictureVersion) : undefined;
   return {
     v: A2A_SHARE_CARD_VERSION,
     displayName: displayName ?? A2A_NEUTRAL_SHARE_NAME,
     ...(description ? { description } : {}),
     picture: profile.picture,
+    ...(pictureVersion ? { pictureVersion } : {}),
   };
 }
 
@@ -154,10 +165,14 @@ export function readA2aShareCardBody(value: unknown): A2aShareCardBody | null {
   // and losing them over a description is a worse answer than showing a card
   // without one.
   const description = readA2aShareDescription(row.description);
+  // A version that will not read is dropped the same way: the picture is then
+  // fetched on a refresh, which is what an older card asks for anyway.
+  const pictureVersion = row.picture ? readA2aPictureVersion(row.pictureVersion) : undefined;
   return {
     v: A2A_SHARE_CARD_VERSION,
     displayName,
     ...(description ? { description } : {}),
     picture: row.picture,
+    ...(pictureVersion ? { pictureVersion } : {}),
   };
 }

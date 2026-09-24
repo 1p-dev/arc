@@ -79,7 +79,7 @@ const CONTACTS = [
 function Tree({ request }: { request: ReturnType<typeof vi.fn> }) {
   return (
     <MemoryRouter initialEntries={["/manage/contacts"]}>
-      <GatewayContext.Provider value={{ status: "connected", request } as never}>
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
         <TooltipProvider delayDuration={0}>
           <Contacts />
         </TooltipProvider>

@@ -29,6 +29,12 @@
  * share token (never the token: a filename is not a place for a secret) and
  * pruned on age, and an imported agent is keyed on its own local agent id and
  * lives as long as the roster row does.
+ *
+ * WHICH PICTURE A COPY IS. A copy imported from another instance may carry the
+ * version the sender gave it (`picture-version.ts`), kept beside it in a small
+ * `<key>.version` file, so the next message or card refresh can tell a changed
+ * picture from this one without fetching. Never served: the route answers only
+ * for the three picture types.
  */
 
 import fs from "node:fs";
@@ -83,6 +89,19 @@ const KEY_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export function isA2aSharedAvatarKey(value: unknown): value is string {
   return typeof value === "string" && KEY_RE.test(value);
 }
+
+/**
+ * What a picture version looks like (`picture-version.ts` makes them): the
+ * base64url alphabet, bounded. Here because the store keeps them and this
+ * module imports nothing.
+ */
+export const A2A_PICTURE_VERSION_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+
+/** Beside a copy, the version its sender gave it. Not a picture extension, so never served. */
+const VERSION_SUFFIX = ".version";
+
+/** What each key's version file said, so a message costs no read. Cleared on every write and remove. */
+const storedVersions = new Map<string, string | null>();
 
 /** The key a link that has not been paired with yet stores its preview under. */
 export function pendingA2aSharedAvatarKey(shareTokenFingerprint: string): string {
@@ -151,6 +170,12 @@ export async function writeA2aSharedAvatar(params: {
   key: string;
   bytes: Buffer;
   type: A2aSharedAvatarType;
+  /**
+   * The version the sender gave this picture, kept beside it. Without one any
+   * version from before is forgotten, so a later versioned message fetches
+   * once rather than trusting a version this copy is not.
+   */
+  version?: string;
 }): Promise<A2aSharedAvatarFile | null> {
   const filePath = isA2aSharedAvatarKey(params.key) ? sharedAvatarPath(params.key, params.type.ext) : null;
   if (!filePath) {
@@ -159,8 +184,39 @@ export async function writeA2aSharedAvatar(params: {
   await fsp.mkdir(path.dirname(filePath), { recursive: true });
   await removeA2aSharedAvatar(params.key, { except: params.type.ext });
   await fsp.writeFile(filePath, params.bytes);
+  const version = params.version && A2A_PICTURE_VERSION_PATTERN.test(params.version) ? params.version : null;
+  const versionPath = sharedAvatarPath(params.key, VERSION_SUFFIX);
+  if (versionPath && version) {
+    await fsp.writeFile(versionPath, version);
+  }
+  storedVersions.set(params.key, version);
   const stat = await fsp.stat(filePath);
   return { filePath, contentType: params.type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
+}
+
+/**
+ * The version the sender gave the copy under `key`, or null when it has none
+ * (no copy, a copy kept before versions existed, or one this instance made
+ * itself). Synchronous and read once per key: after that, from memory.
+ */
+export function readA2aSharedAvatarVersion(key: string): string | null {
+  if (!isA2aSharedAvatarKey(key)) {
+    return null;
+  }
+  const remembered = storedVersions.get(key);
+  if (remembered !== undefined) {
+    return remembered;
+  }
+  let version: string | null = null;
+  const versionPath = sharedAvatarPath(key, VERSION_SUFFIX);
+  try {
+    const text = versionPath ? fs.readFileSync(versionPath, "utf8").trim() : "";
+    version = A2A_PICTURE_VERSION_PATTERN.test(text) ? text : null;
+  } catch {
+    // None kept.
+  }
+  storedVersions.set(key, version);
+  return version;
 }
 
 /**
@@ -187,14 +243,24 @@ export function writeA2aSharedAvatarSync(params: {
     }
   }
   fs.writeFileSync(filePath, params.bytes);
+  const versionPath = sharedAvatarPath(params.key, VERSION_SUFFIX);
+  if (versionPath) {
+    fs.rmSync(versionPath, { force: true });
+  }
+  storedVersions.set(params.key, null);
   const stat = fs.statSync(filePath);
   return { filePath, contentType: params.type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
 }
 
-/** Forget a key's picture. Safe when there is none. */
+/** Forget a key's picture, and the version beside it. Safe when there is none. */
 export async function removeA2aSharedAvatar(key: string, options?: { except?: string }): Promise<void> {
   if (!isA2aSharedAvatarKey(key)) {
     return;
+  }
+  storedVersions.delete(key);
+  const versionPath = sharedAvatarPath(key, VERSION_SUFFIX);
+  if (versionPath) {
+    await fsp.rm(versionPath, { force: true });
   }
   for (const type of A2A_SHARED_AVATAR_TYPES) {
     if (options?.except === type.ext) {

@@ -293,6 +293,8 @@ export const GATEWAY_EVENTS = [
   "session.message",
   // Who is in a chat changed; to that chat's own subscribers, the key only.
   "session.participants.changed",
+  // Which contacts changed; ids only, to operators who may read contacts.
+  "contacts.changed",
   "session.tool",
   "sessions.changed",
   "presence",

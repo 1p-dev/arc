@@ -64,15 +64,17 @@ export const ICON_RASTER_FILES: readonly string[] = [...ICONS.map((i) => i.file)
 /** Every generated image file we own. */
 export const ALL_RASTER_FILES: readonly string[] = [MASTER_FILE, ...ICON_RASTER_FILES];
 
-/** The signed-in operator's own avatar — distinct from the brand logo, served as
- *  a single square PNG at `/__branding__/<file>`. Materialised independently of
- *  the logo (an avatar can exist with no site logo, and vice versa). */
-export const USER_AVATAR_FILE = "user-avatar.png";
-
-/** Longest edge (px) the stored avatar is bounded to. Avatars render small
- *  (~36–40px in the sidebar/topbar); 256 keeps it crisp on retina without
- *  carrying a multi-hundred-KB original. */
-export const USER_AVATAR_MAX_EDGE = 256;
+/**
+ * Where the operator's own avatar was materialised until 2026-09-24. The
+ * operator's picture is their contact card's now (`flowdown/runtime/
+ * operator-card.ts`), served under an unguessable `/__avatars__/shared/`
+ * path, so nothing writes or serves this file: a request for it is an
+ * ordinary 404, never a redirect to the card's picture, which would publish
+ * the operator's face at a fixed address to anybody. Named only so the
+ * one-time cleanup (`migrations/2026-09-24-branding-operator-fields-cleanup.ts`)
+ * can remove the copy an older build left behind.
+ */
+export const LEGACY_USER_AVATAR_FILE = "user-avatar.png";
 
 /** The light-on-dark topbar wordmark variant. A logo-shaped (not square) asset,
  *  bounded like the master logo and served as a single PNG. Materialised

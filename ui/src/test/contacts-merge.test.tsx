@@ -64,7 +64,7 @@ const MERGED = { ...KEPT, displayName: "Betsy Example", tags: ["acme"], metadata
 function Tree({ request }: { request: ReturnType<typeof vi.fn> }) {
   return (
     <MemoryRouter initialEntries={["/manage/contacts?list=list_connections"]}>
-      <GatewayContext.Provider value={{ status: "connected", request } as never}>
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
         <TooltipProvider delayDuration={0}>
           <Contacts />
         </TooltipProvider>

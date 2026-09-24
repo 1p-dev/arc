@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => {
   const request = vi.fn();
-  return { request, gateway: { request } };
+  return { request, gateway: { request, on: () => () => {} } };
 });
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => h.gateway }));

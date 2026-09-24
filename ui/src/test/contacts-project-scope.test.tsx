@@ -66,6 +66,7 @@ function Tree({ request, path = "/manage/contacts" }: { request: ReturnType<type
   const gateway = {
     status: "connected",
     request,
+    on: () => () => {},
   };
   return (
     <MemoryRouter initialEntries={[path]}>

@@ -15,6 +15,7 @@ import {
   mergeContacts,
   setContactAvatarRef,
   setOperatorContactAvatarRef,
+  touchContactLastSeen,
   updateChannel,
 } from "../../flowdown/runtime/contacts.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
@@ -50,7 +51,11 @@ import {
 // not reach it at all.
 vi.mock("../../flowdown/runtime/contacts.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../flowdown/runtime/contacts.js")>();
-  return { ...actual, setContactAvatarRef: vi.fn(actual.setContactAvatarRef) };
+  return {
+    ...actual,
+    setContactAvatarRef: vi.fn(actual.setContactAvatarRef),
+    touchContactLastSeen: vi.fn(actual.touchContactLastSeen),
+  };
 });
 
 const REMOTE = createA2aTestKeys();
@@ -379,6 +384,58 @@ describe("a speaker's picture", () => {
       .prepare("UPDATE contacts SET avatarRef = ? WHERE id = ?")
       .run("//peer.example/x", known!.contactId);
     expect(getContact(known!.contactId)).not.toHaveProperty("avatarRef");
+  });
+});
+
+describe("when a speaker was last heard from", () => {
+  const touches = vi.mocked(touchContactLastSeen);
+  const T0 = new Date("2026-09-24T10:00:00.000Z");
+
+  beforeEach(() => {
+    touches.mockClear();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** What the last touch did: true when it wrote. */
+  async function lastTouch(): Promise<unknown> {
+    return await touches.mock.results.at(-1)?.value;
+  }
+
+  it("is stamped in the insert that files them, then moved at most once a minute from the read already made", async () => {
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(connected());
+    expect(getContact(first!.contactId)?.lastSeenAt).toBe(T0.toISOString());
+    // Filed now: the insert said so, and nothing else was asked.
+    expect(touches).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date(T0.getTime() + 30_000));
+    await resolveA2aSpeakerContact(connected());
+    expect(await lastTouch(), "a speaker heard from within the minute was written").toBe(false);
+    expect(getContact(first!.contactId)?.lastSeenAt).toBe(T0.toISOString());
+
+    const later = new Date(T0.getTime() + 61_000);
+    vi.setSystemTime(later);
+    await resolveA2aSpeakerContact(connected());
+    expect(await lastTouch()).toBe(true);
+    expect(getContact(first!.contactId)?.lastSeenAt).toBe(later.toISOString());
+    expect(touches).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves for a public link's caller too, and never moves the contact's last changed time", async () => {
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(visitor("3f2a9b"));
+    const changed = getContact(first!.contactId)?.updatedAt;
+
+    const later = new Date(T0.getTime() + 5 * 60_000);
+    vi.setSystemTime(later);
+    await resolveA2aSpeakerContact(visitor("3f2a9b"));
+    expect(await lastTouch()).toBe(true);
+    expect(getContact(first!.contactId)).toMatchObject({ lastSeenAt: later.toISOString(), updatedAt: changed });
   });
 });
 

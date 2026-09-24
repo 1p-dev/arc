@@ -8,6 +8,8 @@
 // Method namespace:
 //   contacts.lists.{list,get,getByName,create,update,delete}
 //   contacts.{list,get,create,update,delete,findByAddress}
+//                                     (`contacts.list` takes `ids`: a page's re-read of the
+//                                      contacts a `contacts.changed` event named)
 //   contacts.merge                    (one contact into another; `by: operator`)
 //   contacts.channels.{add,update,delete}
 //   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
@@ -21,6 +23,7 @@
 import { removeContactAvatarByOperator, setContactAvatarByOperator } from "../../../flowdown/runtime/contact-avatar.js";
 import {
   addChannel,
+  CONTACT_IDS_FILTER_MAX,
   ContactChannelAddressInUseError,
   countContacts,
   createContact,
@@ -200,6 +203,13 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       ? (params.tags as unknown[]).filter((t): t is string => typeof t === "string")
       : undefined;
     const channel = stringField(params, "channel") || undefined;
+    // Just these contacts, under the same filters: how a page reads again the
+    // ids `contacts.changed` named. Bounded like a page.
+    const ids = Array.isArray(params?.ids)
+      ? (params.ids as unknown[])
+          .filter((id): id is string => typeof id === "string" && id.trim() !== "")
+          .slice(0, CONTACT_IDS_FILTER_MAX)
+      : undefined;
     const filter: ListContactsFilter = {
       listId,
       kind,
@@ -212,7 +222,8 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       // A prefix without a channel would be a filter nobody can read: dropped.
       channelAddressPrefix: channel ? stringField(params, "channelAddressPrefix") || undefined : undefined,
       verified: typeof params?.verified === "boolean" ? params.verified : undefined,
-      sort: params?.sort === "updated" ? "updated" : "name",
+      ...(ids ? { ids } : {}),
+      sort: params?.sort === "updated" || params?.sort === "lastSeen" ? params.sort : "name",
     };
     // `total` is over the same predicate, so one call answers a page and how
     // many pages there are. With `tags` it is an upper bound (`countContacts`).

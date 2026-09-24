@@ -44,12 +44,22 @@ function gateway(identities: Array<Record<string, unknown>>) {
     read += 1;
     return Promise.resolve({ ok: true, payload: { identity } });
   });
+  const handlers = new Map<string, Set<(payload: unknown) => void>>();
   return {
     status: "connected",
     error: null,
     httpBaseUrl: "",
     onStatus: () => () => undefined,
     request,
+    on: (event: string, handler: (payload: unknown) => void) => {
+      const set = handlers.get(event) ?? new Set();
+      set.add(handler);
+      handlers.set(event, set);
+      return () => set.delete(handler);
+    },
+    emit: (event: string, payload: unknown) => {
+      for (const handler of handlers.get(event) ?? []) handler(payload);
+    },
   };
 }
 
@@ -102,6 +112,26 @@ describe("the operator's identity comes from their contact card", () => {
     act(() => notifyOperatorCardChanged());
     await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Ada Example"));
     expect(screen.getByTestId("line")).toHaveTextContent("Head of design");
+  });
+
+  it("reads the card again when the runtime says it changed, and not for any other contact", async () => {
+    const client = gateway([
+      { contactId: "contact_card", displayName: "Operator" },
+      { contactId: "contact_card", displayName: "Ada Example", avatarRef: CARD_PICTURE },
+    ]);
+    render(<Tree client={client}><Probe /></Tree>);
+    await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Operator"));
+    expect(client.request).toHaveBeenCalledTimes(1);
+
+    act(() => client.emit("contacts.changed", { ids: ["contact_betsy"] }));
+    await Promise.resolve();
+    expect(client.request).toHaveBeenCalledTimes(1);
+
+    // Renamed and given a picture by an agent, or in another tab.
+    act(() => client.emit("contacts.changed", { ids: ["contact_betsy", "contact_card"] }));
+    await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Ada Example"));
+    expect(screen.getByTestId("picture").textContent).toContain(CARD_PICTURE);
+    expect(client.request).toHaveBeenCalledTimes(2);
   });
 
   it("refuses a picture that is not this instance's own path", async () => {

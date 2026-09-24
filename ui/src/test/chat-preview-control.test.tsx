@@ -133,7 +133,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
   }),
 }));
 vi.mock("@/contexts/SiteSettingsContext", () => ({
-  useSiteSettings: () => ({ settings: { userName: "tester" } }),
+  useSiteSettings: () => ({ settings: { siteName: "Easy", siteDescription: "" } }),
 }));
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => mocks.gateway,

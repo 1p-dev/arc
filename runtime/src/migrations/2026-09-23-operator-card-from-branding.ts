@@ -36,9 +36,13 @@
  * operator contact carried. The role line fills an empty description. A
  * default name leaves the card's placeholder.
  *
- * THE OLD DATA STAYS. `site-settings.json` keeps `userName`, `userRole` and the
- * picture, readable by the previous image (a rollback candidate) and by anyone
- * checking what moved. Removing those fields is a later round's change.
+ * READ ONCE, THEN REMOVED. Branding itself no longer reads, writes, sends or
+ * serves these fields (`platform/site-settings.ts`
+ * `LEGACY_OPERATOR_SITE_SETTING_KEYS`); `readLegacyOperatorSiteSettings` is
+ * the one reader left, and it is this migration's. A settings write carries
+ * them through untouched until this has run, and the cleanup that follows it
+ * (`2026-09-24-branding-operator-fields-cleanup.ts`, which waits for this
+ * migration's marker) removes them and the old `/__branding__/user-avatar.png`.
  */
 
 import { a2aSharedAvatarPath, writeA2aSharedAvatarSync } from "../a2a/profile/avatar-store.js";
@@ -55,7 +59,7 @@ import {
   updateContact,
 } from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
-import { DEFAULT_SITE_USER_NAME, readSiteSettings } from "../platform/site-settings.js";
+import { DEFAULT_SITE_USER_NAME, readLegacyOperatorSiteSettings } from "../platform/site-settings.js";
 import type { EasyMigration, EasyMigrationContext } from "./types.js";
 
 export const OPERATOR_CARD_FROM_BRANDING_ID = "2026-09-23-operator-card-from-branding";
@@ -83,7 +87,7 @@ export function createOperatorCardFromBrandingMigration(deps: { stateDir?: () =>
     introducedIn: "0.3.256",
     kind: "boot-once",
     prepare: async ({ log }): Promise<OperatorCardFromBrandingPrepared> => {
-      const settings = await readSiteSettings((deps.stateDir ?? resolveEasyStateDir)());
+      const settings = await readLegacyOperatorSiteSettings((deps.stateDir ?? resolveEasyStateDir)());
       const name = settings.userName?.trim();
       const description = readContactDescription(settings.userRole);
       const prepared: OperatorCardFromBrandingPrepared = {
@@ -138,7 +142,7 @@ export function createOperatorCardFromBrandingMigration(deps: { stateDir?: () =>
         `${OPERATOR_CARD_FROM_BRANDING_ID}: operator card ${card.handle} filled from Branding: ` +
           `name ${patch.displayName !== undefined ? "moved" : "unchanged"}, ` +
           `description ${patch.description !== undefined ? "moved" : "unchanged"}, ` +
-          `picture ${picture}; the Branding fields are kept`,
+          `picture ${picture}; Branding's copy goes with the cleanup that follows`,
       );
     },
     verify: (context) => {

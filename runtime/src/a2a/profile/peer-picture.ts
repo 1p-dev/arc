@@ -29,17 +29,32 @@
  * the peer id means two instances that both have an agent called `general`
  * never share a face.
  *
- * IMPORTED AND KEPT (operator ruling, 2026-09-22). No periodic refresh: once a
- * copy exists it is what the chat shows. A failure is remembered for an hour so
- * a peer whose picture is missing costs one request an hour rather than one per
- * message, and the ingress never waits longer than a short first-sight window.
+ * IMPORTED AND KEPT (operator ruling, 2026-09-22), UNTIL IT CHANGES. No
+ * periodic refresh: once a copy exists it is what the chat shows. But the
+ * sender names which picture it is (`avatarVersion`, `picture-version.ts`),
+ * and the copy remembers the version it was, so a message naming a different
+ * one fetches the picture once and replaces the copy under the same key; an
+ * unchanged version costs nothing. A peer that sends no version is imported
+ * once and kept, as before. A failure is remembered for an hour, per version,
+ * so a peer whose picture is missing costs one request an hour rather than one
+ * per message, and the ingress never waits longer than a short first-sight
+ * window: while a new picture is on its way, the old one stays.
+ *
+ * THE IMPORTED AGENT'S FACE takes the same road (`resolveA2aImportedAgentAvatar`):
+ * on a connection this instance imported, the agent's picture came with its
+ * share card and is kept under its local agent id; a reply naming a different
+ * version fetches the card's picture again, from the origin the pairing
+ * approved.
  */
 
 import { createHash } from "node:crypto";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { normalizeA2aOrigin } from "../origin.js";
+import { a2aSharePictureUrl } from "../pairing/peer-client.js";
+import type { A2aPublishedAgent } from "../store/types.js";
 import { isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
 import { readA2aWireAvatarPath } from "../wire/envelope.js";
-import { findA2aSharedAvatarPath, writeA2aSharedAvatar } from "./avatar-store.js";
+import { findA2aSharedAvatarPath, readA2aSharedAvatarVersion, writeA2aSharedAvatar } from "./avatar-store.js";
 import { describeA2aPictureFailure, fetchA2aPicture } from "./fetch.js";
 
 const log = createSubsystemLogger("a2a-share");
@@ -124,34 +139,44 @@ function rememberFailure(key: string, at: number): void {
   }
 }
 
+/** One import attempt: a key, and the version it is for (none from an older peer). */
+function attemptKey(key: string, version: string | undefined): string {
+  return `${key}\n${version ?? ""}`;
+}
+
 async function importPicture(params: {
   key: string;
+  version?: string;
   url: string;
   origin: string;
-  peerId: string;
+  personApprovedOrigin: boolean;
+  /** Who it was for, in a log line: a peer id or a local agent id, never a path. */
+  logLabel: string;
   fetchPicture: typeof fetchA2aPicture;
   now: () => number;
 }): Promise<string | undefined> {
+  const attempt = attemptKey(params.key, params.version);
   const fetched = await params.fetchPicture({
     url: params.url,
-    // NOT PERSON-APPROVED, for the reason `outbound-fetch.ts` gives about this
-    // column: the SAS transcript means the peer could not swap it in flight,
-    // which is not the same as a person typing it. Two instances on one box
-    // are the one exception, and `two-instance-test-mode.ts` owns it.
-    destination: { origin: params.origin, personApprovedOrigin: isA2aTwoInstanceTestMode() },
+    destination: { origin: params.origin, personApprovedOrigin: params.personApprovedOrigin },
   });
   if (!fetched.ok) {
-    rememberFailure(params.key, params.now());
-    // The peer id and never the path: the path names somebody else's agent.
-    log.info(`a2a peer author picture ${describeA2aPictureFailure(fetched)} for peer ${params.peerId}`);
+    rememberFailure(attempt, params.now());
+    // The label and never the path: the path names somebody else's agent.
+    log.info(`a2a peer author picture ${describeA2aPictureFailure(fetched)} for ${params.logLabel}`);
     return undefined;
   }
   try {
-    await writeA2aSharedAvatar({ key: params.key, bytes: fetched.picture.bytes, type: fetched.picture.type });
+    await writeA2aSharedAvatar({
+      key: params.key,
+      bytes: fetched.picture.bytes,
+      type: fetched.picture.type,
+      ...(params.version ? { version: params.version } : {}),
+    });
   } catch (error) {
-    rememberFailure(params.key, params.now());
+    rememberFailure(attempt, params.now());
     log.info(
-      `a2a peer author picture not kept for peer ${params.peerId}: ${error instanceof Error ? error.message : String(error)}`,
+      `a2a peer author picture not kept for ${params.logLabel}: ${error instanceof Error ? error.message : String(error)}`,
     );
     return undefined;
   }
@@ -159,56 +184,57 @@ async function importPicture(params: {
 }
 
 /**
- * The local path of a peer agent's picture, importing it on first sight.
- *
- * Answers at once from the store when a copy exists. Otherwise it starts one
- * import per key, or joins the one already running, and waits no longer than
- * `waitMs` for it; a slower import finishes on its own and serves the next row.
- * Undefined when there is no picture yet, the path was refused, or an import
- * failed within the last hour -- and a refused path never reaches the network.
+ * The copy under `key` when it is the picture `version` names, else start (or
+ * join) one import of it and wait no longer than `waitMs` for it. While a new
+ * picture is on its way or has just failed, the copy already kept answers.
  */
-export async function resolveA2aPeerAuthorAvatar(
-  params: { peerId: string; returnOrigin: string; avatarPath: string },
-  deps: A2aPeerPictureDeps = {},
+async function keepCurrentPicture(
+  params: {
+    key: string;
+    version?: string;
+    url: string;
+    personApprovedOrigin: boolean;
+    logLabel: string;
+  },
+  deps: A2aPeerPictureDeps,
 ): Promise<string | undefined> {
-  const url = a2aPeerPictureUrl(params.returnOrigin, params.avatarPath);
-  if (!url) {
-    return undefined;
-  }
-  const key = a2aPeerAuthorAvatarKey(params.peerId, params.avatarPath);
-  const kept = findA2aSharedAvatarPath(key);
-  if (kept) {
+  const kept = findA2aSharedAvatarPath(params.key) ?? undefined;
+  // No version (an older peer) keeps what is here; a matching one costs nothing.
+  if (kept && (!params.version || readA2aSharedAvatarVersion(params.key) === params.version)) {
     return kept;
   }
   const now = deps.now ?? Date.now;
-  const until = failedUntil.get(key);
+  const attempt = attemptKey(params.key, params.version);
+  const until = failedUntil.get(attempt);
   if (until !== undefined) {
     if (until > now()) {
-      return undefined;
+      return kept;
     }
-    failedUntil.delete(key);
+    failedUntil.delete(attempt);
   }
-  let pending = inFlight.get(key);
+  let pending = inFlight.get(attempt);
   if (!pending) {
     pending = importPicture({
-      key,
-      url,
-      origin: new URL(url).origin,
-      peerId: params.peerId,
+      key: params.key,
+      ...(params.version ? { version: params.version } : {}),
+      url: params.url,
+      origin: new URL(params.url).origin,
+      personApprovedOrigin: params.personApprovedOrigin,
+      logLabel: params.logLabel,
       fetchPicture: deps.fetchPicture ?? fetchA2aPicture,
       now,
     })
       // NEVER A REJECTION, because the ingress awaits this and a thrown import
       // would fail a peer's message over its face.
       .catch((error: unknown) => {
-        rememberFailure(key, now());
+        rememberFailure(attempt, now());
         log.info(
-          `a2a peer author picture not fetched for peer ${params.peerId}: ${error instanceof Error ? error.message : String(error)}`,
+          `a2a peer author picture not fetched for ${params.logLabel}: ${error instanceof Error ? error.message : String(error)}`,
         );
         return undefined;
       })
-      .finally(() => inFlight.delete(key));
-    inFlight.set(key, pending);
+      .finally(() => inFlight.delete(attempt));
+    inFlight.set(attempt, pending);
   }
   const waitMs = deps.waitMs ?? A2A_PEER_PICTURE_FIRST_SIGHT_WAIT_MS;
   let timer: NodeJS.Timeout | undefined;
@@ -217,8 +243,83 @@ export async function resolveA2aPeerAuthorAvatar(
     timer.unref?.();
   });
   try {
-    return await Promise.race([pending, timedOut]);
+    return (await Promise.race([pending, timedOut])) ?? kept;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The local path of a peer agent's picture, importing it on first sight and
+ * again when the sender names a different version of it.
+ *
+ * Answers at once from the store when the copy is the picture `avatarVersion`
+ * names, or when the sender names none. Otherwise it starts one import per key
+ * and version, or joins the one already running, and waits no longer than
+ * `waitMs` for it; a slower import finishes on its own and serves the next row,
+ * and meanwhile the copy already kept answers. Undefined when there is no
+ * picture yet, the path was refused, or an import failed within the last hour
+ * -- and a refused path never reaches the network.
+ */
+export async function resolveA2aPeerAuthorAvatar(
+  params: { peerId: string; returnOrigin: string; avatarPath: string; avatarVersion?: string },
+  deps: A2aPeerPictureDeps = {},
+): Promise<string | undefined> {
+  const url = a2aPeerPictureUrl(params.returnOrigin, params.avatarPath);
+  if (!url) {
+    return undefined;
+  }
+  return await keepCurrentPicture(
+    {
+      key: a2aPeerAuthorAvatarKey(params.peerId, params.avatarPath),
+      ...(params.avatarVersion ? { version: params.avatarVersion } : {}),
+      url,
+      // NOT PERSON-APPROVED, for the reason `outbound-fetch.ts` gives about this
+      // column: the SAS transcript means the peer could not swap it in flight,
+      // which is not the same as a person typing it. Two instances on one box
+      // are the one exception, and `two-instance-test-mode.ts` owns it.
+      personApprovedOrigin: isA2aTwoInstanceTestMode(),
+      logLabel: `peer ${params.peerId}`,
+    },
+    deps,
+  );
+}
+
+/**
+ * The picture of an agent this instance imported, kept under its local agent
+ * id since its share card arrived, and fetched again from the card's picture
+ * when a reply names a different version (`avatarVersion`).
+ *
+ * The address is the share card's own (`/__a2a__/share/<token>/picture` on the
+ * origin the pairing approved), never a path the reply named, so a peer's
+ * message still decides nothing about where this instance connects. Without a
+ * version, or with the one the copy was stored with, it is the stored copy and
+ * nothing is fetched.
+ */
+export async function resolveA2aImportedAgentAvatar(
+  params: { localAgentId: string; publication: A2aPublishedAgent | null; avatarVersion?: string },
+  deps: A2aPeerPictureDeps = {},
+): Promise<string | undefined> {
+  const kept = findA2aSharedAvatarPath(params.localAgentId) ?? undefined;
+  if (!params.avatarVersion) {
+    return kept;
+  }
+  const origin = normalizeA2aOrigin(params.publication?.cardUrl);
+  const shareToken = params.publication?.shareToken;
+  if (!origin || !shareToken) {
+    return kept;
+  }
+  return await keepCurrentPicture(
+    {
+      key: params.localAgentId,
+      version: params.avatarVersion,
+      url: a2aSharePictureUrl({ origin, shareToken }),
+      // A PERSON APPROVED THIS ORIGIN: it is the publication's, confirmed by the
+      // code two people read to each other, as the card refresh treats it
+      // (`service.ts`).
+      personApprovedOrigin: true,
+      logLabel: `imported agent ${params.localAgentId}`,
+    },
+    deps,
+  );
 }

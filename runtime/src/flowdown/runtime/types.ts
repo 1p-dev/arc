@@ -224,6 +224,13 @@ export type Contact = {
   channels: ContactChannel[];
   createdAt: string;
   updatedAt: string;
+  /**
+   * When the contact was last heard from (ISO 8601): a message of theirs
+   * reached an agent here. Kept to the minute (`touchContactLastSeen`), so it
+   * may trail the latest message by up to a minute. Absent for a contact
+   * nobody has heard from, such as one the operator typed in.
+   */
+  lastSeenAt?: string;
 };
 
 export type ContactRef = Pick<Contact, "id" | "displayName" | "kind" | "listId">;

@@ -69,6 +69,16 @@ export type EasyMigration = {
    * own, exactly like `run`: an interrupted boot prepares again.
    */
   prepare?: (context: { log: EasyMigrationLogger }) => Promise<unknown>;
+  /**
+   * Optional: why this migration must wait for a later boot, or undefined when
+   * it may run now. Asked after `verify`, so a tenant already in the target
+   * shape is marked at once, and before `run`. A deferred migration writes
+   * nothing and no marker, logs one info line (not a failure: nothing went
+   * wrong), and is asked again on the next boot. For a step that must follow
+   * something else by time, such as a cleanup that keeps old data readable
+   * while a rollback is still likely. Synchronous; reads through `context.db`.
+   */
+  deferral?: (context: EasyMigrationContext) => string | undefined;
 };
 
 export type EasyMigrationOutcome =
@@ -79,7 +89,9 @@ export type EasyMigrationOutcome =
   /** No marker, but `verify` reported the data already in the target shape. */
   | "adopted"
   /** Threw; the transaction rolled back and no marker was written. */
-  | "failed";
+  | "failed"
+  /** Its `deferral` said not yet: nothing ran, no marker, asked again next boot. */
+  | "deferred";
 
 export type EasyMigrationResult = {
   id: string;
@@ -91,6 +103,8 @@ export type EasyMigrationResult = {
   /** `verify`'s answer after the run, or null when it was not reached or threw. */
   verified: boolean | null;
   error?: string;
+  /** Why a `deferred` migration is waiting, as its `deferral` said. */
+  deferredBecause?: string;
 };
 
 export type EasyMigrationRunSummary = {

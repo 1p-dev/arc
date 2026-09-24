@@ -54,8 +54,13 @@
  * No author picture never clears one, and a picture the operator uploaded on
  * the Contacts page is never replaced.
  *
+ * WHEN THEY WERE LAST HEARD FROM (`contacts.lastSeenAt`): set in the insert
+ * that files somebody new, and for anybody else at most once a minute, decided
+ * from the same one read (`touchContactLastSeen`), off the message's path.
+ *
  * NEVER IN THE WAY OF A MESSAGE. One indexed read per message, one write only
- * for somebody new or a changed picture. Any failure is one log line and an undefined answer; the
+ * for somebody new, a changed picture, or a last-seen time over a minute old.
+ * Any failure is one log line and an undefined answer; the
  * message is delivered regardless, because the directory is a record of who
  * spoke and never a condition of being heard.
  */
@@ -68,6 +73,7 @@ import {
   findChannelContactRef,
   PLATFORM_VERIFIER,
   setContactAvatarRef,
+  touchContactLastSeen,
 } from "../../flowdown/runtime/contacts.js";
 import type { Contact, ContactKind } from "../../flowdown/runtime/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -254,6 +260,21 @@ function toSpeakerContact(ref: ChannelContactRef): A2aSpeakerContact {
   return { contactId: ref.contactId, channelId: ref.channelId, isAgent: ref.isAgent };
 }
 
+/**
+ * The speaker was just heard from. Decided from the read already made, so a
+ * speaker heard from within the minute costs nothing; otherwise one throttled
+ * write, not awaited, because when somebody was last seen is never a reason to
+ * hold their message.
+ */
+function noteHeardFrom(ref: ChannelContactRef): void {
+  void touchContactLastSeen(ref.contactId, ref.lastSeenAt).catch((error: unknown) => {
+    log.debug(
+      `evt=a2a_speaker_last_seen_failed contact=${ref.contactId}` +
+        ` error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+    );
+  });
+}
+
 async function resolveConnectedSpeaker(
   speaker: Extract<A2aSpeaker, { channel: typeof A2A_CONTACT_CHANNEL }>,
 ): Promise<A2aSpeakerContact | undefined> {
@@ -269,6 +290,7 @@ async function resolveConnectedSpeaker(
   // nothing to upgrade.
   if (held && !(verified && !held.verified && held.verifiedBy === null)) {
     await fileChangedPicture(held, speaker.avatarRef);
+    noteHeardFrom(held);
     return toSpeakerContact(held);
   }
   const name = connectionName(speaker.grant, peer);
@@ -291,6 +313,7 @@ async function resolveConnectedSpeaker(
   });
   if (!ensured.created) {
     await fileChangedPicture(ensured, speaker.avatarRef);
+    noteHeardFrom(ensured);
   }
   return toSpeakerContact(ensured);
 }
@@ -303,6 +326,7 @@ async function resolveOpenLinkSpeaker(
   const address = openLinkContactAddress(publicationId, key);
   const held = findChannelContactRef({ channel: OPEN_LINK_CONTACT_CHANNEL, address });
   if (held) {
+    noteHeardFrom(held);
     return toSpeakerContact(held);
   }
   const publication = getA2aPublishedAgent(publicationId);
@@ -328,6 +352,9 @@ async function resolveOpenLinkSpeaker(
     },
     verified: false,
   });
+  if (!ensured.created) {
+    noteHeardFrom(ensured);
+  }
   return toSpeakerContact(ensured);
 }
 

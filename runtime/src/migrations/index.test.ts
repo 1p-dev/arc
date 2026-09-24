@@ -251,6 +251,53 @@ describe("runEasyMigrations: idempotence", () => {
   });
 });
 
+describe("runEasyMigrations: a deferral", () => {
+  it("runs nothing and marks nothing while it says not yet, logs it as information, and runs once it says go", () => {
+    claimGatewayProcessOwnership();
+    let waiting: string | undefined = "the other step has not had long enough";
+    let runs = 0;
+    const lines: string[] = [];
+    const log: EasyMigrationLogger = {
+      info: (line) => lines.push(`info:${line}`),
+      warn: (line) => lines.push(`warn:${line}`),
+    };
+    const migration = testMigration("2026-09-24-waits", { deferral: () => waiting, onRun: () => (runs += 1) });
+
+    const first = runEasyMigrations({ migrations: [migration], log });
+    expect(first.results[0]).toMatchObject({ outcome: "deferred", deferredBecause: waiting });
+    expect(runs).toBe(0);
+    expect(readMarker("2026-09-24-waits")).toBeUndefined();
+    expect(lines).toEqual([`info:2026-09-24-waits: deferred to a later boot: ${waiting}`]);
+
+    waiting = undefined;
+    const second = runEasyMigrations({ migrations: [migration], log });
+    expect(second.results[0]?.outcome).toBe("ran");
+    expect(runs).toBe(1);
+    expect(readMarker("2026-09-24-waits")).toBeDefined();
+  });
+
+  it("is never asked for a tenant already in the target shape, which is marked at once", () => {
+    claimGatewayProcessOwnership();
+    const migration = testMigration("2026-09-24-waits", { verify: () => true, deferral: () => "not yet" });
+    expect(runEasyMigrations({ migrations: [migration], log: silentLog }).results[0]?.outcome).toBe("adopted");
+  });
+
+  it("treats a deferral check that throws as a failure, and never runs", () => {
+    claimGatewayProcessOwnership();
+    let runs = 0;
+    const migration = testMigration("2026-09-24-waits", {
+      deferral: () => {
+        throw new Error("cannot tell");
+      },
+      onRun: () => (runs += 1),
+    });
+    const result = runEasyMigrations({ migrations: [migration], log: silentLog }).results[0];
+    expect(result).toMatchObject({ outcome: "failed", error: "cannot tell" });
+    expect(runs).toBe(0);
+    expect(readMarker("2026-09-24-waits")).toBeUndefined();
+  });
+});
+
 describe("the retirement rule", () => {
   it("retires two releases after the one that introduced it", () => {
     expect(easyMigrationRetireAfter("0.3.174")).toBe("0.3.176");

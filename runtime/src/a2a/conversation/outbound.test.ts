@@ -27,6 +27,8 @@ import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcr
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { A2A_SHARED_AVATAR_TYPES, writeA2aSharedAvatar } from "../profile/avatar-store.js";
+import { a2aPictureVersionOfBytes } from "../profile/picture-version.js";
 import { ensureSelfA2aPeer, resolveImportedA2aTarget, type A2aImportedTarget } from "../service.js";
 import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent } from "../store/grants.js";
@@ -756,14 +758,30 @@ describe("whose chat the conversation lives in", () => {
     expect(sent[0]?.author.kind).toBe("agent");
     expect(sent[0]?.author.avatarPath, "a path went out for an agent with no picture").toBeUndefined();
 
-    fs.writeFileSync(path.join(workspace, "avatar.webp"), Buffer.from("RIFF0000WEBPVP8 ", "latin1"));
+    const face = Buffer.from("RIFF0000WEBPVP8 ", "latin1");
+    fs.writeFileSync(path.join(workspace, "avatar.webp"), face);
     await teammateSend("key-picture");
-    expect(sent[1]?.author).toMatchObject({ kind: "agent", avatarPath: `/__avatars__/${COORDINATOR}` });
+    // Which picture it is travels beside the path, so the other side replaces
+    // its copy when it changes and fetches nothing while it does not.
+    expect(sent[1]?.author).toMatchObject({
+      kind: "agent",
+      avatarPath: `/__avatars__/${COORDINATOR}`,
+      avatarVersion: a2aPictureVersionOfBytes(face),
+    });
 
     // A person in a direct chat sends none, whatever pictures exist here.
     await send({ target, text: "a person asking" });
     expect(sent[2]?.author.kind).toBe("human");
     expect(sent[2]?.author.avatarPath).toBeUndefined();
+
+    // A new picture is a new version under the same path.
+    const newFace = Buffer.from("RIFF0000WEBPVP8 new", "latin1");
+    fs.writeFileSync(path.join(workspace, "avatar.webp"), newFace);
+    await teammateSend("key-new-picture");
+    expect(sent[3]?.author).toMatchObject({
+      avatarPath: `/__avatars__/${COORDINATOR}`,
+      avatarVersion: a2aPictureVersionOfBytes(newFace),
+    });
   });
 
   /**
@@ -787,6 +805,16 @@ describe("whose chat the conversation lives in", () => {
       kind: "human",
       displayName: "Ada Example",
       avatarPath: `/__avatars__/shared/${key}`,
+    });
+    // No stored copy behind the card's picture here, so no version to name.
+    expect(sent[1]?.author).not.toHaveProperty("avatarVersion");
+
+    const picture = Buffer.from("operator face bytes");
+    await writeA2aSharedAvatar({ key, bytes: picture, type: A2A_SHARED_AVATAR_TYPES[0] });
+    await send({ target, text: "with the picture stored" });
+    expect(sent[2]?.author).toMatchObject({
+      avatarPath: `/__avatars__/shared/${key}`,
+      avatarVersion: a2aPictureVersionOfBytes(picture),
     });
   });
 

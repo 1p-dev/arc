@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
   const request = vi.fn();
   return {
     request,
-    gateway: { request },
+    gateway: { request, on: () => () => {} },
     // Set in `beforeEach`, so one case can give an agent no picture.
     roster: [] as Array<Record<string, unknown>>,
     rosterRefresh: vi.fn(async () => undefined),

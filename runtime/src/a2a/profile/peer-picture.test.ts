@@ -1,13 +1,21 @@
+import fs from "node:fs";
 import http from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import type { A2aPublishedAgent } from "../store/types.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
-import { A2A_SHARED_AVATAR_TYPES, findA2aSharedAvatar } from "./avatar-store.js";
+import {
+  A2A_SHARED_AVATAR_TYPES,
+  findA2aSharedAvatar,
+  readA2aSharedAvatarVersion,
+  writeA2aSharedAvatar,
+} from "./avatar-store.js";
 import type { A2aPictureFetchResult, fetchA2aPicture } from "./fetch.js";
 import {
   a2aPeerAuthorAvatarKey,
   a2aPeerPictureUrl,
   resetA2aPeerPictureMemory,
+  resolveA2aImportedAgentAvatar,
   resolveA2aPeerAuthorAvatar,
 } from "./peer-picture.js";
 
@@ -162,6 +170,123 @@ describe("a peer agent's picture on the hosting side", () => {
         { fetchPicture: fetch.fetchPicture },
       ),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("a changed picture on the hosting side", () => {
+  const V1 = "version-one-0123456789";
+  const V2 = "version-two-0123456789";
+  const OTHER_PNG = Buffer.concat([ONE_PIXEL_PNG, Buffer.from("changed")]);
+  const other = (): A2aPictureFetchResult => ({
+    ok: true,
+    picture: { bytes: OTHER_PNG, type: A2A_SHARED_AVATAR_TYPES[0] },
+  });
+  const key = () => a2aPeerAuthorAvatarKey(PEER, PATH);
+  const ask = (avatarVersion: string | undefined, fetchPicture: typeof fetchA2aPicture, now?: () => number) =>
+    resolveA2aPeerAuthorAvatar(
+      { peerId: PEER, returnOrigin: ORIGIN, avatarPath: PATH, ...(avatarVersion ? { avatarVersion } : {}) },
+      { fetchPicture, ...(now ? { now } : {}) },
+    );
+
+  it("fetches nothing while the version is unchanged, and replaces the copy under the same key when it changes", async () => {
+    const first = countingFetch(png);
+    await ask(V1, first.fetchPicture);
+    expect(readA2aSharedAvatarVersion(key())).toBe(V1);
+    await ask(V1, first.fetchPicture);
+    await ask(V1, first.fetchPicture);
+    expect(first.calls, "an unchanged version fetched the picture again").toHaveLength(1);
+
+    const second = countingFetch(other);
+    const replaced = await ask(V2, second.fetchPicture);
+    expect(second.calls).toHaveLength(1);
+    expect(second.calls[0]?.url).toBe(`${ORIGIN}${PATH}`);
+    expect(replaced).toMatch(new RegExp(`^/__avatars__/shared/${key()}\\?v=`));
+    expect(fs.readFileSync(findA2aSharedAvatar(key())!.filePath)).toEqual(OTHER_PNG);
+    expect(readA2aSharedAvatarVersion(key())).toBe(V2);
+
+    // And the new version is now the one that costs nothing.
+    await ask(V2, second.fetchPicture);
+    expect(second.calls).toHaveLength(1);
+  });
+
+  it("fetches a copy kept before versions once when the sender names one, and an older peer's copy never", async () => {
+    await writeA2aSharedAvatar({ key: key(), bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] });
+    const fetch = countingFetch(other);
+    await ask(undefined, fetch.fetchPicture);
+    expect(fetch.calls, "a peer naming no version made us fetch").toHaveLength(0);
+
+    await ask(V1, fetch.fetchPicture);
+    await ask(V1, fetch.fetchPicture);
+    expect(fetch.calls).toHaveLength(1);
+    expect(readA2aSharedAvatarVersion(key())).toBe(V1);
+  });
+
+  it("keeps the old face while a new version fails, and does not retry it on every message", async () => {
+    let now = 1_000_000;
+    const first = countingFetch(png);
+    const kept = await ask(V1, first.fetchPicture, () => now);
+    const failing = countingFetch(() => ({ ok: false, reason: "unreachable", detail: "HTTP 404" }));
+    expect(await ask(V2, failing.fetchPicture, () => now)).toBe(kept);
+    expect(await ask(V2, failing.fetchPicture, () => now)).toBe(kept);
+    expect(failing.calls, "a failed new version was retried per message").toHaveLength(1);
+    expect(readA2aSharedAvatarVersion(key())).toBe(V1);
+
+    now += 60 * 60 * 1000 + 1;
+    await ask(V2, failing.fetchPicture, () => now);
+    expect(failing.calls).toHaveLength(2);
+  });
+});
+
+describe("an imported agent's changed picture", () => {
+  const LOCAL = "rae-imported";
+  const TOKEN = "share-token-0123456789abcdefghij";
+  const V1 = "version-one-0123456789";
+  const V2 = "version-two-0123456789";
+  const publication = {
+    publicationId: "pub-1",
+    hostPeerId: "peer-host",
+    hostAgentId: "researcher",
+    cardUrl: `${ORIGIN}/__a2a__/agents/researcher`,
+    shareToken: TOKEN,
+  } as unknown as A2aPublishedAgent;
+
+  it("keeps the card's copy while a reply names its version or none, and fetches the card's picture once for a new one", async () => {
+    await writeA2aSharedAvatar({ key: LOCAL, bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0], version: V1 });
+    const fetch = countingFetch(png);
+    const kept = await resolveA2aImportedAgentAvatar(
+      { localAgentId: LOCAL, publication, avatarVersion: V1 },
+      { fetchPicture: fetch.fetchPicture },
+    );
+    expect(kept).toMatch(new RegExp(`^/__avatars__/shared/${LOCAL}\\?v=`));
+    await resolveA2aImportedAgentAvatar({ localAgentId: LOCAL, publication }, { fetchPicture: fetch.fetchPicture });
+    expect(fetch.calls, "an unchanged or unnamed version fetched").toHaveLength(0);
+
+    await resolveA2aImportedAgentAvatar(
+      { localAgentId: LOCAL, publication, avatarVersion: V2 },
+      { fetchPicture: fetch.fetchPicture },
+    );
+    expect(fetch.calls).toHaveLength(1);
+    // The share card's own picture address on the approved origin, never a path the reply named.
+    expect(fetch.calls[0]?.url).toBe(`${ORIGIN}/__a2a__/share/${TOKEN}/picture`);
+    expect(fetch.calls[0]?.destination).toEqual({ origin: ORIGIN, personApprovedOrigin: true });
+    expect(readA2aSharedAvatarVersion(LOCAL)).toBe(V2);
+
+    await resolveA2aImportedAgentAvatar(
+      { localAgentId: LOCAL, publication, avatarVersion: V2 },
+      { fetchPicture: fetch.fetchPicture },
+    );
+    expect(fetch.calls).toHaveLength(1);
+  });
+
+  it("answers the stored copy and fetches nothing when there is no share token to ask with", async () => {
+    await writeA2aSharedAvatar({ key: LOCAL, bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0], version: V1 });
+    const fetch = countingFetch(png);
+    const answer = await resolveA2aImportedAgentAvatar(
+      { localAgentId: LOCAL, publication: { ...publication, shareToken: undefined }, avatarVersion: V2 },
+      { fetchPicture: fetch.fetchPicture },
+    );
+    expect(answer).toMatch(new RegExp(`^/__avatars__/shared/${LOCAL}\\?v=`));
+    expect(fetch.calls).toHaveLength(0);
   });
 });
 

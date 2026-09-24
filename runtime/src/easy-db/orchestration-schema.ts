@@ -1569,6 +1569,14 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // and read only from the card.
   migrateAddColumn(db, "contacts", "agentNotes", "TEXT");
   migrateAddColumn(db, "contacts", "timezone", "TEXT");
+  // When the contact was last heard from: a message from them reached an agent
+  // here (the A2A and public-link ingress, a harness over MCP, an inbound
+  // channel message). ISO 8601, written through the one throttled writer
+  // (`touchContactLastSeen`: at most once a minute per contact, and only when
+  // the read the ingress already makes says it is stale), null for a contact
+  // nobody has heard from. Indexed with the list for the "last seen" sort.
+  migrateAddColumn(db, "contacts", "lastSeenAt", "TEXT");
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_contacts_list_last_seen ON contacts(listId, lastSeenAt)`);
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

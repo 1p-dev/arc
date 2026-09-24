@@ -15,6 +15,9 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // The key only, to a chat's own subscribers; what changed is
   // `session.participants.get`, which asks the write scope on its own.
   "session.participants.changed": [READ_SCOPE],
+  // Contact ids only; what they are now is `contacts.list`, which asks the
+  // write scope, so a connection that cannot read contacts is not told.
+  "contacts.changed": [WRITE_SCOPE],
   "session.tool": [READ_SCOPE],
   "system.resources.pressure": [READ_SCOPE],
   "system.resources.posture": [READ_SCOPE],

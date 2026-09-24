@@ -90,6 +90,11 @@ export type A2aFetchedProfile = {
   card: A2aShareCardBody;
   /** Present only when the card said there is one and the bytes passed the sniff. */
   picture?: { bytes: Buffer; type: A2aSharedAvatarType };
+  /**
+   * The card named the version the caller already holds, so no picture was
+   * fetched: the kept copy is still the one the other side shows.
+   */
+  pictureUnchanged?: true;
 };
 
 export type A2aProfileFetchResult =
@@ -164,7 +169,15 @@ export async function fetchA2aShareProfile(
    * preview is reachable by any gateway connection, and a refresh runs for a
    * publication a pairing approved. See `A2aOutboundDestination`.
    */
-  options: { personApprovedOrigin: boolean },
+  options: {
+    personApprovedOrigin: boolean;
+    /**
+     * The version of the copy the caller keeps (`avatar-store.ts`). When the
+     * card names the same one, the picture is not fetched: a refresh costs one
+     * small request while the picture is unchanged.
+     */
+    knownPictureVersion?: string | null;
+  },
 ): Promise<A2aProfileFetchResult> {
   const destination: A2aOutboundDestination = {
     origin: target.origin,
@@ -190,6 +203,9 @@ export async function fetchA2aShareProfile(
   }
   if (!parsed.picture) {
     return { ok: true, profile: { card: parsed } };
+  }
+  if (options.knownPictureVersion && parsed.pictureVersion === options.knownPictureVersion) {
+    return { ok: true, profile: { card: parsed, pictureUnchanged: true } };
   }
   const picture = await fetchA2aPicture({ url: a2aSharePictureUrl(target), destination });
   if (!picture.ok) {

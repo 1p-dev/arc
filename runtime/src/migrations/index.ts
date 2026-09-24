@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { easyMigrationMarkerKey } from "./marker-key.js";
 import { EASY_MIGRATIONS } from "./registry.js";
 import type {
   EasyMigration,
@@ -24,18 +25,9 @@ export { EASY_MIGRATIONS } from "./registry.js";
 
 const log = createSubsystemLogger("easy-migrations");
 
-/**
- * Every marker this runner writes carries this prefix, in `easy_meta` and
- * nowhere else. The prefix is what makes a marker attributable: a key without it
- * belongs to some other mechanism (a schema version, a sweep cursor), and a key
- * with it was written here.
- */
-export const EASY_MIGRATION_MARKER_PREFIX = "easy_migration:";
-
-/** `easy_meta` key for one migration's marker. */
-export function easyMigrationMarkerKey(id: string): string {
-  return `${EASY_MIGRATION_MARKER_PREFIX}${id}`;
-}
+// The marker's name lives beside the runner, so a migration can read another's
+// marker without importing the runner (`marker-key.ts`).
+export { EASY_MIGRATION_MARKER_PREFIX, easyMigrationMarkerKey } from "./marker-key.js";
 
 const MIGRATION_ID_PATTERN = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -136,6 +128,26 @@ function runOne(
     }
     logger.info(`${migration.id}: nothing to convert; marked without running`);
     return { ...base, outcome: "adopted", verified: true };
+  }
+
+  // Not in the target shape, and the migration may say it has to wait: nothing
+  // runs, nothing is marked, and the next boot asks again. A deferral that
+  // throws is a failure like any other, so a broken check never runs `run`.
+  if (migration.deferral) {
+    let waiting: string | undefined;
+    try {
+      waiting = migration.deferral(context);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn(
+        `${migration.id}: its deferral check threw, so it did not run; it retries on the next boot: ${message}`,
+      );
+      return { ...base, outcome: "failed", verified: satisfiedBefore, error: message };
+    }
+    if (waiting) {
+      logger.info(`${migration.id}: deferred to a later boot: ${waiting}`);
+      return { ...base, outcome: "deferred", verified: satisfiedBefore, deferredBecause: waiting };
+    }
   }
 
   // The marker is written as the last statement of the migration's own

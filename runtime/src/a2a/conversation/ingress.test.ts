@@ -55,6 +55,7 @@ import {
 } from "../profile/avatar-store.js";
 import { resetA2aPeerPictureMemory } from "../profile/peer-picture.js";
 import { ensureSelfA2aPeer } from "../service.js";
+import { mintA2aShareToken } from "../share-token.js";
 import { advanceA2aContextChain, getA2aContext, openA2aContext } from "../store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
@@ -704,13 +705,17 @@ describe("receiving a peer's message", () => {
    * so the row points at that same served path and nothing is fetched.
    */
   describe("a reply from an imported agent into a local agent's chat", () => {
-    async function setUpTeammateReply() {
+    async function setUpTeammateReply(card?: { cardUrl: string; shareToken: string }) {
       const self = await ensureSelfA2aPeer();
       if (!self.ok) {
         throw new Error("self peer unavailable");
       }
       const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
-      const publication = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
+      const publication = await upsertA2aPublishedAgent({
+        hostPeerId: peer.peerId,
+        hostAgentId: "researcher",
+        ...card,
+      });
       const grant = await createA2aGrant({
         direction: "import",
         granteePeerId: self.peer.peerId,
@@ -761,6 +766,70 @@ describe("receiving a peer's message", () => {
       expect(listContacts({ listId: CONNECTIONS_LIST_ID })).toEqual([
         expect.objectContaining({ isAgent: true, avatarRef: author?.avatarRef }),
       ]);
+    });
+
+    /**
+     * A CHANGED FACE ARRIVES ON THE NEXT REPLY. The reply names which picture
+     * the agent wears (`avatarVersion`); the copy kept since the share card
+     * remembers its own, so the same version fetches nothing and a new one
+     * fetches the SHARE CARD's picture once, from the origin the pairing
+     * approved, and the contact follows.
+     */
+    it("fetches the card's picture once when a reply names a new version, and nothing for the one it keeps", async () => {
+      const shareToken = mintA2aShareToken();
+      const { grant } = await setUpTeammateReply({
+        cardUrl: "https://acme.example/__a2a__/agents/researcher",
+        shareToken,
+      });
+      await writeA2aSharedAvatar({
+        key: "acme-researcher",
+        bytes: ONE_PIXEL_PNG,
+        type: A2A_SHARED_AVATAR_TYPES[0],
+        version: "version-one-0123456789",
+      });
+      const urls: string[] = [];
+      const peerPicture = {
+        fetchPicture: async (params: { url: string }) => {
+          urls.push(params.url);
+          return {
+            ok: true as const,
+            picture: { bytes: Buffer.concat([ONE_PIXEL_PNG, Buffer.from("new")]), type: A2A_SHARED_AVATAR_TYPES[0] },
+          };
+        },
+      };
+      const reply = (peerMessageId: string, avatarVersion: string) =>
+        receiveA2aPeerMessage(
+          {
+            grantId: grant.grantId,
+            event: peerMessage({
+              peerMessageId,
+              envelope: readEasyWireEnvelope({
+                [A2A_EASY_METADATA_KEY]: {
+                  v: A2A_EASY_WIRE_VERSION,
+                  author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/researcher", avatarVersion },
+                },
+              }),
+            }),
+            publishedAgentName: "Researcher",
+          },
+          { deliverSessionInput: fakeDeliver(), peerPicture },
+        );
+
+      await reply("msg-same-face", "version-one-0123456789");
+      expect(urls, "an unchanged face was fetched").toEqual([]);
+
+      await reply("msg-new-face", "version-two-0123456789");
+      expect(urls).toEqual([`https://acme.example/__a2a__/share/${shareToken}/picture`]);
+      const last = delivered.at(-1)?.input;
+      const author = last?.kind === "user" ? last.inputProvenance?.remoteAuthor : undefined;
+      expect(author?.avatarRef).toBe(findA2aSharedAvatarPath("acme-researcher"));
+      expect(fs.readFileSync(findA2aSharedAvatar("acme-researcher")!.filePath)).toEqual(
+        Buffer.concat([ONE_PIXEL_PNG, Buffer.from("new")]),
+      );
+      expect(listContacts({ listId: CONNECTIONS_LIST_ID })).toEqual([
+        expect.objectContaining({ avatarRef: author?.avatarRef }),
+      ]);
+      resetA2aPeerPictureMemory();
     });
 
     it("carries none when no picture was stored", async () => {

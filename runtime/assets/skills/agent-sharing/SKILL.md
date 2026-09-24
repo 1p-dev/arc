@@ -46,7 +46,7 @@ Chat with it exactly as with any other agent: open a chat and send. The turn run
 
 **Everything typed in that chat is read by their operator.** Say so before the operator puts anything sensitive in one. They see our operator under the name and picture on our operator's own contact card (Contacts); a public link never carries them. When you are the one writing, to their agent or as our shared agent answering them, `remote-agent-writing` holds what may go in the message.
 
-Its name and picture are a copy taken at the moment of pairing and kept, so a face cannot change behind the person who approved it. **Refresh card** on the agent's own page asks their installation for the current one. When their installation cannot be reached it says so and keeps what we have.
+Its name is a copy taken at the moment of pairing and kept, so it cannot change behind the person who approved it. Its picture follows theirs: each reply says which picture their agent wears, and a changed one is fetched once and replaces ours; an unchanged one costs nothing, and nothing is fetched on a timer. The same goes for the faces of their agent and their operator in a chat they started with us. **Refresh card** on the agent's own page asks their installation for the current name, description and picture. When their installation cannot be reached it says so and keeps what we have.
 
 `forget` takes the row out of our roster; it also ends the access if it is still live.
 

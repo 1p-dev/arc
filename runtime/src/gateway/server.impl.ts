@@ -197,6 +197,7 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
+import { wireContactsChangedEvents } from "./server/contacts-events.js";
 import {
   getHealthCache,
   getHealthVersion,
@@ -1674,6 +1675,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
       });
 
+  // Which contacts changed: ids only, to the operator's pages (see the module).
+  const contactsUnsub = minimalTestGateway
+    ? null
+    : wireContactsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
+
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
@@ -2391,6 +2397,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }
       skillsChangeUnsub();
       participantsUnsub?.();
+      contactsUnsub?.();
       projectsChangeUnsub();
       uiPrefsChangeUnsub();
       authRateLimiter?.dispose();

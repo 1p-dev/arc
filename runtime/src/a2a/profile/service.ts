@@ -15,6 +15,14 @@
  * calls. It is exposed rather than wired to an RPC here on purpose: 04 owns the
  * button, the RPC and what the page does while it spins.
  *
+ * A CHANGED PICTURE, AND ONLY A CHANGED ONE. The card names its picture's
+ * version (`picture-version.ts`) and the kept copy remembers the version it
+ * was (`avatar-store.ts`), so a refresh fetches the picture only when the two
+ * differ, and a new picture replaces the copy under the same key. The next
+ * exchange does the same for the picture alone: a reply names the agent's
+ * picture version, and a different one is fetched once
+ * (`peer-picture.ts`, `resolveA2aImportedAgentAvatar`).
+ *
  * THE LOCAL COPY IS KEYED BY WHAT IT BELONGS TO. Before there is a pairing
  * there is no local agent id, and the person still has to see the face, so a
  * preview writes under a key derived from the share token's fingerprint and is
@@ -33,8 +41,10 @@ import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../store/publicat
 import type { A2aPublishedAgent } from "../store/types.js";
 import {
   a2aSharedAvatarPath,
+  findA2aSharedAvatar,
   pendingA2aSharedAvatarKey,
   pruneA2aSharedAvatarPreviews,
+  readA2aSharedAvatarVersion,
   removeA2aSharedAvatar,
   writeA2aSharedAvatar,
   type A2aSharedAvatarType,
@@ -118,9 +128,9 @@ export type A2aProfileRefreshResult =
        * the words have to land before the registration and the picture cannot
        * -- there is no local agent id until the registration mints one. So a
        * caller with no `avatarKey` gets the bytes back and stores them itself
-       * once it has the key.
+       * once it has the key, with the version the card named.
        */
-      picture?: { bytes: Buffer; type: A2aSharedAvatarType };
+      picture?: { bytes: Buffer; type: A2aSharedAvatarType; version?: string };
     }
   | { ok: false; reason: "not_imported" | "unknown_publication" | "no_share_token" };
 
@@ -196,9 +206,12 @@ async function refreshProfileOnto(params: {
   // it. So a literal loopback or private address is reachable here, which is
   // what lets two instances on one box refresh each other's cards. A stored
   // NAME that has since moved to a private address is still refused.
+  // The version of the copy already kept, so an unchanged picture is not fetched.
+  const knownPictureVersion =
+    params.avatarKey && findA2aSharedAvatar(params.avatarKey) ? readA2aSharedAvatarVersion(params.avatarKey) : null;
   const fetched = await fetchA2aShareProfile(
     { origin, shareToken: publication.shareToken },
-    { personApprovedOrigin: true },
+    { personApprovedOrigin: true, knownPictureVersion },
   );
   if (!fetched.ok) {
     return {
@@ -211,14 +224,23 @@ async function refreshProfileOnto(params: {
       },
     };
   }
-  const { card, picture } = fetched.profile;
+  const { card, picture, pictureUnchanged } = fetched.profile;
   const stored =
     picture && params.avatarKey
-      ? await writeA2aSharedAvatar({ key: params.avatarKey, bytes: picture.bytes, type: picture.type })
-      : null;
-  if (!picture && params.avatarKey) {
+      ? await writeA2aSharedAvatar({
+          key: params.avatarKey,
+          bytes: picture.bytes,
+          type: picture.type,
+          ...(card.pictureVersion ? { version: card.pictureVersion } : {}),
+        })
+      : pictureUnchanged && params.avatarKey
+        ? findA2aSharedAvatar(params.avatarKey)
+        : null;
+  if (!card.picture && params.avatarKey) {
     // The other side took its picture down. Ours goes with it rather than
-    // sitting there as a face its operator has withdrawn.
+    // sitting there as a face its operator has withdrawn. Only when the CARD
+    // says so: a picture that failed to arrive keeps the one already here,
+    // like any other failed refresh.
     await removeA2aSharedAvatar(params.avatarKey);
   }
   const updated = await upsertA2aPublishedAgent({
@@ -232,7 +254,9 @@ async function refreshProfileOnto(params: {
   return {
     ok: true,
     publication: updated,
-    ...(picture && !params.avatarKey ? { picture } : {}),
+    ...(picture && !params.avatarKey
+      ? { picture: { ...picture, ...(card.pictureVersion ? { version: card.pictureVersion } : {}) } }
+      : {}),
     card: {
       displayName: card.displayName,
       ...(card.description ? { description: card.description } : {}),

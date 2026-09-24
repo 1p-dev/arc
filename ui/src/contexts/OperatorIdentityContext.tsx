@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { onContactsChanged } from "@/gateway/contactsApi";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { resolveAvatarRef } from "@/lib/agentAvatar";
 import { gravatarUrl, isEmailLike } from "@/lib/gravatar";
@@ -14,8 +15,11 @@ import { isLocalAvatarRef } from "@/lib/localAvatarRef";
  * card and Admin > User all read this, never Branding, which held these fields
  * until 2026-09-23 (operator ruling). Edit them on the card, in Contacts.
  *
- * Read on connect and again whenever `notifyOperatorCardChanged()` is called
- * (the Contacts page calls it after saving the card or its picture).
+ * Read on connect, again whenever `notifyOperatorCardChanged()` is called
+ * (the Contacts page calls it after saving the card or its picture), and again
+ * when the runtime says the card changed (`contacts.changed` naming it: an
+ * agent, another tab or the migration wrote it). A change to any other
+ * contact costs nothing here.
  */
 
 /** The runtime's `OperatorIdentity` as it crosses the wire. */
@@ -104,6 +108,18 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
     window.addEventListener(CHANGED_EVENT, onChanged);
     return () => window.removeEventListener(CHANGED_EVENT, onChanged);
   }, [read, status]);
+
+  // The card's id as last read; before the first read, any change may be it.
+  const cardIdRef = useRef<string | undefined>(undefined);
+  cardIdRef.current = wire?.contactId;
+  useEffect(
+    () =>
+      onContactsChanged(gateway, (ids) => {
+        const cardId = cardIdRef.current;
+        if (!cardId || ids.has(cardId)) void read();
+      }),
+    [gateway, read],
+  );
 
   const displayName = wire?.displayName?.trim() || FALLBACK_NAME;
 
