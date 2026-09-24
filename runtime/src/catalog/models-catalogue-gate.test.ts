@@ -164,7 +164,7 @@ describe("the gate against a published per-provider catalogue", () => {
     const index = JSON.parse(fs.readFileSync(path.join(previous, "index.json"), "utf8")) as {
       providers: Array<{ url: string }>;
     };
-    const victim = path.join(previous, index.providers[0]!.url);
+    const victim = path.join(previous, index.providers[0].url);
     fs.writeFileSync(victim, `${fs.readFileSync(victim, "utf8")} `);
     const dir = copySources();
     bumpRevision(dir);

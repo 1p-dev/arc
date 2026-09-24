@@ -102,7 +102,7 @@ writeFileSync(join(siteDir, "models.json"), legacyBytes);
 writeFileSync(join(siteDir, "models.json.sig"), legacySignature);
 writeFileSync(join(siteDir, ".nojekyll"), "");
 
-const count = sources.reduce((n, file) => n + file.models.length, 0);
+const count = Number(sources.reduce((n, file) => n + file.models.length, 0));
 const rows = published.providers
   .map((provider) => `<li><a href="models/${provider.url}"><code>${provider.url}</code></a></li>`)
   .join("\n");
@@ -115,7 +115,7 @@ writeFileSync(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem}code{font-size:.95em}</style>
 <h1>Easy model catalogue</h1>
-<p>Revision ${index.revision}: ${count} models across ${published.providers.length} providers.</p>
+<p>Revision ${String(index.revision)}: ${count} models across ${published.providers.length} providers.</p>
 <ul>
 <li><a href="models/index.json"><code>models/index.json</code></a>: the index, naming each provider file by its hash</li>
 <li><a href="models/index.json.sig"><code>models/index.json.sig</code></a>: Ed25519 signature over the exact bytes of <code>models/index.json</code>, base64</li>
@@ -126,6 +126,6 @@ ${rows}
 `,
 );
 console.log(
-  `signed revision ${index.revision}: models/index.json (${published.indexBytes.length} bytes) and ` +
+  `signed revision ${String(index.revision)}: models/index.json (${published.indexBytes.length} bytes) and ` +
     `${published.providers.length} provider files, ${count} models, plus models.json, into ${siteDir}`,
 );

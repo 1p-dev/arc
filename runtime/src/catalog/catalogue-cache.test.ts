@@ -114,7 +114,7 @@ describe("the startup confirm", () => {
 
     expect(result).toEqual({ outcome: "cache", revision: bundledCatalogue().revision + 1 });
     expect(currentCatalogue().origin).toBe("cache");
-    expect(isCuratedModel(provider!, id!)).toBe(false);
+    expect(isCuratedModel(provider, id)).toBe(false);
   });
 
   it("refuses a cache one revision behind the build and accepts one ahead", () => {
@@ -145,7 +145,7 @@ describe("the startup confirm", () => {
     const dir = tempDir("catalogue-cache-");
     const published = publish(sourcesAt(bundledCatalogue().revision + 1), keys.privateKey);
     writeDownloaded(dir, published);
-    const victim = path.join(dir, catalogueCacheProviderFile(published.providers[0]!.id));
+    const victim = path.join(dir, catalogueCacheProviderFile(published.providers[0].id));
     fs.writeFileSync(victim, fs.readFileSync(victim, "utf8").replace('"name"', '"name" '));
 
     const result = confirmCatalogueCache({ dir, publicKey: keys.publicKey });
@@ -210,7 +210,7 @@ describe("the startup confirm", () => {
   it("keeps the rows an older runtime understands from a newer signed cache", () => {
     const keys = keyPair();
     const newer = sourcesAt(bundledCatalogue().revision + 1);
-    const provider = newer.index.providers[0]!;
+    const provider = newer.index.providers[0];
     const file = newer.files.get(provider) as { models: Array<Record<string, unknown>> };
     const future = { ...file.models.find((row) => row.recommended !== true)!, id: "future-row" };
     newer.files.set(provider, {
@@ -283,7 +283,7 @@ describe("the cache writer", () => {
       snapshot: snapshot.value,
       signature: published.signature,
       etag: '"etag-2"',
-      changedProviders: new Set([changedProvider!]),
+      changedProviders: new Set([changedProvider]),
       previousProviders: first.providers.map((entry) => entry.id),
     });
 
