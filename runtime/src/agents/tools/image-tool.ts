@@ -7,7 +7,6 @@ import { buildProviderRegistry } from "../../media-understanding/runner.js";
 import { loadWebMedia } from "../../media/web-media.js";
 import type { MediaUnderstandingProvider } from "../../plugin-sdk/media-understanding.js";
 import { resolveUserPath } from "../../utils.js";
-import { isMinimaxVlmProvider, MINIMAX_VLM_MODEL_ID } from "../minimax-vlm.js";
 import {
   coerceImageAssistantText,
   coerceImageModelConfig,
@@ -121,9 +120,6 @@ export function resolveImageModelConfigForTool(params: {
   const primaryCandidates = (() => {
     if (!primary) {
       return [];
-    }
-    if (isMinimaxVlmProvider(primary.provider)) {
-      return [`${primary.provider}/${MINIMAX_VLM_MODEL_ID}`];
     }
     if (providerVisionFromConfig) {
       return [providerVisionFromConfig];

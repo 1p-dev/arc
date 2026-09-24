@@ -34,9 +34,13 @@
     // Price, <=512k input: $0.30 input, $1.20 output, $0.06 cache read; above 512k input $0.60 / $2.40 / $0.12. Cache
     // writes cost nothing: passive caching has "No additional charge for cache writes", and explicit cache_control
     // covers only the M2.x series (https://platform.minimax.io/docs/api-reference/text-prompt-caching).
+    // Image description: M3 takes images on this endpoint (the "Image Understanding" example, model MiniMax-M3,
+    // https://platform.minimax.io/docs/api-reference/text-chat-anthropic), so it describes images for MiniMax in place
+    // of the separate MiniMax-VL-01 image endpoint ({f3e} ruling X4).
     {
       "id": "MiniMax-M3",
       "name": "MiniMax M3",
+      "defaultFor": ["image-description"],
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -125,6 +129,11 @@
     // current same-tier model: same input and output price, and the same "Significantly faster inference".
     "MiniMax-M2.5-highspeed": "MiniMax-M2.7-highspeed",
     "MiniMax-M2.1-highspeed": "MiniMax-M2.7-highspeed",
+    // MiniMax-VL-01 is not served on this endpoint: its supported models are the M3 and M2.x rows
+    // (https://platform.minimax.io/docs/api-reference/text-anthropic-api, "Supported Models"). It was the model of
+    // MiniMax's separate image endpoint (API-vlm), which Easy no longer calls, so an image model pinned to it now
+    // describes images with M3.
+    "MiniMax-VL-01": "MiniMax-M3",
   },
   "removed": [],
   "disabled": [],

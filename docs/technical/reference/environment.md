@@ -264,7 +264,6 @@ Runtime behaviour that is not expressed in the config document. Most of these ex
 | `LARGE_UPLOAD_THRESHOLD_BYTES` |  | Size above which an upload is tracked as a large upload. | the built-in threshold | `runtime/src/workspaces/large-upload-tracker.ts` |
 | `LINES` |  |  |  | `runtime/src/node_modules/.cache/jiti/dist-terminal.69b6a49a.cjs` |
 | `LLAMA_BASE_URL` |  |  |  | `runtime/src/node_modules/.cache/jiti/llama-provider.b2508c88.cjs` |
-| `MINIMAX_API_HOST` |  | Regional API host for the `minimax` provider. | the provider default | `runtime/src/agents/minimax-vlm.ts` |
 | `MOSH_CONNECTION` |  |  |  | `runtime/src/node_modules/.cache/jiti/utils-clipboard.c6762fb7.cjs` |
 | `OPENAI_TTS_BASE_URL` |  | Base URL for an OpenAI-compatible speech endpoint. | the provider default | `runtime/src/node_modules/.cache/jiti/dist-pi-embedded-DUcQNGtQ.1273dc36.cjs` |
 | `OPENCLAW_ALLOW_CRITICAL_PLUGIN_FAILURE` |  | Continue booting when a plugin marked critical fails to load. | boot stops | `runtime/src/plugins/loader.ts` |

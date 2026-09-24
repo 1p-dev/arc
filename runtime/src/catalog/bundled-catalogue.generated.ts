@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 123,
+  "revision": 124,
   "news": null,
   "newsHistory": [
     {
@@ -151,13 +151,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "minimax",
-      "sha256": "fb6787518b269d2b13bd5cafc1f8b3aeef0d02f1ee10fd5fd1ea755307087ff0",
-      "url": "minimax.fb6787518b269d2b.json"
+      "sha256": "f599f3ce0993bba3b85b8c5b7ea6e2303a4ab67d341a087d47a9bc501155dd6d",
+      "url": "minimax.f599f3ce0993bba3.json"
     },
     {
       "id": "minimax-portal",
-      "sha256": "dd510e7b139a174260574d3dbfe7dac0dbf7e1df5ecc306ed12ac8593fd5a14f",
-      "url": "minimax-portal.dd510e7b139a1742.json"
+      "sha256": "4c8ce0ba96ee03ab5ef5e41d53ac2caf9e240ec202346e38f12a93531601ac3f",
+      "url": "minimax-portal.4c8ce0ba96ee03ab.json"
     },
     {
       "id": "qianfan-token-plan",
@@ -6365,6 +6365,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "MiniMax-M3",
       "name": "MiniMax M3",
+      "defaultFor": [
+        "image-description"
+      ],
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -6478,7 +6481,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "MiniMax-M2.1": "MiniMax-M3",
     "MiniMax-M2": "MiniMax-M3",
     "MiniMax-M2.5-highspeed": "MiniMax-M2.7-highspeed",
-    "MiniMax-M2.1-highspeed": "MiniMax-M2.7-highspeed"
+    "MiniMax-M2.1-highspeed": "MiniMax-M2.7-highspeed",
+    "MiniMax-VL-01": "MiniMax-M3"
   },
   "removed": [],
   "disabled": []
@@ -6493,6 +6497,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "MiniMax-M3",
       "name": "MiniMax M3 (Token Plan)",
+      "defaultFor": [
+        "image-description"
+      ],
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -6571,7 +6578,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "MiniMax-M2.1": "MiniMax-M3",
     "MiniMax-M2": "MiniMax-M3",
     "MiniMax-M2.5-highspeed": "MiniMax-M2.7",
-    "MiniMax-M2.1-highspeed": "MiniMax-M2.7"
+    "MiniMax-M2.1-highspeed": "MiniMax-M2.7",
+    "MiniMax-VL-01": "MiniMax-M3"
   },
   "removed": [],
   "disabled": []

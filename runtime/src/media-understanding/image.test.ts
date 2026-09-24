@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 
 const hoisted = vi.hoisted(() => ({
   completeMock: vi.fn(),
-  minimaxUnderstandImageMock: vi.fn(),
   ensureEasyModelsJsonMock: vi.fn(async () => {}),
   getApiKeyForModelMock: vi.fn(async () => ({
     apiKey: "oauth-test", // pragma: allowlist secret
@@ -20,7 +20,6 @@ const hoisted = vi.hoisted(() => ({
 }));
 const {
   completeMock,
-  minimaxUnderstandImageMock,
   ensureEasyModelsJsonMock,
   getApiKeyForModelMock,
   resolveApiKeyForProviderMock,
@@ -34,13 +33,6 @@ vi.mock("../agents/pi-api-registry.js", () => {
     complete: completeMock,
   };
 });
-
-vi.mock("../agents/minimax-vlm.js", () => ({
-  isMinimaxVlmProvider: (provider: string) => provider === "minimax" || provider === "minimax-portal",
-  isMinimaxVlmModel: (provider: string, modelId: string) =>
-    (provider === "minimax" || provider === "minimax-portal") && modelId === "MiniMax-VL-01",
-  minimaxUnderstandImage: minimaxUnderstandImageMock,
-}));
 
 vi.mock("../agents/models-config.js", () => ({
   ensureEasyModelsJson: ensureEasyModelsJsonMock,
@@ -69,12 +61,6 @@ describe("describeImageWithModel", () => {
         complete: completeMock,
       };
     });
-    vi.doMock("../agents/minimax-vlm.js", () => ({
-      isMinimaxVlmProvider: (provider: string) => provider === "minimax" || provider === "minimax-portal",
-      isMinimaxVlmModel: (provider: string, modelId: string) =>
-        (provider === "minimax" || provider === "minimax-portal") && modelId === "MiniMax-VL-01",
-      minimaxUnderstandImage: minimaxUnderstandImageMock,
-    }));
     vi.doMock("../agents/models-config.js", () => ({
       ensureEasyModelsJson: ensureEasyModelsJsonMock,
     }));
@@ -91,71 +77,35 @@ describe("describeImageWithModel", () => {
     }));
     ({ describeImageWithModel } = await import("./image.js"));
     vi.clearAllMocks();
-    minimaxUnderstandImageMock.mockResolvedValue("portal ok");
-    discoverModelsMock.mockReturnValue({
-      find: vi.fn(() => ({
-        provider: "minimax-portal",
-        id: "MiniMax-VL-01",
-        input: ["text", "image"],
-        baseUrl: "https://api.minimax.io/anthropic",
-      })),
-    });
   });
 
-  it("routes minimax-portal image models through the MiniMax VLM endpoint", async () => {
-    const result = await describeImageWithModel({
-      cfg: {},
-      agentDir: "/tmp/openclaw-agent",
-      provider: "minimax-portal",
-      model: "MiniMax-VL-01",
-      buffer: Buffer.from("png-bytes"),
-      fileName: "image.png",
-      mime: "image/png",
-      prompt: "Describe the image.",
-      timeoutMs: 1000,
-    });
-
-    expect(result).toEqual({
-      text: "portal ok",
-      model: "MiniMax-VL-01",
-    });
-    expect(ensureEasyModelsJsonMock).toHaveBeenCalled();
-    expect(getApiKeyForModelMock).toHaveBeenCalled();
-    expect(requireApiKeyMock).toHaveBeenCalled();
-    expect(setRuntimeApiKeyMock).toHaveBeenCalledWith("minimax-portal", "oauth-test");
-    expect(minimaxUnderstandImageMock).toHaveBeenCalledWith({
-      apiKey: "oauth-test", // pragma: allowlist secret
-      prompt: "Describe the image.",
-      imageDataUrl: `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`,
-      modelBaseUrl: "https://api.minimax.io/anthropic",
-    });
-    expect(completeMock).not.toHaveBeenCalled();
-  });
-
-  it("uses generic completion for non-canonical minimax-portal image models", async () => {
+  it("describes a MiniMax image with MiniMax's own image model, through the generic completion", async () => {
+    const image = realCatalogue.where("the MiniMax Token Plan's image-description default", (row) =>
+      Boolean(row.provider === "minimax-portal" && row.defaultFor?.includes("image-description")),
+    );
     discoverModelsMock.mockReturnValue({
       find: vi.fn(() => ({
-        provider: "minimax-portal",
-        id: "custom-vision",
-        input: ["text", "image"],
+        provider: image.provider,
+        id: image.id,
+        input: image.row.input,
         baseUrl: "https://api.minimax.io/anthropic",
       })),
     });
     completeMock.mockResolvedValue({
       role: "assistant",
       api: "anthropic-messages",
-      provider: "minimax-portal",
-      model: "custom-vision",
+      provider: image.provider,
+      model: image.id,
       stopReason: "stop",
       timestamp: Date.now(),
-      content: [{ type: "text", text: "generic ok" }],
+      content: [{ type: "text", text: "portal ok" }],
     });
 
     const result = await describeImageWithModel({
       cfg: {},
       agentDir: "/tmp/openclaw-agent",
-      provider: "minimax-portal",
-      model: "custom-vision",
+      provider: image.provider,
+      model: image.id,
       buffer: Buffer.from("png-bytes"),
       fileName: "image.png",
       mime: "image/png",
@@ -163,12 +113,10 @@ describe("describeImageWithModel", () => {
       timeoutMs: 1000,
     });
 
-    expect(result).toEqual({
-      text: "generic ok",
-      model: "custom-vision",
-    });
+    expect(result).toEqual({ text: "portal ok", model: image.id });
+    expect(ensureEasyModelsJsonMock).toHaveBeenCalled();
+    expect(setRuntimeApiKeyMock).toHaveBeenCalledWith(image.provider, "oauth-test");
     expect(completeMock).toHaveBeenCalledOnce();
-    expect(minimaxUnderstandImageMock).not.toHaveBeenCalled();
   });
 
   it("normalizes deprecated google flash ids before lookup and keeps profile auth selection", async () => {

@@ -1,4 +1,4 @@
-import { recommendedModelForProvider } from "../catalog/curated-models.js";
+import { curatedDefaultFor, recommendedModelForProvider } from "../catalog/curated-models.js";
 import type { MediaUnderstandingCapability } from "./types.js";
 
 const MB = 1024 * 1024;
@@ -55,13 +55,21 @@ export const DEFAULT_IMAGE_MODELS: Record<string, string> = {
   // The curated flagships, so a catalogue promotion moves image description with it.
   anthropic: recommendedModelForProvider("anthropic") ?? "claude-opus-5-5",
   google: recommendedModelForProvider("google") ?? "gemini-3.8-flash",
-  minimax: "MiniMax-VL-01",
-  "minimax-portal": "MiniMax-VL-01",
   zai: "glm-4.6v",
   // Cheapest current curated Kimi vision tier (K3 always thinks at max effort
   // -- wasteful for a short description task).
   moonshot: "kimi-k2.6",
 };
+
+/**
+ * The model that describes images for `provider` when the operator has named
+ * none: the catalogue row marked `defaultFor: ["image-description"]`, read
+ * when asked, else the table above. MiniMax's comes only from the catalogue.
+ */
+export function resolveDefaultImageModel(provider: string): string | undefined {
+  return curatedDefaultFor(provider, "image-description") ?? DEFAULT_IMAGE_MODELS[provider];
+}
+
 export const CLI_OUTPUT_MAX_BUFFER = 5 * MB;
 export const DEFAULT_MEDIA_CONCURRENCY = 2;
 

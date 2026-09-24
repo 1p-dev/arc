@@ -1,6 +1,5 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { EasyConfig } from "../../config/config.js";
-import { MINIMAX_VLM_MODEL_ID } from "../minimax-vlm.js";
 import { extractAssistantText } from "../pi-embedded-utils.js";
 import { coerceToolModelConfig, type ToolModelConfig } from "./model-config.helpers.js";
 
@@ -61,13 +60,7 @@ export function resolveProviderVisionModelFromConfig(params: { cfg?: EasyConfig;
     | { models?: Array<{ id?: string; input?: string[] }> }
     | undefined;
   const models = providerCfg?.models ?? [];
-  const preferMinimaxVl =
-    params.provider === "minimax"
-      ? models.find(
-          (m) => (m?.id ?? "").trim() === MINIMAX_VLM_MODEL_ID && Array.isArray(m?.input) && m.input.includes("image"),
-        )
-      : null;
-  const picked = preferMinimaxVl ?? models.find((m) => Boolean((m?.id ?? "").trim()) && m.input?.includes("image"));
+  const picked = models.find((m) => Boolean((m?.id ?? "").trim()) && m.input?.includes("image"));
   const id = (picked?.id ?? "").trim();
   return id ? `${params.provider}/${id}` : null;
 }

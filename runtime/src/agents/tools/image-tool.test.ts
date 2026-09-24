@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { CURATED, curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
@@ -12,7 +13,6 @@ import type {
   MediaUnderstandingProvider,
 } from "../../plugin-sdk/media-understanding.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
-import { minimaxUnderstandImage } from "../minimax-vlm.js";
 import type { SandboxFsBridge } from "../sandbox/fs-bridge.js";
 import { createHostSandboxFsBridge } from "../test-helpers/host-sandbox-fs-bridge.js";
 import { createUnsafeMountedSandbox } from "../test-helpers/unsafe-mounted-sandbox.js";
@@ -275,12 +275,31 @@ function stubOpenAiCompletionsOkFetch(text = "ok") {
   return fetch;
 }
 
+// MiniMax's rows, read from the catalogue when a test asks: its recommended
+// row, a text-only row, and the row that describes images for it.
+function minimaxRecommendedRef(): string {
+  return realCatalogue.recommended("minimax").ref;
+}
+
+function minimaxTextOnlyRow(provider: string) {
+  return realCatalogue.where(
+    `a text-only ${provider} row`,
+    (row) => row.provider === provider && !row.input.includes("image"),
+  );
+}
+
+function minimaxImageRef(provider: string): string {
+  return realCatalogue.where(`${provider}'s image-description default`, (row) =>
+    Boolean(row.provider === provider && row.defaultFor?.includes("image-description")),
+  ).ref;
+}
+
 function createMinimaxImageConfig(): EasyConfig {
   return {
     agents: {
       defaults: {
-        model: { primary: "minimax/MiniMax-M2.7" },
-        imageModel: { primary: "minimax/MiniMax-VL-01" },
+        model: { primary: minimaxRecommendedRef() },
+        imageModel: { primary: minimaxImageRef("minimax") },
       },
     },
     plugins: {
@@ -304,33 +323,45 @@ function createDefaultImageFallbackExpectation(primary: string, authedProviders:
   };
 }
 
+// A stand-in image service for the tool tests: one request per image, so a
+// test can count what the tool sent. It is not MiniMax's API; MiniMax's own
+// image model goes through the generic completion like any other.
+async function describeWithStubService(prompt: string, imageDataUrl: string): Promise<string> {
+  const res = await fetch("https://image-stub.example/describe", {
+    method: "POST",
+    body: JSON.stringify({ prompt, image_url: imageDataUrl }),
+  });
+  const json = (await res.json()) as { content?: string; base_resp?: { status_code?: number; status_msg?: string } };
+  if (json.base_resp?.status_code !== 0) {
+    throw new Error(`stub image service error (${json.base_resp?.status_code}): ${json.base_resp?.status_msg}`);
+  }
+  return json.content ?? "";
+}
+
 const minimaxProvider = {
   id: "minimax",
   capabilities: ["image"],
   describeImage: async (params: ImageDescriptionRequest) => ({
-    text: await minimaxUnderstandImage({
-      apiKey: process.env.MINIMAX_API_KEY ?? "",
-      prompt: params.prompt ?? "Describe the image.",
-      imageDataUrl: `data:${params.mime ?? "image/jpeg"};base64,${params.buffer.toString("base64")}`,
-    }),
-    model: "MiniMax-VL-01",
+    text: await describeWithStubService(
+      params.prompt ?? "Describe the image.",
+      `data:${params.mime ?? "image/jpeg"};base64,${params.buffer.toString("base64")}`,
+    ),
+    model: params.model,
   }),
   describeImages: async (params: ImagesDescriptionRequest) => {
     const parts: string[] = [];
     for (const [index, image] of params.images.entries()) {
-      const text = await minimaxUnderstandImage({
-        apiKey: process.env.MINIMAX_API_KEY ?? "",
-        prompt:
-          params.images.length > 1
-            ? `${params.prompt ?? "Describe the image."}\n\nDescribe image ${index + 1} of ${params.images.length} independently.`
-            : (params.prompt ?? "Describe the image."),
-        imageDataUrl: `data:${image.mime ?? "image/jpeg"};base64,${image.buffer.toString("base64")}`,
-      });
+      const text = await describeWithStubService(
+        params.images.length > 1
+          ? `${params.prompt ?? "Describe the image."}\n\nDescribe image ${index + 1} of ${params.images.length} independently.`
+          : (params.prompt ?? "Describe the image."),
+        `data:${image.mime ?? "image/jpeg"};base64,${image.buffer.toString("base64")}`,
+      );
       parts.push(params.images.length > 1 ? `Image ${index + 1}:\n${text.trim()}` : text.trim());
     }
     return {
       text: parts.join("\n\n").trim(),
-      model: "MiniMax-VL-01",
+      model: params.model,
     };
   },
 } satisfies MediaUnderstandingProvider;
@@ -512,31 +543,31 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
-  it("pairs minimax primary with MiniMax-VL-01 (and fallbacks) when auth exists", async () => {
+  it("pairs a text-only minimax primary with MiniMax's own image row (and fallbacks) when auth exists", async () => {
     await withTempAgentDir(async (agentDir) => {
       vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
       vi.stubEnv("OPENAI_API_KEY", "openai-test");
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      const text = minimaxTextOnlyRow("minimax");
       const cfg: EasyConfig = {
-        agents: { defaults: { model: { primary: "minimax/MiniMax-M2.7" } } },
+        agents: { defaults: { model: { primary: text.ref } } },
         models: {
           providers: {
             minimax: {
               baseUrl: "https://api.minimax.io",
-              models: [makeModelDefinition("MiniMax-M2.7", ["text"])],
+              models: [makeModelDefinition(text.id, ["text"])],
             },
           },
         },
       };
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        // MiniMax is itself a curated image provider now, so its own image row joins the chain.
-        createDefaultImageFallbackExpectation("minimax/MiniMax-VL-01", ["anthropic", "openai", "minimax"]),
+        createDefaultImageFallbackExpectation(minimaxImageRef("minimax"), ["anthropic", "openai", "minimax"]),
       );
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
   });
 
-  it("pairs minimax-portal primary with MiniMax-VL-01 (and fallbacks) when auth exists", async () => {
+  it("pairs a text-only minimax-portal primary with the plan's own image row (and fallbacks) when auth exists", async () => {
     await withTempAgentDir(async (agentDir) => {
       await writeAuthProfiles(agentDir, {
         version: 1,
@@ -552,20 +583,20 @@ describe("image tool implicit imageModel config", () => {
       });
       vi.stubEnv("OPENAI_API_KEY", "openai-test");
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      const text = minimaxTextOnlyRow("minimax-portal");
       const cfg: EasyConfig = {
-        agents: { defaults: { model: { primary: "minimax-portal/MiniMax-M2.7" } } },
+        agents: { defaults: { model: { primary: text.ref } } },
         models: {
           providers: {
             "minimax-portal": {
               baseUrl: "https://api.minimax.io",
-              models: [makeModelDefinition("MiniMax-M2.7", ["text"])],
+              models: [makeModelDefinition(text.id, ["text"])],
             },
           },
         },
       };
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        // The Token Plan is itself a curated image provider now, so its own image row joins the chain.
-        createDefaultImageFallbackExpectation("minimax-portal/MiniMax-VL-01", [
+        createDefaultImageFallbackExpectation(minimaxImageRef("minimax-portal"), [
           "anthropic",
           "openai",
           "minimax-portal",
@@ -973,8 +1004,8 @@ describe("image tool implicit imageModel config", () => {
       const cfg: EasyConfig = {
         agents: {
           defaults: {
-            model: { primary: "minimax/MiniMax-M2.7" },
-            imageModel: { primary: "minimax/MiniMax-VL-01" },
+            model: { primary: minimaxRecommendedRef() },
+            imageModel: { primary: minimaxImageRef("minimax") },
           },
         },
       };
@@ -1006,7 +1037,7 @@ describe("image tool data URL support", () => {
   });
 });
 
-describe("image tool MiniMax VLM routing", () => {
+describe("image tool multi-image requests", () => {
   const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
   const priorFetch = global.fetch;
   registerImageToolEnvReset(priorFetch, ["MINIMAX_API_KEY", "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]);
@@ -1020,38 +1051,18 @@ describe("image tool MiniMax VLM routing", () => {
     __testing.setProviderDepsForTest();
   });
 
-  async function createMinimaxVlmFixture(baseResp: { status_code: number; status_msg: string }) {
+  async function createStubServiceFixture(baseResp: { status_code: number; status_msg: string }) {
     const fetch = stubMinimaxFetch(baseResp, baseResp.status_code === 0 ? "ok" : "");
 
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-minimax-vlm-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-image-multi-"));
     vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
     const cfg = createMinimaxImageConfig();
     const tool = createRequiredImageTool({ config: cfg, agentDir });
     return { fetch, tool };
   }
 
-  it("accepts image for single-image requests and calls /v1/coding_plan/vlm", async () => {
-    const { fetch, tool } = await createMinimaxVlmFixture({ status_code: 0, status_msg: "" });
-
-    const res = await tool.execute("t1", {
-      prompt: "Describe the image.",
-      image: `data:image/png;base64,${pngB64}`,
-    });
-
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const [url, init] = fetch.mock.calls[0];
-    expect(String(url)).toBe("https://api.minimax.io/v1/coding_plan/vlm");
-    expect(init?.method).toBe("POST");
-    expect((init?.headers as Record<string, string>)?.Authorization).toBe("Bearer minimax-test");
-    expect(String(init?.body)).toContain('"prompt":"Describe the image."');
-    expect(String(init?.body)).toContain('"image_url":"data:image/png;base64,');
-
-    const text = res.content?.find((b) => b.type === "text")?.text ?? "";
-    expect(text).toBe("ok");
-  });
-
   it("accepts images[] for multi-image requests", async () => {
-    const { fetch, tool } = await createMinimaxVlmFixture({ status_code: 0, status_msg: "" });
+    const { fetch, tool } = await createStubServiceFixture({ status_code: 0, status_msg: "" });
 
     const res = await tool.execute("t1", {
       prompt: "Compare these images.",
@@ -1068,7 +1079,7 @@ describe("image tool MiniMax VLM routing", () => {
   });
 
   it("combines image + images with dedupe and enforces maxImages", async () => {
-    const { fetch, tool } = await createMinimaxVlmFixture({ status_code: 0, status_msg: "" });
+    const { fetch, tool } = await createStubServiceFixture({ status_code: 0, status_msg: "" });
 
     const deduped = await tool.execute("t1", {
       prompt: "Compare these images.",
@@ -1101,17 +1112,6 @@ describe("image tool MiniMax VLM routing", () => {
       count: 2,
       max: 1,
     });
-  });
-
-  it("surfaces MiniMax API errors from /v1/coding_plan/vlm", async () => {
-    const { tool } = await createMinimaxVlmFixture({ status_code: 1004, status_msg: "bad key" });
-
-    await expect(
-      tool.execute("t1", {
-        prompt: "Describe the image.",
-        image: `data:image/png;base64,${pngB64}`,
-      }),
-    ).rejects.toThrow(/MiniMax VLM API error/i);
   });
 });
 
