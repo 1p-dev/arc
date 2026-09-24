@@ -84,10 +84,43 @@ describe("Engram directory mutation policy", () => {
   it("protects reserved indexed directories even under a curated wildcard", () => {
     const target = activeTarget();
 
-    for (const kind of ["create-directory", "delete-directory"] as const) {
-      for (const path of ["memory/inbox", "memory/library", "memory/library/inbox"]) {
-        expectDenied(target, { kind, path });
-      }
+    for (const path of ["memory/inbox", "memory/library", "memory/library/inbox"]) {
+      expectDenied(target, { kind: "delete-directory", path });
+    }
+    for (const path of ["memory/inbox", "memory/library"]) {
+      expectDenied(target, { kind: "create-directory", path });
+    }
+  });
+
+  // #768: the base prompt deposits a large inbox source into numbered shards
+  // below `memory/library/inbox/`, which the baseline scaffold does not create.
+  // Refusing its creation left the first deposit with no possible move and the
+  // blocked run paused every Space's sleep. Creating it is allowed; deleting
+  // it never is.
+  it("lets Engram create the reserved library deposit route and its first shard", () => {
+    const target = activeTarget();
+
+    expectAllowed(target, { kind: "create-directory", path: "memory/library/inbox" });
+    expectAllowed(target, { kind: "create-directory", path: "memory/library/inbox/0001" });
+    expectDenied(target, { kind: "delete-directory", path: "memory/library/inbox" });
+  });
+
+  it("lets Engram create the deposit route under a wildcard-only Space", () => {
+    const target = activeTarget({ zones: [{ path: "*", policy: "curated" }] });
+
+    expectAllowed(target, { kind: "create-directory", path: "memory/library/inbox" });
+    expectDenied(target, { kind: "delete-directory", path: "memory/library/inbox" });
+  });
+
+  it("keeps the deposit route closed where its zone is untouched or organize-once", () => {
+    for (const policy of ["untouched", "organize-once"] as const) {
+      const target = activeTarget({
+        zones: [
+          { path: "*", policy: "curated" },
+          { path: "library", policy },
+        ],
+      });
+      expectDenied(target, { kind: "create-directory", path: "memory/library/inbox" });
     }
   });
 
