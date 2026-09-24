@@ -6,7 +6,7 @@ import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.j
 import { loadConfig } from "../../config/config.js";
 import type { SessionParticipant } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
-import { findChannelContactRef } from "../../flowdown/runtime/contacts.js";
+import { findChannelContactRef, touchContactLastSeen } from "../../flowdown/runtime/contacts.js";
 import {
   buildMcpHarnessRemoteAuthor,
   MCP_HARNESS_CHANNEL,
@@ -98,7 +98,9 @@ export function harnessIdempotencyKey(keyId: string, clientKey: string): string 
  * face resolve in this chat (`a2a/conversation/speaker-label.ts`,
  * `session.participants.get`). `channelId` is the contact's `mcp` channel row,
  * which is what the tag's ✓ reads; the directory is asked for it, and a
- * directory that cannot answer costs the ✓, never the message.
+ * directory that cannot answer costs the ✓, never the message. The same read
+ * says when the harness was last heard from, so its contact's `lastSeenAt`
+ * moves at most once a minute and never holds the message.
  */
 function harnessParticipant(caller: ApiKeyCaller): SessionParticipant {
   const peerId = mcpHarnessPeerId(caller.keyId);
@@ -110,6 +112,7 @@ function harnessParticipant(caller: ApiKeyCaller): SessionParticipant {
     const ref = findChannelContactRef({ channel: MCP_HARNESS_CHANNEL, address: caller.keyId });
     if (ref) {
       contact = { contactId: ref.contactId, channelId: ref.channelId, isAgent: ref.isAgent };
+      void touchContactLastSeen(ref.contactId, ref.lastSeenAt).catch(() => undefined);
     }
   } catch {
     // The contact id the key carries still names the harness.

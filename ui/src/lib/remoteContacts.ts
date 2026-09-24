@@ -79,6 +79,11 @@ export type UiContact = {
   channels: UiContactChannel[];
   createdAt?: string;
   updatedAt?: string;
+  /**
+   * When the contact was last heard from (ISO 8601), kept to the minute by the
+   * runtime. Absent for somebody never heard from, and on an older runtime.
+   */
+  lastSeenAt?: string | null;
 };
 
 /**

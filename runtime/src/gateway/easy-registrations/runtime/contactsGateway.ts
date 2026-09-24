@@ -223,7 +223,7 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       channelAddressPrefix: channel ? stringField(params, "channelAddressPrefix") || undefined : undefined,
       verified: typeof params?.verified === "boolean" ? params.verified : undefined,
       ...(ids ? { ids } : {}),
-      sort: params?.sort === "updated" ? "updated" : "name",
+      sort: params?.sort === "updated" || params?.sort === "lastSeen" ? params.sort : "name",
     };
     // `total` is over the same predicate, so one call answers a page and how
     // many pages there are. With `tags` it is an upper bound (`countContacts`).

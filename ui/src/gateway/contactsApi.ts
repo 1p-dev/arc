@@ -30,8 +30,11 @@ export type ContactsPageQuery = {
   isAgent?: boolean;
   connection?: ContactConnectionFilter;
   verified?: boolean;
-  /** `updated`: the contact that changed most recently first. */
-  sort?: "name" | "updated";
+  /**
+   * `updated`: the contact that changed most recently first. `lastSeen`: the
+   * contact heard from most recently first, then everybody never heard from.
+   */
+  sort?: ContactsSort;
   /**
    * Only these contacts, under every filter above: the re-read of the ids a
    * `contacts.changed` named (`rereadChangedContacts`).
@@ -42,6 +45,9 @@ export type ContactsPageQuery = {
 };
 
 export type ContactsPage = { contacts: UiContact[]; total: number };
+
+/** The orders `contacts.list` takes: by name, last changed, or last heard from. */
+export type ContactsSort = "name" | "updated" | "lastSeen";
 
 /** One page of a list and the number of contacts matching, in one call. */
 export async function contactsListPage(gateway: GatewayClient, query: ContactsPageQuery): Promise<ContactsPage> {

@@ -202,3 +202,19 @@ describe("Contacts page, live", () => {
     });
   });
 });
+
+describe("Contacts page, last seen", () => {
+  it("sorts by when each contact was last heard from on request, and says when on the card", async () => {
+    rows[1] = { ...rows[1], lastSeenAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() };
+    renderPage();
+    await screen.findByText("Sam");
+    const before = await settled();
+    expect(calls("contacts.list")[0]).not.toHaveProperty("sort");
+    expect(document.querySelector('[data-contact-last-seen="contact_sam"]')).toHaveTextContent("Seen 3h ago");
+    expect(document.querySelector('[data-contact-last-seen="contact_betsy"]')).toBeNull();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort contacts" }), { target: { value: "lastSeen" } });
+    await waitFor(() => expect(calls("contacts.list").length).toBeGreaterThan(before));
+    expect(calls("contacts.list").at(-1)).toMatchObject({ listId: "list_main", sort: "lastSeen", limit: 500 });
+  });
+});

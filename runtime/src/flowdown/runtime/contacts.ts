@@ -252,6 +252,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     channels,
     createdAt: String(row.createdAt),
     updatedAt: String(row.updatedAt),
+    ...(typeof row.lastSeenAt === "string" && row.lastSeenAt ? { lastSeenAt: row.lastSeenAt } : {}),
   };
 }
 
@@ -764,9 +765,11 @@ export interface ListContactsFilter {
    * changed most recently first. There is no last-seen column: a speaker's
    * later messages read the directory and write nothing, so `updated` is when
    * the contact row itself was created or last edited (a rename, a tag). A
-   * channel change (a re-key, a verification) does not move it.
+   * channel change (a re-key, a verification) does not move it. `lastSeen`:
+   * the contact heard from most recently first (`lastSeenAt`, kept to the
+   * minute), then everybody never heard from, by name.
    */
-  sort?: "name" | "updated";
+  sort?: "name" | "updated" | "lastSeen";
   limit?: number;
   offset?: number;
 }
@@ -839,7 +842,13 @@ function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: un
 }
 
 function contactOrder(filter: ListContactsFilter): string {
-  return filter.sort === "updated" ? "updatedAt DESC, id ASC" : "isPrimary DESC, displayName ASC";
+  if (filter.sort === "updated") {
+    return "updatedAt DESC, id ASC";
+  }
+  if (filter.sort === "lastSeen") {
+    return "lastSeenAt IS NULL, lastSeenAt DESC, displayName ASC, id ASC";
+  }
+  return "isPrimary DESC, displayName ASC";
 }
 
 export function listContacts(filter: ListContactsFilter): Contact[] {
@@ -1207,6 +1216,8 @@ export type ChannelContactRef = {
   avatarRef: string | null;
   /** Who filed that picture, or null with none. An `operator` picture is never replaced by a peer's. */
   avatarSource: ContactAvatarSource | null;
+  /** When the contact was last heard from, or null. Read so `touchContactLastSeen` needs no read of its own. */
+  lastSeenAt: string | null;
 };
 
 function readChannelContactRef(channel: string, address: string): ChannelContactRef | null {
@@ -1218,7 +1229,7 @@ function readChannelContactRef(channel: string, address: string): ChannelContact
     .prepare(
       `SELECT ch.id AS channelId, ch.contactId AS contactId, ch.verified AS verified,
               ch.verifiedBy AS verifiedBy, c.isAgent AS isAgent, c.avatarRef AS avatarRef,
-              c.avatarSource AS avatarSource
+              c.avatarSource AS avatarSource, c.lastSeenAt AS lastSeenAt
          FROM contact_channels ch JOIN contacts c ON c.id = ch.contactId
         WHERE ch.channel = ? AND ch.address = ?
         ORDER BY (ch.listId = ?) DESC
@@ -1237,6 +1248,7 @@ function readChannelContactRef(channel: string, address: string): ChannelContact
     verifiedBy: (row.verifiedBy as string | null) ?? null,
     avatarRef,
     avatarSource: avatarRef ? readAvatarSource(row.avatarSource) : null,
+    lastSeenAt: typeof row.lastSeenAt === "string" && row.lastSeenAt ? row.lastSeenAt : null,
   };
 }
 
@@ -1394,8 +1406,8 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
         const channelId = `cch_${ulid()}`;
         const avatarRef = localContactAvatarRef(input.create.avatarRef);
         db.prepare(
-          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, avatarRef, avatarSource, isPrimary, metadata, tags, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
+          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, avatarRef, avatarSource, isPrimary, metadata, tags, createdAt, updatedAt, lastSeenAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?, ?)`,
         ).run(
           ...sqlParams(
             contactId,
@@ -1409,6 +1421,8 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             avatarRef ? "peer" : null,
             input.create.metadata == null ? null : JSON.stringify(input.create.metadata),
             now,
+            now,
+            // Created because they spoke: heard from now, in the same insert.
             now,
           ),
         );
@@ -1440,6 +1454,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             verifiedBy: input.verified ? (input.verifiedBy ?? null) : null,
             avatarRef,
             avatarSource: avatarRef ? "peer" : null,
+            lastSeenAt: now,
             created: true,
             rekeyed: false,
           },
@@ -1511,6 +1526,52 @@ export async function setContactAvatarRef(contactId: string, avatarRef: string):
     emitContactsChanged([contactId]);
   }
   return changed;
+}
+
+/** A contact's `lastSeenAt` is written at most this often. */
+export const CONTACT_LAST_SEEN_WRITE_THROTTLE_MS = 60_000;
+
+/**
+ * Note that a contact was just heard from, at most once a minute.
+ *
+ * For the ingress, which already holds the contact's `lastSeenAt` from the one
+ * read it makes (`ChannelContactRef`, or the contact `findChannelByAddress`
+ * returned), so a speaker heard from within the last minute costs nothing
+ * here: no read, no write. Otherwise one point write through the write slot,
+ * guarded again under the lock the way the MCP key's last use is
+ * (`gateway/api-keys-store.ts`): a stamp newer than the window is left alone,
+ * so two messages at once write once.
+ *
+ * NOT a change to the contact: `updatedAt` is left alone (the "last changed"
+ * sort says so) and no `contacts.changed` is sent, or a busy chat would tell
+ * every open page once a minute per speaker.
+ *
+ * @returns true when it wrote.
+ */
+export async function touchContactLastSeen(
+  contactId: string,
+  lastSeenAt: string | null | undefined,
+  nowMs: number = Date.now(),
+): Promise<boolean> {
+  // Fresh is within the window either side of now: a stamp far AHEAD (a clock
+  // that ran fast, a restored bundle) is corrected rather than kept for ever,
+  // and two callers a moment apart are never mistaken for one.
+  const seenMs = lastSeenAt ? Date.parse(lastSeenAt) : Number.NaN;
+  if (Number.isFinite(seenMs) && Math.abs(nowMs - seenMs) < CONTACT_LAST_SEEN_WRITE_THROTTLE_MS) {
+    return false;
+  }
+  const now = new Date(nowMs).toISOString();
+  const staleBefore = new Date(nowMs - CONTACT_LAST_SEEN_WRITE_THROTTLE_MS).toISOString();
+  const aheadAfter = new Date(nowMs + CONTACT_LAST_SEEN_WRITE_THROTTLE_MS).toISOString();
+  return await runOrchestrationWrite(() => {
+    const result = getDb()
+      .prepare(
+        `UPDATE contacts SET lastSeenAt = ?
+          WHERE id = ? AND (lastSeenAt IS NULL OR lastSeenAt <= ? OR lastSeenAt >= ?)`,
+      )
+      .run(...sqlParams(now, contactId, staleBefore, aheadAfter));
+    return Number(result.changes) > 0;
+  });
 }
 
 /**

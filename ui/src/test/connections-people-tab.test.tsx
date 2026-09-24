@@ -58,6 +58,7 @@ type Row = {
   metadata: Record<string, unknown> | null;
   tags: string[];
   channels: Array<{ id: string; channel: string; address: string; verified: boolean }>;
+  lastSeenAt?: string;
 };
 
 const PEER: A2aPeerRow = { peerId: "peer_1", keyId: "key_nordvik", label: "Nordvik", isSelf: false, createdAtMs: 0 };
@@ -186,7 +187,7 @@ describe("People & agents", () => {
     renderTab();
 
     await screen.findByText("Speaker 01");
-    expect(listCalls()).toEqual([{ listId: "list_connections", limit: PEOPLE_PAGE_SIZE, offset: 0, sort: "name" }]);
+    expect(listCalls()).toEqual([{ listId: "list_connections", limit: PEOPLE_PAGE_SIZE, offset: 0, sort: "lastSeen" }]);
 
     const agent = contactRow("contact_01");
     // The connection by what this installation calls it now, not the name it was filed under.
@@ -304,6 +305,26 @@ describe("People & agents", () => {
     expect(listCalls()).toHaveLength(1);
   });
 
+  it("opens on the people heard from most recently, says when each was, and sorts by name or last change on request", async () => {
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    rows = [
+      remote(1, { lastSeenAt: minutesAgo(5) }),
+      remote(2),
+    ];
+    renderTab();
+    await screen.findByText("Speaker 01");
+
+    expect(listCalls()[0]).toMatchObject({ sort: "lastSeen" });
+    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveValue("lastSeen");
+    expect(within(contactRow("contact_01")).getByText("· Seen 5m ago")).toBeInTheDocument();
+    // Never heard from: no line, never "Seen" with nothing after it.
+    expect(contactRow("contact_02").querySelector("[data-people-last-seen]")).toBeNull();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort" }), { target: { value: "name" } });
+    await waitFor(() => expect(listCalls()).toHaveLength(2));
+    expect(listCalls()[1]).toMatchObject({ sort: "name", offset: 0 });
+  });
+
   it("says in one line that nobody has come in yet", async () => {
     renderTab();
     expect(await screen.findByText("Nobody has reached your agents from outside yet")).toBeInTheDocument();
@@ -333,7 +354,7 @@ describe("People & agents", () => {
       expect(listCalls()).toHaveLength(2);
       expect(listCalls()[1]).toEqual({
         listId: "list_connections",
-        sort: "name",
+        sort: "lastSeen",
         ids: ["contact_02", "contact_elsewhere"],
         limit: 2,
         offset: 0,
@@ -369,7 +390,7 @@ describe("People & agents", () => {
       act(() => h.emit("contacts.changed", { ids: ["contact_02"] }));
       await screen.findByText("Speaker 02");
       expect(listCalls()).toHaveLength(3);
-      expect(listCalls()[2]).toEqual({ listId: "list_connections", limit: PEOPLE_PAGE_SIZE, offset: 0, sort: "name" });
+      expect(listCalls()[2]).toEqual({ listId: "list_connections", limit: PEOPLE_PAGE_SIZE, offset: 0, sort: "lastSeen" });
 
       // Somebody in another list: one re-read that finds nobody, and no page read.
       act(() => h.emit("contacts.changed", { ids: ["contact_main_list"] }));

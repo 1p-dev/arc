@@ -15,6 +15,7 @@ import {
   contactsRename,
   onContactsChanged,
   type ContactsPageQuery,
+  type ContactsSort,
 } from "@/gateway/contactsApi";
 import { useGateway } from "@/gateway/hooks";
 import { peerName, publicationName, type A2aPeerRow, type A2aPublicationRow } from "@/lib/a2a-connections";
@@ -31,6 +32,7 @@ import {
   type ContactConnectionFilter,
   type UiContact,
 } from "@/lib/remoteContacts";
+import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
 
 /** Rows per page. One `contacts.list` call per page, which also answers the total. */
@@ -38,7 +40,7 @@ export const PEOPLE_PAGE_SIZE = 25;
 
 type KindFilter = "all" | "agent" | "person";
 type VerifiedFilter = "all" | "verified" | "unverified";
-type SortOrder = "name" | "updated";
+type SortOrder = ContactsSort;
 
 /** The connection select's values: nothing, a whole channel, or one connection by id. */
 const ANY_CONNECTION = "";
@@ -82,8 +84,10 @@ const SELECT_CLASS =
  * an agent; the connection is named from the loaded peers and publications. No
  * per-row read.
  *
- * LAST CHANGED, NOT LAST SEEN. The directory keeps no last-seen time: a
- * speaker's later messages read it and write nothing. The sort says what it is.
+ * LAST SEEN FIRST. The tab opens on the people and agents heard from most
+ * recently (`lastSeenAt`, which the runtime keeps to the minute at ingress);
+ * by name and by when the contact last changed are one choice away. A row
+ * says when its contact was last heard from.
  *
  * LIVE. `contacts.changed` names the contacts that changed anywhere (a rename
  * on the Contacts page, a new face at ingress, a merge by an agent); the tab
@@ -105,7 +109,7 @@ export function PeopleSection({
   const [kind, setKind] = useState<KindFilter>("all");
   const [connection, setConnection] = useState(ANY_CONNECTION);
   const [verified, setVerified] = useState<VerifiedFilter>("all");
-  const [sort, setSort] = useState<SortOrder>("name");
+  const [sort, setSort] = useState<SortOrder>("lastSeen");
 
   // The page belongs to the filters it was turned under: a new filter or search
   // starts at the first page without a second read for the page it left.
@@ -291,6 +295,7 @@ export function PeopleSection({
           onChange={(event) => setSort(event.target.value as SortOrder)}
           className={SELECT_CLASS}
         >
+          <option value="lastSeen">Last seen</option>
           <option value="name">By name</option>
           <option value="updated">Last changed</option>
         </select>
@@ -360,6 +365,7 @@ function PersonRow({
   const [saving, setSaving] = useState(false);
   const verified = hasVerifiedChannel(contact);
   const handle = contactHandle(contact);
+  const seen = relativeTime(contact.lastSeenAt);
 
   const startEditing = () => {
     setDraft(contact.displayName);
@@ -433,6 +439,11 @@ function PersonRow({
             {contact.isAgent ? "Agent" : "Person"}
             {connectionName ? ` · ${connectionName}` : ""}
           </span>
+          {seen ? (
+            <span className="shrink-0" data-people-last-seen="true" title={contact.lastSeenAt ?? undefined}>
+              · Seen {seen}
+            </span>
+          ) : null}
           {handle ? <ContactHandle handle={handle} /> : null}
         </div>
       </div>

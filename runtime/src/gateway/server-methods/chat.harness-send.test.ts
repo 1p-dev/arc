@@ -283,6 +283,22 @@ describe("a harness's message through chat.send", () => {
     ]);
   });
 
+  it("marks the harness's contact as heard from, once a minute at most", async () => {
+    const contact = createContact({ displayName: "Claude Code (laptop)", kind: "external", isAgent: true });
+    addChannel({ contactId: contact.id, channel: "mcp", address: "ak_laptop", verified: true });
+    const { getContact } = await import("../../flowdown/runtime/contacts.js");
+    expect(getContact(contact.id)).not.toHaveProperty("lastSeenAt");
+
+    await send({});
+    await vi.waitFor(() => expect(getContact(contact.id)?.lastSeenAt).toEqual(expect.any(String)));
+    const first = getContact(contact.id)?.lastSeenAt;
+
+    // Within the minute: the read the send already made says so, and nothing moves.
+    await send({});
+    await settle();
+    expect(getContact(contact.id)?.lastSeenAt).toBe(first);
+  });
+
   it("leaves an ordinary chat an ordinary one: no shared marker, no shared-chat reminder", async () => {
     // The harness is kept as a participant so its face and tag resolve, but it
     // is the operator's own tool and reads the whole chat, so the chat is not

@@ -25,6 +25,7 @@ import {
   createContactList,
   getContact,
   setContactAvatarRef,
+  touchContactLastSeen,
 } from "../../../flowdown/runtime/contacts.js";
 import { registerContactsGateway } from "./contactsGateway.js";
 
@@ -260,6 +261,28 @@ describe("contacts.list for the People & agents tab", () => {
     });
     expect(verified.data.channel).toMatchObject({ verified: true, verifiedBy: "operator" });
     expect((verified.data.channel as { verifiedAt?: string }).verifiedAt).toEqual(expect.any(String));
+  });
+
+  it("sorts the contact heard from most recently first when asked for last seen, and carries when", async () => {
+    seed();
+    const at = Date.parse("2026-09-24T10:00:00.000Z");
+    await touchContactLastSeen("visitor-c", undefined, at);
+    await touchContactLastSeen("person-b", undefined, at + 60_000);
+    const handlers = registerAndCapture();
+
+    expect((await ids(handlers, { sort: "lastSeen" })).ids).toEqual([
+      "person-b",
+      "visitor-c",
+      "agent-a",
+      "agent-d",
+      "person-e",
+    ]);
+    const listed = await call(handlers, "contacts.list", { listId: "list_people", sort: "lastSeen", limit: 1 });
+    expect(listed.data.contacts).toEqual([
+      expect.objectContaining({ id: "person-b", lastSeenAt: new Date(at + 60_000).toISOString() }),
+    ]);
+    // Anything else is the name order.
+    expect((await ids(handlers, { sort: "seen" })).ids[0]).toBe("agent-a");
   });
 
   it("sorts the most recently changed first when asked, and by name otherwise", async () => {

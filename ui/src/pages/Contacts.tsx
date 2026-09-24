@@ -43,6 +43,7 @@ import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { notifyOperatorCardChanged } from "@/contexts/OperatorIdentityContext";
 import { applyChangedContacts, onContactsChanged } from "@/gateway/contactsApi";
+import { relativeTime } from "@/lib/relativeTime";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { ContactMergeDialog } from "@/components/contacts/ContactMergeDialog";
 import { OperatorCardAgentFields, type OperatorCardFieldRefusal } from "@/components/contacts/OperatorCardAgentFields";
@@ -132,6 +133,8 @@ type Contact = {
   metadata: Record<string, unknown> | null;
   tags: string[];
   channels: ContactChannel[];
+  /** When they were last heard from (ISO 8601, to the minute); absent for somebody never heard from. */
+  lastSeenAt?: string | null;
 };
 
 /** What `contacts.operator.get` says beside the card, for its editor. */
@@ -167,6 +170,9 @@ const CHANNEL_ICON: Record<string, typeof Mail> = {
 
 /** Agents only, people only, or both: the `isAgent` filter `contacts.list` takes. */
 type PartyFilter = "all" | "people" | "agents";
+
+/** The orders the page offers: by name, or the contact heard from most recently first. */
+type ContactsPageSort = "name" | "lastSeen";
 
 const PARTY_FILTERS: Array<{ value: PartyFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -259,6 +265,7 @@ export default function Contacts() {
   const [contactRows, setContactRows] = useState<Contact[]>([]);
   const { query: search } = useHeaderSearch();
   const [partyFilter, setPartyFilter] = useState<PartyFilter>("all");
+  const [sortOrder, setSortOrder] = useState<ContactsPageSort>("name");
   const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
   const contactsScopeReady = projectScopeReady && (!concreteProjectScope || projectLinksReady);
   const requestListId = contactsScopeReady
@@ -271,7 +278,7 @@ export default function Contacts() {
     : scopeProjectId
       ? `project:${scopeProjectId}`
       : "all-projects";
-  const contactsRequestKey = `${projectScopeKey}\u0000${requestListId}\u0000${search}\u0000${partyFilter}`;
+  const contactsRequestKey = `${projectScopeKey}\u0000${requestListId}\u0000${search}\u0000${partyFilter}\u0000${sortOrder}`;
   const [loadedContactsRequestKey, setLoadedContactsRequestKey] = useState("");
   const activeContactsRequestKeyRef = useRef(contactsRequestKey);
   activeContactsRequestKeyRef.current = contactsRequestKey;
@@ -350,6 +357,7 @@ export default function Contacts() {
         listId: requestListId,
         query: search || undefined,
         ...(partyFilter === "all" ? {} : { isAgent: partyFilter === "agents" }),
+        ...(sortOrder === "name" ? {} : { sort: sortOrder }),
         limit: 500,
       });
       if (activeContactsRequestKeyRef.current !== requestedKey) return;
@@ -364,7 +372,7 @@ export default function Contacts() {
     } finally {
       if (activeContactsRequestKeyRef.current === requestedKey) setLoading(false);
     }
-  }, [contactsRequestKey, gw, partyFilter, requestListId, search]);
+  }, [contactsRequestKey, gw, partyFilter, requestListId, search, sortOrder]);
 
   useEffect(() => { refreshLists(); }, [refreshLists]);
   useEffect(() => { refreshContacts(); }, [refreshContacts]);
@@ -613,18 +621,29 @@ export default function Contacts() {
             <Button size="sm" variant={listTab === "contacts" ? "secondary" : "ghost"} onClick={() => setListTab("contacts")}>Contacts</Button>
             <Button size="sm" variant={listTab === "projects" ? "secondary" : "ghost"} onClick={() => setListTab("projects")}>Projects</Button>
             {listTab === "contacts" && (
-              <div className="ml-auto flex gap-1" role="group" aria-label="Show people or agents">
-                {PARTY_FILTERS.map((option) => (
-                  <Button
-                    key={option.value}
-                    size="sm"
-                    variant={partyFilter === option.value ? "secondary" : "ghost"}
-                    aria-pressed={partyFilter === option.value}
-                    onClick={() => setPartyFilter(option.value)}
-                  >
-                    {option.label}
-                  </Button>
-                ))}
+              <div className="ml-auto flex flex-wrap items-center gap-1">
+                <div className="flex gap-1" role="group" aria-label="Show people or agents">
+                  {PARTY_FILTERS.map((option) => (
+                    <Button
+                      key={option.value}
+                      size="sm"
+                      variant={partyFilter === option.value ? "secondary" : "ghost"}
+                      aria-pressed={partyFilter === option.value}
+                      onClick={() => setPartyFilter(option.value)}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+                <select
+                  aria-label="Sort contacts"
+                  value={sortOrder}
+                  onChange={(event) => setSortOrder(event.target.value as ContactsPageSort)}
+                  className="h-11 min-w-0 rounded-full border border-border bg-card px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring sm:h-8"
+                >
+                  <option value="name">By name</option>
+                  <option value="lastSeen">Last seen</option>
+                </select>
               </div>
             )}
           </div>
@@ -799,6 +818,15 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
             <span data-contact-party={contact.id}>{contact.operatorCard ? "You" : contact.isAgent ? "Agent" : "Person"}</span>
             {handle ? <ContactHandle handle={handle} /> : null}
           </div>
+          {contact.lastSeenAt ? (
+            <div
+              className="text-xs text-muted-foreground truncate"
+              data-contact-last-seen={contact.id}
+              title={contact.lastSeenAt}
+            >
+              Seen {relativeTime(contact.lastSeenAt)}
+            </div>
+          ) : null}
         </div>
       </div>
 

@@ -16,6 +16,10 @@
  * with its own scope. A merge names both contacts, a delete names the contact
  * and the contacts merged into it.
  *
+ * NOT FOR "LAST SEEN". A speaker's `lastSeenAt` moving is not a change to the
+ * contact (`touchContactLastSeen`), and a busy chat would otherwise tell every
+ * open page once a minute per speaker.
+ *
  * The same shape as `sessions/participant-events.ts`: a set of listeners, and
  * a listener that throws never stops the others or the writer.
  */
