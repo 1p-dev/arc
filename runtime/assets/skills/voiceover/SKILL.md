@@ -21,5 +21,6 @@ Before writing a script, read the provider's current prompting guide for the exa
 - For a cloned or accented voice, check `voice_setup get_voice` `verifiedLanguages` before a v3 narration and render one short line first. Professional Voice Clones are not fully optimised for v3; if the accent drifts, try `eleven_multilingual_v2` or change one setting at a time.
 - The result names the `model` and the `voiceSettings` sent; anything unlisted was the voice's own (`get_voice` shows it). Reuse an approved take's model and settings for the rest of the script.
 - One call takes up to 4000 characters and bills per character. Agree a long script first, then render a section per call, so a rejected take costs only its section. Pass `filename` when another tool will use the file.
+- A render that fails with "ElevenLabs TTS timed out after N s" goes again as a shorter section, with the same `model` and `voiceSettings`.
 
 `audio-respond` covers the inline player and a missing credential. Record a new provider lesson with `save_memory({ skill: "voiceover", lesson })`.
