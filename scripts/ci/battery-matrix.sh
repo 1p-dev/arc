@@ -143,7 +143,10 @@ while read -r lane; do
     # the runtime tree it lints.
     runtime-lint) t=15 ;;
     # The other 27 steps of `pnpm check`: 66s on the dev box end to end, the
-    # slowest single step 12.6s (format:check). Several parse the whole
+    # slowest single step 12.6s (format:check). config:docs:check joined them on
+    # 2026-09-24 (#806) at 12-15s on the dev box, nearly all of it importing the
+    # channel config-schema modules, several of which pull whole runtime
+    # barrels (plugin-sdk/irc alone is 16s). Several parse the whole
     # TypeScript tree, so they sit with the lanes budgeted at 3.5x rather than
     # near 2x -- ~4.5 min hosted, and 20 is the ceiling with the headroom the
     # other cheap lanes carry.

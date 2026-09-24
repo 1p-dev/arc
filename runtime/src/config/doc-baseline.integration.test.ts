@@ -64,7 +64,10 @@ describe("config doc baseline integration", () => {
     expect(second.jsonl).toBe(first.jsonl);
   });
 
-  it("matches the checked-in generated baseline artifacts", async () => {
+  // This compares the two checked-in files with each other and builds nothing from sources, so it
+  // passed on a baseline two weeks stale (#806). `pnpm config:docs:check` regenerates from sources
+  // and compares; it is a step of `pnpm check`, which the battery's runtime-boundaries lane runs.
+  it("the checked-in JSONL is the rendering of the checked-in JSON", async () => {
     const [rendered, generatedJson, generatedJsonl] = await Promise.all([
       getSharedRendered(),
       getGeneratedJson(),
@@ -118,6 +121,25 @@ describe("config doc baseline integration", () => {
     });
     expect(byPath.get("channels.msteams")?.label).not.toContain("@openclaw/");
     expect(byPath.get("channels.matrix")?.help).not.toContain("homeserver");
+  });
+
+  // #806: the generator once read email's auth union as the channel schema, which documented
+  // channels.email.mode and dropped every channels.email.accounts.* key.
+  it("documents email's accounts, not its auth union, as the channel", async () => {
+    const byPath = await getSharedByPath();
+
+    expect(byPath.get("channels.email.defaultAccount")).toBeDefined();
+    expect(byPath.get("channels.email.accounts.*.address")).toBeDefined();
+    expect(byPath.get("channels.email.accounts.*.auth.mode")).toBeDefined();
+    expect(byPath.get("channels.email.mode")).toBeUndefined();
+    expect(byPath.get("channels.email.connectionRef")).toBeUndefined();
+  });
+
+  it("documents the bundled mcp channel, which has nothing to configure", async () => {
+    const byPath = await getSharedByPath();
+
+    expect(byPath.get("channels.mcp")).toMatchObject({ kind: "channel", hasChildren: false });
+    expect(byPath.get("plugins.entries.mcp.enabled")).toMatchObject({ kind: "plugin" });
   });
 
   it("matches array help hints that still use [] notation", async () => {
