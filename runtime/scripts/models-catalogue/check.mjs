@@ -15,7 +15,8 @@
 // provider's `superseded`, `removed` or `disabled` (operator ruling, 2026-09-24).
 // A row's `otherIds` are ids too, so one that leaves must be named the same way,
 // and a dropped id that is now a current row's other id still resolves, so it
-// needs nothing more. The rules across provider files (an alias is unique in the
+// needs nothing more. A row of a kind block (speech, transcription, realtime,
+// embedding) must be named the same way in its own block. The rules across provider files (an alias is unique in the
 // whole catalogue and never a model id) run here as they run in the runtime.
 // The revision lock (revision-lock.jsonc, beside index.jsonc) must agree with
 // the content: changed content needs a raised revision and a rewritten lock
@@ -33,6 +34,7 @@ import {
   checkNewsHistoryKept,
   checkRevisionLock,
   compileRemovedPattern,
+  MODEL_KINDS,
   parseJsonc,
   readIndexSource,
   readProviderFile,
@@ -138,7 +140,28 @@ function accountedFor(provider, id) {
   );
 }
 
-/** What is published now, as { revision, news, newsHistory, models: { provider: rows } }, from either layout. */
+/** True when `provider/id` is still a current row of its kind block. */
+const isCurrentOfKind = (provider, kind, id) =>
+  files.get(provider)?.[kind]?.models.some((row) => namesRow(row, id)) === true;
+
+/** True when the provider's kind block says where `provider/id` went. */
+function accountedForOfKind(provider, kind, id) {
+  const block = files.get(provider)?.[kind];
+  if (block === undefined) {
+    return false;
+  }
+  const ref = `${provider}/${id}`;
+  return (
+    Object.keys(block.superseded).some((key) => same(key, id)) ||
+    block.disabled.some((row) => namesRow(row, id)) ||
+    block.removed.some((entry) => compileRemovedPattern(provider, entry).test(ref))
+  );
+}
+
+/**
+ * What is published now, as { revision, news, newsHistory, models: { provider: rows },
+ * kinds: { provider: { kind: rows } } }, from either layout (the legacy one has no kinds).
+ */
 function readPrevious(path) {
   if (!statSync(path).isDirectory()) {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -149,18 +172,24 @@ function readPrevious(path) {
     throw new Error(published.errors.join("; "));
   }
   const models = {};
+  const kinds = {};
   for (const entry of published.value.providers) {
     const bytes = readFileSync(join(path, entry.url), "utf8");
     if (sha256Hex(bytes) !== entry.sha256) {
       throw new Error(`${entry.url} does not match the published index's sha256`);
     }
-    models[entry.id] = JSON.parse(bytes).models ?? [];
+    const doc = JSON.parse(bytes);
+    models[entry.id] = doc.models ?? [];
+    kinds[entry.id] = Object.fromEntries(
+      MODEL_KINDS.filter((kind) => Array.isArray(doc[kind]?.models)).map((kind) => [kind, doc[kind].models]),
+    );
   }
   return {
     revision: published.value.revision,
     news: published.value.news,
     newsHistory: published.value.newsHistory,
     models,
+    kinds,
   };
 }
 
@@ -196,6 +225,19 @@ if (previousPath) {
         }
       }
     }
+    for (const [provider, blocks] of Object.entries(previous.kinds ?? {})) {
+      for (const [kind, rows] of Object.entries(blocks)) {
+        for (const row of rows) {
+          for (const id of [row.id, ...(row.otherIds ?? [])]) {
+            if (!isCurrentOfKind(provider, kind, id) && !accountedForOfKind(provider, kind, id)) {
+              fail(
+                `${provider}/${id} (${kind}) left the catalogue without a superseded, removed or disabled entry in its ${kind} block`,
+              );
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -209,8 +251,9 @@ if (problems.length > 0) {
 const counts = [...files].map(([provider, file]) => `${provider} ${file.models.length}`).join(", ");
 const total = [...files.values()].reduce((n, file) => n + file.models.length, 0);
 const sum = (pick) => [...files.values()].reduce((n, file) => n + pick(file), 0);
+const kindCounts = MODEL_KINDS.map((kind) => `${sum((f) => f[kind]?.models.length ?? 0)} ${kind}`).join(", ");
 console.log(
   `${sourceDir}: revision ${index.revision}, ${total} models (${counts}), ` +
     `${sum((f) => Object.keys(f.superseded).length)} superseded, ${sum((f) => f.removed.length)} removed, ` +
-    `${sum((f) => f.disabled.length)} disabled`,
+    `${sum((f) => f.disabled.length)} disabled; other kinds: ${kindCounts}`,
 );

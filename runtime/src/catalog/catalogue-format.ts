@@ -88,9 +88,80 @@ const INPUT_KINDS = ["text", "image", "document"] as const;
  * - `web-search`: the provider's own web search tool (Gemini grounding with
  *   Google Search, xAI's web_search tool, Kimi's $web_search); the row is one
  *   the provider documents for that tool, and it dispatches (has `api`).
+ * - `audio-description` and `video-description`: media understanding's audio
+ *   and video jobs where the provider runs them on a chat model (Google sends
+ *   audio and video to Gemini); the row is one the provider documents for that
+ *   input, and it dispatches (has `api`).
+ *
+ * The purposes of the other model kinds (speech, transcription, realtime,
+ * embedding) are KIND_PURPOSES, each valid only in its own block.
  */
-export const DEFAULT_PURPOSES = ["image-description", "web-search"] as const;
+export const DEFAULT_PURPOSES = ["image-description", "web-search", "audio-description", "video-description"] as const;
 export type DefaultPurpose = (typeof DEFAULT_PURPOSES)[number];
+
+/** The chat purposes whose row is sent as a request, so it must dispatch. */
+const DISPATCHED_PURPOSES = ["web-search", "audio-description", "video-description"] as const;
+
+/**
+ * The kinds of model a provider file holds OUTSIDE its chat `models`, each in
+ * a top-level block of its own (`speech`, `transcription`, `realtime`,
+ * `embedding`) with its own row schema. They never share `models`: whether a
+ * provider is curated, its first row, dispatch, the pickers, the router, pin
+ * repair and the allowlist all read `models`, so a speech row can reach none
+ * of them. An older runtime drops a block it does not know as an unknown
+ * top-level field, so it never sees these rows at all.
+ */
+export const MODEL_KINDS = ["speech", "transcription", "realtime", "embedding"] as const;
+export type ModelKind = (typeof MODEL_KINDS)[number];
+
+/**
+ * What a row of each kind can be its provider's default FOR (`defaultFor` in
+ * that kind's block). A purpose belongs to exactly one kind. At most one row per
+ * provider per purpose.
+ * - `speech`: spoken replies (live calls, audio_say's default route, oc_tts).
+ * - `narration`: audio_say's expressive route (voiceover, narration, emphasis).
+ * - `transcription`: transcribing a file (a voice note, an audio attachment).
+ * - `realtime-transcription`: transcribing a live call; the row has `realtime: true`.
+ * - `realtime-voice`: a speech-to-speech live call.
+ * - `embedding`: memory search's vectors.
+ */
+export const KIND_PURPOSES = {
+  speech: ["speech", "narration"],
+  transcription: ["transcription", "realtime-transcription"],
+  realtime: ["realtime-voice"],
+  embedding: ["embedding"],
+} as const;
+export type KindPurpose<K extends ModelKind = ModelKind> = (typeof KIND_PURPOSES)[K][number];
+
+/** The kind whose block holds rows for `purpose`, or undefined for a chat purpose (or none). */
+export function kindOfPurpose(purpose: string): ModelKind | undefined {
+  return MODEL_KINDS.find((kind) => (KIND_PURPOSES[kind] as readonly string[]).includes(purpose));
+}
+
+/** What an embedding row embeds (`input` on an embedding row). */
+export const EMBEDDING_INPUT_KINDS = ["text", "image", "audio", "video", "document"] as const;
+export type EmbeddingInputKind = (typeof EMBEDDING_INPUT_KINDS)[number];
+
+/**
+ * The rates a kind row's `price` can carry, all USD. The token rates are per
+ * 1M tokens of what they name; `perMinute` and `perHour` are per minute or hour
+ * of audio; `perMillionCharacters` is per 1M characters of text. A row carries
+ * the rates its provider publishes for the surface Easy calls, in the unit the
+ * provider publishes them in.
+ */
+export const PRICE_FIELDS = [
+  "textInput",
+  "textCachedInput",
+  "textOutput",
+  "audioInput",
+  "audioCachedInput",
+  "audioOutput",
+  "imageInput",
+  "videoInput",
+  "perMinute",
+  "perHour",
+  "perMillionCharacters",
+] as const;
 
 /**
  * The coding harnesses whose CLI names a model in its own vocabulary
@@ -423,6 +494,88 @@ export interface ProviderAccount {
   accountPlan?: boolean;
 }
 
+/** A kind row's price: USD, in the units PRICE_FIELDS describes. At least one rate. */
+export type KindPrice = Partial<Record<(typeof PRICE_FIELDS)[number], number>>;
+
+/** What every kind row carries, whatever its kind. */
+interface KindRowBase<K extends ModelKind> {
+  id: string;
+  name: string;
+  /** Other ids that name exactly this model on this provider, as on a chat row. */
+  otherIds?: string[];
+  /** The jobs it does by default on its provider (KIND_PURPOSES of its kind). */
+  defaultFor?: Array<KindPurpose<K>>;
+  /** The oldest runtime release that understands this row, as on a chat row. */
+  minRuntimeVersion?: string;
+  price: KindPrice;
+  releasedAt?: string;
+  tagline?: string;
+  description?: string;
+}
+
+/** A text-to-speech model (the `speech` block). */
+export interface SpeechRow extends KindRowBase<"speech"> {
+  /** The fixed voice ids the model takes. Absent when voices come from the account's own library. */
+  voices?: string[];
+  /** True when it takes speaking instructions (tone, accent, pace). Absent: it takes none. */
+  instructions?: boolean;
+}
+
+/** A speech-to-text model (the `transcription` block). */
+export interface TranscriptionRow extends KindRowBase<"transcription"> {
+  /** True when it streams over the provider's realtime transcription socket; false for files only. */
+  realtime: boolean;
+}
+
+/** A speech-to-speech model for live calls (the `realtime` block). */
+export interface RealtimeRow extends KindRowBase<"realtime"> {
+  /** The voices a realtime session takes. */
+  voices: string[];
+}
+
+/** An embedding model (the `embedding` block). */
+export interface EmbeddingRow extends KindRowBase<"embedding"> {
+  /** What it embeds. */
+  input: EmbeddingInputKind[];
+  /** The length of the vector it returns by default. */
+  dimensions: number;
+  /**
+   * The output lengths it can be asked for, as the provider documents them
+   * (including `dimensions`); a configured length is checked against these.
+   * Absent when the adapter never asks for a length.
+   */
+  dimensionOptions?: number[];
+  /** The most tokens one input may hold. */
+  maxInputTokens: number;
+  /** True when it takes a task type (Gemini's `taskType`). Absent: none is sent. */
+  taskTypes?: boolean;
+}
+
+/** The row schema of each kind. */
+export interface KindRowByKind {
+  speech: SpeechRow;
+  transcription: TranscriptionRow;
+  realtime: RealtimeRow;
+  embedding: EmbeddingRow;
+}
+export type KindRow<K extends ModelKind = ModelKind> = KindRowByKind[K];
+
+/**
+ * One kind's block in a provider file: the same four lists as the chat half,
+ * with the same rules scoped to the block (names unique within it, a successor
+ * is a current row of the same block, a disabled row holds no default).
+ */
+export interface KindBlock<K extends ModelKind = ModelKind> {
+  models: Array<KindRow<K>>;
+  /** Dropped id -> the current row of this block that replaces it. */
+  superseded: Record<string, string>;
+  removed: RemovedEntry[];
+  disabled: Array<KindRow<K>>;
+}
+
+/** A kind row as the runtime holds it: stamped with its provider, as a CuratedModel is. */
+export type CuratedKindModel<K extends ModelKind = ModelKind> = KindRow<K> & { provider: string };
+
 /** One provider file, as authored. */
 export interface ProviderFile {
   provider: string;
@@ -433,6 +586,11 @@ export interface ProviderFile {
   removed: RemovedEntry[];
   /** Full rows paused on purpose; not current, kept so they return unchanged. */
   disabled: CatalogueRow[];
+  /** The provider's models that are not chat models, one block per kind (MODEL_KINDS); each is optional. */
+  speech?: KindBlock<"speech">;
+  transcription?: KindBlock<"transcription">;
+  realtime?: KindBlock<"realtime">;
+  embedding?: KindBlock<"embedding">;
 }
 
 /**
@@ -693,7 +851,40 @@ const FAST_KINDS = ["service-tier", "model-id"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
 const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan"] as const;
 const REMOVED_FIELDS = ["idPattern", "flags", "anyProvider"] as const;
-const PROVIDER_FILE_FIELDS = ["provider", "account", "models", "superseded", "removed", "disabled"] as const;
+const PROVIDER_FILE_FIELDS = [
+  "provider",
+  "account",
+  "models",
+  "superseded",
+  "removed",
+  "disabled",
+  ...MODEL_KINDS,
+] as const;
+const KIND_BLOCK_FIELDS = ["models", "superseded", "removed", "disabled"] as const;
+const KIND_ROW_COMMON_FIELDS = [
+  "id",
+  "name",
+  "otherIds",
+  "defaultFor",
+  "minRuntimeVersion",
+  "price",
+  "releasedAt",
+  "tagline",
+  "description",
+] as const;
+const KIND_ROW_FIELDS: Readonly<Record<ModelKind, readonly string[]>> = {
+  speech: [...KIND_ROW_COMMON_FIELDS, "voices", "instructions"],
+  transcription: [...KIND_ROW_COMMON_FIELDS, "realtime"],
+  realtime: [...KIND_ROW_COMMON_FIELDS, "voices"],
+  embedding: [...KIND_ROW_COMMON_FIELDS, "input", "dimensions", "dimensionOptions", "maxInputTokens", "taskTypes"],
+};
+// Every fact a kind row carries is explicit, as on a chat row.
+const KIND_ROW_REQUIRED: Readonly<Record<ModelKind, readonly string[]>> = {
+  speech: ["id", "name", "price"],
+  transcription: ["id", "name", "price", "realtime"],
+  realtime: ["id", "name", "price", "voices"],
+  embedding: ["id", "name", "price", "input", "dimensions", "maxInputTokens"],
+};
 const INDEX_FIELDS = ["schemaVersion", "revision", "news", "newsHistory", "providers"] as const;
 const INDEX_REQUIRED_FIELDS = ["schemaVersion", "revision", "news", "providers"] as const;
 const NEWS_ITEM_FIELDS = ["revision", "text"] as const;
@@ -747,37 +938,59 @@ function checkEffort(value: unknown, at: string, errors: string[]): void {
 
 const isTrimmedString = (value: unknown): value is string => isNonEmptyString(value) && value === value.trim();
 
+/** `otherIds`, when present: a non-empty list of trimmed strings. */
+function checkOtherIds(value: Record<string, unknown>, label: string, errors: string[]): void {
+  if (value.otherIds === undefined) {
+    return;
+  }
+  const ids = value.otherIds;
+  if (!Array.isArray(ids) || ids.length === 0) {
+    errors.push(`${label}.otherIds must be a non-empty array; leave it out instead`);
+    return;
+  }
+  ids.forEach((id, i) => {
+    if (!isTrimmedString(id)) {
+      errors.push(`${label}.otherIds[${i}] must be a non-empty string without surrounding space`);
+    }
+  });
+}
+
+/** `defaultFor`, when present: a non-empty list of distinct purposes from `allowed`. Returns the list, or undefined. */
+function checkPurposeList(
+  value: Record<string, unknown>,
+  allowed: readonly string[],
+  label: string,
+  errors: string[],
+): unknown[] | undefined {
+  if (value.defaultFor === undefined) {
+    return undefined;
+  }
+  const purposes = value.defaultFor;
+  if (!Array.isArray(purposes) || purposes.length === 0) {
+    errors.push(`${label}.defaultFor must be a non-empty array; leave it out instead`);
+    return undefined;
+  }
+  purposes.forEach((purpose, i) => checkOneOf(purpose, allowed, `${label}.defaultFor[${i}]`, errors));
+  if (new Set(purposes).size !== purposes.length) {
+    errors.push(`${label}.defaultFor repeats a purpose`);
+  }
+  return purposes;
+}
+
 /** The shapes of the four naming fields; the rules across rows are checkProviderRules' and checkCatalogueRules'. */
 function checkNamingFields(value: Record<string, unknown>, label: string, errors: string[]): void {
-  if (value.otherIds !== undefined) {
-    const ids = value.otherIds;
-    if (!Array.isArray(ids) || ids.length === 0) {
-      errors.push(`${label}.otherIds must be a non-empty array; leave it out instead`);
-    } else {
-      ids.forEach((id, i) => {
-        if (!isTrimmedString(id)) {
-          errors.push(`${label}.otherIds[${i}] must be a non-empty string without surrounding space`);
-        }
-      });
-    }
-  }
+  checkOtherIds(value, label, errors);
   if (value.alias !== undefined && (typeof value.alias !== "string" || !ALIAS_SHAPE.test(value.alias))) {
     errors.push(`${label}.alias must be one lowercase word of letters, digits, "." and "-"`);
   }
-  if (value.defaultFor !== undefined) {
-    const purposes = value.defaultFor;
-    if (!Array.isArray(purposes) || purposes.length === 0) {
-      errors.push(`${label}.defaultFor must be a non-empty array; leave it out instead`);
-    } else {
-      purposes.forEach((purpose, i) => checkOneOf(purpose, DEFAULT_PURPOSES, `${label}.defaultFor[${i}]`, errors));
-      if (new Set(purposes).size !== purposes.length) {
-        errors.push(`${label}.defaultFor repeats a purpose`);
-      }
-      if (purposes.includes("image-description") && !(Array.isArray(value.input) && value.input.includes("image"))) {
-        errors.push(`${label} is a default for image-description but takes no image input`);
-      }
-      if (purposes.includes("web-search") && value.api === undefined) {
-        errors.push(`${label} is a default for web-search but has no api to be sent on`);
+  const purposes = checkPurposeList(value, DEFAULT_PURPOSES, label, errors);
+  if (purposes !== undefined) {
+    if (purposes.includes("image-description") && !(Array.isArray(value.input) && value.input.includes("image"))) {
+      errors.push(`${label} is a default for image-description but takes no image input`);
+    }
+    for (const purpose of DISPATCHED_PURPOSES) {
+      if (purposes.includes(purpose) && value.api === undefined) {
+        errors.push(`${label} is a default for ${purpose} but has no api to be sent on`);
       }
     }
   }
@@ -952,6 +1165,122 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
   }
 }
 
+/** A kind row's `price`: known rates only, at least one, each a number of at least 0. */
+function checkPrice(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object of rates`);
+    return;
+  }
+  checkKeys(value, PRICE_FIELDS, [], at, errors);
+  const rates = PRICE_FIELDS.filter((field) => value[field] !== undefined);
+  if (rates.length === 0) {
+    errors.push(`${at} names no rate; give at least one of ${PRICE_FIELDS.join(", ")}`);
+  }
+  for (const field of rates) {
+    const rate = value[field];
+    if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0) {
+      errors.push(`${at}.${field} must be a number of at least 0`);
+    }
+  }
+}
+
+/** A non-empty list of distinct trimmed strings (voice ids). */
+function checkNameList(value: unknown, at: string, errors: string[]): void {
+  if (!Array.isArray(value) || value.length === 0 || !value.every((entry) => isTrimmedString(entry))) {
+    errors.push(`${at} must be a non-empty list of strings without surrounding space`);
+  } else if (new Set(value).size !== value.length) {
+    errors.push(`${at} repeats a value`);
+  }
+}
+
+/** One row of a kind block, against that kind's schema. */
+function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} is not an object`);
+    return;
+  }
+  const label = typeof value.id === "string" ? `${at} (${value.id})` : at;
+  checkKeys(value, KIND_ROW_FIELDS[kind], KIND_ROW_REQUIRED[kind], label, errors);
+  if (!isTrimmedString(value.id)) {
+    errors.push(`${label}.id must be a non-empty string without surrounding space`);
+  }
+  if (!isNonEmptyString(value.name)) {
+    errors.push(`${label}.name must be a non-empty string`);
+  }
+  checkOtherIds(value, label, errors);
+  const purposes = checkPurposeList(value, KIND_PURPOSES[kind], label, errors);
+  if (value.minRuntimeVersion !== undefined) {
+    if (typeof value.minRuntimeVersion !== "string" || !RELEASE_VERSION.test(value.minRuntimeVersion)) {
+      errors.push(`${label}.minRuntimeVersion must be a release version like 0.3.220`);
+    }
+  }
+  if (value.price !== undefined) {
+    checkPrice(value.price, `${label}.price`, errors);
+  }
+  if (value.releasedAt !== undefined) {
+    const date = value.releasedAt;
+    if (typeof date !== "string" || !ISO_DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      errors.push(`${label}.releasedAt must be an ISO date YYYY-MM-DD`);
+    }
+  }
+  for (const field of ["tagline", "description"] as const) {
+    if (value[field] !== undefined && typeof value[field] !== "string") {
+      errors.push(`${label}.${field} must be a string`);
+    }
+  }
+  switch (kind) {
+    case "speech":
+      if (value.voices !== undefined) {
+        checkNameList(value.voices, `${label}.voices`, errors);
+      }
+      if (value.instructions !== undefined) {
+        checkBoolean(value.instructions, `${label}.instructions`, errors);
+      }
+      break;
+    case "transcription":
+      checkBoolean(value.realtime, `${label}.realtime`, errors);
+      if (purposes?.includes("realtime-transcription") && value.realtime !== true) {
+        errors.push(`${label} is a default for realtime-transcription but does not stream (realtime is not true)`);
+      }
+      break;
+    case "realtime":
+      checkNameList(value.voices, `${label}.voices`, errors);
+      break;
+    case "embedding": {
+      const input = value.input;
+      if (!Array.isArray(input) || input.length === 0) {
+        errors.push(`${label}.input must be a non-empty array`);
+      } else {
+        input.forEach((entry, i) => checkOneOf(entry, EMBEDDING_INPUT_KINDS, `${label}.input[${i}]`, errors));
+        if (new Set(input).size !== input.length) {
+          errors.push(`${label}.input repeats a kind`);
+        }
+      }
+      for (const field of ["dimensions", "maxInputTokens"] as const) {
+        if (!isPositiveInteger(value[field])) {
+          errors.push(`${label}.${field} must be a positive whole number`);
+        }
+      }
+      if (value.dimensionOptions !== undefined) {
+        const options = value.dimensionOptions;
+        if (!Array.isArray(options) || options.length === 0 || !options.every((entry) => isPositiveInteger(entry))) {
+          errors.push(`${label}.dimensionOptions must be a non-empty list of positive whole numbers`);
+        } else if (new Set(options).size !== options.length) {
+          errors.push(`${label}.dimensionOptions repeats a value`);
+        } else if (!options.includes(value.dimensions)) {
+          errors.push(
+            `${label}.dimensionOptions must include its default dimensions ${JSON.stringify(value.dimensions)}`,
+          );
+        }
+      }
+      if (value.taskTypes !== undefined) {
+        checkBoolean(value.taskTypes, `${label}.taskTypes`, errors);
+      }
+      break;
+    }
+  }
+}
+
 function checkAccount(value: unknown, at: string, errors: string[]): void {
   if (!isObject(value)) {
     errors.push(`${at} must be an object`);
@@ -1004,6 +1333,54 @@ function checkRemoved(value: unknown, provider: string, at: string, errors: stri
   }
 }
 
+/** The rows the id, successor and naming rules read: the chat half of a provider file, or one kind block. */
+interface RuleRows {
+  models: readonly RuleRow[];
+  disabled: readonly RuleRow[];
+  superseded: Readonly<Record<string, string>>;
+  removed: readonly RemovedEntry[];
+}
+interface RuleRow {
+  id: string;
+  otherIds?: string[];
+  alias?: string;
+  defaultFor?: readonly string[];
+  harnessNames?: Partial<Record<HarnessNameKey, string>>;
+  minRuntimeVersion?: string;
+}
+
+/** Each id once across the current and the disabled rows. `at` names the rows in messages. */
+function checkDuplicateIds(at: string, rows: RuleRows, errors: string[]): void {
+  const seen = new Set<string>();
+  for (const row of [...rows.models, ...rows.disabled]) {
+    if (seen.has(row.id)) {
+      errors.push(`${at}/${row.id} appears twice`);
+    }
+    seen.add(row.id);
+  }
+}
+
+/** A superseded key is no current row, and its successor is a current row older runtimes keep, one step away. */
+function checkSuccessorRules(at: string, rows: RuleRows, errors: string[]): void {
+  const current = new Set(rows.models.map((row) => row.id));
+  const gated = new Set(rows.models.filter((row) => row.minRuntimeVersion !== undefined).map((row) => row.id));
+  for (const [id, successor] of Object.entries(rows.superseded)) {
+    if (current.has(id)) {
+      errors.push(`superseded ${at}/${id} is still a current row`);
+    }
+    if (!current.has(successor)) {
+      errors.push(`superseded ${at}/${id} -> ${JSON.stringify(successor)} is not a current ${at} row`);
+    } else if (gated.has(successor)) {
+      errors.push(
+        `superseded ${at}/${id} -> ${successor} carries minRuntimeVersion, so an older runtime would lose it`,
+      );
+    }
+    if (rows.superseded[successor] !== undefined) {
+      errors.push(`superseded ${at}/${id} -> ${successor} takes two steps; point it at the final row`);
+    }
+  }
+}
+
 /**
  * The rules across one provider's rows; `file` has already passed the schema.
  * `droppedRecommended`: a lenient read dropped the recommended row, so the
@@ -1011,14 +1388,7 @@ function checkRemoved(value: unknown, provider: string, at: string, errors: stri
  */
 function checkProviderRules(file: ProviderFile, errors: string[], relaxed: { droppedRecommended: boolean }): void {
   const at = file.provider;
-  const current = new Set(file.models.map((row) => row.id));
-  const seen = new Set<string>();
-  for (const row of [...file.models, ...file.disabled]) {
-    if (seen.has(row.id)) {
-      errors.push(`${at}/${row.id} appears twice`);
-    }
-    seen.add(row.id);
-  }
+  checkDuplicateIds(at, file, errors);
   const chatRows = file.models.filter((row) => row.capabilities?.chat !== "unsupported");
   const recommended = file.models.filter((row) => row.recommended === true);
   // A provider that serves chat has exactly one default; a specialist-only
@@ -1034,30 +1404,29 @@ function checkProviderRules(file: ProviderFile, errors: string[], relaxed: { dro
       errors.push(`${at}/${row.id} is a chat model with no contextWindow`);
     }
   }
-  const gated = new Set(file.models.filter((row) => row.minRuntimeVersion !== undefined).map((row) => row.id));
   for (const row of recommended) {
-    if (gated.has(row.id)) {
+    if (row.minRuntimeVersion !== undefined) {
       errors.push(
         `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
       );
     }
   }
-  for (const [id, successor] of Object.entries(file.superseded)) {
-    if (current.has(id)) {
-      errors.push(`superseded ${at}/${id} is still a current row`);
-    }
-    if (!current.has(successor)) {
-      errors.push(`superseded ${at}/${id} -> ${JSON.stringify(successor)} is not a current ${at} row`);
-    } else if (gated.has(successor)) {
-      errors.push(
-        `superseded ${at}/${id} -> ${successor} carries minRuntimeVersion, so an older runtime would lose it`,
-      );
-    }
-    if (file.superseded[successor] !== undefined) {
-      errors.push(`superseded ${at}/${id} -> ${successor} takes two steps; point it at the final row`);
+  checkSuccessorRules(at, file, errors);
+  checkNamingRules(at, file.provider, file, DEFAULT_PURPOSES, errors);
+  for (const kind of MODEL_KINDS) {
+    const block = file[kind];
+    if (block !== undefined) {
+      checkKindBlockRules(file.provider, kind, block, errors);
     }
   }
-  checkNamingRules(file, errors);
+}
+
+/** The rules across one kind block's rows, scoped to the block: its own ids, successors, names and defaults. */
+function checkKindBlockRules(provider: string, kind: ModelKind, block: KindBlock, errors: string[]): void {
+  const at = `${provider}.${kind}`;
+  checkDuplicateIds(at, block, errors);
+  checkSuccessorRules(at, block, errors);
+  checkNamingRules(at, provider, block, KIND_PURPOSES[kind], errors);
 }
 
 /**
@@ -1065,10 +1434,16 @@ function checkProviderRules(file: ProviderFile, errors: string[], relaxed: { dro
  * one name, compared case-insensitively, because every lookup is. The one
  * overlap allowed is a superseded key naming a disabled row. Roles
  * (`alias`, `defaultFor`) belong to serving rows only, and each harness name
- * picks out one row.
+ * picks out one row. `at` names the rows in messages (the provider, or its
+ * kind block); `provider` is what a removed entry matches against.
  */
-function checkNamingRules(file: ProviderFile, errors: string[]): void {
-  const at = file.provider;
+function checkNamingRules(
+  at: string,
+  provider: string,
+  file: RuleRows,
+  purposes: readonly string[],
+  errors: string[],
+): void {
   const current = new Set(file.models.map((row) => row.id));
   const names = new Map<string, string>();
   const claim = (name: string, owner: string): void => {
@@ -1098,8 +1473,8 @@ function checkNamingRules(file: ProviderFile, errors: string[]): void {
       }
       own.add(otherId.toLowerCase());
       claim(otherId, `an other id of ${at}/${row.id}`);
-      const ref = `${at}/${otherId}`;
-      if (file.removed.some((entry) => compileRemovedPattern(at, entry).test(ref))) {
+      const ref = `${provider}/${otherId}`;
+      if (file.removed.some((entry) => compileRemovedPattern(provider, entry).test(ref))) {
         errors.push(`${at}/${row.id}: the other id ${JSON.stringify(otherId)} is matched by a removed entry`);
       }
     }
@@ -1122,7 +1497,7 @@ function checkNamingRules(file: ProviderFile, errors: string[]): void {
       }
     }
   }
-  for (const purpose of DEFAULT_PURPOSES) {
+  for (const purpose of purposes) {
     const defaults = file.models.filter((row) => row.defaultFor?.includes(purpose));
     if (defaults.length > 1) {
       errors.push(`${at} has ${defaults.length} defaults for ${purpose}: ${defaults.map((row) => row.id).join(", ")}`);
@@ -1247,6 +1622,15 @@ export function readProviderFile(
   } else {
     raw.removed.forEach((entry, i) => checkRemoved(entry, provider, `${provider}.removed[${i}]`, errors));
   }
+  const blocks: Record<string, KindBlock> = {};
+  for (const kind of MODEL_KINDS) {
+    if (raw[kind] !== undefined) {
+      const block = readKindBlock(kind, raw[kind], provider, keep, errors);
+      if (block !== undefined) {
+        blocks[kind] = block;
+      }
+    }
+  }
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -1257,9 +1641,62 @@ export function readProviderFile(
     superseded: { ...(raw.superseded as Record<string, string>) },
     removed: raw.removed as RemovedEntry[],
     disabled: disabled as CatalogueRow[],
+    ...(blocks as unknown as Pick<ProviderFile, ModelKind>),
   };
   checkProviderRules(file, errors, { droppedRecommended: relaxed?.droppedRecommended ?? false });
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: file, ignored: relaxed?.ignored ?? [] };
+}
+
+/**
+ * One kind block of a provider file, against its schema: the four lists, each
+ * row against its kind's schema, after the rows this runtime is too old for
+ * (`keep`) are dropped. Undefined when the block is not an object.
+ */
+function readKindBlock(
+  kind: ModelKind,
+  raw: unknown,
+  provider: string,
+  keep: (row: unknown) => boolean,
+  errors: string[],
+): KindBlock | undefined {
+  const at = `${provider}.${kind}`;
+  if (!isObject(raw)) {
+    errors.push(`${at} must be an object of models, superseded, removed and disabled`);
+    return undefined;
+  }
+  checkKeys(raw, KIND_BLOCK_FIELDS, KIND_BLOCK_FIELDS, at, errors);
+  const rows = (field: "models" | "disabled"): unknown[] => {
+    const list = raw[field];
+    if (!Array.isArray(list)) {
+      errors.push(`${at}.${field} must be an array`);
+      return [];
+    }
+    const kept = list.filter(keep);
+    kept.forEach((row, i) => checkKindRow(kind, row, `${at}.${field}[${i}]`, errors));
+    return kept;
+  };
+  const models = rows("models");
+  const disabled = rows("disabled");
+  if (!isObject(raw.superseded)) {
+    errors.push(`${at}.superseded must be an object of id -> successor id`);
+  } else {
+    for (const [id, successor] of Object.entries(raw.superseded)) {
+      if (!isNonEmptyString(id) || !isNonEmptyString(successor)) {
+        errors.push(`${at}.superseded ${JSON.stringify(id)} must map an id to a successor id`);
+      }
+    }
+  }
+  if (!Array.isArray(raw.removed)) {
+    errors.push(`${at}.removed must be an array`);
+  } else {
+    raw.removed.forEach((entry, i) => checkRemoved(entry, provider, `${at}.removed[${i}]`, errors));
+  }
+  return {
+    models: models as KindRow[],
+    superseded: isObject(raw.superseded) ? { ...(raw.superseded as Record<string, string>) } : {},
+    removed: Array.isArray(raw.removed) ? (raw.removed as RemovedEntry[]) : [],
+    disabled: disabled as KindRow[],
+  };
 }
 
 function checkIndexHead(raw: Record<string, unknown>, errors: string[]): void {
@@ -1406,10 +1843,12 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
 //   - a field it does not know, anywhere it reads fields (the index and its
 //     provider entries, a provider file's top level and account block, a row,
 //     a row's cost, capabilities, effort, effort toggles, fast and compat, a
-//     row's harness names and image geometry, a removed entry): the field is
-//     dropped;
+//     row's harness names and image geometry, a removed entry, a kind block, a
+//     kind row and its price): the field is dropped. A kind block this runtime
+//     does not know is such a field, so its rows never reach it;
 //   - a member it does not know in a list it knows (a row's `input`,
-//     `defaultFor` or `effort.levels`): the member is dropped;
+//     `defaultFor` or `effort.levels`, a kind row's `defaultFor`, an embedding
+//     row's `input`): the member is dropped;
 //   - a value it does not know in a field it knows that takes one of a fixed
 //     set (a row's `api`, `tokenUsage`, a capability grade, `effort.native` or
 //     `effort.default`, `fast.kind` or `fast.tier`,
@@ -1417,7 +1856,8 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
 //     minRuntimeVersion drops one, because it cannot be used as written. A
 //     superseded entry whose successor went with it is dropped too, and a
 //     provider whose recommended row went has none, so every reader takes its
-//     first row.
+//     first row. A kind row goes the same way when its price names no rate
+//     this runtime knows, or an embedding row embeds no input it knows.
 //
 // Everything left is validated exactly as a strict read validates it. A change
 // an older runtime must understand to stay correct goes through
@@ -1613,7 +2053,94 @@ function relaxProviderFile(
       }
     });
   }
+  for (const kind of MODEL_KINDS) {
+    const block = raw[kind];
+    if (isObject(block)) {
+      relaxKindBlock(kind, block, provider, keep, ignored);
+    }
+  }
   return { raw, ignored, droppedRecommended };
+}
+
+/**
+ * The lenient read of one kind block, in place, by the same rules as the chat
+ * half: unknown fields and list members go, and a row that cannot be used as
+ * written (no rate or no input this runtime knows) goes with the superseded
+ * entries that pointed at it.
+ */
+function relaxKindBlock(
+  kind: ModelKind,
+  block: Json,
+  provider: string,
+  keep: (row: unknown) => boolean,
+  ignored: string[],
+): void {
+  const at = `${provider}.${kind}`;
+  dropUnknownFields(block, KIND_BLOCK_FIELDS, at, "", ignored);
+  const dropped = new Set<string>();
+  for (const field of ["models", "disabled"] as const) {
+    const list = block[field];
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    block[field] = list.filter((row) => {
+      if (!isObject(row) || !keep(row)) {
+        return true;
+      }
+      const where = typeof row.id === "string" ? `${at}/${row.id}` : `${at}.${field}`;
+      const reason = relaxKindRow(kind, row, where, ignored);
+      if (reason === undefined) {
+        return true;
+      }
+      ignored.push(`${where}: row dropped, because ${reason}`);
+      if (typeof row.id === "string" && field === "models") {
+        dropped.add(row.id);
+      }
+      return false;
+    });
+  }
+  if (isObject(block.superseded)) {
+    for (const [id, successor] of Object.entries(block.superseded)) {
+      if (typeof successor === "string" && dropped.has(successor)) {
+        delete block.superseded[id];
+        ignored.push(`${at}: superseded ${id} dropped with its successor ${successor}`);
+      }
+    }
+  }
+  if (Array.isArray(block.removed)) {
+    block.removed.forEach((entry, i) => {
+      if (isObject(entry)) {
+        dropUnknownFields(entry, REMOVED_FIELDS, `${at}.removed[${i}]`, "", ignored);
+      }
+    });
+  }
+}
+
+/** Sets aside what this runtime does not know in one kind row, in place. Returns why the row must go, or undefined. */
+function relaxKindRow(kind: ModelKind, row: Json, where: string, ignored: string[]): string | undefined {
+  dropUnknownFields(row, KIND_ROW_FIELDS[kind], where, "", ignored);
+  if (isObject(row.price)) {
+    const rates = Object.keys(row.price).length;
+    dropUnknownFields(row.price, PRICE_FIELDS, where, "price.", ignored);
+    if (rates > 0 && Object.keys(row.price).length === 0) {
+      return "its price names no rate this runtime knows";
+    }
+  }
+  if (Array.isArray(row.defaultFor)) {
+    const defaultFor = dropUnknownMembers(row.defaultFor, KIND_PURPOSES[kind], where, "defaultFor", ignored);
+    row.defaultFor = defaultFor;
+    if (defaultFor.length === 0) {
+      delete row.defaultFor;
+    }
+  }
+  if (kind === "embedding" && Array.isArray(row.input)) {
+    const input = dropUnknownMembers(row.input, EMBEDDING_INPUT_KINDS, where, "input", ignored);
+    row.input = input;
+    if (input.length === 0) {
+      return "it embeds no input this runtime knows";
+    }
+  }
+  return undefined;
 }
 
 /** The lenient half of readPublishedIndex: a copy with unknown fields set aside and named. */

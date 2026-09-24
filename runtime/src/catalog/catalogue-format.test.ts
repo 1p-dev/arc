@@ -524,3 +524,161 @@ describe("the index", () => {
     expect(readPublishedIndex(tampered)).toMatchObject({ ok: false });
   });
 });
+
+describe("the kind blocks", () => {
+  // Synthetic rows, one block per kind, as a provider's non-chat models are held.
+  const speechRow = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: `Fixture ${id}`,
+    price: { perMillionCharacters: 15 },
+    ...extra,
+  });
+  const block = (models: unknown[], extra: Record<string, unknown> = {}) => ({
+    models,
+    superseded: {},
+    removed: [],
+    disabled: [],
+    ...extra,
+  });
+  const allKinds = () => ({
+    speech: block([speechRow("speech-a", { defaultFor: ["speech"], voices: ["v1"], instructions: true })]),
+    transcription: block([
+      {
+        id: "stt-live",
+        name: "Live",
+        realtime: true,
+        defaultFor: ["realtime-transcription"],
+        price: { perMinute: 0.01 },
+      },
+    ]),
+    realtime: block([{ id: "rt-a", name: "Realtime", voices: ["v1"], price: { audioInput: 32, audioOutput: 64 } }]),
+    embedding: block([
+      {
+        id: "embed-a",
+        name: "Embed",
+        input: ["text", "image"],
+        dimensions: 1536,
+        dimensionOptions: [768, 1536],
+        maxInputTokens: 8192,
+        taskTypes: true,
+        price: { textInput: 0.02 },
+      },
+    ]),
+  });
+
+  it("accepts every kind beside the chat half, and carries the blocks through", () => {
+    const result = read(providerFile(allKinds()));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.speech?.models.map((row) => row.id)).toEqual(["speech-a"]);
+    expect(result.ok && result.value.embedding?.models[0]?.dimensions).toBe(1536);
+  });
+
+  it("accepts a provider with no chat models and so no recommended row", () => {
+    expect(errorsOf(providerFile({ models: [], superseded: {}, removed: [], ...allKinds() }))).toEqual([]);
+  });
+
+  it("refuses a field a kind does not have, and a missing required fact", () => {
+    expect(errorsOf(providerFile({ speech: block([speechRow("a", { realtime: true })]) }))).toEqual([
+      'fixture-provider.speech.models[0] (a): unknown field "realtime"',
+    ]);
+    expect(errorsOf(providerFile({ speech: { models: [] } }))).toEqual([
+      'fixture-provider.speech: missing "superseded"',
+      'fixture-provider.speech: missing "removed"',
+      'fixture-provider.speech: missing "disabled"',
+      "fixture-provider.speech.disabled must be an array",
+      "fixture-provider.speech.superseded must be an object of id -> successor id",
+      "fixture-provider.speech.removed must be an array",
+    ]);
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ["speech", { id: "a", name: "A" }, 'missing "price"'],
+      ["transcription", { id: "a", name: "A", price: { perMinute: 1 } }, 'missing "realtime"'],
+      ["realtime", { id: "a", name: "A", price: { perMinute: 1 } }, 'missing "voices"'],
+      ["embedding", { id: "a", name: "A", price: { textInput: 1 }, input: ["text"] }, 'missing "dimensions"'],
+    ];
+    for (const [kind, row, expected] of cases) {
+      expect(errorsOf(providerFile({ [kind]: block([row]) })).join("\n"), kind).toContain(expected);
+    }
+  });
+
+  it("prices a kind row in named units: at least one rate, each known and not negative", () => {
+    const errors = (price: unknown) => errorsOf(providerFile({ speech: block([speechRow("a", { price })]) }));
+    expect(errors({})[0]).toContain("fixture-provider.speech.models[0] (a).price names no rate");
+    expect(errors({ perSecond: 1 })).toContain(
+      'fixture-provider.speech.models[0] (a).price: unknown field "perSecond"',
+    );
+    expect(errors({ perMinute: -1 })).toEqual([
+      "fixture-provider.speech.models[0] (a).price.perMinute must be a number of at least 0",
+    ]);
+    expect(errors({ textInput: 0.6, audioOutput: 12 })).toEqual([]);
+  });
+
+  it("keeps each purpose to its own kind, and chat purposes to chat rows", () => {
+    const wrongBlock = { transcription: block([{ ...allKinds().transcription.models[0], defaultFor: ["speech"] }]) };
+    expect(errorsOf(providerFile(wrongBlock))).toEqual([
+      'fixture-provider.transcription.models[0] (stt-live).defaultFor[0] must be one of transcription, realtime-transcription, not "speech"',
+    ]);
+    expect(errorsOf(providerFile({ speech: block([speechRow("a", { defaultFor: ["web-search"] })]) }))).toEqual([
+      'fixture-provider.speech.models[0] (a).defaultFor[0] must be one of speech, narration, not "web-search"',
+    ]);
+    const chatWithSpeech = chatRow("fixture-flagship", { recommended: true, defaultFor: ["speech"] });
+    expect(errorsOf(providerFile({ models: [chatWithSpeech] }))[0]).toContain(
+      'defaultFor[0] must be one of image-description, web-search, audio-description, video-description, not "speech"',
+    );
+  });
+
+  it("makes a live transcription default stream, and an embedding's options hold its default length", () => {
+    const fileOnly = { ...allKinds().transcription.models[0], realtime: false };
+    expect(errorsOf(providerFile({ transcription: block([fileOnly]) }))).toEqual([
+      "fixture-provider.transcription.models[0] (stt-live) is a default for realtime-transcription but does not stream (realtime is not true)",
+    ]);
+    const embed = { ...allKinds().embedding.models[0], dimensionOptions: [768, 3072] };
+    expect(errorsOf(providerFile({ embedding: block([embed]) }))).toEqual([
+      "fixture-provider.embedding.models[0] (embed-a).dimensionOptions must include its default dimensions 1536",
+    ]);
+    const unknownInput = { ...allKinds().embedding.models[0], input: ["text", "smell"] };
+    expect(errorsOf(providerFile({ embedding: block([unknownInput]) }))[0]).toContain(
+      'input[1] must be one of text, image, audio, video, document, not "smell"',
+    );
+  });
+
+  it("holds the block's own rules: one default per purpose, successors in the block, one owner per name", () => {
+    const twoDefaults = block([speechRow("a", { defaultFor: ["speech"] }), speechRow("b", { defaultFor: ["speech"] })]);
+    expect(errorsOf(providerFile({ speech: twoDefaults }))).toEqual([
+      "fixture-provider.speech has 2 defaults for speech: a, b",
+    ]);
+    const chatSuccessor = block([speechRow("a")], { superseded: { "old-voice": "fixture-flagship" } });
+    expect(errorsOf(providerFile({ speech: chatSuccessor }))).toEqual([
+      'superseded fixture-provider.speech/old-voice -> "fixture-flagship" is not a current fixture-provider.speech row',
+    ]);
+    const clash = block([speechRow("a", { otherIds: ["B"] }), speechRow("b")]);
+    expect(errorsOf(providerFile({ speech: clash }))).toEqual([
+      'fixture-provider.speech: "B" (an other id of fixture-provider.speech/a) is already the id of fixture-provider.speech/b',
+    ]);
+    const pausedDefault = block([speechRow("a")], { disabled: [speechRow("b", { defaultFor: ["narration"] })] });
+    expect(errorsOf(providerFile({ speech: pausedDefault }))).toEqual([
+      "fixture-provider.speech/b is disabled, so it cannot carry defaultFor; move it to a current row",
+    ]);
+    // A kind row may share an id with a chat row: each half is its own namespace.
+    expect(errorsOf(providerFile({ speech: block([speechRow("fixture-flagship")]) }))).toEqual([]);
+  });
+
+  it("drops a kind row an older runtime is too old for BEFORE validating it", () => {
+    const future = speechRow("speech-future", { minRuntimeVersion: "9.0.0", futureField: 1 });
+    const result = read(providerFile({ speech: block([speechRow("a"), future]) }), "0.3.1");
+    expect(result.ok && result.value.speech?.models.map((row) => row.id)).toEqual(["a"]);
+    expect(errorsOf(providerFile({ speech: block([speechRow("a"), future]) }), "9.1.0").join("\n")).toContain(
+      'unknown field "futureField"',
+    );
+  });
+
+  it("takes the audio and video description purposes only on a chat row that dispatches", () => {
+    for (const purpose of ["audio-description", "video-description"]) {
+      const row = chatRow("fixture-flagship", { recommended: true, defaultFor: [purpose] });
+      expect(errorsOf(providerFile({ models: [row] })), purpose).toEqual([]);
+      const { api: _api, ...noApi } = row as Record<string, unknown>;
+      expect(errorsOf(providerFile({ models: [noApi] })), purpose).toContain(
+        `fixture-provider.models[0] (fixture-flagship) is a default for ${purpose} but has no api to be sent on`,
+      );
+    }
+  });
+});

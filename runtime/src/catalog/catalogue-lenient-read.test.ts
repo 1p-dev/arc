@@ -234,6 +234,74 @@ describe("the lenient read of a provider file", () => {
   });
 });
 
+describe("the lenient read of the kind blocks", () => {
+  // The kind blocks follow the chat half's rules. A block this runtime does not
+  // know at all is an unknown top-level field, which is how an older runtime
+  // reads the four blocks: it drops them whole and never sees their rows.
+  const KINDS = "easy-fixture-l6";
+  type Block = { models: Row[]; superseded: Record<string, string> };
+  const kindFile = () => fixtureFile(KINDS) as Json & Record<"speech" | "transcription" | "embedding", Block>;
+
+  it("drops a kind block it does not know whole, as an older runtime drops all four", () => {
+    const file = kindFile();
+    Object.assign(file, { video: { models: [{ id: "clip-maker", name: "Clip", price: { perSecond: 1 } }] } });
+    const read = lenient(file, KINDS);
+    expect(read.ok && read.ignored).toEqual([`${KINDS}: unknown field video`]);
+    expect(read.ok && read.value.speech?.models.length).toBe(kindFile().speech.models.length);
+    expect(strict(file, KINDS).ok).toBe(false);
+  });
+
+  it("keeps a kind row with fields and rates it does not know, dropping only those", () => {
+    const file = kindFile();
+    Object.assign(row(file.speech, "speech-fast"), { futureStyle: "calm" });
+    Object.assign(row(file.speech, "speech-fast").price as Json, { perSecond: 0.1 });
+    Object.assign(file.speech, { futureNote: "Later." });
+    const read = lenient(file, KINDS);
+    expect(read.ok && read.ignored).toEqual([
+      `${KINDS}.speech: unknown field futureNote`,
+      `${KINDS}.speech/speech-fast: unknown field futureStyle`,
+      `${KINDS}.speech/speech-fast: unknown field price.perSecond`,
+    ]);
+    expect(read.ok && read.value.speech?.models[0]?.price).toEqual(row(kindFile().speech, "speech-fast").price);
+    expect(strict(file, KINDS).ok).toBe(false);
+  });
+
+  it("drops a member it does not know from a kind row's defaultFor and an embedding row's input", () => {
+    const file = kindFile();
+    (row(file.speech, "speech-expressive").defaultFor as string[]).push("singing");
+    (row(file.embedding, "embed-multi").input as string[]).push("smell");
+    const read = lenient(file, KINDS);
+    expect(read.ok && read.ignored).toEqual([
+      `${KINDS}.speech/speech-expressive: unknown defaultFor member "singing"`,
+      `${KINDS}.embedding/embed-multi: unknown input member "smell"`,
+    ]);
+    expect(read.ok && read.value.embedding?.models[1]?.input).toEqual(["text", "image", "audio"]);
+  });
+
+  it("drops a kind row it cannot price or feed, with the superseded entries that pointed at it", () => {
+    const file = kindFile();
+    row(file.transcription, "transcribe-file").price = { perSecond: 0.0001 };
+    row(file.embedding, "embed-text").input = ["smell"];
+    const read = lenient(file, KINDS);
+    expect(read.ok && read.ignored).toEqual([
+      `${KINDS}.transcription/transcribe-file: unknown field price.perSecond`,
+      `${KINDS}.transcription/transcribe-file: row dropped, because its price names no rate this runtime knows`,
+      `${KINDS}.transcription: superseded transcribe-old dropped with its successor transcribe-file`,
+      `${KINDS}.embedding/embed-text: unknown input member "smell"`,
+      `${KINDS}.embedding/embed-text: row dropped, because it embeds no input this runtime knows`,
+    ]);
+    expect(read.ok && read.value.transcription?.models.map((candidate) => candidate.id)).toEqual(["transcribe-live"]);
+    expect(read.ok && read.value.transcription?.superseded).toEqual({});
+  });
+
+  it("reads a kind block it fully understands exactly as the strict read does", () => {
+    const read = lenient(kindFile(), KINDS);
+    const exact = strict(kindFile(), KINDS);
+    expect(read.ok && read.ignored).toEqual([]);
+    expect(read.ok && read.value).toEqual(exact.ok && exact.value);
+  });
+});
+
 describe("the lenient read of a published index", () => {
   const index = {
     schemaVersion: 1,
