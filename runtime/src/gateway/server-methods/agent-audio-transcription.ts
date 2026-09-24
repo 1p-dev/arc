@@ -172,8 +172,8 @@ export async function transcribeAudioAttachments(params: {
           cfg: params.cfg,
           agentDir,
           mime,
+          // The model is the catalogue's Groq transcription default, which the runner reads.
           provider: "groq",
-          model: "whisper-large-v3-turbo",
           ...(language ? { language } : {}),
         });
 

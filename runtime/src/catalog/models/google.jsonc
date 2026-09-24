@@ -133,6 +133,14 @@
       // Short names older Easy configs used. `gemini-3.1-flash` and its preview name come from earlier Easy docs, not
       // from Google's model list, and have always resolved to this row.
       "otherIds": ["gemini-3-flash", "gemini-3.1-flash", "gemini-3.1-flash-preview"],
+      // Media understanding's audio and video jobs on Google run on this row, sent to generateContent with the media
+      // inline. Its model page lists "Inputs: Text, Image, Video, Audio, and PDF". Google's audio guide
+      // (ai.google.dev/gemini-api/docs/audio) and video guide ("All Gemini models can process video data") document
+      // both, read 2026-09-24. It is a PREVIEW model, still served: the deprecations page says "No shutdown date
+      // announced" and names gemini-3.6-flash as the replacement. Kept here because it is today's model for both
+      // jobs and the cheapest Flash that takes audio ($1.00 per 1M audio tokens); a move to a stable Flash is its own
+      // change.
+      "defaultFor": ["audio-description", "video-description"],
       "api": "google-generative-ai",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -286,4 +294,55 @@
     { "idPattern": "gemini-3-pro-image-preview", "flags": "i" },
   ],
   "disabled": [],
+  // Embeddings (a kind block) for memory search, which calls Google's provider `gemini`. Read 2026-09-24 from
+  // ai.google.dev/gemini-api/docs: the embeddings guide, the models, pricing, deprecations and changelog pages.
+  // Both rows output 3072 dimensions by default and take output_dimensionality: "Flexible, supports: 128 - 3072,
+  // Recommended: 768, 1536, 3072". The options list Google's recommended lengths, which memory search checks a
+  // configured length against. Moving a memory index between these models re-embeds it: "gemini-embedding-2's
+  // vectors can't be compared with gemini-embedding-001's".
+  "embedding": {
+    "models": [
+      // Text only, 2,048 input tokens, and every task type (embeddings guide). $0.15 per 1M input tokens: "The Gemini
+      // Embedding model is priced at $0.15 per 1M input tokens" (Developers Blog, 14 Jul 2025); the pricing page no
+      // longer lists it. Released 14 Jul 2025; shutdown no earlier than 14 May 2028, replacement gemini-embedding-2
+      // (deprecations page). Memory search's Gemini default, kept so no index re-embeds.
+      {
+        "id": "gemini-embedding-001",
+        "name": "Gemini Embedding",
+        "defaultFor": ["embedding"],
+        "input": ["text"],
+        "dimensions": 3072,
+        "dimensionOptions": [768, 1536, 3072],
+        "maxInputTokens": 2048,
+        "taskTypes": true,
+        "price": { "textInput": 0.15 },
+        "releasedAt": "2025-07-14",
+        "tagline": "Google's text embeddings",
+      },
+      // "The latest model, gemini-embedding-2, is the first multimodal embedding model in the Gemini API": text, image,
+      // video, audio and PDF, 8,192 input tokens shared across the inputs. "You cannot use the task_type field for the
+      // gemini-embedding-2 model." $0.20 per 1M text tokens, $0.45 image, $6.50 audio, $12.00 video; PDFs are billed
+      // at the image token rate (pricing page). Generally available 22 Apr 2026 (changelog).
+      {
+        "id": "gemini-embedding-2",
+        "name": "Gemini Embedding 2",
+        "input": ["text", "image", "audio", "video", "document"],
+        "dimensions": 3072,
+        "dimensionOptions": [768, 1536, 3072],
+        "maxInputTokens": 8192,
+        "price": { "textInput": 0.2, "imageInput": 0.45, "audioInput": 6.5, "videoInput": 12 },
+        "releasedAt": "2026-04-22",
+        "tagline": "Multimodal embeddings: text, images, audio, video and PDF",
+      },
+    ],
+    "superseded": {
+      // The preview, shut down 10 Aug 2026 (deprecations page, "embedding-2-preview"); its replacement is the GA model.
+      "gemini-embedding-2-preview": "gemini-embedding-2",
+      // Shut down 14 Jan 2026, replacement gemini-embedding-2 (deprecations page; changelog: "The text-embedding-004
+      // model has been shut down").
+      "text-embedding-004": "gemini-embedding-2",
+    },
+    "removed": [],
+    "disabled": [],
+  },
 }

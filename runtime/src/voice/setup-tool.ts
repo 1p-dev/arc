@@ -14,7 +14,8 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
-import { isNarrationModelAlias, OPENAI_REALTIME_VOICES, VOICE_SPEECH_MODELS } from "../canon/voice-speech-models.js";
+import { isNarrationModelAlias, realtimeVoicesFor } from "../canon/voice-speech-models.js";
+import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
@@ -29,26 +30,33 @@ import {
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
 
 type VoiceProviderDefaults = {
-  sttModel: string;
-  ttsModel: string;
+  /** The model catalogue's live transcription model for the provider, when it has one. */
+  sttModel?: string;
+  /** The model catalogue's reply model for the provider, when it has one. */
+  ttsModel?: string;
   ttsVoiceId?: string;
   ttsVoiceName?: string;
 };
 
-const PROVIDER_DEFAULTS: Record<"elevenlabs" | "openai", VoiceProviderDefaults> = {
-  elevenlabs: {
-    sttModel: VOICE_SPEECH_MODELS.elevenlabs.stt,
-    ttsModel: VOICE_SPEECH_MODELS.elevenlabs.reply,
-  },
-  openai: {
-    sttModel: VOICE_SPEECH_MODELS.openai.stt,
-    ttsModel: VOICE_SPEECH_MODELS.openai.reply,
-    ttsVoiceId: "alloy",
-    ttsVoiceName: "Alloy",
-  },
-} as const;
-
-const OPENAI_VOICE_IDS: ReadonlySet<string> = new Set(OPENAI_REALTIME_VOICES);
+/** What set_voice stores when the call leaves a field out, read when it runs (the models are the catalogue's). */
+function providerDefaults(provider: string): VoiceProviderDefaults | undefined {
+  switch (provider) {
+    case "elevenlabs":
+      return {
+        sttModel: curatedDefaultFor("elevenlabs", "realtime-transcription"),
+        ttsModel: curatedDefaultFor("elevenlabs", "speech"),
+      };
+    case "openai":
+      return {
+        sttModel: curatedDefaultFor("openai", "realtime-transcription"),
+        ttsModel: curatedDefaultFor("openai", "speech"),
+        ttsVoiceId: "alloy",
+        ttsVoiceName: "Alloy",
+      };
+    default:
+      return undefined;
+  }
+}
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -376,7 +384,8 @@ const VoiceSetupInput = {
     ttsSpeed: { type: "number", description: "TTS speed (0.7-1.2). set_voice only." },
     narrationModel: {
       type: "string",
-      description: `Model id audio_say renders with for model "narration", on the agent's own provider. set_voice only; no provider needed. Unset: ${VOICE_SPEECH_MODELS.elevenlabs.narration} on ElevenLabs.`,
+      description:
+        "Model id audio_say renders with for model \"narration\", on the agent's own provider. set_voice only; no provider needed. Unset: the provider's expressive narration model.",
     },
     narrationStability: {
       type: "number",
@@ -467,7 +476,7 @@ export function createVoiceCredentialSaveTool(
                 "provider is required when setting a voice or TTS model. Use 'elevenlabs' or 'openai'.",
               );
             }
-            const defaults = provider ? PROVIDER_DEFAULTS[provider as keyof typeof PROVIDER_DEFAULTS] : undefined;
+            const defaults = provider ? providerDefaults(provider) : undefined;
             if (provider && !defaults) {
               return fail("invalid_provider", "provider must be 'elevenlabs' or 'openai'");
             }
@@ -482,10 +491,7 @@ export function createVoiceCredentialSaveTool(
             // because a stored "narration" would name no model at all.
             const narrationModel = typeof params.narrationModel === "string" ? params.narrationModel.trim() : "";
             if (isNarrationModelAlias(narrationModel)) {
-              return fail(
-                "invalid_model",
-                `narrationModel must be a model id such as ${VOICE_SPEECH_MODELS.elevenlabs.narration}, not the alias itself.`,
-              );
+              return fail("invalid_model", "narrationModel must be a model id, not the alias itself.");
             }
             const narrationStability = params.narrationStability;
             if (
@@ -502,7 +508,10 @@ export function createVoiceCredentialSaveTool(
             // OpenAI's built-in IDs are lowercase names. ElevenLabs IDs are
             // opaque and case-sensitive, so never normalise those values.
             const voiceId = provider === "openai" ? rawVoiceId.toLowerCase() : rawVoiceId;
-            if (provider === "openai" && voiceId && !OPENAI_VOICE_IDS.has(voiceId)) {
+            // A provider with built-in voices (OpenAI's live calls run on its
+            // realtime model) takes only the voices that model lists.
+            const builtInVoices = provider ? realtimeVoicesFor(provider) : undefined;
+            if (voiceId && builtInVoices && !builtInVoices.includes(voiceId)) {
               return fail(
                 "invalid_voice",
                 `Unknown OpenAI voice '${voiceId}'. Run list_voices for openai and choose one of the returned IDs.`,

@@ -33,9 +33,11 @@ describe("the UI's model fixture reads the runtime fixture catalogue", () => {
   });
 
   it("shapes every row as a models.list entry with its provider, id and name", () => {
+    // A provider may have no chat rows at all: a voice or embedding provider
+    // holds its models in kind blocks, which models.list never sends.
+    expect(fixtureProviders().filter((provider) => fixtureModels(provider).length > 0).length).toBeGreaterThan(1);
     for (const provider of fixtureProviders()) {
       const rows = fixtureModels(provider);
-      expect(rows.length, `${provider} has no rows`).toBeGreaterThan(0);
       for (const row of rows) {
         expect(row.provider).toBe(provider);
         expect(typeof row.id).toBe("string");

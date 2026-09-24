@@ -1,7 +1,6 @@
 import type { SpeechProviderPlugin } from "easy/plugin-sdk/core";
+import { curatedKindModels } from "easy/plugin-sdk/curated-models";
 import { elevenLabsTTS, type SpeechVoiceOption } from "easy/plugin-sdk/speech";
-
-const ELEVENLABS_TTS_MODELS = ["eleven_multilingual_v2", "eleven_turbo_v2_5", "eleven_monolingual_v1"] as const;
 
 function normalizeElevenLabsBaseUrl(baseUrl: string | undefined): string {
   const trimmed = baseUrl?.trim();
@@ -41,7 +40,10 @@ export function buildElevenLabsSpeechProvider(): SpeechProviderPlugin {
   return {
     id: "elevenlabs",
     label: "ElevenLabs",
-    models: ELEVENLABS_TTS_MODELS,
+    // The model catalogue's ElevenLabs speech rows, read when asked.
+    get models() {
+      return curatedKindModels("speech", "elevenlabs").map((row) => row.id);
+    },
     listVoices: async (req) => {
       const apiKey =
         req.apiKey || req.config?.elevenlabs.apiKey || process.env.ELEVENLABS_API_KEY || process.env.XI_API_KEY;

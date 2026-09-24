@@ -11,6 +11,7 @@ import {
 import { completeSimple } from "../agents/pi-api-registry.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
+import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type {
   ResolvedTtsConfig,
@@ -345,7 +346,10 @@ export function parseTtsDirectives(
   };
 }
 
-export const OPENAI_TTS_MODELS = ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"] as const;
+/** The OpenAI speech models the model catalogue lists, read when asked. */
+export function openaiTtsModels(): string[] {
+  return curatedKindModels("speech", "openai").map((row) => row.id);
+}
 
 /**
  * Custom OpenAI-compatible TTS endpoint.
@@ -364,44 +368,41 @@ function isCustomOpenAIEndpoint(baseUrl?: string): boolean {
   }
   return getOpenAITtsBaseUrl() !== DEFAULT_OPENAI_BASE_URL;
 }
-export const OPENAI_TTS_VOICES = [
-  "alloy",
-  "ash",
-  "ballad",
-  "cedar",
-  "coral",
-  "echo",
-  "fable",
-  "juniper",
-  "marin",
-  "onyx",
-  "nova",
-  "sage",
-  "shimmer",
-  "verse",
-] as const;
+/**
+ * The voices an OpenAI speech model takes, from its catalogue row; with no
+ * model, or one the catalogue does not list, every voice any OpenAI speech row
+ * takes, in catalogue order.
+ */
+export function openaiTtsVoices(model?: string): string[] {
+  const row = model ? curatedKindModel("speech", "openai", model) : undefined;
+  if (row?.voices) {
+    return [...row.voices];
+  }
+  return [...new Set(curatedKindModels("speech", "openai").flatMap((candidate) => candidate.voices ?? []))];
+}
 
-type OpenAiTtsVoice = (typeof OPENAI_TTS_VOICES)[number];
-
+/** True when `model` is an OpenAI speech model the catalogue lists (any model, on a custom endpoint). */
 export function isValidOpenAIModel(model: string, baseUrl?: string): boolean {
   // Allow any model when using custom endpoint (e.g., Kokoro, LocalAI)
   if (isCustomOpenAIEndpoint(baseUrl)) {
     return true;
   }
-  return OPENAI_TTS_MODELS.includes(model as (typeof OPENAI_TTS_MODELS)[number]);
+  return curatedKindModel("speech", "openai", model) !== undefined;
 }
 
+/** The speaking instructions to send: only to a model whose catalogue row takes them, and only when non-empty. */
 export function resolveOpenAITtsInstructions(model: string, instructions?: string): string | undefined {
   const next = trimToUndefined(instructions);
-  return next && model.includes("gpt-4o-mini-tts") ? next : undefined;
+  return next && curatedKindModel("speech", "openai", model)?.instructions === true ? next : undefined;
 }
 
-export function isValidOpenAIVoice(voice: string, baseUrl?: string): voice is OpenAiTtsVoice {
+/** True when `voice` is one `model` takes (any OpenAI speech row's, with no model); any voice on a custom endpoint. */
+export function isValidOpenAIVoice(voice: string, baseUrl?: string, model?: string): boolean {
   // Allow any voice when using custom endpoint (e.g., Kokoro Chinese voices)
   if (isCustomOpenAIEndpoint(baseUrl)) {
     return true;
   }
-  return OPENAI_TTS_VOICES.includes(voice as OpenAiTtsVoice);
+  return openaiTtsVoices(model).includes(voice);
 }
 
 type SummarizeResult = {
@@ -569,6 +570,9 @@ export async function elevenLabsTTS(params: {
   if (!isValidVoiceId(voiceId)) {
     throw new Error("Invalid voiceId format");
   }
+  if (!modelId.trim()) {
+    throw new Error("No ElevenLabs speech model: the model catalogue names none; set messages.tts.elevenlabs.modelId");
+  }
   assertElevenLabsVoiceSettings(voiceSettings);
   const normalizedLanguage = normalizeLanguageCode(languageCode);
   const normalizedNormalization = normalizeApplyTextNormalization(applyTextNormalization);
@@ -592,7 +596,8 @@ export async function elevenLabsTTS(params: {
       },
       body: JSON.stringify({
         text,
-        model_id: modelId,
+        // A spelling or a superseded id goes as the catalogue's current row.
+        model_id: curatedKindDispatchId("speech", "elevenlabs", modelId),
         seed: normalizedSeed,
         apply_text_normalization: normalizedNormalization,
         language_code: normalizedLanguage,
@@ -628,13 +633,21 @@ export async function openaiTTS(params: {
   responseFormat: "mp3" | "opus" | "pcm";
   timeoutMs: number;
 }): Promise<Buffer> {
-  const { text, apiKey, baseUrl, model, voice, speed, instructions, responseFormat, timeoutMs } = params;
+  const { text, apiKey, baseUrl, voice, speed, instructions, responseFormat, timeoutMs } = params;
+  if (!params.model.trim()) {
+    throw new Error("No OpenAI speech model: the model catalogue names none; set messages.tts.openai.model");
+  }
+  // A spelling or a superseded id goes as the catalogue's current row. A custom
+  // endpoint's ids are its own, so they go as written.
+  const model = isCustomOpenAIEndpoint(baseUrl)
+    ? params.model
+    : curatedKindDispatchId("speech", "openai", params.model);
   const effectiveInstructions = resolveOpenAITtsInstructions(model, instructions);
 
   if (!isValidOpenAIModel(model, baseUrl)) {
     throw new Error(`Invalid model: ${model}`);
   }
-  if (!isValidOpenAIVoice(voice, baseUrl)) {
+  if (!isValidOpenAIVoice(voice, baseUrl, model)) {
     throw new Error(`Invalid voice: ${voice}`);
   }
 

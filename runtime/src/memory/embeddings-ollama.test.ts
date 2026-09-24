@@ -31,7 +31,7 @@ describe("embeddings-ollama", () => {
     const { provider } = await createOllamaEmbeddingProvider({
       config: {} as EasyConfig,
       provider: "ollama",
-      model: "nomic-embed-text",
+      model: "local-embed-fixture",
       fallback: "none",
       remote: { baseUrl: "http://127.0.0.1:11434" },
     });
@@ -41,6 +41,17 @@ describe("embeddings-ollama", () => {
     // normalized [3,4] => [0.6,0.8]
     expect(v[0]).toBeCloseTo(0.6, 5);
     expect(v[1]).toBeCloseTo(0.8, 5);
+  });
+
+  it("refuses an unset model: Ollama is self-hosted, so the catalogue names no default", async () => {
+    await expect(
+      createOllamaEmbeddingProvider({
+        config: {} as unknown as EasyConfig,
+        provider: "ollama",
+        model: "",
+        fallback: "none",
+      }),
+    ).rejects.toThrow(/set agents\.defaults\.memorySearch\.model/);
   });
 
   it("resolves baseUrl/apiKey/headers from models.providers.ollama and strips /v1", async () => {
@@ -68,7 +79,7 @@ describe("embeddings-ollama", () => {
         },
       } as unknown as EasyConfig,
       provider: "ollama",
-      model: "",
+      model: "local-embed-fixture",
       fallback: "none",
     });
 
@@ -92,7 +103,7 @@ describe("embeddings-ollama", () => {
       createOllamaEmbeddingProvider({
         config: {} as EasyConfig,
         provider: "ollama",
-        model: "nomic-embed-text",
+        model: "local-embed-fixture",
         fallback: "none",
         remote: {
           baseUrl: "http://127.0.0.1:11434",
@@ -126,7 +137,7 @@ describe("embeddings-ollama", () => {
         },
       } as unknown as EasyConfig,
       provider: "ollama",
-      model: "nomic-embed-text",
+      model: "local-embed-fixture",
       fallback: "none",
     });
 

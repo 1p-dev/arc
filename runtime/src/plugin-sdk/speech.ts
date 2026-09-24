@@ -4,6 +4,6 @@ export { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speec
 export { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.js";
 export { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.js";
 export { edgeTTS, elevenLabsTTS, inferEdgeExtension, openaiTTS } from "../tts/tts-core.js";
-export { OPENAI_TTS_MODELS, OPENAI_TTS_VOICES } from "../tts/tts-core.js";
+export { openaiTtsModels, openaiTtsVoices } from "../tts/tts-core.js";
 export { parseTtsDirectives } from "../tts/tts-core.js";
 export type { SpeechVoiceOption } from "../tts/provider-types.js";

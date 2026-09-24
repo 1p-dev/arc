@@ -23,11 +23,8 @@ import {
 } from "../agents/prompt-config/instruction-files.js";
 import { withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
 import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
-import {
-  OPENAI_REALTIME_DEFAULT_VOICE,
-  OPENAI_REALTIME_VOICE_MODELS,
-  OPENAI_REALTIME_VOICES,
-} from "../canon/voice-speech-models.js";
+import { OPENAI_REALTIME_DEFAULT_VOICE, realtimeVoicesFor } from "../canon/voice-speech-models.js";
+import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import { readOperatorCardFacts } from "../infra/operator-card-facts.js";
 import type { AgentVoiceConfig } from "./config.js";
@@ -53,10 +50,20 @@ export function realtimeVoiceEnabled(
   return agentVoice?.realtimeMode === true && credentials.some((credential) => credential.provider === "openai");
 }
 
-/** The agent's own OpenAI voice when it has one a Realtime session speaks, else the default. */
+/**
+ * The agent's own OpenAI voice when the catalogue's Realtime model speaks it,
+ * else the default voice, else (should the model's row not list the default)
+ * the row's first voice.
+ */
 export function realtimeVoiceFor(agentVoice: AgentVoiceConfig | null | undefined): string {
+  const voices = realtimeVoicesFor("openai") ?? [];
   const voice = agentVoice?.ttsProvider === "openai" ? agentVoice.ttsVoiceId?.trim().toLowerCase() : undefined;
-  return voice && (OPENAI_REALTIME_VOICES as readonly string[]).includes(voice) ? voice : OPENAI_REALTIME_DEFAULT_VOICE;
+  if (voice && voices.includes(voice)) {
+    return voice;
+  }
+  return voices.length === 0 || voices.includes(OPENAI_REALTIME_DEFAULT_VOICE)
+    ? OPENAI_REALTIME_DEFAULT_VOICE
+    : voices[0];
 }
 
 function clip(text: string, max: number): string {
@@ -137,7 +144,8 @@ export async function buildRealtimeVoiceInstructions(params: {
 
 /**
  * The Realtime session a call on this agent gets, or undefined when the call
- * runs the ordinary way (the switch is off, or OpenAI is not connected for voice).
+ * runs the ordinary way: the switch is off, OpenAI is not connected for voice,
+ * or the model catalogue names no OpenAI speech-to-speech model.
  */
 export async function resolveRealtimeVoiceSession(params: {
   agentId: string;
@@ -148,8 +156,12 @@ export async function resolveRealtimeVoiceSession(params: {
   if (!realtimeVoiceEnabled(params.agentVoice, params.credentials)) {
     return undefined;
   }
+  const model = curatedDefaultFor("openai", "realtime-voice");
+  if (!model) {
+    return undefined;
+  }
   return {
-    model: OPENAI_REALTIME_VOICE_MODELS.conversation,
+    model,
     voice: realtimeVoiceFor(params.agentVoice),
     instructions: await buildRealtimeVoiceInstructions({ agentId: params.agentId, sessionKey: params.sessionKey }),
   };

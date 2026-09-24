@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { curatedDefaultFor, curatedKindDispatchId, curatedKindModel } from "easy/plugin-sdk/curated-models";
 
 export type MemoryConfig = {
   embedding: {
@@ -19,7 +20,6 @@ export type MemoryConfig = {
 export const MEMORY_CATEGORIES = ["preference", "fact", "decision", "entity", "other"] as const;
 export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
 
-const DEFAULT_MODEL = "text-embedding-3-small";
 export const DEFAULT_CAPTURE_MAX_CHARS = 500;
 const LEGACY_STATE_DIRS: string[] = [];
 
@@ -50,11 +50,6 @@ function resolveDefaultDbPath(): string {
 
 const DEFAULT_DB_PATH = resolveDefaultDbPath();
 
-const EMBEDDING_DIMENSIONS: Record<string, number> = {
-  "text-embedding-3-small": 1536,
-  "text-embedding-3-large": 3072,
-};
-
 function assertAllowedKeys(value: Record<string, unknown>, allowed: string[], label: string) {
   const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
   if (unknown.length === 0) {
@@ -63,10 +58,13 @@ function assertAllowedKeys(value: Record<string, unknown>, allowed: string[], la
   throw new Error(`${label} has unknown keys: ${unknown.join(", ")}`);
 }
 
+/** The vector length of an OpenAI embedding model: its catalogue row's, read when asked. */
 export function vectorDimsForModel(model: string): number {
-  const dims = EMBEDDING_DIMENSIONS[model];
+  const dims = curatedKindModel("embedding", "openai", model)?.dimensions;
   if (!dims) {
-    throw new Error(`Unsupported embedding model: ${model}`);
+    throw new Error(
+      `Unsupported embedding model: ${model}; set embedding.dimensions for a model the catalogue does not list`,
+    );
   }
   return dims;
 }
@@ -81,8 +79,15 @@ function resolveEnvVars(value: string): string {
   });
 }
 
+/** The configured model as the catalogue's current id for it, else the catalogue's OpenAI embedding default. */
 function resolveEmbeddingModel(embedding: Record<string, unknown>): string {
-  const model = typeof embedding.model === "string" ? embedding.model : DEFAULT_MODEL;
+  const configured = typeof embedding.model === "string" ? embedding.model.trim() : "";
+  const model = configured
+    ? curatedKindDispatchId("embedding", "openai", configured)
+    : curatedDefaultFor("openai", "embedding");
+  if (!model) {
+    throw new Error("embedding.model is required: the model catalogue names no OpenAI embedding model");
+  }
   if (typeof embedding.dimensions !== "number") {
     vectorDimsForModel(model);
   }
@@ -145,8 +150,8 @@ export const memoryConfigSchema = {
     },
     "embedding.model": {
       label: "Embedding Model",
-      placeholder: DEFAULT_MODEL,
-      help: "OpenAI embedding model to use",
+      placeholder: "the model catalogue's OpenAI default",
+      help: "OpenAI embedding model to use. Leave unset for the model catalogue's OpenAI embedding default.",
     },
     dbPath: {
       label: "Database Path",

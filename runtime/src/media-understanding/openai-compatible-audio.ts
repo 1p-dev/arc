@@ -9,12 +9,18 @@ import type { AudioTranscriptionRequest, AudioTranscriptionResult } from "./type
 
 type OpenAiCompatibleAudioParams = AudioTranscriptionRequest & {
   defaultBaseUrl: string;
-  defaultModel: string;
+  /** The provider's transcription default from the model catalogue, read by the caller when it runs. */
+  defaultModel: string | undefined;
 };
 
-function resolveModel(model: string | undefined, fallback: string): string {
-  const trimmed = model?.trim();
-  return trimmed || fallback;
+function resolveModel(model: string | undefined, fallback: string | undefined): string {
+  const resolved = model?.trim() || fallback;
+  if (!resolved) {
+    throw new Error(
+      "No transcription model: none is configured and the model catalogue names none for this provider; set one in tools.media.audio",
+    );
+  }
+  return resolved;
 }
 
 export async function transcribeOpenAiCompatibleAudio(

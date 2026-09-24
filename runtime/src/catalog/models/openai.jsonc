@@ -210,4 +210,196 @@
       "description": "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
     },
   ],
+  // Text to speech (a kind block: catalogue-format.ts MODEL_KINDS). Read 2026-09-24 from OpenAI's docs, which now live
+  // at developers.openai.com/api/docs (platform.openai.com redirects there): the speech reference
+  // (/api/reference/resources/audio/subresources/speech/methods/create), the text-to-speech guide
+  // (/api/docs/guides/text-to-speech), the pricing page (/api/docs/pricing) and each model's page. The speech endpoint
+  // takes at most 4,096 characters a request ("The maximum length is 4096 characters"). None of the three is
+  // deprecated.
+  "speech": {
+    "models": [
+      // "Text tokens Per 1M tokens Input $0.60" and "Audio tokens Per 1M tokens Output $12.00" (model page); OpenAI's
+      // docs estimate $0.015 a minute. All 13 built-in voices ("The TTS endpoint provides 13 built-in voices"), and
+      // the only one of the three that takes speaking instructions ("Does not work with tts-1 or tts-1-hd"). Released
+      // 20 Mar 2025 (changelog); since 13 Jan 2026 the alias points at the 2025-12-15 snapshot, and a dated id
+      // resolves to this row. The default for spoken replies and, since OpenAI has no separate expressive model, for
+      // narration too.
+      {
+        "id": "gpt-4o-mini-tts",
+        "name": "GPT-4o mini TTS",
+        "defaultFor": ["speech", "narration"],
+        "voices": [
+          "alloy",
+          "ash",
+          "ballad",
+          "coral",
+          "echo",
+          "fable",
+          "nova",
+          "onyx",
+          "sage",
+          "shimmer",
+          "verse",
+          "marin",
+          "cedar",
+        ],
+        "instructions": true,
+        "price": { "textInput": 0.6, "audioOutput": 12 },
+        "releasedAt": "2025-03-20",
+        "tagline": "Fast, natural voices that take speaking instructions",
+      },
+      // "Cost / 1M characters $15.00" (model page). "The tts-1 and tts-1-hd models support a smaller set: alloy, ash,
+      // coral, echo, fable, onyx, nova, sage, and shimmer" (guide). Released with the text-to-speech API on
+      // 6 Nov 2023 (changelog).
+      {
+        "id": "tts-1",
+        "name": "TTS-1",
+        "voices": ["alloy", "ash", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"],
+        "price": { "perMillionCharacters": 15 },
+        "releasedAt": "2023-11-06",
+        "tagline": "Classic low-latency speech",
+      },
+      // "Cost / 1M characters $30.00" (model page); the same nine voices as tts-1. Released 6 Nov 2023.
+      {
+        "id": "tts-1-hd",
+        "name": "TTS-1 HD",
+        "voices": ["alloy", "ash", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"],
+        "price": { "perMillionCharacters": 30 },
+        "releasedAt": "2023-11-06",
+        "tagline": "Classic higher-fidelity speech",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+  // Speech to text (a kind block). Read 2026-09-24 from developers.openai.com/api/docs: the pricing page, each model's
+  // page, the speech-to-text guide and the Realtime reference. All three stream over the Realtime API's transcription
+  // session: the reference's transcription model list names whisper-1, gpt-4o-mini-transcribe and gpt-4o-transcribe
+  // among its options.
+  //
+  // All three are DEPRECATED: "we notified developers using whisper-1, gpt-4o-transcribe, gpt-4o-mini-transcribe,
+  // and gpt-4o-transcribe-diarize of their deprecation and removal from the API on February 26, 2027"
+  // (deprecations page). The named replacements, gpt-transcribe ($0.0045 a minute) and gpt-live-transcribe ($0.017),
+  // cost more, and the voice-bot's realtime path takes only these three, so moving is its own change
+  // (agency-agent#819).
+  "transcription": {
+    "models": [
+      // "gpt-4o-mini-transcribe | Transcription | $1.25 | $5.00 | $0.003 / minute" (pricing page; the model page labels
+      // both rates "Audio tokens": the audio in and the transcript out). Released 20 Mar 2025 (changelog); the alias
+      // points at the 2025-12-15 snapshot. The default for files (voice notes, audio attachments) and live calls.
+      {
+        "id": "gpt-4o-mini-transcribe",
+        "name": "GPT-4o mini Transcribe",
+        "defaultFor": ["transcription", "realtime-transcription"],
+        "realtime": true,
+        "price": { "audioInput": 1.25, "textOutput": 5 },
+        "releasedAt": "2025-03-20",
+        "tagline": "Low-latency transcription, live or from a file",
+      },
+      // "gpt-4o-transcribe | Transcription | $2.50 | $10.00 | $0.006 / minute" (pricing page). Released 20 Mar 2025.
+      {
+        "id": "gpt-4o-transcribe",
+        "name": "GPT-4o Transcribe",
+        "realtime": true,
+        "price": { "audioInput": 2.5, "textOutput": 10 },
+        "releasedAt": "2025-03-20",
+        "tagline": "Most accurate GPT-4o transcription",
+      },
+      // "Transcription Cost / minute $0.006" (model page). The only one that takes timestamp granularities and the
+      // srt, vtt and verbose_json formats. No release date on OpenAI's pages.
+      {
+        "id": "whisper-1",
+        "name": "Whisper",
+        "realtime": true,
+        "price": { "perMinute": 0.006 },
+        "tagline": "The original Whisper model",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+  // Speech to speech for live calls (a kind block): when both directions of a call are OpenAI, the voice-bot runs the
+  // call on the Realtime API with this model. Read 2026-09-24 from developers.openai.com/api/docs: the model page,
+  // the pricing page, the realtime conversations guide and the Realtime reference.
+  "realtime": {
+    "models": [
+      // "Text tokens ... Input $4.00 Cached input $0.40 Output $16.00", "Audio tokens ... Input $32.00 Cached input
+      // $0.40 Output $64.00", "Image tokens ... Input $5.00 Cached input $0.50" (model page; 32,000-token context,
+      // 4,096 output). The Realtime voices: "Current voice options are alloy, ash, ballad, coral, echo, sage, shimmer,
+      // verse, marin, and cedar" (guide and reference); fable, nova and onyx are speech-only voices. Released with
+      // the Realtime API's general availability on 28 Aug 2025 (changelog; snapshot gpt-realtime-2025-08-28).
+      //
+      // DEPRECATED: "Jan 20, 2027 | gpt-realtime | gpt-realtime-2.1" (deprecations page). gpt-realtime-1.5 is current
+      // at exactly this price; the move to it, with a live call on mai, is agency-agent#820.
+      {
+        "id": "gpt-realtime",
+        "name": "GPT Realtime",
+        "defaultFor": ["realtime-voice"],
+        "voices": ["alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"],
+        "price": {
+          "textInput": 4,
+          "textCachedInput": 0.4,
+          "textOutput": 16,
+          "audioInput": 32,
+          "audioCachedInput": 0.4,
+          "audioOutput": 64,
+          "imageInput": 5,
+        },
+        "releasedAt": "2025-08-28",
+        "tagline": "Speech-to-speech live calls",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+  // Embeddings (a kind block) for memory search. Read 2026-09-24 from developers.openai.com/api/docs: the pricing
+  // page and its model data (batch rates), the embeddings guide and the embeddings reference: "The input must not
+  // exceed the max input tokens for the model (8192 tokens for all embedding models)". The text-embedding-3 models
+  // take a `dimensions` parameter (any length up to the default); nothing in Easy sends one, so no row lists options.
+  // No deprecation entry for any of them.
+  "embedding": {
+    "models": [
+      // $0.02 per 1M tokens ($0.01 batch); "the length of the embedding vector is 1536 for text-embedding-3-small".
+      // Released 25 Jan 2024 (changelog). Memory search's OpenAI default.
+      {
+        "id": "text-embedding-3-small",
+        "name": "Text Embedding 3 Small",
+        "defaultFor": ["embedding"],
+        "input": ["text"],
+        "dimensions": 1536,
+        "maxInputTokens": 8192,
+        "price": { "textInput": 0.02 },
+        "releasedAt": "2024-01-25",
+        "tagline": "Cheap, capable text embeddings",
+      },
+      // $0.13 per 1M tokens ($0.065 batch); "3072 for text-embedding-3-large". Released 25 Jan 2024.
+      {
+        "id": "text-embedding-3-large",
+        "name": "Text Embedding 3 Large",
+        "input": ["text"],
+        "dimensions": 3072,
+        "maxInputTokens": 8192,
+        "price": { "textInput": 0.13 },
+        "releasedAt": "2024-01-25",
+        "tagline": "OpenAI's most capable text embeddings",
+      },
+      // $0.10 per 1M tokens ($0.05 batch); "an unshortened text-embedding-ada-002 embedding with a size of 1536". Still
+      // served ("Older embedding model"). No release date on OpenAI's current pages.
+      {
+        "id": "text-embedding-ada-002",
+        "name": "Text Embedding Ada 002",
+        "input": ["text"],
+        "dimensions": 1536,
+        "maxInputTokens": 8192,
+        "price": { "textInput": 0.1 },
+        "tagline": "OpenAI's older embedding model",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
 }

@@ -24,10 +24,13 @@ import {
   buildPublishedCatalogue,
   checkCatalogueRules,
   compileRemovedPattern,
+  type CuratedKindModel,
   type CuratedModel,
   type CatalogueRow,
   type FormatResult,
   type IndexSource,
+  type KindBlock,
+  type ModelKind,
   type ProviderAccount,
   type ProviderFile,
   type PublishedIndex,
@@ -56,6 +59,42 @@ export interface LoadedProvider {
   removed: readonly RemovedEntry[];
   /** `removed`, compiled against `<provider>/<id>` refs (and bare ids where the entry says so). */
   removedPatterns: readonly RegExp[];
+  /**
+   * The provider's models that are not chat models, by kind (speech,
+   * transcription, realtime, embedding), for the kinds its file declares.
+   * Nothing that reads `models` sees them.
+   */
+  kinds?: LoadedKindBlocks;
+}
+
+/** One kind block of a provider, as held: its rows stamped with the provider. */
+export interface LoadedKindBlock<K extends ModelKind = ModelKind> {
+  models: Array<CuratedKindModel<K>>;
+  disabled: Array<CuratedKindModel<K>>;
+  superseded: Readonly<Record<string, string>>;
+  removed: readonly RemovedEntry[];
+  removedPatterns: readonly RegExp[];
+}
+export type LoadedKindBlocks = { [K in ModelKind]?: LoadedKindBlock<K> };
+
+function loadKindBlock<K extends ModelKind>(provider: string, block: KindBlock<K>): LoadedKindBlock<K> {
+  return {
+    models: block.models.map((row) => ({ ...row, provider })),
+    disabled: block.disabled.map((row) => ({ ...row, provider })),
+    superseded: block.superseded,
+    removed: block.removed,
+    removedPatterns: block.removed.map((removed) => compileRemovedPattern(provider, removed)),
+  };
+}
+
+/** The kind blocks a provider file declares, loaded. */
+function loadKindBlocks(file: ProviderFile): LoadedKindBlocks {
+  return {
+    ...(file.speech ? { speech: loadKindBlock(file.provider, file.speech) } : {}),
+    ...(file.transcription ? { transcription: loadKindBlock(file.provider, file.transcription) } : {}),
+    ...(file.realtime ? { realtime: loadKindBlock(file.provider, file.realtime) } : {}),
+    ...(file.embedding ? { embedding: loadKindBlock(file.provider, file.embedding) } : {}),
+  };
 }
 
 /** The whole catalogue in hand, immutable once built. */
@@ -144,6 +183,7 @@ export function buildCatalogueSnapshot(params: {
       superseded: file.superseded,
       removed: file.removed,
       removedPatterns: file.removed.map((removed) => compileRemovedPattern(entry.id, removed)),
+      kinds: loadKindBlocks(file),
     });
   }
   if (errors.length === 0) {

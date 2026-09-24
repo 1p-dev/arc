@@ -63,7 +63,7 @@ export type TtsConfig = {
     voice?: string;
     /** Playback speed (0.25–4.0, default 1.0). */
     speed?: number;
-    /** System-level instructions for the TTS model (gpt-4o-mini-tts only). */
+    /** System-level instructions for the TTS model (sent only to a model whose catalogue row takes speaking instructions). */
     instructions?: string;
   };
   /** Legacy alias for Microsoft speech configuration. */

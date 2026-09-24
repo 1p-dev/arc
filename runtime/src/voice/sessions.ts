@@ -61,6 +61,10 @@ export type VoiceSessionRecord = {
    * reconnect, so the voice-bot reads it from here rather than the browser.
    */
   realtimeMode?: boolean;
+  /**
+   * The model catalogue's speech-to-speech model: the one a fast-voice call
+   * runs on, and on any other call the one it could. Never the mode itself.
+   */
   realtimeModel?: string;
   realtimeVoice?: string;
   /** The Realtime session's instructions. Tunnel-only: never returned to the browser. */

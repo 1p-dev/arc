@@ -2,6 +2,7 @@ import { collectProviderApiKeysForExecution, executeWithApiKeyRotation } from ".
 import { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { parseGeminiAuth } from "../infra/gemini-auth.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
+import { embeddingModelRow, resolveEmbeddingModel } from "./embedding-catalogue.js";
 import type { EmbeddingInput } from "./embedding-inputs.js";
 import { sanitizeAndNormalizeEmbedding } from "./embedding-vectors.js";
 import { debugEmbeddingsLog } from "./embeddings-debug.js";
@@ -17,23 +18,11 @@ export type GeminiEmbeddingClient = {
   modelPath: string;
   apiKeys: string[];
   outputDimensionality?: number;
+  /** False when the model's catalogue row takes no task type (Gemini Embedding 2 refuses one). */
+  sendsTaskType: boolean;
 };
 
 const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-export const DEFAULT_GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
-const GEMINI_MAX_INPUT_TOKENS: Record<string, number> = {
-  "text-embedding-004": 2048,
-};
-
-// --- gemini-embedding-2-preview support ---
-
-export const GEMINI_EMBEDDING_2_MODELS = new Set([
-  "gemini-embedding-2-preview",
-  // Add the GA model name here once released.
-]);
-
-const GEMINI_EMBEDDING_2_DEFAULT_DIMENSIONS = 3072;
-const GEMINI_EMBEDDING_2_VALID_DIMENSIONS = [768, 1536, 3072] as const;
 
 export type GeminiTaskType =
   | "RETRIEVAL_QUERY"
@@ -51,7 +40,8 @@ export type GeminiInlinePart = {
 export type GeminiPart = GeminiTextPart | GeminiInlinePart;
 export type GeminiEmbeddingRequest = {
   content: { parts: GeminiPart[] };
-  taskType: GeminiTaskType;
+  /** Left out for a model that takes no task type. */
+  taskType?: GeminiTaskType;
   outputDimensionality?: number;
   model?: string;
 };
@@ -60,7 +50,7 @@ export type GeminiTextEmbeddingRequest = GeminiEmbeddingRequest;
 /** Builds the text-only Gemini embedding request shape used across direct and batch APIs. */
 export function buildGeminiTextEmbeddingRequest(params: {
   text: string;
-  taskType: GeminiTaskType;
+  taskType?: GeminiTaskType;
   outputDimensionality?: number;
   modelPath?: string;
 }): GeminiTextEmbeddingRequest {
@@ -74,7 +64,7 @@ export function buildGeminiTextEmbeddingRequest(params: {
 
 export function buildGeminiEmbeddingRequest(params: {
   input: EmbeddingInput;
-  taskType: GeminiTaskType;
+  taskType?: GeminiTaskType;
   outputDimensionality?: number;
   modelPath?: string;
 }): GeminiEmbeddingRequest {
@@ -88,7 +78,7 @@ export function buildGeminiEmbeddingRequest(params: {
             } satisfies GeminiInlinePart),
       ) ?? [{ text: params.input.text }],
     },
-    taskType: params.taskType,
+    ...(params.taskType ? { taskType: params.taskType } : {}),
   };
   if (params.modelPath) {
     request.model = params.modelPath;
@@ -100,29 +90,25 @@ export function buildGeminiEmbeddingRequest(params: {
 }
 
 /**
- * Returns true if the given model name is a gemini-embedding-2 variant that
- * supports `outputDimensionality` and extended task types.
- */
-export function isGeminiEmbedding2Model(model: string): boolean {
-  return GEMINI_EMBEDDING_2_MODELS.has(model);
-}
-
-/**
- * Validate and return the `outputDimensionality` for gemini-embedding-2 models.
- * Returns `undefined` for older models (they don't support the param).
+ * The `outputDimensionality` to send: a configured length, checked against the
+ * lengths the model's catalogue row lists. Undefined when none is configured
+ * (the model's default length applies) or the row lists no options.
  */
 export function resolveGeminiOutputDimensionality(model: string, requested?: number): number | undefined {
-  if (!isGeminiEmbedding2Model(model)) {
+  const options = embeddingModelRow("gemini", model)?.dimensionOptions;
+  if (!options || requested == null) {
     return undefined;
   }
-  if (requested == null) {
-    return GEMINI_EMBEDDING_2_DEFAULT_DIMENSIONS;
-  }
-  const valid: readonly number[] = GEMINI_EMBEDDING_2_VALID_DIMENSIONS;
-  if (!valid.includes(requested)) {
-    throw new Error(`Invalid outputDimensionality ${requested} for ${model}. Valid values: ${valid.join(", ")}`);
+  if (!options.includes(requested)) {
+    throw new Error(`Invalid outputDimensionality ${requested} for ${model}. Valid values: ${options.join(", ")}`);
   }
   return requested;
+}
+
+/** Whether a task type goes with a request: yes unless the model's catalogue row says it takes none. */
+function geminiSendsTaskType(model: string): boolean {
+  const row = embeddingModelRow("gemini", model);
+  return row ? row.taskTypes === true : true;
 }
 function resolveRemoteApiKey(remoteApiKey: unknown): string | undefined {
   const trimmed = resolveMemorySecretInputString({
@@ -138,19 +124,13 @@ function resolveRemoteApiKey(remoteApiKey: unknown): string | undefined {
   return trimmed;
 }
 
+/** The configured model (without a `models/`, `gemini/` or `google/` prefix, as the catalogue's current id), else the catalogue's Gemini default. */
 export function normalizeGeminiModel(model: string): string {
-  const trimmed = model.trim();
-  if (!trimmed) {
-    return DEFAULT_GEMINI_EMBEDDING_MODEL;
-  }
-  const withoutPrefix = trimmed.replace(/^models\//, "");
-  if (withoutPrefix.startsWith("gemini/")) {
-    return withoutPrefix.slice("gemini/".length);
-  }
-  if (withoutPrefix.startsWith("google/")) {
-    return withoutPrefix.slice("google/".length);
-  }
-  return withoutPrefix;
+  return resolveEmbeddingModel({
+    provider: "gemini",
+    model: model.trim().replace(/^models\//, ""),
+    prefixes: ["gemini/", "google/"],
+  });
 }
 
 async function fetchGeminiEmbeddingPayload(params: {
@@ -213,8 +193,8 @@ export async function createGeminiEmbeddingProvider(
   const baseUrl = client.baseUrl.replace(/\/$/, "");
   const embedUrl = `${baseUrl}/${client.modelPath}:embedContent`;
   const batchUrl = `${baseUrl}/${client.modelPath}:batchEmbedContents`;
-  const isV2 = isGeminiEmbedding2Model(client.model);
   const outputDimensionality = client.outputDimensionality;
+  const taskTypeFor = (fallback: GeminiTaskType) => (client.sendsTaskType ? (options.taskType ?? fallback) : undefined);
 
   const embedQuery = async (text: string): Promise<number[]> => {
     if (!text.trim()) {
@@ -225,8 +205,8 @@ export async function createGeminiEmbeddingProvider(
       endpoint: embedUrl,
       body: buildGeminiTextEmbeddingRequest({
         text,
-        taskType: options.taskType ?? "RETRIEVAL_QUERY",
-        outputDimensionality: isV2 ? outputDimensionality : undefined,
+        taskType: taskTypeFor("RETRIEVAL_QUERY"),
+        outputDimensionality,
       }),
     });
     return sanitizeAndNormalizeEmbedding(payload.embedding?.values ?? []);
@@ -244,8 +224,8 @@ export async function createGeminiEmbeddingProvider(
           buildGeminiEmbeddingRequest({
             input,
             modelPath: client.modelPath,
-            taskType: options.taskType ?? "RETRIEVAL_DOCUMENT",
-            outputDimensionality: isV2 ? outputDimensionality : undefined,
+            taskType: taskTypeFor("RETRIEVAL_DOCUMENT"),
+            outputDimensionality,
           }),
         ),
       },
@@ -266,7 +246,6 @@ export async function createGeminiEmbeddingProvider(
     provider: {
       id: "gemini",
       model: client.model,
-      maxInputTokens: GEMINI_MAX_INPUT_TOKENS[client.model],
       embedQuery,
       embedBatch,
       embedBatchInputs,
@@ -314,5 +293,14 @@ export async function resolveGeminiEmbeddingClient(options: EmbeddingProviderOpt
     embedEndpoint: `${baseUrl}/${modelPath}:embedContent`,
     batchEndpoint: `${baseUrl}/${modelPath}:batchEmbedContents`,
   });
-  return { baseUrl, headers, ssrfPolicy, model, modelPath, apiKeys, outputDimensionality };
+  return {
+    baseUrl,
+    headers,
+    ssrfPolicy,
+    model,
+    modelPath,
+    apiKeys,
+    outputDimensionality,
+    sendsTaskType: geminiSendsTaskType(model),
+  };
 }

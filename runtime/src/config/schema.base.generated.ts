@@ -14710,7 +14710,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.memorySearch.multimodal.enabled": {
       label: "Enable Memory Search Multimodal",
-      help: "Enables image/audio memory indexing from extraPaths. This currently requires Gemini embedding-2, keeps the default memory roots Markdown-only, disables memory-search fallback providers, and uploads matching binary content to the configured remote embedding provider.",
+      help: "Enables image/audio memory indexing from extraPaths. This requires the gemini provider with an embedding model that embeds the chosen media (the model catalogue's Gemini multimodal embedding model), keeps the default memory roots Markdown-only, disables memory-search fallback providers, and uploads matching binary content to the configured remote embedding provider.",
       tags: ["advanced"],
     },
     "agents.defaults.memorySearch.multimodal.modalities": {
@@ -14781,7 +14781,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.memorySearch.outputDimensionality": {
       label: "Memory Search Output Dimensionality",
-      help: "Gemini embedding-2 only: chooses the output vector size for memory embeddings. Use 768, 1536, or 3072 (default), and expect a full reindex when you change it because stored vector dimensions must stay consistent.",
+      help: "Gemini only: chooses the output vector size for memory embeddings, one of the lengths the model's catalogue row lists (768, 1536 or 3072 today; unset keeps the model's default length). Expect a full reindex when you change it because stored vector dimensions must stay consistent.",
       tags: ["advanced"],
     },
     "agents.defaults.memorySearch.fallback": {
@@ -16392,7 +16392,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "talk.modelId": {
       label: "Talk Model ID",
-      help: "Legacy ElevenLabs model ID for Talk mode (default: eleven_v3). Prefer talk.providers.elevenlabs.modelId.",
+      help: "Legacy ElevenLabs model ID for Talk mode. Leave unset to use messages.tts.elevenlabs.modelId, else the ElevenLabs speech model from the model catalogue. Prefer talk.providers.elevenlabs.modelId.",
       tags: ["models", "media"],
     },
     "talk.outputFormat": {

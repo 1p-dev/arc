@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 131,
+  "revision": 134,
   "news": "## More providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue:\\n\\n- MiniMax, pay as you go and the Token Plan\\n- OpenCode Zen and OpenCode Go\\n- Hugging Face, each model pinned to one serving provider\\n- GitHub Copilot, on your Copilot plan\\n- Vercel AI Gateway\\n- The Volcengine Coding Plan and the Qianfan Token Plan\\n- Anthropic on Vertex\\n\\nModels a provider has retired now move to their successor, so a saved choice keeps working.\\n\\nConnect them under Settings, Providers, More providers.",
   "newsHistory": [
     {
@@ -31,8 +31,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "a2f162c882c5c8ddd5a2c7a3e4749713455b5973e252e2455400894339475a91",
-      "url": "openai.a2f162c882c5c8dd.json"
+      "sha256": "39a871fe2f9d96ecc015210799990689c44ebb9904621eae36454efcf27a7e3f",
+      "url": "openai.39a871fe2f9d96ec.json"
     },
     {
       "id": "openai-codex",
@@ -46,8 +46,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "d067b15d057a6a7400530c5ba1ab4b9b95b7bfce96749f5d72b4f244f08e2e4d",
-      "url": "google.d067b15d057a6a74.json"
+      "sha256": "abd7ef459b5bbe4955393cdcb53ebb2543ff227595fbe77dbcf449365ed07cf7",
+      "url": "google.abd7ef459b5bbe49.json"
     },
     {
       "id": "cloud-ollama",
@@ -106,8 +106,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "mistral",
-      "sha256": "1e7dc0fa9059157bca369a71d056cf484a1b5e935fd0b86e3bc18713d3282521",
-      "url": "mistral.1e7dc0fa9059157b.json"
+      "sha256": "0a1cdb3d4a4a3278a9aca4145bd0a6cf0bc2a70ef086a9d96304dc494f3a498f",
+      "url": "mistral.0a1cdb3d4a4a3278.json"
     },
     {
       "id": "deepseek",
@@ -183,6 +183,26 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "github-copilot",
       "sha256": "64ac0374c7e5a53a4a7bc20d5348e3e2469c9c98b74b11206ac0bca81b556634",
       "url": "github-copilot.64ac0374c7e5a53a.json"
+    },
+    {
+      "id": "elevenlabs",
+      "sha256": "0b86a8af56cea70dad666c5f0289e9b514e40eab58a11f7dd4478ec54413a096",
+      "url": "elevenlabs.0b86a8af56cea70d.json"
+    },
+    {
+      "id": "deepgram",
+      "sha256": "512bd7064a937827321a077bc3b6b60cfb7d803a6cae1bb09c57d7cb124c3533",
+      "url": "deepgram.512bd7064a937827.json"
+    },
+    {
+      "id": "groq",
+      "sha256": "2c53482f332aa9449ed8238093d726d867051e64bc17be1698140ff0c242d0b4",
+      "url": "groq.2c53482f332aa944.json"
+    },
+    {
+      "id": "voyage",
+      "sha256": "83fadf875eb7acdf318420aa8361550d8021e407b8e1744b45e26ecaf596f786",
+      "url": "voyage.83fadf875eb7acdf.json"
     }
   ]
 }
@@ -729,7 +749,214 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Earlier GPT-5 series model; tone-focused update",
       "description": "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed."
     }
-  ]
+  ],
+  "speech": {
+    "models": [
+      {
+        "id": "gpt-4o-mini-tts",
+        "name": "GPT-4o mini TTS",
+        "defaultFor": [
+          "speech",
+          "narration"
+        ],
+        "voices": [
+          "alloy",
+          "ash",
+          "ballad",
+          "coral",
+          "echo",
+          "fable",
+          "nova",
+          "onyx",
+          "sage",
+          "shimmer",
+          "verse",
+          "marin",
+          "cedar"
+        ],
+        "instructions": true,
+        "price": {
+          "textInput": 0.6,
+          "audioOutput": 12
+        },
+        "releasedAt": "2025-03-20",
+        "tagline": "Fast, natural voices that take speaking instructions"
+      },
+      {
+        "id": "tts-1",
+        "name": "TTS-1",
+        "voices": [
+          "alloy",
+          "ash",
+          "coral",
+          "echo",
+          "fable",
+          "onyx",
+          "nova",
+          "sage",
+          "shimmer"
+        ],
+        "price": {
+          "perMillionCharacters": 15
+        },
+        "releasedAt": "2023-11-06",
+        "tagline": "Classic low-latency speech"
+      },
+      {
+        "id": "tts-1-hd",
+        "name": "TTS-1 HD",
+        "voices": [
+          "alloy",
+          "ash",
+          "coral",
+          "echo",
+          "fable",
+          "onyx",
+          "nova",
+          "sage",
+          "shimmer"
+        ],
+        "price": {
+          "perMillionCharacters": 30
+        },
+        "releasedAt": "2023-11-06",
+        "tagline": "Classic higher-fidelity speech"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  },
+  "transcription": {
+    "models": [
+      {
+        "id": "gpt-4o-mini-transcribe",
+        "name": "GPT-4o mini Transcribe",
+        "defaultFor": [
+          "transcription",
+          "realtime-transcription"
+        ],
+        "realtime": true,
+        "price": {
+          "audioInput": 1.25,
+          "textOutput": 5
+        },
+        "releasedAt": "2025-03-20",
+        "tagline": "Low-latency transcription, live or from a file"
+      },
+      {
+        "id": "gpt-4o-transcribe",
+        "name": "GPT-4o Transcribe",
+        "realtime": true,
+        "price": {
+          "audioInput": 2.5,
+          "textOutput": 10
+        },
+        "releasedAt": "2025-03-20",
+        "tagline": "Most accurate GPT-4o transcription"
+      },
+      {
+        "id": "whisper-1",
+        "name": "Whisper",
+        "realtime": true,
+        "price": {
+          "perMinute": 0.006
+        },
+        "tagline": "The original Whisper model"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  },
+  "realtime": {
+    "models": [
+      {
+        "id": "gpt-realtime",
+        "name": "GPT Realtime",
+        "defaultFor": [
+          "realtime-voice"
+        ],
+        "voices": [
+          "alloy",
+          "ash",
+          "ballad",
+          "coral",
+          "echo",
+          "sage",
+          "shimmer",
+          "verse",
+          "marin",
+          "cedar"
+        ],
+        "price": {
+          "textInput": 4,
+          "textCachedInput": 0.4,
+          "textOutput": 16,
+          "audioInput": 32,
+          "audioCachedInput": 0.4,
+          "audioOutput": 64,
+          "imageInput": 5
+        },
+        "releasedAt": "2025-08-28",
+        "tagline": "Speech-to-speech live calls"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  },
+  "embedding": {
+    "models": [
+      {
+        "id": "text-embedding-3-small",
+        "name": "Text Embedding 3 Small",
+        "defaultFor": [
+          "embedding"
+        ],
+        "input": [
+          "text"
+        ],
+        "dimensions": 1536,
+        "maxInputTokens": 8192,
+        "price": {
+          "textInput": 0.02
+        },
+        "releasedAt": "2024-01-25",
+        "tagline": "Cheap, capable text embeddings"
+      },
+      {
+        "id": "text-embedding-3-large",
+        "name": "Text Embedding 3 Large",
+        "input": [
+          "text"
+        ],
+        "dimensions": 3072,
+        "maxInputTokens": 8192,
+        "price": {
+          "textInput": 0.13
+        },
+        "releasedAt": "2024-01-25",
+        "tagline": "OpenAI's most capable text embeddings"
+      },
+      {
+        "id": "text-embedding-ada-002",
+        "name": "Text Embedding Ada 002",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1536,
+        "maxInputTokens": 8192,
+        "price": {
+          "textInput": 0.1
+        },
+        "tagline": "OpenAI's older embedding model"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
   "openai-codex": `{
@@ -1363,6 +1590,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "gemini-3.1-flash",
         "gemini-3.1-flash-preview"
       ],
+      "defaultFor": [
+        "audio-description",
+        "video-description"
+      ],
       "api": "google-generative-ai",
       "reasoning": true,
       "input": [
@@ -1606,7 +1837,66 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "flags": "i"
     }
   ],
-  "disabled": []
+  "disabled": [],
+  "embedding": {
+    "models": [
+      {
+        "id": "gemini-embedding-001",
+        "name": "Gemini Embedding",
+        "defaultFor": [
+          "embedding"
+        ],
+        "input": [
+          "text"
+        ],
+        "dimensions": 3072,
+        "dimensionOptions": [
+          768,
+          1536,
+          3072
+        ],
+        "maxInputTokens": 2048,
+        "taskTypes": true,
+        "price": {
+          "textInput": 0.15
+        },
+        "releasedAt": "2025-07-14",
+        "tagline": "Google's text embeddings"
+      },
+      {
+        "id": "gemini-embedding-2",
+        "name": "Gemini Embedding 2",
+        "input": [
+          "text",
+          "image",
+          "audio",
+          "video",
+          "document"
+        ],
+        "dimensions": 3072,
+        "dimensionOptions": [
+          768,
+          1536,
+          3072
+        ],
+        "maxInputTokens": 8192,
+        "price": {
+          "textInput": 0.2,
+          "imageInput": 0.45,
+          "audioInput": 6.5,
+          "videoInput": 12
+        },
+        "releasedAt": "2026-04-22",
+        "tagline": "Multimodal embeddings: text, images, audio, video and PDF"
+      }
+    ],
+    "superseded": {
+      "gemini-embedding-2-preview": "gemini-embedding-2",
+      "text-embedding-004": "gemini-embedding-2"
+    },
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
   "cloud-ollama": `{
@@ -3934,7 +4224,58 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "open-codestral-mamba": "codestral-2508"
   },
   "removed": [],
-  "disabled": []
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "voxtral-mini-2602",
+        "name": "Voxtral Mini Transcribe 2",
+        "otherIds": [
+          "voxtral-mini-latest"
+        ],
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": false,
+        "price": {
+          "perMinute": 0.003
+        },
+        "releasedAt": "2026-02-04",
+        "tagline": "Mistral's transcription model, recordings up to 3 hours"
+      }
+    ],
+    "superseded": {
+      "voxtral-mini-2507": "voxtral-mini-2602"
+    },
+    "removed": [],
+    "disabled": []
+  },
+  "embedding": {
+    "models": [
+      {
+        "id": "mistral-embed",
+        "name": "Mistral Embed",
+        "otherIds": [
+          "mistral-embed-2312"
+        ],
+        "defaultFor": [
+          "embedding"
+        ],
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 8000,
+        "price": {
+          "textInput": 0.1
+        },
+        "tagline": "Mistral's text embeddings"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
   deepseek: `{
@@ -8223,6 +8564,259 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "removed": [],
   "disabled": []
+}
+`,
+  elevenlabs: `{
+  "provider": "elevenlabs",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "speech": {
+    "models": [
+      {
+        "id": "eleven_flash_v2_5",
+        "name": "Eleven Flash v2.5",
+        "defaultFor": [
+          "speech"
+        ],
+        "price": {
+          "perMillionCharacters": 50
+        },
+        "releasedAt": "2024-12-18",
+        "tagline": "Lowest latency, 32 languages"
+      },
+      {
+        "id": "eleven_multilingual_v2",
+        "name": "Eleven Multilingual v2",
+        "price": {
+          "perMillionCharacters": 100
+        },
+        "releasedAt": "2023-08-22",
+        "tagline": "Lifelike quality, 29 languages"
+      },
+      {
+        "id": "eleven_v3",
+        "name": "Eleven v3",
+        "defaultFor": [
+          "narration"
+        ],
+        "price": {
+          "perMillionCharacters": 100
+        },
+        "releasedAt": "2025-06-03",
+        "tagline": "Most expressive, follows audio tags"
+      }
+    ],
+    "superseded": {
+      "eleven_turbo_v2_5": "eleven_flash_v2_5",
+      "eleven_monolingual_v1": "eleven_multilingual_v2"
+    },
+    "removed": [],
+    "disabled": []
+  },
+  "transcription": {
+    "models": [
+      {
+        "id": "scribe_v2_realtime",
+        "name": "Scribe v2 Realtime",
+        "defaultFor": [
+          "realtime-transcription"
+        ],
+        "realtime": true,
+        "price": {
+          "perHour": 0.39
+        },
+        "releasedAt": "2025-11-11",
+        "tagline": "Live transcription, about 150 ms latency"
+      },
+      {
+        "id": "scribe_v2",
+        "name": "Scribe v2",
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": false,
+        "price": {
+          "perHour": 0.22
+        },
+        "releasedAt": "2026-01-09",
+        "tagline": "Accurate transcription of files, 90+ languages"
+      }
+    ],
+    "superseded": {
+      "scribe_v1": "scribe_v2"
+    },
+    "removed": [],
+    "disabled": []
+  }
+}
+`,
+  deepgram: `{
+  "provider": "deepgram",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "nova-3",
+        "name": "Nova-3",
+        "otherIds": [
+          "nova-3-general"
+        ],
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": true,
+        "price": {
+          "perMinute": 0.0043
+        },
+        "releasedAt": "2025-02-12",
+        "tagline": "Deepgram's most accurate general-purpose speech recognition"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
+}
+`,
+  groq: `{
+  "provider": "groq",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "whisper-large-v3-turbo",
+        "name": "Whisper Large v3 Turbo",
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": false,
+        "price": {
+          "perHour": 0.04
+        },
+        "tagline": "Fast multilingual Whisper on Groq"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
+}
+`,
+  voyage: `{
+  "provider": "voyage",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "embedding": {
+    "models": [
+      {
+        "id": "voyage-4-large",
+        "name": "Voyage 4 Large",
+        "defaultFor": [
+          "embedding"
+        ],
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.12
+        },
+        "tagline": "Voyage's best general-purpose retrieval"
+      },
+      {
+        "id": "voyage-4",
+        "name": "Voyage 4",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.06
+        },
+        "tagline": "Balanced Voyage retrieval"
+      },
+      {
+        "id": "voyage-4-lite",
+        "name": "Voyage 4 Lite",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.02
+        },
+        "tagline": "Low-cost Voyage retrieval"
+      },
+      {
+        "id": "voyage-code-4",
+        "name": "Voyage Code 4",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.12
+        },
+        "tagline": "Voyage retrieval for code"
+      },
+      {
+        "id": "voyage-3",
+        "name": "Voyage 3",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.06
+        },
+        "tagline": "Earlier Voyage retrieval"
+      },
+      {
+        "id": "voyage-3-lite",
+        "name": "Voyage 3 Lite",
+        "input": [
+          "text"
+        ],
+        "dimensions": 512,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.02
+        },
+        "tagline": "Earlier low-cost Voyage retrieval"
+      },
+      {
+        "id": "voyage-code-3",
+        "name": "Voyage Code 3",
+        "input": [
+          "text"
+        ],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": {
+          "textInput": 0.18
+        },
+        "tagline": "Earlier Voyage retrieval for code"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
 };

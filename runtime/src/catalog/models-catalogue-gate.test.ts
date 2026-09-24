@@ -307,14 +307,14 @@ describe("the gate on the naming fields", () => {
 });
 
 describe("the gate against a published per-provider catalogue", () => {
-  /** Publishes the catalogue in the repository with a throwaway key, as the workflow would. */
-  function publishedSite(): string {
+  /** Publishes a catalogue source directory (the repository's by default) with a throwaway key, as the workflow would. */
+  function publishedSite(source: string = catalogueSourceDir()): string {
     const keys = generateKeyPairSync("ed25519");
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "models-gate-site-"));
     temps.push(work);
     const publicKey = path.join(work, "public-key.pem");
     fs.writeFileSync(publicKey, keys.publicKey.export({ type: "spki", format: "pem" }));
-    execFileSync(process.execPath, [SIGN, catalogueSourceDir(), path.join(work, "site")], {
+    execFileSync(process.execPath, [SIGN, source, path.join(work, "site")], {
       env: {
         ...process.env,
         MODELS_CATALOGUE_SIGNING_KEY: keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
@@ -386,6 +386,40 @@ describe("the gate against a published per-provider catalogue", () => {
     writeNews(withNews, "## Newer news\n\nA new item.");
     raiseRevision(withNews);
     expect(runCheck(withNews, previous).status).toBe(0);
+  });
+
+  it("refuses a kind row that leaves without an entry in its own block, and passes one named there", () => {
+    const dir = copySources();
+    const provider = (readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] }).providers[0];
+    const file = path.join(dir, `${provider}.jsonc`);
+    const doc = readJsonc(file);
+    const voice = (id: string) => ({ id, name: `Gate ${id}`, price: { perMillionCharacters: 15 } });
+    const speech = (models: unknown[], superseded: Record<string, string> = {}) => ({
+      models,
+      superseded,
+      removed: [],
+      disabled: [],
+    });
+    fs.writeFileSync(file, JSON.stringify({ ...doc, speech: speech([voice("gate-voice-a"), voice("gate-voice-b")]) }));
+    // Clear any news into the history first, so the revisions below are about the rows alone.
+    clearNewsIntoHistory(dir);
+    const previous = publishedSite(dir);
+
+    fs.writeFileSync(file, JSON.stringify({ ...doc, speech: speech([voice("gate-voice-b")]) }));
+    raiseRevision(dir);
+    const refused = runCheck(dir, previous);
+    expect(refused.status).toBe(1);
+    expect(refused.output).toContain(
+      `${provider}/gate-voice-a (speech) left the catalogue without a superseded, removed or disabled entry in its speech block`,
+    );
+
+    // Saying where it went, in its own block, is enough.
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...doc, speech: speech([voice("gate-voice-b")], { "gate-voice-a": "gate-voice-b" }) }),
+    );
+    raiseRevision(dir);
+    expect(runCheck(dir, previous).status).toBe(0);
   });
 
   it("refuses a published provider file that does not match its index", () => {

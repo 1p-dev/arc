@@ -389,8 +389,8 @@ export type MemorySearchConfig = {
   /** Embedding model id (remote) or alias (local). */
   model?: string;
   /**
-   * Gemini embedding-2 models only: output vector dimensions.
-   * Supported values today are 768, 1536, and 3072.
+   * Gemini only: output vector dimensions, one of the lengths the model's
+   * catalogue row lists (`dimensionOptions`).
    */
   outputDimensionality?: number;
   /** Local embedding settings (node-llama-cpp). */

@@ -308,8 +308,8 @@ async function defaultTranscribeAudio(params: {
     cfg: params.cfg,
     agentDir: params.agentDir,
     mime: params.mime,
+    // The model is the catalogue's Groq transcription default, which the runner reads.
     provider: "groq",
-    model: "whisper-large-v3-turbo",
     ...(params.language ? { language: params.language } : {}),
   });
 }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.ts";
 import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.ts";
 import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.ts";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
@@ -69,8 +69,8 @@ const {
   isValidVoiceId,
   isValidOpenAIVoice,
   isValidOpenAIModel,
-  OPENAI_TTS_MODELS,
-  OPENAI_TTS_VOICES,
+  openaiTtsModels,
+  openaiTtsVoices,
   parseTtsDirectives,
   resolveOpenAITtsInstructions,
   resolveModelOverridePolicy,
@@ -83,8 +83,9 @@ const mockAssistantMessage = (content: AssistantMessage["content"]): AssistantMe
   role: "assistant",
   content,
   api: "openai-completions",
-  provider: "openai",
-  model: "gpt-4o-mini",
+  // A chat model from the fixture: the message's model is informational here.
+  provider: fixtureModel("api-mini").provider,
+  model: fixtureModel("api-mini").id,
   usage: {
     input: 1,
     output: 1,
@@ -103,7 +104,7 @@ const mockAssistantMessage = (content: AssistantMessage["content"]): AssistantMe
   timestamp: Date.now(),
 });
 
-function createOpenAiTelephonyCfg(model: "tts-1" | "gpt-4o-mini-tts"): EasyConfig {
+function createOpenAiTelephonyCfg(model: string): EasyConfig {
   return {
     messages: {
       tts: {
@@ -158,14 +159,44 @@ describe("tts", () => {
     });
   });
 
+  // The OpenAI speech rows of the real catalogue, by what each is: which
+  // voices it takes and whether it takes speaking instructions.
+  const openaiSpeechRows = () => realCatalogue.kindRows("speech", "openai");
+  const withInstructions = () => {
+    const row = openaiSpeechRows().find((candidate) => candidate.row.instructions === true);
+    if (!row) {
+      throw new Error("no OpenAI speech row takes instructions");
+    }
+    return row;
+  };
+  const withoutInstructions = () => {
+    const row = openaiSpeechRows().find((candidate) => candidate.row.instructions !== true);
+    if (!row) {
+      throw new Error("every OpenAI speech row takes instructions");
+    }
+    return row;
+  };
+
   describe("isValidOpenAIVoice", () => {
-    it("accepts all valid OpenAI voices including newer additions", () => {
-      for (const voice of OPENAI_TTS_VOICES) {
-        expect(isValidOpenAIVoice(voice)).toBe(true);
+    it("accepts every voice an OpenAI speech row lists, and each row's own voices for that row", () => {
+      expect(openaiTtsVoices().length).toBeGreaterThan(0);
+      for (const { id, row } of openaiSpeechRows()) {
+        for (const voice of row.voices ?? []) {
+          expect(isValidOpenAIVoice(voice), voice).toBe(true);
+          expect(isValidOpenAIVoice(voice, undefined, id), `${id} ${voice}`).toBe(true);
+        }
       }
-      for (const newerVoice of ["ballad", "cedar", "juniper", "marin", "verse"]) {
-        expect(isValidOpenAIVoice(newerVoice), newerVoice).toBe(true);
-      }
+    });
+
+    it("refuses a voice for a model whose row does not list it", () => {
+      const rows = openaiSpeechRows();
+      const narrow = rows.find((candidate) =>
+        openaiTtsVoices().some((voice) => !(candidate.row.voices ?? []).includes(voice)),
+      );
+      expect(narrow).toBeDefined();
+      const missing = openaiTtsVoices().find((voice) => !(narrow?.row.voices ?? []).includes(voice)) ?? "";
+      expect(isValidOpenAIVoice(missing)).toBe(true);
+      expect(isValidOpenAIVoice(missing, undefined, narrow?.id)).toBe(false);
     });
 
     it("rejects invalid voice names", () => {
@@ -182,24 +213,16 @@ describe("tts", () => {
   });
 
   describe("isValidOpenAIModel", () => {
-    it("matches the supported model set and rejects unsupported values", () => {
-      expect(OPENAI_TTS_MODELS).toContain("gpt-4o-mini-tts");
-      expect(OPENAI_TTS_MODELS).toContain("tts-1");
-      expect(OPENAI_TTS_MODELS).toContain("tts-1-hd");
-      expect(OPENAI_TTS_MODELS).toHaveLength(3);
-      expect(Array.isArray(OPENAI_TTS_MODELS)).toBe(true);
-      expect(OPENAI_TTS_MODELS.length).toBeGreaterThan(0);
-      const cases = [
-        { model: "gpt-4o-mini-tts", expected: true },
-        { model: "tts-1", expected: true },
-        { model: "tts-1-hd", expected: true },
-        { model: "invalid", expected: false },
-        { model: "", expected: false },
-        { model: "gpt-4", expected: false },
-      ] as const;
-      for (const testCase of cases) {
-        expect(isValidOpenAIModel(testCase.model), testCase.model).toBe(testCase.expected);
+    it("accepts the catalogue's OpenAI speech models and their dated snapshots, and nothing else", () => {
+      expect(openaiTtsModels()).toEqual(openaiSpeechRows().map((row) => row.id));
+      for (const { id } of openaiSpeechRows()) {
+        expect(isValidOpenAIModel(id), id).toBe(true);
       }
+      expect(isValidOpenAIModel(`${withInstructions().id}-2025-12-15`)).toBe(true);
+      expect(isValidOpenAIModel("invalid")).toBe(false);
+      expect(isValidOpenAIModel("")).toBe(false);
+      // A chat model is not a speech model.
+      expect(isValidOpenAIModel(realCatalogue.recommended("openai").id)).toBe(false);
     });
 
     it("treats the default endpoint with trailing slash as the default endpoint", () => {
@@ -208,12 +231,14 @@ describe("tts", () => {
   });
 
   describe("resolveOpenAITtsInstructions", () => {
-    it("keeps instructions only for gpt-4o-mini-tts variants", () => {
-      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts", " Speak warmly ")).toBe("Speak warmly");
-      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts-2025-12-15", "Speak warmly")).toBe("Speak warmly");
-      expect(resolveOpenAITtsInstructions("tts-1", "Speak warmly")).toBeUndefined();
-      expect(resolveOpenAITtsInstructions("tts-1-hd", "Speak warmly")).toBeUndefined();
-      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts", "   ")).toBeUndefined();
+    it("keeps instructions only for a model whose catalogue row takes them", () => {
+      const taker = withInstructions().id;
+      expect(resolveOpenAITtsInstructions(taker, " Speak warmly ")).toBe("Speak warmly");
+      expect(resolveOpenAITtsInstructions(`${taker}-2025-12-15`, "Speak warmly")).toBe("Speak warmly");
+      for (const { id, row } of openaiSpeechRows().filter((candidate) => candidate.row.instructions !== true)) {
+        expect(resolveOpenAITtsInstructions(id, "Speak warmly"), `${id} ${String(row.instructions)}`).toBeUndefined();
+      }
+      expect(resolveOpenAITtsInstructions(taker, "   ")).toBeUndefined();
     });
   });
 
@@ -278,7 +303,7 @@ describe("tts", () => {
 
   describe("resolveEdgeOutputFormat", () => {
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+      agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
 
@@ -497,7 +522,7 @@ describe("tts", () => {
 
     it("uses summaryModel override when configured", async () => {
       const cfg: EasyConfig = {
-        messages: { tts: { summaryModel: "openai/gpt-4.1-mini" } },
+        messages: { tts: { summaryModel: fixtureModel("api-flagship").ref } },
       };
       const config = resolveTtsConfigForTest(cfg);
       await summarizeTextForTest({
@@ -508,15 +533,16 @@ describe("tts", () => {
         timeoutMs: 30_000,
       });
 
-      expect(resolveModelAsyncForTest).toHaveBeenCalledWith("openai", "gpt-4.1-mini", undefined, cfg);
+      const summary = fixtureModel("api-flagship");
+      expect(resolveModelAsyncForTest).toHaveBeenCalledWith(summary.provider, summary.id, undefined, cfg);
     });
 
     it("registers the Ollama api before direct summarization", async () => {
       const baseConfig = resolveTtsConfigForTest(baseCfg);
       vi.mocked(resolveModelAsyncForTest).mockResolvedValue({
-        ...createResolvedModel("ollama", "qwen3:8b", "ollama"),
+        ...createResolvedModel("ollama", "local-chat-fixture", "ollama"),
         model: {
-          ...createResolvedModel("ollama", "qwen3:8b", "ollama").model,
+          ...createResolvedModel("ollama", "local-chat-fixture", "ollama").model,
           baseUrl: "http://127.0.0.1:11434",
         },
       } as never);
@@ -585,7 +611,7 @@ describe("tts", () => {
 
   describe("getTtsProvider", () => {
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+      agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
 
@@ -633,7 +659,7 @@ describe("tts", () => {
   describe("resolveTtsConfig provider normalization", () => {
     it("normalizes legacy edge provider ids to microsoft", () => {
       const config = resolveTtsConfig({
-        agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+        agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
         messages: {
           tts: {
             provider: "edge",
@@ -651,7 +677,7 @@ describe("tts", () => {
 
   describe("resolveTtsConfig – openai.baseUrl", () => {
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+      agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
 
@@ -721,10 +747,7 @@ describe("tts", () => {
       }
     };
 
-    async function expectTelephonyInstructions(
-      model: "tts-1" | "gpt-4o-mini-tts",
-      expectedInstructions: string | undefined,
-    ) {
+    async function expectTelephonyInstructions(model: string, expectedInstructions: string | undefined) {
       await withMockedTelephonyFetch(async (fetchMock) => {
         const result = await tts.textToSpeechTelephony({
           text: "Hello there, friendly caller.",
@@ -742,9 +765,9 @@ describe("tts", () => {
 
     it("only includes instructions for supported telephony models", async () => {
       for (const testCase of [
-        { model: "tts-1", expectedInstructions: undefined },
-        { model: "gpt-4o-mini-tts", expectedInstructions: "Speak warmly" },
-      ] as const) {
+        { model: withoutInstructions().id, expectedInstructions: undefined },
+        { model: withInstructions().id, expectedInstructions: "Speak warmly" },
+      ]) {
         await expectTelephonyInstructions(testCase.model, testCase.expectedInstructions);
       }
     });
@@ -752,12 +775,16 @@ describe("tts", () => {
 
   describe("maybeApplyTtsToPayload", () => {
     const baseCfg: EasyConfig = {
-      agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+      agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: {
         tts: {
           auto: "inbound",
           provider: "openai",
-          openai: { apiKey: "test-key", model: "gpt-4o-mini-tts", voice: "alloy" },
+          openai: {
+            apiKey: "test-key",
+            model: realCatalogue.kindDefault("speech", "openai", "speech").id,
+            voice: "alloy",
+          },
         },
       },
     };

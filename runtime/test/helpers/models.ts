@@ -30,8 +30,11 @@ import { afterEach, beforeEach } from "vitest";
 import {
   buildPublishedCatalogue,
   type CapabilityGrade,
+  type CuratedKindModel,
   type CuratedModel,
   type EffortLevel,
+  type KindPurpose,
+  type ModelKind,
   type ModelRole,
   parseJsonc,
   readIndexSource,
@@ -51,6 +54,14 @@ export interface ModelHandle {
   id: string;
   ref: string;
   row: CuratedModel;
+}
+
+/** A speech, transcription, realtime or embedding row a test may name: its provider, its id, `provider/id`, and the row. */
+export interface KindHandle<K extends ModelKind = ModelKind> {
+  provider: string;
+  id: string;
+  ref: string;
+  row: CuratedKindModel<K>;
 }
 
 /** An id the catalogue retired in favour of a current row. */
@@ -220,6 +231,15 @@ function realRows(): CuratedModel[] {
   return bundledCatalogue().providers.flatMap((provider) => provider.models);
 }
 
+function realKindRows<K extends ModelKind>(kind: K, provider: string): Array<CuratedKindModel<K>> {
+  realRows();
+  return bundledCatalogue().providers.find((entry) => entry.id === provider)?.kinds?.[kind]?.models ?? [];
+}
+
+function kindHandle<K extends ModelKind>(row: CuratedKindModel<K>): KindHandle<K> {
+  return { provider: row.provider, id: row.id, ref: `${row.provider}/${row.id}`, row };
+}
+
 /** Chat-capable, dispatchable rows: the ones an effort menu or a chat can reach. */
 function chatRows(): CuratedModel[] {
   return realRows().filter((row) => row.api !== undefined && row.capabilities?.chat !== "unsupported");
@@ -364,6 +384,28 @@ export const realCatalogue = {
       }
     }
     throw new Error(`no removed entry in the real catalogue matches ${JSON.stringify(filter)}`);
+  },
+
+  /**
+   * A provider's default for a purpose of a model kind (speech: `speech`,
+   * `narration`; transcription: `transcription`, `realtime-transcription`;
+   * realtime: `realtime-voice`; embedding: `embedding`), as the kind row.
+   */
+  kindDefault<K extends ModelKind>(kind: K, provider: string, purpose: KindPurpose<K>): KindHandle<K> {
+    const [row] = realKindRows(kind, provider).filter((candidate) =>
+      (candidate.defaultFor as readonly string[] | undefined)?.includes(purpose),
+    );
+    if (row === undefined) {
+      throw new Error(
+        `no ${kind} row of ${provider} in the real catalogue is its ${purpose} default; the test's assumption no longer holds`,
+      );
+    }
+    return kindHandle(row);
+  },
+
+  /** The current rows of a model kind on a provider, in file order (empty when it has none). */
+  kindRows<K extends ModelKind>(kind: K, provider: string): Array<KindHandle<K>> {
+    return realKindRows(kind, provider).map(kindHandle);
   },
 
   /** A disabled (paused) row. */

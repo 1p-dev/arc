@@ -110,8 +110,8 @@ export async function transcribeAudioAttachmentRefs(
         cfg: options.config,
         agentDir,
         mime: ref.mimeType || "audio/webm",
+        // The model is the catalogue's Groq transcription default, which the runner reads.
         provider: "groq",
-        model: "whisper-large-v3-turbo",
         ...(voiceLanguage && ref.origin === "voice-recorder" ? { language: voiceLanguage } : {}),
       });
       const transcript = result.text?.trim() ?? "";

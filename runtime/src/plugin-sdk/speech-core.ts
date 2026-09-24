@@ -7,9 +7,9 @@ export {
   edgeTTS,
   elevenLabsTTS,
   inferEdgeExtension,
-  OPENAI_TTS_MODELS,
-  OPENAI_TTS_VOICES,
   openaiTTS,
+  openaiTtsModels,
+  openaiTtsVoices,
   parseTtsDirectives,
 } from "../tts/tts-core.js";
 

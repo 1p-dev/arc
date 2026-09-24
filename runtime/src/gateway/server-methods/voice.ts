@@ -1,16 +1,25 @@
 import { resolveEasyStateDir } from "../../canon/paths.js";
-import { defaultVoiceSpeechModel } from "../../canon/voice-speech-models.js";
+import {
+  curatedCatalogueRevision,
+  curatedDefaultFor,
+  curatedKindDispatchId,
+  curatedKindModel,
+  curatedKindModels,
+  curatedKindProviders,
+  curatedKindSuccessor,
+} from "../../catalog/curated-models.js";
 /**
  * The voice chunk's runtime methods.
  *
  * `chat.mode` is the web UI's control for session-scoped conversation modes;
- * today the only mode is speak-back. The thirteen `voice.*` methods are the
- * call lifecycle, the credential surface, the provider voice list, the
- * per-agent config and the tunnel introspection. All fourteen moved here from
- * the plugin with plugin-migration chunk 12, and every response and error shape
- * is carried over verbatim: the Voice settings page, the orb and
+ * today the only mode is speak-back. Thirteen `voice.*` methods are the call
+ * lifecycle, the credential surface, the provider voice list, the per-agent
+ * config and the tunnel introspection. Those fourteen moved here from the
+ * plugin with plugin-migration chunk 12, and every response and error shape is
+ * carried over verbatim: the Voice settings page, the orb and
  * `ui/src/hooks/useSpeakBackMode.ts` read these payloads and distinguish these
- * error codes.
+ * error codes. `voice.models`, the model catalogue's voice models for the
+ * Voice settings page, came later.
  *
  * Two things the handlers no longer close over, and where they come from now:
  * the tunnel client is `getVoiceTunnelClient()`, one per process, created at
@@ -61,21 +70,105 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 const logVoice = createSubsystemLogger("voice");
 
-const OPENAI_VOICE_IDS = new Set([
-  "alloy",
-  "ash",
-  "ballad",
-  "coral",
-  "echo",
-  "fable",
-  "nova",
-  "onyx",
-  "sage",
-  "shimmer",
-  "verse",
-  "marin",
-  "cedar",
-]);
+/** The providers a live call can speak and listen with (voice/credentials.ts supports these). */
+const VOICE_PROVIDERS = ["elevenlabs", "openai"];
+
+/** The voice providers whose speech rows name `model` (a current row, a spelling or a superseded id). */
+function speechProvidersForModel(model: string): string[] {
+  const current = curatedKindProviders("speech", model).filter((provider) => VOICE_PROVIDERS.includes(provider));
+  if (current.length > 0) {
+    return current;
+  }
+  return VOICE_PROVIDERS.filter((provider) => curatedKindSuccessor("speech", provider, model) !== undefined);
+}
+
+/**
+ * The voice providers a stored voice id belongs to: those whose speech rows
+ * list it as a fixed voice, else, for an id no fixed list holds, those whose
+ * voices come from the account's own library (a speech row with no list).
+ */
+function speechProvidersForVoice(voiceId: string): string[] {
+  const listing = VOICE_PROVIDERS.filter((provider) =>
+    curatedKindModels("speech", provider).some((row) => row.voices?.includes(voiceId)),
+  );
+  if (listing.length > 0) {
+    return listing;
+  }
+  return VOICE_PROVIDERS.filter((provider) =>
+    curatedKindModels("speech", provider).some((row) => row.voices === undefined),
+  );
+}
+
+/** The voice purposes whose defaults `voice.models` reports. */
+const VOICE_PURPOSES = ["speech", "narration", "transcription", "realtime-transcription", "realtime-voice"] as const;
+
+type VoiceModelRow = {
+  id: string;
+  name: string;
+  tagline?: string;
+  voices?: string[];
+  instructions?: true;
+  realtime?: boolean;
+};
+
+function voiceModelRow(row: {
+  id: string;
+  name: string;
+  tagline?: string;
+  voices?: string[];
+  instructions?: boolean;
+  realtime?: boolean;
+}): VoiceModelRow {
+  return {
+    id: row.id,
+    name: row.name,
+    ...(row.tagline ? { tagline: row.tagline } : {}),
+    ...(row.voices ? { voices: [...row.voices] } : {}),
+    ...(row.instructions ? { instructions: true as const } : {}),
+    ...(row.realtime === undefined ? {} : { realtime: row.realtime }),
+  };
+}
+
+/**
+ * What `voice.models` answers: for each voice provider, the model catalogue's
+ * current speech, transcription and realtime rows (what the Voice settings
+ * page lists) and its default for each voice purpose, read when asked, so the
+ * page names no model of its own. It carries catalogue facts only, never
+ * per-agent or per-account state: that is why it is a READ (method-scopes.ts),
+ * and voice.test.ts pins its keys.
+ */
+export function voiceModelCatalogue(): {
+  revision: number;
+  providers: Record<
+    string,
+    {
+      speech: VoiceModelRow[];
+      transcription: VoiceModelRow[];
+      realtime: VoiceModelRow[];
+      defaults: Partial<Record<(typeof VOICE_PURPOSES)[number], string>>;
+    }
+  >;
+} {
+  return {
+    revision: curatedCatalogueRevision(),
+    providers: Object.fromEntries(
+      VOICE_PROVIDERS.map((provider) => [
+        provider,
+        {
+          speech: curatedKindModels("speech", provider).map(voiceModelRow),
+          transcription: curatedKindModels("transcription", provider).map(voiceModelRow),
+          realtime: curatedKindModels("realtime", provider).map(voiceModelRow),
+          defaults: Object.fromEntries(
+            VOICE_PURPOSES.flatMap((purpose) => {
+              const id = curatedDefaultFor(provider, purpose);
+              return id ? [[purpose, id]] : [];
+            }),
+          ),
+        },
+      ]),
+    ),
+  };
+}
 
 function inferConfiguredVoiceProvider(
   config: AgentVoiceConfig | null,
@@ -86,21 +179,61 @@ function inferConfiguredVoiceProvider(
     return configured;
   }
 
-  const model = config?.ttsModel?.trim().toLowerCase() ?? "";
-  const voiceId = config?.ttsVoiceId?.trim().toLowerCase() ?? "";
-  if (model.startsWith("gpt-") || OPENAI_VOICE_IDS.has(voiceId)) {
-    return "openai";
+  // The catalogue says whose model or voice a stored one is.
+  const model = config?.ttsModel?.trim() ?? "";
+  const byModel = model ? speechProvidersForModel(model) : [];
+  if (byModel.length === 1) {
+    return byModel[0];
   }
-  if (model.startsWith("eleven_") || (voiceId && !OPENAI_VOICE_IDS.has(voiceId))) {
-    return "elevenlabs";
+  const voiceId = config?.ttsVoiceId?.trim().toLowerCase() ?? "";
+  const byVoice = voiceId ? speechProvidersForVoice(voiceId) : [];
+  if (byVoice.length === 1) {
+    return byVoice[0];
   }
 
   const providers = [...new Set(credentials.map((credential) => credential.provider))];
   return providers.length === 1 ? providers[0] : undefined;
 }
 
+/**
+ * A speech or transcription model as the catalogue's current id for it, so a
+ * stored superseded id runs on its successor.
+ */
+function modelToSend(
+  kind: "speech" | "transcription",
+  provider: string,
+  model: string | undefined,
+): string | undefined {
+  return model ? curatedKindDispatchId(kind, provider, model) : undefined;
+}
+
+/**
+ * The model a live call uses when nothing more specific is set: the
+ * catalogue's live transcription model, and its reply model for TTS.
+ */
 function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | undefined {
-  return defaultVoiceSpeechModel(provider, kind === "stt" ? "stt" : "reply");
+  return curatedDefaultFor(provider, kind === "stt" ? "realtime-transcription" : "speech");
+}
+
+/**
+ * The transcription model a live call listens with. A live call streams, so
+ * `model` is kept (as the catalogue's current id) only when it is one of the
+ * provider's realtime rows. Anything else goes to the provider's live
+ * transcription default: a file-only model, a superseded id whose successor
+ * is file-only, or an id the catalogue does not know would open the socket
+ * and never transcribe. Undefined when the provider has no live default.
+ */
+function liveTranscriptionModel(provider: string, model: string | undefined): string | undefined {
+  const id = modelToSend("transcription", provider, model);
+  const row = id ? curatedKindModel("transcription", provider, id) : undefined;
+  if (row?.realtime) {
+    return row.id;
+  }
+  const fallback = defaultVoiceModel(provider, "stt");
+  if (id && fallback) {
+    logVoice.warn(`voice.session.start: ${provider} model ${id} cannot stream; listening with ${fallback}`);
+  }
+  return fallback;
 }
 
 /**
@@ -109,6 +242,7 @@ function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | unde
  *   - session lifecycle: voice.session.start / .get / .end
  *   - credentials: voice.credential.upsert / .list / .remove
  *   - provider: voice.provider.listVoices
+ *   - models: voice.models (the model catalogue's voice models)
  *   - per-agent config: voice.config.get / .set
  *   - tunnel introspection: voice.tunnel.status / .ping
  *
@@ -266,6 +400,52 @@ export const voiceHandlers: GatewayRequestHandlers = {
         );
       }
 
+      // The models: the request's, else the agent's stored one on the same
+      // provider, else the catalogue's default, each sent as the catalogue's
+      // current id, and the transcription model only if it streams. A
+      // fast-voice call takes OpenAI's defaults: the request's and the
+      // agent's models may name the agent's usual provider. A call never
+      // starts without both, so the voice-bot never has to pick one.
+      const sttModel = liveTranscriptionModel(
+        resolvedSttProvider,
+        realtime
+          ? defaultVoiceModel(resolvedSttProvider, "stt")
+          : withDefault(
+              readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+              (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
+                defaultVoiceModel(resolvedSttProvider, "stt"),
+            ),
+      );
+      const ttsModel = modelToSend(
+        "speech",
+        resolvedTtsProvider,
+        realtime
+          ? defaultVoiceModel(resolvedTtsProvider, "tts")
+          : withDefault(
+              readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+              (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
+                defaultVoiceModel(resolvedTtsProvider, "tts"),
+            ),
+      );
+      if (!sttModel) {
+        throw new Error(
+          `The model catalogue has no ${resolvedSttProvider} live transcription model. Choose another speech-to-text provider for this agent with voice_setup, then try again.`,
+        );
+      }
+      if (!ttsModel) {
+        throw new Error(
+          `The model catalogue has no ${resolvedTtsProvider} speech model. Set one for this agent with voice_setup, then try again.`,
+        );
+      }
+      // The speech-to-speech model: the one a fast-voice call runs on, and on
+      // any other call whose two directions are one provider's, the one it
+      // could. Only `realtimeMode`, the agent's switch, runs a call on it (#821).
+      const realtimeModel = realtime
+        ? realtime.model
+        : resolvedSttProvider === resolvedTtsProvider
+          ? curatedDefaultFor(resolvedSttProvider, "realtime-voice")
+          : undefined;
+
       const requestedSttCredentialId = readVoiceParam(params, "sttCredentialId", "stt_credential_id") as
         | string
         | undefined;
@@ -295,28 +475,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
         sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
         transport: readVoiceParam(params, "transport") as string | undefined,
         sttProvider: resolvedSttProvider,
-        // A fast-voice call ignores the request's and the agent's speech
-        // models: they may name the agent's usual provider, not OpenAI.
-        sttModel: realtime
-          ? defaultVoiceModel("openai", "stt")
-          : withDefault(
-              readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
-              (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
-                defaultVoiceModel(resolvedSttProvider, "stt"),
-            ),
+        sttModel,
         sttLanguage: withDefault(
           readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
           agentVoice?.sttLanguage,
         ),
         sttCredentialId: runtime.sttCredentialId,
         ttsProvider: resolvedTtsProvider,
-        ttsModel: realtime
-          ? defaultVoiceModel("openai", "tts")
-          : withDefault(
-              readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
-              (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
-                defaultVoiceModel(resolvedTtsProvider, "tts"),
-            ),
+        ttsModel,
         // A fast-voice call's own cues ("connecting", "go ahead") speak in
         // the Realtime voice, so the call sounds like one voice throughout.
         ttsVoiceId: realtime
@@ -337,10 +503,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
           return ttsProviderMatchesStored ? (agentVoice?.ttsSpeed ?? undefined) : undefined;
         })(),
         ttsCredentialId: runtime.ttsCredentialId,
+        realtimeModel,
         ...(realtime
           ? {
               realtimeMode: true,
-              realtimeModel: realtime.model,
               realtimeVoice: realtime.voice,
               realtimeInstructions: realtime.instructions,
             }
@@ -646,6 +812,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
         message: error instanceof Error ? error.message : String(error),
       });
     }
+  },
+
+  "voice.models": ({ respond }) => {
+    respond(true, voiceModelCatalogue());
   },
 
   "voice.config.get": async ({ params, respond }) => {

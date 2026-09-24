@@ -4,7 +4,7 @@ import { collectProviderApiKeysForExecution, executeWithApiKeyRotation } from ".
 import { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { applyTemplate } from "../auto-reply/templating.js";
-import { curatedDispatchModelId } from "../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
@@ -14,8 +14,8 @@ import { runExec } from "../process/exec.js";
 import { MediaAttachmentCache } from "./attachments.js";
 import {
   CLI_OUTPUT_MAX_BUFFER,
-  DEFAULT_AUDIO_MODELS,
   DEFAULT_TIMEOUT_SECONDS,
+  defaultAudioModelFor,
   MIN_AUDIO_FILE_BYTES,
 } from "./defaults.js";
 import { MediaUnderstandingSkipError } from "./errors.js";
@@ -501,9 +501,12 @@ export async function runProviderEntry(params: {
       entry,
     });
     const requestedModel = entry.model?.trim();
+    // A requested model goes as the catalogue's current id for it: a chat row's
+    // (Gemini transcribes with one) or a transcription row's. With none, the
+    // catalogue's transcription default for the provider.
     const model = requestedModel
-      ? curatedDispatchModelId(providerId, requestedModel)
-      : DEFAULT_AUDIO_MODELS[providerId] || entry.model;
+      ? curatedKindDispatchId("transcription", providerId, curatedDispatchModelId(providerId, requestedModel))
+      : defaultAudioModelFor(providerId);
     const result = await executeWithApiKeyRotation({
       provider: providerId,
       apiKeys,

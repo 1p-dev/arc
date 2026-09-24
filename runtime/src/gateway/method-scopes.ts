@@ -132,6 +132,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "models.list",
     "models.get",
     "models.news",
+    // The model catalogue's voice models for the Voice settings page: catalogue
+    // facts only, no credential or agent state, so a read like `models.list`.
+    "voice.models",
     "routing.get",
     "routing.test",
     "routing.providers",
@@ -480,7 +483,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // plugin method resolved to before it became a core handler, and loosening
     // a read is a separate decision. Same reasoning as the session index above.
     "chat.mode",
-    // The voice surface (plugin-migration chunk 12), WRITE for all thirteen --
+    // The voice surface (plugin-migration chunk 12), WRITE for all thirteen
+    // (`voice.models`, added later, is a catalogue read under READ) --
     // the four reads (`session.get`, `credential.list`, `provider.listVoices`,
     // `config.get`, `tunnel.status`) included, for the same reason as
     // `chat.mode` and the session index: WRITE is what an unclassified plugin

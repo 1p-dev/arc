@@ -13,9 +13,11 @@
  * ttsVoiceId > provider's house voice.
  * Model selection: explicit model id > `model: "narration"` (agent
  * narrationModel, else the provider's narration default) > agent ttsModel >
- * the provider's reply default. The defaults are the canon's
- * (`canon/voice-speech-models.ts`); stored voice, model and narration settings
- * count only when the agent's ttsProvider is the provider chosen.
+ * the provider's reply default. The defaults are the model catalogue's
+ * (`curatedDefaultFor(provider, "speech" | "narration")`), read when a render
+ * asks; a model is sent as the catalogue's current id for it, so a stored
+ * superseded id renders on its successor. Stored voice, model and narration
+ * settings count only when the agent's ttsProvider is the provider chosen.
  * ElevenLabs voice settings go only where something sets them: the call's
  * own, and on the narration route the agent's narrationStability when the call
  * sets no stability. Anything unset keeps the voice's stored setting, and the
@@ -26,11 +28,8 @@
  */
 
 import * as path from "node:path";
-import {
-  ELEVENLABS_STABILITY_PRESETS,
-  isNarrationModelAlias,
-  VOICE_SPEECH_MODELS,
-} from "../canon/voice-speech-models.js";
+import { ELEVENLABS_STABILITY_PRESETS, isNarrationModelAlias } from "../canon/voice-speech-models.js";
+import { curatedDefaultFor, curatedKindDispatchId } from "../catalog/curated-models.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
@@ -50,17 +49,19 @@ const HOUSE_VOICES: Record<SupportedProvider, string> = {
 };
 
 /**
- * One call's ceiling. It sits under every model this tool reaches: OpenAI's
- * speech endpoint (4,096 characters) and ElevenLabs' eleven_v3 (5,000) are the
- * tightest. There is no chunking: a longer script is several calls.
+ * One call's ceiling. It sits under every model this tool reaches: the
+ * tightest take 4,096 characters (OpenAI's speech endpoint) and 5,000
+ * (ElevenLabs' most expressive model). There is no chunking: a longer script is
+ * several calls.
  */
 const MAX_TEXT_CHARS = 4000;
 
 /**
  * How long one render may take. A spoken reply is short and latency is the
  * point, so it gives up at 30 s. A narration render (the narration route, or
- * any eleven_v3 render, which is how an approved take is repeated) can be a
- * long script on a slower model, so it gets 120 s (operator ruling, #802).
+ * any render on the provider's narration model where that is not its reply
+ * model, which is how an approved take is repeated) can be a long script on a
+ * slower model, so it gets 120 s (operator ruling, #802).
  */
 const REPLY_TIMEOUT_MS = 30_000;
 const NARRATION_TIMEOUT_MS = 120_000;
@@ -109,11 +110,11 @@ const AudioSayInput = {
     },
     model: {
       type: "string",
-      description: `Optional. A model id, or "narration" for the agent's narration model (voice_setup narrationModel, else ${VOICE_SPEECH_MODELS.elevenlabs.narration} on ElevenLabs). Default: the agent's ttsModel from voice setup, else ${VOICE_SPEECH_MODELS.elevenlabs.reply} / ${VOICE_SPEECH_MODELS.openai.reply}. The result names the model used.`,
+      description: `Optional. A model id, or "narration" for the agent's narration model (voice_setup narrationModel, else the provider's expressive narration model). Default: the agent's ttsModel from voice setup, else the provider's fast reply model. The result names the model used.`,
     },
     stability: {
       type: "number",
-      description: `ElevenLabs only, 0 to 1; lower is more expressive and less stable. ${VOICE_SPEECH_MODELS.elevenlabs.narration}'s presets: ${PRESETS_TEXT}. Default: on the narration route the agent's narrationStability, otherwise the voice's own setting.`,
+      description: `ElevenLabs only, 0 to 1; lower is more expressive and less stable. The narration model's presets: ${PRESETS_TEXT}. Default: on the narration route the agent's narrationStability, otherwise the voice's own setting.`,
     },
     similarityBoost: {
       type: "number",
@@ -427,9 +428,19 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         HOUSE_VOICES[provider];
       const requestedModel = typeof params.model === "string" ? params.model.trim() : "";
       const narrationRoute = isNarrationModelAlias(requestedModel);
-      const model = narrationRoute
-        ? storedVoice?.narrationModel || VOICE_SPEECH_MODELS[provider].narration
-        : requestedModel || storedVoice?.ttsModel || VOICE_SPEECH_MODELS[provider].reply;
+      const replyDefault = curatedDefaultFor(provider, "speech");
+      const narrationDefault = curatedDefaultFor(provider, "narration");
+      const chosen = narrationRoute
+        ? storedVoice?.narrationModel || narrationDefault
+        : requestedModel || storedVoice?.ttsModel || replyDefault;
+      if (!chosen) {
+        return fail(
+          "no_model",
+          `The model catalogue names no ${provider} ${narrationRoute ? "narration" : "speech"} model. Pass a model id, or store one with voice_setup set_voice.`,
+          { provider },
+        );
+      }
+      const model = curatedKindDispatchId("speech", provider, chosen);
 
       // Voice settings are ElevenLabs'. Only what the call (or, on the
       // narration route, the agent's narrationStability) sets is sent; the
@@ -443,8 +454,8 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         }
       }
       const wireVoiceSettings = voiceSettings ? elevenLabsVoiceSettings(voiceSettings) : undefined;
-      const timeoutMs =
-        narrationRoute || model === VOICE_SPEECH_MODELS.elevenlabs.narration ? NARRATION_TIMEOUT_MS : REPLY_TIMEOUT_MS;
+      const onNarrationModel = model === narrationDefault && model !== replyDefault;
+      const timeoutMs = narrationRoute || onNarrationModel ? NARRATION_TIMEOUT_MS : REPLY_TIMEOUT_MS;
 
       // Synthesize.
       let mp3: Buffer;

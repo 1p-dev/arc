@@ -109,6 +109,7 @@ import {
   type CapabilityGrade,
   type CuratedFastMode,
   type CuratedImageGeometry,
+  type CuratedKindModel,
   type CuratedModel,
   type CuratedModelApi,
   type CuratedModelCompat,
@@ -118,17 +119,21 @@ import {
   type EffortLevel,
   type EffortSpec,
   type HarnessNameKey,
+  type KindPurpose,
+  kindOfPurpose,
+  type ModelKind,
   type ModelRole,
   type NewsItem,
   type OpenAiPayloadNormalization,
   type ProviderAccount,
 } from "./catalogue-format.js";
-import { type CatalogueSnapshot, currentCatalogue } from "./catalogue-holder.js";
+import { type CatalogueSnapshot, currentCatalogue, type LoadedKindBlock } from "./catalogue-holder.js";
 
 export type {
   CapabilityGrade,
   CuratedFastMode,
   CuratedImageGeometry,
+  CuratedKindModel,
   CuratedModel,
   CuratedModelApi,
   CuratedModelCompat,
@@ -136,13 +141,28 @@ export type {
   DefaultPurpose,
   EffortLevel,
   EffortSpec,
+  EmbeddingInputKind,
+  EmbeddingRow,
   HarnessNameKey,
+  KindPrice,
+  KindPurpose,
+  KindRow,
+  ModelKind,
   ModelRole,
   NewsItem,
   ProviderAccount,
+  RealtimeRow,
+  SpeechRow,
   TokenUsageTier,
+  TranscriptionRow,
 } from "./catalogue-format.js";
-export { DEFAULT_PURPOSES, EFFORT_LEVEL_ORDER, HARNESS_NAME_KEYS } from "./catalogue-format.js";
+export {
+  DEFAULT_PURPOSES,
+  EFFORT_LEVEL_ORDER,
+  HARNESS_NAME_KEYS,
+  KIND_PURPOSES,
+  MODEL_KINDS,
+} from "./catalogue-format.js";
 
 /**
  * Compat as PROJECTED to dispatch: the authored overrides plus whatever is
@@ -885,17 +905,109 @@ export function curatedAliasRef(alias: string): { provider: string; id: string }
   return undefined;
 }
 
-/** The id of the row that is `provider`'s default for `purpose`, or undefined when it has none. */
-export function curatedDefaultFor(provider: string, purpose: DefaultPurpose): string | undefined {
-  return curatedRowsForProvider(provider).find((row) => row.defaultFor?.includes(purpose))?.id;
+/**
+ * The id of the row that is `provider`'s default for `purpose`, or undefined
+ * when it has none. A chat purpose reads the chat rows; a speech,
+ * transcription, realtime or embedding purpose reads that kind's block.
+ */
+export function curatedDefaultFor(provider: string, purpose: DefaultPurpose | KindPurpose): string | undefined {
+  return defaultRowFor(provider, purpose)?.id;
 }
 
 /** Every provider's default for `purpose`, in catalogue order (the index's provider order). */
-export function curatedDefaultsFor(purpose: DefaultPurpose): Array<{ provider: string; id: string }> {
+export function curatedDefaultsFor(purpose: DefaultPurpose | KindPurpose): Array<{ provider: string; id: string }> {
   return currentCatalogue().providers.flatMap((entry) => {
-    const row = entry.models.find((candidate) => candidate.defaultFor?.includes(purpose));
+    const row = defaultRowFor(entry.id, purpose);
     return row ? [{ provider: entry.id, id: row.id }] : [];
   });
+}
+
+function defaultRowFor(provider: string, purpose: string): { id: string } | undefined {
+  const kind = kindOfPurpose(purpose);
+  const rows: ReadonlyArray<{ id: string; defaultFor?: readonly string[] }> = kind
+    ? curatedKindModels(kind, provider)
+    : curatedRowsForProvider(provider);
+  return rows.find((row) => row.defaultFor?.includes(purpose));
+}
+
+// ── Models of other kinds ───────────────────────────────────────────────────
+// Speech, transcription, realtime and embedding models live in their own block
+// of a provider file, never among its chat rows, so nothing above sees them.
+// These read them, at call time, from the catalogue in hand.
+
+function kindBlock<K extends ModelKind>(kind: K, provider: string): LoadedKindBlock<K> | undefined {
+  const id = provider.trim();
+  return currentCatalogue().providers.find((entry) => entry.id === id)?.kinds?.[kind];
+}
+
+/** The current rows of `kind` on one provider (by provider id), in file order; empty when it has none. */
+export function curatedKindModels<K extends ModelKind>(kind: K, provider: string): ReadonlyArray<CuratedKindModel<K>> {
+  return kindBlock(kind, provider)?.models ?? [];
+}
+
+/**
+ * The current row of `kind` that `id` names on `provider`: the row's id or one
+ * of its other ids, ignoring case, or a DATED snapshot of either
+ * (`<row>-2025-12-15`). Only a date suffix counts, so a sibling (`tts-1-hd`)
+ * never falls onto its base row (`tts-1`). Undefined for anything else.
+ */
+export function curatedKindModel<K extends ModelKind>(
+  kind: K,
+  provider: string,
+  id: string,
+): CuratedKindModel<K> | undefined {
+  const lower = id.trim().toLowerCase();
+  if (!lower) {
+    return undefined;
+  }
+  const rows = curatedKindModels(kind, provider);
+  const names = (row: CuratedKindModel<K>) => [row.id, ...(row.otherIds ?? [])].map((name) => name.toLowerCase());
+  return (
+    rows.find((row) => names(row).includes(lower)) ??
+    rows.find((row) => names(row).some((name) => isDatedSnapshotOf(lower, name)))
+  );
+}
+
+/**
+ * The current row of `kind` that replaces `provider/id` (or a dated snapshot
+ * of it), or undefined when `id` names a current row or nothing the block
+ * knows.
+ */
+export function curatedKindSuccessor(kind: ModelKind, provider: string, id: string): string | undefined {
+  if (curatedKindModel(kind, provider, id)) {
+    return undefined;
+  }
+  const lower = id.trim().toLowerCase();
+  const superseded = kindBlock(kind, provider)?.superseded ?? {};
+  for (const [key, successor] of Object.entries(superseded)) {
+    const base = key.toLowerCase();
+    if (lower === base || isDatedSnapshotOf(lower, base)) {
+      return successor;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The id to SEND for a `kind` model on `provider`: a spelling becomes its
+ * row's id and a superseded id its successor's, so a stored voice or memory
+ * setting follows the catalogue without a config pass. Anything else passes as
+ * written.
+ */
+export function curatedKindDispatchId(kind: ModelKind, provider: string, id: string): string {
+  return curatedKindModel(kind, provider, id)?.id ?? curatedKindSuccessor(kind, provider, id) ?? id;
+}
+
+/** The providers, in catalogue order, with a current row of `kind` that `id` names. */
+export function curatedKindProviders(kind: ModelKind, id: string): string[] {
+  return currentCatalogue()
+    .providers.filter((entry) => curatedKindModel(kind, entry.id, id) !== undefined)
+    .map((entry) => entry.id);
+}
+
+/** True when `id` (lowercase) is `name` (lowercase) with a date suffix: `-20250320` or `-2025-03-20`. */
+function isDatedSnapshotOf(id: string, name: string): boolean {
+  return id.startsWith(name) && DATED_SNAPSHOT_SUFFIX.test(id.slice(name.length));
 }
 
 /**

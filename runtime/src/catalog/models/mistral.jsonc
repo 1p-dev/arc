@@ -275,4 +275,54 @@
   },
   "removed": [],
   "disabled": [],
+  // Speech to text (a kind block). Read 2026-09-24 from docs.mistral.ai: "Transcription provides an optimized endpoint
+  // for transcription purposes and currently supports voxtral-mini-latest, which runs Voxtral Mini Transcribe 2"
+  // (offline transcription guide), and the model page lists ["voxtral-mini-2602", "voxtral-mini-latest"].
+  "transcription": {
+    "models": [
+      // Voxtral Mini Transcribe 2 (v26.02): "February 4, 2026 ... GA ... voxtral-mini-2602 ... Price $ 0.003 /Min"
+      // (model page); recordings up to 3 hours. `voxtral-mini-latest` is Mistral's moving alias for it today, kept as
+      // an other id, so a configured alias is sent as the pinned version.
+      {
+        "id": "voxtral-mini-2602",
+        "name": "Voxtral Mini Transcribe 2",
+        "otherIds": ["voxtral-mini-latest"],
+        "defaultFor": ["transcription"],
+        "realtime": false,
+        "price": { "perMinute": 0.003 },
+        "releasedAt": "2026-02-04",
+        "tagline": "Mistral's transcription model, recordings up to 3 hours",
+      },
+    ],
+    "superseded": {
+      // Voxtral Mini Transcribe v25.07: deprecated 27 Feb 2026, retired 31 May 2026, replacement Voxtral Mini
+      // Transcribe 2 (the models page's deprecated table).
+      "voxtral-mini-2507": "voxtral-mini-2602",
+    },
+    "removed": [],
+    "disabled": [],
+  },
+  // Embeddings (a kind block) for memory search. Read 2026-09-24 from docs.mistral.ai.
+  "embedding": {
+    "models": [
+      // Mistral Embed v23.12: "GA ... mistral-embed-2312 ... Context 8k Price $ 0.1 /M Tokens" (model page); "The
+      // mistral-embed model generates embedding vectors of dimension 1024 for each text string" (embeddings guide).
+      // Mistral states the context only as "8k", so the row takes 8,000, the lower reading, so a chunk never overruns.
+      // Memory search's Mistral default.
+      {
+        "id": "mistral-embed",
+        "name": "Mistral Embed",
+        "otherIds": ["mistral-embed-2312"],
+        "defaultFor": ["embedding"],
+        "input": ["text"],
+        "dimensions": 1024,
+        "maxInputTokens": 8000,
+        "price": { "textInput": 0.1 },
+        "tagline": "Mistral's text embeddings",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
 }

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Fast voice (#821): which calls run on OpenAI Realtime, and what the
  * Realtime session is told. The gateway decides both; the browser does not.
  */
-import { OPENAI_REALTIME_DEFAULT_VOICE, OPENAI_REALTIME_VOICE_MODELS } from "../canon/voice-speech-models.js";
+import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
+import { OPENAI_REALTIME_DEFAULT_VOICE } from "../canon/voice-speech-models.js";
 
 const { agentScope, instructions, operator, jail, cardFacts, loadConfig } = vi.hoisted(() => ({
   agentScope: { resolveAgentConfig: vi.fn(), resolveAgentWorkspaceDir: vi.fn() },
@@ -66,14 +67,19 @@ describe("which calls run on OpenAI Realtime", () => {
   });
 
   it("speaks in the agent's own OpenAI voice when a Realtime session has it, else the default", () => {
-    expect(realtimeVoiceFor({ ttsProvider: "openai", ttsVoiceId: "Cedar" })).toBe("cedar");
+    // The voices are the catalogue's Realtime model's.
+    const voices = realCatalogue.kindDefault("realtime", "openai", "realtime-voice").row.voices ?? [];
+    expect(voices).toContain(OPENAI_REALTIME_DEFAULT_VOICE);
+    const own = voices.find((voice) => voice !== OPENAI_REALTIME_DEFAULT_VOICE) ?? "";
+    expect(own).not.toBe("");
+    expect(realtimeVoiceFor({ ttsProvider: "openai", ttsVoiceId: own.toUpperCase() })).toBe(own);
     expect(realtimeVoiceFor({ ttsProvider: "openai", ttsVoiceId: "nova" })).toBe(OPENAI_REALTIME_DEFAULT_VOICE);
     // An ElevenLabs voice id means nothing to OpenAI.
     expect(realtimeVoiceFor({ ttsProvider: "elevenlabs", ttsVoiceId: "Xb7hH8" })).toBe(OPENAI_REALTIME_DEFAULT_VOICE);
     expect(realtimeVoiceFor(undefined)).toBe(OPENAI_REALTIME_DEFAULT_VOICE);
   });
 
-  it("gives an enabled call the canon's Realtime model, the voice and instructions", async () => {
+  it("gives an enabled call the catalogue's Realtime model, the voice and instructions", async () => {
     await expect(
       resolveRealtimeVoiceSession({ agentId: "ada", agentVoice: { realtimeMode: true }, credentials: elevenlabs }),
     ).resolves.toBeUndefined();
@@ -84,10 +90,22 @@ describe("which calls run on OpenAI Realtime", () => {
       credentials: openai,
     });
     expect(realtime).toMatchObject({
-      model: OPENAI_REALTIME_VOICE_MODELS.conversation,
+      model: realCatalogue.kindDefault("realtime", "openai", "realtime-voice").id,
       voice: OPENAI_REALTIME_DEFAULT_VOICE,
     });
     expect(realtime?.instructions).toContain("You are Ada");
+  });
+
+  it("runs the ordinary call when the catalogue names no OpenAI Realtime model", async () => {
+    // The fixture catalogue has no OpenAI realtime rows.
+    const restore = installFixtureCatalogue();
+    try {
+      await expect(
+        resolveRealtimeVoiceSession({ agentId: "ada", agentVoice: { realtimeMode: true }, credentials: openai }),
+      ).resolves.toBeUndefined();
+    } finally {
+      restore();
+    }
   });
 });
 

@@ -70,11 +70,11 @@ export const SttConfigSchema = z
   .object({
     /** STT provider (currently only OpenAI supported) */
     provider: z.literal("openai").default("openai"),
-    /** Whisper model to use */
-    model: z.string().min(1).default("whisper-1"),
+    /** Transcription model. Unset: the model catalogue's OpenAI transcription default. */
+    model: z.string().min(1).optional(),
   })
   .strict()
-  .default({ provider: "openai", model: "whisper-1" });
+  .default({ provider: "openai" });
 export type SttConfig = z.infer<typeof SttConfigSchema>;
 
 export { TtsAutoSchema, TtsConfigSchema, TtsModeSchema, TtsProviderSchema };
@@ -205,8 +205,8 @@ export const VoiceCallStreamingConfigSchema = z
     sttProvider: z.enum(["openai-realtime"]).default("openai-realtime"),
     /** OpenAI API key for Realtime API (uses OPENAI_API_KEY env if not set) */
     openaiApiKey: z.string().min(1).optional(),
-    /** OpenAI transcription model (default: gpt-4o-transcribe) */
-    sttModel: z.string().min(1).default("gpt-4o-transcribe"),
+    /** OpenAI transcription model. Unset: the catalogue's OpenAI live transcription default. */
+    sttModel: z.string().min(1).optional(),
     /** VAD silence duration in ms before considering speech ended */
     silenceDurationMs: z.number().int().positive().default(800),
     /** VAD threshold 0-1 (higher = less sensitive) */
@@ -229,7 +229,6 @@ export const VoiceCallStreamingConfigSchema = z
   .default({
     enabled: false,
     sttProvider: "openai-realtime",
-    sttModel: "gpt-4o-transcribe",
     silenceDurationMs: 800,
     vadThreshold: 0.5,
     streamPath: "/voice/stream",
@@ -332,8 +331,12 @@ export const VoiceCallConfigSchema = z
     /** Store path for call logs */
     store: z.string().optional(),
 
-    /** Model for generating voice responses (e.g., "anthropic/claude-sonnet-4", "openai/gpt-4o") */
-    responseModel: z.string().default("openai/gpt-4o-mini"),
+    /**
+     * Model for generating voice responses, as `provider/model` (a bare id is
+     * read on the default model's provider). Unset: the instance's default
+     * model, read when a response is generated.
+     */
+    responseModel: z.string().optional(),
 
     /** System prompt for voice responses */
     responseSystemPrompt: z.string().optional(),

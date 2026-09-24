@@ -6,7 +6,8 @@
  * and still resolving to the scope it resolved to as a plugin method.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isWriteMethod, resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../method-scopes.js";
+import { installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
+import { isWriteMethod, READ_SCOPE, resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../method-scopes.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 
 const { getSpeakBackMode, setSpeakBackMode } = vi.hoisted(() => ({
@@ -75,7 +76,7 @@ describe("chat.mode as a core gateway method", () => {
       "voice.tunnel.status",
       "voice.tunnel.ping",
     ] as const;
-    expect(Object.keys(voiceHandlers).toSorted()).toEqual(["chat.mode", ...VOICE_METHODS].toSorted());
+    expect(Object.keys(voiceHandlers).toSorted()).toEqual(["chat.mode", "voice.models", ...VOICE_METHODS].toSorted());
     const announced = listGatewayMethods();
     for (const method of VOICE_METHODS) {
       expect(coreGatewayHandlers[method], method).toBe(voiceHandlers[method]);
@@ -85,6 +86,12 @@ describe("chat.mode as a core gateway method", () => {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
       expect(announced, method).toContain(method);
     }
+  });
+
+  it("registers voice.models as a catalogue read, announced like the rest", () => {
+    expect(coreGatewayHandlers["voice.models"]).toBe(voiceHandlers["voice.models"]);
+    expect(resolveRequiredOperatorScopeForMethod("voice.models")).toBe(READ_SCOPE);
+    expect(listGatewayMethods()).toContain("voice.models");
   });
 
   it("rejects a request missing a locator or naming another mode", async () => {
@@ -185,5 +192,100 @@ describe("chat.mode as a core gateway method", () => {
     });
     expect(result.ok).toBe(false);
     expect(result.error).toEqual({ code: "chat_mode_error", message: "store unavailable" });
+  });
+});
+
+describe("voice.models", () => {
+  async function models(): Promise<Responded> {
+    let seen: Responded = { ok: false };
+    await voiceHandlers["voice.models"]({
+      params: {},
+      respond: (ok: boolean, payload?: unknown, error?: unknown) => {
+        seen = { ok, payload, error };
+      },
+    } as never);
+    return seen;
+  }
+
+  it("lists each voice provider's catalogue rows and its default for each voice purpose", async () => {
+    const result = await models();
+    expect(result.ok).toBe(true);
+    const payload = result.payload as {
+      revision: number;
+      providers: Record<
+        string,
+        {
+          speech: Array<{ id: string; voices?: string[]; instructions?: boolean }>;
+          transcription: Array<{ id: string; realtime?: boolean }>;
+          realtime: Array<{ id: string; voices?: string[] }>;
+          defaults: Record<string, string>;
+        }
+      >;
+    };
+    expect(Object.keys(payload.providers).toSorted()).toEqual(["elevenlabs", "openai"]);
+    for (const provider of ["elevenlabs", "openai"]) {
+      const entry = payload.providers[provider];
+      expect(entry.speech.map((row) => row.id)).toEqual(
+        realCatalogue.kindRows("speech", provider).map((row) => row.id),
+      );
+      expect(entry.transcription).toEqual(
+        realCatalogue
+          .kindRows("transcription", provider)
+          .map((row) => expect.objectContaining({ id: row.id, realtime: row.row.realtime })),
+      );
+      expect(entry.realtime.map((row) => row.id)).toEqual(
+        realCatalogue.kindRows("realtime", provider).map((row) => row.id),
+      );
+      expect(entry.defaults).toMatchObject({
+        speech: realCatalogue.kindDefault("speech", provider, "speech").id,
+        "realtime-transcription": realCatalogue.kindDefault("transcription", provider, "realtime-transcription").id,
+      });
+    }
+    // The fields a page needs: a realtime model's voices, and whether a speech model takes instructions.
+    const realtime = realCatalogue.kindDefault("realtime", "openai", "realtime-voice");
+    expect(payload.providers.openai.defaults["realtime-voice"]).toBe(realtime.id);
+    expect(payload.providers.openai.realtime.find((row) => row.id === realtime.id)?.voices).toEqual(
+      realtime.row.voices,
+    );
+    const instructed = realCatalogue.kindRows("speech", "openai").find((row) => row.row.instructions);
+    expect(payload.providers.openai.speech.find((row) => row.id === instructed?.id)?.instructions).toBe(true);
+  });
+
+  it("answers catalogue facts only: its keys are pinned, so per-agent or per-account state cannot join", async () => {
+    // voice.models is a READ because it carries nothing but the model
+    // catalogue's rows. A new key here is a new decision about that scope.
+    const payload = (await models()).payload as {
+      providers: Record<string, Record<string, Array<Record<string, unknown>> | Record<string, unknown>>>;
+    };
+    expect(Object.keys(payload).toSorted()).toEqual(["providers", "revision"]);
+    expect(Object.keys(payload.providers).toSorted()).toEqual(["elevenlabs", "openai"]);
+    const rowKeys = new Set<string>();
+    for (const entry of Object.values(payload.providers)) {
+      expect(Object.keys(entry).toSorted()).toEqual(["defaults", "realtime", "speech", "transcription"]);
+      expect(
+        Object.keys(entry.defaults).every((purpose) =>
+          ["speech", "narration", "transcription", "realtime-transcription", "realtime-voice"].includes(purpose),
+        ),
+      ).toBe(true);
+      for (const kind of ["speech", "transcription", "realtime"]) {
+        for (const row of entry[kind] as Array<Record<string, unknown>>) {
+          expect(Object.keys(row)).toEqual(expect.arrayContaining(["id", "name"]));
+          for (const key of Object.keys(row)) {
+            rowKeys.add(key);
+          }
+        }
+      }
+    }
+    expect([...rowKeys].toSorted()).toEqual(["id", "instructions", "name", "realtime", "tagline", "voices"]);
+  });
+
+  it("answers empty lists and no defaults for a provider the catalogue has no voice rows for", async () => {
+    const restore = installFixtureCatalogue();
+    try {
+      const payload = (await models()).payload as { providers: Record<string, unknown> };
+      expect(payload.providers.elevenlabs).toEqual({ speech: [], transcription: [], realtime: [], defaults: {} });
+    } finally {
+      restore();
+    }
   });
 });

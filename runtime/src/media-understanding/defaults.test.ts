@@ -4,13 +4,30 @@ import {
   AUTO_AUDIO_KEY_PROVIDERS,
   AUTO_IMAGE_KEY_PROVIDERS,
   AUTO_VIDEO_KEY_PROVIDERS,
-  DEFAULT_AUDIO_MODELS,
+  defaultAudioModelFor,
   defaultImageModelFor,
 } from "./defaults.js";
 
-describe("DEFAULT_AUDIO_MODELS", () => {
-  it("includes Mistral Voxtral default", () => {
-    expect(DEFAULT_AUDIO_MODELS.mistral).toBe("voxtral-mini-latest");
+describe("defaultAudioModelFor, on the real catalogue", () => {
+  it("answers each audio provider's transcription default", () => {
+    for (const provider of ["openai", "groq", "deepgram", "mistral"]) {
+      expect(defaultAudioModelFor(provider), provider).toBe(
+        realCatalogue.kindDefault("transcription", provider, "transcription").id,
+      );
+    }
+  });
+
+  it("falls back to a chat row's audio-description default, where a provider transcribes with a chat model", () => {
+    const describer = realCatalogue.where(
+      "a row marked as its provider's audio-description default",
+      (row) => row.defaultFor?.includes("audio-description") === true,
+    );
+    expect(realCatalogue.kindRows("transcription", describer.provider)).toEqual([]);
+    expect(defaultAudioModelFor(describer.provider)).toBe(describer.id);
+  });
+
+  it("names no model for a provider the catalogue names none for", () => {
+    expect(defaultAudioModelFor("not-a-curated-provider")).toBeUndefined();
   });
 });
 

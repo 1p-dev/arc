@@ -25,8 +25,8 @@ export const SPEECH_LANGUAGE_EXPECTED =
   "a two-letter ISO 639-1 language code in lower case that voice transcription supports, such as en or mt";
 
 /**
- * The languages the voice-note transcriber takes (Groq's
- * `whisper-large-v3-turbo`, which accepts Whisper's own list), as ISO 639-1
+ * The languages the voice-note transcriber takes (Groq's Whisper
+ * transcription model, which accepts Whisper's own list), as ISO 639-1
  * codes. Whisper also lists `haw` (Hawaiian), `yue` (Cantonese) and `jw` (its
  * spelling of Javanese); none of them is ISO 639-1, so they are not here.
  */

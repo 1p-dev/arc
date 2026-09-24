@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkS
 import path from "node:path";
 import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import type { ReplyPayload } from "../auto-reply/types.js";
+import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { EasyConfig } from "../config/config.js";
@@ -10,10 +11,7 @@ import { normalizeResolvedSecretInputString } from "../config/types.secrets.js";
 import type { TtsConfig, TtsAutoMode, TtsMode, TtsProvider, TtsModelOverrideConfig } from "../config/types.tts.js";
 import { logVerbose } from "../globals.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
-import {
-  OPENAI_DEFAULT_TTS_MODEL as DEFAULT_OPENAI_MODEL,
-  OPENAI_DEFAULT_TTS_VOICE as DEFAULT_OPENAI_VOICE,
-} from "../plugins/provider-model-defaults.js";
+import { OPENAI_DEFAULT_TTS_VOICE as DEFAULT_OPENAI_VOICE } from "../plugins/provider-model-defaults.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
 import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "./provider-registry.js";
@@ -23,14 +21,14 @@ import {
   isValidOpenAIModel,
   isValidOpenAIVoice,
   isValidVoiceId,
-  OPENAI_TTS_MODELS,
-  OPENAI_TTS_VOICES,
+  openaiTtsModels,
+  openaiTtsVoices,
   resolveOpenAITtsInstructions,
   parseTtsDirectives,
   scheduleCleanup,
   summarizeText,
 } from "./tts-core.js";
-export { OPENAI_TTS_MODELS, OPENAI_TTS_VOICES } from "./tts-core.js";
+export { openaiTtsModels, openaiTtsVoices } from "./tts-core.js";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_TTS_MAX_LENGTH = 1500;
@@ -39,7 +37,6 @@ const DEFAULT_MAX_TEXT_LENGTH = 4096;
 
 const DEFAULT_ELEVENLABS_BASE_URL = "https://api.elevenlabs.io";
 const DEFAULT_ELEVENLABS_VOICE_ID = "pMsXgVXv3BLzUgSXRplE";
-const DEFAULT_ELEVENLABS_MODEL_ID = "eleven_multilingual_v2";
 const DEFAULT_EDGE_VOICE = "en-US-MichelleNeural";
 const DEFAULT_EDGE_LANG = "en-US";
 const DEFAULT_EDGE_OUTPUT_FORMAT = "audio-24khz-48kbitrate-mono-mp3";
@@ -273,7 +270,9 @@ export function resolveTtsConfig(cfg: EasyConfig): ResolvedTtsConfig {
       }),
       baseUrl: raw.elevenlabs?.baseUrl?.trim() || DEFAULT_ELEVENLABS_BASE_URL,
       voiceId: raw.elevenlabs?.voiceId ?? DEFAULT_ELEVENLABS_VOICE_ID,
-      modelId: raw.elevenlabs?.modelId ?? DEFAULT_ELEVENLABS_MODEL_ID,
+      // Empty when nothing is configured and the catalogue has no default; the
+      // request then refuses, naming this setting.
+      modelId: raw.elevenlabs?.modelId ?? curatedDefaultFor("elevenlabs", "speech") ?? "",
       seed: raw.elevenlabs?.seed,
       applyTextNormalization: raw.elevenlabs?.applyTextNormalization,
       languageCode: raw.elevenlabs?.languageCode,
@@ -298,7 +297,7 @@ export function resolveTtsConfig(cfg: EasyConfig): ResolvedTtsConfig {
         process.env.OPENAI_TTS_BASE_URL?.trim() ||
         DEFAULT_OPENAI_BASE_URL
       ).replace(/\/+$/, ""),
-      model: raw.openai?.model ?? DEFAULT_OPENAI_MODEL,
+      model: raw.openai?.model ?? curatedDefaultFor("openai", "speech") ?? "",
       voice: raw.openai?.voice ?? DEFAULT_OPENAI_VOICE,
       speed: raw.openai?.speed,
       instructions: raw.openai?.instructions?.trim() || undefined,
@@ -935,8 +934,8 @@ export const _test = {
   isValidVoiceId,
   isValidOpenAIVoice,
   isValidOpenAIModel,
-  OPENAI_TTS_MODELS,
-  OPENAI_TTS_VOICES,
+  openaiTtsModels,
+  openaiTtsVoices,
   resolveOpenAITtsInstructions,
   parseTtsDirectives,
   resolveModelOverridePolicy,
