@@ -13,6 +13,10 @@
 // rows paused on purpose so they can come back unchanged. A row may carry `minRuntimeVersion`: an older runtime then
 // skips that row instead of refusing the file.
 //
+// After any edit: raise `revision` here, then run `node scripts/models-catalogue/lock.mjs src/catalog/models --write`
+// from runtime/ to rewrite revision-lock.jsonc; a test and the publish gate fail on changed content under an unchanged
+// revision. Comments are not published, so a comment-only edit needs neither.
+//
 // Published to https://models.host.example.com/ by the models-publish workflow (a manual run): the index is signed, and each
 // provider file is published under a content-addressed name.
 {

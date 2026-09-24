@@ -1008,3 +1008,78 @@ export function buildPublishedCatalogue(index: IndexSource, files: ReadonlyMap<s
   };
   return { index: published, indexBytes: canonicalJson(published), providers };
 }
+
+// ── The revision lock ───────────────────────────────────────────────────────
+// `models/revision-lock.jsonc` records the revision and a hash of everything
+// else the catalogue publishes. When the content changes, the revision must
+// change with it, and the lock is rewritten in the same edit
+// (scripts/models-catalogue/lock.mjs). A test and the publish gate both hold it.
+
+/** The lock file's name, beside index.jsonc. */
+export const REVISION_LOCK_FILE = "revision-lock.jsonc";
+
+export interface RevisionLock {
+  revision: number;
+  /** SHA-256 of the published index without its revision. That index names every provider file's hash, so it covers them all. */
+  contentSha256: string;
+}
+
+/**
+ * The hash the lock records: the published index without its revision. It
+ * covers the schema version, the news, the provider order and every provider
+ * file's published bytes (through their hashes), and nothing else, so a
+ * comment-only edit (comments are not published) changes nothing.
+ */
+export function catalogueContentSha256(index: IndexSource, files: ReadonlyMap<string, unknown>): string {
+  const { revision: _revision, ...content } = buildPublishedCatalogue(index, files).index;
+  return sha256Hex(canonicalJson(content));
+}
+
+export function readRevisionLock(raw: unknown): FormatResult<RevisionLock> {
+  const errors: string[] = [];
+  if (!isObject(raw)) {
+    return { ok: false, errors: ["revision lock: not an object"] };
+  }
+  checkKeys(raw, ["revision", "contentSha256"], ["revision", "contentSha256"], "revision lock", errors);
+  if (!isPositiveInteger(raw.revision)) {
+    errors.push("revision lock: revision must be a whole number of at least 1");
+  }
+  if (typeof raw.contentSha256 !== "string" || !SHA256_HEX.test(raw.contentSha256)) {
+    errors.push("revision lock: contentSha256 must be 64 lowercase hex characters");
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: raw as unknown as RevisionLock };
+}
+
+const LOCK_RECIPE =
+  "raise `revision` in index.jsonc, then run `node scripts/models-catalogue/lock.mjs src/catalog/models --write`";
+
+/** What is wrong with the catalogue against its lock; empty when they agree. */
+export function checkRevisionLock(lock: RevisionLock, revision: number, contentSha256: string): string[] {
+  if (revision < lock.revision) {
+    return [`the revision went down, from ${lock.revision} to ${revision}; it only ever goes up`];
+  }
+  if (revision === lock.revision && contentSha256 !== lock.contentSha256) {
+    return [`the catalogue changed but its revision is still ${revision}: ${LOCK_RECIPE}`];
+  }
+  if (revision > lock.revision) {
+    return [
+      `the revision is ${revision} but ${REVISION_LOCK_FILE} still records ${lock.revision}: run \`node scripts/models-catalogue/lock.mjs src/catalog/models --write\``,
+    ];
+  }
+  return [];
+}
+
+/** The lock file's text for `lock`, with its header. */
+export function revisionLockText(lock: RevisionLock): string {
+  return [
+    "// The revision lock: the catalogue's revision and a SHA-256 of everything else it publishes (the index without its",
+    "// revision, which names every provider file's hash). A test and the publish gate fail when the content changes and",
+    "// the revision does not. After an edit, raise `revision` in index.jsonc, then rewrite this file with",
+    "//   node scripts/models-catalogue/lock.mjs src/catalog/models --write",
+    "{",
+    `  "revision": ${lock.revision},`,
+    `  "contentSha256": ${JSON.stringify(lock.contentSha256)},`,
+    "}",
+    "",
+  ].join("\n");
+}

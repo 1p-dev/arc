@@ -147,7 +147,12 @@ describe("the build step that ships the catalogue", () => {
       const copied = await copyModelsCatalogue(root);
 
       expect(copied).toBe(bundledCatalogue().providers.length + 2);
-      expect(fs.readdirSync(catalogueDistDir(root)).toSorted()).toEqual(fs.readdirSync(source).toSorted());
+      // The index and the provider files ship; the revision lock is a source-side check and does not.
+      expect(fs.readdirSync(catalogueDistDir(root)).toSorted()).toEqual(
+        ["index", ...bundledCatalogue().providers.map((provider) => provider.id)]
+          .map((name) => `${name}.jsonc`)
+          .toSorted(),
+      );
       expect(fs.readFileSync(path.join(catalogueDistRoot(root), "public-key.pem"), "utf8")).toBe(
         fs.readFileSync(bundledCataloguePublicKeyPath(), "utf8"),
       );

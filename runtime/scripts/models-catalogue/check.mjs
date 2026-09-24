@@ -13,16 +13,23 @@
 // legacy single models.json (revision 1). When it is given, the revision must
 // go up, and every model that left the catalogue must be named in its
 // provider's `superseded`, `removed` or `disabled` (operator ruling, 2026-09-24).
-// Exits non-zero with one line per problem.
+// The revision lock (revision-lock.jsonc, beside index.jsonc) must agree with
+// the content: changed content needs a raised revision and a rewritten lock
+// (scripts/models-catalogue/lock.mjs --write). Exits non-zero with one line per
+// problem.
 
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
+  catalogueContentSha256,
+  checkRevisionLock,
   compileRemovedPattern,
   parseJsonc,
   readIndexSource,
   readProviderFile,
   readPublishedIndex,
+  readRevisionLock,
+  REVISION_LOCK_FILE,
   sha256Hex,
 } from "../../src/catalog/catalogue-format.ts";
 
@@ -67,6 +74,28 @@ for (const provider of index.providers) {
     continue;
   }
   files.set(provider, read.value);
+}
+
+// The revision lock, over the raw files as they will be published.
+if (indexRead.ok && files.size === index.providers.length) {
+  const lockPath = join(sourceDir, REVISION_LOCK_FILE);
+  if (!existsSync(lockPath)) {
+    fail(`${REVISION_LOCK_FILE} is missing: run \`node scripts/models-catalogue/lock.mjs ${sourceDir} --write\``);
+  } else {
+    const lock = readRevisionLock(readJsonc(lockPath));
+    if (!lock.ok) {
+      for (const error of lock.errors) {
+        fail(error);
+      }
+    } else {
+      const raw = new Map(
+        index.providers.map((provider) => [provider, readJsonc(join(sourceDir, `${provider}.jsonc`))]),
+      );
+      for (const problem of checkRevisionLock(lock.value, index.revision, catalogueContentSha256(index, raw))) {
+        fail(problem);
+      }
+    }
+  }
 }
 
 const isCurrent = (provider, id) => files.get(provider)?.models.some((row) => row.id === id) === true;

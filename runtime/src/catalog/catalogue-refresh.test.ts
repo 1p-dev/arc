@@ -8,6 +8,7 @@ import {
   CATALOGUE_INDEX_FILE,
   catalogueCacheProviderFile,
   confirmCatalogueCache,
+  readCatalogueCache,
 } from "./catalogue-cache.js";
 import { buildPublishedCatalogue, canonicalJson, type IndexSource } from "./catalogue-format.js";
 import {
@@ -142,7 +143,7 @@ describe("the catalogue refresh", () => {
     expect(events).toEqual([]);
   });
 
-  it("ends a check on a 304, with no event", async () => {
+  it("keeps the published signature and ETag of an identical index, then ends the next check on a 304, with no event", async () => {
     site.publish(sourcesAt(bundledCatalogue().revision));
     // The published catalogue is the one in hand: its ETag is kept beside the cached index.
     expect(await checkForCatalogueUpdate(deps(), log)).toEqual({
@@ -150,6 +151,10 @@ describe("the catalogue refresh", () => {
       revision: bundledCatalogue().revision,
     });
     expect(fs.readFileSync(path.join(dir, CATALOGUE_ETAG_FILE), "utf8")).toBe(`"rev-${bundledCatalogue().revision}"`);
+    // ... and so is its published signature: the cache now verifies on its own
+    // terms, even for a later build that no longer ships these bytes.
+    const laterBuild = { ...bundledCatalogue(), indexBytes: "a later build's index" };
+    expect(readCatalogueCache(dir, { bundled: laterBuild, publicKey: keys.publicKey })).toMatchObject({ ok: true });
 
     site.requests = [];
     expect(await checkForCatalogueUpdate(deps(), log)).toEqual({ outcome: "not-modified" });

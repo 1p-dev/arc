@@ -226,6 +226,14 @@ export function writeCatalogueCache(
   }
 }
 
+/** Records the published signature of the cached index (the index itself is unchanged). */
+export function writeCatalogueCacheSignature(dir: string, signature: string): void {
+  writeFileAtomicSync(
+    path.join(dir, CATALOGUE_SIGNATURE_FILE),
+    signature.endsWith("\n") ? signature : `${signature}\n`,
+  );
+}
+
 /** Records the ETag the cached index was served with (the index itself is unchanged). */
 export function writeCatalogueCacheEtag(dir: string, etag: string): void {
   writeFileAtomicSync(path.join(dir, CATALOGUE_ETAG_FILE), etag);

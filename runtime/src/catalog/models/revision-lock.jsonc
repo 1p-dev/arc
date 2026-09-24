@@ -1,0 +1,8 @@
+// The revision lock: the catalogue's revision and a SHA-256 of everything else it publishes (the index without its
+// revision, which names every provider file's hash). A test and the publish gate fail when the content changes and
+// the revision does not. After an edit, raise `revision` in index.jsonc, then rewrite this file with
+//   node scripts/models-catalogue/lock.mjs src/catalog/models --write
+{
+  "revision": 101,
+  "contentSha256": "d1795948aa7358b53ada53682e9e356a81aa54175a5f6ca8a9231e091a00fb2f",
+}

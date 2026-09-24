@@ -12,6 +12,7 @@ import { bundledCatalogueDir } from "./catalogue-holder.js";
 const RUNTIME_ROOT = path.resolve(bundledCatalogueDir(), "..", "..", "..");
 const CHECK = path.join(RUNTIME_ROOT, "scripts", "models-catalogue", "check.mjs");
 const SIGN = path.join(RUNTIME_ROOT, "scripts", "models-catalogue", "sign.mjs");
+const LOCK = path.join(RUNTIME_ROOT, "scripts", "models-catalogue", "lock.mjs");
 
 const temps: string[] = [];
 afterEach(() => {
@@ -42,6 +43,14 @@ function copySources(): string {
 
 function readJsonc(file: string): Record<string, unknown> {
   return parseJsonc(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+}
+
+/** Raises the revision and rewrites the lock, as the recipe says to after an edit. */
+function raiseRevision(dir: string): void {
+  const file = path.join(dir, "index.jsonc");
+  const index = readJsonc(file) as { revision: number };
+  fs.writeFileSync(file, JSON.stringify({ ...index, revision: index.revision + 1 }));
+  execFileSync(process.execPath, [LOCK, dir, "--write"], { stdio: "pipe" });
 }
 
 /** The single-file shape revision 1 was published in, built from a source directory. */
@@ -94,7 +103,7 @@ describe("the models-publish gate (check.mjs)", () => {
       expect(result.status).toBe(1);
       expect(result.output).toContain(`${provider}/${dropped.id} left the catalogue without`);
 
-      // Saying where it went is enough.
+      // Saying where it went is enough (with the revision raised for the edit).
       fs.writeFileSync(
         file,
         JSON.stringify({
@@ -103,10 +112,27 @@ describe("the models-publish gate (check.mjs)", () => {
           disabled: [...((doc as { disabled?: unknown[] }).disabled ?? []), dropped],
         }),
       );
+      raiseRevision(dir);
       expect(runCheck(dir, previous).status).toBe(0);
       return;
     }
     throw new Error("no droppable row");
+  });
+
+  it("refuses changed content under an unchanged revision (the revision lock)", () => {
+    const dir = copySources();
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    const file = path.join(dir, `${index.providers[0]}.jsonc`);
+    const doc = readJsonc(file) as { models: Array<Record<string, unknown>> };
+    doc.models[0] = { ...doc.models[0], tagline: "Edited without raising the revision" };
+    fs.writeFileSync(file, JSON.stringify(doc));
+
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("the catalogue changed but its revision is still");
+
+    raiseRevision(dir);
+    expect(runCheck(dir).status).toBe(0);
   });
 
   it("refuses a file the strict schema refuses", () => {
@@ -142,12 +168,6 @@ describe("the gate against a published per-provider catalogue", () => {
     return path.join(work, "site", "models");
   }
 
-  function bumpRevision(dir: string): void {
-    const file = path.join(dir, "index.jsonc");
-    const index = readJsonc(file) as { revision: number };
-    fs.writeFileSync(file, JSON.stringify({ ...index, revision: index.revision + 1 }));
-  }
-
   it("reads the published index and its provider files as the previous catalogue", () => {
     const previous = publishedSite();
     const same = runCheck(copySources(), previous);
@@ -155,7 +175,7 @@ describe("the gate against a published per-provider catalogue", () => {
     expect(same.output).toContain("must be higher than the published");
 
     const bumped = copySources();
-    bumpRevision(bumped);
+    raiseRevision(bumped);
     expect(runCheck(bumped, previous).status).toBe(0);
   });
 
@@ -167,7 +187,7 @@ describe("the gate against a published per-provider catalogue", () => {
     const victim = path.join(previous, index.providers[0].url);
     fs.writeFileSync(victim, `${fs.readFileSync(victim, "utf8")} `);
     const dir = copySources();
-    bumpRevision(dir);
+    raiseRevision(dir);
     const result = runCheck(dir, previous);
     expect(result.status).toBe(1);
     expect(result.output).toContain("does not match the published index's sha256");

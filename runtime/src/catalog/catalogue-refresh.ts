@@ -28,11 +28,13 @@ import { isVitestRun } from "../canon/test-gateway-mode.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   CATALOGUE_INDEX_FILE,
+  CATALOGUE_SIGNATURE_FILE,
   catalogueCacheDir,
   cataloguePublicKey,
   readCatalogueCacheEtag,
   verifyCatalogue,
   writeCatalogueCacheEtag,
+  writeCatalogueCacheSignature,
   verifyCatalogueIndexSignature,
   writeCatalogueCache,
 } from "./catalogue-cache.js";
@@ -137,6 +139,36 @@ function readCachedIndexBytes(dir: string): string | undefined {
 }
 
 /**
+ * Makes sure the cached index carries a signature that verifies: keeps the one
+ * already there, or fetches the published one and writes it. False when there
+ * is none to keep (the fetch failed or did not verify).
+ */
+async function keepPublishedSignature(deps: RefreshDeps, indexBytes: string): Promise<boolean> {
+  const cached = readCachedSignature(deps.dir);
+  if (cached !== undefined && verifyCatalogueIndexSignature(indexBytes, cached, deps.publicKey)) {
+    return true;
+  }
+  const response = await get(deps, `${deps.indexUrl}.sig`);
+  if (response.status !== 200) {
+    return false;
+  }
+  const signature = await response.text();
+  if (!verifyCatalogueIndexSignature(indexBytes, signature, deps.publicKey)) {
+    return false;
+  }
+  writeCatalogueCacheSignature(deps.dir, signature);
+  return true;
+}
+
+function readCachedSignature(dir: string): string | undefined {
+  try {
+    return fs.readFileSync(path.join(dir, CATALOGUE_SIGNATURE_FILE), "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * One check against the published catalogue. Never throws. On "updated" the
  * cache has been written, the holder swapped, and (when a provider's file
  * changed) exactly one catalogue-changed event emitted.
@@ -156,10 +188,16 @@ export async function checkForCatalogueUpdate(deps: RefreshDeps, log: RefreshLog
     }
     const indexBytes = await index.text();
     if (indexBytes === inHand.indexBytes) {
-      // The catalogue in hand IS the published one. Keep its ETag beside the
-      // cached index, so the next check is a 304.
-      if (index.etag && readCachedIndexBytes(deps.dir) === indexBytes) {
-        writeCatalogueCacheEtag(deps.dir, index.etag);
+      // The catalogue in hand IS the published one. Keep the published
+      // signature beside the cached index (a seed from this build has none), so
+      // the cache verifies on its own terms once a later build no longer ships
+      // these bytes; then keep the ETag, so the next check is a 304. The ETag
+      // waits for the signature: stored first, a 304 would never fetch it.
+      if (readCachedIndexBytes(deps.dir) === indexBytes) {
+        const signed = await keepPublishedSignature(deps, indexBytes);
+        if (signed && index.etag) {
+          writeCatalogueCacheEtag(deps.dir, index.etag);
+        }
       }
       return { outcome: "unchanged", revision: inHand.revision };
     }
