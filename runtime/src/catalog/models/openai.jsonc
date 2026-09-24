@@ -320,38 +320,90 @@
     "removed": [],
     "disabled": [],
   },
-  // Speech to speech for live calls (a kind block): when both directions of a call are OpenAI, the voice-bot runs the
-  // call on the Realtime API with this model. Read 2026-09-24 from developers.openai.com/api/docs: the model page,
-  // the pricing page, the realtime conversations guide and the Realtime reference.
+  // Speech to speech for live calls (a kind block): the model a call whose two directions are both OpenAI can run on,
+  // and the one a fast-voice call does run on (the agent's own switch, #821). Read 2026-09-24 from
+  // developers.openai.com/api/docs: the model pages, the pricing page, the deprecations page, the changelog, the
+  // realtime conversations guide and the Realtime reference.
+  //
+  // The voices are one list for every Realtime model: "Supported built-in voices are alloy, ash, ballad, coral, echo,
+  // sage, shimmer, verse, marin, and cedar ... We recommend marin and cedar for best quality" (reference). fable,
+  // nova and onyx are speech-only voices. The conversations guide's own examples run gpt-realtime-2.1 with marin.
+  // Image input also has a cached rate ($0.50 on 2.1, $0.08 on 2.1 mini) that `price` has no field for.
   "realtime": {
     "models": [
-      // "Text tokens ... Input $4.00 Cached input $0.40 Output $16.00", "Audio tokens ... Input $32.00 Cached input
-      // $0.40 Output $64.00", "Image tokens ... Input $5.00 Cached input $0.50" (model page; 32,000-token context,
-      // 4,096 output). The Realtime voices: "Current voice options are alloy, ash, ballad, coral, echo, sage, shimmer,
-      // verse, marin, and cedar" (guide and reference); fable, nova and onyx are speech-only voices. Released with
-      // the Realtime API's general availability on 28 Aug 2025 (changelog; snapshot gpt-realtime-2025-08-28).
-      //
-      // DEPRECATED: "Jan 20, 2027 | gpt-realtime | gpt-realtime-2.1" (deprecations page). gpt-realtime-1.5 is current
-      // at exactly this price; the move to it, with a live call on mai, is agency-agent#820.
+      // "GPT-Realtime-2.1 updates GPT-Realtime-2 with improved alphanumeric recognition, silence and noise handling,
+      // and interruption behavior ... configurable reasoning effort, instruction following, and tool use" (model
+      // page). Text $4 / $0.40 cached / $24 out, audio $32 / $0.40 / $64, image $5 per 1M tokens; 128,000-token
+      // context, 32,000 output; reasoning effort minimal to xhigh. No dated snapshot: "Default snapshot:
+      // gpt-realtime-2.1". Released 6 Jul 2026 (changelog). OpenAI's named replacement for gpt-realtime and
+      // gpt-4o-realtime (deprecations page). The default ({f3e} ruling, 2026-09-24): it bills today's audio rates
+      // exactly, has four times gpt-realtime's context, and fast voice runs the agent's own tools.
       {
-        "id": "gpt-realtime",
-        "name": "GPT Realtime",
+        "id": "gpt-realtime-2.1",
+        "name": "GPT Realtime 2.1",
         "defaultFor": ["realtime-voice"],
         "voices": ["alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"],
         "price": {
           "textInput": 4,
           "textCachedInput": 0.4,
-          "textOutput": 16,
+          "textOutput": 24,
           "audioInput": 32,
           "audioCachedInput": 0.4,
           "audioOutput": 64,
           "imageInput": 5,
         },
-        "releasedAt": "2025-08-28",
-        "tagline": "Speech-to-speech live calls",
+        "releasedAt": "2026-07-06",
+        "tagline": "OpenAI's most capable live voice, with reasoning",
       },
+      // "a distilled reasoning model for faster, lower-cost realtime voice interactions ... improves alphanumeric
+      // recognition over GPT-Realtime-2" (model page). Text $0.60 / $0.06 / $2.40, audio $10 / $0.30 / $20, image
+      // $0.80 per 1M tokens; 128,000-token context, 32,000 output. No dated snapshot. Released 6 Jul 2026
+      // (changelog). About a third of 2.1's cost for a minute of speech: audio tokens are "1 token per 100 ms" of the
+      // caller and "1 token per 50ms" of the model (cost guide).
+      {
+        "id": "gpt-realtime-2.1-mini",
+        "name": "GPT Realtime 2.1 mini",
+        "voices": ["alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"],
+        "price": {
+          "textInput": 0.6,
+          "textCachedInput": 0.06,
+          "textOutput": 2.4,
+          "audioInput": 10,
+          "audioCachedInput": 0.3,
+          "audioOutput": 20,
+          "imageInput": 0.8,
+        },
+        "releasedAt": "2026-07-06",
+        "tagline": "Faster, lower-cost live voice, with reasoning",
+      },
+      // Not rows, and why ({f3e} ruling, 2026-09-24, after the operator's Grok 4.3 rule that a row stays only if it
+      // serves a purpose the others don't): gpt-realtime-2 is priced as 2.1, which "updates" it; gpt-realtime-1.5
+      // (text $4 / $0.40 / $16, audio $32 / $0.40 / $64, 32,000-token context, no reasoning) costs more for audio
+      // than 2.1 mini and does less than 2.1. OpenAI deprecates neither, and nothing in Easy has named either.
     ],
-    "superseded": {},
+    "superseded": {
+      // Deprecated: "Jan 20, 2027 | gpt-realtime | gpt-realtime-2.1" (deprecations page, notice of 2026-07-20). The
+      // same audio ($32 / $0.40 / $64) and text input ($4 / $0.40) rates; text output rises from $16 to $24 per 1M
+      // tokens. 2.1 adds reasoning and 128,000 tokens of context against 32,000. The dated snapshot
+      // gpt-realtime-2025-08-28 follows this key (a dated snapshot of a superseded id resolves to its successor).
+      "gpt-realtime": "gpt-realtime-2.1",
+      // Deprecated: "Jan 20, 2027 | gpt-realtime-mini | gpt-realtime-2.1-mini" (deprecations page, 2026-07-20); its
+      // 2025-10-06 snapshot shut down on 23 Jul 2026 with the same replacement. Exactly the same prices (text $0.60 /
+      // $0.06 / $2.40, audio $10 / $0.30 / $20, image $0.80); 2.1 mini adds reasoning and 128,000 tokens of context
+      // against 32,000. The dated snapshots (-2025-10-06, -2025-12-15) follow this key.
+      "gpt-realtime-mini": "gpt-realtime-2.1-mini",
+      // Shut down on 7 May 2026 ("2026-05-07 | gpt-4o-realtime-preview | gpt-realtime-1.5", deprecations page, notice
+      // of 2025-09-15), and the gpt-4o-realtime family goes to gpt-realtime-2.1 ("Jan 20, 2027 | gpt-4o-realtime |
+      // gpt-realtime-2.1", 2026-07-20). It was text $5 / $2.50 / $20, audio $40 / $2.50 / $80, 32,000 tokens of
+      // context: 2.1 is cheaper on every rate but text output ($24). It sits here, not at 1.5, because 1.5 is no row.
+      // Easy's own Voice settings named it until 2026-09-24.
+      "gpt-4o-realtime-preview": "gpt-realtime-2.1",
+      // Shut down on 7 May 2026 ("2026-05-07 | gpt-4o-mini-realtime-preview | gpt-realtime-mini"), and the
+      // gpt-4o-mini-realtime family goes to gpt-realtime-2.1-mini (2026-07-20). It was text $0.60 / $0.30 / $2.40,
+      // audio $10 / $0.30 / $20, 16,000 tokens of context: 2.1 mini is the same or cheaper on every rate. One step,
+      // past the deprecated gpt-realtime-mini. Easy's own Voice settings named it until 2026-09-24.
+      "gpt-4o-mini-realtime-preview": "gpt-realtime-2.1-mini",
+    },
     "removed": [],
     "disabled": [],
   },

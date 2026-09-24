@@ -6,7 +6,12 @@ import {
   realCatalogue,
   useFixtureCatalogue,
 } from "../../test/helpers/models.js";
+import { MODEL_KINDS } from "./catalogue-format.js";
+import { currentCatalogue } from "./catalogue-holder.js";
 import {
+  curatedKindDispatchId,
+  curatedKindModel,
+  curatedKindSuccessor,
   curatedSuccessor,
   isCuratedModel,
   isCurrentRowOrDatedSnapshot,
@@ -48,6 +53,46 @@ describe("superseded models in the shipped catalogue", () => {
     expect(curatedSuccessor(superseded.provider, superseded.id)).toBe(superseded.successor.id);
     expect(curatedSuccessor(superseded.provider, `${superseded.id}-20260205`)).toBe(superseded.successor.id);
     expect(curatedSuccessor(superseded.provider, `${superseded.id}-2026-04-23`)).toBe(superseded.successor.id);
+  });
+});
+
+// The same for the other kinds (speech, transcription, realtime, embedding):
+// a stored voice or memory setting is sent through curatedKindDispatchId, so
+// every entry of a kind block's superseded map, and a dated snapshot of it,
+// must land on a current row of the same kind and provider, in one step.
+describe("superseded models of the other kinds in the shipped catalogue", () => {
+  const entries = () =>
+    currentCatalogue().providers.flatMap((provider) =>
+      MODEL_KINDS.flatMap((kind) =>
+        Object.entries(provider.kinds?.[kind]?.superseded ?? {}).map(([id, successor]) => ({
+          provider: provider.id,
+          kind,
+          id,
+          successor,
+        })),
+      ),
+    );
+
+  it("has entries to check in the speech, transcription and realtime blocks", () => {
+    for (const kind of ["speech", "transcription", "realtime"] as const) {
+      expect(
+        entries().some((entry) => entry.kind === kind),
+        kind,
+      ).toBe(true);
+    }
+  });
+
+  it("sends every entry, and a dated snapshot of it, as its successor, a current row of the same kind", () => {
+    for (const { provider, kind, id, successor } of entries()) {
+      const ref = `${provider} ${kind} ${id}`;
+      expect(curatedKindModel(kind, provider, id), ref).toBeUndefined();
+      expect(curatedKindModel(kind, provider, successor)?.id, ref).toBe(successor);
+      expect(curatedKindSuccessor(kind, provider, id), ref).toBe(successor);
+      expect(curatedKindDispatchId(kind, provider, id), ref).toBe(successor);
+      expect(curatedKindDispatchId(kind, provider, `${id}-2025-08-28`), ref).toBe(successor);
+      expect(curatedKindDispatchId(kind, provider, id.toUpperCase()), ref).toBe(successor);
+      expect(curatedKindSuccessor(kind, provider, successor), ref).toBeUndefined();
+    }
   });
 });
 
