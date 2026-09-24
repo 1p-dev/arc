@@ -141,9 +141,11 @@ describe("one owner", () => {
 
   it("the Voice settings page starts on ElevenLabs, with the catalogue's models", () => {
     const source = read("ui", "src", "contexts", "VoiceSettingsContext.tsx");
+    // The first-run provider is one named constant, used for both directions.
+    expect(source).toMatch(/const FIRST_RUN_VOICE_PROVIDER = "elevenlabs";/);
     const defaults = source.slice(source.indexOf("export const defaultVoiceSettings"));
-    expect(defaults).toMatch(/sttProvider: "elevenlabs",/);
-    expect(defaults).toMatch(/ttsProvider: "elevenlabs",/);
+    expect(defaults).toMatch(/sttProvider: FIRST_RUN_VOICE_PROVIDER,/);
+    expect(defaults).toMatch(/ttsProvider: FIRST_RUN_VOICE_PROVIDER,/);
     // Empty until voice.models fills in the provider's defaults.
     expect(defaults).toContain(`sttModel: "",`);
     expect(defaults).toContain(`ttsModel: "",`);
