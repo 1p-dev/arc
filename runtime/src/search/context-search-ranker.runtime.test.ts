@@ -155,7 +155,7 @@ describe("the judgement ranker", () => {
 describe("the chat ranker", () => {
   const choice = { kind: "chat" as const, provider: "anthropic", model: "claude-cheap" };
 
-  it("sends the ranking prompt to the chosen model with a six-second deadline and reads its JSON", async () => {
+  it("sends the ranking prompt to the chosen model with a ten-second deadline and reads its JSON", async () => {
     doubles.completeSimpleText.mockImplementation(
       async (params: { onUsage?: (u: { input: number; output: number }) => void }) => {
         params.onUsage?.({ input: 1200, output: 20 });
@@ -177,7 +177,7 @@ describe("the chat ranker", () => {
       agentDir: "/agents/main",
       modelRef: { provider: "anthropic", model: "claude-cheap" },
       maxTokens: 2000,
-      timeoutMs: 6000,
+      timeoutMs: 10000,
       throwOnProviderError: true,
     });
     expect(params.message).toContain("<brief>\nthe brief\n</brief>");

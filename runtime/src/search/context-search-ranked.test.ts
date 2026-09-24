@@ -726,6 +726,46 @@ describe("a ranked search", () => {
     expect(recorded.logs[0]).toMatchObject({ outcome: "failed", reason: NO_RANKER_REASON });
   });
 
+  it("chat ranker: shows what it listed, and logs what it left out as below 0.3", async () => {
+    const { recorded } = fakeDeps({
+      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku" }),
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(
+          keyed.filter(({ candidate }) => candidate.id === "telegram-connect").map(({ key }) => [key, 0.95]),
+        ),
+        model: "claude-haiku",
+        latencyMs: 4800,
+      }),
+    });
+    const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+    expect(out.split("\n").filter((line) => /^\d\.\d\d {2}/.test(line))).toEqual([
+      "0.95  skill  telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
+    ]);
+    expect(out).toContain("13 candidates ranked by claude-haiku in 4.8 s. 1 shown, 12 dropped.");
+    const log = recorded.logs[0];
+    expect(log).toMatchObject({ outcome: "ranked", ranker: "chat" });
+    expect(log.candidates.filter((c) => c.below === 0.3)).toHaveLength(12);
+    expect(log.candidates.filter((c) => c.probability === null)).toHaveLength(12);
+    expect(log.candidates.some((c) => c.dropped === "unanswered")).toBe(false);
+  });
+
+  it("chat ranker: the empty answer means nothing is needed, and is not a failure", async () => {
+    const { recorded } = fakeDeps({
+      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku" }),
+      runRanker: async () => ({ ok: true, scores: new Map(), model: "claude-haiku", latencyMs: 2100 }),
+    });
+    expect(await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
+      [
+        "context_search: 11 candidates ranked by claude-haiku in 2.1 s. 0 shown, 11 dropped.",
+        "None of them scored high enough to show.",
+        "",
+        "Unranked full list: the same call with raw: true.",
+      ].join("\n"),
+    );
+    expect(recorded.logs[0]).toMatchObject({ outcome: "ranked", ranker: "chat" });
+  });
+
   it("treats an answer made only of invented keys as a failure", async () => {
     const { recorded } = fakeDeps({
       runRanker: async () => ({ ok: true, scores: new Map([["c99", 0.9]]), model: "cheap-model", latencyMs: 900 }),

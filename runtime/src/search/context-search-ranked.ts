@@ -27,6 +27,7 @@ import { foldProjectSlugFromProvider } from "./context-search-format.js";
 import {
   assignCandidateKeys,
   buildRankedSearchLog,
+  CHAT_RANKER_FLOOR,
   joinRankerScores,
   RANKED_SOURCE_CAPS,
   RANKED_TOTAL_BUDGET,
@@ -310,9 +311,12 @@ export async function handleRankedSearch(
     return renderRankingFailure(run.reason);
   }
 
-  const { ranked, unanswered, invented } = joinRankerScores(keyed, run.scores);
+  // The chat ranker lists only what reaches its floor; what it leaves out is
+  // below the floor, not unanswered, and `{}` is its answer that nothing is.
+  const omittedBelow = choice.kind === "chat" ? CHAT_RANKER_FLOOR : undefined;
+  const { ranked, unanswered, belowFloor, invented } = joinRankerScores(keyed, run.scores, omittedBelow);
   const ranker = { ...choice, model: run.model };
-  if (ranked.length === 0) {
+  if (ranked.length === 0 && (omittedBelow === undefined || run.scores.size > 0)) {
     const reason = "the ranker's answer named none of the candidates";
     deps.log(
       buildRankedSearchLog({
@@ -372,6 +376,8 @@ export async function handleRankedSearch(
       shown,
       notShown,
       unanswered,
+      belowFloor,
+      belowFloorLimit: omittedBelow,
       overBudget,
       unjudgeable,
       invented,
