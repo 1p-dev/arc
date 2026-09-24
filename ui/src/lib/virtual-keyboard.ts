@@ -1,8 +1,9 @@
 /**
  * Does this device type with an on-screen keyboard?
  *
- * The composer's keyboard handling -- dismiss the keyboard after a send, send
- * on the iOS keyboard-dismiss gesture -- used viewport width as its test
+ * The composer puts the keyboard away after a send. (It also used to send the
+ * draft on the iOS keyboard-dismiss gesture; since 2026-09-25 a blur never
+ * sends, #756.) Its test used to be the viewport width
  * (`max-width: 768px`). Width answers "is the layout narrow", not "is there a
  * keyboard to dismiss", and a desktop can be narrow: a browser window pulled
  * thin, or the Easy Rider side panel. There, blurring after a send just stole
