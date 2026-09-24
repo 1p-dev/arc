@@ -98,7 +98,7 @@ export function createBrandingOperatorFieldsCleanupMigration(
   const oldAvatarFile = () => brandingFile(stateDir(), LEGACY_USER_AVATAR_FILE);
   return {
     id: BRANDING_OPERATOR_FIELDS_CLEANUP_ID,
-    introducedIn: "0.3.256",
+    introducedIn: "0.3.257",
     kind: "boot-once",
     deferral: ({ db }) => whyNotYet(db, now()),
     run: ({ db, log }) => {

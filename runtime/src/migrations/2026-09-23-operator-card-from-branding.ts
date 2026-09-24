@@ -84,7 +84,7 @@ function readPrepared(context: EasyMigrationContext): OperatorCardFromBrandingPr
 export function createOperatorCardFromBrandingMigration(deps: { stateDir?: () => string } = {}): EasyMigration {
   return {
     id: OPERATOR_CARD_FROM_BRANDING_ID,
-    introducedIn: "0.3.256",
+    introducedIn: "0.3.257",
     kind: "boot-once",
     prepare: async ({ log }): Promise<OperatorCardFromBrandingPrepared> => {
       const settings = await readLegacyOperatorSiteSettings((deps.stateDir ?? resolveEasyStateDir)());

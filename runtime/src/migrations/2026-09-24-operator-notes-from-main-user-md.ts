@@ -6,7 +6,7 @@
  * VERBATIM, AND NOTHING PARSED. The file is the main agent's own record of the
  * operator, written in its own words over time; the migration moves the text
  * as it is, and leaves sorting it to the agents (the one-time platform-update
- * note `version-updates/2026/0.3.256.md` merges what other agents knew, with
+ * note `version-updates/2026/0.3.257.md` merges what other agents knew, with
  * the operator's yes). Only MAIN's copy is taken here.
  *
  * ONLY INTO EMPTY NOTES. A card that already has notes (the operator wrote
@@ -43,7 +43,7 @@ export const OPERATOR_NOTES_FROM_MAIN_USER_MD_ID = "2026-09-24-operator-notes-fr
 /**
  * The USER.md templates the platform shipped, as sha256 of their text with
  * line endings normalised and surrounding whitespace trimmed. The texts live in
- * `assets/version-updates/2026/0.3.256/user-md-templates/`; the test beside
+ * `assets/version-updates/2026/0.3.257/user-md-templates/`; the test beside
  * this file pins these digests to them.
  */
 export const SHIPPED_USER_MD_TEMPLATE_DIGESTS: ReadonlySet<string> = new Set([
@@ -79,7 +79,7 @@ function copyableText(prepared: OperatorNotesFromMainPrepared): string | null {
 export function createOperatorNotesFromMainUserMdMigration(deps: { mainWorkspace?: () => string } = {}): EasyMigration {
   return {
     id: OPERATOR_NOTES_FROM_MAIN_USER_MD_ID,
-    introducedIn: "0.3.256",
+    introducedIn: "0.3.257",
     kind: "boot-once",
     prepare: async (): Promise<OperatorNotesFromMainPrepared> => {
       const workspace = (deps.mainWorkspace ?? (() => resolveDefaultAgentWorkspaceDirSync()))();

@@ -32,7 +32,7 @@ const TEMPLATES_DIR = path.resolve(
   "assets",
   "version-updates",
   "2026",
-  "0.3.256",
+  "0.3.257",
   "user-md-templates",
 );
 const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
