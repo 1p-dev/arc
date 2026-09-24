@@ -1,4 +1,8 @@
-import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
+import {
+  curatedDispatchModelId,
+  curatedImageGeometry,
+  curatedImageModelIdsForProvider,
+} from "easy/plugin-sdk/curated-models";
 import type { ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
 import { assertOkOrThrowHttpError, normalizeBaseUrl, postJsonRequest } from "easy/plugin-sdk/media-understanding";
 import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
@@ -117,16 +121,14 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
         aspectRatios: [...GOOGLE_SUPPORTED_ASPECT_RATIOS],
         resolutions: ["1K", "2K", "4K"],
       },
-      geometryByModel: {
-        // Verified live 2026-08-14: the lite model rejects imageSize 2K with
-        // HTTP 400 "Image size 2K is not supported for this model". Every
-        // supported size except 1024x1024 maps to imageSize 2K through
-        // mapSizeToImageConfig (longest edge >= 1536), so those sizes are
-        // excluded for this model as well.
-        "gemini-3.1-flash-lite-image": {
-          sizes: ["1024x1024"],
-          resolutions: ["1K"],
-        },
+      // Each image row's own narrower geometry, from the catalogue (imageGeometry), read when asked.
+      get geometryByModel() {
+        return Object.fromEntries(
+          curatedImageModelIdsForProvider("google").flatMap((id) => {
+            const geometry = curatedImageGeometry("google", id);
+            return geometry ? [[id, geometry]] : [];
+          }),
+        );
       },
     },
     async generateImage(req) {

@@ -1,5 +1,6 @@
 import * as providerAuth from "easy/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { buildGoogleImageGenerationProvider } from "./image-generation-provider.js";
 
 describe("Google image-generation provider", () => {
@@ -263,14 +264,14 @@ describe("Google image-generation provider", () => {
     );
   });
 
-  it("caps gemini-3.1-flash-lite-image to 1K / 1024x1024", () => {
-    // Verified live 2026-08-14: the lite model rejects imageSize 2K with
-    // HTTP 400 "Image size 2K is not supported for this model", and every
-    // provider-wide size except 1024x1024 maps to imageSize 2K.
+  it("offers each image row its own narrower geometry, from the catalogue", () => {
+    // The lite image model's 1K / 1024x1024 cap (verified live 2026-08-14) is
+    // catalogue data on its row (imageGeometry); the row is found by that fact.
+    const narrowed = realCatalogue.where(
+      "a google image row with its own geometry",
+      (row) => row.provider === "google" && row.imageGeometry !== undefined,
+    );
     const provider = buildGoogleImageGenerationProvider();
-    expect(provider.capabilities.geometryByModel?.["gemini-3.1-flash-lite-image"]).toEqual({
-      sizes: ["1024x1024"],
-      resolutions: ["1K"],
-    });
+    expect(provider.capabilities.geometryByModel?.[narrowed.id]).toEqual(narrowed.row.imageGeometry);
   });
 });

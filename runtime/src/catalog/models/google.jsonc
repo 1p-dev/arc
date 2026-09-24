@@ -218,6 +218,10 @@
     {
       "id": "gemini-3.1-flash-lite-image",
       "name": "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite)",
+      // Verified live 2026-08-14: the lite model rejects imageSize 2K with HTTP 400 "Image size 2K is not supported for
+      // this model". Every larger size the Google adapter offers maps to imageSize 2K (longest edge >= 1536), so the
+      // row takes 1024x1024 at 1K only.
+      "imageGeometry": { "sizes": ["1024x1024"], "resolutions": ["1K"] },
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 65536,

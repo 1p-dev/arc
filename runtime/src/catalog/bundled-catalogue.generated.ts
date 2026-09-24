@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 117,
+  "revision": 118,
   "news": null,
   "newsHistory": [
     {
@@ -46,8 +46,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "94598c59dbf38492da96cae33c849ef6c30b623ccd5cac550fb009a6c1abc24e",
-      "url": "google.94598c59dbf38492.json"
+      "sha256": "f04fd436f40513d2620d6efaa17c78ab9ead9aa6a96e4c933067add4f71bd9af",
+      "url": "google.f04fd436f40513d2.json"
     },
     {
       "id": "cloud-ollama",
@@ -1462,6 +1462,14 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.1-flash-lite-image",
       "name": "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite)",
+      "imageGeometry": {
+        "sizes": [
+          "1024x1024"
+        ],
+        "resolutions": [
+          "1K"
+        ]
+      },
       "reasoning": true,
       "input": [
         "text",
