@@ -2,6 +2,7 @@ import "./reply.directive.directive-behavior.e2e-mocks.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
 import { recommendedModelForProvider } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
@@ -144,6 +145,23 @@ describe("directive behavior", () => {
     });
   });
   it("picks the best fuzzy match for global and provider-scoped minimax queries", async () => {
+    // MiniMax's rows, by role: its recommended row as the primary, and a
+    // current row with a longer-named variant (for example a faster tier), so
+    // a partial name both rows contain has a best match.
+    const primary = realCatalogue.recommended("minimax");
+    const minimaxIds = realCatalogue
+      .all()
+      .filter((m) => m.provider === "minimax")
+      .map((m) => m.id);
+    const base = realCatalogue.where("a MiniMax row with a longer-named variant", (row) =>
+      Boolean(row.provider === "minimax" && !row.recommended && minimaxIds.some((id) => id.startsWith(`${row.id}-`))),
+    );
+    const variant = realCatalogue.where(
+      `the longer-named variant of ${base.id}`,
+      (row) => row.provider === "minimax" && row.id.startsWith(`${base.id}-`),
+    );
+    // The base id's last segment: a partial name that the variant contains too.
+    const partial = base.id.slice(base.id.lastIndexOf("-") + 1).toLowerCase();
     await withTempHome(async (home) => {
       for (const testCase of [
         {
@@ -155,12 +173,12 @@ describe("directive behavior", () => {
           config: {
             agents: {
               defaults: {
-                model: { primary: "minimax/MiniMax-M2.7" },
+                model: { primary: primary.ref },
                 workspace: path.join(home, "openclaw"),
                 models: {
-                  "minimax/MiniMax-M2.7": {},
-                  "minimax/MiniMax-M2.5": {},
-                  "minimax/MiniMax-M2.5-highspeed": {},
+                  [primary.ref]: {},
+                  [base.ref]: {},
+                  [variant.ref]: {},
                   "lmstudio/minimax-m2.5-gs32": {},
                 },
               },
@@ -173,8 +191,8 @@ describe("directive behavior", () => {
                   apiKey: "sk-test", // pragma: allowlist secret
                   api: "anthropic-messages",
                   models: [
-                    makeModelDefinition("MiniMax-M2.7", "MiniMax M2.7"),
-                    makeModelDefinition("MiniMax-M2.5", "MiniMax M2.5"),
+                    makeModelDefinition(primary.id, primary.row.name),
+                    makeModelDefinition(base.id, base.row.name),
                   ],
                 },
                 lmstudio: {
@@ -188,20 +206,20 @@ describe("directive behavior", () => {
           },
         },
         {
-          body: "/model minimax/m2.5",
+          body: `/model minimax/${partial}`,
           storePath: path.join(home, "sessions-provider-fuzzy.json"),
-          // Provider-scoped fuzzy match: "m2.5" beats "m2.5-highspeed" and is
-          // not the primary, so it is pinned on the session.
-          expected: { provider: "minimax", model: "MiniMax-M2.5" },
+          // Provider-scoped fuzzy match: the base row beats its longer-named
+          // variant and is not the primary, so it is pinned on the session.
+          expected: { provider: "minimax", model: base.id },
           config: {
             agents: {
               defaults: {
-                model: { primary: "minimax/MiniMax-M2.7" },
+                model: { primary: primary.ref },
                 workspace: path.join(home, "openclaw"),
                 models: {
-                  "minimax/MiniMax-M2.7": {},
-                  "minimax/MiniMax-M2.5": {},
-                  "minimax/MiniMax-M2.5-highspeed": {},
+                  [primary.ref]: {},
+                  [base.ref]: {},
+                  [variant.ref]: {},
                 },
               },
             },
@@ -213,9 +231,9 @@ describe("directive behavior", () => {
                   apiKey: "sk-test", // pragma: allowlist secret
                   api: "anthropic-messages",
                   models: [
-                    makeModelDefinition("MiniMax-M2.7", "MiniMax M2.7"),
-                    makeModelDefinition("MiniMax-M2.5", "MiniMax M2.5"),
-                    makeModelDefinition("MiniMax-M2.5-highspeed", "MiniMax M2.5 Highspeed"),
+                    makeModelDefinition(primary.id, primary.row.name),
+                    makeModelDefinition(base.id, base.row.name),
+                    makeModelDefinition(variant.id, variant.row.name),
                   ],
                 },
               },
