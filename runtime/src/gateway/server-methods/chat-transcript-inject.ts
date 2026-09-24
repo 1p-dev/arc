@@ -55,6 +55,8 @@ export function buildGatewayInjectedAssistantMessage(params: {
   abortMeta?: GatewayInjectedAbortMeta;
   /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
+  /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
+  remoteLiveVoice?: Record<string, unknown>;
   now?: number;
 }): AppendMessageArg & Record<string, unknown> {
   const now = params.now ?? Date.now();
@@ -96,6 +98,7 @@ export function buildGatewayInjectedAssistantMessage(params: {
         }
       : {}),
     ...(params.system ? { openclawSystem: params.system } : {}),
+    ...(params.remoteLiveVoice ? { remoteLiveVoice: params.remoteLiveVoice } : {}),
   };
 }
 
@@ -107,6 +110,8 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   abortMeta?: GatewayInjectedAbortMeta;
   /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
+  /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
+  remoteLiveVoice?: Record<string, unknown>;
   /**
    * The session this transcript belongs to, named on the live push only.
    *
@@ -225,6 +230,8 @@ export function appendInjectedUserMessageToTranscript(params: {
   provenance?: Record<string, unknown>;
   /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
+  /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
+  remoteLiveVoice?: Record<string, unknown>;
   now?: number;
   /**
    * The session this transcript belongs to, named on the live push only.
@@ -287,6 +294,7 @@ export function appendInjectedUserMessageToTranscript(params: {
     ...params.mediaFields,
     ...(params.provenance ? { provenance: params.provenance } : {}),
     ...(params.system ? { openclawSystem: params.system } : {}),
+    ...(params.remoteLiveVoice ? { remoteLiveVoice: params.remoteLiveVoice } : {}),
   };
 
   let tailFallbackReason: TailAppendFallbackReason | TailBranchFallbackReason | undefined;
