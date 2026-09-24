@@ -40,7 +40,10 @@ vi.mock("../../runtime/src/flowdown/builds/operator-preflight.js", () => ({
   verifyFlowdownOperatorPreflightPermit: mocks.verifyFlowdownOperatorPreflightPermit,
 }));
 
-vi.mock("../../runtime/src/flowdown/compile-dispatch-registry.js", () => ({
+// The stage-state predicate stays real: it is a pure reading of a task status,
+// and a stand-in for it would let the gate's refusal order drift unseen.
+vi.mock("../../runtime/src/flowdown/compile-dispatch-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/flowdown/compile-dispatch-registry.js")>()),
   getFlowdownCompileDispatch: mocks.getFlowdownCompileDispatch,
   verifyFlowdownCompileContext: mocks.verifyFlowdownCompileContext,
 }));

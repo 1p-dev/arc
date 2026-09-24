@@ -39,6 +39,7 @@ import { findFlowdownRevisionResumeTarget, verifyFlowdownRevisionBase } from "..
 import {
   bindFlowdownCompilePlan,
   getFlowdownCompileDispatch,
+  isFinishedFlowdownCompilerTask,
   verifyFlowdownCompileContext,
 } from "../../../flowdown/compile-dispatch-registry.js";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
@@ -82,14 +83,23 @@ function describeInactiveCompilerLane(input: {
   jobStatus: string;
   workerStatus: string;
   workerRunId: string;
-  task?: { runId: string; status: string; assignedTo?: string; sessionKey?: string };
+  task?: { id: string; runId: string; status: string; assignedTo?: string; sessionKey?: string };
   run?: { status: string };
   sessionKey?: string;
+  /** A task this session holds claimed that is NOT the reserved one (#763). */
+  heldTaskId?: string;
 }): { fact: string; message: string; remedy: string } | null {
   const RESUME =
     " The coordinator must task_retry this task and then have this same worker session task_claim it again;" +
     " re-linking the session does not revive a worker.";
   const FRESH_STAGE = " Re-seal the workflow and dispatch a fresh compile stage; this lane cannot be resumed.";
+  // #763: the gate reads the RESERVED task, and a reused worker session can
+  // hold a different one. Without its id the refusal read as "the task you
+  // just claimed is done", and the retry it offered acted on the held task,
+  // which the gate never reads.
+  const held = input.heldTaskId
+    ? ` This session holds task ${input.heldTaskId}, which is not the task this compile stage was reserved for, so claiming or retrying it does not reopen the stage.`
+    : "";
   if (input.jobStatus !== "active") {
     return {
       fact: "job",
@@ -120,10 +130,19 @@ function describeInactiveCompilerLane(input: {
       remedy: FRESH_STAGE,
     };
   }
+  if (isFinishedFlowdownCompilerTask(input.task)) {
+    // A done task cannot be retried, so the RESUME remedy is impossible here,
+    // and following it looped for seven cycles on the reporting instance.
+    return {
+      fact: "task_done",
+      message: `The reserved compile task ${input.task.id} is done, so this compile stage has finished and cannot accept another build.${held}`,
+      remedy: FRESH_STAGE,
+    };
+  }
   if (input.task.status !== "claimed") {
     return {
       fact: "task_status",
-      message: `The reserved compile task is ${input.task.status}, not claimed.`,
+      message: `The reserved compile task ${input.task.id} is ${input.task.status}, not claimed.${held}`,
       remedy: RESUME,
     };
   }
@@ -324,6 +343,13 @@ async function verifyFlowdownBuildSeal(input: {
   const [tasks, runs] = await Promise.all([listTasks(jobId), listRuns(jobId)]);
   const task = tasks.find((candidate) => candidate.id === compilerDispatch.taskId);
   const run = runs.find((candidate) => candidate.id === worker.runId);
+  const heldTask = tasks.find(
+    (candidate) =>
+      candidate.id !== compilerDispatch.taskId &&
+      candidate.status === "claimed" &&
+      Boolean(input.sessionKey) &&
+      candidate.sessionKey === input.sessionKey,
+  );
   const inactiveLane = describeInactiveCompilerLane({
     jobStatus: job.status,
     workerStatus: worker.status,
@@ -331,8 +357,12 @@ async function verifyFlowdownBuildSeal(input: {
     task,
     run,
     sessionKey: input.sessionKey,
+    heldTaskId: heldTask?.id,
   });
   if (inactiveLane) {
+    // Both task ids, because the reserved task and the one the session holds
+    // can differ, and telling them apart took a database read on the tenant
+    // the first time (#763).
     log.info(
       {
         evt: "flowdown-build-refused",
@@ -340,6 +370,8 @@ async function verifyFlowdownBuildSeal(input: {
         session: input.sessionKey,
         reason: "caller_inactive",
         fact: inactiveLane.fact,
+        reservedTask: compilerDispatch.taskId,
+        ...(heldTask ? { heldTask: heldTask.id } : {}),
       },
       "flow_build refused: the compiler lane is no longer active",
     );

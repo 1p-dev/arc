@@ -2,6 +2,7 @@ import { rollbackClaim } from "../../agents/tools/jobs/task-claim.js";
 import { consumeIssuedFlowdownJobDispatchPermit } from "../../flowdown/builds/dispatch-permit-registry.js";
 import type { FlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import {
+  clearFinishedFlowdownCompilerDispatch,
   clearFlowdownCompileDispatches,
   refreshFlowdownCompileDispatches,
 } from "../../flowdown/compile-dispatch-registry.js";
@@ -80,6 +81,11 @@ export async function replaceFlowdownJobWorkflow(input: {
         if (input.mode === "clear-stages") {
           clearedStages = clearFlowdownCompileDispatches(input.job.id);
         } else {
+          // A live run is not the same as a live stage. A compiler stage whose
+          // task is already done has nothing in flight to keep, and carrying
+          // it onto the new seal refused every fresh worker and every build
+          // after it (#763), so it is cleared here as a terminal run's would be.
+          clearedStages = clearFinishedFlowdownCompilerDispatch(input.job.id);
           refreshFlowdownCompileDispatches(input.job.id, input.workflow.verification.sourceHash);
         }
       },

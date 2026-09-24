@@ -54,6 +54,7 @@ import { verifyFlowdownRevisionBase } from "../../../flowdown/builds/revision.js
 import {
   type FlowdownCompileDispatchStage,
   getFlowdownCompileDispatch,
+  isFinishedFlowdownCompilerTask,
   releaseFlowdownCompileDispatch,
   reserveFlowdownCompileDispatch,
   verifyFlowdownCompileContext,
@@ -411,7 +412,7 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
         flowdownStage = taskType === "research" ? "planner" : "compiler";
         const existingStage = getFlowdownCompileDispatch(jobId, flowdownStage);
         if (existingStage) {
-          return flowdownStageAlreadyDispatched(flowdownStage, existingStage.taskId, job);
+          return await flowdownStageAlreadyDispatched(flowdownStage, existingStage.taskId, jobId, job);
         }
         if (operation === "compile" && complexity.mode === "complex" && flowdownStage === "compiler") {
           const planner = getFlowdownCompileDispatch(jobId, "planner");
@@ -598,7 +599,7 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
             callerSessionKey,
             reason: `Flowdown ${flowdownStage} stage was already dispatched to task ${reservation.existing.taskId}`,
           });
-          return flowdownStageAlreadyDispatched(flowdownStage, reservation.existing.taskId, job);
+          return await flowdownStageAlreadyDispatched(flowdownStage, reservation.existing.taskId, jobId, job);
         }
         flowdownStageReserved = true;
       }
@@ -780,13 +781,32 @@ function err(code: string, message: string) {
   };
 }
 
-function flowdownStageAlreadyDispatched(stage: FlowdownCompileDispatchStage, taskId: string, job?: Job | null) {
+async function flowdownStageAlreadyDispatched(
+  stage: FlowdownCompileDispatchStage,
+  taskId: string,
+  jobId: string,
+  job?: Job | null,
+) {
   const label = stage === "planner" ? "reasoning planner" : "coding worker";
   // #613: correct on its own, but it used to be a dead end when the accepted
   // build was the thing that needed correcting -- "resume that worker" is no
   // help once that worker is finished. Name the revision door when there is an
   // accepted build to revise.
   const correction = describeFlowdownCorrectionMove(job) ?? "";
+  if (stage === "compiler") {
+    // #763: when the reserved task is done, "resume that worker" is not merely
+    // unhelpful, it is the move that loops. The coordinator had the finished
+    // worker claim a new task, and flow_build then refused that worker on the
+    // finished stage, for seven cycles. Say the stage has finished and name the
+    // re-seal, which clears it.
+    const reserved = (await listTasks(jobId)).find((candidate) => candidate.id === taskId);
+    if (isFinishedFlowdownCompilerTask(reserved)) {
+      return err(
+        "flowdown_compiler_already_dispatched",
+        `This Flowdown job's single coding worker was dispatched on task ${taskId}, and that task ${reserved ? "is already done" : "no longer exists"}, so its compile stage has finished. That worker has nothing left to resume, and a second coding worker is not allowed under this seal. Only a re-seal opens a fresh compile stage: return this to the build chat, which re-seals the workflow and calls job_run on this job's run, and that clears the finished stage.${correction}`,
+      );
+    }
+  }
   return err(
     stage === "planner" ? "flowdown_planner_already_dispatched" : "flowdown_compiler_already_dispatched",
     `This Flowdown job already dispatched its single ${label} on task ${taskId}. Resume that worker when needed; a second ${label} is not allowed.${correction}`,

@@ -2018,6 +2018,214 @@ Do it.
     });
   });
 
+  // #763. A job's compile stage stays reserved for the task it was dispatched
+  // to, and the reservation outlives that task: once the task is done, the
+  // stage has finished and can never accept another build. On the reporting
+  // instance a revision re-sealed a LIVE run, which refreshed the finished
+  // stage instead of clearing it. The coordinator was refused a fresh worker
+  // ("resume that worker"), had the finished worker claim a new task instead,
+  // and flow_build refused that with "the reserved compile task is done, not
+  // claimed" and a task_retry remedy that acted on the task the worker held,
+  // not the reserved one. Seven claim, refuse, fail and retry cycles followed.
+  async function finishedCompileStageOnLiveRun(suffix: string) {
+    const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
+    const original = createSignedFlow({ source });
+    const running = await createRunningFlowdownJob(original.workflow, suffix);
+    const baseBuild = createFlowBuild({
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: original.flowPath,
+      executionProjectId: setup.project.id,
+      artifact: {
+        command: "node",
+        args: ["artifact.mjs"],
+        cwd: dirname(original.flowPath),
+      },
+      status: "built",
+    });
+    const finishedTaskId = "37000000-0000-4000-8000-000000000001";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: finishedTaskId,
+      title: "Compile the sealed source",
+    });
+    const spawn = resultJson(await createTaskSpawnWorkerTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+      vi.fn(async (params: { sessionKey?: string }) => ({
+        runId: `${suffix}-first-worker`,
+        childSessionKey: params.sessionKey!,
+      })),
+    ).execute(`spawn-${suffix}`, {
+      jobId: running.jobId,
+      taskId: finishedTaskId,
+      agentId: "flowdown-compiler",
+      brief: "Compile the flow.",
+      taskType: "coding",
+    }));
+    const finishedWorkerSessionKey = spawn.workerSessionKey as string;
+    // The build is accepted and the worker completes its task. The run is
+    // deliberately left live: that is the case the terminal-run twin above
+    // ("resumes the original coordinator for one plan-free correction") misses.
+    await updateTaskFields(running.jobId, finishedTaskId, {
+      status: "done",
+      completedAt: new Date().toISOString(),
+      result: "Build accepted.",
+    });
+    markWorkerTerminal({ workerSessionKey: finishedWorkerSessionKey, status: "done" });
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toMatchObject({ taskId: finishedTaskId });
+    return { source, original, running, baseBuild, finishedTaskId, finishedWorkerSessionKey };
+  }
+
+  it("clears a finished compile stage when a revision re-seals a live run, so the revision gets a fresh worker (#763)", async () => {
+    const { source, running, baseBuild } = await finishedCompileStageOnLiveRun("finished-stage-reseal");
+
+    const revised = createSignedFlow({
+      source: source.replace("first decision", "revised decision"),
+    });
+    const resumed = await createJobRunTool(
+      2,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:finished-stage-reseal",
+        projectId: setup.project.id,
+      },
+    ).execute("resume-finished-stage", {
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      task: "Apply the sealed correction and re-accept the build.",
+      workflow: { ...revised.workflow, operation: "revise", baseBuildId: baseBuild.id },
+      supersedeActiveStage: true,
+    });
+    expect(JSON.parse(String(resumed.content.at(-1)?.text))).toMatchObject({ resumed: true });
+
+    // Nothing was in flight to keep, so the finished stage is cleared rather
+    // than carried onto the new seal.
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toBeNull();
+
+    // The door the correction move promises is open: one fresh coding worker
+    // on a new task, accepted by flow_build.
+    const correctionTaskId = "37000000-0000-4000-8000-000000000002";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: correctionTaskId,
+      title: "Apply the sealed correction",
+    });
+    const correctionSpawn = resultJson(await createTaskSpawnWorkerTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+      vi.fn(async (params: { sessionKey?: string }) => ({
+        runId: "finished-stage-reseal-correction-worker",
+        childSessionKey: params.sessionKey!,
+      })),
+    ).execute("spawn-correction-after-finished-stage", {
+      jobId: running.jobId,
+      taskId: correctionTaskId,
+      agentId: "flowdown-compiler",
+      brief: "Load flowdown-revise, apply the sealed correction and re-accept.",
+      taskType: "coding",
+    }));
+    expect(correctionSpawn).toMatchObject({ status: "ok", workerSessionKey: expect.any(String) });
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toMatchObject({
+      taskId: correctionTaskId,
+      sourceHash: revised.permit.sourceHash,
+    });
+
+    const runBuild = vi.fn(async (): Promise<any> => ({
+      build: { id: "revised-build" },
+      acceptance: null,
+      triggers: { registered: 0, subscriptions: [] },
+    }));
+    expect(await createFlowBuildTool(
+      correctionSpawn.workerSessionKey as string,
+      "flowdown-compiler",
+      runBuild,
+    ).execute("accept-after-finished-stage", {
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: revised.flowPath,
+      artifact: { command: "node", args: ["artifact.mjs"] },
+      smokeRuns: [{ name: "main branch", input: {}, tape: [] }],
+      project_id: setup.project.id,
+    })).toMatchObject({ status: "ok", build: { id: "revised-build" } });
+    expect(runBuild).toHaveBeenCalledOnce();
+  });
+
+  it("names a finished compile stage in its refusals instead of offering a resume that cannot work (#763)", async () => {
+    const { original, running, finishedTaskId, finishedWorkerSessionKey } =
+      await finishedCompileStageOnLiveRun("finished-stage-refusals");
+    const newTaskId = "37000000-0000-4000-8000-000000000003";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: newTaskId,
+      title: "Compile again",
+    });
+
+    // A second worker is still refused while the finished stage is reserved,
+    // but the refusal must not send the coordinator back to the finished
+    // worker: that worker has nothing left to resume.
+    const spawnRefused = resultJson(await createTaskSpawnWorkerTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+      vi.fn(async () => {
+        throw new Error("a second compiler must not be spawned under a finished stage");
+      }),
+    ).execute("spawn-under-finished-stage", {
+      jobId: running.jobId,
+      taskId: newTaskId,
+      agentId: "flowdown-compiler",
+      brief: "Compile the flow again.",
+      taskType: "coding",
+    }));
+    expect(spawnRefused).toMatchObject({ status: "error", error: "flowdown_compiler_already_dispatched" });
+    expect(spawnRefused.message).toContain(finishedTaskId);
+    expect(spawnRefused.message).toContain("already done");
+    expect(spawnRefused.message).toContain("job_run");
+    expect(spawnRefused.message).not.toContain("Resume that worker");
+
+    // What the coordinator did next on the reporting instance: the finished
+    // worker session claims the new task itself. Its claim succeeds, and
+    // flow_build refuses because the stage it checks is the finished one.
+    expect(resultJson(await createTaskClaimTool(
+      "flowdown-compiler",
+      finishedWorkerSessionKey,
+    ).execute("finished-worker-claims-new-task", {
+      jobId: running.jobId,
+      taskId: newTaskId,
+      agentId: "flowdown-compiler",
+    }))).toMatchObject({ task: { status: "claimed", sessionKey: finishedWorkerSessionKey } });
+
+    const runBuild = vi.fn(async (): Promise<never> => {
+      throw new Error("a finished compile stage reached build acceptance");
+    });
+    const refused = await createFlowBuildTool(
+      finishedWorkerSessionKey,
+      "flowdown-compiler",
+      runBuild,
+    ).execute("build-under-finished-stage", {
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: original.flowPath,
+      artifact: { command: "node", args: ["artifact.mjs"] },
+      smokeRuns: [{ name: "main branch", input: {}, tape: [] }],
+      project_id: setup.project.id,
+    }) as { status: string; error: string; message: string };
+    expect(refused).toMatchObject({ status: "error", error: "flowdown_build_caller_inactive" });
+    // It names the reserved task, which is not the one this session holds, and
+    // says so; the old text read as "the task you just claimed is done".
+    expect(refused.message).toContain(`${finishedTaskId} is done`);
+    expect(refused.message).toContain(newTaskId);
+    // task_retry cannot reopen a done task, and retrying the held task changes
+    // nothing the gate reads, so the refusal must not offer it.
+    expect(refused.message).not.toContain("task_retry");
+    expect(refused.message).toContain("fresh compile stage");
+    expect(runBuild).not.toHaveBeenCalled();
+  });
+
   it("still refuses to replace a live seal when the flag is absent", async () => {
     // The negative control for the case above. Without the flag the refusal
     // must stand AND name the exact call that would proceed, or an agent that
