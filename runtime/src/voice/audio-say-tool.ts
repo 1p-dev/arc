@@ -184,7 +184,63 @@ async function synthesizeOpenAI(input: {
   }
 }
 
+/** Words compared for "already spoken": case and runs of spacing do not count. */
+function spokenKey(text: string): string {
+  return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function isSuccessfulResult(result: { content: Array<{ text: string }> }): boolean {
+  try {
+    const parsed = JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
+    return !("error" in parsed);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The tool, with the same words spoken at most once per run (#748).
+ *
+ * In Speak back the standing "call audio_say first" line is read again after
+ * every tool result, and a model that obeyed it again produced one reply with
+ * dozens of identical clips; every success had a fresh file name, so no loop
+ * guard saw a repeat. The tool is built per attempt, so this record is the
+ * run's: a repeat is answered without a TTS call or a file, and says to write
+ * the reply now. Different words, a later run, and a retry after a failure are
+ * all spoken as before. A claim is taken before the call so two parallel
+ * identical calls make one clip.
+ */
 export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
+  const tool = createSpeaker(context);
+  const claimed = new Set<string>();
+  return {
+    ...tool,
+    async execute(id: string, params: Record<string, unknown>) {
+      const key = typeof params.text === "string" ? spokenKey(params.text) : "";
+      if (key && claimed.has(key)) {
+        return fail(
+          "already_spoken",
+          "These exact words were already spoken for this reply and the player is showing, so do not call audio_say again for this reply. Write the same wording as ordinary reply text now.",
+        );
+      }
+      if (key) {
+        claimed.add(key);
+      }
+      try {
+        const result = await tool.execute(id, params);
+        if (key && !isSuccessfulResult(result)) {
+          claimed.delete(key);
+        }
+        return result;
+      } catch (error) {
+        claimed.delete(key);
+        throw error;
+      }
+    },
+  };
+}
+
+function createSpeaker(context: WorkspaceCallerContext) {
   return {
     name: "audio_say",
     label: "Speak Inline",
