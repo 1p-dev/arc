@@ -14670,7 +14670,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.envelopeTimezone": {
       label: "Envelope Timezone",
-      help: 'Timezone for message envelopes ("utc", "local", "user", or an IANA timezone string).',
+      help: "Timezone for message envelopes: \"utc\" pins UTC; any other value prints the operator's zone (their contact card) for their own agents and UTC for the rest, never the host's.",
       tags: ["advanced"],
     },
     "agents.defaults.envelopeTimestamp": {

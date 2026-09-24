@@ -3,6 +3,8 @@
 export * from "../agents/agent-registry.js";
 export * from "../agents/agent-scope.js";
 export * from "../agents/current-time.js";
+// The zone a turn's times are printed in: the operator's for their own agents, else UTC.
+export { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 export * from "../agents/date-time.js";
 export * from "../agents/defaults.js";
 export * from "../agents/identity-avatar.js";

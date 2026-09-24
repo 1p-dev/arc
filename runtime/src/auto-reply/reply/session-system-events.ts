@@ -1,8 +1,7 @@
-import { resolveUserTimezone } from "../../agents/date-time.js";
 import type { EasyConfig } from "../../config/config.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
-import { formatUtcTimestamp, formatZonedTimestamp, resolveTimezone } from "../../infra/format-time/format-datetime.ts";
 import { drainSystemEventEntries, type SystemEventRunAuthority } from "../../infra/system-events.js";
+import { formatEnvelopeZonedTime, resolveEnvelopeFormatOptions } from "../envelope.js";
 
 /** Drain queued system events, format as `System:` lines, return the block (or undefined). */
 export async function drainFormattedSystemEvents(params: {
@@ -35,41 +34,15 @@ export async function drainFormattedSystemEvents(params: {
     return trimmed;
   };
 
-  const resolveSystemEventTimezone = (cfg: EasyConfig) => {
-    const raw = cfg.agents?.defaults?.envelopeTimezone?.trim();
-    if (!raw) {
-      return { mode: "local" as const };
-    }
-    const lowered = raw.toLowerCase();
-    if (lowered === "utc" || lowered === "gmt") {
-      return { mode: "utc" as const };
-    }
-    if (lowered === "local" || lowered === "host") {
-      return { mode: "local" as const };
-    }
-    if (lowered === "user") {
-      return {
-        mode: "iana" as const,
-        timeZone: resolveUserTimezone(cfg.agents?.defaults?.userTimezone),
-      };
-    }
-    const explicit = resolveTimezone(raw);
-    return explicit ? { mode: "iana" as const, timeZone: explicit } : { mode: "local" as const };
-  };
-
-  const formatSystemEventTimestamp = (ts: number, cfg: EasyConfig) => {
+  // Printed like an inbound envelope: the operator's zone for their own
+  // agent, else UTC, never the host's (`resolveEnvelopeFormatOptions`).
+  const envelope = resolveEnvelopeFormatOptions(params.cfg, { sessionKey: params.sessionKey });
+  const formatSystemEventTimestamp = (ts: number) => {
     const date = new Date(ts);
     if (Number.isNaN(date.getTime())) {
       return "unknown-time";
     }
-    const zone = resolveSystemEventTimezone(cfg);
-    if (zone.mode === "utc") {
-      return formatUtcTimestamp(date, { displaySeconds: true });
-    }
-    if (zone.mode === "local") {
-      return formatZonedTimestamp(date, { displaySeconds: true }) ?? "unknown-time";
-    }
-    return formatZonedTimestamp(date, { timeZone: zone.timeZone, displaySeconds: true }) ?? "unknown-time";
+    return formatEnvelopeZonedTime(date, envelope, { displaySeconds: true }) ?? "unknown-time";
   };
 
   const systemLines: string[] = [];
@@ -83,7 +56,7 @@ export async function drainFormattedSystemEvents(params: {
         if (!compacted) {
           return null;
         }
-        return `[${formatSystemEventTimestamp(event.ts, params.cfg)}] ${compacted}`;
+        return `[${formatSystemEventTimestamp(event.ts)}] ${compacted}`;
       })
       .filter((v): v is string => Boolean(v)),
   );

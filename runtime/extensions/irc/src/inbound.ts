@@ -281,7 +281,10 @@ export async function handleIrcInbound(params: {
   const storePath = core.channel.session.resolveStorePath(config.session?.store, {
     agentId: route.agentId,
   });
-  const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(config as EasyConfig);
+  const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(config as EasyConfig, {
+    agentId: route.agentId,
+    sessionKey: route.sessionKey,
+  });
   const previousTimestamp = core.channel.session.readSessionUpdatedAt({
     storePath,
     sessionKey: route.sessionKey,

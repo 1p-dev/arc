@@ -127,7 +127,10 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
     const storePath = resolveStorePath(deps.cfg.session?.store, {
       agentId: route.agentId,
     });
-    const envelopeOptions = resolveEnvelopeFormatOptions(deps.cfg);
+    const envelopeOptions = resolveEnvelopeFormatOptions(deps.cfg, {
+      agentId: route.agentId,
+      sessionKey: route.sessionKey,
+    });
     const previousTimestamp = readSessionUpdatedAt({
       storePath,
       sessionKey: route.sessionKey,

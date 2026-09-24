@@ -1,12 +1,25 @@
 import "./isolated-agent.mocks.js";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The operator-zone rule's two inputs: an agent named in `jailedAgents` is
+// sandboxed, and no cron key is a chat another instance started.
+const jailedAgents = vi.hoisted(() => new Set<string>());
+vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => Boolean(agentId && jailedAgents.has(agentId)),
+}));
+vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../a2a/conversation/hosted-turn.js")>()),
+  resolveA2aHostedTurn: () => null,
+}));
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { CURATED } from "../catalog/curated-models.js";
 import type { CliDeps } from "../cli/deps.js";
 import { SessionStore } from "../config/sessions.js";
+import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
 import {
   makeCfg,
@@ -604,6 +617,57 @@ describe("runCronIsolatedAgentTurn", () => {
       const entry = readSessionEntry(storePath, "agent:main:cron:job-1");
 
       expect(entry?.label).toBe("Nightly digest");
+    });
+  });
+});
+
+describe("the time a scheduled run is given", () => {
+  // The card's zone (Pacific/Auckland) and the host's (America/Chicago) differ.
+  const previousTz = process.env.TZ;
+
+  beforeEach(() => {
+    process.env.TZ = "America/Chicago";
+    vi.mocked(runEmbeddedPiAgent).mockClear();
+    vi.mocked(loadModelCatalog).mockResolvedValue([]);
+    jailedAgents.clear();
+    registerOperatorCardFacts(() => ({ timezone: "Pacific/Auckland" }));
+  });
+
+  afterEach(() => {
+    jailedAgents.clear();
+    resetOperatorCardFactsForTests();
+    if (previousTz === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = previousTz;
+    }
+  });
+
+  function lastPrompt(): string {
+    return (vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0] as { prompt?: string } | undefined)?.prompt ?? "";
+  }
+
+  it("is in the operator's zone, named, for the operator's own agent, never the host's", async () => {
+    await withTempHome(async (home) => {
+      await runCronTurn(home, { jobPayload: DEFAULT_AGENT_TURN_PAYLOAD });
+      const timeLine = lastPrompt().split("\n")[1];
+      expect(timeLine).not.toContain("America/Chicago");
+      expect(timeLine).toMatch(/^Current time: .+ \(Pacific\/Auckland\) \/ \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+    });
+  });
+
+  it("stays UTC for a sandboxed agent", async () => {
+    jailedAgents.add("main");
+    await withTempHome(async (home) => {
+      await runCronTurn(home, { jobPayload: DEFAULT_AGENT_TURN_PAYLOAD });
+      expect(lastPrompt().split("\n")[1]).toMatch(/^Current time: .+ \(UTC\) \/ \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+    });
+  });
+
+  it("names the zone on an external hook's received time", async () => {
+    await withTempHome(async (home) => {
+      await runGmailHookTurn(home);
+      expect(lastPrompt()).toMatch(/Received: .+ \(Pacific\/Auckland\)\n/);
     });
   });
 });

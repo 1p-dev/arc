@@ -228,7 +228,7 @@ export async function runPreparedReply(
     }
     return { text: buildUnauthorizedCommandRefusal(command.commandBodyNormalized || rawBodyTrimmed) };
   }
-  const envelopeOptions = resolveEnvelopeFormatOptions(cfg);
+  const envelopeOptions = resolveEnvelopeFormatOptions(cfg, { agentId, sessionKey });
   const inboundUserContext = buildInboundUserContextPrefix(
     isNewSession
       ? {

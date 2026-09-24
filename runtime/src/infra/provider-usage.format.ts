@@ -11,7 +11,8 @@ function formatBalance(balance: ProviderUsageBalance): string {
   return `${balance.label} ${amount}`;
 }
 
-function formatResetRemaining(targetMs?: number, now?: number): string | null {
+/** Time left to a reset, or its date (in `timeZone`, else this host's) when it is a week or more away. */
+function formatResetRemaining(targetMs?: number, now?: number, timeZone?: string): string | null {
   if (!targetMs) {
     return null;
   }
@@ -38,6 +39,7 @@ function formatResetRemaining(targetMs?: number, now?: number): string | null {
   }
 
   return new Intl.DateTimeFormat("en-US", {
+    timeZone,
     month: "short",
     day: "numeric",
   }).format(new Date(targetMs));
@@ -52,7 +54,13 @@ function formatWindowShort(window: UsageWindow, now?: number): string {
 
 export function formatUsageWindowSummary(
   snapshot: ProviderUsageSnapshot,
-  opts?: { now?: number; maxWindows?: number; includeResets?: boolean },
+  opts?: {
+    now?: number;
+    maxWindows?: number;
+    includeResets?: boolean;
+    /** The zone a reset's date is given in. A reader that is a model passes one: never the host's. */
+    timeZone?: string;
+  },
 ): string | null {
   if (snapshot.error) {
     return null;
@@ -69,7 +77,7 @@ export function formatUsageWindowSummary(
   const windows = snapshot.windows.slice(0, maxWindows);
   const parts = windows.map((window) => {
     const remaining = clampPercent(100 - window.usedPercent);
-    const reset = includeResets ? formatResetRemaining(window.resetAt, now) : null;
+    const reset = includeResets ? formatResetRemaining(window.resetAt, now, opts?.timeZone) : null;
     const resetSuffix = reset ? ` ⏱${reset}` : "";
     return `${window.label} ${remaining.toFixed(0)}% left${resetSuffix}`;
   });

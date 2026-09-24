@@ -78,7 +78,7 @@ agents.defaults.bootstrapPromptTruncationWarning -- "off" | "once" | "always"
 ### Envelopes (timestamp/elapsed/timezone)
 
 ```
-agents.defaults.envelopeTimezone   -- "utc" | "local" | "user" | IANA tz string
+agents.defaults.envelopeTimezone   -- "utc" pins UTC; any other value: the operator's card zone for their own agents, UTC for the rest
 agents.defaults.envelopeTimestamp  -- "on" | "off"
 agents.defaults.envelopeElapsed    -- "on" | "off"
 ```

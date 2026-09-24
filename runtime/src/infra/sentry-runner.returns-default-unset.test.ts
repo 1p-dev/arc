@@ -2,6 +2,18 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The operator-zone rule's two inputs: an agent named in `jailedAgents` is
+// sandboxed, and no sentry key is a chat another instance started.
+const jailedAgents = vi.hoisted(() => new Set<string>());
+vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => Boolean(agentId && jailedAgents.has(agentId)),
+}));
+vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../a2a/conversation/hosted-turn.js")>()),
+  resolveA2aHostedTurn: () => null,
+}));
 import { parseTelegramTarget } from "../../extensions/telegram/src/targets.js";
 import { whatsappOutbound } from "../../test/channel-outbounds.js";
 import * as replyModule from "../auto-reply/reply.js";
@@ -17,6 +29,7 @@ import { getActivePluginRegistry, setActivePluginRegistry } from "../plugins/run
 import { buildAgentPeerSessionKey } from "../routing/session-key.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { typedCases } from "../test-utils/typed-cases.js";
+import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "./operator-card-facts.js";
 import { resolveSentryDeliveryTarget, resolveSentrySenderContext } from "./outbound/targets.js";
 import {
   type SentryDeps,
@@ -639,6 +652,65 @@ describe("runSentryOnce", () => {
       );
     } finally {
       replySpy.mockRestore();
+    }
+  });
+
+  it("gives a sentry beat its Current time in the operator's zone, and UTC for a sandboxed agent", async () => {
+    // The card's zone (Pacific/Auckland) and the host's (America/Chicago) differ.
+    const previousTz = process.env.TZ;
+    process.env.TZ = "America/Chicago";
+    registerOperatorCardFacts(() => ({ timezone: "Pacific/Auckland" }));
+    const tmpDir = await createCaseDir("hb-operator-zone");
+    const storePath = path.join(tmpDir, "sessions.json");
+    const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
+    try {
+      const cfg: EasyConfig = {
+        agents: {
+          defaults: { sentry: { every: "30m", prompt: "Default prompt" } },
+          list: [
+            { id: "main", default: true },
+            { id: "ops", workspace: tmpDir, sentry: { every: "5m", target: "whatsapp", prompt: "Ops check" } },
+          ],
+        },
+        channels: { whatsapp: { allowFrom: ["*"] } },
+        session: { store: storePath },
+      };
+      const sessionKey = resolveAgentMainSessionKey({ cfg, agentId: "ops" });
+      const beatBody = async (): Promise<string> => {
+        await fs.writeFile(
+          storePath,
+          JSON.stringify({
+            [sessionKey]: {
+              sessionId: "sid",
+              updatedAt: Date.now(),
+              lastChannel: "whatsapp",
+              lastTo: "120363401234567890@g.us",
+            },
+          }),
+        );
+        replySpy.mockClear();
+        replySpy.mockResolvedValue([{ text: "Final alert" }]);
+        const sendWhatsApp = vi
+          .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
+          .mockResolvedValue({ messageId: "m1", toJid: "jid" });
+        await runSentryOnce({ cfg, agentId: "ops", deps: createHeartbeatDeps(sendWhatsApp) });
+        return (replySpy.mock.calls.at(-1)?.[0] as { Body?: string } | undefined)?.Body ?? "";
+      };
+
+      const own = await beatBody();
+      expect(own).not.toContain("America/Chicago");
+      expect(own).toMatch(/Current time: .+ \(Pacific\/Auckland\) \/ /);
+      jailedAgents.add("ops");
+      expect(await beatBody()).toMatch(/Current time: .+ \(UTC\) \/ /);
+    } finally {
+      replySpy.mockRestore();
+      jailedAgents.clear();
+      resetOperatorCardFactsForTests();
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
     }
   });
 

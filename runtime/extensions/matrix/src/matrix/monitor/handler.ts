@@ -676,7 +676,10 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
       const storePath = core.channel.session.resolveStorePath(cfg.session?.store, {
         agentId: _route.agentId,
       });
-      const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(cfg);
+      const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(cfg, {
+        agentId: _route.agentId,
+        sessionKey: _route.sessionKey,
+      });
       const previousTimestamp = core.channel.session.readSessionUpdatedAt({
         storePath,
         sessionKey: _route.sessionKey,

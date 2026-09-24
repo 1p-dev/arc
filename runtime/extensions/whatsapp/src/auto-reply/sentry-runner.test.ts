@@ -22,8 +22,13 @@ const state = vi.hoisted(() => ({
   heartbeatWarnLogs: [] as string[],
 }));
 
+// The operator-zone rule answers Pacific/Auckland for the heartbeat's own
+// session ("k") and nothing (UTC) for any other; the line names what it got.
 vi.mock("easy/plugin-sdk/agent-runtime", () => ({
-  appendCronStyleCurrentTimeLine: (body: string) => `${body}\nCurrent time: 2026-02-15T00:00:00Z (mock)`,
+  operatorTimeZoneForTurn: (turn: { sessionKey?: string }) =>
+    turn.sessionKey === "k" ? "Pacific/Auckland" : undefined,
+  appendCronStyleCurrentTimeLine: (body: string, _cfg: unknown, _nowMs: number, timeZone?: string) =>
+    `${body}\nCurrent time: 2026-02-15T00:00:00Z (${timeZone ?? "no zone"})`,
 }));
 
 // Perf: this module otherwise pulls a large dependency graph that we don't need
@@ -243,7 +248,18 @@ describe("runWebSentryOnce", () => {
     expect(replyResolver).toHaveBeenCalledTimes(1);
     const ctx = replyResolverMock.mock.calls[0]?.[0];
     expect(ctx?.Body).toContain("Ops check");
-    expect(ctx?.Body).toContain("Current time: 2026-02-15T00:00:00Z (mock)");
+    expect(ctx?.Body).toContain("Current time: 2026-02-15T00:00:00Z (Pacific/Auckland)");
+  });
+
+  it("gives the Current time line the zone the operator-zone rule gives the heartbeat's session", async () => {
+    state.snapshot = { ...state.snapshot, key: "agent:jailbot:main" };
+    await runWebSentryOnce(
+      buildRunArgs({
+        cfg: { agents: { defaults: { sentry: { prompt: "Ops check" } } }, session: {} } as never,
+        dryRun: true,
+      }),
+    );
+    expect(replyResolverMock.mock.calls[0]?.[0]?.Body).toContain("Current time: 2026-02-15T00:00:00Z (no zone)");
   });
 
   it("treats heartbeat token-only replies as ok-token and preserves session updatedAt", async () => {

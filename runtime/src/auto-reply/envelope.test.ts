@@ -20,16 +20,16 @@ describe("formatAgentEnvelope", () => {
     });
   });
 
-  it("formats timestamps in local timezone by default", () => {
+  it("formats timestamps in UTC by default, never the host's zone", () => {
     withEnv({ TZ: "America/Los_Angeles" }, () => {
-      const ts = Date.UTC(2025, 0, 2, 3, 4); // 2025-01-02T03:04:00Z
+      const ts = Date.UTC(2025, 0, 2, 3, 4); // 2025-01-02T03:04:00Z (19:04 PST)
       const body = formatAgentEnvelope({
         channel: "WebChat",
         timestamp: ts,
         body: "hello",
       });
 
-      expect(body).toMatch(/\[WebChat Wed 2025-01-01 19:04 [^\]]+\] hello/);
+      expect(body).toBe("[WebChat Thu 2025-01-02T03:04Z] hello");
     });
   });
 
@@ -47,16 +47,16 @@ describe("formatAgentEnvelope", () => {
     });
   });
 
-  it("formats timestamps in user timezone when configured", () => {
+  it("formats timestamps in the zone the options name, with the zone", () => {
     const ts = Date.UTC(2025, 0, 2, 3, 4); // 2025-01-02T03:04:00Z (04:04 CET)
     const body = formatAgentEnvelope({
       channel: "WebChat",
       timestamp: ts,
-      envelope: { timezone: "user", userTimezone: "Europe/Vienna" },
+      envelope: { timezone: "Europe/Vienna" },
       body: "hello",
     });
 
-    expect(body).toMatch(/\[WebChat Thu 2025-01-02 04:04 [^\]]+\] hello/);
+    expect(body).toBe("[WebChat Thu 2025-01-02 04:04 GMT+1] hello");
   });
 
   it("omits timestamps when configured", () => {
@@ -174,11 +174,12 @@ describe("formatInboundEnvelope", () => {
         },
       },
     });
+    // No turn named: UTC. The operator's zone for a turn is covered in
+    // envelope-operator-zone.test.ts.
     expect(options).toEqual({
-      timezone: "user",
+      timezone: "utc",
       includeTimestamp: false,
       includeElapsed: false,
-      userTimezone: "Europe/Vienna",
     });
   });
 });

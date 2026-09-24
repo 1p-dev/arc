@@ -655,7 +655,10 @@ export async function handleFeishuMessage(params: {
       isGroup &&
       (groupSession?.groupSessionScope === "group_topic" || groupSession?.groupSessionScope === "group_topic_sender");
 
-    const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(cfg);
+    const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(cfg, {
+      agentId: route.agentId,
+      sessionKey: route.sessionKey,
+    });
     const messageBody = buildFeishuAgentBody({
       ctx,
       quotedContent,

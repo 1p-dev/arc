@@ -1,8 +1,13 @@
-import { resolveUserTimezone } from "../agents/date-time.js";
+import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { normalizeChatType } from "../channels/chat-type.js";
 import { resolveSenderLabel, type SenderLabelParams } from "../channels/sender-label.js";
 import type { EasyConfig } from "../config/config.js";
-import { resolveTimezone, formatUtcTimestamp, formatZonedTimestamp } from "../infra/format-time/format-datetime.ts";
+import {
+  type FormatTimestampOptions,
+  formatUtcTimestamp,
+  formatZonedTimestamp,
+  resolveTimezone,
+} from "../infra/format-time/format-datetime.ts";
 import { formatTimeAgo } from "../infra/format-time/format-relative.ts";
 
 export type AgentEnvelopeParams = {
@@ -18,7 +23,9 @@ export type AgentEnvelopeParams = {
 
 export type EnvelopeFormatOptions = {
   /**
-   * "local" (default), "utc", "user", or an explicit IANA timezone string.
+   * The zone the timestamp is printed in: an IANA zone, else UTC. Filled by
+   * `resolveEnvelopeFormatOptions` from the turn; anything that is not a zone
+   * this runtime knows ("local", "user", unset) prints UTC, never the host's.
    */
   timezone?: string;
   /**
@@ -29,20 +36,18 @@ export type EnvelopeFormatOptions = {
    * Include elapsed time suffix when previousTimestamp is provided (default: true).
    */
   includeElapsed?: boolean;
-  /**
-   * Optional user timezone used when timezone="user".
-   */
-  userTimezone?: string;
 };
+
+/** The turn an inbound message is routed to: its agent and session key. */
+export type EnvelopeTurn = { agentId?: string; sessionKey?: string };
 
 type NormalizedEnvelopeOptions = {
-  timezone: string;
+  timezone?: string;
   includeTimestamp: boolean;
   includeElapsed: boolean;
-  userTimezone?: string;
 };
 
-type ResolvedEnvelopeTimezone = { mode: "utc" } | { mode: "local" } | { mode: "iana"; timeZone: string };
+type ResolvedEnvelopeTimezone = { mode: "utc" } | { mode: "iana"; timeZone: string };
 
 function sanitizeEnvelopeHeaderPart(value: string): string {
   // Header parts are metadata and must not be able to break the bracketed prefix.
@@ -55,44 +60,57 @@ function sanitizeEnvelopeHeaderPart(value: string): string {
     .trim();
 }
 
-export function resolveEnvelopeFormatOptions(cfg?: EasyConfig): EnvelopeFormatOptions {
+/**
+ * The envelope options for a message routed to `turn`. The timestamp is in
+ * the zone every time the model reads is in (`operatorTimeZoneForTurn`): the
+ * operator's for their own agents; UTC for a sandboxed agent, a chat another
+ * instance started, and a caller that names no turn. Never the host's, which
+ * is where the machine runs, usually a cloud region, not where the operator
+ * is (operator, 2026-09-23). `agents.defaults.envelopeTimezone: "utc"` pins
+ * UTC for every turn; its other values follow the same rule.
+ */
+export function resolveEnvelopeFormatOptions(cfg?: EasyConfig, turn?: EnvelopeTurn): EnvelopeFormatOptions {
   const defaults = cfg?.agents?.defaults;
+  const pinnedUtc = isUtcName(defaults?.envelopeTimezone);
   return {
-    timezone: defaults?.envelopeTimezone,
+    timezone: (turn && !pinnedUtc ? operatorTimeZoneForTurn(turn) : undefined) ?? "utc",
     includeTimestamp: defaults?.envelopeTimestamp !== "off",
     includeElapsed: defaults?.envelopeElapsed !== "off",
-    userTimezone: defaults?.userTimezone,
   };
+}
+
+function isUtcName(value: string | undefined): boolean {
+  const lowered = value?.trim().toLowerCase();
+  return lowered === "utc" || lowered === "gmt";
 }
 
 function normalizeEnvelopeOptions(options?: EnvelopeFormatOptions): NormalizedEnvelopeOptions {
-  const includeTimestamp = options?.includeTimestamp !== false;
-  const includeElapsed = options?.includeElapsed !== false;
   return {
-    timezone: options?.timezone?.trim() || "local",
-    includeTimestamp,
-    includeElapsed,
-    userTimezone: options?.userTimezone,
+    timezone: options?.timezone,
+    includeTimestamp: options?.includeTimestamp !== false,
+    includeElapsed: options?.includeElapsed !== false,
   };
 }
 
-function resolveEnvelopeTimezone(options: NormalizedEnvelopeOptions): ResolvedEnvelopeTimezone {
-  const trimmed = options.timezone?.trim();
-  if (!trimmed) {
-    return { mode: "local" };
-  }
-  const lowered = trimmed.toLowerCase();
-  if (lowered === "utc" || lowered === "gmt") {
-    return { mode: "utc" };
-  }
-  if (lowered === "local" || lowered === "host") {
-    return { mode: "local" };
-  }
-  if (lowered === "user") {
-    return { mode: "iana", timeZone: resolveUserTimezone(options.userTimezone) };
-  }
-  const explicit = resolveTimezone(trimmed);
+function resolveEnvelopeTimezone(timezone: string | undefined): ResolvedEnvelopeTimezone {
+  const trimmed = timezone?.trim();
+  const explicit = trimmed && !isUtcName(trimmed) ? resolveTimezone(trimmed) : undefined;
   return explicit ? { mode: "iana", timeZone: explicit } : { mode: "utc" };
+}
+
+/**
+ * `date` in the envelope's zone, the zone named: `2025-01-02T03:04Z` in UTC,
+ * `2025-01-02 16:04 GMT+13` elsewhere. Undefined when Intl cannot format it.
+ */
+export function formatEnvelopeZonedTime(
+  date: Date,
+  options?: EnvelopeFormatOptions,
+  format?: FormatTimestampOptions,
+): string | undefined {
+  const zone = resolveEnvelopeTimezone(options?.timezone);
+  return zone.mode === "utc"
+    ? formatUtcTimestamp(date, format)
+    : formatZonedTimestamp(date, { ...format, timeZone: zone.timeZone });
 }
 
 export function formatEnvelopeTimestamp(
@@ -110,30 +128,21 @@ export function formatEnvelopeTimestamp(
   if (Number.isNaN(date.getTime())) {
     return undefined;
   }
-  const zone = resolveEnvelopeTimezone(resolved);
+  const zone = resolveEnvelopeTimezone(resolved.timezone);
   // Include a weekday prefix so models do not need to derive DOW from the date
   // (small models are notoriously unreliable at that).
   const weekday = (() => {
     try {
-      if (zone.mode === "utc") {
-        return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(date);
-      }
-      if (zone.mode === "local") {
-        return new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(date);
-      }
-      return new Intl.DateTimeFormat("en-US", { timeZone: zone.timeZone, weekday: "short" }).format(date);
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone: zone.mode === "utc" ? "UTC" : zone.timeZone,
+        weekday: "short",
+      }).format(date);
     } catch {
       return undefined;
     }
   })();
 
-  const formatted =
-    zone.mode === "utc"
-      ? formatUtcTimestamp(date)
-      : zone.mode === "local"
-        ? formatZonedTimestamp(date)
-        : formatZonedTimestamp(date, { timeZone: zone.timeZone });
-
+  const formatted = formatEnvelopeZonedTime(date, resolved);
   if (!formatted) {
     return undefined;
   }

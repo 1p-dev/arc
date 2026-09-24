@@ -139,7 +139,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.embeddedPi.projectSettingsPolicy` | `trusted` \| `sanitize` \| `ignore` |  | How embedded Pi handles workspace-local `.pi/config/settings.json`: "sanitize" (default) strips shellPath/shellCommandPrefix, "ignore" disables project settings entirely, and "trusted" applies project settings as-is. | next read |
 | `agents.defaults.envelopeElapsed` | `on` \| `off` |  | Include elapsed time in message envelopes ("on" or "off"). | next read |
 | `agents.defaults.envelopeTimestamp` | `on` \| `off` |  | Include absolute timestamps in message envelopes ("on" or "off"). | next read |
-| `agents.defaults.envelopeTimezone` | string |  | Timezone for message envelopes ("utc", "local", "user", or an IANA timezone string). | next read |
+| `agents.defaults.envelopeTimezone` | string |  | Timezone for message envelopes: "utc" pins UTC; any other value prints the operator's zone (their contact card) for their own agents and UTC for the rest, never the host's. | next read |
 | `agents.defaults.heartbeat` | object |  |  | next read |
 | `agents.defaults.humanDelay` | object |  |  | next read |
 | `agents.defaults.humanDelay.maxMs` | integer | `2500` | Maximum delay in ms for custom humanDelay. | next read |

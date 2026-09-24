@@ -6,10 +6,9 @@ import * as bootstrapCache from "../../agents/bootstrap-cache.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadSessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions.js";
-import { formatZonedTimestamp } from "../../infra/format-time/format-datetime.ts";
 import { enqueueSystemEvent, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { buildAgentPeerSessionKey } from "../../routing/session-key.js";
-import { drainFormattedSystemEvents } from "./session-updates.js";
+import { drainFormattedSystemEvents } from "./session-system-events.js";
 import { persistSessionUsageUpdate } from "./session-usage.js";
 import { initSessionState } from "./session.js";
 
@@ -1048,14 +1047,10 @@ describe("initSessionState staleness rotation", () => {
 });
 
 describe("drainFormattedSystemEvents", () => {
-  it("adds a local timestamp to queued system events by default", async () => {
+  it("stamps queued system events in UTC, never the host's zone, when no operator zone is known", async () => {
     vi.useFakeTimers();
     try {
-      const timestamp = new Date("2026-01-12T20:19:17Z");
-      const expectedTimestamp = formatZonedTimestamp(timestamp, {
-        displaySeconds: true,
-      });
-      vi.setSystemTime(timestamp);
+      vi.setSystemTime(new Date("2026-01-12T20:19:17Z"));
 
       enqueueSystemEvent("Model switched.", { sessionKey: "agent:main:main" });
 
@@ -1066,8 +1061,7 @@ describe("drainFormattedSystemEvents", () => {
         isNewSession: false,
       });
 
-      expect(expectedTimestamp).toBeDefined();
-      expect(result).toContain(`System: [${expectedTimestamp}] Model switched.`);
+      expect(result).toContain("System: [2026-01-12T20:19:17Z] Model switched.");
     } finally {
       resetSystemEventsForTest();
       vi.useRealTimers();

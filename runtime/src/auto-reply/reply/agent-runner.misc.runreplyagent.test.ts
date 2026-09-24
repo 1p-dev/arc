@@ -83,6 +83,19 @@ vi.mock("../../cron/store.js", async () => {
   };
 });
 
+// The operator-zone rule's two inputs: `jailbot` is a sandboxed agent, and a
+// key under `agent:main:a2a:` is a chat another instance started.
+vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+}));
+vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../a2a/conversation/hosted-turn.js")>()),
+  resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
+    sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
+}));
+
+import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { runReplyAgent } from "./agent-runner.js";
 
 type RunWithModelFallbackParams = {
@@ -640,6 +653,74 @@ describe("runReplyAgent auto-compaction token update", () => {
     expect(stored[sessionKey].totalTokens).toBe(10_000);
     // compactionCount should be incremented
     expect(stored[sessionKey].compactionCount).toBe(1);
+  });
+
+  it("refreshes the context after compaction in the operator's zone, and in UTC for a sandboxed agent", async () => {
+    // The card's zone (Pacific/Auckland) and the host's (America/Chicago) differ.
+    const previousTz = process.env.TZ;
+    process.env.TZ = "America/Chicago";
+    registerOperatorCardFacts(() => ({ timezone: "Pacific/Auckland" }));
+    // The refresh reads AGENTS.md from the working directory.
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-refresh-"));
+    await fs.writeFile(path.join(workspace, "AGENTS.md"), "## Session Startup\n\nRead WORKFLOW.md.\n", "utf-8");
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(workspace);
+    const refreshAfterCompaction = async (agentId: string, sessionKey: string): Promise<string> => {
+      const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-refresh-store-"));
+      const storePath = path.join(tmp, "sessions.json");
+      const sessionEntry = { sessionId: "session", updatedAt: Date.now(), compactionCount: 0 };
+      await seedSessionStore({ storePath, sessionKey, entry: sessionEntry });
+      runEmbeddedPiAgentMock.mockImplementation(async (params: EmbeddedRunParams) => {
+        params.onAgentEvent?.({ stream: "compaction", data: { phase: "end", willRetry: false, completed: true } });
+        return { payloads: [{ text: "done" }], meta: { agentMeta: { compactionCount: 1 } } };
+      });
+      const { typing, sessionCtx, resolvedQueue, followupRun } = createBaseRun({ storePath, sessionEntry });
+      followupRun.run.agentId = agentId;
+      followupRun.run.sessionKey = sessionKey;
+      await runReplyAgent({
+        commandBody: "hello",
+        followupRun,
+        queueKey: sessionKey,
+        resolvedQueue,
+        shouldSteer: false,
+        shouldFollowup: false,
+        isActive: false,
+        isStreaming: false,
+        typing,
+        sessionCtx,
+        sessionEntry,
+        sessionStore: { [sessionKey]: sessionEntry },
+        sessionKey,
+        storePath,
+        defaultModel: "anthropic/claude-opus-4-5",
+        agentCfgContextTokens: 200_000,
+        resolvedVerboseLevel: "off",
+        isNewSession: false,
+        blockStreamingEnabled: false,
+        resolvedBlockStreamingBreak: "message_end",
+        shouldInjectGroupIntro: false,
+        typingMode: "instant",
+      });
+      let refresh: string | undefined;
+      await vi.waitFor(() => {
+        refresh = peekSystemEvents(sessionKey).find((text) => text.startsWith("[Post-compaction context refresh]"));
+        expect(refresh).toBeDefined();
+      });
+      return refresh ?? "";
+    };
+    try {
+      const own = await refreshAfterCompaction("main", "main");
+      expect(own).not.toContain("America/Chicago");
+      expect(own).toMatch(/Current time: .+ \(Pacific\/Auckland\) \/ /);
+      expect(await refreshAfterCompaction("jailbot", "agent:jailbot:main")).toMatch(/Current time: .+ \(UTC\) \/ /);
+    } finally {
+      cwd.mockRestore();
+      resetOperatorCardFactsForTests();
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    }
   });
 
   it("tracks auto-compaction from embedded result metadata even when no compaction event is emitted", async () => {

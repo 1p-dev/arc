@@ -3,6 +3,15 @@ type RouteLike = {
   sessionKey: string;
 };
 
+/**
+ * Resolve a route's envelope options. The route is passed so the timestamp is
+ * printed in the zone its agent may be told (`resolveEnvelopeFormatOptions`).
+ */
+type ResolveEnvelopeFormatOptions<TConfig, TEnvelope> = (
+  cfg: TConfig,
+  turn: { agentId: string; sessionKey: string },
+) => TEnvelope;
+
 type RoutePeerLike = {
   kind: string;
   id: string | number;
@@ -31,13 +40,16 @@ export function createInboundEnvelopeBuilder<TConfig, TEnvelope>(params: {
   sessionStore?: string;
   resolveStorePath: (store: string | undefined, opts: { agentId: string }) => string;
   readSessionUpdatedAt: (params: { storePath: string; sessionKey: string }) => number | undefined;
-  resolveEnvelopeFormatOptions: (cfg: TConfig) => TEnvelope;
+  resolveEnvelopeFormatOptions: ResolveEnvelopeFormatOptions<TConfig, TEnvelope>;
   formatAgentEnvelope: (params: InboundEnvelopeFormatParams<TEnvelope>) => string;
 }) {
   const storePath = params.resolveStorePath(params.sessionStore, {
     agentId: params.route.agentId,
   });
-  const envelopeOptions = params.resolveEnvelopeFormatOptions(params.cfg);
+  const envelopeOptions = params.resolveEnvelopeFormatOptions(params.cfg, {
+    agentId: params.route.agentId,
+    sessionKey: params.route.sessionKey,
+  });
   return (input: { channel: string; from: string; body: string; timestamp?: number }) => {
     const previousTimestamp = params.readSessionUpdatedAt({
       storePath,
@@ -70,7 +82,7 @@ export function resolveInboundRouteEnvelopeBuilder<
   sessionStore?: string;
   resolveStorePath: (store: string | undefined, opts: { agentId: string }) => string;
   readSessionUpdatedAt: (params: { storePath: string; sessionKey: string }) => number | undefined;
-  resolveEnvelopeFormatOptions: (cfg: TConfig) => TEnvelope;
+  resolveEnvelopeFormatOptions: ResolveEnvelopeFormatOptions<TConfig, TEnvelope>;
   formatAgentEnvelope: (params: InboundEnvelopeFormatParams<TEnvelope>) => string;
 }): {
   route: TRoute;
@@ -103,7 +115,7 @@ type InboundRouteEnvelopeRuntime<TConfig, TEnvelope, TRoute extends RouteLike, T
     readSessionUpdatedAt: (params: { storePath: string; sessionKey: string }) => number | undefined;
   };
   reply: {
-    resolveEnvelopeFormatOptions: (cfg: TConfig) => TEnvelope;
+    resolveEnvelopeFormatOptions: ResolveEnvelopeFormatOptions<TConfig, TEnvelope>;
     formatAgentEnvelope: (params: InboundEnvelopeFormatParams<TEnvelope>) => string;
   };
 };

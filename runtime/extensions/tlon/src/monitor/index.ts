@@ -484,6 +484,10 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       channel: "Tlon",
       from: fromLabel,
       timestamp,
+      envelope: core.channel.reply.resolveEnvelopeFormatOptions(cfg, {
+        agentId: route.agentId,
+        sessionKey: route.sessionKey,
+      }),
       body: bodyWithAttachments,
     });
 
