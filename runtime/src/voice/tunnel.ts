@@ -13,6 +13,7 @@ import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { setAgentVoiceConfig } from "./config.js";
 import { resolveVoiceCredentials } from "./credentials.js";
+import { appendRealtimeVoiceTranscript } from "./realtime-transcript.js";
 import {
   acknowledgeVoiceSessionPreparation,
   armVoiceSessionPreparationLease,
@@ -431,6 +432,28 @@ export class VoiceTunnelClient {
       }
       recordVoiceCallEnded(session);
       this.sendResponse(correlationId, 200, { ok: true, session });
+      return;
+    }
+
+    if (action === "transcript") {
+      // A fast-voice call's finished line: the only way its words reach the
+      // chat, since OpenAI Realtime answered instead of the agent.
+      const result = appendRealtimeVoiceTranscript({
+        sessionKey: body?.sessionKey,
+        callId: body?.callId,
+        instanceId: body?.instanceId ?? body?.instance_id,
+        role: body?.role,
+        text: body?.text,
+        seq: body?.seq,
+      });
+      if (result.status === "refused") {
+        this.sendResponse(correlationId, result.reason === "write_failed" ? 500 : 409, {
+          error: result.reason,
+          message: result.detail,
+        });
+        return;
+      }
+      this.sendResponse(correlationId, 200, { ok: true, status: result.status });
       return;
     }
 

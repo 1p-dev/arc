@@ -47,6 +47,25 @@ export const OPENAI_REALTIME_VOICE_MODELS = {
   serverVadTranscription: ["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"],
 } as const;
 
+/**
+ * The voices an OpenAI Realtime session speaks with, and the one a fast-voice
+ * call uses when the agent has no OpenAI voice of its own. OpenAI recommends
+ * marin and cedar for its current Realtime models.
+ */
+export const OPENAI_REALTIME_VOICES = [
+  "alloy",
+  "ash",
+  "ballad",
+  "coral",
+  "echo",
+  "sage",
+  "shimmer",
+  "verse",
+  "marin",
+  "cedar",
+] as const;
+export const OPENAI_REALTIME_DEFAULT_VOICE = "marin";
+
 /** The `audio_say` `model` value that asks for the agent's narration model. */
 export const NARRATION_MODEL_ALIAS = "narration";
 

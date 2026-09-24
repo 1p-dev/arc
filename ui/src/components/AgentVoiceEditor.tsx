@@ -3,9 +3,11 @@ import { Check, Loader2, Play, RefreshCw, Save, Search, Square, X } from "lucide
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 
 // ---------------------------------------------------------------------------
@@ -22,6 +24,8 @@ interface AgentVoiceConfig {
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;
+  /** Fast voice (OpenAI Realtime), beta. */
+  realtimeMode?: boolean;
   updatedAt?: string;
 }
 
@@ -95,6 +99,10 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   );
 
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+
+  // Fast voice runs a call on OpenAI Realtime, so it needs OpenAI connected for voice.
+  const openAiVoiceConnected = useMemo(() => credentials.some((c) => c.provider === "openai"), [credentials]);
+  const [fastVoiceSaving, setFastVoiceSaving] = useState(false);
 
   // Load per-agent voice config
   useEffect(() => {
@@ -228,6 +236,20 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
     }
   }, [agentId, gw, draftVoiceId, voices]);
 
+  const handleFastVoice = useCallback(async (enabled: boolean) => {
+    setFastVoiceSaving(true);
+    try {
+      const res = await gw.request("voice.config.set", { agentId, config: { realtimeMode: enabled } });
+      if (!res.ok) throw new Error((res.error as { message?: string })?.message ?? "Failed to save");
+      setServerConfig((res.payload as { config: AgentVoiceConfig }).config ?? {});
+      toast.success(enabled ? "Fast voice is on for calls with this agent" : "Fast voice is off");
+    } catch (err) {
+      toast.error(`Failed to change fast voice: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setFastVoiceSaving(false);
+    }
+  }, [agentId, gw]);
+
   const setFilter = useCallback((key: FilterKey, value: string | undefined) => {
     setFilters((prev) => {
       const next = { ...prev };
@@ -289,6 +311,29 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
             {voicesLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           </Button>
         </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4 rounded-lg border border-border/70 p-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <label htmlFor="agent-fast-voice" className="text-sm font-medium text-foreground">
+              Fast voice (OpenAI Realtime)
+            </label>
+            <Badge variant="outline" className="text-[10px]" title="Still being tested">Beta</Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            On calls with this agent, OpenAI&apos;s model hears, thinks and speaks. Faster, but it is not the agent&apos;s usual model and it has no tools.
+          </p>
+          {!openAiVoiceConnected && (
+            <p className="text-xs text-muted-foreground">Connect OpenAI for voice to turn this on.</p>
+          )}
+        </div>
+        <Switch
+          id="agent-fast-voice"
+          checked={serverConfig.realtimeMode === true}
+          disabled={fastVoiceSaving || (!openAiVoiceConnected && serverConfig.realtimeMode !== true)}
+          onCheckedChange={(checked) => void handleFastVoice(checked)}
+        />
       </div>
 
       {!elevenLabsCredential ? (

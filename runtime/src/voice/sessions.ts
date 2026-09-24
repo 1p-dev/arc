@@ -55,6 +55,16 @@ export type VoiceSessionRecord = {
   ttsInstructions?: string;
   ttsSpeed?: number;
   ttsCredentialId?: string;
+  /**
+   * Fast voice: the call runs wholly on OpenAI Realtime. Decided by the
+   * gateway from the agent's setting when the call is prepared, and kept on
+   * reconnect, so the voice-bot reads it from here rather than the browser.
+   */
+  realtimeMode?: boolean;
+  realtimeModel?: string;
+  realtimeVoice?: string;
+  /** The Realtime session's instructions. Tunnel-only: never returned to the browser. */
+  realtimeInstructions?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -75,6 +85,10 @@ export type VoiceSessionStartInput = {
   ttsInstructions?: string;
   ttsSpeed?: number;
   ttsCredentialId?: string;
+  realtimeMode?: boolean;
+  realtimeModel?: string;
+  realtimeVoice?: string;
+  realtimeInstructions?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -310,8 +324,33 @@ function buildRecord(
     ttsInstructions: cleanString(input.ttsInstructions) ?? existing?.ttsInstructions,
     ttsSpeed: input.ttsSpeed ?? existing?.ttsSpeed,
     ttsCredentialId: cleanString(input.ttsCredentialId) ?? existing?.ttsCredentialId,
+    // The voice-bot's own start (a reconnect over the tunnel) carries none of
+    // these, so the mode the gateway decided survives it.
+    ...realtimeFields(input, existing),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
   };
+}
+
+function realtimeFields(
+  input: VoiceSessionStartInput,
+  existing: VoiceSessionRecord | undefined,
+): Pick<VoiceSessionRecord, "realtimeMode" | "realtimeModel" | "realtimeVoice" | "realtimeInstructions"> {
+  const realtimeMode = input.realtimeMode ?? existing?.realtimeMode;
+  if (realtimeMode !== true) {
+    return {};
+  }
+  return {
+    realtimeMode,
+    realtimeModel: cleanString(input.realtimeModel) ?? existing?.realtimeModel,
+    realtimeVoice: cleanString(input.realtimeVoice) ?? existing?.realtimeVoice,
+    realtimeInstructions: cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions,
+  };
+}
+
+/** A voice session as the browser may see it: without the Realtime instructions, which carry the operator's notes. */
+export function browserVoiceSession(session: VoiceSessionRecord): VoiceSessionRecord {
+  const { realtimeInstructions: _instructions, ...rest } = session;
+  return rest;
 }
 
 function storeVoiceSession(record: VoiceSessionRecord, previousCallId?: string): VoiceSessionRecord {

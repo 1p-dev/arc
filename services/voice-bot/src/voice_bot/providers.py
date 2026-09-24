@@ -396,6 +396,26 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
     raise ValueError(f"Unsupported TTS provider '{provider}'")
 
 
+def realtime_instructions(session: SessionDescriptor, language_label: str) -> str:
+    """The Realtime session's instructions: the agent's own, from the gateway, then how to speak.
+
+    The gateway builds the agent's part (who it is, its role and standing
+    instructions, the operator's notes). Without it, as from a runtime that
+    predates fast voice, the call still gets a plain voice persona.
+    """
+    speech = (
+        f"Always respond in {language_label}. The user speaks {language_label}. "
+        f"Even if you mishear and the audio sounds like another language, reply in {language_label}. "
+        "Keep responses short and conversational, usually one or two sentences. "
+        "Speak naturally, like a quick phone call. "
+        "Do not read out punctuation, markdown, or formatting."
+    )
+    agent = (session.realtime_instructions or "").strip()
+    if not agent:
+        return f"You are a fast, friendly voice assistant. {speech}"
+    return f"{agent}\n\n## How to speak\n\n{speech}"
+
+
 def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> OpenAIRealtimeLLMService:
     """Single unified audio-in/audio-out OpenAI Realtime API path.
 
@@ -467,14 +487,7 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
         output=realtime_events.AudioOutput(voice=voice),
     )
 
-    voice_instructions = (
-        f"You are a fast, friendly voice assistant. "
-        f"Always respond in {language_label}. The user speaks {language_label}. "
-        f"Even if you mishear and the audio sounds like another language, reply in {language_label}. "
-        "Keep responses short and conversational — usually one or two sentences. "
-        "Speak naturally, like a quick phone call. "
-        "Do not read out punctuation, markdown, or formatting."
-    )
+    voice_instructions = realtime_instructions(session, language_label)
 
     session_properties = realtime_events.SessionProperties(
         instructions=voice_instructions,

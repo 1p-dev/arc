@@ -53,7 +53,13 @@ from pipecat.transports.websocket.fastapi import (
 
 from voice_bot.chat.easy import build_llm_service
 from voice_bot.config import AppConfig
-from voice_bot.control.easy import EasyControlError, end_voice_session, start_voice_session, update_voice_config
+from voice_bot.control.easy import (
+    EasyControlError,
+    end_voice_session,
+    record_voice_transcript,
+    start_voice_session,
+    update_voice_config,
+)
 from voice_bot.failures import (
     VOICE_TERMINAL_CLOSE_CODE,
     VoiceFailure,
@@ -70,6 +76,11 @@ from voice_bot.turn_admission import (
     AssistantAudioActivityProcessor,
     AssistantTurnActivity,
     TranscriptAdmissionProcessor,
+)
+from voice_bot.realtime_transcript import (
+    RealtimeCallerTranscriptTap,
+    RealtimeReplyTranscriptTap,
+    RealtimeTranscriptRecorder,
 )
 from voice_bot.speech_models import openai_realtime_model
 from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_easy_target
@@ -2063,6 +2074,17 @@ async def _run_realtime_session(
         send_error=_send_provider_failure,
     )
 
+    # The chat keeps the call's words: nothing else writes them, since the
+    # agent never runs on a fast-voice call (#821).
+    async def _send_transcript_line(role: str, text: str, seq: int) -> None:
+        await record_voice_transcript(session, role=role, text=text, seq=seq)
+
+    transcript = RealtimeTranscriptRecorder(_send_transcript_line)
+    transcript_taps = (
+        [RealtimeCallerTranscriptTap(transcript)],
+        [RealtimeReplyTranscriptTap(transcript)],
+    ) if is_easy_target(config.chat.target) and session.gateway_id else ([], [])
+
     pipeline = Pipeline(
         [
             transport.input(),
@@ -2070,7 +2092,9 @@ async def _run_realtime_session(
             # sit before the service rather than after it.
             upstream_error_handler,
             startup_tts,
+            *transcript_taps[0],
             realtime_llm,
+            *transcript_taps[1],
             downstream_error_handler,
             transport.output(),
         ]
@@ -2124,6 +2148,8 @@ async def _run_realtime_session(
             type(exc).__name__,
         )
         raise
+    finally:
+        await transcript.close()
 
 
 def _consume_gateway_end_task(task: asyncio.Task) -> None:
