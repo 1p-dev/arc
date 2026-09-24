@@ -1,3 +1,4 @@
+import { uncuratedFamilyEffortDefault } from "easy/plugin-sdk/curated-models";
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import {
   createAnthropicToolsCacheWrapper,
@@ -6,7 +7,6 @@ import {
 } from "easy/plugin-sdk/provider-stream";
 
 const PROVIDER_ID = "amazon-bedrock";
-const CLAUDE_46_MODEL_RE = /claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i;
 
 export default definePluginEntry({
   id: PROVIDER_ID,
@@ -22,7 +22,10 @@ export default definePluginEntry({
         isAnthropicBedrockModel(modelId)
           ? createAnthropicToolsCacheWrapper(streamFn)
           : createBedrockNoCacheWrapper(streamFn),
-      resolveDefaultThinkingLevel: ({ modelId }) => (CLAUDE_46_MODEL_RE.test(modelId.trim()) ? "adaptive" : undefined),
+      // Bedrock stays on live discovery: its region-prefixed ids are ones no
+      // catalogue row names, so a model's default comes from its family, and
+      // the one owner of the family rules is the catalogue module.
+      resolveDefaultThinkingLevel: ({ modelId }) => uncuratedFamilyEffortDefault(PROVIDER_ID, modelId),
     });
   },
 });
