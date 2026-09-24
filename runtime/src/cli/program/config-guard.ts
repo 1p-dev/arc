@@ -38,6 +38,8 @@ export async function ensureConfigReady(params: {
   runtime: RuntimeEnv;
   commandPath?: string[];
   suppressDoctorStdout?: boolean;
+  /** Print the preflight's panels on stderr: the command's stdout is a protocol (`acp`, #780). */
+  doctorStdoutToStderr?: boolean;
 }): Promise<void> {
   const commandPath = params.commandPath ?? [];
   let preflightSnapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>> | null = null;
@@ -50,7 +52,17 @@ export async function ensureConfigReady(params: {
         migrateLegacyConfig: false,
         invalidConfigNote: false,
       });
-    if (!params.suppressDoctorStdout) {
+    if (params.doctorStdoutToStderr && !params.suppressDoctorStdout) {
+      // The panels are clack notes, which write to process.stdout; while the
+      // preflight runs, that is stderr.
+      const originalStdoutWrite = process.stdout.write.bind(process.stdout);
+      process.stdout.write = process.stderr.write.bind(process.stderr);
+      try {
+        preflightSnapshot = (await runDoctorConfigPreflight()).snapshot;
+      } finally {
+        process.stdout.write = originalStdoutWrite;
+      }
+    } else if (!params.suppressDoctorStdout) {
       preflightSnapshot = (await runDoctorConfigPreflight()).snapshot;
     } else {
       const originalStdoutWrite = process.stdout.write.bind(process.stdout);

@@ -2,10 +2,12 @@ import type { Command } from "commander";
 import { hasFlag } from "../argv.js";
 
 const jsonModeSymbol = Symbol("openclaw.cli.jsonMode");
+const stdoutProtocolSymbol = Symbol("easy.cli.stdoutProtocol");
 
 type JsonMode = "output" | "parse-only";
 type JsonModeCommand = Command & {
   [jsonModeSymbol]?: JsonMode;
+  [stdoutProtocolSymbol]?: true;
 };
 
 function commandDefinesJsonOption(command: Command): boolean {
@@ -52,4 +54,19 @@ export function getCommandJsonMode(command: Command, argv: string[] = process.ar
 
 export function isCommandJsonOutputMode(command: Command, argv: string[] = process.argv): boolean {
   return getCommandJsonMode(command, argv) === "output";
+}
+
+/**
+ * Declare that a command's stdout is a wire protocol (the ACP bridge speaks
+ * JSON-RPC there, one frame per line), so everything else the CLI would print
+ * on it -- banner, startup panels, logs -- goes to stderr. It marks the command
+ * itself, not its subcommands: `acp client` is interactive and keeps stdout.
+ */
+export function setCommandStdoutProtocol(command: Command): Command {
+  (command as JsonModeCommand)[stdoutProtocolSymbol] = true;
+  return command;
+}
+
+export function isCommandStdoutProtocol(command: Command): boolean {
+  return (command as JsonModeCommand)[stdoutProtocolSymbol] === true;
 }

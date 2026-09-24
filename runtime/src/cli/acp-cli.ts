@@ -7,6 +7,7 @@ import { defaultRuntime } from "../runtime.js";
 import { formatDocsLink } from "../terminal/links.js";
 import { theme } from "../terminal/theme.js";
 import { inheritOptionFromParent } from "./command-options.js";
+import { setCommandStdoutProtocol } from "./program/json-mode.js";
 
 function resolveSecretOption(params: {
   direct?: string;
@@ -34,6 +35,8 @@ function warnSecretCliFlag(flag: "--token" | "--password") {
 
 export function registerAcpCli(program: Command) {
   const acp = program.command("acp").description("Run an ACP bridge backed by the Gateway");
+  // stdout carries the ACP frames and nothing else (#780).
+  setCommandStdoutProtocol(acp);
 
   acp
     .option("--url <url>", "Gateway WebSocket URL (defaults to gateway.remote.url when configured)")

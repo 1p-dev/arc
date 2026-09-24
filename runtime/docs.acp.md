@@ -188,6 +188,7 @@ Runtime streaming events are translated into ACP `message` and `tool_call` updat
 
 - ACP sessions are stored in memory for the bridge process lifetime.
 - Runtime session state is persisted by the Runtime itself.
+- stdout carries ACP frames and nothing else. The CLI banner is not printed, and the startup config panels (config warnings, channel accounts) and all logs go to stderr.
 - `--verbose` logs ACP/Gateway bridge events to stderr (never stdout).
 - ACP runs can be canceled and the active run id is tracked per session.
 
