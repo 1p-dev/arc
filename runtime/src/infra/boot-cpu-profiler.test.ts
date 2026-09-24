@@ -82,6 +82,20 @@ function easyBootLoopAttributionProbeSpin(durationMs: number, until = Date.now()
   return accumulator;
 }
 
+/**
+ * Whether a report line names the probe. The name is the proof the sampler saw
+ * the probe's stack, but the recursion above does not always keep its frame:
+ * on CI run 36019580720 (#817) V8 charged the probe's samples to the arrow that
+ * called it, reported as `(anonymous) src/infra/boot-cpu-profiler.test.ts:534`,
+ * while the same commit named the probe locally and on earlier runs. An
+ * anonymous frame in THIS file is the same proof: nothing else in it holds the
+ * loop for a second. Any other frame, or a line naming no frame, still fails.
+ */
+const PROBE_FRAME = /easyBootLoopAttributionProbeSpin|\(anonymous\) src\/infra\/boot-cpu-profiler\.test\.ts:\d+/;
+function namesTheProbe(line: string | undefined): boolean {
+  return line !== undefined && PROBE_FRAME.test(line);
+}
+
 const warnings: string[] = [];
 const infos: string[] = [];
 const log = {
@@ -467,8 +481,30 @@ describe("the boot profiler", () => {
 
     const named = warnings.find((line) => line.startsWith("[event-loop] boot cpu block #1:"));
     expect(named).toBeDefined();
-    expect(named).toContain("easyBootLoopAttributionProbeSpin");
+    expect(namesTheProbe(named)).toBe(true);
     expect(named).toContain("src/infra/boot-cpu-profiler.test.ts");
+  });
+
+  it("reads a probe frame V8 charged to its calling arrow as the probe, and nothing else (#817)", () => {
+    expect(
+      namesTheProbe(
+        "[event-loop] boot cpu block #1: blocked 1302ms, ended at +3.1s -- (anonymous) src/infra/boot-cpu-profiler.test.ts:534 1251ms",
+      ),
+    ).toBe(true);
+    expect(
+      namesTheProbe(
+        "[event-loop] boot cpu block #1: blocked 1302ms, ended at +3.1s -- easyBootLoopAttributionProbeSpin src/infra/boot-cpu-profiler.test.ts:70 1251ms",
+      ),
+    ).toBe(true);
+    expect(
+      namesTheProbe(
+        "[event-loop] boot cpu block #1: blocked 1302ms, ended at +3.1s -- (anonymous) src/infra/other.ts:534 1251ms",
+      ),
+    ).toBe(false);
+    expect(
+      namesTheProbe("[event-loop] boot cpu block #1: blocked 1302ms, ended at +3.1s -- (garbage collector) 1251ms"),
+    ).toBe(false);
+    expect(namesTheProbe(undefined)).toBe(false);
   });
 
   it("reports the whole boot window as well as the blocks in it", () => {
@@ -480,7 +516,7 @@ describe("the boot profiler", () => {
     closeBootCpuWindow("test");
 
     const whole = warnings.find((line) => line.startsWith("[event-loop] boot cpu, whole window"));
-    expect(whole).toContain("easyBootLoopAttributionProbeSpin");
+    expect(namesTheProbe(whole)).toBe(true);
   });
 });
 
@@ -515,7 +551,7 @@ describe("the lag monitor's boot lines", () => {
 
     const named = warnings.find((line) => line.startsWith("[event-loop] boot cpu block #1:"));
     expect(named).toBeDefined();
-    expect(named).toContain("easyBootLoopAttributionProbeSpin");
+    expect(namesTheProbe(named)).toBe(true);
     expect(named).toContain("src/infra/boot-cpu-profiler.test.ts");
   });
 
@@ -643,7 +679,7 @@ describe("the record a boot leaves for the next one", () => {
 
     // The proof it really named them, so `attributed` is not a claim about
     // nothing: the frames are in the log beside the record.
-    expect(warnings.some((line) => line.includes("easyBootLoopAttributionProbeSpin"))).toBe(true);
+    expect(warnings.some((line) => line.startsWith("[event-loop] boot cpu block") && namesTheProbe(line))).toBe(true);
     const written = readBootCpuRecord();
     expect(written?.attributed).toBe(true);
     expect(written?.maxBootBlockMs).toBe(2456);
