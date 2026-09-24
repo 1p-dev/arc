@@ -4,6 +4,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
+import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { steerIntoActiveRun } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
 import {
@@ -933,10 +934,12 @@ export async function runReplyAgent(params: {
         });
       }
 
-      // Inject post-compaction workspace context for the next agent turn
+      // Inject post-compaction workspace context for the next agent turn, its
+      // time in the zone this turn may be told (`operatorTimeZoneForTurn`).
       if (sessionKey) {
         const workspaceDir = process.cwd();
-        readPostCompactionContext(workspaceDir, cfg)
+        const timeZone = operatorTimeZoneForTurn({ agentId: followupRun.run.agentId, sessionKey });
+        readPostCompactionContext(workspaceDir, cfg, undefined, timeZone)
           .then((contextContent) => {
             if (contextContent) {
               enqueueSystemEvent(contextContent, { sessionKey });

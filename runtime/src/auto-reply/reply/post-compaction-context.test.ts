@@ -216,11 +216,11 @@ Never modify memory/YYYY-MM-DD.md destructively.
 `;
     fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), content);
     const cfg = {
-      agents: { defaults: { userTimezone: "America/New_York", timeFormat: "12" } },
+      agents: { defaults: { timeFormat: "12" } },
     } as EasyConfig;
     // 2026-03-03 14:00 UTC = 2026-03-03 09:00 EST
     const nowMs = Date.UTC(2026, 2, 3, 14, 0, 0);
-    const result = await readPostCompactionContext(tmpDir, cfg, nowMs);
+    const result = await readPostCompactionContext(tmpDir, cfg, nowMs, "America/New_York");
     expect(result).not.toBeNull();
     expect(result).toContain("memory/2026-03-03.md");
     expect(result).not.toContain("memory/YYYY-MM-DD.md");
@@ -239,6 +239,45 @@ Read WORKFLOW.md on startup.
     const result = await readPostCompactionContext(tmpDir, undefined, nowMs);
     expect(result).not.toBeNull();
     expect(result).toContain("Current time:");
+  });
+
+  describe("the time and date the refresh gives the model", () => {
+    // The zone the caller passes (Pacific/Auckland), the host's (America/Chicago)
+    // and the retired config zone (America/New_York) all differ, so no case can
+    // pass by printing the wrong one.
+    const previousTz = process.env.TZ;
+    // 2026-03-03T14:00Z: Wed 4 Mar 03:00 in Auckland, Tue 3 Mar 08:00 in Chicago.
+    const nowMs = Date.UTC(2026, 2, 3, 14, 0, 0);
+    const cfg = { agents: { defaults: { userTimezone: "America/New_York", timeFormat: "12" } } } as EasyConfig;
+
+    beforeEach(() => {
+      process.env.TZ = "America/Chicago";
+      fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), "## Session Startup\n\nRead memory/YYYY-MM-DD.md.\n");
+    });
+
+    afterEach(() => {
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    });
+
+    it("is in the zone the caller passes, named, never the host's or the config's", async () => {
+      const result = await readPostCompactionContext(tmpDir, cfg, nowMs, "Pacific/Auckland");
+      expect(result).not.toMatch(/America\/(Chicago|New_York)/);
+      expect(result).toContain("memory/2026-03-04.md");
+      expect(result).toContain(
+        "Current time: Wednesday, March 4th, 2026 \u2014 3:00 AM (Pacific/Auckland) / 2026-03-03 14:00 UTC",
+      );
+    });
+
+    it("is UTC when the caller passes no zone (a sandboxed agent, a chat another instance started)", async () => {
+      const result = await readPostCompactionContext(tmpDir, cfg, nowMs);
+      expect(result).not.toMatch(/America\/(Chicago|New_York)/);
+      expect(result).toContain("memory/2026-03-03.md");
+      expect(result).toContain("Current time: Tuesday, March 3rd, 2026 \u2014 2:00 PM (UTC) / 2026-03-03 14:00 UTC");
+    });
   });
 
   // -------------------------------------------------------------------------

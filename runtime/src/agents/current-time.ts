@@ -144,8 +144,12 @@ export function buildAgentTurnPromptWithTimeContext(params: {
   return [params.requestSystemContext, params.prompt, replySystemContext].filter(Boolean).join("\n\n");
 }
 
-export function resolveCronStyleNow(cfg: TimeConfigLike, nowMs: number): CronStyleNow {
-  const userTimezone = resolveUserTimezone(cfg.agents?.defaults?.userTimezone);
+/**
+ * The `Current time:` line, in `timeZone` when the caller gives one (the
+ * answer of `operatorTimeZoneForTurn`, or UTC where the rule withholds it).
+ */
+export function resolveCronStyleNow(cfg: TimeConfigLike, nowMs: number, timeZone?: string): CronStyleNow {
+  const userTimezone = timeZone ?? resolveUserTimezone(cfg.agents?.defaults?.userTimezone);
   const userTimeFormat = resolveUserTimeFormat(cfg.agents?.defaults?.timeFormat);
   const formattedTime = formatUserTime(new Date(nowMs), userTimezone, userTimeFormat) ?? new Date(nowMs).toISOString();
   const utcTime = new Date(nowMs).toISOString().replace("T", " ").slice(0, 16) + " UTC";

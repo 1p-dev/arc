@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveCronStyleNow } from "../../agents/current-time.js";
-import { resolveUserTimezone } from "../../agents/date-time.js";
 import type { EasyConfig } from "../../config/config.js";
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 
@@ -59,11 +58,17 @@ function formatDateStamp(nowMs: number, timezone: string): string {
  * Returns formatted system event text, or null if no AGENTS.md or no relevant sections.
  * Substitutes YYYY-MM-DD placeholders with the real date so agents read the correct
  * daily memory files instead of guessing based on training cutoff.
+ *
+ * The date and the `Current time:` line are in `timeZone`, which the caller
+ * takes from `operatorTimeZoneForTurn`: the operator's zone for their own
+ * agents, and none, so UTC, for a sandboxed agent and a chat another instance
+ * started. Never the host's.
  */
 export async function readPostCompactionContext(
   workspaceDir: string,
   cfg?: EasyConfig,
   nowMs?: number,
+  timeZone?: string,
 ): Promise<string | null> {
   const agentsPath = path.join(workspaceDir, "AGENTS.md");
 
@@ -115,11 +120,11 @@ export async function readPostCompactionContext(
     const displayNames = foundSectionNames.length > 0 ? foundSectionNames : sectionNames;
 
     const resolvedNowMs = nowMs ?? Date.now();
-    const timezone = resolveUserTimezone(cfg?.agents?.defaults?.userTimezone);
-    const dateStamp = formatDateStamp(resolvedNowMs, timezone);
+    const zone = timeZone ?? "UTC";
+    const dateStamp = formatDateStamp(resolvedNowMs, zone);
     // Always append the real runtime timestamp — AGENTS.md content may itself contain
     // "Current time:" as user-authored text, so we must not gate on that substring.
-    const { timeLine } = resolveCronStyleNow(cfg ?? {}, resolvedNowMs);
+    const { timeLine } = resolveCronStyleNow(cfg ?? {}, resolvedNowMs, zone);
 
     const combined = sections.join("\n\n").replaceAll("YYYY-MM-DD", dateStamp);
     const safeContent =
