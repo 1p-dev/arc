@@ -695,9 +695,8 @@ export function createAgentEventHandler({
     sessionKey?: string;
     terminal: boolean;
     /**
-     * A run the shutdown drain aborted keeps its marker: noteGatewayInterruptedRun
-     * clears it once the interruption notice has landed, and if the process is
-     * gone before that, the next boot reads the marker and resumes the run.
+     * A run the shutdown drain aborted keeps its marker, so the next start
+     * reads it and resumes the run, unless it is more than a day old (#813).
      */
     keepMarker?: boolean;
   }) => {
@@ -1227,6 +1226,8 @@ export function createAgentEventHandler({
             runId: clientRunId,
             interruptedBy: drainCause,
             deliveredChars: chatRunState.deltaLastBroadcastLen.get(clientRunId) ?? 0,
+            // A chat turn is owed its continuation when the runtime comes back.
+            resumeAtNextBoot: true,
           });
         }
       }

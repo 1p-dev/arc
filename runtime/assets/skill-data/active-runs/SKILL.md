@@ -17,11 +17,7 @@ disable-model-invocation: true
 
 ## What's available
 
-- **The in-flight set.** The runtime records every chat run it starts in a small
-  file, `$EASY_STATE_DIR/active-runs.json`, and removes it when the run ends
-  (success, error, or abort). Each entry: `sessionKey`, `runId`, `startedAt`, and
-  the `instanceId` of the runtime process that started it. Each runtime process
-  gets a fresh `instanceId` at boot.
+- **The in-flight set.** The runtime records every chat run it starts in a small file, `$EASY_STATE_DIR/active-runs.json`, and removes it when the run ends (success, error, or abort). A chat turn that a stop cut short keeps its entry, so the next runtime can resume it. Each entry: `sessionKey`, `runId`, `startedAt`, and the `instanceId` of the runtime process that started it. Each runtime start, an in-process restart included, gets a fresh `instanceId`.
 - **`oc_active_runs`** (toolset `sessions`) — read-only view of that set.
   Optional `sessionKey` param to filter to one conversation. Returns the entries
   with `ageMs` plus `distinctInstances`.
@@ -29,13 +25,9 @@ disable-model-invocation: true
   current-process view of genuinely live, stoppable conversations. It groups
   them by project, links to each chat, and has a **Stop agent** control that
   preserves the conversation and partial reply.
-- **The lazy restart notice.** When a session gets its next run, the runtime
-  checks the set for a leftover entry on that session from an older `instanceId`.
-  That can only mean the previous run died with its process — a restart
-  interrupted it mid-response. The runtime then writes a `gateway-restart`
-  system entry into the transcript (the operator sees it as an in-line notice)
-  and clears the stale entry. There is no boot-time scan; detection happens on
-  the session's next turn.
+- **Stop, then resume.** A deploy or a pod roll stops the runtime (SIGTERM), and a restart (SIGUSR1) restarts it. Either way the runtime waits for turns in flight (15 s for a stop, 90 s for a restart), ends the rest, and writes a `gateway-restart` notice into each cut-short chat, marked as a stop or a restart (the operator sees it in-line). The chat's entry stays in the set, stamped with when it was cut short.
+- **The boot scan.** When a runtime starts, it reads the set for entries from an older `instanceId`, and for each such chat it queues one automatic continuation: a second `gateway-restart` notice that starts a turn to finish the interrupted work. So a stop notice followed by a restart notice means the runtime came back and the turn is being resumed. A turn cut short more than 24 hours before the boot is not resumed: its notice says so, and the next message continues the chat. After three consecutive restarts in one recovery chain the continuation tells the agent to stop, and after four the runtime starts no turn; the next message continues the chat.
+- **The lazy fallback.** If the boot scan could not hand an entry over, the session's next run writes the notice and clears the entry instead.
 
 ## A reply that stops moving
 
@@ -44,9 +36,7 @@ disable-model-invocation: true
 
 ## How to read the output
 
-- `distinctInstances > 1` — the runtime restarted while runs were in flight.
-  Entries with the older instanceId are abandoned; each will surface its
-  restart notice when its session is next used.
+- `distinctInstances > 1` — the runtime restarted while runs were in flight. The boot scan normally resumes older-instance entries and removes them, so one that remains is a continuation the boot could not hand over; its notice surfaces when its session is next used.
 - An entry whose `ageMs` is far beyond a normal turn (minutes for a chat that
   answers in seconds) — the run is stuck or its end event was lost. Cross-check
   with `oc_sessions_history` on that sessionKey before concluding.
@@ -64,6 +54,4 @@ disable-model-invocation: true
 
 ## Talking to the operator
 
-Plain language: "the system restarted while it was writing that reply — the
-answer was lost, but your message history is intact; just ask again." Never
-narrate instanceIds, JSON files, or run plumbing.
+Plain language: "the system restarted while it was writing that reply; your message history is intact and it picked the work up again when it came back." If no restart notice followed the stop notice, it has not come back yet, or could not resume: "just ask again." Never narrate instanceIds, JSON files, or run plumbing.

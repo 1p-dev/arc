@@ -6,7 +6,8 @@
  * tells the user why. This is the cheap, definitive way to surface that as an
  * in-line `gateway-restart` system entry:
  *
- *   - Each runtime process gets a fresh restart GUID at boot.
+ *   - Each runtime start gets a fresh restart GUID, an in-process restart
+ *     included.
  *   - On run start we record {sessionKey, runId, instanceId} in a tiny file;
  *     on run end/error we remove it.
  *   - At boot, stale sessions are handed to the runtime-owned durable session
@@ -63,14 +64,23 @@ const GATEWAY_RESTART_RUN_SUFFIX = ":gateway-restart";
  */
 const RESTART_LOOP_WARNING_AT = 3;
 
-/** Per-process id, generated once at boot. Entries with a different id are stale. */
-const CURRENT_INSTANCE_ID = randomUUID();
+/**
+ * A turn interrupted longer ago than this is not resumed at boot (#813,
+ * operator ruling): after a day the conversation has moved on in the user's
+ * head, and the next message continues it instead.
+ */
+const RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** This runtime start's id. Entries with a different id are stale. */
+let currentInstanceId = randomUUID();
 
 type ActiveRun = {
   sessionKey: string;
   runId: string;
   instanceId: string;
   startedAt: number;
+  /** When a stop or restart cut the run short, stamped by the drain. */
+  interruptedAt?: number;
   runAuthority?: SessionInputRunAuthority;
   recovery?: "gateway-restart";
   recoveryRootRunId?: string;
@@ -99,6 +109,25 @@ const gatewayRunAuthorityRegistrations = new Map<
   { sessionKey: string; runAuthority: SessionInputRunAuthority }
 >();
 const gatewayRestartOperatorTurnSessions = new Set<string>();
+
+/**
+ * Start a new runtime instance: called at the top of every gateway start.
+ *
+ * A full process restart gets a new id anyway, because this module loads
+ * afresh. An in-process restart (SIGUSR1 under EASY_NO_RESPAWN, which is how
+ * Kubernetes tenants run) did not: the old id made the marker of a turn the
+ * restart cut short look current, so no boot sweep resumed it, and the
+ * process-local state below outlived the restart it was meant to die with, so
+ * an operator message from before the restart superseded the resumed turn
+ * (#813). Nothing outside this module reads the id except as a string in
+ * `active-runs.json`.
+ */
+export function beginGatewayInstance(): void {
+  currentInstanceId = randomUUID();
+  gatewayRestartRecoveryRuns.clear();
+  gatewayRunAuthorityRegistrations.clear();
+  gatewayRestartOperatorTurnSessions.clear();
+}
 
 export type InterruptedRunRecoverySummary = {
   found: number;
@@ -135,6 +164,7 @@ function isStoredActiveRun(value: unknown): value is StoredActiveRun {
     typeof r.instanceId === "string" &&
     typeof r.startedAt === "number" &&
     Number.isFinite(r.startedAt) &&
+    (r.interruptedAt === undefined || (typeof r.interruptedAt === "number" && Number.isFinite(r.interruptedAt))) &&
     (r.recovery === undefined || r.recovery === "gateway-restart") &&
     (r.recoveryRootRunId === undefined ||
       (typeof r.recoveryRootRunId === "string" && r.recoveryRootRunId.length > 0)) &&
@@ -154,6 +184,7 @@ function normalizeActiveRun(value: unknown): ActiveRun | undefined {
     runId: value.runId,
     instanceId: value.instanceId,
     startedAt: value.startedAt,
+    ...(value.interruptedAt !== undefined ? { interruptedAt: value.interruptedAt } : {}),
     ...(value.runAuthority === "owner" ? { runAuthority: value.runAuthority } : {}),
     ...(value.recovery ? { recovery: value.recovery } : {}),
     ...(value.recoveryRootRunId ? { recoveryRootRunId: value.recoveryRootRunId } : {}),
@@ -179,6 +210,16 @@ function gatewayRestartRecoveryMetadata(run: ActiveRun): GatewayRestartChainMeta
 
 function gatewayRestartIdempotencyKey(rootRunId: string, restartId: string): string {
   return `${rootRunId}${GATEWAY_RESTART_RUN_SUFFIX}:${restartId}`;
+}
+
+/**
+ * The key of an interruption notice whose turn the next start will resume. It
+ * must differ from the continuation's own key: a system-entry turn whose key is
+ * already in the transcript is a duplicate, and a duplicate never calls the
+ * model.
+ */
+function gatewayInterruptionNoticeIdempotencyKey(runId: string, restartId: string): string {
+  return `${runId}:gateway-interruption:${restartId}`;
 }
 
 function newestRun(runs: ActiveRun[]): ActiveRun {
@@ -286,7 +327,7 @@ export function countActiveAgentsForInstance(
 
 /** Number of distinct agents with an in-flight run in this runtime process. */
 export function getActiveAgentRunCount(): number {
-  return countActiveAgentsForInstance(readActiveRuns(), CURRENT_INSTANCE_ID);
+  return countActiveAgentsForInstance(readActiveRuns(), currentInstanceId);
 }
 
 function writeActiveRuns(runs: ActiveRun[]): void {
@@ -302,7 +343,20 @@ function writeActiveRuns(runs: ActiveRun[]): void {
 }
 
 /** One canonical model-facing input for both automatic and lazy recovery. */
-function buildGatewayRestartText(restartCount: number, interruptedBy?: GatewayInterruptionCause): string {
+function buildGatewayRestartText(
+  restartCount: number,
+  interruptedBy?: GatewayInterruptionCause,
+  resumeExpired?: boolean,
+): string {
+  if (resumeExpired) {
+    return (
+      "This conversation was cut short mid-response, and the instance did not come back until " +
+      "more than 24 hours later, so the runtime did not resume it automatically. Do NOT resume " +
+      "the unfinished work on your own: wait for the user's next instruction. Before acting on " +
+      "it, verify the state of any files, tool calls, or external actions that may have been " +
+      "interrupted part-way."
+    );
+  }
   // A deliberate stop is not a recovery: nothing is resuming this turn until
   // the instance is running again, so telling the model to "resume from where
   // it left off" would have it act on a continuation that never comes (#546).
@@ -313,8 +367,9 @@ function buildGatewayRestartText(restartCount: number, interruptedBy?: GatewayIn
       "unfinished work continued: before acting, review the message before this notice and " +
       "verify the state of any files, tool calls, or external actions that may have been " +
       "interrupted part-way. Anything already sent to the user is in the conversation above " +
-      "-- do not repeat it verbatim. Wait for the user's next instruction rather than " +
-      "resuming automatically."
+      "-- do not repeat it verbatim. Do not resume on the strength of this notice alone: if a " +
+      "restart notice follows it, the instance is running again and you continue as that " +
+      "notice says; otherwise wait for the user's next instruction."
     );
   }
   if (restartCount >= RESTART_LOOP_WARNING_AT) {
@@ -370,6 +425,11 @@ export type GatewayInterruptionFacts = {
    */
   recoveryStopped?: boolean;
   /**
+   * Boot recovery found the turn interrupted more than a day earlier and
+   * started no turn (#813). The UI says it was not resumed.
+   */
+  resumeExpired?: boolean;
+  /**
    * Characters of the answer the caller already RECEIVED, not the count
    * generated: the point is what the user can already see, so the agent does
    * not repeat it verbatim on the next turn.
@@ -382,7 +442,9 @@ export type GatewayInterruptionFacts = {
  * sweep and the abort path that knows a stop cut a turn short -- and they must
  * produce the same shape under the same idempotency key, so a marker surviving
  * a crash dedupes against an entry already written instead of carding the
- * session twice (the drift {9a2} named on #524/#529).
+ * session twice (the drift {9a2} named on #524/#529). The one exception is a
+ * stop notice whose turn the next boot resumes: see
+ * {@link noteGatewayInterruptedRun}.
  */
 export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): {
   idempotencyKey: string;
@@ -398,7 +460,7 @@ export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): 
       severity: "warn",
       // Model-facing recovery guidance. The UI deliberately replaces this with
       // concise operator copy in the typed gateway-restart notice card.
-      text: buildGatewayRestartText(facts.restartCount, facts.interruptedBy),
+      text: buildGatewayRestartText(facts.restartCount, facts.interruptedBy, facts.resumeExpired),
       rollupKey: "gateway-restart",
       data: {
         runId: facts.runId,
@@ -408,15 +470,27 @@ export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): 
         rootRunId: facts.rootRunId,
         ...(facts.interruptedBy ? { interruptedBy: facts.interruptedBy } : {}),
         ...(facts.recoveryStopped ? { recoveryStopped: true } : {}),
+        ...(facts.resumeExpired ? { resumeExpired: true } : {}),
         ...(facts.deliveredChars !== undefined ? { deliveredChars: facts.deliveredChars } : {}),
       },
     },
   };
 }
 
+/**
+ * When the run was cut short. The drain stamps it; a crash leaves only the
+ * run's start, which is earlier, so an age measured from it errs towards not
+ * resuming.
+ */
+function markerInterruptedAt(marker: ActiveRun): number {
+  return marker.interruptedAt ?? marker.startedAt;
+}
+
+type GatewayRestartEntryOptions = { recoveryStopped?: boolean; resumeExpired?: boolean };
+
 function buildGatewayRestartInput(
   marker: ActiveRun,
-  options?: { recoveryStopped?: boolean },
+  options?: GatewayRestartEntryOptions,
 ): {
   idempotencyKey: string;
   input: SessionSystemInput;
@@ -425,18 +499,19 @@ function buildGatewayRestartInput(
   const previousRecovery = gatewayRestartRecoveryMetadata(marker);
   return buildGatewayInterruptionInput({
     runId: marker.runId,
-    interruptedAt: marker.startedAt,
+    interruptedAt: markerInterruptedAt(marker),
     restartId: marker.instanceId,
     restartCount: previousRecovery.restartCount + 1,
     rootRunId: previousRecovery.rootRunId,
     ...(options?.recoveryStopped ? { recoveryStopped: true } : {}),
+    ...(options?.resumeExpired ? { resumeExpired: true } : {}),
   });
 }
 
 function buildGatewayRestartEntry(
   sessionKey: string,
   marker: ActiveRun,
-  options?: { recoveryStopped?: boolean },
+  options?: GatewayRestartEntryOptions,
 ): AppendSystemEntryParams {
   const recovery = buildGatewayRestartInput(marker, options);
   return {
@@ -456,12 +531,19 @@ function buildGatewayRestartEntry(
  * The boot sweep cannot serve this case: a `systemctl stop` may never boot
  * again, so an interruption with no next boot would go unrecorded, and
  * `deliveredChars` is unknowable from a stale marker anyway. Both triggers
- * build through {@link buildGatewayInterruptionInput} under the same
- * idempotency key, so a marker that survives and is swept later dedupes
- * against this entry rather than carding the session twice.
+ * build through {@link buildGatewayInterruptionInput}. For a caller that will
+ * not be resumed they share one idempotency key, so a marker that survives and
+ * is swept later dedupes against this entry rather than carding the session
+ * twice; a turn the next start resumes gets its own key, below.
  *
  * Best-effort by construction: the caller has already been answered, and a
  * transcript write must never turn a served response into a failure.
+ *
+ * `resumeAtNextBoot` is for a chat turn, which the runtime owes a continuation
+ * when it comes back: the marker stays, stamped with the time of the
+ * interruption, and the next start's boot sweep resumes the turn. Every start
+ * has a new instance id, an in-process restart included
+ * ({@link beginGatewayInstance}), so the sweep always sees the marker as stale.
  */
 export function noteGatewayInterruptedRun(params: {
   sessionKey: string;
@@ -469,12 +551,23 @@ export function noteGatewayInterruptedRun(params: {
   interruptedBy: GatewayInterruptionCause;
   deliveredChars: number;
   interruptedAt?: number;
+  resumeAtNextBoot?: boolean;
 }): void {
+  // The notice records what happened; the marker is what brings the turn back.
+  // mai, 2026-09-24: every deploy is a SIGTERM, so the drain read it as a stop,
+  // aborted the chat's turn after its 15 s wait and wrote this notice within
+  // milliseconds. Clearing the marker there left the boot 18 s later nothing to
+  // resume, on every stop since the stop learned to wait (#813).
+  const resumeAtNextBoot = params.resumeAtNextBoot === true;
+  const interruptedAt = params.interruptedAt ?? Date.now();
+  if (resumeAtNextBoot) {
+    stampRunInterrupted({ runId: params.runId, interruptedAt });
+  }
   try {
     const built = buildGatewayInterruptionInput({
       runId: params.runId,
-      interruptedAt: params.interruptedAt ?? Date.now(),
-      restartId: CURRENT_INSTANCE_ID,
+      interruptedAt,
+      restartId: currentInstanceId,
       // Not a resumed run: this turn is the root of its own chain, and the
       // rootRunId must be present or the idempotency key collapses to one
       // shared by every session the same stop interrupted.
@@ -491,18 +584,20 @@ export function noteGatewayInterruptedRun(params: {
         ...(built.input.severity ? { severity: built.input.severity } : {}),
         ...(built.input.rollupKey ? { rollupKey: built.input.rollupKey } : {}),
         ...(built.input.data ? { data: built.input.data } : {}),
-        idempotencyKey: built.idempotencyKey,
+        idempotencyKey: resumeAtNextBoot
+          ? gatewayInterruptionNoticeIdempotencyKey(params.runId, currentInstanceId)
+          : built.idempotencyKey,
       },
       mode: "after-active-run",
       allowWhileDraining: true,
       // The marker outlives the run on purpose. This notice is queued on the
-      // very lane the shutdown is draining, and on a pod roll the process is
-      // gone before it runs (ai.host.example.com, 2026-09-10: a helper aborted at
+      // very lane the shutdown is draining, and on a pod roll the process can
+      // be gone before it runs (ai.host.example.com, 2026-09-10: a helper aborted at
       // 19:43:47Z, no notice in its transcript, no marker at the next boot,
-      // and it never resumed). Clearing the marker here, once the notice is
-      // in the transcript, means the next boot finds the marker in every
-      // other case and queues the continuation durably instead.
-      onSurfaced: () => markRunEnded({ runId: params.runId }),
+      // and it never resumed). A turn the next start resumes keeps its marker
+      // even once the notice lands; any other caller's marker is cleared then,
+      // because nothing will resume it.
+      ...(resumeAtNextBoot ? {} : { onSurfaced: () => markRunEnded({ runId: params.runId }) }),
     });
   } catch (error) {
     logRestartNoticeFailure(params.sessionKey, error instanceof Error ? error.message : String(error));
@@ -579,7 +674,7 @@ function detectInterruptedRun(
   sessionKey: string,
   mode: "before-dispatch" | "after-active-run",
 ): ActiveRun[] {
-  const stale = runs.filter((r) => r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID);
+  const stale = runs.filter((r) => r.sessionKey === sessionKey && r.instanceId !== currentInstanceId);
   if (stale.length === 0) {
     return runs;
   }
@@ -589,7 +684,7 @@ function detectInterruptedRun(
     marker,
     mode,
   });
-  return runs.filter((r) => !(r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID));
+  return runs.filter((r) => !(r.sessionKey === sessionKey && r.instanceId !== currentInstanceId));
 }
 
 /**
@@ -696,7 +791,7 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
   const runs = readActiveRuns();
   const staleBySession = new Map<string, ActiveRun[]>();
   for (const run of runs) {
-    if (run.instanceId === CURRENT_INSTANCE_ID) {
+    if (run.instanceId === currentInstanceId) {
       continue;
     }
     const sessionRuns = staleBySession.get(run.sessionKey) ?? [];
@@ -733,17 +828,14 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
     }
     const marker = newestRun(sessionRuns);
     const chain = gatewayRestartRecoveryMetadata(marker);
-    if (chain.restartCount + 1 > RESTART_LOOP_WARNING_AT) {
-      // The model already had its count-3 turn telling it to stop, and the
-      // gateway died under that turn too. Resuming again would hand boot back
-      // to whatever keeps killing it, so record the interruption and start
-      // nothing. Nothing is lost: the transcript is untouched and the next
-      // message continues from the notice. Written before-dispatch because
-      // nothing holds the transcript at boot; the marker stays for the next
-      // boot if the notice does not land.
+    // Both stops below record the interruption and start nothing. Nothing is
+    // lost: the transcript is untouched and the next message continues from
+    // the notice. Written before-dispatch because nothing holds the transcript
+    // at boot; the marker stays for the next boot if the notice does not land.
+    const settleWithoutResuming = (options: GatewayRestartEntryOptions, logLine: string): void => {
       let surfaced = false;
       surfaceGatewayRestartEntry({
-        entry: buildGatewayRestartEntry(sessionKey, marker, { recoveryStopped: true }),
+        entry: buildGatewayRestartEntry(sessionKey, marker, options),
         mode: "before-dispatch",
         onSurfaced: () => {
           surfaced = true;
@@ -751,14 +843,29 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
       });
       if (!surfaced) {
         summary.failed += 1;
-        continue;
+        return;
       }
       settledSessions.add(sessionKey);
       summary.suppressed += 1;
-      log.warn(
+      log.warn(`${logLine}; the notice is in its transcript and the next message continues it`);
+    };
+    const ageMs = Date.now() - markerInterruptedAt(marker);
+    if (ageMs > RESUME_MAX_AGE_MS) {
+      settleWithoutResuming(
+        { resumeExpired: true },
+        `gateway-restart: did not resume ${sessionKey}: it was interrupted ${Math.round(ageMs / 3_600_000)} h ` +
+          "before this boot, past the 24 h limit",
+      );
+      continue;
+    }
+    if (chain.restartCount + 1 > RESTART_LOOP_WARNING_AT) {
+      // The model already had its count-3 turn telling it to stop, and the
+      // gateway died under that turn too. Resuming again would hand boot back
+      // to whatever keeps killing it.
+      settleWithoutResuming(
+        { recoveryStopped: true },
         `gateway-restart: stopped resuming ${sessionKey} automatically after ${chain.restartCount + 1} ` +
-          `consecutive restarts in one recovery chain (root ${chain.rootRunId}); the notice is in its ` +
-          "transcript and the next message continues it",
+          `consecutive restarts in one recovery chain (root ${chain.rootRunId})`,
       );
       continue;
     }
@@ -814,9 +921,7 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
   }
 
   if (settledSessions.size > 0) {
-    writeActiveRuns(
-      runs.filter((run) => run.instanceId === CURRENT_INSTANCE_ID || !settledSessions.has(run.sessionKey)),
-    );
+    writeActiveRuns(runs.filter((run) => run.instanceId === currentInstanceId || !settledSessions.has(run.sessionKey)));
   }
   return summary;
 }
@@ -844,12 +949,12 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
     const isRecovery = recovery !== undefined;
     let runs = readActiveRuns().filter((r) => r.runId !== params.runId);
     runs = isRecovery
-      ? runs.filter((run) => run.sessionKey !== params.sessionKey || run.instanceId === CURRENT_INSTANCE_ID)
+      ? runs.filter((run) => run.sessionKey !== params.sessionKey || run.instanceId === currentInstanceId)
       : detectInterruptedRun(runs, params.sessionKey, "after-active-run");
     runs.push({
       sessionKey: params.sessionKey,
       runId: params.runId,
-      instanceId: CURRENT_INSTANCE_ID,
+      instanceId: currentInstanceId,
       startedAt: Date.now(),
       ...(runAuthority ? { runAuthority } : {}),
       ...(recovery
@@ -879,6 +984,21 @@ export function markRunEnded(params: { runId: string }): void {
     if (next.length !== runs.length) {
       writeActiveRuns(next);
     }
+  } catch {
+    // best-effort
+  }
+}
+
+/** Record on a run's marker when a stop or restart cut it short. */
+function stampRunInterrupted(params: { runId: string; interruptedAt: number }): void {
+  try {
+    const runs = readActiveRuns();
+    if (!runs.some((run) => run.runId === params.runId)) {
+      return;
+    }
+    writeActiveRuns(
+      runs.map((run) => (run.runId === params.runId ? { ...run, interruptedAt: params.interruptedAt } : run)),
+    );
   } catch {
     // best-effort
   }

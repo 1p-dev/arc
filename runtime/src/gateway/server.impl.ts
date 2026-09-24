@@ -123,7 +123,7 @@ import { syncManagedGroqCredential } from "../vault/managed-infrastructure-crede
 import { registerVaultMigrationEntryPointsFromBoot } from "../vault/migration/register.js";
 import { getVaultService } from "../vault/runtime.js";
 import { runSetupWizard } from "../wizard/setup.js";
-import { recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
+import { beginGatewayInstance, recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
 import { listActiveSessionRuns } from "./active-session-runs.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
@@ -477,6 +477,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
+
+  // Every start is a new runtime instance for restart recovery, an in-process
+  // restart included, so the boot sweep below resumes the turns the restart cut
+  // short (#813). First, before anything can start a run.
+  beginGatewayInstance();
 
   // Inbound direct routing gains legacy DM continuity only inside the runtime:
   // the probe reads the session store, which unit tests and CLI paths must not.

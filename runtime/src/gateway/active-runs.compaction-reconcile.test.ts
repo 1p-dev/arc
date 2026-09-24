@@ -71,7 +71,7 @@ function readStatusRows(): StatusRow[] {
 function seedStaleRun(sessionKey = SESSION_KEY): void {
   fs.writeFileSync(
     path.join(stateDir, "active-runs.json"),
-    JSON.stringify([{ sessionKey, runId: "interrupted-run", instanceId: "previous-gateway", startedAt: 123 }]),
+    JSON.stringify([{ sessionKey, runId: "interrupted-run", instanceId: "previous-gateway", startedAt: Date.now() }]),
   );
 }
 
