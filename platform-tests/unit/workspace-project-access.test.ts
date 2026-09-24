@@ -313,7 +313,7 @@ describe("Workspace project access", () => {
         ),
       ).toMatchObject({
         error: "workspace_write_file_failed",
-        message: expect.stringMatching(/^workspace_(in_another_project|owned_by_another_agent)\b/),
+        message: expect.stringMatching(/^workspace_(in_another_project|owned_by_another_agent|holds_memory_spaces)\b/),
       });
     }
     await expect(
@@ -579,7 +579,7 @@ describe("Workspace project access", () => {
       "workspace_owned_by_another_agent",
     );
     await expect(requireWorkspaceAccess(memoryWorkspace.id, context, "use")).rejects.toThrow(
-      "workspace_in_another_project",
+      "workspace_holds_memory_spaces",
     );
   });
 
@@ -1200,6 +1200,58 @@ describe("Workspace refusal messages", () => {
     );
   });
 
+  /**
+   * #762. A non-main agent in a project with a `manage` connection to a shared
+   * Memory Space was refused "'Memory systems' is linked to no project" while
+   * main wrote the same Space. The access rules give both the same answer: a
+   * write inside the Space's root lands, for main and for a member alike, and a
+   * write that misses the root is refused for both. The refusal used to talk
+   * about project links, which sent the customer to link the container -- a
+   * move the platform refuses. It now names the Space route.
+   */
+  it("names the Memory Space route when a write lands outside every Space root", async () => {
+    const project = createProject({ name: "Code Breaker" });
+    const container = await createWorkspace({ name: "Memory systems", projectIds: [] });
+    const memoryRoot = join(container.localPath, "operations-map");
+    mkdirSync(join(memoryRoot, "memory", "inbox"), { recursive: true });
+    insertSharedMemory({
+      slug: "operations-map",
+      workspacePath: container.localPath,
+      systemRoot: memoryRoot,
+    });
+    setProjectMemoryAccess({ projectId: project.id, memoryId: "operations-map", linkPolicy: "manage" });
+    setProjectLink({ projectId: project.id, entityType: "agent", entityId: "scout", access: "use" });
+
+    for (const agentId of ["main", "scout"]) {
+      const sessionKey = `agent:${agentId}:aa:memory-route`;
+      setSessionProjectId(sessionKey, project.id);
+      const context: WorkspaceCallerContext = { agentId, sessionKey };
+
+      const missed = payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: container.id,
+          path: "memory/inbox/2026-09-24-missed.md",
+          content: "outside every Space root",
+        }),
+      );
+      expect(missed).toMatchObject({ error: "workspace_write_file_failed" });
+      expect(missed.message).toMatch(/^workspace_holds_memory_spaces: 'Memory systems' holds Memory Spaces/u);
+      expect(missed.message).toMatch(/workspaceId and basePath it returns/u);
+      expect(missed.message).not.toMatch(/linked to no project|belongs to project/u);
+
+      expect(
+        payload(
+          await createWorkspaceWriteFileTool(context).execute("call", {
+            workspaceId: container.id,
+            basePath: "operations-map",
+            path: `memory/inbox/2026-09-24-${agentId}.md`,
+            content: "inside the Space root",
+          }),
+        ),
+      ).toMatchObject({ message: `File written: memory/inbox/2026-09-24-${agentId}.md` });
+    }
+  });
+
   it("still reports a Workspace that does not exist as not found", async () => {
     await expect(
       requireWorkspaceAccess("11111111-2222-3333-4444-555555555555", { agentId: "main" }, "use"),
@@ -1269,6 +1321,10 @@ describe("splitting a workspace refusal into its code and its sentence", () => {
       "'Their Files' belongs to project Theirs; this chat is in project Mine",
     ],
     ["protected_system_agent", "Engram's agent workspace is fixed"],
+    [
+      "workspace_holds_memory_spaces",
+      "'Memory systems' holds Memory Spaces, so it is reached through one Space at a time, never as a whole or by linking it to a project. Call save_memory with the Space's target_slug and write with exactly the workspaceId and basePath it returns",
+    ],
     [
       "workspace_not_found_or_inaccessible",
       "'/tmp/x/FLOW.md' is not inside any Workspace",
