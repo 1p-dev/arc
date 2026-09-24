@@ -2,7 +2,13 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { fixtureModel, installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
+import {
+  fixtureCatalogue,
+  fixtureModel,
+  fixtureRemoved,
+  installFixtureCatalogue,
+  realCatalogue,
+} from "../../test/helpers/models.js";
 import { buildPublishedCatalogue } from "./catalogue-format.js";
 import {
   buildCatalogueSnapshot,
@@ -772,6 +778,110 @@ describe("checkAndFixModelRouting", () => {
       const cfg = readConfig();
       expect(cfg.agents.defaults.model.fallbacks).toEqual([ref]);
       expect(cfg.agents.defaults.models).toEqual({ [ref]: { alias: "fixture-spelled", params: { a: 1 } } });
+    });
+  });
+
+  describe("config copies of catalogue rows", () => {
+    // On the fixture: a curated provider's `models` entries are copies an
+    // onboarding flow wrote. An inline row wins resolution, so a copy would
+    // freeze its price and window against every refresh.
+    let restore: (() => void) | undefined;
+    beforeEach(() => {
+      restore = installFixtureCatalogue();
+    });
+    afterEach(() => {
+      restore?.();
+      restore = undefined;
+    });
+    const named = () => fixtureModel("named-flagship");
+    const entry = (id: string) => ({ id, name: `copy of ${id}`, contextWindow: 1, cost: { input: 9 } });
+    const connection = { baseUrl: "https://example.invalid/v1", api: "openai-completions", apiKey: "${EXAMPLE_KEY}" };
+    const supersededKey = () =>
+      Object.keys(
+        fixtureCatalogue().providers.find((provider) => provider.id === named().provider)?.superseded ?? {},
+      )[0] ?? "";
+
+    it("drops every whole entry the catalogue defines, and leaves every other byte as it was", async () => {
+      const { provider, id, row } = named();
+      const removed = fixtureRemoved();
+      const catalogueEntries = [
+        entry(id),
+        entry(row.otherIds?.[0] ?? ""),
+        entry(`${id.toUpperCase()}-20260201`),
+        entry(supersededKey()),
+      ];
+      const input = {
+        agents: { defaults: { model: { primary: named().ref } } },
+        models: {
+          mode: "merge",
+          providers: {
+            [provider]: { ...connection, models: catalogueEntries },
+            [removed.provider]: { ...connection, models: [entry(removed.id)] },
+          },
+        },
+      };
+      writeConfig(input);
+      const logger = makeLogger();
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger, suppressionCheck: () => true });
+      // Every config write stamps its own `meta`; the rest must be the input, byte for byte, minus the copies.
+      const expected = { ...structuredClone(input), meta: readConfig().meta };
+      expected.models.providers[provider].models = [];
+      expected.models.providers[removed.provider].models = [];
+      expect(nodeFs.readFileSync(configPath, "utf-8")).toBe(`${JSON.stringify(expected, null, 2)}\n`);
+      expect(result.edits.every((edit) => edit.action === "drop" && edit.reason === "catalogue-copy")).toBe(true);
+      expect(result.edits).toHaveLength(5);
+      expect(logger.warns).toContain(
+        `[model-routing] ${provider}/${id}: config copy dropped, the catalogue defines it`,
+      );
+    });
+
+    it("never touches a provider the catalogue does not curate", async () => {
+      const input = {
+        models: {
+          providers: { "easy-operator-proxy": { ...connection, models: [entry(named().id), entry("own-model")] } },
+        },
+      };
+      writeConfig(input);
+      const before = nodeFs.readFileSync(configPath, "utf-8");
+      const result = await checkAndFixModelRouting({
+        stateDir: tmpDir,
+        logger: makeLogger(),
+        suppressionCheck: () => true,
+      });
+      expect(result.edits).toEqual([]);
+      expect(nodeFs.readFileSync(configPath, "utf-8")).toBe(before);
+    });
+
+    it("drops an uncurated row its provider refuses at dispatch, and keeps one dispatch would use", async () => {
+      const { provider } = named();
+      writeConfig({
+        models: { providers: { [provider]: { ...connection, models: [entry("refused-row"), entry("own-row")] } } },
+      });
+      const logger = makeLogger();
+      const result = await checkAndFixModelRouting({
+        stateDir: tmpDir,
+        logger,
+        suppressionCheck: ({ id }) => id === "refused-row",
+      });
+      expect(readConfig().models.providers[provider].models.map((model: { id: string }) => model.id)).toEqual([
+        "own-row",
+      ]);
+      expect(result.edits).toEqual([
+        {
+          path: `models.providers.${provider}.models[0]`,
+          before: `${provider}/refused-row`,
+          after: null,
+          action: "drop",
+          reason: "never-dispatches",
+        },
+      ]);
+      expect(logger.infos).toContain(
+        `[model-routing] ${provider}/own-row is not in the catalogue; kept as the operator's own row`,
+      );
+      // Reported once, not on every scan.
+      const again = makeLogger();
+      await checkAndFixModelRouting({ stateDir: tmpDir, logger: again, suppressionCheck: () => false });
+      expect(again.infos.some((line) => line.includes("own-row"))).toBe(false);
     });
   });
 

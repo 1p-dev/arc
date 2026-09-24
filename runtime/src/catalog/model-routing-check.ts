@@ -34,6 +34,10 @@
 //    overrides): stale value REPLACED with provider flagship.
 //  - The deprecated agents.defaults.compaction.model compatibility field is
 //    ignored by both the runtime and this scanner.
+//  - models.providers.<curated provider>.models: whole entries the catalogue
+//    defines (copies an onboarding flow wrote) are DROPPED, as are entries the
+//    provider refuses at dispatch anyway; an entry dispatch would still use is
+//    kept as the operator's own. Nothing else under models.providers is read.
 //  - Withdrawn models (the remove list in removed-models.ts -- ids a provider
 //    has retired entirely) are always DROPPED, never replaced: there is no
 //    working substitute, so a scalar slot is deleted (resolver falls back to
@@ -133,7 +137,13 @@ function classify(modelRef: string): ReplacementDecision {
 
 type Edit =
   | { path: string; before: string; after: string; action: "replace" }
-  | { path: string; before: string; after: null; action: "drop"; reason: "stale" | "removed" };
+  | {
+      path: string;
+      before: string;
+      after: null;
+      action: "drop";
+      reason: "stale" | "removed" | "catalogue-copy" | "never-dispatches";
+    };
 
 const IGNORED_MODEL_PIN_PATHS = new Set(["agents.defaults.compaction.model"]);
 
@@ -239,6 +249,87 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
   }
 }
 
+// --- Config copies of catalogue rows ----------------------------------------
+
+/**
+ * True when the catalogue itself names `provider/id`: a current row or one of
+ * its other ids, a dated snapshot of either, a superseded key, or a removed id,
+ * all matched as the lookups match (ignoring case).
+ */
+function catalogueNames(provider: string, id: string): boolean {
+  return (
+    isCurrentRowOrDatedSnapshot(provider, id) ||
+    curatedSuccessor(provider, id) !== undefined ||
+    isRemovedModel(`${provider}/${id}`)
+  );
+}
+
+type SuppressionCheck = (params: { provider: string; id: string; config: Record<string, unknown> }) => boolean;
+
+/** Operator rows already reported as kept, so a scan after every refresh does not repeat the line. */
+const reportedOwnRows = new Set<string>();
+
+/**
+ * `models.providers.<curated provider>.models` holds rows an onboarding flow
+ * copied from the catalogue (zai and moonshot did until 2026-09-24). An inline
+ * row wins resolution over the catalogue, so a copy freezes its price, window
+ * and grades against every later refresh. This pass drops each WHOLE entry the
+ * catalogue defines, and each entry dispatch would refuse anyway (the curated
+ * suppression runs before an inline row is used: see resolveExplicitModelWith
+ * Registry in agents/pi-embedded-runner/model.ts). It never edits a field inside
+ * an entry and never touches the connection fields, so the corruption that keeps
+ * the walk out of `models.providers` cannot happen here. An entry dispatch would
+ * still use is the operator's own model: it stays, and is reported once.
+ */
+async function dropCatalogueCopies(
+  config: Record<string, unknown>,
+  edits: Edit[],
+  kept: string[],
+  loadSuppression: () => Promise<SuppressionCheck>,
+): Promise<void> {
+  const providers = (config as { models?: { providers?: unknown } }).models?.providers;
+  if (!providers || typeof providers !== "object" || Array.isArray(providers)) {
+    return;
+  }
+  let suppressed: SuppressionCheck | undefined;
+  for (const [provider, entry] of Object.entries(providers as Record<string, unknown>)) {
+    const models = (entry as { models?: unknown } | null)?.models;
+    if (!isCuratedProvider(provider) || !Array.isArray(models)) {
+      continue;
+    }
+    for (let i = models.length - 1; i >= 0; i--) {
+      const id = (models[i] as { id?: unknown } | null)?.id;
+      if (typeof id !== "string" || !id.trim()) {
+        continue;
+      }
+      const path = `models.providers.${provider}.models[${i}]`;
+      const ref = `${provider}/${id}`;
+      if (catalogueNames(provider, id)) {
+        edits.push({ path, before: ref, after: null, action: "drop", reason: "catalogue-copy" });
+        models.splice(i, 1);
+        continue;
+      }
+      suppressed ??= await loadSuppression();
+      if (suppressed({ provider, id, config })) {
+        edits.push({ path, before: ref, after: null, action: "drop", reason: "never-dispatches" });
+        models.splice(i, 1);
+      } else {
+        kept.push(ref);
+      }
+    }
+  }
+}
+
+/** The dispatch suppression check, loaded lazily; a failure to load keeps every row (fail open). */
+async function loadDispatchSuppression(): Promise<SuppressionCheck> {
+  try {
+    const { shouldSuppressBuiltInModel } = await import("./model-routing-check.runtime.js");
+    return ({ provider, id, config }) => shouldSuppressBuiltInModel({ provider, id, config });
+  } catch {
+    return () => false;
+  }
+}
+
 // --- Per-model setting maps -------------------------------------------------
 
 /**
@@ -333,6 +424,8 @@ export async function checkAndFixModelRouting(params: {
   stateDir: string;
   logger: { info: (msg: string) => void; warn: (msg: string) => void };
   apply?: boolean;
+  /** Tests only: stands in for the dispatch suppression check. */
+  suppressionCheck?: SuppressionCheck;
 }): Promise<ModelRoutingCheckResult> {
   const apply = params.apply ?? true;
 
@@ -347,9 +440,13 @@ export async function checkAndFixModelRouting(params: {
   // to SKIP_WRITE (no write at all). Fail-open: any error defers to the next
   // boot.
   const edits: Edit[] = [];
+  const kept: string[] = [];
+  const check = params.suppressionCheck;
+  const loadSuppression = check ? async () => check : loadDispatchSuppression;
   try {
     const outcome = await mutateConfigFile(
-      (config) => {
+      async (config) => {
+        await dropCatalogueCopies(config, edits, kept, loadSuppression);
         migrateModelSettingKeys(config, edits);
         walk(config, "", edits);
         if (edits.length === 0 || !apply) {
@@ -369,8 +466,21 @@ export async function checkAndFixModelRouting(params: {
         );
       } else if (edit.reason === "removed") {
         params.logger.warn(`[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`);
+      } else if (edit.reason === "catalogue-copy") {
+        params.logger.warn(`[model-routing] ${edit.before}: config copy dropped, the catalogue defines it`);
+      } else if (edit.reason === "never-dispatches") {
+        params.logger.warn(
+          `[model-routing] ${edit.before}: config row dropped, it is not in the catalogue and its provider refuses it at dispatch, so it could never run`,
+        );
       } else {
         params.logger.warn(`[model-routing] stale pin ${edit.path}: ${edit.before} (dropped, no flagship available)`);
+      }
+    }
+
+    for (const ref of kept) {
+      if (!reportedOwnRows.has(ref)) {
+        reportedOwnRows.add(ref);
+        params.logger.info(`[model-routing] ${ref} is not in the catalogue; kept as the operator's own row`);
       }
     }
 
