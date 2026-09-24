@@ -525,6 +525,7 @@ const ADVERTISED = [
   "voice.credential.remove",
   "voice.credential.upsert",
   "voice.event",
+  "voice.models",
   "voice.provider.listVoices",
   "voice.session.end",
   "voice.session.get",

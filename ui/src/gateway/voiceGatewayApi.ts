@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { GatewayClient } from "./client";
-import { useGateway } from "./hooks";
+import { useGateway, useGatewayStatus } from "./hooks";
+import { getModelCatalogRevision } from "./modelCatalogRevision";
 import type { VoiceStartRequest, VoiceStartResponse, VoiceCallStatusResponse } from "./voiceApi";
 import type { VoiceCredentialRecord, VoiceCredentialUpsertRequest, VoiceProviderVoiceRecord } from "./voiceSettingsApi";
 
@@ -216,4 +217,99 @@ export function useVoiceEnabled(): boolean {
   }, [gw]);
 
   return enabled;
+}
+
+/** A voice model as `voice.models` lists it: a row of the runtime's model catalogue. */
+export type VoiceModelRow = {
+  id: string;
+  name: string;
+  tagline?: string;
+  /** Fixed voice ids. Absent when voices come from the account's own library. */
+  voices?: string[];
+  /** True when a speech model takes speaking instructions. */
+  instructions?: true;
+  /** Transcription only: true when it streams, as a live call needs. */
+  realtime?: boolean;
+};
+
+export type VoiceProviderModels = {
+  speech: VoiceModelRow[];
+  transcription: VoiceModelRow[];
+  realtime: VoiceModelRow[];
+  /** The catalogue's model for each voice purpose, by id. */
+  defaults: Partial<
+    Record<"speech" | "narration" | "transcription" | "realtime-transcription" | "realtime-voice", string>
+  >;
+};
+
+/** The runtime model catalogue's voice models, per voice provider (`elevenlabs`, `openai`). */
+export type VoiceModelCatalogue = {
+  revision: number;
+  providers: Record<string, VoiceProviderModels>;
+};
+
+export async function fetchVoiceModels(gateway: GatewayClient): Promise<VoiceModelCatalogue> {
+  const response = await gateway.request("voice.models", {}) as GatewayResponse<VoiceModelCatalogue>;
+  return unwrap(response, "Failed to load voice models");
+}
+
+// The voice models in hand, shared by every reader: the Voice settings form
+// fetches them, and the settings context (which sits outside the gateway)
+// reads them from here to keep the stored models valid.
+let voiceModels: VoiceModelCatalogue | null = null;
+let voiceModelsFetched: { gateway: GatewayClient; revision: number } | null = null;
+const voiceModelListeners = new Set<() => void>();
+
+function publishVoiceModels(next: VoiceModelCatalogue): void {
+  voiceModels = next;
+  for (const listener of voiceModelListeners) listener();
+}
+
+export function subscribeVoiceModels(listener: () => void): () => void {
+  voiceModelListeners.add(listener);
+  return () => {
+    voiceModelListeners.delete(listener);
+  };
+}
+
+export function getVoiceModels(): VoiceModelCatalogue | null {
+  return voiceModels;
+}
+
+/** The voice models in hand, without fetching; null until something has fetched them. */
+export function useVoiceModelsSnapshot(): VoiceModelCatalogue | null {
+  return useSyncExternalStore(subscribeVoiceModels, getVoiceModels, getVoiceModels);
+}
+
+/**
+ * The runtime's voice models, fetched once the gateway is connected, once per
+ * gateway and model catalogue revision. Null while loading, or when the
+ * runtime cannot answer: the page then lists no models and keeps what is stored.
+ */
+export function useVoiceModels(): VoiceModelCatalogue | null {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const models = useVoiceModelsSnapshot();
+  useEffect(() => {
+    if (status !== "connected") return;
+    const revision = getModelCatalogRevision();
+    if (voiceModelsFetched?.gateway === gateway && voiceModelsFetched.revision === revision) {
+      return;
+    }
+    voiceModelsFetched = { gateway, revision };
+    fetchVoiceModels(gateway)
+      .then(publishVoiceModels)
+      .catch(() => {
+        // Keep what is in hand; the next mount or reconnect asks again.
+        voiceModelsFetched = null;
+      });
+  }, [gateway, status]);
+  return models;
+}
+
+/** Test hook: put voice models in hand (null forgets them), as a fetch would. */
+export function setVoiceModelsForTest(models: VoiceModelCatalogue | null): void {
+  voiceModelsFetched = null;
+  voiceModels = models;
+  for (const listener of voiceModelListeners) listener();
 }

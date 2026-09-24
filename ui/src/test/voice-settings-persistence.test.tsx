@@ -6,6 +6,13 @@ import {
   useVoiceSettings,
 } from "@/contexts/VoiceSettingsContext";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
+import { setVoiceModelsForTest } from "@/gateway/voiceGatewayApi";
+import { fixtureModel, fixtureVoiceModels } from "@/test/helpers/models";
+
+// The OpenAI voices a call may use are the catalogue's Realtime model's; here
+// the kind-block fixture's, as voice.models would send them.
+const openaiVoices = fixtureVoiceModels();
+const realtimeVoices = openaiVoices.realtime.find((row) => row.id === openaiVoices.defaults["realtime-voice"])?.voices ?? [];
 
 function SensitivityProbe() {
   const { settings, update } = useVoiceSettings();
@@ -39,6 +46,7 @@ function SettingsProbe() {
 
 afterEach(() => {
   localStorage.clear();
+  setVoiceModelsForTest(null);
 });
 
 describe("voice settings persistence", () => {
@@ -65,6 +73,8 @@ describe("voice settings persistence", () => {
   });
 
   it("migrates a legacy OpenAI TTS-only voice to a Realtime voice", () => {
+    setVoiceModelsForTest({ revision: 1, providers: { openai: openaiVoices } });
+    expect(realtimeVoices).not.toContain("nova");
     localStorage.setItem("aa:voice-settings", JSON.stringify({
       ttsProvider: "openai",
       ttsVoiceId: "nova",
@@ -80,9 +90,12 @@ describe("voice settings persistence", () => {
   });
 
   it("preserves a current OpenAI Realtime voice", () => {
+    setVoiceModelsForTest({ revision: 1, providers: { openai: openaiVoices } });
+    const current = realtimeVoices.at(-1) ?? "";
+    expect(current).not.toBe("");
     localStorage.setItem("aa:voice-settings", JSON.stringify({
       ttsProvider: "openai",
-      ttsVoiceId: "marin",
+      ttsVoiceId: current,
     }));
 
     render(
@@ -91,13 +104,13 @@ describe("voice settings persistence", () => {
       </VoiceSettingsProvider>,
     );
 
-    expect(screen.getByLabelText("Saved OpenAI voice")).toHaveTextContent("marin");
+    expect(screen.getByLabelText("Saved OpenAI voice")).toHaveTextContent(current);
   });
 
   it("removes legacy voice model settings and no longer renders a model override", () => {
     localStorage.setItem("aa:voice-settings", JSON.stringify({
-      voiceModelProvider: "anthropic",
-      voiceModel: "claude-haiku-4-5-20251001",
+      voiceModelProvider: fixtureModel("api-mini").provider,
+      voiceModel: fixtureModel("api-mini").id,
     }));
 
     render(

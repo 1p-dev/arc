@@ -1,12 +1,13 @@
 // The per-provider speech defaults have one owner: the model catalogue, whose
 // `speech`, `narration` and `realtime-transcription` defaults are the reply,
-// narration and live-call transcription models. Three readers in the runtime: voice_setup (what it stores as an agent's
-// ttsModel), the live-call start (what a call speaks with when nothing is
-// stored) and audio_say (what it renders with). Two copies cannot import
-// either: the Voice settings page's defaults in the UI and the voice-bot's env
-// defaults in Python. Their literals are pinned here by source, against the
-// catalogue read by purpose, so the copies cannot drift the way audio_say's
-// Turbo fallback drifted from the Flash that voice_setup stored (#802).
+// narration and live-call transcription models. The runtime reads them in
+// voice_setup (what it stores as an agent's ttsModel), the live-call start
+// (what a call speaks with when nothing is stored), fast voice and audio_say
+// (what it renders with). The Voice settings page reads them over
+// `voice.models`. One copy cannot: the voice-bot's env defaults in Python. Its
+// literals are pinned here by source, against the catalogue read by purpose,
+// so the copy cannot drift the way audio_say's Turbo fallback drifted from the
+// Flash that voice_setup stored (#802).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -60,9 +61,9 @@ describe("the speech defaults", () => {
 });
 
 describe("one owner", () => {
-  // Every speech and transcription id the catalogue gives the voice
+  // Every speech, transcription and realtime id the catalogue gives the voice
   // providers, and their dropped ids.
-  const kinds: ModelKind[] = ["speech", "transcription"];
+  const kinds: ModelKind[] = ["speech", "transcription", "realtime"];
   const spelled = ["elevenlabs", "openai"].flatMap((provider) =>
     kinds.flatMap((kind) => [
       ...realCatalogue.kindRows(kind, provider).map((row) => row.id),
@@ -80,6 +81,7 @@ describe("one owner", () => {
     ["runtime/src/voice/audio-say-tool.ts"],
     ["runtime/src/voice/setup-tool.ts"],
     ["runtime/src/gateway/server-methods/voice.ts"],
+    ["runtime/src/voice/realtime-mode.ts"],
   ])("%s reads the defaults instead of spelling them", (file) => {
     const source = read(...file.split("/"));
     expect(source).toContain("catalog/curated-models.js");
@@ -88,12 +90,25 @@ describe("one owner", () => {
     }
   });
 
-  it("the Voice settings page starts from the same ElevenLabs models", () => {
+  it.each([["ui/src/contexts/VoiceSettingsContext.tsx"], ["ui/src/components/voice/VoiceConfigurationForm.tsx"]])(
+    "%s reads voice.models instead of spelling models",
+    (file) => {
+      const source = read(...file.split("/"));
+      expect(source).toContain("@/gateway/voiceGatewayApi");
+      for (const id of spelled) {
+        expect(source, `${file} spells ${id}`).not.toContain(`"${id}"`);
+      }
+    },
+  );
+
+  it("the Voice settings page starts on ElevenLabs, with the catalogue's models", () => {
     const source = read("ui", "src", "contexts", "VoiceSettingsContext.tsx");
     const defaults = source.slice(source.indexOf("export const defaultVoiceSettings"));
+    expect(defaults).toMatch(/sttProvider: "elevenlabs",/);
     expect(defaults).toMatch(/ttsProvider: "elevenlabs",/);
-    expect(defaults).toContain(`sttModel: "${liveTranscription("elevenlabs").id}",`);
-    expect(defaults).toContain(`ttsModel: "${reply("elevenlabs").id}",`);
+    // Empty until voice.models fills in the provider's defaults.
+    expect(defaults).toContain(`sttModel: "",`);
+    expect(defaults).toContain(`ttsModel: "",`);
   });
 
   it("the voice-bot's env defaults name the same ElevenLabs models, through speech_models", () => {
@@ -132,10 +147,5 @@ describe("one owner", () => {
         .map((row) => row.id)
         .toSorted(),
     );
-  });
-
-  it("the Voice settings page falls back to the same OpenAI transcription model", () => {
-    const source = read("ui", "src", "contexts", "VoiceSettingsContext.tsx");
-    expect(source).toContain(`const OPENAI_STT_REALTIME_FALLBACK = "${liveTranscription("openai").id}";`);
   });
 });

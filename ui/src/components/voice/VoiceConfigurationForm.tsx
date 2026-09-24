@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { VoiceSettings } from "@/contexts/VoiceSettingsContext";
+import { useVoiceModels, type VoiceModelRow } from "@/gateway/voiceGatewayApi";
 
 type VoiceConfigurationFormProps = {
   value: VoiceSettings;
@@ -22,32 +23,14 @@ const TTS_PROVIDERS = [
 ] as const;
 type ModelOption = { value: string; label: string; description: string };
 
-const STT_MODELS: Record<string, ModelOption[]> = {
-  elevenlabs: [
-    { value: "scribe_v2_realtime", label: "Scribe v2 Realtime", description: "Streaming transcription · lowest latency" },
-    { value: "scribe_v1", label: "Scribe v1", description: "Standard accuracy · batch" },
-  ],
-  openai: [
-    // Pipecat's OpenAI realtime STT only supports these three; other ids
-    // open the WS but never emit transcripts.
-    { value: "gpt-4o-mini-transcribe", label: "GPT-4o mini Transcribe", description: "Realtime · low latency · recommended" },
-    { value: "gpt-4o-transcribe", label: "GPT-4o Transcribe", description: "Realtime · highest accuracy" },
-    { value: "whisper-1", label: "Whisper v1", description: "Stable · widely supported" },
-  ],
-};
-
-const TTS_MODELS: Record<string, ModelOption[]> = {
-  elevenlabs: [
-    { value: "eleven_flash_v2_5", label: "Flash v2.5", description: "Lowest latency · sub-100ms first audio" },
-    { value: "eleven_turbo_v2_5", label: "Turbo v2.5", description: "Balanced · ~250ms latency" },
-    { value: "eleven_multilingual_v2", label: "Multilingual v2", description: "Best quality · non-English voices" },
-  ],
-  openai: [
-    { value: "gpt-4o-mini-tts", label: "GPT-4o mini TTS", description: "Fast · natural voices" },
-    { value: "tts-1", label: "TTS v1", description: "Classic · fast" },
-    { value: "tts-1-hd", label: "TTS v1 HD", description: "Higher fidelity · slower" },
-  ],
-};
+/** A catalogue row as a model choice, its tagline as the description, the provider's default marked. */
+function modelOption(row: VoiceModelRow, defaultId: string | undefined): ModelOption {
+  return {
+    value: row.id,
+    label: row.name,
+    description: [row.tagline, row.id === defaultId ? "Default" : undefined].filter(Boolean).join(" · "),
+  };
+}
 
 function ModelSelectItem({ option }: { option: ModelOption }) {
   return (
@@ -86,15 +69,22 @@ export function VoiceConfigurationForm({
   value,
   onChange,
 }: VoiceConfigurationFormProps) {
-  const sttModelLabel = useMemo(() => {
-    const list = STT_MODELS[value.sttProvider] ?? [];
-    return list.find((m) => m.value === value.sttModel)?.label ?? value.sttModel;
-  }, [value.sttProvider, value.sttModel]);
+  // The models are the runtime's model catalogue's. A live call streams, so
+  // speech to text lists only the provider's realtime transcription models.
+  const models = useVoiceModels();
+  const sttModels = useMemo(() => {
+    const provider = models?.providers[value.sttProvider];
+    return (provider?.transcription ?? [])
+      .filter((row) => row.realtime)
+      .map((row) => modelOption(row, provider?.defaults["realtime-transcription"]));
+  }, [models, value.sttProvider]);
+  const ttsModels = useMemo(() => {
+    const provider = models?.providers[value.ttsProvider];
+    return (provider?.speech ?? []).map((row) => modelOption(row, provider?.defaults.speech));
+  }, [models, value.ttsProvider]);
 
-  const ttsModelLabel = useMemo(() => {
-    const list = TTS_MODELS[value.ttsProvider] ?? [];
-    return list.find((m) => m.value === value.ttsModel)?.label ?? value.ttsModel;
-  }, [value.ttsProvider, value.ttsModel]);
+  const sttModelLabel = sttModels.find((m) => m.value === value.sttModel)?.label ?? value.sttModel;
+  const ttsModelLabel = ttsModels.find((m) => m.value === value.ttsModel)?.label ?? value.ttsModel;
 
   return (
     <div className="space-y-2 sm:space-y-3">
@@ -139,16 +129,16 @@ export function VoiceConfigurationForm({
           <Select value={value.sttModel || ""} onValueChange={(sttModel) => onChange({ sttModel })}>
             <SelectTrigger id="stt-model" className="rounded-xl h-9">
               <span className="truncate text-sm text-foreground">
-                {sttModelLabel || <span className="text-muted-foreground">Select model</span>}
+                {sttModelLabel || <span className="text-muted-foreground">Default model</span>}
               </span>
             </SelectTrigger>
             <SelectContent>
-              {(STT_MODELS[value.sttProvider] ?? []).map((m) => (
+              {sttModels.map((m) => (
                 <SelectItem key={m.value} value={m.value} textValue={m.label} className="py-2">
                   <ModelSelectItem option={m} />
                 </SelectItem>
               ))}
-              {value.sttModel && !(STT_MODELS[value.sttProvider] ?? []).some((m) => m.value === value.sttModel) ? (
+              {value.sttModel && !sttModels.some((m) => m.value === value.sttModel) ? (
                 <SelectItem value={value.sttModel} textValue={value.sttModel} className="py-2">
                   <ModelSelectItem option={{ value: value.sttModel, label: value.sttModel, description: "Custom · not in catalogue" }} />
                 </SelectItem>
@@ -186,16 +176,16 @@ export function VoiceConfigurationForm({
             <Select value={value.ttsModel || ""} onValueChange={(ttsModel) => onChange({ ttsModel })}>
               <SelectTrigger id="tts-model" className="rounded-xl h-9">
                 <span className="truncate text-sm text-foreground">
-                  {ttsModelLabel || <span className="text-muted-foreground">Select model</span>}
+                  {ttsModelLabel || <span className="text-muted-foreground">Default model</span>}
                 </span>
               </SelectTrigger>
               <SelectContent>
-                {(TTS_MODELS[value.ttsProvider] ?? []).map((m) => (
+                {ttsModels.map((m) => (
                   <SelectItem key={m.value} value={m.value} textValue={m.label} className="py-2">
                     <ModelSelectItem option={m} />
                   </SelectItem>
                 ))}
-                {value.ttsModel && !(TTS_MODELS[value.ttsProvider] ?? []).some((m) => m.value === value.ttsModel) ? (
+                {value.ttsModel && !ttsModels.some((m) => m.value === value.ttsModel) ? (
                   <SelectItem value={value.ttsModel} textValue={value.ttsModel} className="py-2">
                     <ModelSelectItem option={{ value: value.ttsModel, label: value.ttsModel, description: "Custom · not in catalogue" }} />
                   </SelectItem>

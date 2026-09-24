@@ -18,10 +18,15 @@
 //
 // Only the fields UI tests read are projected. Add one here when a test needs
 // it, copied from the row as the runtime's `toModelEntry` sends it.
+//
+// Voice models are not chat rows: `fixtureVoiceModels` shapes a fixture
+// provider's speech, transcription and realtime blocks as `voice.models`
+// sends them.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { VoiceModelRow, VoiceProviderModels } from "@/gateway/voiceGatewayApi";
 import type { ModelChoice } from "@/monitors/hooks";
 
 /** Where the fixture's files live, resolved from this file, not the cwd. */
@@ -190,4 +195,52 @@ export function fixtureProviderAccount(provider: string): Record<string, unknown
 export function fixtureRef(name: string): string {
   const m = fixtureModel(name);
   return `${m.provider}/${m.id}`;
+}
+
+type FixtureKindRow = {
+  id: string;
+  name: string;
+  tagline?: string;
+  voices?: string[];
+  instructions?: boolean;
+  realtime?: boolean;
+  defaultFor?: string[];
+};
+type FixtureKindFile = Partial<Record<"speech" | "transcription" | "realtime", { models: FixtureKindRow[] }>>;
+
+const VOICE_PURPOSES = ["speech", "narration", "transcription", "realtime-transcription", "realtime-voice"] as const;
+
+function toVoiceModelRow(row: FixtureKindRow): VoiceModelRow {
+  return {
+    id: row.id,
+    name: row.name,
+    ...(row.tagline ? { tagline: row.tagline } : {}),
+    ...(row.voices ? { voices: [...row.voices] } : {}),
+    ...(row.instructions ? { instructions: true as const } : {}),
+    ...(row.realtime === undefined ? {} : { realtime: row.realtime }),
+  };
+}
+
+/**
+ * A fixture provider's voice models (by default the kind-block fixture,
+ * `easy-fixture-l6`) as `voice.models` sends them for one voice provider: its
+ * speech, transcription and realtime rows and its default for each voice
+ * purpose. The voice providers are real names (`elevenlabs`, `openai`), so a
+ * test puts this under one: `{ revision: 1, providers: { openai: fixtureVoiceModels() } }`.
+ */
+export function fixtureVoiceModels(provider = "easy-fixture-l6"): VoiceProviderModels {
+  const file = readFixtureFile(provider) as unknown as FixtureKindFile;
+  const rows = (kind: keyof FixtureKindFile) => file[kind]?.models ?? [];
+  const all = [...rows("speech"), ...rows("transcription"), ...rows("realtime")];
+  return {
+    speech: rows("speech").map(toVoiceModelRow),
+    transcription: rows("transcription").map(toVoiceModelRow),
+    realtime: rows("realtime").map(toVoiceModelRow),
+    defaults: Object.fromEntries(
+      VOICE_PURPOSES.flatMap((purpose) => {
+        const row = all.find((candidate) => candidate.defaultFor?.includes(purpose));
+        return row ? [[purpose, row.id]] : [];
+      }),
+    ),
+  };
 }

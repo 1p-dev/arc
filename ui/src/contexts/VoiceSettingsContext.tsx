@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { getVoiceModels, useVoiceModelsSnapshot, type VoiceModelCatalogue } from "@/gateway/voiceGatewayApi";
 import {
   DEFAULT_AUTO_SUBMIT_SENSITIVITY,
   isAutoSubmitSensitivity,
@@ -42,19 +43,31 @@ export interface VoiceSettings {
 const STORAGE_KEY = "aa:voice-settings";
 const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 const DEFAULT_OPENAI_VOICE_ID = "alloy";
-const OPENAI_TTS_VOICES = new Set([
-  "alloy", "ash", "ballad", "coral", "echo", "sage",
-  "shimmer", "verse", "marin", "cedar",
-]);
 
+/**
+ * The OpenAI voices a call may use: the voices of the model catalogue's
+ * OpenAI Realtime model, or undefined until the runtime's voice models are in
+ * hand.
+ */
+function openaiCallVoices(models: VoiceModelCatalogue | null): Set<string> | undefined {
+  const openai = models?.providers.openai;
+  if (!openai) return undefined;
+  const model = openai.defaults["realtime-voice"];
+  const voices = openai.realtime.find((row) => row.id === model)?.voices;
+  return voices ? new Set(voices.map((voice) => voice.toLowerCase())) : undefined;
+}
+
+// The models start empty: each is the model catalogue's default for its
+// provider, filled in once the runtime's voice models are in hand (and left
+// to the runtime, which applies the same defaults, until then).
 export const defaultVoiceSettings: VoiceSettings = {
   agentId: "main",
   sttProvider: "elevenlabs",
-  sttModel: "scribe_v2_realtime",
+  sttModel: "",
   sttLanguage: "en",
   sttCredentialId: "",
   ttsProvider: "elevenlabs",
-  ttsModel: "eleven_flash_v2_5",
+  ttsModel: "",
   ttsVoiceId: DEFAULT_ELEVENLABS_VOICE_ID,
   ttsInstructions: "",
   ttsSpeed: 1.0,
@@ -70,17 +83,30 @@ export const defaultVoiceSettings: VoiceSettings = {
   voiceShortcut: null,
 };
 
-// Pipecat's OpenAI Realtime STT only accepts gpt-4o-transcribe,
-// gpt-4o-mini-transcribe, and whisper-1. Anything else opens the WS but
-// never emits transcripts. Migrate stored values that fall outside that set.
-const OPENAI_STT_REALTIME_FALLBACK = "gpt-4o-mini-transcribe";
-const OPENAI_DEPRECATED_STT_MODELS = new Set([
-  "gpt-4o-mini-realtime-preview",
-  "gpt-4o-realtime-preview",
-  "gpt-realtime-whisper",
-]);
+/**
+ * Keep the stored models ones the model catalogue has for the chosen
+ * provider. A live call streams, so its transcription model must be one of
+ * the provider's realtime rows: anything else (empty, the other provider's
+ * model, a file-only model, or a retired id such as OpenAI's old Realtime
+ * previews, which open the socket but never emit transcripts) becomes the
+ * provider's default, as does a speech model the provider has no row for.
+ * Without the runtime's voice models in hand, nothing changes.
+ */
+function normaliseVoiceModels(patched: VoiceSettings, models: VoiceModelCatalogue | null): void {
+  const stt = models?.providers[patched.sttProvider];
+  if (stt && !stt.transcription.some((row) => row.realtime && row.id === patched.sttModel.trim())) {
+    patched.sttModel = stt.defaults["realtime-transcription"] ?? "";
+  }
+  const tts = models?.providers[patched.ttsProvider];
+  if (tts && !tts.speech.some((row) => row.id === patched.ttsModel.trim())) {
+    patched.ttsModel = tts.defaults.speech ?? "";
+  }
+}
 
-function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
+function normaliseVoiceSettings(
+  settings: VoiceSettings,
+  models: VoiceModelCatalogue | null = getVoiceModels(),
+): VoiceSettings {
   const patched = { ...settings } as VoiceSettings & {
     voiceModelProvider?: unknown;
     voiceModel?: unknown;
@@ -101,14 +127,7 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
     patched.agentId = "main";
   }
 
-  // Force-migrate stored OpenAI STT model when empty or set to a deprecated
-  // id that the realtime endpoint will reject.
-  if (patched.sttProvider === "openai") {
-    const current = patched.sttModel.trim();
-    if (!current || OPENAI_DEPRECATED_STT_MODELS.has(current)) {
-      patched.sttModel = OPENAI_STT_REALTIME_FALLBACK;
-    }
-  }
+  normaliseVoiceModels(patched, models);
 
   if (patched.ttsProvider === "elevenlabs" && !patched.ttsVoiceId.trim()) {
     patched.ttsVoiceId = DEFAULT_ELEVENLABS_VOICE_ID;
@@ -118,10 +137,13 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
   // voice_setup allows, since an agent with fast voice on answers in its own
   // OpenAI voice. The mode itself is that agent's switch, decided by the
   // runtime, never these settings. Reset legacy TTS-only voices (Nova, Fable,
-  // Onyx) and foreign IDs to a current Realtime-compatible voice.
+  // Onyx) and foreign IDs to a current Realtime-compatible voice. The voices
+  // are the catalogue's Realtime model's; until they are in hand, only an
+  // empty voice is reset.
   if (patched.ttsProvider === "openai") {
     const current = patched.ttsVoiceId.trim().toLowerCase();
-    if (!current || !OPENAI_TTS_VOICES.has(current)) {
+    const voices = openaiCallVoices(models);
+    if (!current || (voices && !voices.has(current))) {
       patched.ttsVoiceId = DEFAULT_OPENAI_VOICE_ID;
     } else {
       patched.ttsVoiceId = current;
@@ -192,6 +214,23 @@ const VoiceSettingsContext = createContext<VoiceSettingsContextValue | null>(nul
 
 export function VoiceSettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<VoiceSettings>(loadVoiceSettings);
+  const models = useVoiceModelsSnapshot();
+
+  // When the runtime's voice models arrive (or change), bring the stored
+  // models and voice into line with them.
+  useEffect(() => {
+    if (!models) return;
+    setSettings((prev) => {
+      const next = normaliseVoiceSettings(prev, models);
+      if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Keep the settings in memory when storage is read-only/full.
+      }
+      return next;
+    });
+  }, [models]);
 
   function replace(next: VoiceSettings) {
     const merged = normaliseVoiceSettings({ ...defaultVoiceSettings, ...next });

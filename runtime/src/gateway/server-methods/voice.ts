@@ -1,5 +1,6 @@
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import {
+  curatedCatalogueRevision,
   curatedDefaultFor,
   curatedKindDispatchId,
   curatedKindModels,
@@ -10,13 +11,14 @@ import {
  * The voice chunk's runtime methods.
  *
  * `chat.mode` is the web UI's control for session-scoped conversation modes;
- * today the only mode is speak-back. The thirteen `voice.*` methods are the
- * call lifecycle, the credential surface, the provider voice list, the
- * per-agent config and the tunnel introspection. All fourteen moved here from
- * the plugin with plugin-migration chunk 12, and every response and error shape
- * is carried over verbatim: the Voice settings page, the orb and
+ * today the only mode is speak-back. Thirteen `voice.*` methods are the call
+ * lifecycle, the credential surface, the provider voice list, the per-agent
+ * config and the tunnel introspection. Those fourteen moved here from the
+ * plugin with plugin-migration chunk 12, and every response and error shape is
+ * carried over verbatim: the Voice settings page, the orb and
  * `ui/src/hooks/useSpeakBackMode.ts` read these payloads and distinguish these
- * error codes.
+ * error codes. `voice.models`, the model catalogue's voice models for the
+ * Voice settings page, came later.
  *
  * Two things the handlers no longer close over, and where they come from now:
  * the tunnel client is `getVoiceTunnelClient()`, one per process, created at
@@ -96,6 +98,77 @@ function speechProvidersForVoice(voiceId: string): string[] {
   );
 }
 
+/** The voice purposes whose defaults `voice.models` reports. */
+const VOICE_PURPOSES = ["speech", "narration", "transcription", "realtime-transcription", "realtime-voice"] as const;
+
+type VoiceModelRow = {
+  id: string;
+  name: string;
+  tagline?: string;
+  voices?: string[];
+  instructions?: true;
+  realtime?: boolean;
+};
+
+function voiceModelRow(row: {
+  id: string;
+  name: string;
+  tagline?: string;
+  voices?: string[];
+  instructions?: boolean;
+  realtime?: boolean;
+}): VoiceModelRow {
+  return {
+    id: row.id,
+    name: row.name,
+    ...(row.tagline ? { tagline: row.tagline } : {}),
+    ...(row.voices ? { voices: [...row.voices] } : {}),
+    ...(row.instructions ? { instructions: true as const } : {}),
+    ...(row.realtime === undefined ? {} : { realtime: row.realtime }),
+  };
+}
+
+/**
+ * What `voice.models` answers: for each voice provider, the model catalogue's
+ * current speech, transcription and realtime rows (what the Voice settings
+ * page lists) and its default for each voice purpose, read when asked, so the
+ * page names no model of its own. It carries catalogue facts only, never
+ * per-agent or per-account state: that is why it is a READ (method-scopes.ts),
+ * and voice.test.ts pins its keys.
+ */
+export function voiceModelCatalogue(): {
+  revision: number;
+  providers: Record<
+    string,
+    {
+      speech: VoiceModelRow[];
+      transcription: VoiceModelRow[];
+      realtime: VoiceModelRow[];
+      defaults: Partial<Record<(typeof VOICE_PURPOSES)[number], string>>;
+    }
+  >;
+} {
+  return {
+    revision: curatedCatalogueRevision(),
+    providers: Object.fromEntries(
+      VOICE_PROVIDERS.map((provider) => [
+        provider,
+        {
+          speech: curatedKindModels("speech", provider).map(voiceModelRow),
+          transcription: curatedKindModels("transcription", provider).map(voiceModelRow),
+          realtime: curatedKindModels("realtime", provider).map(voiceModelRow),
+          defaults: Object.fromEntries(
+            VOICE_PURPOSES.flatMap((purpose) => {
+              const id = curatedDefaultFor(provider, purpose);
+              return id ? [[purpose, id]] : [];
+            }),
+          ),
+        },
+      ]),
+    ),
+  };
+}
+
 function inferConfiguredVoiceProvider(
   config: AgentVoiceConfig | null,
   credentials: VoiceCredentialRecord[], // secret-scan-ok: credential metadata type, not a secret
@@ -147,6 +220,7 @@ function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | unde
  *   - session lifecycle: voice.session.start / .get / .end
  *   - credentials: voice.credential.upsert / .list / .remove
  *   - provider: voice.provider.listVoices
+ *   - models: voice.models (the model catalogue's voice models)
  *   - per-agent config: voice.config.get / .set
  *   - tunnel introspection: voice.tunnel.status / .ping
  *
@@ -712,6 +786,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
         message: error instanceof Error ? error.message : String(error),
       });
     }
+  },
+
+  "voice.models": ({ respond }) => {
+    respond(true, voiceModelCatalogue());
   },
 
   "voice.config.get": async ({ params, respond }) => {
