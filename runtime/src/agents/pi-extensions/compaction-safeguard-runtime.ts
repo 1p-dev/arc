@@ -30,6 +30,14 @@ export type CompactionSafeguardRuntimeValue = {
    */
   model?: Model<Api>;
   /**
+   * The model's listed cost, before the account-plan wrap. The model above (or
+   * the session's) may already be priced for the run's account, and the
+   * compactor can rotate onto another account of the same provider, so each
+   * binding is priced from this, as that binding's account
+   * (`applyAccountPlanCost`). Absent, the model's own cost is taken.
+   */
+  listedCost?: Model<Api>["cost"];
+  /**
    * What the compactor needs to rotate accounts within its own provider.
    *
    * The compactor dispatches directly (safeguard -> summarizeInStagesV2), never

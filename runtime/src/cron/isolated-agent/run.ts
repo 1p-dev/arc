@@ -877,6 +877,7 @@ export async function runCronIsolatedAgentTurn(params: {
     const promptTokens = finalRunResult.meta?.agentMeta?.promptTokens;
     const modelUsed = finalRunResult.meta?.agentMeta?.model ?? fallbackModel ?? model;
     const providerUsed = finalRunResult.meta?.agentMeta?.provider ?? fallbackProvider ?? provider;
+    const accountPlan = finalRunResult.meta?.agentMeta?.accountPlan === true;
     const contextTokens =
       agentCfg?.contextTokens ?? lookupContextTokens(modelUsed, { allowAsyncLoad: false }) ?? DEFAULT_CONTEXT_TOKENS;
 
@@ -896,7 +897,7 @@ export async function runCronIsolatedAgentTurn(params: {
       lastCallUsage,
       promptTokens,
       contextTokens,
-      measuredOn: { provider: providerUsed, model: modelUsed },
+      measuredOn: { provider: providerUsed, model: modelUsed, accountPlan },
     });
     if (tokenSnapshot) {
       Object.assign(cronSession.sessionEntry, tokenSnapshot);
@@ -911,6 +912,7 @@ export async function runCronIsolatedAgentTurn(params: {
             provider: providerUsed,
             model: modelUsed,
             config: cfgWithAgentDefaults,
+            accountPlan,
           }),
         }),
       );

@@ -50,25 +50,36 @@ export function accountPlanZeroesCost(
 }
 
 /**
+ * True when the account `auth` resolved serves this provider on a plan: the
+ * question `applyAccountPlanCost` asks, for a caller that records the answer
+ * rather than pricing a model (the run result, so a later re-estimate prices
+ * the run the way its messages were priced).
+ *
+ * `auth` is the resolution the call used; only its `profileId` is read. Pass
+ * the auth store when the caller holds one; otherwise it is loaded from
+ * `agentDir`, and only when the provider declares the switch.
+ */
+export function accountServesOnPlan(
+  provider: string,
+  auth: { profileId?: string } | null | undefined,
+  source: { store?: AuthProfileStore; agentDir?: string } = {},
+): boolean {
+  const profileId = auth?.profileId;
+  if (!profileId || curatedProviderAccount(provider)?.accountPlan !== true) {
+    return false;
+  }
+  const store = source.store ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
+  return accountPlanZeroesCost(provider, store?.profiles?.[profileId]);
+}
+
+/**
  * The model to hand the provider call: with a zero cost when the account that
  * serves it is on a plan, otherwise the model unchanged (the same object).
- *
- * `auth` is the resolution the call will use; only its `profileId` is read.
- * Pass the auth store when the caller holds one; otherwise it is loaded from
- * `agentDir`, and only when the provider declares the switch.
  */
 export function applyAccountPlanCost<T extends Model<Api>>(
   model: T,
   auth: { profileId?: string } | null | undefined,
   source: { store?: AuthProfileStore; agentDir?: string } = {},
 ): T {
-  const profileId = auth?.profileId;
-  if (!profileId || curatedProviderAccount(model.provider)?.accountPlan !== true) {
-    return model;
-  }
-  const store = source.store ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
-  if (!accountPlanZeroesCost(model.provider, store?.profiles?.[profileId])) {
-    return model;
-  }
-  return { ...model, cost: zeroCost() };
+  return accountServesOnPlan(model.provider, auth, source) ? { ...model, cost: zeroCost() } : model;
 }

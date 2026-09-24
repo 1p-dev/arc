@@ -710,6 +710,7 @@ export async function runReplyAgent(params: {
       promptTokens,
       modelUsed,
       providerUsed,
+      accountPlan: runResult.meta?.agentMeta?.accountPlan === true,
       contextTokensUsed,
       systemPromptReport: runResult.meta?.systemPromptReport,
       cliSessionId,
@@ -790,6 +791,7 @@ export async function runReplyAgent(params: {
         provider: providerUsed,
         model: modelUsed,
         config: cfg,
+        accountPlan: runResult.meta?.agentMeta?.accountPlan === true,
       });
       const costUsd = estimateUsageCost({ usage, cost: costConfig });
       emitDiagnosticEvent({
@@ -828,6 +830,7 @@ export async function runReplyAgent(params: {
             provider: providerUsed,
             model: modelUsed,
             config: cfg,
+            accountPlan: runResult.meta?.agentMeta?.accountPlan === true,
           })
         : undefined;
       let formatted = formatResponseUsageLine({

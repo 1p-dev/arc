@@ -650,6 +650,44 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     persistSpy.mockRestore();
   });
 
+  it("passes the run's plan answer into usage persistence", async () => {
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-plan-")), "sessions.json");
+    const sessionKey = "main";
+    const persistSpy = vi.spyOn(sessionRunAccounting, "persistRunSessionUsage");
+    try {
+      for (const accountPlan of [true, undefined] as const) {
+        const sessionEntry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
+        const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
+        await saveSessionStore(storePath, sessionStore);
+        runEmbeddedPiAgentMock.mockResolvedValueOnce({
+          payloads: [{ text: "hello world!" }],
+          meta: {
+            agentMeta: {
+              usage: { input: 10, output: 5 },
+              provider: "easy-fixture-l5-plan",
+              model: "plan-priced",
+              accountPlan,
+            },
+          },
+        });
+        const runner = createFollowupRunner({
+          opts: { onBlockReply: createAsyncReplySpy() },
+          typing: createMockTypingController(),
+          typingMode: "instant",
+          defaultModel: "easy-fixture-l5-plan/plan-priced",
+          sessionEntry,
+          sessionStore,
+          sessionKey,
+          storePath,
+        });
+        await runner(createQueuedRun());
+        expect(persistSpy).toHaveBeenLastCalledWith(expect.objectContaining({ accountPlan: accountPlan === true }));
+      }
+    } finally {
+      persistSpy.mockRestore();
+    }
+  });
+
   it("does not fall back to dispatcher when cross-channel origin routing fails", async () => {
     routeReplyMock.mockResolvedValueOnce({
       ok: false,

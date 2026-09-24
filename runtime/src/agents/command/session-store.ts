@@ -207,6 +207,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
   const compactionsThisRun = Math.max(0, result.meta.agentMeta?.compactionCount ?? 0);
   const modelUsed = result.meta.agentMeta?.model ?? fallbackModel ?? defaultModel;
   const providerUsed = result.meta.agentMeta?.provider ?? fallbackProvider ?? defaultProvider;
+  const accountPlan = result.meta.agentMeta?.accountPlan === true;
   const contextTokens =
     resolveContextTokensForModel({
       cfg,
@@ -226,7 +227,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
     lastCallUsage,
     promptTokens,
     contextTokens,
-    measuredOn: { provider: providerUsed, model: modelUsed },
+    measuredOn: { provider: providerUsed, model: modelUsed, accountPlan },
   });
   let runEstimatedCostUsd: number | undefined;
   if (hasNonzeroUsage(usage)) {
@@ -237,6 +238,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
           provider: providerUsed,
           model: modelUsed,
           config: cfg,
+          accountPlan,
         }),
       }),
     );

@@ -20,6 +20,7 @@ import {
   resolveSessionFilePathOptions,
   type SessionEntry,
   type SessionScope,
+  sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
 import { formatTimeAgo } from "../infra/format-time/format-relative.ts";
 import { resolveCommitHash } from "../infra/git-commit.js";
@@ -670,6 +671,9 @@ export function buildStatusMessage(args: StatusArgs): string {
         provider: activeProvider,
         model: activeModel,
         config: args.config,
+        // The counts below are the last run's, and that run was priced at zero
+        // when its account was on a plan.
+        accountPlan: sessionUsageOnAccountPlan(entry, activeProvider),
       })
     : undefined;
   const hasUsage = typeof inputTokens === "number" || typeof outputTokens === "number";

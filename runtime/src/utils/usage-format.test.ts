@@ -254,3 +254,40 @@ describe("usage-format", () => {
     expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-5-5" })).toEqual(curatedCost);
   });
 });
+
+describe("resolveModelCostConfig for a run served by an account on a plan", () => {
+  const config = {
+    models: {
+      providers: {
+        "easy-fixture-l5-plan": {
+          baseUrl: "https://fixture.invalid/v1",
+          models: [
+            {
+              id: "plan-priced",
+              name: "Fixture Plan Priced",
+              reasoning: false,
+              input: ["text"],
+              cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+              contextWindow: 128_000,
+              maxTokens: 8_000,
+            },
+          ],
+        },
+      },
+    },
+  } satisfies EasyConfig;
+
+  it("prices the run at zero, as its messages were", () => {
+    expect(
+      resolveModelCostConfig({ provider: "easy-fixture-l5-plan", model: "plan-priced", config, accountPlan: true }),
+    ).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+  });
+
+  it("keeps the listed price when the account is not on a plan", () => {
+    const listed = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+    expect(resolveModelCostConfig({ provider: "easy-fixture-l5-plan", model: "plan-priced", config })).toEqual(listed);
+    expect(
+      resolveModelCostConfig({ provider: "easy-fixture-l5-plan", model: "plan-priced", config, accountPlan: false }),
+    ).toEqual(listed);
+  });
+});
