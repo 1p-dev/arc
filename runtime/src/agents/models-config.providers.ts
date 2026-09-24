@@ -7,6 +7,7 @@ import { hasAnthropicVertexAvailableAuth } from "./anthropic-vertex-provider.js"
 import { ensureAuthProfileStore, listProfilesForProvider } from "./auth-profiles.js";
 import { discoverBedrockModels } from "./bedrock-discovery.js";
 import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normalization.js";
+import { normalizeProviderIdForAuth } from "./provider-id.js";
 export {
   buildKimiCodingProvider,
   buildKilocodeProvider,
@@ -15,6 +16,7 @@ export {
   buildQianfanProvider,
   buildXiaomiProvider,
 } from "../plugin-sdk/provider-catalog.js";
+import { loadPluginManifestRegistry } from "../plugins/manifest-registry.js";
 import {
   groupPluginDiscoveryProvidersByOrder,
   normalizePluginDiscoveryResult,
@@ -597,25 +599,58 @@ function mergeImplicitProviderSet(
 
 type DiscoveryProvidersByOrder = ReturnType<typeof groupPluginDiscoveryProvidersByOrder>;
 
+/**
+ * The provider plugins this build loads (#824). Loading every bundled provider
+ * plugin to run its catalog hook held a 1-CPU tenant's event loop for seconds
+ * at boot, and nearly every hook answers nothing: a bundled hook contributes
+ * only when one of the providers its manifest declares has an auth profile of
+ * any type, a key in the environment (the manifest's env names), or a
+ * `models.providers` entry. Those are all readable without loading the plugin.
+ * A manifest that sets `providerCatalogWithoutAuth` (a local server probe)
+ * loads regardless, and so does every plugin that is not bundled.
+ * `catalog-without-auth.contract.test.ts` pins the premise for every bundled
+ * hook. Including a plugin whose hook then returns nothing costs only its load.
+ */
+function resolveCatalogPluginScope(ctx: ImplicitProviderContext, catalogConfig: EasyConfig): string[] {
+  const configured = new Set(
+    Object.keys(catalogConfig.models?.providers ?? {}).map((key) => normalizeProviderIdForAuth(key)),
+  );
+  const hasInput = (providerId: string) =>
+    configured.has(normalizeProviderIdForAuth(providerId)) ||
+    listProfilesForProvider(ctx.authStore, providerId).length > 0 ||
+    resolveEnvApiKey(providerId, ctx.env) !== null;
+  return loadPluginManifestRegistry({ config: ctx.config, workspaceDir: ctx.workspaceDir, env: ctx.env })
+    .plugins.filter(
+      (plugin) =>
+        plugin.origin !== "bundled" ||
+        (plugin.providers.length > 0 &&
+          (plugin.providerCatalogWithoutAuth === true || plugin.providers.some(hasInput))),
+    )
+    .map((plugin) => plugin.id);
+}
+
+function resolveCatalogConfig(ctx: ImplicitProviderContext): EasyConfig {
+  return ctx.explicitProviders && Object.keys(ctx.explicitProviders).length > 0
+    ? {
+        ...ctx.config,
+        models: {
+          ...ctx.config?.models,
+          providers: {
+            ...ctx.config?.models?.providers,
+            ...ctx.explicitProviders,
+          },
+        },
+      }
+    : (ctx.config ?? {});
+}
+
 async function resolvePluginImplicitProviders(
   ctx: ImplicitProviderContext,
   byOrder: DiscoveryProvidersByOrder,
   order: import("../plugins/types.js").ProviderDiscoveryOrder,
 ): Promise<Record<string, ProviderConfig> | undefined> {
   const discovered: Record<string, ProviderConfig> = {};
-  const catalogConfig =
-    ctx.explicitProviders && Object.keys(ctx.explicitProviders).length > 0
-      ? {
-          ...ctx.config,
-          models: {
-            ...ctx.config?.models,
-            providers: {
-              ...ctx.config?.models?.providers,
-              ...ctx.explicitProviders,
-            },
-          },
-        }
-      : (ctx.config ?? {});
+  const catalogConfig = resolveCatalogConfig(ctx);
   for (const provider of byOrder[order]) {
     const result = await runProviderCatalog({
       provider,
@@ -738,6 +773,7 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
       config: context.config,
       workspaceDir: context.workspaceDir,
       env: context.env,
+      onlyPluginIds: resolveCatalogPluginScope(context, resolveCatalogConfig(context)),
     }),
   );
   mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "simple"));

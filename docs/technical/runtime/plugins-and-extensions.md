@@ -8,7 +8,7 @@ The shipped extensions live under `runtime/extensions/`, one directory each.
 
 | File | Required | What it carries |
 |---|---|---|
-| `easy.plugin.json` | yes | The manifest. `id` and `configSchema` are mandatory; `name`, `description`, `version`, `kind`, `channels`, `providers`, `skills`, `uiHints`, `enabledByDefault`, `providerAuthEnvVars` and `providerAuthChoices` are optional. Extensions inherited from the upstream fork carry the same file as `openclaw.plugin.json`. |
+| `easy.plugin.json` | yes | The manifest. `id` and `configSchema` are mandatory; `name`, `description`, `version`, `kind`, `channels`, `providers`, `skills`, `uiHints`, `enabledByDefault`, `providerAuthEnvVars`, `providerAuthChoices` and `providerCatalogWithoutAuth` are optional. `providerCatalogWithoutAuth: true` says the plugin's provider catalog hook can answer with no credential and no `models.providers` entry (Ollama's local probe); without it, the models.json build loads a bundled provider plugin only when one of its providers has a credential or config. Extensions inherited from the upstream fork carry the same file as `openclaw.plugin.json`. |
 | `package.json` | for a packaged extension | The `openclaw.extensions` array lists the entry modules. Dependencies used only by the extension belong here, not in the root manifest. |
 | `index.ts` | yes | The entry module. It default-exports the object returned by `definePluginEntry({ id, name, description, configSchema?, kind?, register })`. |
 | `api.ts` or `runtime-api.ts` | convention | A local barrel that re-exports the SDK subpaths the extension uses, so the rest of the package imports one relative path. |

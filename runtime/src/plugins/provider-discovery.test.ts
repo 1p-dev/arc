@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ModelProviderConfig } from "../config/types.js";
 import {
   groupPluginDiscoveryProvidersByOrder,
   normalizePluginDiscoveryResult,
+  resolvePluginDiscoveryProviders,
   runProviderCatalog,
 } from "./provider-discovery.js";
 import type { ProviderDiscoveryOrder, ProviderPlugin } from "./types.js";
+
+const resolvePluginProviders = vi.hoisted(() => vi.fn((): ProviderPlugin[] => []));
+vi.mock("./providers.runtime.js", () => ({ resolvePluginProviders }));
 
 function makeProvider(params: {
   id: string;
@@ -134,5 +138,23 @@ describe("runProviderCatalog", () => {
         models: [],
       },
     });
+  });
+});
+
+describe("resolvePluginDiscoveryProviders", () => {
+  // The loader reads an empty onlyPluginIds as no scope, which loads every
+  // plugin: the scoped models.json build (#824) must get nothing instead.
+  it("loads nothing for an empty scope", () => {
+    resolvePluginProviders.mockClear();
+    expect(resolvePluginDiscoveryProviders({ env: {}, onlyPluginIds: [] })).toEqual([]);
+    expect(resolvePluginProviders).not.toHaveBeenCalled();
+  });
+
+  it("passes a scope to the plugin providers", () => {
+    resolvePluginProviders.mockClear();
+    resolvePluginDiscoveryProviders({ env: {}, onlyPluginIds: ["ollama"] });
+    expect(resolvePluginProviders).toHaveBeenCalledWith(
+      expect.objectContaining({ onlyPluginIds: ["ollama"], bundledProviderAllowlistCompat: true }),
+    );
   });
 });

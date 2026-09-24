@@ -29,6 +29,13 @@ export type PluginManifest = {
   /** Cheap provider-auth env lookup without booting plugin runtime. */
   providerAuthEnvVars?: Record<string, string[]>;
   /**
+   * The plugin's provider catalog (or discovery) hook can contribute with no
+   * credential and no `models.providers` entry, such as a local server probe.
+   * The models.json build loads every other bundled provider plugin only when
+   * one of its providers has a credential or config (#824).
+   */
+  providerCatalogWithoutAuth?: boolean;
+  /**
    * Cheap onboarding/auth-choice metadata used by config validation, CLI help,
    * and non-runtime auth-choice routing before provider runtime loads.
    */
@@ -202,6 +209,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const channels = normalizeStringList(raw.channels);
   const providers = normalizeStringList(raw.providers);
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
+  const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
   const skills = normalizeStringList(raw.skills);
 
@@ -220,6 +228,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       channels,
       providers,
       providerAuthEnvVars,
+      ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
       providerAuthChoices,
       skills,
       name,

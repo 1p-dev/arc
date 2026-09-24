@@ -104,6 +104,7 @@ function normalizePluginManifest(raw) {
     ...(normalizeStringList(raw.channels) ? { channels: normalizeStringList(raw.channels) } : {}),
     ...(normalizeStringList(raw.providers) ? { providers: normalizeStringList(raw.providers) } : {}),
     ...(normalizeObject(raw.providerAuthEnvVars) ? { providerAuthEnvVars: raw.providerAuthEnvVars } : {}),
+    ...(raw.providerCatalogWithoutAuth === true ? { providerCatalogWithoutAuth: true } : {}),
     ...(Array.isArray(raw.providerAuthChoices) ? { providerAuthChoices: raw.providerAuthChoices } : {}),
     ...(normalizeStringList(raw.skills) ? { skills: normalizeStringList(raw.skills) } : {}),
     ...(typeof raw.name === "string" ? { name: raw.name.trim() } : {}),

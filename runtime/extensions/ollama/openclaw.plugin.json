@@ -4,6 +4,7 @@
   "providerAuthEnvVars": {
     "ollama": ["OLLAMA_API_KEY"]
   },
+  "providerCatalogWithoutAuth": true,
   "providerAuthChoices": [
     {
       "provider": "ollama",

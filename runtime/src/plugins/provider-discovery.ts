@@ -14,7 +14,15 @@ export function resolvePluginDiscoveryProviders(params: {
   config?: EasyConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
+  /**
+   * Load only these plugins. An empty scope loads nothing: the loader reads an
+   * empty `onlyPluginIds` as no scope at all, which would load every plugin.
+   */
+  onlyPluginIds?: string[];
 }): ProviderPlugin[] {
+  if (params.onlyPluginIds && params.onlyPluginIds.length === 0) {
+    return [];
+  }
   return resolvePluginProviders({
     ...params,
     bundledProviderAllowlistCompat: true,
