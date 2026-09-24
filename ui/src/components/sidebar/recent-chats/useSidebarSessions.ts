@@ -3,7 +3,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { Folder } from "lucide-react";
 import { isSidebarAgentVisible, sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
-import { sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
+import { isUnreadOnlySidebarFilter, sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
 import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
@@ -39,11 +39,12 @@ export function useSidebarSessions(
   const organisationScopeKey = projectOrganisation ? "organised" : "flat";
   const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectScopeKey}::${folderScopeKey}::${organisationScopeKey}::all`;
   const allScopeKey = scopeReady ? resolvedAllScopeKey : "__pending__";
-  // Derived once: the cache and mark-read semantics still turn on "is this a
-  // narrowed view", which used to be the whole meaning of the boolean.
+  // Derived once. A narrowed view gets its own cache scope; only an unread-only
+  // view drops a row when it is read (#779: the default Lead view is narrowed,
+  // and dropping rows there emptied the cached folder pages a refresh reuses).
   const filterKey = sidebarFilterScopeKey(filter);
   const narrowed = filterKey !== "all:any";
-  const unreadOnly = filter.status === "unread";
+  const unreadOnly = isUnreadOnlySidebarFilter(filter);
   const filterRequest = sidebarChatsListFilter(filter);
   // Rows the server returned for an explicit kinds ask must not be hidden again here.
   const rowVisible = sidebarRowVisibility(filterRequest.kinds);
@@ -408,9 +409,9 @@ export function useSidebarSessions(
         ),
       });
     };
-    updateCache(scopeKey, narrowed);
+    updateCache(scopeKey, unreadOnly);
     if (allScopeKey !== scopeKey) updateCache(allScopeKey, false);
-  }, [allScopeKey, scopeKey, narrowed]);
+  }, [allScopeKey, scopeKey, unreadOnly]);
 
   // Renames must reach folder rows too. Those come from cached folder pages
   // that doFetch deliberately reuses (only membership changes re-prefetch

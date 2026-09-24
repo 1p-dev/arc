@@ -104,6 +104,19 @@ export function effectiveSidebarFilter(filter: SidebarFilter): SidebarFilter {
   return isStatusAxisDisabled(filter) ? { chats: filter.chats, status: "any" } : filter;
 }
 
+/**
+ * True when the view shows only unread chats, so opening one takes it out.
+ *
+ * This is the only filter under which reading a chat removes its row. The
+ * Chats options narrow by kind, which reading does not change, and All greys
+ * the Status axis without clearing it, so this reads the effective filter
+ * rather than the remembered one. Treating every narrowed view this way made
+ * an opened chat vanish from its folder under the default Lead view (#779).
+ */
+export function isUnreadOnlySidebarFilter(filter: SidebarFilter): boolean {
+  return effectiveSidebarFilter(filter).status === "unread";
+}
+
 /** Cache scope key. Two filters that fetch the same rows must key the same. */
 export function sidebarFilterScopeKey(filter: SidebarFilter): string {
   const effective = effectiveSidebarFilter(filter);
