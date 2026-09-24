@@ -23,7 +23,9 @@ import type { EasyConfig } from "../../config/config.js";
 import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { getChannelActivity } from "../../infra/channel-activity.js";
 import { formatErrorMessage } from "../../infra/errors.js";
-import { channelIdLiftingPluginGate, type PluginGateCode, pluginGateCode } from "../../plugins/config-state.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { type ChannelPluginGate, resolveChannelPluginGates } from "../../plugins/channel-plugin-ids.js";
+import { channelIdLiftingPluginGate, pluginGateCode } from "../../plugins/config-state.js";
 import { getActivePluginRegistry } from "../../plugins/runtime.js";
 import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -38,6 +40,8 @@ import {
 } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
+
+const log = createSubsystemLogger("channels-status");
 
 type ChannelLogoutPayload = {
   channel: ChannelId;
@@ -323,8 +327,16 @@ export const channelsHandlers: GatewayRequestHandlers = {
     // A channel whose plugin a setting keeps out, and the config change that
     // lets it in when setting the channel up can make it (#760). Without this
     // the card read as an ordinary "not set up" one whose setup could not work.
-    const gatedChannels = new Map<string, { code: PluginGateCode; enablePatch?: Record<string, unknown> }>();
+    const gatedChannels = new Map<string, ChannelPluginGate>();
+    // Every channel some plugin record speaks for, whatever its state: only a
+    // channel with none falls back to the manifests below.
+    const recordedChannelIds = new Set<string>();
     for (const record of getActivePluginRegistry()?.plugins ?? []) {
+      for (const channelId of record.declaredChannelIds ?? []) {
+        if (channelId.trim()) {
+          recordedChannelIds.add(channelId.trim().toLowerCase());
+        }
+      }
       if (record.status === "disabled") {
         const code = pluginGateCode(record.error);
         if (!code) {
@@ -571,6 +583,29 @@ export const channelsHandlers: GatewayRequestHandlers = {
         available: false,
         lastError: concisePluginError(record.error),
       };
+    }
+
+    // The gateway loads only the plugins in its startup scope, so a channel
+    // nobody has set up, kept out by a setting, has no record at all: the
+    // reported case, Telegram outside the allowlist. Its gate comes from the
+    // plugin manifests, decided by the same enable rule as that scope.
+    const unrecordedCatalogueIds = Object.keys(channelsMap).filter(
+      (channelId) => !recordedChannelIds.has(channelId) && !pluginMap.has(channelId),
+    );
+    if (unrecordedCatalogueIds.length > 0) {
+      try {
+        const manifestGates = resolveChannelPluginGates({ config: cfg, env: process.env });
+        for (const channelId of unrecordedCatalogueIds) {
+          const gate = manifestGates.get(channelId);
+          if (gate) {
+            gatedChannels.set(channelId, gate);
+          }
+        }
+      } catch (error) {
+        // A gate is a hint on the card; a manifest read that fails leaves the
+        // card as it was rather than failing the page's only status source.
+        log.warn(`channels.status: plugin gates unavailable: ${formatErrorMessage(error)}`);
+      }
     }
 
     // Only a card the catalogue already offers, and only while nothing serves
