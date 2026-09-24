@@ -1,22 +1,30 @@
 /**
  * How a model's routing key is spelled. One derivation, many consumers.
  *
- * This lives in its own leaf module, with no imports, on purpose. The obvious
- * home is `model-selection.ts`, but that pulls in the whole curated catalogue,
- * the config types and agent scope -- far too heavy for the routing store and
- * the gateway method that also need this spelling. A key derivation everyone
- * can afford to import is a derivation everyone will actually use, which is the
+ * This lives in its own small module on purpose. The obvious home is
+ * `model-selection.ts`, but that pulls in the curated-models readers, the
+ * config types and agent scope -- far too heavy for the routing store and the
+ * gateway method that also need this spelling. A key derivation everyone can
+ * afford to import is a derivation everyone will actually use, which is the
  * whole point: #491 happened because the writer could not cheaply reach the
- * readers' spelling and grew its own.
+ * readers' spelling and grew its own. Its one import is the catalogue's id
+ * check, which reads only the catalogue holder.
  */
+import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 
 /**
  * Spell the routing key for a provider/model pair, idempotently.
  *
  * A model id that already carries its provider prefix is returned unchanged, so
- * the key never doubles up. `fal` + `fal-ai/flux/dev` stays
- * `fal/fal-ai/flux/dev`, because `fal-ai/` is not `fal/` -- the curated
- * catalogue's one slashed id is deliberately unaffected.
+ * the key never doubles up (#491). `fal` + `fal-ai/flux/dev` stays
+ * `fal/fal-ai/flux/dev`, because `fal-ai/` is not `fal/`.
+ *
+ * The exception is a provider whose own ids begin with its name (NVIDIA serves
+ * `nvidia/<model>`). Such an id is part of what the provider serves, so the key
+ * keeps it as written, `nvidia/nvidia/<model>`. Collapsing it would leave a key
+ * whose model half is not the model. For the same reason, an id that lost that
+ * prefix (a key collapsed by an older build) gets it back when the prefixed id
+ * is one the catalogue names and the bare one is not.
  */
 export function modelKey(provider: string, model: string): string {
   const providerId = provider.trim();
@@ -27,7 +35,13 @@ export function modelKey(provider: string, model: string): string {
   if (!modelId) {
     return providerId;
   }
-  return modelId.toLowerCase().startsWith(`${providerId.toLowerCase()}/`) ? modelId : `${providerId}/${modelId}`;
+  if (modelId.toLowerCase().startsWith(`${providerId.toLowerCase()}/`)) {
+    return isCatalogueModelIdOf(providerId, modelId) ? `${providerId}/${modelId}` : modelId;
+  }
+  if (!isCatalogueModelIdOf(providerId, modelId) && isCatalogueModelIdOf(providerId, `${providerId}/${modelId}`)) {
+    return `${providerId}/${providerId}/${modelId}`;
+  }
+  return `${providerId}/${modelId}`;
 }
 
 /**
@@ -37,7 +51,8 @@ export function modelKey(provider: string, model: string): string {
  * after it is the model id, slashes and all. Applying `modelKey` to the halves
  * makes the result idempotent, so a key that doubled its provider prefix
  * (`p/p/x`, the #491 shape) collapses back to the spelling every reader uses,
- * and a well-formed key is returned untouched.
+ * unless `p/x` is itself one of the provider's catalogue ids, and a
+ * well-formed key is returned untouched.
  *
  * Returns the input unchanged when it carries no slash, or when either half is
  * empty: this normalises, it does not validate. Callers that require a

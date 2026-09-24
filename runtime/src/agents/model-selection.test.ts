@@ -299,6 +299,20 @@ describe("model-selection", () => {
       });
     });
 
+    // NVIDIA serves `nvidia/<model>`, so its recommended row's full ref is
+    // `nvidia/nvidia/<model>`. A key that lost the inner prefix must still
+    // dispatch the row's id, not the bare remainder.
+    it("parses a provider's own prefixed id, and a key that dropped the prefix, to the row id", () => {
+      const row = realCatalogue.recommended("nvidia");
+      expect(row.id.startsWith(`${row.provider}/`)).toBe(true);
+      expectParsedModelVariants([`${row.provider}/${row.id}`, row.id], "openai", {
+        provider: row.provider,
+        model: row.id,
+      });
+      const parsed = parseModelRef(modelKey(row.provider, row.id), "openai");
+      expect(parsed).toEqual({ provider: row.provider, model: row.id });
+    });
+
     it("round-trips a spelled ref through modelKey", () => {
       const parsed = parseModelRef(` ${otherId} `, spelled.provider);
       expect(parsed).toEqual({ provider: spelled.provider, model: spelled.id });

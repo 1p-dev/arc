@@ -16,6 +16,8 @@
  * that fails against raw concatenation.
  */
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { listSupersededModels } from "../catalog/curated-models.js";
 import { canonicalModelKey, modelKey } from "./model-key.js";
 
 describe("model routing key has one spelling", () => {
@@ -98,6 +100,46 @@ describe("model routing key has one spelling", () => {
       const stored = canonicalModelKey(rawConcat("p", "p/x"));
       const readBack = modelKey("p", "p/x");
       expect(stored).toBe(readBack);
+    });
+  });
+
+  describe("a provider whose own ids begin with its name", () => {
+    // NVIDIA serves `nvidia/<model>`: that prefix is part of the model id, so the
+    // key keeps it. Collapsing it to `nvidia/<model>` left a key whose model half
+    // was not the model, and a chain built from such keys dispatched the wrong id.
+    const row = realCatalogue.recommended("nvidia");
+    const ownPrefix = `${row.provider}/`;
+
+    it("is the class under test: the recommended row's id begins with its provider", () => {
+      expect(row.id.startsWith(ownPrefix)).toBe(true);
+    });
+
+    it("keeps such an id as written", () => {
+      expect(modelKey(row.provider, row.id)).toBe(`${row.provider}/${row.id}`);
+      expect(canonicalModelKey(`${row.provider}/${row.id}`)).toBe(`${row.provider}/${row.id}`);
+    });
+
+    it("gives a key that lost the prefix it back", () => {
+      // What an older build stored, and what the router emitted, for this row.
+      const collapsed = row.id;
+      expect(canonicalModelKey(collapsed)).toBe(`${row.provider}/${row.id}`);
+      expect(modelKey(row.provider, row.id.slice(ownPrefix.length))).toBe(`${row.provider}/${row.id}`);
+    });
+
+    it("is idempotent", () => {
+      const once = modelKey(row.provider, row.id);
+      expect(modelKey(row.provider, once)).toBe(once);
+      expect(canonicalModelKey(canonicalModelKey(row.id))).toBe(once);
+    });
+
+    it("keeps a superseded id of that provider as written, for the superseded pass to move", () => {
+      const superseded = listSupersededModels().find(
+        (entry) => entry.provider === row.provider && entry.id.startsWith(ownPrefix),
+      );
+      expect(superseded).toBeDefined();
+      const id = superseded?.id ?? "";
+      expect(modelKey(row.provider, id)).toBe(`${row.provider}/${id}`);
+      expect(canonicalModelKey(id)).toBe(`${row.provider}/${id}`);
     });
   });
 });

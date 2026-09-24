@@ -4,6 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
+import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
   CURATED,
   type CuratedModel,
@@ -83,6 +84,12 @@ function catalogueProviderFor(provider: string): string {
 }
 
 function normalizeProviderModelId(provider: string, model: string): string {
+  // An id that lost its provider's own prefix (NVIDIA serves `nvidia/<model>`,
+  // and a key an older build collapsed reads as `<model>`) gets it back when the
+  // prefixed id is one the catalogue names and the bare one is not.
+  if (!isCatalogueModelIdOf(provider, model) && isCatalogueModelIdOf(provider, `${provider}/${model}`)) {
+    return curatedCanonicalModelId(provider, `${provider}/${model}`);
+  }
   // A spelling the catalogue lists for a row (its otherIds) becomes the row's
   // id, ignoring case. A no-op for a provider the catalogue does not curate.
   const canonical = curatedCanonicalModelId(catalogueProviderFor(provider), model);
