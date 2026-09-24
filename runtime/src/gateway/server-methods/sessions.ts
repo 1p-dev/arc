@@ -1072,7 +1072,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const result = await listSessionsPageCooperatively({ cfg, opts: p });
     respond(true, result, undefined);
   },
-  "sessions.title.set": async ({ params, respond }) => {
+  "sessions.title.set": async ({ params, respond, client, context }) => {
     const p = params && typeof params === "object" ? params : {};
     const sessionKey = requireSessionKey(p.sessionKey, respond, "sessionKey");
     if (!sessionKey) {
@@ -1102,6 +1102,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       if (result.state === "missing") {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "session not found"));
         return;
+      }
+      // Only this RPC writes a `user` title, and nothing may replace one, so say who sent it (#754).
+      if (source === "user" && result.state === "changed") {
+        context.logGateway.info(
+          `sessions.title.set: user title written for ${target.canonicalKey} by client ${client?.connect?.client?.id ?? "unknown"} (${client?.connect?.client?.mode ?? "unknown"}, conn ${client?.connId ?? "none"})`,
+        );
       }
       respond(
         true,
