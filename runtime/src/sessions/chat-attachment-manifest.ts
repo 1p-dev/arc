@@ -14,6 +14,7 @@
 
 import * as nodePath from "path";
 import { resolveAgentDir } from "../agents/agent-scope.js";
+import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
 import { transcribeAudioFileWithProvider } from "../media-understanding/runtime.js";
 import { requireWorkspaceFileAccess } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
@@ -75,11 +76,16 @@ export async function transcribeAudioAttachmentRefs(
   options: {
     config: Parameters<typeof transcribeAudioFileWithProvider>[0]["cfg"];
     agentId: string;
+    /** The chat the audio was sent in: with the agent, who is speaking (`operatorLanguageForTurn`). */
+    sessionKey: string;
     logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
   },
 ): Promise<string[]> {
   const transcripts: string[] = [];
   let agentDir: string | undefined;
+  // A voice recording is the operator speaking in their own chat; an uploaded
+  // audio file can be anybody in any language, so it is left to detection.
+  const voiceLanguage = operatorLanguageForTurn({ agentId: options.agentId, sessionKey: options.sessionKey });
   for (const ref of refs) {
     if (!ref.mimeType.startsWith("audio/")) {
       continue;
@@ -106,6 +112,7 @@ export async function transcribeAudioAttachmentRefs(
         mime: ref.mimeType || "audio/webm",
         provider: "groq",
         model: "whisper-large-v3-turbo",
+        ...(voiceLanguage && ref.origin === "voice-recorder" ? { language: voiceLanguage } : {}),
       });
       const transcript = result.text?.trim() ?? "";
       if (!transcript) {

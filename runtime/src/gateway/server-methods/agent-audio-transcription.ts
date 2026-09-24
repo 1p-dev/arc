@@ -18,6 +18,7 @@
 
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
+import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
 import type { EasyConfig } from "../../config/config.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
@@ -121,6 +122,8 @@ export async function transcribeAudioAttachments(params: {
   attachments: ChatAttachmentLike[];
   cfg: EasyConfig;
   agentId?: string;
+  /** The chat the audio was sent in: with the agent, who is speaking (`operatorLanguageForTurn`). */
+  sessionKey?: string;
   agentDir?: string;
   /** Root for resolving workspace-reference audio. Without it, references are
    *  passed through untouched rather than guessed at. */
@@ -155,6 +158,10 @@ export async function transcribeAudioAttachments(params: {
   const transcribeFile = params.transcribeFile ?? transcribeAudioFileWithProvider;
   const transcripts: string[] = [];
   const agentDir = params.agentDir ?? (params.agentId ? resolveAgentDir(params.cfg, params.agentId) : undefined);
+  // Every clip here is a recording that IS the message (the callers keep
+  // paperclip audio out with `webchatTranscribableAttachments`), so it is in
+  // the operator's language whenever the operator is the one speaking.
+  const language = operatorLanguageForTurn({ agentId: params.agentId, sessionKey: params.sessionKey });
 
   for (const att of audioAttachments) {
     try {
@@ -167,6 +174,7 @@ export async function transcribeAudioAttachments(params: {
           mime,
           provider: "groq",
           model: "whisper-large-v3-turbo",
+          ...(language ? { language } : {}),
         });
 
       let result: Awaited<ReturnType<AudioFileTranscriber>>;

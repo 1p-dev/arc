@@ -3,6 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+}));
+
+import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpoints.js";
 import {
   AUDIO_TRANSCRIPT_INLINE_MAX_BYTES,
@@ -471,6 +478,53 @@ describe("prepareWorkspaceAttachmentInput", () => {
       deliveryId: "delivery-cancel",
       checkpointStore,
     });
+  });
+});
+
+describe("prepareWorkspaceAttachmentInput: the operator's language", () => {
+  afterEach(() => {
+    resetOperatorCardFactsForTests();
+  });
+
+  async function languagesSent(params: {
+    sessionKey: string;
+    origin?: "voice-recorder";
+    size?: number;
+  }): Promise<unknown[]> {
+    const size = params.size ?? (await writeWorkspaceFile("recording.webm", "voice note"));
+    const transcribeAudio = vi.fn(async (_params: Record<string, unknown>) => ({ text: "Hello." }));
+    await prepareWorkspaceAttachmentInput({
+      deliveryId: `delivery-language-${Math.random()}`,
+      sessionKey: params.sessionKey,
+      message: "",
+      attachments: [
+        {
+          ...reference("recording.webm", size, "audio/webm"),
+          ...(params.origin ? { origin: params.origin } : {}),
+        },
+      ],
+      cfg: {},
+      dependencies: dependencies({ transcribeAudio: transcribeAudio as never }),
+    });
+    return transcribeAudio.mock.calls.map(([call]) => ("language" in call ? call.language : "(none)"));
+  }
+
+  it("hands a voice note the card's language as the provider's hint", async () => {
+    registerOperatorCardFacts(() => ({ language: "mt" }));
+    expect(await languagesSent({ sessionKey: "agent:test:main", origin: "voice-recorder" })).toEqual(["mt"]);
+  });
+
+  it("sends no language while the card has none, so the provider detects it as before", async () => {
+    registerOperatorCardFacts(() => ({}));
+    expect(await languagesSent({ sessionKey: "agent:test:main", origin: "voice-recorder" })).toEqual(["(none)"]);
+  });
+
+  it("leaves an uploaded audio file and a sandboxed agent's voice note to detection", async () => {
+    registerOperatorCardFacts(() => ({ language: "mt" }));
+    // An uploaded recording can be anybody speaking anything; a hint in the
+    // operator's language would make the provider translate it.
+    expect(await languagesSent({ sessionKey: "agent:test:main" })).toEqual(["(none)"]);
+    expect(await languagesSent({ sessionKey: "agent:jailbot:main", origin: "voice-recorder" })).toEqual(["(none)"]);
   });
 });
 

@@ -136,6 +136,51 @@ describe("media-understanding runtime helpers", () => {
     expect(result.model).toBe("stt-v1");
   });
 
+  it("hands the provider the language hint it was given, else the configured one, else none", async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
+    const audioPath = path.join(tempDir, "sample.webm");
+    await fs.writeFile(audioPath, Buffer.alloc(2048, 1));
+    const seen: Array<string | undefined> = [];
+    const pluginRegistry = createEmptyPluginRegistry();
+    pluginRegistry.mediaUnderstandingProviders.push({
+      pluginId: "strict-stt",
+      pluginName: "Strict STT",
+      source: "test",
+      provider: {
+        id: "strict-stt",
+        capabilities: ["audio"],
+        transcribeAudio: async (request) => {
+          seen.push(request.language);
+          return { text: "words", model: request.model };
+        },
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+    const providers = { "strict-stt": { apiKey: "test-key", models: [] } };
+    const plain = { models: { providers } } as unknown as EasyConfig;
+    const configured = {
+      models: { providers },
+      tools: { media: { audio: { language: "de" } } },
+    } as unknown as EasyConfig;
+    const transcribe = (cfg: EasyConfig, language?: string) =>
+      transcribeAudioFileWithProvider({
+        filePath: audioPath,
+        mime: "audio/webm",
+        cfg,
+        agentDir: tempDir,
+        provider: "strict-stt",
+        model: "stt-v1",
+        ...(language ? { language } : {}),
+      });
+
+    await transcribe(plain, "mt");
+    await transcribe(configured, "mt");
+    await transcribe(configured);
+    await transcribe(plain);
+
+    expect(seen).toEqual(["mt", "mt", "de", undefined]);
+  });
+
   it("does not auto-detect a fallback when the requested provider fails", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
     const audioPath = path.join(tempDir, "sample.webm");

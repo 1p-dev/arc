@@ -929,6 +929,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         attachments: webchatTranscribableAttachments(request.attachments ?? []),
         cfg,
         agentId: transcriptionAgentId,
+        sessionKey: requestedSessionKey,
         workspaceRoot: transcriptionWorkspaceRoot,
         log: context.logGateway,
       });

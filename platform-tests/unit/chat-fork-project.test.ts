@@ -421,6 +421,51 @@ describe("chat.appendMessage persistence failure", () => {
     });
   });
 
+  it("keeps a voice note's origin when it is queued beside an uploaded audio file", async () => {
+    const upload = {
+      workspaceId: "agent-workspace-main",
+      path: "attachments/audio/interview.m4a",
+      fileName: "interview.m4a",
+      mimeType: "audio/mp4",
+      size: 140_000_000,
+    };
+    const voice = {
+      workspaceId: "agent-workspace-main",
+      path: "attachments/audio/voice.webm",
+      fileName: "voice.webm",
+      mimeType: "audio/webm",
+      size: 4_096,
+      origin: "voice-recorder" as const,
+    };
+    const message = `[Audio message]\n\n<chat-attachments>${JSON.stringify([upload, voice])}</chat-attachments>`;
+    mocks.extractAttachmentManifestFromText.mockReturnValueOnce({
+      text: "[Audio message]",
+      attachments: [upload, voice],
+    });
+    mocks.ensureAppendableSession.mockResolvedValue({
+      agentId: "main",
+      sessionId: "audio-session",
+      filePath: join(directory, "audio.jsonl"),
+      created: false,
+      easySessionVersion: 1,
+    });
+    mocks.deliverSessionInput.mockResolvedValue({ deliveryId: "mixed-delivery-id", status: "queued" });
+
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:audio-chat",
+        message,
+        role: "user",
+        idempotencyKey: "audio-upload:mixed",
+        startTurn: true,
+      },
+      respond: vi.fn(),
+    });
+
+    expect(mocks.transcribeAudioAttachmentRefs).not.toHaveBeenCalled();
+    expect(mocks.deliverSessionInput.mock.calls[0]?.[0].input.attachments).toEqual([upload, voice]);
+  });
+
   it("rejects inaccessible generic attachment references before queueing", async () => {
     const attachment = {
       workspaceId: "another-agent-workspace",
@@ -514,9 +559,11 @@ describe("chat.appendMessage persistence failure", () => {
     // plugin was loaded -- and is a live `loadConfig()` now, which is what
     // `chat.send` already passes to the same transcriber. What the case is about
     // is the agent the clip is resolved for, so that is what it asserts.
+    // The chat goes with the agent: whether the operator is the one speaking
+    // decides the language the clip is transcribed in.
     expect(mocks.transcribeAudioAttachmentRefs).toHaveBeenCalledWith(
       [attachment],
-      expect.objectContaining({ agentId: "main", logger: expect.any(Object) }),
+      expect.objectContaining({ agentId: "main", sessionKey: "agent:main:aa:voice-chat", logger: expect.any(Object) }),
     );
     expect(mocks.deliverSessionInput).toHaveBeenCalledWith(
       expect.objectContaining({

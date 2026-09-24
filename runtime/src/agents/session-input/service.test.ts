@@ -370,6 +370,40 @@ describe("session input delivery service", () => {
     expect(harness.deps.runTurn).toHaveBeenCalledOnce();
   });
 
+  it("keeps a voice recording's origin on a queued attachment and refuses any other origin", async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+    const attachment = {
+      workspaceId: "workspace-1",
+      path: "attachments/audio/voice.webm",
+      fileName: "voice.webm",
+      mimeType: "audio/webm",
+      size: 42,
+    };
+    expect(() =>
+      harness.service.deliver({
+        sessionKey: "agent:main:origin",
+        idempotencyKey: "origin-bad",
+        input: { kind: "user", text: "Voice note", attachments: [{ ...attachment, origin: "paperclip" }] } as never,
+        steerMode: "defer",
+      }),
+    ).toThrow("session input attachment 1 origin must be voice-recorder when present");
+    harness.service.deliver({
+      sessionKey: "agent:main:origin",
+      idempotencyKey: "origin-1",
+      input: { kind: "user", text: "Voice note", attachments: [{ ...attachment, origin: "voice-recorder" }] },
+      steerMode: "defer",
+    });
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    const [item] = vi.mocked(harness.deps.runTurn).mock.calls[0] ?? [];
+    expect((item as { payload: { input: { attachments?: unknown[] } } }).payload.input.attachments).toEqual([
+      { ...attachment, origin: "voice-recorder" },
+    ]);
+  });
+
   it("rejects unknown or invalid fields in queued session overrides", () => {
     const harness = createHarness();
     harnesses.push(harness);
