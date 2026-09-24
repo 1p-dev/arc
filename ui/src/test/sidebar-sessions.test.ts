@@ -500,6 +500,98 @@ describe("all-projects sidebar scope", () => {
   });
 });
 
+describe("opening a chat keeps it in its folder (#779)", () => {
+  // The runtime answers folderPages only when the request names folders to
+  // prefetch. A refresh that does not re-prefetch reuses the scope cache's
+  // folder pages, so whatever opening a chat does to that cache is what the
+  // folder shows after the next refresh.
+  function mockFolderedScope() {
+    request.mockImplementation((method: string, params: Record<string, unknown>) => {
+      if (method === "sidebar.chats.list") {
+        return Promise.resolve({
+          ok: true,
+          payload: {
+            sessions: [row("recent")],
+            folderStats: [{ projectId: "project-a", folderId: "folder-a", chatCount: 2, unreadCount: 0 }],
+            ...(params.prefetchFolders
+              ? {
+                  folderPages: [{
+                    projectId: "project-a",
+                    folderId: "folder-a",
+                    sessions: [row("in-folder-a"), row("in-folder-b")],
+                    nextCursor: null,
+                  }],
+                }
+              : {}),
+          },
+        });
+      }
+      return Promise.resolve({ ok: true, payload: { sessions: [] } });
+    });
+  }
+
+  function folderKeys(pages: Record<string, { sessions: Array<{ key: string }> }>) {
+    return (pages["folder-a"]?.sessions ?? []).map((session) => session.key);
+  }
+
+  async function openAndRefresh(
+    result: { current: ReturnType<typeof useScope> },
+    sessionKey: string,
+  ) {
+    const callsBefore = request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length;
+    act(() => result.current.markReadLocal(sessionKey));
+    act(() => result.current.refetch());
+    await waitFor(() => expect(
+      request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length,
+    ).toBe(callsBefore + 1));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+  }
+
+  it("keeps an opened chat in its folder under the default Lead view", async () => {
+    mockFolderedScope();
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-a", "in-folder-b"]));
+
+    await openAndRefresh(result, "in-folder-a");
+
+    // The refresh reused the cached folder page rather than prefetching again.
+    const lastCall = request.mock.calls.filter(([method]) => method === "sidebar.chats.list").at(-1);
+    expect(lastCall?.[1]).toEqual(expect.objectContaining({ prefetchFolders: undefined }));
+    expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-a", "in-folder-b"]);
+  });
+
+  it("keeps an opened chat in its folder under All, whatever status the cog remembers", async () => {
+    mockFolderedScope();
+    const { result } = renderHook(() => useScope({
+      ...projectScope,
+      // All greys the Status axis without clearing it: the view is unfiltered.
+      filter: { chats: "all", status: "unread" },
+    }), { wrapper });
+    await waitFor(() => expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-a", "in-folder-b"]));
+
+    // Recent is refetched on every refresh, so look before one can hide it.
+    act(() => result.current.markReadLocal("recent"));
+    expect(result.current.sessions.map((session) => session.key)).toEqual(["recent"]);
+
+    await openAndRefresh(result, "in-folder-a");
+
+    expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-a", "in-folder-b"]);
+  });
+
+  it("still drops an opened chat from its folder when the view shows only unread chats", async () => {
+    mockFolderedScope();
+    const { result } = renderHook(() => useScope({
+      ...projectScope,
+      filter: { chats: "lead", status: "unread" },
+    }), { wrapper });
+    await waitFor(() => expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-a", "in-folder-b"]));
+
+    await openAndRefresh(result, "in-folder-a");
+
+    expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-b"]);
+  });
+});
+
 describe("the Pinned section and the chat list agree on what a pinned chat is (#766)", () => {
   // The gateway's two list methods hide by key shape the same way: a standing
   // `excludeSessionKeyContains` list, lifted by an explicit kinds ask. This

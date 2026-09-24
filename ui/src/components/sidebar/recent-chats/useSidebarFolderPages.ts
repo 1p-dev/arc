@@ -1,6 +1,6 @@
 /** Per-folder pagination for the sidebar's folder tree. */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
+import { isUnreadOnlySidebarFilter, sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { chatFolderKey, chatFolderRef, type ChatFolderRef } from "@/hooks/useChatFolders";
@@ -40,6 +40,7 @@ export function useSidebarFolderPages({
 }) {
   const gw = useContext(GatewayContext);
   const filterScopeKey = sidebarFilterScopeKey(filter);
+  const unreadOnly = isUnreadOnlySidebarFilter(filter);
   const resolvedScopeKey = `${filterAgentId ?? ""}::${allProjects ? "all-projects" : projectId}::${
     allProjectFolders ? "all-folders" : "project-folders"
   }::${filterScopeKey}::${membershipRevision}`;
@@ -211,7 +212,7 @@ export function useSidebarFolderPages({
     let changed = false;
     const nextPages: Record<string, SidebarFolderPage> = {};
     for (const [folderId, page] of Object.entries(currentPages)) {
-      const nextRows = markSidebarRowsRead(page.sessions, sessionKey, filter.status === "unread");
+      const nextRows = markSidebarRowsRead(page.sessions, sessionKey, unreadOnly);
       if (nextRows !== page.sessions) changed = true;
       nextPages[folderId] = nextRows === page.sessions
         ? page
@@ -222,7 +223,7 @@ export function useSidebarFolderPages({
     setScopedPages((state) => state.scopeKey === scopeKey
       ? { ...state, pages: nextPages }
       : state);
-  }, [scopeKey, filterScopeKey]);
+  }, [scopeKey, unreadOnly]);
   const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
     const currentPages = pagesRef.current;
     let changed = false;

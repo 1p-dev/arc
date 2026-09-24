@@ -6,6 +6,7 @@ import {
   effectiveSidebarFilter,
   isDefaultSidebarFilter,
   isStatusAxisDisabled,
+  isUnreadOnlySidebarFilter,
   sidebarEmptyStateText,
   sidebarFilterRequest,
   sidebarFilterScopeKey,
@@ -54,6 +55,20 @@ describe("All suppresses the status axis", () => {
       chats: "lead",
       status: "unread",
     });
+  });
+});
+
+describe("which views drop a chat once it is read", () => {
+  it("drops it only from a view that shows unread chats alone (#779)", () => {
+    expect(isUnreadOnlySidebarFilter(filter({ status: "unread" }))).toBe(true);
+    expect(isUnreadOnlySidebarFilter(filter({ chats: "helpers", status: "unread" }))).toBe(true);
+    // The default view is narrowed by kind, and reading a chat does not change its kind.
+    expect(isUnreadOnlySidebarFilter(DEFAULT_SIDEBAR_FILTER)).toBe(false);
+    expect(isUnreadOnlySidebarFilter(filter({ status: "read" }))).toBe(false);
+  });
+
+  it("reads the effective filter, so All with a remembered Unread keeps the chat", () => {
+    expect(isUnreadOnlySidebarFilter({ chats: "all", status: "unread" })).toBe(false);
   });
 });
 

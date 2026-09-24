@@ -12,6 +12,10 @@ import { getVaultInstallationProfile, type VaultInstallationProfile } from "../.
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultUseSession } from "../../vault/types.js";
+import {
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+} from "../builds/acceptance.js";
 import type { FlowArtifactSpec } from "../builds/artifact-spec.js";
 import { assertFlowBuildArtifactIntegrity, isImmutableFlowBuildArtifactDirectory } from "../builds/artifacts.js";
 import type { FlowRun, FlowRunStatus } from "../lib/types.js";
@@ -72,6 +76,21 @@ export interface FlowVaultBindingDefinition {
 
 export const FLOWDOWN_VAULT_BINDINGS_ENV = "FLOWDOWN_VAULT_BINDINGS_JSON";
 export const FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV = "FLOWDOWN_ACCEPTANCE_ATTEMPT_ID";
+
+/**
+ * Keys the gateway puts in an acceptance artifact's env for its own use: the
+ * attempt that owns the app-data directory, and the smoke case's agent and
+ * sub-flow fixtures. The gateway reads all three back from the run's artifact
+ * snapshot; the child reads none of them. They are removed before the child's
+ * env is built, so they never reach the child, and never meet the vault-native
+ * allowlist either, which refused the fixture keys and failed every flow_build
+ * on a vault-native install before the child was spawned (#750).
+ */
+const GATEWAY_ONLY_ARTIFACT_ENV = [
+  FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+] as const;
 
 interface ActiveArtifact {
   child: ChildProcessWithoutNullStreams;
@@ -1137,7 +1156,9 @@ function buildFlowInvocationEnvironment(params: {
 }): Record<string, string> {
   const installationProfile = runtimeDependencies().installationProfile;
   const artifactEnvironment = { ...params.artifactEnv };
-  delete artifactEnvironment[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV];
+  for (const key of GATEWAY_ONLY_ARTIFACT_ENV) {
+    delete artifactEnvironment[key];
+  }
   const hasVaultBindings = Boolean(params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0);
   const runtimeProfile = hasVaultBindings ? "vault-native" : installationProfile;
   const compatibilityEnvironment =
