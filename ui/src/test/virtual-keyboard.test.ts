@@ -36,6 +36,22 @@ describe("hasVirtualKeyboard", () => {
     expect(hasVirtualKeyboard()).toBe(false);
   });
 
+  it("says no when a mouse or trackpad is attached, even if the primary pointer is a finger (#756)", () => {
+    // A touchscreen or convertible laptop can report its primary pointer as a
+    // finger while a mouse is in use. With a real keyboard there is no
+    // on-screen one to dismiss, so a blur there is a click elsewhere.
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(pointer: coarse)" || query === "(any-pointer: fine)",
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    expect(hasVirtualKeyboard()).toBe(false);
+  });
+
   it("says no where matchMedia does not exist", () => {
     // Fail towards keeping focus: wrongly blurring costs the operator a click
     // every message, wrongly keeping focus costs a keyboard left open.

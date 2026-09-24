@@ -260,7 +260,13 @@ export function reorderFolders(
   return next;
 }
 
-/** Apply a stored key order while preserving the server order of new rows. */
+/**
+ * Apply a stored pin order. Rows the order does not know come FIRST, in the
+ * server's order: they are pins made under another scope (a project and All
+ * projects keep separate orders), and a new pin lands at the top wherever it
+ * is made. Ranked after the ordered pins they fell below the "Show" cut and
+ * All projects looked as if it had lost them (#761).
+ */
 export function orderRowsByKeys<Row extends { key: string }>(
   rows: readonly Row[],
   order: readonly string[],
@@ -271,8 +277,8 @@ export function orderRowsByKeys<Row extends { key: string }>(
     .map((row, index) => ({ row, index, rank: ranks.get(row.key) }))
     .sort((a, b) => {
       if (a.rank === undefined && b.rank === undefined) return a.index - b.index;
-      if (a.rank === undefined) return 1;
-      if (b.rank === undefined) return -1;
+      if (a.rank === undefined) return -1;
+      if (b.rank === undefined) return 1;
       return a.rank - b.rank;
     })
     .map(({ row }) => row);

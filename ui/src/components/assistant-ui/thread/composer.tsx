@@ -1053,12 +1053,14 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // On-screen keyboard: submit when the keyboard is dismissed (iOS checkmark /
   // swipe-down). These fire blur with no relatedTarget. Ignore blur when focus
   // moves to another element inside the composer (attachment button, model
-  // selector, etc.). Gated on the keyboard, not the width: on a narrow desktop
-  // window a blur is just a click elsewhere, and sending the draft then would
-  // fire off a half-typed message.
+  // selector, etc.). Gated on the keyboard, not the width: on a desktop a blur
+  // is just a click elsewhere, and sending the draft then fires off a
+  // half-typed message (#756). A blur because the whole page lost focus
+  // (another app or tab) is not the keyboard going away either.
   const handleComposerBlur = useCallback((e: React.FocusEvent<HTMLTextAreaElement>) => {
     if (composerIsEmpty) return;
     if (!hasVirtualKeyboard()) return;
+    if (!document.hasFocus()) return;
     if (e.relatedTarget && composerRef.current?.contains(e.relatedTarget as Node)) return;
     handleSend();
   }, [composerIsEmpty, handleSend]);

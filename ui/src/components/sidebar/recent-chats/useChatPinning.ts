@@ -71,12 +71,17 @@ export function useChatPinning({
     return orderRowsByKeys([...fromServer, ...extra], pinnedOrder);
   }, [serverPinnedSessions, sessions, optimisticPins, optimisticUnpins, pinnedKeys, pinnedOrder]);
 
-  // Clear optimistic state once server catches up
+  // Clear optimistic state once server catches up. A pin also clears when the
+  // chat is in neither list: the ordinary list drops a chat once it is
+  // pinned, so a pin the pinned list does not carry shows nowhere, and held
+  // on it would mark the chat pinned for good. Unpinned from anywhere else,
+  // the chat came back INTO Pinned under a menu that said Unpin (#766).
+  const loadedKeys = useMemo(() => new Set(sessions.map((s) => s.key)), [sessions]);
   useEffect(() => {
     if (optimisticPins.size === 0 && optimisticUnpins.size === 0) return;
     setOptimisticPins((prev) => {
       const next = new Set<string>();
-      prev.forEach((k) => { if (!pinnedKeys.has(k)) next.add(k); });
+      prev.forEach((k) => { if (!pinnedKeys.has(k) && loadedKeys.has(k)) next.add(k); });
       return next.size === prev.size ? prev : next;
     });
     setOptimisticUnpins((prev) => {
@@ -84,7 +89,7 @@ export function useChatPinning({
       prev.forEach((k) => { if (pinnedKeys.has(k)) next.add(k); });
       return next.size === prev.size ? prev : next;
     });
-  }, [pinnedKeys, optimisticPins, optimisticUnpins]);
+  }, [pinnedKeys, loadedKeys, optimisticPins, optimisticUnpins]);
 
   const pinChats = useCallback(async (sessionKeys: readonly string[]) => {
     const chats = [...new Set(sessionKeys)].flatMap((key) => {

@@ -354,3 +354,46 @@ describe("what it writes and what the UI is told", () => {
     expect(result.workspaceId).toBe("ws-default");
   });
 });
+
+describe("the same words are spoken once per run (#748)", () => {
+  // A Speak back reply produced dozens of identical clips: the standing
+  // "call audio_say first" line is re-read after every tool result, and each
+  // success has a fresh file name, so no loop guard saw a repeat. The tool is
+  // built per attempt, so its own record is the run's.
+  async function call(tool: ReturnType<typeof createAudioSayTool>, text: string) {
+    const result = (await tool.execute("audio-test", { text })) as Result;
+    return JSON.parse(result.content[0].text) as Record<string, unknown>;
+  }
+
+  it("answers a repeat of the words already spoken without a second clip", async () => {
+    const fetchMock = stubFetch();
+    const tool = createAudioSayTool({ agentId: "main" });
+
+    expect(await call(tool, "Your meeting is at three.")).toMatchObject({ provider: "elevenlabs" });
+    const repeat = await call(tool, "  your meeting is at three.  ");
+
+    expect(repeat).toMatchObject({ error: "already_spoken" });
+    expect(textFromUnknown(repeat.message)).toContain("do not call audio_say again");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(files.writeWorkspaceFileFromBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("still speaks different words in the same run, and the same words in the next run", async () => {
+    const fetchMock = stubFetch();
+    const tool = createAudioSayTool({ agentId: "main" });
+
+    await call(tool, "First.");
+    expect(await call(tool, "Second.")).toMatchObject({ provider: "elevenlabs" });
+    expect(await call(createAudioSayTool({ agentId: "main" }), "First.")).toMatchObject({ provider: "elevenlabs" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("lets a failed attempt at the same words be retried", async () => {
+    stubFetch(Buffer.from("nope"), { status: 500 });
+    const tool = createAudioSayTool({ agentId: "main" });
+    expect(await call(tool, "Hello.")).toMatchObject({ error: "tts_failed" });
+
+    stubFetch();
+    expect(await call(tool, "Hello.")).toMatchObject({ provider: "elevenlabs" });
+  });
+});

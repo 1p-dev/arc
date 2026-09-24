@@ -617,8 +617,10 @@ describe("useChatFolders", () => {
 
   it("orders pinned rows from preferences and preserves hidden filtered keys when moving", () => {
     const rows = [{ key: "b" }, { key: "a" }, { key: "new" }];
+    // A pin the stored order does not know was made under another scope and
+    // goes on top, as a pin made here does (#761).
     expect(orderRowsByKeys(rows, ["a", "hidden", "b"]).map((row) => row.key))
-      .toEqual(["a", "b", "new"]);
+      .toEqual(["new", "a", "b"]);
 
     expect(moveKeysAroundTarget(
       ["a", "hidden", "b", "c"],

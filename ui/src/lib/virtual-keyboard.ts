@@ -11,12 +11,15 @@
  * Worse, the send-on-blur path would send a half-typed draft the moment you
  * clicked the transcript.
  *
- * `pointer: coarse` asks the right question: is the PRIMARY pointer a finger.
- * A phone or tablet says yes. A desktop says no at any width, and so does a
- * touchscreen laptop, whose primary pointer is its trackpad or mouse and which
- * has a real keyboard.
+ * `pointer: coarse` asks whether the PRIMARY pointer is a finger, and a phone
+ * or tablet says yes. It is not enough on its own: a touchscreen or convertible
+ * laptop can report a finger as primary while a mouse or trackpad is in use,
+ * and on 0.3.246 one such desktop sent every half-typed draft the moment the
+ * operator clicked away to copy something (#756). So a device with ANY fine
+ * pointer attached has a real keyboard and no on-screen one to dismiss.
  */
 export function hasVirtualKeyboard(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(pointer: coarse)").matches;
+  return window.matchMedia("(pointer: coarse)").matches
+    && !window.matchMedia("(any-pointer: fine)").matches;
 }

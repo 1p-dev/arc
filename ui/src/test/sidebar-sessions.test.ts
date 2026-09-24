@@ -499,3 +499,48 @@ describe("all-projects sidebar scope", () => {
     expect(keys).toEqual(["select", "rename", "fork", "hide", "delete"]);
   });
 });
+
+describe("the Pinned section and the chat list agree on what a pinned chat is (#766)", () => {
+  // The gateway's two list methods hide by key shape the same way: a standing
+  // `excludeSessionKeyContains` list, lifted by an explicit kinds ask. This
+  // mock applies that rule so the test sees what an install sees.
+  function hiddenByKeyShape(sessionKey: string, params: Record<string, unknown>): boolean {
+    if (Array.isArray(params.kinds) && params.kinds.length > 0) return false;
+    const excluded = (params.excludeSessionKeyContains as string[] | undefined) ?? [];
+    const allowed = (params.allowSessionKeyContains as string[] | undefined) ?? [];
+    return excluded.some((fragment) => sessionKey.includes(fragment))
+      && !allowed.some((fragment) => sessionKey.includes(fragment));
+  }
+
+  // Ticket 3313: the chat the operator pinned had a key the standing hiding
+  // names (a cron run kept as a chat; a top-level `:subagent:` chat is the same
+  // case today). The default "Chats" filter asks by kind, so the list showed
+  // it; the pinned query asked with the key hiding, so once pinned it was in
+  // neither list and vanished from the sidebar.
+  it("keeps a pinned chat the default list can show in Pinned, whatever its key", async () => {
+    const pinnedKey = "agent:main:subagent:ordinary-child";
+    request.mockImplementation((method: string, params: Record<string, unknown>) => {
+      const rows = method === "sidebar.chats.list"
+        ? [row("agent:main:aa:recent")]
+        : [row(pinnedKey)];
+      return Promise.resolve({
+        ok: true,
+        payload: {
+          sessions: rows.filter((candidate) => !hiddenByKeyShape(candidate.sessionKey, params)),
+          folderStats: [],
+          folderPages: [],
+        },
+      });
+    });
+
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions.map((session) => session.key)).toEqual(["agent:main:aa:recent"]));
+
+    const sidebarCall = request.mock.calls.find(([method]) => method === "sidebar.chats.list");
+    expect(sidebarCall?.[1]).toEqual(expect.objectContaining({ kinds: ["chat"] }));
+    expect(result.current.pinned.map((session) => session.key)).toEqual([pinnedKey]);
+    // Hidden agents stay hidden from Pinned; only the key-shape hiding is gone.
+    const pinnedCall = request.mock.calls.find(([method]) => method === "session_index.list");
+    expect(pinnedCall?.[1]).toEqual(expect.objectContaining({ excludeAgentIds: SIDEBAR_HIDDEN_AGENTS }));
+  });
+});

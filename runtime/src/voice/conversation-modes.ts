@@ -245,7 +245,7 @@ export function buildConversationModeContext(agentId: string, sessionKey: string
   }
   return [
     "[Active conversation mode: Speak back]",
-    "Call audio_say first with the exact reply wording, wait for it to finish, then write the same wording as ordinary text.",
+    "Call audio_say once, first, with the exact reply wording, wait for it to finish, then write the same wording as ordinary text. Once audio_say has returned for this reply, do not call it again.",
     "The audio-respond skill and audio_say tool are loaded for this mode.",
   ].join("\n");
 }
