@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { fixtureCatalogue, fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveCliBackendConfig } from "./cli-backends.js";
+import { normalizeCliModel } from "./cli-runner/helpers.js";
 
 describe("resolveCliBackendConfig reliability merge", () => {
   it("defaults codex-cli to workspace-write for fresh and resume runs", () => {
@@ -159,5 +161,49 @@ describe("resolveCliBackendConfig claude-cli defaults", () => {
     expect(resolved?.config.resumeArgs).toEqual(["-p", "--permission-mode=acceptEdits", "--resume", "{sessionId}"]);
     expect(resolved?.config.args).not.toContain("bypassPermissions");
     expect(resolved?.config.resumeArgs).not.toContain("bypassPermissions");
+  });
+});
+
+describe("claude-cli model names from the catalogue", () => {
+  // On the fixture: the easy-fixture-l3 rows carry claude-cli harness names, and
+  // two superseded keys (a dropped id and its old spelling) point at one of them.
+  useFixtureCatalogue();
+  const named = () => fixtureModel("named-flagship");
+  const cliName = () => named().row.harnessNames?.["claude-cli"] ?? "";
+  const supersededKeys = () =>
+    Object.entries(fixtureCatalogue().providers.find((entry) => entry.id === named().provider)?.superseded ?? {})
+      .filter(([, successor]) => successor === named().id)
+      .map(([key]) => key);
+  const cliModel = (id: string, cfg?: EasyConfig) => {
+    const backend = resolveCliBackendConfig("claude-cli", cfg);
+    if (!backend) {
+      throw new Error("no claude-cli backend");
+    }
+    return normalizeCliModel(id, backend.config);
+  };
+
+  it("sends a superseded id, and its old spelling in any case, as its successor's CLI name", () => {
+    expect(supersededKeys().length).toBe(2);
+    for (const key of supersededKeys()) {
+      expect(cliModel(key)).toBe(cliName());
+      expect(cliModel(key.toUpperCase())).toBe(cliName());
+    }
+  });
+
+  it("sends a current row as its own full id, and a CLI name or an unknown id as written", () => {
+    expect(cliModel(named().id)).toBe(named().id);
+    expect(cliModel(cliName())).toBe(cliName());
+    expect(cliModel(cliName().toUpperCase())).toBe(cliName());
+    expect(cliModel("default")).toBe("default");
+  });
+
+  it("lets the operator's own modelAliases win", () => {
+    const [key] = supersededKeys();
+    const cfg = {
+      agents: {
+        defaults: { cliBackends: { "claude-cli": { command: "claude", modelAliases: { [key ?? ""]: "own" } } } },
+      },
+    } satisfies EasyConfig;
+    expect(cliModel(key ?? "", cfg)).toBe("own");
   });
 });

@@ -1,3 +1,9 @@
+import {
+  CURATED,
+  curatedRowsForProvider,
+  type HarnessNameKey,
+  listSupersededModels,
+} from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { CliBackendConfig } from "../config/types.js";
 import { CLI_FRESH_WATCHDOG_DEFAULTS, CLI_RESUME_WATCHDOG_DEFAULTS } from "./cli-watchdog-defaults.js";
@@ -6,28 +12,6 @@ import { normalizeProviderId } from "./model-selection.js";
 export type ResolvedCliBackend = {
   id: string;
   config: CliBackendConfig;
-};
-
-const CLAUDE_MODEL_ALIASES: Record<string, string> = {
-  opus: "opus",
-  "opus-4.6": "opus",
-  "opus-4.5": "opus",
-  "opus-4": "opus",
-  "claude-opus-4-6": "opus",
-  "claude-opus-4-5": "opus",
-  "claude-opus-4": "opus",
-  sonnet: "sonnet",
-  "sonnet-4.6": "sonnet",
-  "sonnet-4.5": "sonnet",
-  "sonnet-4.1": "sonnet",
-  "sonnet-4.0": "sonnet",
-  "claude-sonnet-4-6": "sonnet",
-  "claude-sonnet-4-5": "sonnet",
-  "claude-sonnet-4-1": "sonnet",
-  "claude-sonnet-4-0": "sonnet",
-  haiku: "haiku",
-  "haiku-3.5": "haiku",
-  "claude-haiku-3-5": "haiku",
 };
 
 const CLAUDE_LEGACY_SKIP_PERMISSIONS_ARG = "--dangerously-skip-permissions";
@@ -41,7 +25,6 @@ const DEFAULT_CLAUDE_BACKEND: CliBackendConfig = {
   output: "json",
   input: "arg",
   modelArg: "--model",
-  modelAliases: CLAUDE_MODEL_ALIASES,
   sessionArg: "--session-id",
   sessionMode: "always",
   sessionIdFields: ["session_id", "sessionId", "conversation_id", "conversationId"],
@@ -87,6 +70,36 @@ const DEFAULT_CODEX_BACKEND: CliBackendConfig = {
   },
   serialize: true,
 };
+
+/**
+ * A CLI backend's default model aliases, from the catalogue when the backend is
+ * resolved (never captured at import). The policy (2026-09-24): a current row
+ * goes to the CLI as its own full id, so the UI never shows one model while an
+ * older one runs; a superseded id goes as its successor's name in the CLI's own
+ * vocabulary (`harnessNames[<backend>]`); anything else passes as written. The
+ * map is what normalizeCliModel reads, the exact id first and then lower case,
+ * and the operator's own `modelAliases` still win over it.
+ */
+function catalogueCliModelAliases(backend: HarnessNameKey): Record<string, string> {
+  const aliases: Record<string, string> = {};
+  // The CLI's own names map to themselves, so a name typed in another case reaches the CLI as it spells it.
+  for (const row of Object.values(CURATED).flat()) {
+    const name = row.harnessNames?.[backend];
+    if (name) {
+      aliases[name.toLowerCase()] = name;
+    }
+  }
+  for (const entry of listSupersededModels()) {
+    const name = curatedRowsForProvider(entry.provider).find((row) => row.id === entry.successor)?.harnessNames?.[
+      backend
+    ];
+    if (name) {
+      aliases[entry.id] = name;
+      aliases[entry.id.toLowerCase()] = name;
+    }
+  }
+  return aliases;
+}
 
 function normalizeBackendKey(key: string): string {
   return normalizeProviderId(key);
@@ -198,7 +211,8 @@ export function resolveCliBackendConfig(provider: string, cfg?: EasyConfig): Res
   const override = pickBackendConfig(configured, normalized);
 
   if (normalized === "claude-cli") {
-    const merged = mergeBackendConfig(DEFAULT_CLAUDE_BACKEND, override);
+    const base = { ...DEFAULT_CLAUDE_BACKEND, modelAliases: catalogueCliModelAliases("claude-cli") };
+    const merged = mergeBackendConfig(base, override);
     const config = normalizeClaudeBackendConfig(merged);
     const command = config.command?.trim();
     if (!command) {
