@@ -25,6 +25,8 @@
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      // The acpx Claude adapter and the Claude CLI both call the Opus tier `opus`.
+      "harnessNames": { "claude": "opus", "claude-cli": "opus" },
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -100,6 +102,8 @@
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      // acpx exposes the plain Sonnet tier as `default`; the Claude CLI calls it `sonnet`.
+      "harnessNames": { "claude": "default", "claude-cli": "sonnet" },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -138,6 +142,7 @@
     {
       "id": "claude-haiku-4-5-20251001",
       "name": "Claude Haiku 4.5",
+      "harnessNames": { "claude": "haiku", "claude-cli": "haiku" },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -185,6 +190,22 @@
     "claude-sonnet-4-6": "claude-sonnet-5",
     // Fable 5.1 replaced Fable 5 on 2026-09-01.
     "claude-fable-5": "claude-fable-5-1",
+    // Short spellings of those dropped ids, each a dropped id itself (the spelling tables in model-selection.ts and the
+    // Claude CLI backend named them until 2026-09-24).
+    "opus-4": "claude-opus-5-5",
+    "opus-4.5": "claude-opus-5-5",
+    "opus-4.6": "claude-opus-5-5",
+    "sonnet-4.0": "claude-sonnet-5",
+    "sonnet-4.1": "claude-sonnet-5",
+    "sonnet-4.5": "claude-sonnet-5",
+    "sonnet-4.6": "claude-sonnet-5",
+    "claude-sonnet-4-0": "claude-sonnet-5",
+    "claude-sonnet-4-1": "claude-sonnet-5",
+    // Haiku 3.5, withdrawn 2026-02-19; Anthropic names claude-haiku-4-5-20251001 as the replacement
+    // (platform.claude.com/docs/en/about-claude/model-deprecations); $0.80/$4 -> $1/$5. A withdrawn model has no row
+    // to keep, so its ids go to the named same-tier replacement whatever the price.
+    "haiku-3.5": "claude-haiku-4-5-20251001",
+    "claude-haiku-3-5": "claude-haiku-4-5-20251001",
   },
   "removed": [],
   // Paused rows, kept here in FULL so they come back cleanly. They are not current rows, so they are neither

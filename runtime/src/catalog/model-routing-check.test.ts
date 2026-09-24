@@ -568,13 +568,16 @@ describe("checkAndFixModelRouting", () => {
 
     it("moves a pin once a refresh supersedes the row it names", async () => {
       // A current, non-default row on a provider outside the scanner's old
-      // anthropic/openai/codex list.
+      // anthropic/openai/codex list, which no superseded id points at (so the
+      // copy that drops it stays valid).
+      const successors = new Set(listSupersededModels().map((entry) => `${entry.provider}/${entry.successor}`));
       const row = realCatalogue.where(
-        "a non-default row on a provider the scanner did not cover before",
+        "a non-default row on a provider the scanner did not cover before, that is no successor",
         (candidate) =>
           !["anthropic", "openai", "openai-codex"].includes(candidate.provider) &&
           candidate.recommended !== true &&
-          candidate.capabilities?.chat !== "unsupported",
+          candidate.capabilities?.chat !== "unsupported" &&
+          !successors.has(`${candidate.provider}/${candidate.id}`),
       );
       writeConfig({ agents: { defaults: { model: { primary: row.ref } } } });
       expect((await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() })).edits).toEqual([]);

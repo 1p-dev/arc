@@ -202,14 +202,23 @@ describe("the gate on the naming fields", () => {
 
   it("accepts a dropped row whose id is now a current row's other id", () => {
     const dir = copySources();
-    const [provider] = chatProviders(dir);
-    const file = path.join(dir, `${provider}.jsonc`);
-    const doc = readJsonc(file) as Doc & { superseded: Record<string, string> };
-    const successors = new Set(Object.values(doc.superseded));
-    const dropped = doc.models.find((row) => row.recommended !== true && !successors.has(row.id));
-    if (!dropped) {
-      throw new Error(`${provider} has no droppable row`);
+    // The first chat provider with a row that is neither its default nor anyone's successor.
+    const pick = chatProviders(dir)
+      .map((provider) => {
+        const doc = readJsonc(path.join(dir, `${provider}.jsonc`)) as Doc & { superseded: Record<string, string> };
+        const successors = new Set(Object.values(doc.superseded));
+        return {
+          provider,
+          doc,
+          dropped: doc.models.find((row) => row.recommended !== true && !successors.has(row.id)),
+        };
+      })
+      .find((candidate) => candidate.dropped !== undefined);
+    if (!pick?.dropped) {
+      throw new Error("no chat provider has a droppable row");
     }
+    const { provider, doc, dropped } = pick;
+    const file = path.join(dir, `${provider}.jsonc`);
     const previous = legacyPublished(dir, 0);
     const models = doc.models
       .filter((row) => row !== dropped)

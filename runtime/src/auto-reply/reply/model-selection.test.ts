@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
@@ -495,41 +496,25 @@ describe("createModelSelectionState respects session model override", () => {
   });
 
   // xai is a curated provider, so its catalogue is its only model source: a
-  // pin on an id it does not list (here a deprecated beta alias, normalised
-  // first) is not admitted through an allowlist key, and the turn runs on the
-  // default. Before 2026-09-23 the allowlist key alone admitted it.
-  it("does not admit a deprecated xai beta pin through the allowlist, even normalised", async () => {
-    // The alias target is owned by agents/model-id-normalization.ts; read it
-    // from there so a later rename of the xai beta id does not re-break this.
-    const { normalizeXaiModelId } = await import("../../agents/model-id-normalization.js");
-    const deprecatedXaiModelId = "grok-4.20-experimental-beta-0304-reasoning";
-    const normalizedXaiModelId = normalizeXaiModelId(deprecatedXaiModelId);
-    expect(normalizedXaiModelId).not.toBe(deprecatedXaiModelId);
+  // pin on an id it does not list at all is not admitted through an allowlist
+  // key, and the turn runs on the default. Before 2026-09-23 the allowlist key
+  // alone admitted it.
+  const xaiPinState = async (pinnedModelId: string) => {
     const cfg = {
       agents: {
         defaults: {
-          model: {
-            primary: "xai/grok-4",
-          },
-          models: {
-            "xai/grok-4": {},
-            [`xai/${deprecatedXaiModelId}`]: {},
-          },
+          model: { primary: "xai/grok-4" },
+          models: { "xai/grok-4": {}, [`xai/${pinnedModelId}`]: {} },
         },
       },
     } as EasyConfig;
     const sessionKey = "agent:main:telegram:group:123:topic:99";
-    const sessionEntry = makeEntry({
-      providerOverride: "xai",
-      modelOverride: deprecatedXaiModelId,
-    });
-    const sessionStore = { [sessionKey]: sessionEntry };
-
-    const state = await createModelSelectionState({
+    const sessionEntry = makeEntry({ providerOverride: "xai", modelOverride: pinnedModelId });
+    return await createModelSelectionState({
       cfg,
       agentCfg: cfg.agents?.defaults,
       sessionEntry,
-      sessionStore,
+      sessionStore: { [sessionKey]: sessionEntry },
       sessionKey,
       defaultProvider: "xai",
       defaultModel: "grok-4",
@@ -537,10 +522,22 @@ describe("createModelSelectionState respects session model override", () => {
       model: "grok-4",
       hasModelDirective: false,
     });
+  };
 
+  it("does not admit an id the xai catalogue does not list through the allowlist", async () => {
+    const state = await xaiPinState("easy-unlisted-model");
     expect(state.provider).toBe("xai");
     expect(state.model).toBe("grok-4");
-    expect(state.model).not.toBe(normalizedXaiModelId);
+  });
+
+  // An id the catalogue names as superseded (an old spelling included) is not
+  // refused: the pin moves to the row that replaced it (operator ruling,
+  // 2026-09-23), never to the default.
+  it("moves a pin on a superseded xai id to its successor, through the allowlist", async () => {
+    const superseded = realCatalogue.superseded("xai");
+    const state = await xaiPinState(superseded.id);
+    expect(state.provider).toBe("xai");
+    expect(state.model).toBe(superseded.successor.id);
   });
 
   it("clears disallowed model overrides and falls back to the default", async () => {

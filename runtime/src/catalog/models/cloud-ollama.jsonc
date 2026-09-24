@@ -93,6 +93,9 @@
     {
       "id": "kimi-k2.7-code",
       "name": "Kimi K2.7 Code",
+      // A Kimi model needs Moonshot's thinking and tool_choice payload shape on an OpenAI-compatible endpoint, which is
+      // how a local Ollama serves this row as `kimi-k2.7-code:cloud`. The native Ollama API this provider uses needs none.
+      "compat": { "openAiPayloadNormalization": "moonshot-thinking" },
       "api": "ollama",
       "reasoning": true,
       "input": ["text", "image"],

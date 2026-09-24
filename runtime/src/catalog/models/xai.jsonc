@@ -192,7 +192,22 @@
     // (same $2/$6 tier). The cheaper Grok 4.20 and Grok Build rows are not superseded.
     "grok-4.6": "grok-4.7",
     "grok-4.5": "grok-4.7",
+    // The Grok 4.20 beta and undated names, now the dated 0309 rows at the same $1.25/$2.50 (docs.x.ai/docs/models
+    // lists only the 0309 ids, 2026-09-24).
+    "grok-4.20-reasoning": "grok-4.20-0309-reasoning",
+    "grok-4.20-beta-latest-reasoning": "grok-4.20-0309-reasoning",
+    "grok-4.20-experimental-beta-0304-reasoning": "grok-4.20-0309-reasoning",
+    "grok-4.20-non-reasoning": "grok-4.20-0309-non-reasoning",
+    "grok-4.20-beta-latest-non-reasoning": "grok-4.20-0309-non-reasoning",
+    "grok-4.20-experimental-beta-0304-non-reasoning": "grok-4.20-0309-non-reasoning",
   },
-  "removed": [],
+  "removed": [
+    // Retired 2026-05-15 (docs.x.ai/developers/migration/may-15-retirement): xAI routes each to grok-4.3 and bills
+    // grok-4.3's $1.25/$2.50, about 6x the $0.20/$0.50 they were sold at, and grok-4.3 has no row here.
+    {
+      "idPattern": "grok-4-fast-reasoning|grok-4-fast-non-reasoning|grok-4-1-fast-reasoning|grok-4-1-fast-non-reasoning",
+      "flags": "i",
+    },
+  ],
   "disabled": [],
 }
