@@ -1,5 +1,6 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
+import { curatedDispatchModelId } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { ensureMediaLocalRoots, filterPresentMediaLocalRoots, getMediaScratchRoot } from "../../media/local-roots.js";
@@ -257,8 +258,24 @@ export function resolvePromptAndModelOverride(
   modelOverride?: string;
 } {
   const prompt = typeof args.prompt === "string" && args.prompt.trim() ? args.prompt.trim() : defaultPrompt;
-  const modelOverride = typeof args.model === "string" && args.model.trim() ? args.model.trim() : undefined;
-  return { prompt, modelOverride };
+  const requested = typeof args.model === "string" && args.model.trim() ? args.model.trim() : undefined;
+  return { prompt, modelOverride: requested ? dispatchModelRef(requested) : undefined };
+}
+
+/**
+ * A model named on the tool call reaches dispatch with no pin, chain or config
+ * pass: a `provider/model` ref goes out as the catalogue's current id for it (a
+ * superseded model as its successor). A bare id is left for the resolver.
+ */
+function dispatchModelRef(ref: string): string {
+  const slash = ref.indexOf("/");
+  if (slash <= 0) {
+    return ref;
+  }
+  const provider = ref.slice(0, slash);
+  const model = ref.slice(slash + 1);
+  const next = curatedDispatchModelId(provider, model);
+  return next === model ? ref : `${provider}/${next}`;
 }
 
 export function buildTextToolResult(

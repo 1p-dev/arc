@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { runCapability } from "./runner.js";
@@ -74,6 +75,44 @@ describe("runCapability video provider wiring", () => {
         "X-Entry": "3",
       });
     });
+  });
+
+  it("sends a superseded model from a media entry as its successor", async () => {
+    // tools.media entries are { provider, model } objects the boot routing check
+    // does not rewrite, so the runner sends the catalogue's current id. Both ids
+    // are read from the catalogue by what they are.
+    const superseded = realCatalogue.superseded("google");
+    const successor = realCatalogue.successorOf(superseded.ref);
+    let seenModel: string | undefined;
+
+    await withVideoFixture("easy-video-successor", async ({ ctx, media, cache }) => {
+      const cfg = {
+        models: { providers: { google: { apiKey: "provider-key", models: [] } } }, // pragma: allowlist secret
+        tools: { media: { video: { enabled: true, models: [{ provider: "google", model: superseded.id }] } } },
+      } as unknown as EasyConfig;
+      const result = await runCapability({
+        capability: "video",
+        cfg,
+        ctx,
+        attachments: cache,
+        media,
+        providerRegistry: new Map([
+          [
+            "google",
+            {
+              id: "google",
+              capabilities: ["video"],
+              describeVideo: async (req) => {
+                seenModel = req.model;
+                return { text: "video ok", model: req.model };
+              },
+            },
+          ],
+        ]),
+      });
+      expect(result.outputs[0]?.model).toBe(successor?.id);
+    });
+    expect(seenModel).toBe(successor?.id);
   });
 
   it("auto-selects moonshot for video when google is unavailable", async () => {

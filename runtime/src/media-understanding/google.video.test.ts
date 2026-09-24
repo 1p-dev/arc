@@ -65,12 +65,9 @@ describe("describeGeminiVideo", () => {
   });
 
   it("builds the expected request payload", async () => {
-    // A withdrawn id from a media config entry goes out as the catalogue's successor, read from the catalogue.
-    const superseded = realCatalogue.superseded("google");
-    const successor = realCatalogue.successorOf(superseded.ref);
-    if (!successor) {
-      throw new Error(`${superseded.ref} has no successor`);
-    }
+    // The provider sends the model it is given: the runner has already turned a
+    // superseded id into its successor (runner.video.test.ts). A current row, found by role.
+    const row = realCatalogue.recommended("google");
     const { fetchFn, getRequest } = createRequestCaptureJsonFetch({
       candidates: [
         {
@@ -87,15 +84,15 @@ describe("describeGeminiVideo", () => {
       apiKey: "test-key",
       timeoutMs: 1500,
       baseUrl: "https://example.com/v1beta/",
-      model: superseded.id,
+      model: row.id,
       headers: { "X-Other": "1" },
       fetchFn,
     });
     const { url: seenUrl, init: seenInit } = getRequest();
 
-    expect(result.model).toBe(successor.id);
+    expect(result.model).toBe(row.id);
     expect(result.text).toBe("first\nsecond");
-    expect(seenUrl).toBe(`https://example.com/v1beta/models/${successor.id}:generateContent`);
+    expect(seenUrl).toBe(`https://example.com/v1beta/models/${row.id}:generateContent`);
     expect(seenInit?.method).toBe("POST");
     expect(seenInit?.signal).toBeInstanceOf(AbortSignal);
 

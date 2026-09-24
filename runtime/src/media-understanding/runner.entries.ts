@@ -4,6 +4,7 @@ import { collectProviderApiKeysForExecution, executeWithApiKeyRotation } from ".
 import { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { applyTemplate } from "../auto-reply/templating.js";
+import { curatedDispatchModelId } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
@@ -430,10 +431,13 @@ export async function runProviderEntry(params: {
     if (!params.agentDir) {
       throw new Error("Image understanding requires agentDir");
     }
-    const modelId = entry.model?.trim();
-    if (!modelId) {
+    const requestedModel = entry.model?.trim();
+    if (!requestedModel) {
       throw new Error("Image understanding requires model id");
     }
+    // A configured media model reaches the provider with no pin or config
+    // pass: send the catalogue's current id for it (a superseded model as its successor).
+    const modelId = curatedDispatchModelId(providerId, requestedModel);
     const media = await params.cache.getBuffer({
       attachmentIndex: params.attachmentIndex,
       maxBytes,
@@ -496,7 +500,10 @@ export async function runProviderEntry(params: {
       config: params.config,
       entry,
     });
-    const model = entry.model?.trim() || DEFAULT_AUDIO_MODELS[providerId] || entry.model;
+    const requestedModel = entry.model?.trim();
+    const model = requestedModel
+      ? curatedDispatchModelId(providerId, requestedModel)
+      : DEFAULT_AUDIO_MODELS[providerId] || entry.model;
     const result = await executeWithApiKeyRotation({
       provider: providerId,
       apiKeys,
@@ -549,6 +556,8 @@ export async function runProviderEntry(params: {
     config: params.config,
     agentDir: params.agentDir,
   });
+  const requestedVideoModel = entry.model?.trim();
+  const videoModel = requestedVideoModel ? curatedDispatchModelId(providerId, requestedVideoModel) : entry.model;
   const result = await executeWithApiKeyRotation({
     provider: providerId,
     apiKeys,
@@ -560,7 +569,7 @@ export async function runProviderEntry(params: {
         apiKey,
         baseUrl,
         headers,
-        model: entry.model,
+        model: videoModel,
         prompt,
         timeoutMs,
         fetchFn,
@@ -571,7 +580,7 @@ export async function runProviderEntry(params: {
     attachmentIndex: params.attachmentIndex,
     text: trimOutput(result.text, maxChars),
     provider: providerId,
-    model: result.model ?? entry.model,
+    model: result.model ?? videoModel,
   };
 }
 
