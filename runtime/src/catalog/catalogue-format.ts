@@ -72,22 +72,30 @@ export type TokenUsageTier = (typeof TOKEN_USAGE_TIERS)[number];
  * provider, 10 the highest (power 10 is the most capable, cost 10 the most
  * expensive, speed 10 the fastest). Power and speed are authored from public
  * measurements (dev-skills/models-runbook has the anchors): power at the row's
- * default effort, speed at its lowest effort rung, the setting a pick for speed
- * runs it at. Cost is never authored: `costGrade` computes it from the row's
- * `cost`, and the published file carries the result, so it can never disagree
- * with the price.
+ * default effort, speed at the effort a pick by need runs it at
+ * (`pickEffort` in curated-models.ts). Cost is never authored: `costGrade`
+ * computes it from the row's `cost`, and the published file carries the
+ * result, so it can never disagree with the price.
  */
 export interface ModelGrades {
   power: number;
   speed: number;
   cost: number;
+  /**
+   * Power with thinking off, where the model is measured that way. Only on a
+   * row that can turn thinking off. A pick that runs the row at `off` checks
+   * its floor against this; absent, it counts the row one point below power.
+   * The displayed grade is always `power`.
+   */
+  powerOff?: number;
 }
 
 /** The grades a provider file authors. The published file adds `cost`. */
 export type AuthoredModelGrades = Omit<ModelGrades, "cost">;
 
 export const GRADE_MAX = 10;
-const AUTHORED_GRADE_FIELDS = ["power", "speed"] as const;
+const REQUIRED_GRADE_FIELDS = ["power", "speed"] as const;
+const AUTHORED_GRADE_FIELDS = [...REQUIRED_GRADE_FIELDS, "powerOff"] as const;
 const GRADE_FIELDS = [...AUTHORED_GRADE_FIELDS, "cost"] as const;
 
 /**
@@ -1389,11 +1397,13 @@ function isCompleteCost(value: unknown): value is { input: number; output: numbe
 }
 
 /**
- * A row's `grades`: power and speed, each a whole number from 0 to 10, and,
- * in the published form only, the cost grade `costGrade` gives the row's
- * `cost`. A cost grade on a row with no cost, or one that disagrees with its
- * cost, is refused, so a published file can never carry a stale one. A
- * provider file never authors it (`checkSourceProviderFile`).
+ * A row's `grades`: power and speed, each a whole number from 0 to 10, an
+ * optional power with thinking off (only on a row that can turn it off, and
+ * never above power), and, in the published form only, the cost grade
+ * `costGrade` gives the row's `cost`. A cost grade on a row with no cost, or
+ * one that disagrees with its cost, is refused, so a published file can never
+ * carry a stale one. A provider file never authors it
+ * (`checkSourceProviderFile`).
  */
 function checkGrades(row: Record<string, unknown>, label: string, errors: string[]): void {
   const grades = row.grades;
@@ -1401,10 +1411,18 @@ function checkGrades(row: Record<string, unknown>, label: string, errors: string
     errors.push(`${label}.grades must be an object`);
     return;
   }
-  checkKeys(grades, GRADE_FIELDS, AUTHORED_GRADE_FIELDS, `${label}.grades`, errors);
+  checkKeys(grades, GRADE_FIELDS, REQUIRED_GRADE_FIELDS, `${label}.grades`, errors);
   for (const field of GRADE_FIELDS) {
     if (grades[field] !== undefined && !isGrade(grades[field])) {
       errors.push(`${label}.grades.${field} must be a whole number from 0 to ${GRADE_MAX}`);
+    }
+  }
+  if (grades.powerOff !== undefined) {
+    const levels = isObject(row.effort) && Array.isArray(row.effort.levels) ? row.effort.levels : [];
+    if (!levels.includes("off") || levels.length < 2) {
+      errors.push(`${label}.grades.powerOff is power with thinking off, and the row cannot turn thinking off`);
+    } else if (isGrade(grades.powerOff) && isGrade(grades.power) && grades.powerOff > grades.power) {
+      errors.push(`${label}.grades.powerOff cannot be above power: thinking off is never the stronger setting`);
     }
   }
   if (grades.cost === undefined) {
@@ -2287,12 +2305,16 @@ function relaxGrades(row: Json, where: string, ignored: string[]): void {
   }
   const grades = row.grades;
   dropUnknownFields(grades, GRADE_FIELDS, where, "grades.", ignored);
-  if (!AUTHORED_GRADE_FIELDS.every((field) => isGrade(grades[field]))) {
+  if (!REQUIRED_GRADE_FIELDS.every((field) => isGrade(grades[field]))) {
     delete row.grades;
     ignored.push(
       `${where}: grades set aside, because power and speed are not both whole numbers from 0 to ${GRADE_MAX}`,
     );
     return;
+  }
+  if (grades.powerOff !== undefined && !isGrade(grades.powerOff)) {
+    delete grades.powerOff;
+    ignored.push(`${where}: grades.powerOff dropped, because it is not a whole number from 0 to ${GRADE_MAX}`);
   }
   if (grades.cost !== undefined && !(isCompleteCost(row.cost) && grades.cost === costGrade(row.cost))) {
     delete grades.cost;

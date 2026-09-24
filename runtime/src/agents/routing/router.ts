@@ -65,7 +65,7 @@ const log = createSubsystemLogger("model-router");
  *   4. rules -- ordered, first match wins, predicates AND-chained,
  *   4b. the need tier -- a job that is not the chat itself (Fold's summaries,
  *      a chat title) and asks for `fast` or `cheap` gets the connected
- *      providers' best graded rows for it, each at its lowest effort rung,
+ *      providers' best graded rows for it, each at the effort a pick runs it at,
  *      led by the operator's `agents.defaults.modelPicks` when set
  *      (agents/model-picks.ts). Below operator rules, above the capability
  *      fallback,

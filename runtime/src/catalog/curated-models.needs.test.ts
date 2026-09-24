@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
-import { curatedPicksForNeed, isModelNeed, lowestEffortRung, MODEL_NEEDS, NEED_POWER_FLOOR } from "./curated-models.js";
+import { curatedPicksForNeed, isModelNeed, MODEL_NEEDS, NEED_POWER_FLOOR, pickEffort } from "./curated-models.js";
 
 // Behaviour on the fixture only (router-testing): the {L7} fixture providers carry
 // grades and prices chosen for these cases, so a real row moving cannot break them.
@@ -9,6 +9,7 @@ useFixtureCatalogue();
 const API = fixtureModel("l7-flagship").provider;
 const PLAN = fixtureModel("plan-strong").provider;
 const TRIAL = fixtureModel("trial-free").provider;
+const OFF = fixtureModel("off-think").provider;
 const ALL = [API, PLAN, TRIAL];
 
 const refs = (picks: Array<{ provider: string; id: string; effort?: string }>) =>
@@ -23,12 +24,53 @@ describe("the needs", () => {
   });
 });
 
-describe("the lowest effort rung", () => {
-  it("is the lowest level other than off and adaptive, or none", () => {
-    expect(lowestEffortRung({ levels: ["off", "low", "medium", "high"], native: "off", default: "high" })).toBe("low");
-    expect(lowestEffortRung({ levels: ["high", "minimal", "off"], native: "off", default: "high" })).toBe("minimal");
-    expect(lowestEffortRung({ levels: ["off"], native: "off", default: "off" })).toBeUndefined();
-    expect(lowestEffortRung({ levels: ["adaptive"], native: "adaptive", default: "adaptive" })).toBeUndefined();
+describe("the effort a pick runs a row at", () => {
+  const spec = (levels: Array<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive">) => ({
+    levels,
+    native: levels[0],
+    default: levels[levels.length - 1],
+  });
+
+  it("is the lowest rung when that is minimal or low", () => {
+    expect(pickEffort(spec(["off", "low", "medium", "high"]))).toBe("low");
+    expect(pickEffort(spec(["high", "minimal", "off"]))).toBe("minimal");
+    expect(pickEffort(spec(["low", "high", "max"]))).toBe("low");
+  });
+
+  it("is off when the lowest rung is higher and the row can turn thinking off", () => {
+    expect(pickEffort(spec(["off", "high"]))).toBe("off");
+    expect(pickEffort(spec(["off", "high", "max"]))).toBe("off");
+    expect(pickEffort(spec(["off", "adaptive"]))).toBe("off");
+  });
+
+  it("is the lowest rung when thinking cannot be turned off", () => {
+    expect(pickEffort(spec(["high", "max"]))).toBe("high");
+    expect(pickEffort(spec(["max"]))).toBe("max");
+  });
+
+  it("is nothing for a row with no control, which runs at its own default", () => {
+    expect(pickEffort(spec(["off"]))).toBeUndefined();
+    expect(pickEffort(spec(["adaptive"]))).toBeUndefined();
+  });
+});
+
+describe("the power a pick checks its floor against", () => {
+  it("is the row at the effort it runs: powerOff at off where measured, else one point lower", () => {
+    // off-think and off-deep both grade power 4. off-think is measured at 4 with thinking off, so
+    // it clears fast's floor; off-deep is counted at 3 and does not. off-adaptive (3) is counted at 2,
+    // just clearing cheap's floor. off-lowrung runs at low and keeps its 4.
+    expect(refs(curatedPicksForNeed("fast", { providers: [OFF] }))).toEqual([
+      `${OFF}/off-think[off]`,
+      `${OFF}/off-lowrung[low]`,
+      `${OFF}/off-only-high[high]`,
+    ]);
+    expect(refs(curatedPicksForNeed("cheap", { providers: [OFF] }))).toEqual([
+      `${OFF}/off-adaptive[off]`,
+      `${OFF}/off-deep[off]`,
+      `${OFF}/off-think[off]`,
+      `${OFF}/off-lowrung[low]`,
+      `${OFF}/off-only-high[high]`,
+    ]);
   });
 });
 

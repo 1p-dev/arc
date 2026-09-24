@@ -291,8 +291,9 @@ function effectiveGrades(m: CuratedModel): (AuthoredModelGrades & { cost?: numbe
   if (!m.grades) {
     return undefined;
   }
-  const { power, speed } = m.grades;
-  return m.cost ? { power, speed, cost: costGrade(m.cost) } : { power, speed };
+  const { power, speed, powerOff } = m.grades;
+  const authored = { power, speed, ...(powerOff !== undefined ? { powerOff } : {}) };
+  return m.cost ? { ...authored, cost: costGrade(m.cost) } : authored;
 }
 
 /**
@@ -648,20 +649,46 @@ export interface ModelPick {
 }
 
 /**
- * The lowest effort RUNG a row distinguishes: its lowest level other than
- * `off` (an absence) and `adaptive` (a delegation). Undefined when the row has
- * no rung (a non-reasoning row, or one that only self-calibrates), which means
- * it runs at its own default. A pick for speed or cost runs a row here, which
- * is also where its speed grade is measured.
+ * The effort a pick by need runs a row at, which is also where its speed grade
+ * is measured. A rung is a level other than `off` (an absence) and `adaptive`
+ * (a delegation):
+ *   1. its lowest rung, when that is `minimal` or `low` (GPT-6 Luna at low, as
+ *      the operator put it);
+ *   2. otherwise `off`, when the row can turn thinking off: a row whose lowest
+ *      rung is `high` would think in full for a title;
+ *   3. otherwise its lowest rung;
+ *   4. otherwise nothing: a row with no control (a non-reasoning row, or one
+ *      that only self-calibrates) runs at its own default.
  */
-export function lowestEffortRung(spec: EffortSpec): EffortLevel | undefined {
-  return spec.levels
+export function pickEffort(spec: EffortSpec): EffortLevel | undefined {
+  const rungs = spec.levels
     .filter((level) => level !== "off" && level !== "adaptive")
-    .toSorted((a, b) => EFFORT_LEVEL_ORDER.indexOf(a) - EFFORT_LEVEL_ORDER.indexOf(b))[0];
+    .toSorted((a, b) => EFFORT_LEVEL_ORDER.indexOf(a) - EFFORT_LEVEL_ORDER.indexOf(b));
+  const lowest = rungs[0];
+  if (lowest === "minimal" || lowest === "low") {
+    return lowest;
+  }
+  if (spec.levels.includes("off") && spec.levels.length > 1) {
+    return "off";
+  }
+  return lowest;
+}
+
+/**
+ * The power a pick checks its floor against: the row at the effort it will
+ * run. At `off` that is weaker than the default-effort grade, so it is the
+ * row's `powerOff` where the model is measured with thinking off, and one
+ * point below its power otherwise. At a thinking rung it is the power grade.
+ */
+function pickPower(grades: { power: number; powerOff?: number }, effort: EffortLevel | undefined): number {
+  return effort === "off" ? (grades.powerOff ?? grades.power - 1) : grades.power;
 }
 
 type NeedCandidate = {
   row: CuratedModel;
+  /** The effort the pick runs the row at (pickEffort). */
+  effort: EffortLevel | undefined;
+  /** The row's power at that effort (pickPower): the floor and the tie-break read it. */
   power: number;
   speed: number;
   cost: number;
@@ -678,7 +705,8 @@ const NEED_RANK_CACHE_CAP = 64;
  * instance's connected providers, in its provider order), best first.
  *
  * A candidate dispatches, takes text, is not a chat-unsupported specialist,
- * carries power and speed, clears the need's power floor, and belongs to a
+ * carries power and speed, clears the need's power floor at the effort it will
+ * run, and belongs to a
  * provider whose terms allow unattended work (`account.unattended`). Its
  * effective cost is its cost grade, or 0 when its provider is served on a plan
  * for this instance (`servedOnPlan`, the one account-plan predicate's answer).
@@ -693,7 +721,8 @@ const NEED_RANK_CACHE_CAP = 64;
  * call, and routing it in unasked is the leak agency-agent#37 was. The list
  * then gives each provider's best row before any provider's second one, so a
  * fallback reaches another provider first, as the implicit default does.
- * Every row runs at its lowest effort rung. Memoised on the catalogue in hand
+ * Every row runs at `pickEffort`, and its floor is checked at that effort
+ * (`pickPower`). Memoised on the catalogue in hand
  * and the arguments, so it is cheap on a hot path.
  */
 export function curatedPicksForNeed(
@@ -723,12 +752,15 @@ export function curatedPicksForNeed(
       if (!row.api || !row.input.includes("text") || grades?.cost === undefined) {
         return;
       }
-      if (effectiveCapabilities(row).chat === "unsupported" || grades.power < floor) {
+      const effort = pickEffort(effectiveEffortSpec(row));
+      const power = pickPower(grades, effort);
+      if (effectiveCapabilities(row).chat === "unsupported" || power < floor) {
         return;
       }
       candidates.push({
         row,
-        power: grades.power,
+        effort,
+        power,
         speed: grades.speed,
         cost: onPlan ? 0 : grades.cost,
         providerIndex,
@@ -755,10 +787,9 @@ export function curatedPicksForNeed(
       leaders.push(candidate);
     }
   }
-  const picks = [...leaders, ...rest].map(({ row }): ModelPick => {
-    const effort = lowestEffortRung(effectiveEffortSpec(row));
-    return { provider: row.provider, id: row.id, ...(effort ? { effort } : {}) };
-  });
+  const picks = [...leaders, ...rest].map(
+    ({ row, effort }): ModelPick => ({ provider: row.provider, id: row.id, ...(effort ? { effort } : {}) }),
+  );
   if (needRankCache.size >= NEED_RANK_CACHE_CAP) {
     needRankCache.clear();
   }
@@ -1685,7 +1716,14 @@ export function curatedContextWindow(provider: string, id: string): number | und
 export function curatedModelGrades(provider: string, id: string): ModelGrades | undefined {
   const row = findCuratedRowFuzzy(provider, id);
   const grades = row ? effectiveGrades(row) : undefined;
-  return grades?.cost === undefined ? undefined : { power: grades.power, speed: grades.speed, cost: grades.cost };
+  return grades?.cost === undefined
+    ? undefined
+    : {
+        power: grades.power,
+        speed: grades.speed,
+        cost: grades.cost,
+        ...(grades.powerOff !== undefined ? { powerOff: grades.powerOff } : {}),
+      };
 }
 
 /**

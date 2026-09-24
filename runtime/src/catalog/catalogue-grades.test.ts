@@ -115,6 +115,20 @@ describe("the grades in the schema", () => {
     expect(errorsOf(withRow(chatRow("graded", { grades: [6, 7] })))).toEqual([`${at} must be an object`]);
   });
 
+  it("takes a power with thinking off only on a row that can turn it off, and never above its power", () => {
+    const at = `${PROVIDER}.models[0] (graded).grades.powerOff`;
+    const thinks = { levels: ["off", "high"], native: "off", default: "high" };
+    expect(
+      errorsOf(withRow(chatRow("graded", { effort: thinks, grades: { power: 6, speed: 7, powerOff: 4 } }))),
+    ).toEqual([]);
+    expect(errorsOf(withRow(chatRow("graded", { grades: { power: 6, speed: 7, powerOff: 4 } })))).toEqual([
+      `${at} is power with thinking off, and the row cannot turn thinking off`,
+    ]);
+    expect(
+      errorsOf(withRow(chatRow("graded", { effort: thinks, grades: { power: 4, speed: 7, powerOff: 5 } }))),
+    ).toEqual([`${at} cannot be above power: thinking off is never the stronger setting`]);
+  });
+
   it("takes a published cost grade only when it is the one the row's price gives", () => {
     const at = `${PROVIDER}.models[0] (graded).grades.cost`;
     expect(errorsOf(withRow(chatRow("graded", { grades: { power: 6, speed: 7, cost: 6 } })))).toEqual([]);
@@ -220,6 +234,18 @@ describe("the grades a reader sees", () => {
     expect(graded && toModelDefinition(graded).grades).toEqual({ power: 6, speed: 7, cost: 6 });
     expect(free && toModelEntry(free).grades).toEqual({ power: 3, speed: 9, cost: 0 });
     expect(ungraded && toModelEntry(ungraded).grades).toBeUndefined();
+  });
+
+  it("carries a power with thinking off through, where the row has one", () => {
+    const thinks = { levels: ["off", "high"], native: "off", default: "high" };
+    install(
+      providerFile({
+        models: [chatRow("graded", { recommended: true, effort: thinks, grades: { power: 6, speed: 7, powerOff: 4 } })],
+      }),
+    );
+    expect(curatedModelGrades(PROVIDER, "graded")).toEqual({ power: 6, speed: 7, cost: 6, powerOff: 4 });
+    const [graded] = curatedRowsForProvider(PROVIDER);
+    expect(graded && toModelEntry(graded).grades).toEqual({ power: 6, speed: 7, powerOff: 4, cost: 6 });
   });
 
   it("answers a model's grades by id and dated snapshot, and nothing for an unknown", () => {
