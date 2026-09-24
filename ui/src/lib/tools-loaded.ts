@@ -104,3 +104,30 @@ export function isValidToolsLoadedMarker(text: string): boolean {
     return false;
   }
 }
+
+function carriedToolName(tools: unknown): string | null {
+  const names = typeof tools === "string"
+    ? [tools.trim()].filter(Boolean)
+    : stringList(tools).map((name) => name.trim()).filter(Boolean);
+  return names.length === 1 ? names[0] : null;
+}
+
+/**
+ * A `tools_load` that carries a call, `tools_load({ tools: ["write"], call: {...} })`,
+ * is the model's call to that tool: the runtime loads it and runs `call`, and the
+ * result is that tool's. Shown as the tool it ran so the card, the progress line
+ * and the result read as what happened. Anything else passes through unchanged.
+ *
+ * Mirrors `readToolsLoadCall` in runtime/src/agents/tools/policy/tools-load-call.ts.
+ */
+export function unwrapToolsLoadCall<A extends Record<string, unknown> | undefined>(
+  toolName: string,
+  args: A,
+): { toolName: string; args: A | Record<string, unknown> } {
+  if (toolName !== "tools_load" || !args) return { toolName, args };
+  const call = args.call;
+  if (!call || typeof call !== "object" || Array.isArray(call)) return { toolName, args };
+  if (stringList(args.toolsets).length > 0) return { toolName, args };
+  const name = carriedToolName(args.tools);
+  return name ? { toolName: name, args: call as Record<string, unknown> } : { toolName, args };
+}

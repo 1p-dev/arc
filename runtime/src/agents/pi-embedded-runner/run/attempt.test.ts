@@ -911,24 +911,18 @@ describe("progressive tool response wrapper ordering", () => {
     const finalMessage = { role: "assistant", content: [finalToolCall] };
     const baseFn = vi.fn(() => createFakeStream({ events: [], resultMessage: finalMessage }));
     const allowedToolNames = new Set(["tools_load"]);
-    const autoLoadPending = new Map<string, { name: string; args: unknown }>();
     let streamFn = wrapStreamFnTrimToolCallNames(baseFn as never, allowedToolNames);
     streamFn = wrapStreamFnDecodeXaiToolCallArguments(streamFn);
     streamFn = wrapStreamFnAutoLoadUnloadedToolCalls(streamFn, {
       allowedToolNames,
       loadableToolNames: new Set(["web_search"]),
-      autoLoadPending,
     });
 
     const stream = await streamFn({} as never, {} as never, {} as never);
     await stream.result();
 
     expect(finalToolCall.name).toBe("tools_load");
-    expect(finalToolCall.arguments).toEqual({ tools: ["web_search"] });
-    expect(autoLoadPending.get("call-xai")).toEqual({
-      name: "web_search",
-      args: { query: "cats & dogs" },
-    });
+    expect(finalToolCall.arguments).toEqual({ tools: ["web_search"], call: { query: "cats & dogs" } });
   });
 
   it("captures Kimi-repaired arguments before the final tools_load rewrite", async () => {
@@ -978,12 +972,10 @@ describe("progressive tool response wrapper ordering", () => {
       }),
     );
     const allowedToolNames = new Set(["tools_load"]);
-    const autoLoadPending = new Map<string, { name: string; args: unknown }>();
     let streamFn = wrapStreamFnRepairMalformedToolCallArguments(baseFn as never);
     streamFn = wrapStreamFnAutoLoadUnloadedToolCalls(streamFn, {
       allowedToolNames,
       loadableToolNames: new Set(["web_search"]),
-      autoLoadPending,
     });
 
     const stream = await streamFn({} as never, {} as never, {} as never);
@@ -993,11 +985,7 @@ describe("progressive tool response wrapper ordering", () => {
     await stream.result();
 
     expect(finalToolCall.name).toBe("tools_load");
-    expect(finalToolCall.arguments).toEqual({ tools: ["web_search"] });
-    expect(autoLoadPending.get("call-kimi")).toEqual({
-      name: "web_search",
-      args: { query: "Malta" },
-    });
+    expect(finalToolCall.arguments).toEqual({ tools: ["web_search"], call: { query: "Malta" } });
   });
 });
 

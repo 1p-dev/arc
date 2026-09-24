@@ -10,7 +10,7 @@ import { localSourceKey, readLocalSource, type UiLocalSource } from "@/lib/local
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
-import { isScheduledToolsLoadResult, isValidToolsLoadedMarker } from "./tools-loaded";
+import { isScheduledToolsLoadResult, isValidToolsLoadedMarker, unwrapToolsLoadCall } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
 import {
   readTeamChatRemoteAuthor,
@@ -1474,8 +1474,7 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
         // Skip duplicate tool_use blocks (can happen when streaming overlay
         // merges into server history that already contains the same call).
         if (toolCallMap.has(toolCallId)) break;
-        const toolName = block.name ?? "unknown";
-        const args = readToolCallArgs(block);
+        const { toolName, args } = unwrapToolsLoadCall(block.name ?? "unknown", readToolCallArgs(block));
         const part: ToolCallPart = { type: "tool-call", toolCallId, toolName, args };
         parts.push(part);
         toolCallMap.set(toolCallId, part);

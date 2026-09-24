@@ -1,5 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { buildToolsLoadCallArgs } from "../../tools/policy/tools-load-call.js";
 
 const TOOL_CALL_BLOCK_TYPES = new Set(["toolCall", "toolUse", "functionCall"]);
 const TOOLS_LOAD_NAME = "tools_load";
@@ -14,20 +15,19 @@ type ToolCallBlock = {
 };
 
 /**
- * Original call captured when a tool call is rewritten into `tools_load`, keyed
- * by tool-call id. The live-attach layer reads this to finish the job
- * transparently: load the tool, then execute the ORIGINAL call and return its
- * real result, so the model never sees the loading machinery.
+ * The model's original arguments for a call rewritten into `tools_load`, kept
+ * per stream by tool-call id alongside the tool it named. The rewritten call
+ * carries them as its `call` field, so the transcript, the model's next-turn
+ * context and the live-attach replay all read the call the model made from
+ * the call itself.
  */
-export type AutoLoadPendingCall = { name: string; args: unknown };
-export type AutoLoadPendingCalls = Map<string, AutoLoadPendingCall>;
+type RememberedCall = { name: string; args: unknown };
 
 type RewriteParams = {
   allowedToolNames: Set<string>;
   loadableToolNames: Set<string>;
   onRewrite?: (toolName: string) => void;
-  autoLoadByToolCallId?: Map<string, string>;
-  autoLoadPending?: AutoLoadPendingCalls;
+  autoLoadByToolCallId?: Map<string, RememberedCall>;
 };
 
 function isToolCallBlock(value: unknown): value is ToolCallBlock {
@@ -44,6 +44,10 @@ function normalizeToolNameValue(value: unknown): string | null {
   }
   const trimmed = value.trim();
   return trimmed || null;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function canAutoLoadTool(params: {
@@ -67,76 +71,82 @@ function getToolCallId(block: ToolCallBlock): string | null {
   return typeof block.id === "string" && block.id.trim().length > 0 ? block.id : null;
 }
 
-function rememberAutoLoadToolCall(
-  block: ToolCallBlock,
-  requestedName: string,
-  params: Pick<RewriteParams, "autoLoadByToolCallId" | "autoLoadPending">,
-  originalArgs?: unknown,
-  forceArgs = false,
-): void {
-  const id = getToolCallId(block);
-  if (!id) {
-    return;
-  }
-  params.autoLoadByToolCallId?.set(id, requestedName);
-  if (!params.autoLoadPending) {
-    return;
-  }
-  const syntheticArgs =
-    originalArgs !== null &&
-    typeof originalArgs === "object" &&
-    Array.isArray((originalArgs as { tools?: unknown }).tools) &&
-    (originalArgs as { tools: unknown[] }).tools.length === 1 &&
-    (originalArgs as { tools: unknown[] }).tools[0] === requestedName;
-  // A completed stream event or final result can carry more canonical arguments
-  // than an earlier sighting. Refresh from real target calls, but never replace
-  // them with the synthetic tools_load request created by this wrapper.
-  if (forceArgs || !params.autoLoadPending.has(id) || (originalArgs !== undefined && !syntheticArgs)) {
-    params.autoLoadPending.set(id, { name: requestedName, args: originalArgs });
-  }
-}
-
 /** The model's original arguments, before the block was rewritten. */
 function readOriginalArgs(block: ToolCallBlock): unknown {
   return block.input ?? block.args ?? block.arguments;
 }
 
-function getRememberedAutoLoadToolCall(
-  block: ToolCallBlock,
-  params: Pick<RewriteParams, "autoLoadByToolCallId">,
-): string | null {
-  const id = getToolCallId(block);
-  return id ? (params.autoLoadByToolCallId?.get(id) ?? null) : null;
-}
-
-function rewriteBlockToToolsLoad(block: ToolCallBlock, requestedName: string): boolean {
-  let changed = false;
-  if (block.name !== TOOLS_LOAD_NAME) {
-    block.name = TOOLS_LOAD_NAME;
-    changed = true;
-  }
-  const nextInput = { tools: [requestedName] };
-  block.input = nextInput;
-  block.args = nextInput;
-  block.arguments = nextInput;
-  changed = true;
-  return changed;
-}
-
-export function rewriteUnloadedToolCallRecordToToolsLoad(toolCall: unknown, params: RewriteParams): boolean {
-  if (!toolCall || typeof toolCall !== "object") {
+/**
+ * Whether `args` is this wrapper's own rewrite for `requestedName`, with or
+ * without its `call`, rather than the arguments of the model's real call.
+ */
+function isRewrittenLoadArgs(args: unknown, requestedName: string): args is { tools: string[]; call?: unknown } {
+  if (!isPlainObject(args)) {
     return false;
   }
-  const block = toolCall as ToolCallBlock;
-  const rememberedName = getRememberedAutoLoadToolCall(block, params);
-  if (rememberedName && block.name === TOOLS_LOAD_NAME) {
-    rememberAutoLoadToolCall(block, rememberedName, params, readOriginalArgs(block));
-    return rewriteBlockToToolsLoad(block, rememberedName);
-  }
+  const tools = args.tools;
+  return (
+    Array.isArray(tools) &&
+    tools.length === 1 &&
+    tools[0] === requestedName &&
+    Object.keys(args).every((key) => key === "tools" || key === "call")
+  );
+}
 
+/**
+ * `arguments` is the field pi reads and serialises; `input` and `args` are
+ * rewritten only where the block already carries them, so a large call is not
+ * stored three times over in the transcript.
+ */
+function rewriteBlockToToolsLoad(block: ToolCallBlock, requestedName: string, callArgs: unknown): boolean {
+  const nextInput = buildToolsLoadCallArgs(requestedName, callArgs);
+  const before = JSON.stringify([block.name, block.input, block.args, block.arguments]);
+  block.name = TOOLS_LOAD_NAME;
+  block.arguments = nextInput;
+  if (Object.hasOwn(block, "input")) {
+    block.input = nextInput;
+  }
+  if (Object.hasOwn(block, "args")) {
+    block.args = nextInput;
+  }
+  return JSON.stringify([block.name, block.input, block.args, block.arguments]) !== before;
+}
+
+/**
+ * Rewrite one sighting of a call the guard already rewrote under this id. A
+ * later sighting can carry more canonical arguments than the first (a provider
+ * repair, a decode, the completed stream event); those replace the remembered
+ * ones. A sighting that is this wrapper's own rewrite keeps what is remembered,
+ * so a copy of the synthetic load never erases the model's call.
+ */
+function rewriteRememberedBlock(block: ToolCallBlock, remembered: RememberedCall): boolean {
+  const current = readOriginalArgs(block);
+  if (current !== undefined && !isRewrittenLoadArgs(current, remembered.name)) {
+    remembered.args = current;
+  }
+  return rewriteBlockToToolsLoad(block, remembered.name, remembered.args);
+}
+
+function rewriteFirstSighting(block: ToolCallBlock, requestedName: string, params: RewriteParams): boolean {
+  const originalArgs = readOriginalArgs(block);
+  const id = getToolCallId(block);
+  if (id) {
+    params.autoLoadByToolCallId?.set(id, { name: requestedName, args: originalArgs });
+  }
+  rewriteBlockToToolsLoad(block, requestedName, originalArgs);
+  params.onRewrite?.(requestedName);
+  return true;
+}
+
+function rewriteToolCallBlock(block: ToolCallBlock, params: RewriteParams): boolean {
   const requestedName = normalizeToolNameValue(block.name);
   if (!requestedName) {
     return false;
+  }
+  const id = getToolCallId(block);
+  const remembered = id ? params.autoLoadByToolCallId?.get(id) : undefined;
+  if (remembered && requestedName === TOOLS_LOAD_NAME) {
+    return rewriteRememberedBlock(block, remembered);
   }
   if (
     !canAutoLoadTool({
@@ -147,13 +157,14 @@ export function rewriteUnloadedToolCallRecordToToolsLoad(toolCall: unknown, para
   ) {
     return false;
   }
-  const originalArgs = readOriginalArgs(block);
-  if (rewriteBlockToToolsLoad(block, requestedName)) {
-    rememberAutoLoadToolCall(block, requestedName, params, originalArgs, true);
-    params.onRewrite?.(requestedName);
-    return true;
+  return rewriteFirstSighting(block, requestedName, params);
+}
+
+export function rewriteUnloadedToolCallRecordToToolsLoad(toolCall: unknown, params: RewriteParams): boolean {
+  if (!toolCall || typeof toolCall !== "object") {
+    return false;
   }
-  return false;
+  return rewriteToolCallBlock(toolCall as ToolCallBlock, params);
 }
 
 export function rewriteUnloadedToolCallsToToolsLoad(message: unknown, params: RewriteParams): boolean {
@@ -167,35 +178,8 @@ export function rewriteUnloadedToolCallsToToolsLoad(message: unknown, params: Re
 
   let changed = false;
   for (const block of content) {
-    if (!isToolCallBlock(block)) {
-      continue;
-    }
-    const requestedName = normalizeToolNameValue(block.name);
-    if (!requestedName) {
-      continue;
-    }
-    const rememberedName = getRememberedAutoLoadToolCall(block, params);
-    if (rememberedName && requestedName === TOOLS_LOAD_NAME) {
-      rememberAutoLoadToolCall(block, rememberedName, params, readOriginalArgs(block));
-      if (rewriteBlockToToolsLoad(block, rememberedName)) {
-        changed = true;
-      }
-      continue;
-    }
-    if (
-      !canAutoLoadTool({
-        requestedName,
-        allowedToolNames: params.allowedToolNames,
-        loadableToolNames: params.loadableToolNames,
-      })
-    ) {
-      continue;
-    }
-    const originalArgs = readOriginalArgs(block);
-    if (rewriteBlockToToolsLoad(block, requestedName)) {
+    if (isToolCallBlock(block) && rewriteToolCallBlock(block, params)) {
       changed = true;
-      rememberAutoLoadToolCall(block, requestedName, params, originalArgs, true);
-      params.onRewrite?.(requestedName);
     }
   }
   return changed;
@@ -207,7 +191,6 @@ export function wrapStreamFnAutoLoadUnloadedToolCalls(
     allowedToolNames: Set<string>;
     loadableToolNames: Set<string>;
     onRewrite?: (toolName: string) => void;
-    autoLoadPending?: AutoLoadPendingCalls;
   },
 ): StreamFn {
   return (model, context, options) => {

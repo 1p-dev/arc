@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
+import { readToolsLoadCall } from "./tools/policy/tools-load-call.js";
 
 const TOOL_CALL_NAME_MAX_CHARS = 64;
 const TOOL_CALL_NAME_RE = /^[A-Za-z0-9_-]+$/;
@@ -76,6 +77,29 @@ function redactSessionsSpawnAttachmentsArgs(value: unknown): unknown {
   return { ...rec, attachments: next };
 }
 
+/**
+ * A `tools_load` that carries a `sessions_spawn` call (#807): the guard's
+ * rewrite of a spawn made before the tool was loaded, or a model's own
+ * load-and-call. Its attachments sit one level down, in `call`.
+ */
+function carriesSessionsSpawnCall(block: RawToolCallBlock): boolean {
+  const name = typeof block.name === "string" ? block.name.trim() : "";
+  if (name !== "tools_load") {
+    return false;
+  }
+  const carried = readToolsLoadCall(block.arguments ?? block.input);
+  return carried?.name.toLowerCase() === "sessions_spawn";
+}
+
+function redactCarriedSessionsSpawnAttachments(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return value;
+  }
+  const rec = value as Record<string, unknown>;
+  const call = redactSessionsSpawnAttachmentsArgs(rec.call);
+  return call === rec.call ? value : { ...rec, call };
+}
+
 function sanitizeToolCallBlock(block: RawToolCallBlock): RawToolCallBlock {
   const rawName = typeof block.name === "string" ? block.name : undefined;
   const trimmedName = rawName?.trim();
@@ -84,8 +108,9 @@ function sanitizeToolCallBlock(block: RawToolCallBlock): RawToolCallBlock {
   const nameChanged = hasTrimmedName && rawName !== trimmedName;
 
   const isSessionsSpawn = normalizedName?.toLowerCase() === "sessions_spawn";
+  const isCarriedSessionsSpawn = !isSessionsSpawn && carriesSessionsSpawnCall(block);
 
-  if (!isSessionsSpawn) {
+  if (!isSessionsSpawn && !isCarriedSessionsSpawn) {
     if (!nameChanged) {
       return block;
     }
@@ -94,8 +119,9 @@ function sanitizeToolCallBlock(block: RawToolCallBlock): RawToolCallBlock {
 
   // Redact large/sensitive inline attachment content from persisted transcripts.
   // Apply redaction to both `.arguments` and `.input` properties since block structures can vary
-  const nextArgs = redactSessionsSpawnAttachmentsArgs(block.arguments);
-  const nextInput = redactSessionsSpawnAttachmentsArgs(block.input);
+  const redact = isCarriedSessionsSpawn ? redactCarriedSessionsSpawnAttachments : redactSessionsSpawnAttachmentsArgs;
+  const nextArgs = redact(block.arguments);
+  const nextInput = redact(block.input);
   if (nextArgs === block.arguments && nextInput === block.input && !nameChanged) {
     return block;
   }
@@ -273,7 +299,7 @@ export function repairToolCallInputs(messages: AgentMessage[]): ToolCallInputRep
             typeof (block as { name?: unknown }).name === "string"
               ? (block as { name: string }).name.trim()
               : undefined;
-          if (blockName?.toLowerCase() === "sessions_spawn") {
+          if (blockName?.toLowerCase() === "sessions_spawn" || carriesSessionsSpawnCall(block)) {
             const sanitized = sanitizeToolCallBlock(block);
             if (sanitized !== block) {
               changed = true;

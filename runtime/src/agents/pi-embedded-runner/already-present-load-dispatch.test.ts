@@ -72,12 +72,10 @@ function setup(params?: { plan?: RunToolPlan; realCall?: () => unknown; deferred
   const deferred = params?.deferred ?? [LOADED];
   const allowedToolNames = new Set(["tools_load"]);
   const loadableToolNames = new Set(deferred);
-  const autoLoadPending = new Map<string, { name: string; args: unknown }>();
   const attach = createLiveToolAttach<LiveTool>({
     resolveDefs: () => [],
     allowedToolNames,
     loadableToolNames,
-    autoLoadPending,
     toolPlan:
       params?.plan ?? createRunToolPlan({ kernel: ["tools_load"], deferred, enabled: true, fingerprint: "fp-1" }),
     runId: "run-already-present",
@@ -91,15 +89,24 @@ function setup(params?: { plan?: RunToolPlan; realCall?: () => unknown; deferred
   }));
   const agent = { state: { tools: [wrapped, ...live] } };
   attach.setAgent(agent);
-  const load = async (options?: { toolCallId?: string; tools?: string[] }) =>
+  const load = async (options?: {
+    toolCallId?: string;
+    tools?: string[];
+    toolsets?: string[];
+    call?: Record<string, unknown>;
+  }) =>
     (await (wrapped.execute as (...args: unknown[]) => Promise<unknown>)(
       options?.toolCallId ?? "call-1",
-      { tools: options?.tools ?? [LOADED] },
+      {
+        tools: options?.tools ?? [LOADED],
+        ...(options?.toolsets ? { toolsets: options.toolsets } : {}),
+        ...(options?.call ? { call: options.call } : {}),
+      },
       undefined,
       undefined,
       {},
     )) as Record<string, unknown>;
-  return { load, allowedToolNames, loadableToolNames, autoLoadPending, agent };
+  return { load, allowedToolNames, loadableToolNames, agent };
 }
 
 describe("a tools_load that answers alreadyPresent", () => {
@@ -144,16 +151,36 @@ describe("a tools_load that answers alreadyPresent", () => {
     expect(Object.hasOwn(result, "addedToolNames")).toBe(false);
   });
 
-  it("replays the call the guard parked, so the model gets its answer from one load", async () => {
+  it("runs the call the load carries, so the model gets its answer from one load", async () => {
     const realResult: Record<string, unknown> = { status: "ok", content: [{ type: "text", text: "cpu 12%" }] };
-    const { load, autoLoadPending } = setup({ realCall: () => realResult });
-    autoLoadPending.set("call-parked", { name: LOADED, args: {} });
+    const { load } = setup({ realCall: () => realResult });
 
-    const result = await load({ toolCallId: "call-parked" });
+    const result = await load({ toolCallId: "call-parked", call: {} });
 
     expect(result).toBe(realResult);
     expect(result.addedToolNames).toEqual([LOADED]);
-    expect(autoLoadPending.has("call-parked")).toBe(false);
+  });
+
+  it("refuses a call beside more than one tool, and runs nothing", async () => {
+    const realCall = vi.fn(() => ({ status: "ok" }));
+    const { load } = setup({ realCall, deferred: [LOADED, "web_search"] });
+
+    const result = await load({ tools: [LOADED, "web_search"], call: {} });
+
+    expect((result.details as { error?: string }).error).toBe("invalid_argument");
+    expect(realCall).not.toHaveBeenCalled();
+  });
+
+  it("refuses a call beside a toolset, and a call that is not an object", async () => {
+    const realCall = vi.fn(() => ({ status: "ok" }));
+    const { load } = setup({ realCall });
+
+    const withToolset = await load({ toolsets: ["web"], call: {} });
+    const notAnObject = await load({ call: "run it" as never });
+
+    expect((withToolset.details as { error?: string }).error).toBe("invalid_argument");
+    expect((notAnObject.details as { error?: string }).error).toBe("invalid_argument");
+    expect(realCall).not.toHaveBeenCalled();
   });
 });
 
