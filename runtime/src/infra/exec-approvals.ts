@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
-import { isPermissionMode, type PermissionMode } from "../canon/exec-permission-modes.js";
+import { isPermissionMode, programNameOf, type PermissionMode } from "../canon/exec-permission-modes.js";
+import { configHomeFileCandidates, resolveConfigHomeFile } from "../canon/paths.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { expandHomePrefix } from "./home-dir.js";
+import { writeTextFileAtomicSync } from "./json-file.js";
 import { requestJsonlSocket } from "./jsonl-socket.js";
 export * from "./exec-approvals-analysis.js";
 export * from "./exec-approvals-allowlist.js";
@@ -179,8 +180,9 @@ const DEFAULT_SECURITY: ExecSecurity = "deny";
 const DEFAULT_ASK: ExecAsk = "on-miss";
 const DEFAULT_ASK_FALLBACK: ExecSecurity = "deny";
 const DEFAULT_AUTO_ALLOW_SKILLS = false;
-const DEFAULT_SOCKET = "~/.openclaw/exec-approvals.sock";
-const DEFAULT_FILE = "~/.openclaw/exec-approvals.json";
+/** Under the config home (`canon/paths.ts`), where they were once a literal `~/.openclaw`. */
+const APPROVALS_SOCKET_NAME = "exec-approvals.sock";
+const APPROVALS_FILE_NAME = "exec-approvals.json";
 
 function hashExecApprovalsRaw(raw: string | null): string {
   return crypto
@@ -189,12 +191,24 @@ function hashExecApprovalsRaw(raw: string | null): string {
     .digest("hex");
 }
 
-export function resolveExecApprovalsPath(): string {
-  return expandHomePrefix(DEFAULT_FILE);
+type HomeOptions = { env?: NodeJS.ProcessEnv; homedir?: () => string };
+
+/**
+ * The approvals file: under the config home, or where it already is under the
+ * other spelling (`resolveConfigHomeFile`). `env` and `homedir` resolve another
+ * home than this process's, as the file tools' path policy does.
+ */
+export function resolveExecApprovalsPath(opts: HomeOptions = {}): string {
+  return resolveConfigHomeFile(APPROVALS_FILE_NAME, opts.env, opts.homedir);
 }
 
-export function resolveExecApprovalsSocketPath(): string {
-  return expandHomePrefix(DEFAULT_SOCKET);
+/** Every place the approvals file may be, for the guards that keep agents off it. */
+export function execApprovalsPathCandidates(opts: HomeOptions = {}): string[] {
+  return configHomeFileCandidates(APPROVALS_FILE_NAME, opts.env, opts.homedir);
+}
+
+export function resolveExecApprovalsSocketPath(opts: HomeOptions = {}): string {
+  return resolveConfigHomeFile(APPROVALS_SOCKET_NAME, opts.env, opts.homedir);
 }
 
 function normalizeAllowlistPattern(value: string | undefined): string | null {
@@ -228,11 +242,6 @@ function mergeLegacyAgent(current: ExecApprovalsAgent, legacy: ExecApprovalsAgen
     mode: current.mode ?? legacy.mode,
     allowlist: allowlist.length > 0 ? allowlist : undefined,
   };
-}
-
-function ensureDir(filePath: string) {
-  const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
 }
 
 // Coerce legacy/corrupted allowlists into `ExecAllowlistEntry[]` before we spread
@@ -281,6 +290,39 @@ function ensureAllowlistIds(allowlist: ExecAllowlistEntry[] | undefined): ExecAl
   return changed ? next : allowlist;
 }
 
+/**
+ * A blocked entry is kept as the bare program name it blocks (it blocks by
+ * name however the program is invoked), and one that names no single program
+ * (`*`, a glob) is dropped. This is rollback safety as much as tidiness: an
+ * image from before modes does not know `blocked`, and its matcher would read
+ * a path or `*` as an allow, while it skips an entry without a path.
+ */
+function storeBlockedByName(allowlist: ExecAllowlistEntry[] | undefined): ExecAllowlistEntry[] | undefined {
+  if (!allowlist?.some((entry) => entry.blocked === true)) {
+    return allowlist;
+  }
+  let changed = false;
+  const result: ExecAllowlistEntry[] = [];
+  for (const entry of allowlist) {
+    if (entry.blocked !== true) {
+      result.push(entry);
+      continue;
+    }
+    const name = programNameOf(entry.pattern.trim());
+    if (!name || /[*?[\]{}~]/u.test(name)) {
+      changed = true;
+      continue;
+    }
+    if (name !== entry.pattern) {
+      changed = true;
+      result.push({ ...entry, pattern: name });
+      continue;
+    }
+    result.push(entry);
+  }
+  return changed ? (result.length > 0 ? result : undefined) : allowlist;
+}
+
 export function normalizeExecApprovals(file: ExecApprovalsFile): ExecApprovalsFile {
   const socketPath = file.socket?.path?.trim();
   const token = file.socket?.token?.trim();
@@ -292,7 +334,7 @@ export function normalizeExecApprovals(file: ExecApprovalsFile): ExecApprovalsFi
     delete agents.default;
   }
   for (const [key, agent] of Object.entries(agents)) {
-    const coerced = coerceAllowlistEntries(agent.allowlist);
+    const coerced = storeBlockedByName(coerceAllowlistEntries(agent.allowlist));
     const allowlist = ensureAllowlistIds(coerced);
     if (allowlist !== agent.allowlist) {
       agents[key] = { ...agent, allowlist };
@@ -461,15 +503,21 @@ function dropRetiredCommandText(file: ExecApprovalsFile): ExecApprovalsFile {
   return changed ? { ...file, agents: next } : file;
 }
 
+/**
+ * Written whole or not at all: a temp file beside it, renamed over it. The
+ * file holds the permission modes, and a crash mid-write that left it empty
+ * would read as "no mode", quietly undoing the migration. A symlinked file is
+ * written through to its target, so the link stays.
+ */
 export function saveExecApprovals(file: ExecApprovalsFile) {
   const filePath = resolveExecApprovalsPath();
-  ensureDir(filePath);
-  fs.writeFileSync(filePath, serializeExecApprovals(dropRetiredCommandText(file)), { mode: 0o600 });
+  let target = filePath;
   try {
-    fs.chmodSync(filePath, 0o600);
+    target = fs.realpathSync(filePath);
   } catch {
-    // best-effort on platforms without chmod
+    // Not there yet: written where it resolves.
   }
+  writeTextFileAtomicSync(target, serializeExecApprovals(dropRetiredCommandText(file)), { mode: 0o600 });
 }
 
 /**

@@ -34,30 +34,43 @@ let atomicWriteCounter = 0;
  * at once). Use this for any file whose emptiness wedges what reads it.
  */
 export function saveJsonFileAtomic(pathname: string, data: unknown) {
+  writeTextFileAtomicSync(pathname, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+}
+
+/**
+ * The crash-safe write behind `saveJsonFileAtomic`, for a body already
+ * serialised. A failure at any step leaves the target as it was and takes the
+ * temp file with it.
+ */
+export function writeTextFileAtomicSync(pathname: string, body: string, options: { mode?: number } = {}) {
+  const mode = options.mode ?? 0o600;
   const dir = path.dirname(pathname);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
-  const body = `${JSON.stringify(data, null, 2)}\n`;
   const tmp = `${pathname}.tmp-${process.pid}-${atomicWriteCounter++}`;
-  const fd = fs.openSync(tmp, "w", 0o600);
   try {
-    fs.writeFileSync(fd, body, "utf8");
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
+    const fd = fs.openSync(tmp, "w", mode);
+    try {
+      fs.writeFileSync(fd, body, "utf8");
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tmp, pathname);
   } catch (err) {
     try {
       fs.rmSync(tmp, { force: true });
     } catch {
-      // best-effort temp cleanup; surface the original rename error
+      // best-effort temp cleanup; surface the original error
     }
     throw err;
   }
-  fs.chmodSync(pathname, 0o600);
+  try {
+    fs.chmodSync(pathname, mode);
+  } catch {
+    // best effort on platforms without chmod
+  }
   // Best-effort directory fsync so the rename entry itself survives a power
   // loss. Opening a directory for fsync is not supported everywhere (e.g.
   // Windows), so failures here are non-fatal.
