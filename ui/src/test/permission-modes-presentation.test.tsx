@@ -33,12 +33,12 @@ const CHOICES: PermissionModeChoice[] = [...PERMISSION_MODES, "custom"];
 afterEach(() => cleanup());
 
 describe("each mode's icon and colour (plan section 5)", () => {
-  it("is the table the operator approved", () => {
+  it("is the table the operator approved, with darker green and orange in light mode", () => {
     expect(PERMISSION_MODE_PRESENTATION).toEqual({
-      conservative: { icon: "ShieldCheck", token: "--status-done" },
-      "most-things": { icon: "ShieldHalf", token: "--status-running" },
-      everything: { icon: "Zap", token: "--accent-orange" },
-      custom: { icon: "SlidersHorizontal", token: "--accent-purple" },
+      conservative: { icon: "ShieldCheck", token: "--permission-conservative", hue: "--status-done", lightHue: "--status-done-600" },
+      "most-things": { icon: "ShieldHalf", token: "--permission-most-things", hue: "--status-running", lightHue: "--status-running" },
+      everything: { icon: "Zap", token: "--permission-everything", hue: "--accent-orange", lightHue: "--accent-orange-600" },
+      custom: { icon: "SlidersHorizontal", token: "--permission-custom", hue: "--accent-purple", lightHue: "--accent-purple" },
     });
     expect(PERMISSION_MODE_ICONS).toEqual({
       conservative: ShieldCheck,
@@ -56,13 +56,19 @@ describe("each mode's icon and colour (plan section 5)", () => {
     expect(tone.tint).toBe(`bg-[hsl(var(${token})/0.1)]`);
   });
 
-  it("uses fixed hues that dark mode does not redefine", () => {
-    const css = readFileSync("src/styles/figma-tokens.css", "utf8");
+  it("points each mode at the plan's hue in dark mode and its light shade in light mode", () => {
+    const { light, dark, palette } = stylesheets();
     const index = readFileSync("src/index.css", "utf8");
     for (const mode of CHOICES) {
-      const token = PERMISSION_MODE_PRESENTATION[mode].token;
-      expect(css.match(new RegExp(`${token}:\\s*\\d`, "gu")), `${token} is defined once`).toHaveLength(1);
-      expect(index, `${token} is redefined`).not.toMatch(new RegExp(`${token}:`));
+      const { token, hue, lightHue } = PERMISSION_MODE_PRESENTATION[mode];
+      expect(referenceOf(token, [light]), `light ${mode}`).toBe(lightHue);
+      expect(referenceOf(token, [dark, light]), `dark ${mode}`).toBe(hue);
+      // The hues themselves are the shared palette's, defined once and never
+      // redefined by a theme: only the mode's own variable changes per theme.
+      for (const name of new Set([hue, lightHue])) {
+        expect(palette.has(name), `${name} is in the palette`).toBe(true);
+        expect(index, `${name} is redefined`).not.toMatch(new RegExp(`${name}:`));
+      }
     }
   });
 });
@@ -120,7 +126,7 @@ describe("program icons", () => {
   });
 });
 
-// -- Contrast ---------------------------------------------------------------
+// -- Stylesheets and contrast -----------------------------------------------
 //
 // The operator asked for labels at full contrast in light and dark mode, with
 // colour only on icons, rings and tints. This reads the real token values out
@@ -150,6 +156,25 @@ function declarations(text: string): Map<string, string> {
     map.set(match[1], match[2].replace(/\/\*.*?\*\//gu, "").trim());
   }
   return map;
+}
+
+function stylesheets() {
+  const palette = declarations(readFileSync("src/styles/figma-tokens.css", "utf8"));
+  const index = readFileSync("src/index.css", "utf8");
+  return {
+    palette,
+    light: declarations(block(index, /:root\s*\{/u)),
+    dark: declarations(block(index, /\.dark\s*\{/u)),
+  };
+}
+
+/** `--permission-everything: var(--accent-orange-600)` -> `--accent-orange-600`, in the first scope that sets it. */
+function referenceOf(name: string, scopes: Map<string, string>[]): string | null {
+  for (const scope of scopes) {
+    const value = scope.get(name);
+    if (value) return /^var\((--[\w-]+)\)$/u.exec(value)?.[1] ?? null;
+  }
+  return null;
 }
 
 function resolveToken(name: string, scopes: Map<string, string>[]): Hsl {
@@ -188,13 +213,10 @@ function over(colour: [number, number, number], ground: [number, number, number]
 }
 
 describe("contrast in light and dark mode", () => {
-  const tokens = declarations(readFileSync("src/styles/figma-tokens.css", "utf8"));
-  const index = readFileSync("src/index.css", "utf8");
-  const light = declarations(block(index, /:root\s*\{/u));
-  const dark = declarations(block(index, /\.dark\s*\{/u));
+  const { palette, light, dark } = stylesheets();
   const themes = {
-    light: [light, tokens],
-    dark: [dark, light, tokens],
+    light: [light, palette],
+    dark: [dark, light, palette],
   } as const;
 
   it.each(Object.keys(themes) as Array<keyof typeof themes>)("labels on every selected segment read at full contrast (%s)", (theme) => {
@@ -209,18 +231,15 @@ describe("contrast in light and dark mode", () => {
     }
   });
 
-  it("icons stand out from the card in dark mode, and never carry the meaning alone in light mode", () => {
+  it("icons reach 3:1 on the card and on their own selected tint, in both themes", () => {
+    // WCAG asks 3:1 of meaningful graphics. The shared green and orange sat near
+    // 2.5:1 on the light card, so light mode draws them a shade darker.
     for (const [theme, scopes] of Object.entries(themes)) {
       const card = toRgb(resolveToken("--card", [...scopes]));
       for (const mode of CHOICES) {
         const hue = toRgb(resolveToken(PERMISSION_MODE_PRESENTATION[mode].token, [...scopes]));
-        const ratio = contrast(hue, card);
-        // Dark mode: every icon clears the 3:1 WCAG asks of meaningful graphics.
-        // Light mode: green and orange sit near 2.5:1 on the pale card, which is
-        // acceptable only because the icon is always drawn beside its label (the
-        // badge tests above) and the selected segment also changes weight and
-        // aria-checked. The floor catches a paler token creeping in.
-        expect(ratio, `${theme} ${mode}`).toBeGreaterThanOrEqual(theme === "dark" ? 3 : 2.2);
+        expect(contrast(hue, card), `${theme} ${mode} on the card`).toBeGreaterThanOrEqual(3);
+        expect(contrast(hue, over(hue, card, 0.1)), `${theme} ${mode} on its tint`).toBeGreaterThanOrEqual(3);
       }
     }
   });

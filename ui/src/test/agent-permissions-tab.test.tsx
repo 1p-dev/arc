@@ -242,6 +242,24 @@ describe("the programs list", () => {
     expect(within(gitRow).getByRole("button", { name: /Blocked/ })).toBeInTheDocument();
   });
 
+  it("blocks a program found by path under its bare name", async () => {
+    const gateway = renderTab(withPrograms());
+    const list = await screen.findByRole("list", { name: "Programs" });
+    fireEvent.click(within(within(list).getAllByRole("listitem")[0]).getByRole("button", { name: /Always/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Blocked/ }));
+    await waitFor(() => expect(gateway.sets()).toHaveLength(1));
+    expect(gateway.sets()[0].file.agents?.nova?.allowlist?.[0]).toEqual({ id: "py", pattern: "python3", blocked: true, lastUsedAt: 1 });
+  });
+
+  it("cannot block a pattern that names no single program", async () => {
+    renderTab(siteDefault("most-things", { nova: { allowlist: [{ pattern: "/opt/tools/*" }] } }));
+    const list = await screen.findByRole("list", { name: "Programs" });
+    fireEvent.click(within(list).getByRole("button", { name: /Always/ }));
+    const option = await screen.findByRole("button", { name: /Blocked/ });
+    expect(option).toBeDisabled();
+    expect(option).toHaveTextContent("Block programs one by one, by name");
+  });
+
   it("blocks a program by name", async () => {
     const gateway = renderTab(siteDefault("everything"));
     fireEvent.click(await screen.findByRole("button", { name: "Add a program" }));
@@ -257,6 +275,16 @@ describe("the programs list", () => {
     fireEvent.change(await screen.findByRole("textbox", { name: "Program name" }), { target: { value: "rm -rf /" } });
     fireEvent.click(screen.getByRole("button", { name: "Block" }));
     expect(await screen.findByText("One program name, without arguments.")).toBeInTheDocument();
+    expect(gateway.sets()).toHaveLength(0);
+  });
+
+  it.each(["*", "/opt/tools/*"])("refuses a pattern (%s) where one program belongs", async (value) => {
+    const gateway = renderTab(siteDefault("everything"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a program" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Program name" }), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Block" }));
+    expect(await screen.findByText("Name one program, not a pattern.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Always" }));
     expect(gateway.sets()).toHaveLength(0);
   });
 

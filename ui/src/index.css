@@ -158,6 +158,15 @@
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.275 0.077 273.66);        /* navy #232351 as oklch    */
 
+    /* Permission modes (components/permissions/PermissionModeBadge): each
+       mode's colour, for icons, rings and tints only. Light mode takes the
+       darker green and orange so the icons reach 3:1; dark mode uses the
+       shared hues as they are. */
+    --permission-conservative: var(--status-done-600);
+    --permission-most-things: var(--status-running);
+    --permission-everything: var(--accent-orange-600);
+    --permission-custom: var(--accent-purple);
+
     /* Typography — ChatGPT parity (16px body, 14px sidebar, 1.5 line-height) */
     --font-size-sidebar: 0.875rem;  /* 14px */
     --font-size-body: 1rem;         /* 16px */
@@ -196,6 +205,9 @@
     --sidebar-ring: 197 100% 50%;
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.707 0.165 254.624);
+
+    --permission-conservative: var(--status-done);
+    --permission-everything: var(--accent-orange);
   }
 
   /*

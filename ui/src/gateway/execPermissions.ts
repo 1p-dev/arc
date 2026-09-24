@@ -169,24 +169,21 @@ export function setAgentMode(agentId: string, mode: PermissionMode | null): Appr
 }
 
 /**
- * Allow a program for good, or block it, by name (`rsync`) or path. The runtime
- * matches a bare name wherever PATH finds the program, and a blocked entry
- * stops it however it is invoked. A program already on the list changes state
- * rather than appearing twice.
+ * The name a block is stored under, or null when the pattern names no single
+ * program. The runtime keeps a blocked entry as the bare program name (it blocks
+ * that program however it is invoked) and drops one that is `*` or a glob: an
+ * image from before modes does not know `blocked`, and would read a path or a
+ * pattern as an allow. The same rule as the runtime's normalizeExecApprovals,
+ * pinned by runtime/src/canon/exec-permission-modes.ui-parity.test.ts.
  */
-export function addProgram(agentId: string, program: string, blocked: boolean): ApprovalsEdit {
-  const pattern = program.trim();
-  return (file) =>
-    withAgent(file, agentId, (record) =>
-      withAllowlist(record, (entries) => {
-        const existing = entries.findIndex((entry) => entry.pattern === pattern);
-        if (existing >= 0) {
-          entries[existing] = withBlockedFlag(entries[existing], blocked);
-          return entries;
-        }
-        return [...entries, blocked ? { pattern, blocked: true } : { pattern }];
-      }),
-    );
+export function blockableProgramName(pattern: string): string | null {
+  const name = programNameOf(pattern.trim());
+  return name && !/[*?[\]{}~]/u.test(name) ? name : null;
+}
+
+/** True when a pattern could name more than one program (`*`, `/opt/tools/*`). */
+export function isProgramPattern(value: string): boolean {
+  return /[*?[\]{}]/u.test(value);
 }
 
 function withBlockedFlag(entry: ExecAllowlistEntry, blocked: boolean): ExecAllowlistEntry {
@@ -194,13 +191,62 @@ function withBlockedFlag(entry: ExecAllowlistEntry, blocked: boolean): ExecAllow
   return blocked ? { ...rest, blocked: true } : rest;
 }
 
-/** Switch one entry between Always and Blocked. */
+/**
+ * Block the entry at `index` by its bare name. Every other entry for the same
+ * program goes: a block stops it however it is invoked, so an Always beside it
+ * would only contradict it.
+ */
+function blockAt(entries: ExecAllowlistEntry[], index: number, name: string): ExecAllowlistEntry[] {
+  const blocked = { ...withBlockedFlag(entries[index], true), pattern: name };
+  return entries.flatMap((entry, position) => {
+    if (position === index) return [blocked];
+    return programNameOf(entry.pattern.trim()) === name ? [] : [entry];
+  });
+}
+
+/**
+ * Allow a program for good, or block it. An allow is kept as typed, a name
+ * (`rsync`, matched wherever PATH finds it) or a path; a block is kept by name
+ * only, and one naming no single program is refused (the edit changes nothing).
+ * A program already on the list changes state rather than appearing twice.
+ */
+export function addProgram(agentId: string, program: string, blocked: boolean): ApprovalsEdit {
+  const typed = program.trim();
+  const name = blocked ? blockableProgramName(typed) : null;
+  return (file) => {
+    if (blocked && !name) return file;
+    return withAgent(file, agentId, (record) =>
+      withAllowlist(record, (entries) => {
+        const pattern = blocked ? (name as string) : typed;
+        const existing = entries.findIndex((entry) => entry.pattern === pattern);
+        if (blocked) {
+          const withEntry = existing >= 0 ? entries : [...entries, { pattern }];
+          return blockAt(withEntry, existing >= 0 ? existing : withEntry.length - 1, pattern);
+        }
+        if (existing >= 0) {
+          entries[existing] = withBlockedFlag(entries[existing], false);
+          return entries;
+        }
+        return [...entries, { pattern }];
+      }),
+    );
+  };
+}
+
+/** Switch one entry between Always and Blocked. A pattern that names no single program cannot be blocked. */
 export function setProgramBlocked(agentId: string, key: string, blocked: boolean): ApprovalsEdit {
   return (file) =>
     withAgent(file, agentId, (record) =>
-      withAllowlist(record, (entries) =>
-        entries.map((entry) => (entryKey(entry) === key ? withBlockedFlag(entry, blocked) : entry)),
-      ),
+      withAllowlist(record, (entries) => {
+        const index = entries.findIndex((entry) => entryKey(entry) === key);
+        if (index < 0) return entries;
+        if (!blocked) {
+          entries[index] = withBlockedFlag(entries[index], false);
+          return entries;
+        }
+        const name = blockableProgramName(entries[index].pattern);
+        return name ? blockAt(entries, index, name) : entries;
+      }),
     );
 }
 
@@ -235,6 +281,8 @@ export type ProgramRow = {
   path: string | null;
   icon: string;
   blocked: boolean;
+  /** False for a pattern that names no single program (`*`, a glob): it cannot be blocked. */
+  blockable: boolean;
 };
 
 export type AgentPermissionView = {
@@ -272,6 +320,7 @@ export function readAgentPermissions(file: ExecApprovalsFile, agentId: string): 
         path: isPath ? pattern : null,
         icon: describeProgram(pattern).icon,
         blocked: entry.blocked === true,
+        blockable: blockableProgramName(pattern) !== null,
       };
     });
   const agentsWithOwnMode = Object.entries(file.agents ?? {})
