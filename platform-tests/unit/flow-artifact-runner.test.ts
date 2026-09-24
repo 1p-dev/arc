@@ -21,6 +21,11 @@ import {
   startArtifactRun,
 } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { createWait, markMatched, getWait } from "../../runtime/src/flowdown/runtime/run-waits.js";
+import {
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+  buildAcceptanceAgentFixtureEnvironment,
+} from "../../runtime/src/flowdown/builds/acceptance.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
   removeFlowBuildArtifactDirectory,
@@ -560,6 +565,48 @@ describe("flow artifact runner", () => {
       .map((event) => String(payloadOf(event).text ?? ""))
       .join("");
     expect(output).toContain(JSON.stringify({ vaultBindings: null }));
+  });
+
+  // #750: the acceptance smoke puts its case-local agent fixtures in the
+  // artifact's env. The gateway reads them back from the run's snapshot; the
+  // child never reads them. Refusing them as unknown child env failed every
+  // flow_build on a vault-native install before the child was spawned.
+  it("launches an acceptance child on a vault-native install and keeps the gateway's fixtures out of it", async () => {
+    // localLinuxFlowRuntimeOverrides() declares vault-native, the managed first-boot profile.
+    const scriptPath = nodePath.join(tmpDir, "print-acceptance-env.js");
+    nodeFs.writeFileSync(
+      scriptPath,
+      `console.log(JSON.stringify({ fixtures: process.env.${FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV} ?? null, required: process.env.${FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV} ?? null, attempt: process.env.${FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV} ?? null, smoke: process.env.FLOWDOWN_ACCEPTANCE_SMOKE ?? null }));`,
+    );
+    const fixtureEnv = buildAcceptanceAgentFixtureEnvironment({ tape: [], required: true });
+
+    const api = makeApi();
+    const started = await api.call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "vault-native-acceptance-environment-test",
+      artifact: {
+        command: process.execPath,
+        args: [scriptPath],
+        cwd: tmpDir,
+        env: {
+          FLOWDOWN_TEST_MODE: "1",
+          FLOWDOWN_ACCEPTANCE_SMOKE: "1",
+          FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+          [FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV]: "attempt-750",
+          ...fixtureEnv,
+        },
+      },
+    });
+    if (!started.ok) throw new Error(JSON.stringify(started.payload));
+    const runId = started.payload.run.id;
+    await waitFor(() => getRun(runId)?.status === "completed");
+    const output = listEvents({ runId })
+      .filter((event) => event.kind === "artifact_stdout")
+      .map((event) => String(payloadOf(event).text ?? ""))
+      .join("");
+    expect(output).toContain(JSON.stringify({ fixtures: null, required: null, attempt: null, smoke: "1" }));
+    // What answers call_agent during the smoke is the snapshot, so it keeps them.
+    expect(getRun(runId)?.artifactSnapshot).toMatchObject({ env: fixtureEnv });
   });
 
   // TODO: this test feeds flow.build a v3-style request; v4 acceptance now
