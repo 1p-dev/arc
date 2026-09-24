@@ -259,6 +259,22 @@ describe("voice.* as core handlers", () => {
     expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ ttsModel: successor }));
   });
 
+  it("offers a realtime model without choosing Realtime mode (#821: Realtime is an opt-in per agent)", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    const response = await makeApi().callStart({ sttProvider: "openai", ttsProvider: "openai" });
+    expect(response).toMatchObject({ ok: true });
+    // The session says a realtime model is available; nothing on it, or in the
+    // reply, switches the call to Realtime, so an all-OpenAI call stays on the
+    // chained path unless something else opts it in.
+    const input = startVoiceSession.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(input.realtimeModel).toBe(realCatalogue.kindDefault("realtime", "openai", "realtime-voice").id);
+    for (const key of ["realtimeMode", "realtime_mode"]) {
+      expect(input).not.toHaveProperty(key);
+      expect(response?.payload).not.toHaveProperty(key);
+      expect(response?.payload?.session ?? {}).not.toHaveProperty(key);
+    }
+  });
+
   it("refuses to start when the catalogue names no model for the call", async () => {
     getVoiceSession.mockReturnValue(undefined);
     // The fixture catalogue has no ElevenLabs rows at all.
