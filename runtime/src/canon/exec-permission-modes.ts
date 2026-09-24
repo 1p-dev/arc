@@ -248,6 +248,44 @@ export function mentionsRecursiveForceDelete(command: string): boolean {
 }
 
 /**
+ * What a recursive forced delete would remove, for the question "Can Nova
+ * delete build/?": the operands after `rm` and its flags, in each part of the
+ * line, each once. Read from the displayed (rendered) command, never the raw
+ * one, because it is shown to the operator and stored with the card.
+ */
+export function recursiveForceDeleteTargets(command: string): string[] {
+  const targets: string[] = [];
+  for (const part of command.split(/[;&|()`\n]+/u)) {
+    const tokens = part
+      .split(/\s+/u)
+      .map((token) => token.replace(/^['"]+|['"]+$/gu, ""))
+      .filter(Boolean);
+    const start = tokens.findIndex((token) => programNameOf(token) === "rm");
+    if (start < 0) {
+      continue;
+    }
+    const rest = tokens.slice(start + 1);
+    let index = 0;
+    while (index < rest.length && rest[index].startsWith("-") && rest[index] !== "--") {
+      index += 1;
+    }
+    if (!isRecursiveForceDelete(["rm", ...rest.slice(0, index)])) {
+      continue;
+    }
+    for (const target of rest.slice(rest[index] === "--" ? index + 1 : index)) {
+      // A line continuation or the `\;` that ends `find -exec` is no target.
+      if (/^\\+$/u.test(target)) {
+        continue;
+      }
+      if (!targets.includes(target)) {
+        targets.push(target);
+      }
+    }
+  }
+  return targets;
+}
+
+/**
  * How a program is named in the question and which lucide icon draws it. The
  * label is the program's name unless people call it something else ("Python"
  * for `python3`); the icon is by kind, with a terminal for everything else.

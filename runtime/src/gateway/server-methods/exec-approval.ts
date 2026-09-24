@@ -1,11 +1,13 @@
 import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
 import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
+import { recursiveForceDeleteTargets } from "../../canon/exec-permission-modes.js";
 import {
   DEFAULT_EXEC_APPROVAL_TIMEOUT_MS,
   loadExecApprovals,
   resolveExecPermissionMode,
   type ExecApprovalDecision,
+  type ExecApprovalRequestPayload,
 } from "../../infra/exec-approvals.js";
 import { allowAlwaysPersistsFor } from "../../infra/exec-inline-eval.js";
 import {
@@ -59,6 +61,41 @@ function approvalEntriesAreCardOnly(request: { host?: string | null; agentId?: s
   } catch {
     return false;
   }
+}
+
+/**
+ * What the approval card asks, as the exec host described it: the programs
+ * not allowed yet ("Can Nova use Python and rsync?"), a recursive forced delete
+ * and what it would remove ("Can Nova delete build/?"), and the agent's
+ * permission mode for the card's link. The delete targets are read off the
+ * rendered command, never the raw one, because they are shown and stored.
+ */
+function approvalCardFacts(
+  params: { programs?: unknown; recursiveForceDelete?: unknown; permissionMode?: unknown },
+  renderedCommand: string,
+): Pick<ExecApprovalRequestPayload, "programs" | "recursiveForceDelete" | "deleteTargets" | "permissionMode"> {
+  const programs = Array.isArray(params.programs)
+    ? params.programs.filter((program): program is string => typeof program === "string" && program.trim() !== "")
+    : [];
+  const recursiveForceDelete = params.recursiveForceDelete === true;
+  const deleteTargets = recursiveForceDelete ? recursiveForceDeleteTargets(renderedCommand) : [];
+  const permissionMode = typeof params.permissionMode === "string" ? params.permissionMode.trim() : "";
+  return {
+    ...(programs.length > 0 ? { programs } : {}),
+    ...(recursiveForceDelete ? { recursiveForceDelete: true } : {}),
+    ...(deleteTargets.length > 0 ? { deleteTargets } : {}),
+    ...(permissionMode ? { permissionMode } : {}),
+  };
+}
+
+/** The same facts on a transcript entry, for the card to read after a reload. */
+function cardFactsData(request: ExecApprovalRequestPayload): Record<string, unknown> {
+  return {
+    ...(request.programs && request.programs.length > 0 ? { programs: request.programs } : {}),
+    ...(request.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
+    ...(request.deleteTargets && request.deleteTargets.length > 0 ? { deleteTargets: request.deleteTargets } : {}),
+    ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
+  };
 }
 
 export function createExecApprovalHandlers(
@@ -157,6 +194,9 @@ export function createExecApprovalHandlers(
         agentId?: string;
         resolvedPath?: string;
         alwaysAllowPersists?: boolean;
+        programs?: string[];
+        recursiveForceDelete?: boolean;
+        permissionMode?: string;
         sessionKey?: string;
         turnSourceChannel?: string;
         turnSourceTo?: string;
@@ -215,7 +255,7 @@ export function createExecApprovalHandlers(
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "approval id already pending"));
         return;
       }
-      const request = {
+      const baseRequest = {
         // Rendered once, here, where the raw command enters the record (#682).
         // Everything downstream -- the transcript entries below, the broadcast,
         // the operator inbox, the channel forwarders -- reads these two fields,
@@ -249,6 +289,10 @@ export function createExecApprovalHandlers(
         turnSourceTo: typeof p.turnSourceTo === "string" ? p.turnSourceTo.trim() || null : null,
         turnSourceAccountId: typeof p.turnSourceAccountId === "string" ? p.turnSourceAccountId.trim() || null : null,
         turnSourceThreadId: p.turnSourceThreadId ?? null,
+      };
+      const request = {
+        ...baseRequest,
+        ...approvalCardFacts(p, baseRequest.commandPreview || baseRequest.command),
       };
       const record = manager.create(request, timeoutMs, explicitId);
       record.requestedByConnId = client?.connId ?? null;
@@ -306,6 +350,7 @@ export function createExecApprovalHandlers(
             // then declines to keep (#792).
             alwaysAllowPersists: request.alwaysAllowPersists,
             expiresAtMs: record.expiresAtMs,
+            ...cardFactsData(request),
             ...(cardOnly ? { cardOnly: true } : {}),
           },
           idempotencyKey: `exec-approval:${record.id}:requested`,
@@ -479,6 +524,7 @@ export function createExecApprovalHandlers(
             cwd: requestSnapshot.cwd,
             agentId: requestSnapshot.agentId,
             host: requestSnapshot.host,
+            ...cardFactsData(requestSnapshot),
             ...(approvalEntriesAreCardOnly(requestSnapshot) ? { cardOnly: true } : {}),
           },
           idempotencyKey: `exec-approval:${approvalId}:resolved`,

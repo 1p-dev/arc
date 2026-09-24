@@ -345,6 +345,9 @@ export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParam
         ...("exitCode" in result && result.exitCode !== undefined ? { exitCode: result.exitCode } : {}),
         ...("timedOut" in result && result.timedOut ? { timedOut: true } : {}),
         ...("expiredAtMs" in result ? { expiredAtMs: result.expiredAtMs } : {}),
+        // The answer, so the card still reads "Always: python3" after a reload,
+        // when this entry is the only one the rollup keeps.
+        ...("grant" in result && result.grant ? { decision: result.grant.decision } : {}),
       },
     },
     delivery: {

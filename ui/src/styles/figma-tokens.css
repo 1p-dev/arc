@@ -102,6 +102,11 @@
   --accent-orange: 24 95% 53%;    /* orange-500 #F97316 */
   --accent-purple: 258 90% 66%;   /* violet-500 #8B5CF6 */
 
+  /* Darker shades of the green and orange above, for small icons that must
+     reach 3:1 on a light surface (the permission modes' light-mode colours). */
+  --status-done-600: 161 94% 30%;   /* emerald-600 #059669 */
+  --accent-orange-600: 21 90% 48%;  /* orange-600 #EA580C */
+
   /* -----------------------------------------------------------
    * Automation type colours -- one hue per job type, used to
    * colour-code flows / jobs / scheduled tasks across the site

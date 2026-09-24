@@ -46,20 +46,42 @@ export const NEW_INSTANCE_PERMISSION_MODE: PermissionMode = "most-things";
 export type PermissionModeChoice = PermissionMode | "custom";
 
 /**
- * Each mode's icon (a lucide-react export name) and colour token. The tokens
- * are fixed hues that dark mode does not redefine (styles/figma-tokens.css).
- * Colour goes on the icon, the selected ring and a 10% tint only; labels stay
- * in the normal text colour, so contrast holds in both themes. Not amber (kept
- * for states the system reached on its own) and not red (the operator's own
- * "off" and errors), per dev-skills/ui-design.
+ * Each mode's icon (a lucide-react export name) and colour. `token` is the
+ * mode's own variable (`--permission-<mode>`, index.css), which each theme
+ * points at a palette hue: `hue` in dark mode, the plan's table, and
+ * `lightHue` in light mode, where green and orange take a darker shade so
+ * the icons reach 3:1 (operator, 2026-09-24). Colour goes on the icon, the
+ * selected ring and a 10% tint only; labels stay in the normal text colour.
+ * Not amber (kept for states the system reached on its own) and not red (the
+ * operator's own "off" and errors), per dev-skills/ui-design.
  */
 export const PERMISSION_MODE_PRESENTATION: Readonly<
-  Record<PermissionModeChoice, { icon: string; token: string }>
+  Record<PermissionModeChoice, { icon: string; token: string; hue: string; lightHue: string }>
 > = {
-  conservative: { icon: "ShieldCheck", token: "--status-done" },
-  "most-things": { icon: "ShieldHalf", token: "--status-running" },
-  everything: { icon: "Zap", token: "--accent-orange" },
-  custom: { icon: "SlidersHorizontal", token: "--accent-purple" },
+  conservative: {
+    icon: "ShieldCheck",
+    token: "--permission-conservative",
+    hue: "--status-done",
+    lightHue: "--status-done-600",
+  },
+  "most-things": {
+    icon: "ShieldHalf",
+    token: "--permission-most-things",
+    hue: "--status-running",
+    lightHue: "--status-running",
+  },
+  everything: {
+    icon: "Zap",
+    token: "--permission-everything",
+    hue: "--accent-orange",
+    lightHue: "--accent-orange-600",
+  },
+  custom: {
+    icon: "SlidersHorizontal",
+    token: "--permission-custom",
+    hue: "--accent-purple",
+    lightHue: "--accent-purple",
+  },
 };
 
 /** "Most things", or "Custom (from Most things)". */

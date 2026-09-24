@@ -6,6 +6,7 @@ const baseRequest = {
   id: "9f1c7d5d-b1fb-46ef-ac45-662723b65bb7",
   request: {
     command: "npm view diver name version description",
+    resolvedPath: "/usr/bin/npm",
     agentId: "main",
     sessionKey: "agent:main:telegram:group:-1003841603622:topic:928",
     turnSourceChannel: "telegram",
@@ -43,6 +44,7 @@ function createHandler(cfg: EasyConfig) {
 describe("TelegramExecApprovalHandler", () => {
   it("sends approval prompts to the originating telegram topic when target=channel", async () => {
     const cfg = {
+      agents: { list: [{ id: "main", identity: { name: "Nova" } }] },
       channels: {
         telegram: {
           execApprovals: {
@@ -64,28 +66,68 @@ describe("TelegramExecApprovalHandler", () => {
         messageThreadId: 928,
       }),
     );
+    // The question the web card asks, and Once, Always and No on one row.
     expect(sendMessage).toHaveBeenCalledWith(
       "-1003841603622",
-      expect.stringContaining("/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-once"),
+      expect.stringContaining("Can Nova use npm?"),
       expect.objectContaining({
         accountId: "default",
         messageThreadId: 928,
         buttons: [
           [
-            {
-              text: "Allow Once",
-              callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-once",
-            },
-            {
-              text: "Allow Always",
-              callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-always",
-            },
+            { text: "Once", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-once" },
+            { text: "Always", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-always" },
+            { text: "No", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 deny" },
           ],
+        ],
+      }),
+    );
+    expect(sendMessage.mock.calls[0]?.[1]).toContain(
+      "Or reply /approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 once, always or no.",
+    );
+  });
+
+  /**
+   * A recursive forced delete is asked about as a delete, and Always is never
+   * offered for it: it would switch the protection off for good
+   * (planning/exec-approvals/agent-permission-modes.md, section 4).
+   */
+  it("offers Once and No only for a recursive forced delete", async () => {
+    const cfg = {
+      agents: { list: [{ id: "main", identity: { name: "Nova" } }] },
+      channels: {
+        telegram: {
+          execApprovals: {
+            enabled: true,
+            approvers: ["8460800771"],
+            target: "channel",
+          },
+        },
+      },
+    } as EasyConfig;
+    const { handler, sendMessage } = createHandler(cfg);
+
+    await handler.handleRequested({
+      ...baseRequest,
+      request: {
+        ...baseRequest.request,
+        command: "rm -rf build/",
+        programs: ["rm"],
+        recursiveForceDelete: true,
+        deleteTargets: ["build/"],
+        alwaysAllowPersists: false,
+      },
+    });
+
+    const [, text, options] = sendMessage.mock.calls[0] ?? [];
+    expect(text).toContain("Can Nova delete build/?");
+    expect(text).toContain("Or reply /approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 once or no.");
+    expect(options).toEqual(
+      expect.objectContaining({
+        buttons: [
           [
-            {
-              text: "Deny",
-              callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 deny",
-            },
+            { text: "Once", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-once" },
+            { text: "No", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 deny" },
           ],
         ],
       }),

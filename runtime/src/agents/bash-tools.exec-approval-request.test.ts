@@ -171,4 +171,47 @@ describe("requestExecApprovalDecision", () => {
     expect(result).toBe("deny");
     expect(vi.mocked(callGatewayTool).mock.calls).toHaveLength(1);
   });
+
+  /**
+   * Under a permission mode a card waits 30 minutes
+   * (planning/exec-approvals/agent-permission-modes.md, decision 4), and the
+   * card is told what to ask. The wait on the gateway lasts as long as the
+   * card, or it would give up at the old five minutes and read as a failure.
+   */
+  it("asks for the card's window and facts, and waits as long as the card does", async () => {
+    const windowMs = 30 * 60 * 1000;
+    const now = Date.now();
+    vi.mocked(callGatewayTool)
+      .mockResolvedValueOnce({ status: "accepted", id: "approval-id", expiresAtMs: now + windowMs })
+      .mockResolvedValueOnce({ decision: "allow-always" });
+
+    await expect(
+      requestExecApprovalDecision({
+        id: "approval-id",
+        command: "python3 report.py && rsync -a out/ backup/",
+        cwd: "/tmp",
+        host: "gateway",
+        security: "allowlist",
+        ask: "on-miss",
+        timeoutMs: windowMs,
+        programs: ["python3", "rsync"],
+        permissionMode: "most-things",
+      }),
+    ).resolves.toBe("allow-always");
+
+    expect(callGatewayTool).toHaveBeenNthCalledWith(
+      1,
+      "exec.approval.request",
+      { timeoutMs: DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS },
+      expect.objectContaining({
+        timeoutMs: windowMs,
+        programs: ["python3", "rsync"],
+        permissionMode: "most-things",
+      }),
+      { expectFinal: false },
+    );
+    const waitTimeout = (vi.mocked(callGatewayTool).mock.calls[1]?.[1] as { timeoutMs: number }).timeoutMs;
+    expect(waitTimeout).toBeGreaterThan(windowMs);
+    expect(waitTimeout).toBeLessThanOrEqual(windowMs + (DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS - DEFAULT_APPROVAL_TIMEOUT_MS));
+  });
 });

@@ -2,13 +2,22 @@ import { describe, expect, it } from "vitest";
 import { buildTelegramExecApprovalButtons } from "./approval-buttons.js";
 
 describe("telegram approval buttons", () => {
-  it("builds allow-once/allow-always/deny buttons", () => {
+  it("offers Once, Always and No on one row, as the web card does", () => {
     expect(buildTelegramExecApprovalButtons("fbd8daf7")).toEqual([
       [
-        { text: "Allow Once", callback_data: "/approve fbd8daf7 allow-once" },
-        { text: "Allow Always", callback_data: "/approve fbd8daf7 allow-always" },
+        { text: "Once", callback_data: "/approve fbd8daf7 allow-once" },
+        { text: "Always", callback_data: "/approve fbd8daf7 allow-always" },
+        { text: "No", callback_data: "/approve fbd8daf7 deny" },
       ],
-      [{ text: "Deny", callback_data: "/approve fbd8daf7 deny" }],
+    ]);
+  });
+
+  it("leaves Always out where the request cannot keep it (a recursive forced delete)", () => {
+    expect(buildTelegramExecApprovalButtons("fbd8daf7", ["allow-once", "deny"])).toEqual([
+      [
+        { text: "Once", callback_data: "/approve fbd8daf7 allow-once" },
+        { text: "No", callback_data: "/approve fbd8daf7 deny" },
+      ],
     ]);
   });
 

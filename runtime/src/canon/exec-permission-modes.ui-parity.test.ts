@@ -23,7 +23,7 @@ import {
   isPermissionMode,
   programNameOf,
 } from "./exec-permission-modes.js";
-import { resolveExecPermissionMode, type ExecApprovalsFile } from "../infra/exec-approvals.js";
+import { normalizeExecApprovals, resolveExecPermissionMode, type ExecApprovalsFile } from "../infra/exec-approvals.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiModule = path.resolve(here, "..", "..", "..", "ui", "src", "lib", "permissionModes.ts");
@@ -43,6 +43,7 @@ type UiModule = {
 };
 
 type UiStorage = {
+  blockableProgramName: (pattern: string) => string | null;
   readAgentPermissions: (
     file: unknown,
     agentId: string,
@@ -143,5 +144,29 @@ describe("the tab reads an agent's mode the way the gate resolves it", () => {
         gate ? { mode: gate.mode, source: gate.source } : { mode: null, source: null },
       );
     }
+  });
+});
+
+// A block is stored by the bare program name, and one naming no single program
+// is dropped (rollback safety: an older image reads a path or `*` as an
+// allow). The tab writes blocks the same way and refuses what the runtime would
+// drop, so what the operator sees after saving is what they chose.
+describe("the tab stores a block the way the runtime keeps it", () => {
+  it.each([
+    "rsync",
+    "/usr/bin/rsync",
+    "~/bin/rsync",
+    "C:\\Tools\\Git.exe",
+    "*",
+    "/opt/tools/*",
+    "py?",
+    "{a,b}",
+    "[ab]",
+  ])("%s", (pattern) => {
+    const kept = normalizeExecApprovals({
+      version: 1,
+      agents: { nova: { allowlist: [{ pattern, blocked: true }] } },
+    }).agents?.nova?.allowlist?.[0]?.pattern;
+    expect(storage.blockableProgramName(pattern)).toBe(kept ?? null);
   });
 });

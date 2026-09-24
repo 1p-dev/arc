@@ -5,29 +5,25 @@ import { useGateway } from "./hooks";
 export type ExecApprovalDecision = "allow-once" | "allow-always" | "deny";
 
 /**
- * What an "Always allow" answer will do, which decides whether the button is
- * offered and what it names.
+ * Whether the card may offer Always, and which program it names.
  *
- * The runtime makes an allow-always durable only under `allowlist` security:
- * it adds the command's program to the agent's allowed list, so every later
- * command of that program runs without a card (one answer on an `ssh ...`
- * covers every later `ssh ...`). Under any other policy there is nothing
- * durable to write and the answer would be a Run with a misleading name, so it
- * is not offered. A request that does not say its policy (an older runtime) is
- * offered it: the runtime is the authority and treats it as Run if it cannot
- * keep it.
- *
- * `alwaysAllowPersists` is that authority answering for itself, and it decides
- * the question outright. It is false for a program that runs whatever code it
- * is given -- a standing entry for `python3` admits `python3 -c '<anything>'`,
- * which is not what answering one card agreed to -- so the runtime writes no
- * entry and the button is not offered.
+ * Always means the program, with any arguments, for good, interpreters
+ * included (planning/exec-approvals/agent-permission-modes.md, section 8). The
+ * runtime is still the authority on whether it would keep the answer, and says
+ * so per request in `alwaysAllowPersists`: a recursive forced delete is never
+ * kept, because an Always there would switch the protection off for good
+ * (section 4), and a command the host cannot keep an entry for is not either.
+ * Under a policy with nothing durable to write (anything but `allowlist`)
+ * there is no Always to give. A request that does not say its policy (an older
+ * runtime) is offered it, and the runtime treats it as Once if it cannot keep it.
  */
 export function describeAlwaysAllow(request: {
   security?: string | null;
   resolvedPath?: string | null;
   alwaysAllowPersists?: boolean | null;
+  recursiveForceDelete?: boolean | null;
 }): { offered: boolean; program?: string } {
+  if (request.recursiveForceDelete === true) return { offered: false };
   if (request.alwaysAllowPersists === false) return { offered: false };
   const security = typeof request.security === "string" ? request.security.trim() : "";
   if (security && security !== "allowlist") return { offered: false };
@@ -35,6 +31,32 @@ export function describeAlwaysAllow(request: {
   const program = resolved ? resolved.split(/[\\/]/).filter(Boolean).pop() : undefined;
   return { offered: true, ...(program ? { program } : {}) };
 }
+
+/**
+ * The programs an approval asks about: the gate's own list when it sent one,
+ * else the one program the request resolved to (an older runtime), else none,
+ * and the question then asks about "this command" rather than guessing.
+ */
+export function approvalProgramsOf(request: {
+  programs?: readonly string[] | null;
+  resolvedPath?: string | null;
+}): string[] {
+  const listed = (request.programs ?? []).map((program) => program.trim()).filter(Boolean);
+  if (listed.length > 0) return listed;
+  const resolved = typeof request.resolvedPath === "string" ? request.resolvedPath.trim() : "";
+  const name = resolved ? resolved.split(/[\\/]/).filter(Boolean).pop() : undefined;
+  return name ? [name] : [];
+}
+
+/**
+ * How long a card waits quietly in its chat before the bell, the sound and the
+ * notifications panel take it up (section 8 of the plan). Most answers come
+ * inside it, and an answer the operator is already giving does not need a bell.
+ */
+export const APPROVAL_QUIET_MS = 2 * 60 * 1000;
+
+/** The last stretch of the approval window, when the card says "Expires soon". */
+export const APPROVAL_EXPIRES_SOON_MS = 60 * 1000;
 
 /**
  * How long an approval that nobody answered stays on the operator's list.
@@ -64,7 +86,13 @@ export type ExecApprovalRequest = {
   resolvedPath?: string | null;
   /** Whether the runtime would keep an allow-always answer; see describeAlwaysAllow. */
   alwaysAllowPersists?: boolean | null;
-};
+  /** Every program the command needs that is not allowed yet, as the gate listed them. */
+  programs?: string[];
+  /** A recursive forced delete: the card offers Once and No only. */
+  recursiveForceDelete?: boolean;
+  /** What that delete would remove, for the question "Can Nova delete build/?". */
+  deleteTargets?: string[];
+}
 
 export type PendingExecApproval = {
   id: string;
@@ -80,6 +108,13 @@ export type PendingExecApproval = {
 /** A resolve either landed, or it did not and the runtime said why. When the
  *  reason is the timeout, `expiredAtMs` is the instant the command was dropped. */
 export type ExecApprovalResolveResult = { ok: boolean; expiredAtMs?: number };
+
+/** A list of non-empty strings off the wire, or nothing. */
+export function readStringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  return items.length > 0 ? items : undefined;
+}
 
 function readPendingApproval(value: unknown): PendingExecApproval | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -116,7 +151,18 @@ function readPendingApproval(value: unknown): PendingExecApproval | undefined {
         typeof requestRecord.resolvedPath === "string" ? requestRecord.resolvedPath : null,
       alwaysAllowPersists:
         typeof requestRecord.alwaysAllowPersists === "boolean" ? requestRecord.alwaysAllowPersists : null,
+      ...optionalApprovalFacts(requestRecord),
     },
+  };
+}
+
+function optionalApprovalFacts(record: Record<string, unknown>): Partial<ExecApprovalRequest> {
+  const programs = readStringList(record.programs);
+  const deleteTargets = readStringList(record.deleteTargets);
+  return {
+    ...(programs ? { programs } : {}),
+    ...(record.recursiveForceDelete === true ? { recursiveForceDelete: true } : {}),
+    ...(deleteTargets ? { deleteTargets } : {}),
   };
 }
 
@@ -159,20 +205,6 @@ export function expiredApprovalMessage(expiredAtMs: number): string {
   return `Expired at ${time}, the command was not run; ask the agent to run it again.`;
 }
 
-/**
- * The wait remaining, in `m:ss`. Seconds matter here in a way they do not in
- * the shared duration formatter, which collapses anything under a minute to
- * "1m": an approval times out in two minutes, so the last thirty seconds are
- * the whole decision. `"0:00"` once it has passed, and the caller swaps in the
- * expired sentence at that point.
- */
-export function formatApprovalCountdown(msRemaining: number): string {
-  const total = Math.max(0, Math.ceil(msRemaining / 1000));
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
 export async function resolveExecApproval(
   gateway: GatewayClient,
   id: string,
@@ -187,6 +219,7 @@ export function useExecApprovals() {
   const gateway = useGateway();
   const [records, setRecords] = useState<PendingExecApproval[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [clockTick, setClockTick] = useState(0);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -245,23 +278,33 @@ export function useExecApprovals() {
     };
   }, [gateway, refresh]);
 
-  // One tick a second while anything is on the list: it moves entries from
-  // pending to expired on time, drives the countdown, and drops an entry once
-  // its hour is up. Nothing on the list, no timer.
+  // One timer, armed on the next instant something changes: an entry leaving
+  // its quiet window (the bell takes it up), running out of time (it moves to
+  // expired), or reaching the end of its visible hour (it is dropped). Nothing
+  // is counted down in between, so a card can wait its half hour without the
+  // tab re-rendering every second, and an empty list arms nothing. The instant
+  // is taken afresh whenever the list changes, because the first entry after a
+  // quiet spell would otherwise be classified against a stale one.
   useEffect(() => {
-    if (records.length === 0) return;
-    const tick = () => {
-      const now = Date.now();
-      setNowMs(now);
-      setRecords((current) => pruneVisible(current, now));
-    };
-    // Once straight away: the clock stops while the list is empty, so the first
-    // entry after a quiet spell would otherwise be classified against a stale
-    // instant.
-    tick();
-    const timer = window.setInterval(tick, 1_000);
-    return () => window.clearInterval(timer);
-  }, [records.length]);
+    const now = Date.now();
+    setNowMs(now);
+    let next = Number.POSITIVE_INFINITY;
+    for (const record of records) {
+      for (const at of [
+        record.createdAtMs + APPROVAL_QUIET_MS,
+        record.expiresAtMs,
+        record.expiresAtMs + EXPIRED_APPROVAL_VISIBLE_MS,
+      ]) {
+        if (at > now && at < next) next = at;
+      }
+    }
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => {
+      setRecords((current) => pruneVisible(current, Date.now()));
+      setClockTick((tick) => tick + 1);
+    }, next - now);
+    return () => window.clearTimeout(timer);
+  }, [records, clockTick]);
 
   // The gateway's mark first, this browser's clock second. The count of things
   // needing an answer must never include one the gateway has already dropped.
@@ -276,6 +319,12 @@ export function useExecApprovals() {
   const expired = useMemo(
     () => records.filter((record) => isExpired(record, nowMs)),
     [records, nowMs, isExpired],
+  );
+  // Still answerable and past the quiet window: what the bell, the sound and
+  // the notifications panel show. Younger cards are in their chat only.
+  const overdue = useMemo(
+    () => approvals.filter((record) => nowMs - record.createdAtMs >= APPROVAL_QUIET_MS),
+    [approvals, nowMs],
   );
 
   const resolve = useCallback(
@@ -296,5 +345,5 @@ export function useExecApprovals() {
     [gateway],
   );
 
-  return { approvals, expired, resolvingId, resolve, refresh };
+  return { approvals, overdue, expired, resolvingId, resolve, refresh };
 }

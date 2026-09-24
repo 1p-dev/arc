@@ -3,6 +3,7 @@ import type { GatewayClient } from "@/gateway/client";
 import {
   addProgram,
   applyApprovalsEdit,
+  blockableProgramName,
   clearBlockedPrograms,
   composeEdits,
   readAgentPermissions,
@@ -74,11 +75,37 @@ describe("edits", () => {
     expect(unblocked.agents?.nova?.allowlist).toEqual([FILE.agents?.nova?.allowlist?.[0], { pattern: "rsync" }]);
   });
 
-  it("block and unblock by the entry's id, keeping its history", () => {
+  it("block by the entry's id, stored as the bare program name with its history kept", () => {
     const blocked = setProgramBlocked("nova", "py", true)(frozen());
-    expect(blocked.agents?.nova?.allowlist?.[0]).toEqual({ ...FILE.agents?.nova?.allowlist?.[0], blocked: true });
+    expect(blocked.agents?.nova?.allowlist?.[0]).toEqual({
+      ...FILE.agents?.nova?.allowlist?.[0],
+      pattern: "python3",
+      blocked: true,
+    });
     const allowed = setProgramBlocked("nova", "py", false)(blocked);
-    expect(allowed.agents?.nova?.allowlist?.[0]).toEqual(FILE.agents?.nova?.allowlist?.[0]);
+    expect(allowed.agents?.nova?.allowlist?.[0]).toEqual({ ...FILE.agents?.nova?.allowlist?.[0], pattern: "python3" });
+  });
+
+  it("drop every other entry for a program when it is blocked", () => {
+    const file: ExecApprovalsFile = {
+      version: 1,
+      agents: { nova: { allowlist: [{ pattern: "/usr/bin/rsync" }, { pattern: "git" }, { pattern: "rsync" }] } },
+    };
+    expect(addProgram("nova", "rsync", true)(file).agents?.nova?.allowlist).toEqual([{ pattern: "git" }, { pattern: "rsync", blocked: true }]);
+    expect(setProgramBlocked("nova", "/usr/bin/rsync", true)(file).agents?.nova?.allowlist).toEqual([
+      { pattern: "rsync", blocked: true },
+      { pattern: "git" },
+    ]);
+  });
+
+  it("block by name only, and never a pattern that names no single program", () => {
+    expect(addProgram("nova", "/usr/local/bin/scp", true)(frozen()).agents?.nova?.allowlist?.at(-1)).toEqual({ pattern: "scp", blocked: true });
+    for (const pattern of ["*", "/opt/tools/*", "py?", "{a,b}", "   "]) {
+      expect(blockableProgramName(pattern), pattern).toBeNull();
+      expect(addProgram("nova", pattern, true)(FILE), pattern).toBe(FILE);
+    }
+    const legacy: ExecApprovalsFile = { version: 1, agents: { nova: { allowlist: [{ pattern: "/opt/tools/*" }] } } };
+    expect(setProgramBlocked("nova", "/opt/tools/*", true)(legacy)).toEqual(legacy);
   });
 
   it("remove one entry, and drop the list when it empties", () => {
@@ -101,8 +128,8 @@ describe("readAgentPermissions", () => {
     expect(view.mode).toBe("most-things");
     expect(view.source).toBe("site");
     expect(view.programs).toEqual([
-      { key: "py", pattern: "/usr/bin/python3", name: "python3", path: "/usr/bin/python3", icon: "FileCode2", blocked: false },
-      { key: "rsync", pattern: "rsync", name: "rsync", path: null, icon: "Globe", blocked: true },
+      { key: "py", pattern: "/usr/bin/python3", name: "python3", path: "/usr/bin/python3", icon: "FileCode2", blocked: false, blockable: true },
+      { key: "rsync", pattern: "rsync", name: "rsync", path: null, icon: "Globe", blocked: true, blockable: true },
     ]);
     expect(view.blockedCount).toBe(1);
     expect(view.agentsWithOwnMode).toEqual([{ agentId: "helper", mode: "conservative" }]);

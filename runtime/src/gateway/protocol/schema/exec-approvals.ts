@@ -142,6 +142,12 @@ export const ExecApprovalRequestParamsSchema = Type.Object(
     turnSourceTo: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     turnSourceAccountId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     turnSourceThreadId: Type.Optional(Type.Union([Type.String(), Type.Number(), Type.Null()])),
+    // What the approval card asks (planning/exec-approvals/agent-permission-modes.md):
+    // the programs not allowed yet, whether it is a recursive forced delete, and
+    // the agent's permission mode, which the card's link draws.
+    programs: Type.Optional(Type.Array(Type.String())),
+    recursiveForceDelete: Type.Optional(Type.Boolean()),
+    permissionMode: Type.Optional(Type.String()),
     timeoutMs: Type.Optional(Type.Integer({ minimum: 1 })),
     twoPhase: Type.Optional(Type.Boolean()),
   },

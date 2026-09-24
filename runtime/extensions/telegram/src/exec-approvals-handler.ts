@@ -5,6 +5,9 @@ import type { EventFrame } from "easy/plugin-sdk/gateway-runtime";
 import { resolveExecApprovalCommandDisplay } from "easy/plugin-sdk/infra-runtime";
 import {
   buildExecApprovalPendingReplyPayload,
+  describeExecApprovalRequestQuestion,
+  execApprovalAllowedDecisions,
+  resolveExecApprovalAgentName,
   type ExecApprovalPendingReplyParams,
 } from "easy/plugin-sdk/infra-runtime";
 import { resolveExecApprovalSessionTarget } from "easy/plugin-sdk/infra-runtime";
@@ -270,6 +273,7 @@ export class TelegramExecApprovalHandler {
       return;
     }
 
+    const allowedDecisions = execApprovalAllowedDecisions(request.request);
     const payloadParams: ExecApprovalPendingReplyParams = {
       approvalId: request.id,
       approvalSlug: request.id.slice(0, 8),
@@ -280,9 +284,14 @@ export class TelegramExecApprovalHandler {
       nodeId: request.request.nodeId ?? undefined,
       expiresAtMs: request.expiresAtMs,
       nowMs: this.nowMs(),
+      question: describeExecApprovalRequestQuestion(
+        request.request,
+        resolveExecApprovalAgentName(this.opts.cfg, request.request.agentId),
+      ),
+      allowedDecisions,
     };
     const payload = buildExecApprovalPendingReplyPayload(payloadParams);
-    const buttons = buildTelegramExecApprovalButtons(request.id);
+    const buttons = buildTelegramExecApprovalButtons(request.id, allowedDecisions);
     const sentMessages: PendingMessage[] = [];
 
     for (const target of resolvedTargets) {

@@ -13,8 +13,15 @@ import {
   type DeliverableMessageChannel,
 } from "../utils/message-channel.js";
 import { resolveExecApprovalCommandDisplay } from "./exec-approval-command-display.js";
+import {
+  describeExecApprovalReplyCommand,
+  describeExecApprovalRequestQuestion,
+  EXEC_APPROVAL_ANSWER_LABELS,
+  execApprovalAllowedDecisions,
+  resolveExecApprovalAgentName,
+} from "./exec-approval-reply.js";
 import { resolveExecApprovalSessionTarget } from "./exec-approval-session-target.js";
-import type { ExecApprovalDecision, ExecApprovalRequest, ExecApprovalResolved } from "./exec-approvals.js";
+import type { ExecApprovalRequest, ExecApprovalResolved } from "./exec-approvals.js";
 import { deliverOutboundPayloads } from "./outbound/deliver.js";
 
 const log = createSubsystemLogger("gateway/exec-approvals");
@@ -131,8 +138,17 @@ function formatApprovalCommand(command: string): { inline: boolean; text: string
   return { inline: false, text: `${fence}\n${command}\n${fence}` };
 }
 
-function buildRequestMessage(request: ExecApprovalRequest, nowMs: number) {
-  const lines: string[] = ["🔒 Exec approval required", `ID: ${request.id}`];
+/**
+ * The approval for a channel with no buttons of its own: the question the web
+ * card asks, the command, and how to answer. Once, Always and No, with Always
+ * left out where it would not be kept (a recursive forced delete).
+ */
+function buildRequestMessage(cfg: EasyConfig, request: ExecApprovalRequest) {
+  const question = describeExecApprovalRequestQuestion(
+    request.request,
+    resolveExecApprovalAgentName(cfg, request.request.agentId),
+  );
+  const lines: string[] = [`🔒 ${question}`];
   const command = formatApprovalCommand(resolveExecApprovalCommandDisplay(request.request).commandText);
   if (command.inline) {
     lines.push(`Command: ${command.text}`);
@@ -140,55 +156,26 @@ function buildRequestMessage(request: ExecApprovalRequest, nowMs: number) {
     lines.push("Command:");
     lines.push(command.text);
   }
-  if (request.request.cwd) {
-    lines.push(`CWD: ${request.request.cwd}`);
-  }
   if (request.request.nodeId) {
-    lines.push(`Node: ${request.request.nodeId}`);
+    lines.push(`Computer: ${request.request.nodeId}`);
   }
+  // Kept: an environment override changes what the same command does.
   if (Array.isArray(request.request.envKeys) && request.request.envKeys.length > 0) {
     lines.push(`Env overrides: ${request.request.envKeys.join(", ")}`);
   }
-  if (request.request.host) {
-    lines.push(`Host: ${request.request.host}`);
-  }
-  if (request.request.agentId) {
-    lines.push(`Agent: ${request.request.agentId}`);
-  }
-  if (request.request.security) {
-    lines.push(`Security: ${request.request.security}`);
-  }
-  if (request.request.ask) {
-    lines.push(`Ask: ${request.request.ask}`);
-  }
-  const expiresIn = Math.max(0, Math.round((request.expiresAtMs - nowMs) / 1000));
-  lines.push(`Expires in: ${expiresIn}s`);
-  lines.push("Mode: foreground (interactive approvals available in this chat).");
   lines.push(
-    "Background mode note: non-interactive runs cannot wait for chat approvals; use pre-approved policy (allow-always or ask=off).",
+    `Reply ${describeExecApprovalReplyCommand(request.id, execApprovalAllowedDecisions(request.request))}.`,
   );
-  lines.push("Reply with: /approve <id> allow-once|allow-always|deny");
   return lines.join("\n");
 }
 
-function decisionLabel(decision: ExecApprovalDecision): string {
-  if (decision === "allow-once") {
-    return "allowed once";
-  }
-  if (decision === "allow-always") {
-    return "allowed always";
-  }
-  return "denied";
-}
-
 function buildResolvedMessage(resolved: ExecApprovalResolved) {
-  const base = `✅ Exec approval ${decisionLabel(resolved.decision)}.`;
-  const by = resolved.resolvedBy ? ` Resolved by ${resolved.resolvedBy}.` : "";
-  return `${base}${by} ID: ${resolved.id}`;
+  const by = resolved.resolvedBy ? ` Answered by ${resolved.resolvedBy}.` : "";
+  return `✅ ${EXEC_APPROVAL_ANSWER_LABELS[resolved.decision]}.${by}`;
 }
 
-function buildExpiredMessage(request: ExecApprovalRequest) {
-  return `⏱️ Exec approval expired. ID: ${request.id}`;
+function buildExpiredMessage() {
+  return "⏱️ Not answered in time, so the command was not run.";
 }
 
 function normalizeTurnSourceChannel(value?: string | null): DeliverableMessageChannel | undefined {
@@ -275,7 +262,7 @@ function buildRequestPayloadForTarget(
   if (pluginPayload) {
     return pluginPayload;
   }
-  return { text: buildRequestMessage(request, nowMsValue) };
+  return { text: buildRequestMessage(cfg, request) };
 }
 
 function buildResolvedPayloadForTarget(
@@ -369,7 +356,7 @@ export function createExecApprovalForwarder(deps: ExecApprovalForwarderDeps = {}
           return;
         }
         pending.delete(request.id);
-        const expiredText = buildExpiredMessage(request);
+        const expiredText = buildExpiredMessage();
         await deliverToTargets({
           cfg,
           targets: entry.targets,

@@ -1,5 +1,10 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { describeProgram, mentionsRecursiveForceDelete } from "../canon/exec-permission-modes.js";
+import {
+  describeProgram,
+  mentionsRecursiveForceDelete,
+  PERMISSION_APPROVAL_WINDOW_MS,
+  programNameOf,
+} from "../canon/exec-permission-modes.js";
 import {
   addAllowlistEntry,
   analyzeShellCommand,
@@ -631,6 +636,30 @@ export function describeVaultShapeRefusal(input: {
 }
 
 /**
+ * The programs a card asks about: each part of the line the allowlist did not
+ * already let through, by name and once each. Empty when every part is allowed
+ * and a gate asks instead (inline code under Conservative); the card then names
+ * the first program.
+ */
+function programsAskedAbout(evaluation: {
+  segments: ExecCommandSegment[];
+  segmentSatisfiedBy: ReadonlyArray<string | null>;
+}): string[] {
+  const names: string[] = [];
+  evaluation.segments.forEach((segment, index) => {
+    if (evaluation.segmentSatisfiedBy[index]) {
+      return;
+    }
+    const target = resolvePolicyTargetResolution(segment.resolution);
+    const name = programNameOf(target?.executableName || segment.argv[0] || "");
+    if (name && !names.includes(name)) {
+      names.push(name);
+    }
+  });
+  return names;
+}
+
+/**
  * A program the operator blocked on the agent's Permissions tab never runs, in
  * any mode (planning/exec-approvals/agent-permission-modes.md). Every part of
  * the line is checked, by program name, however it was invoked.
@@ -894,6 +923,11 @@ export async function processGatewayAllowlist(
         resolvedPath: resolveApprovalAuditCandidatePath(allowlistEval.segments[0]?.resolution ?? null, params.workdir),
         alwaysAllowPersists: allowAlwaysPlan.shortfall === undefined,
         ...buildExecApprovalTurnSourceContext(params),
+        // What the card asks ("Can Nova use Python and rsync?"), and under a
+        // mode the 30-minute window (planning/exec-approvals/agent-permission-modes.md).
+        programs: programsAskedAbout(allowlistEval),
+        ...(recursiveForceDelete ? { recursiveForceDelete: true } : {}),
+        ...(permission ? { permissionMode: permission.mode, timeoutMs: PERMISSION_APPROVAL_WINDOW_MS } : {}),
       });
     const {
       approvalId,
@@ -929,6 +963,7 @@ export async function processGatewayAllowlist(
       const decision = await resolveApprovalDecisionOrUndefined({
         approvalId,
         preResolvedDecision,
+        expiresAtMs,
         onFailure,
       });
       if (decision === undefined) {

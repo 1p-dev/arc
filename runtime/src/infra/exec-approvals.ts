@@ -82,6 +82,14 @@ export type ExecApprovalRequestPayload = {
    * answer the approval path then declines to write.
    */
   alwaysAllowPersists?: boolean | null;
+  /** Every program the command needs that is not allowed yet, which the card's question names. */
+  programs?: string[] | null;
+  /** A recursive forced delete: asked about as a delete, with Once and No only. */
+  recursiveForceDelete?: boolean | null;
+  /** What that delete would remove, read off the rendered command. */
+  deleteTargets?: string[] | null;
+  /** The agent's permission mode when the card was raised, which the card's link draws. */
+  permissionMode?: string | null;
   sessionKey?: string | null;
   turnSourceChannel?: string | null;
   turnSourceTo?: string | null;

@@ -1,4 +1,4 @@
-import type { ExecApprovalReplyDecision } from "easy/plugin-sdk/infra-runtime";
+import { EXEC_APPROVAL_ANSWER_LABELS, type ExecApprovalReplyDecision } from "easy/plugin-sdk/infra-runtime";
 import type { TelegramInlineButtons } from "./button-types.js";
 
 const MAX_CALLBACK_DATA_BYTES = 64;
@@ -7,28 +7,31 @@ function fitsCallbackData(value: string): boolean {
   return Buffer.byteLength(value, "utf8") <= MAX_CALLBACK_DATA_BYTES;
 }
 
-export function buildTelegramExecApprovalButtons(approvalId: string): TelegramInlineButtons | undefined {
-  return buildTelegramExecApprovalButtonsForDecisions(approvalId, ["allow-once", "allow-always", "deny"]);
-}
-
-function buildTelegramExecApprovalButtonsForDecisions(
+/**
+ * Once, Always and No on one row, as the web card offers them. Always is left
+ * out where it would not be kept (a recursive forced delete, most of all), so
+ * the caller passes the request's own answers (`execApprovalAllowedDecisions`).
+ * No buttons at all when the id is too long for Telegram's callback data: the
+ * message then carries the `/approve` line instead.
+ */
+export function buildTelegramExecApprovalButtons(
   approvalId: string,
-  allowedDecisions: readonly ExecApprovalReplyDecision[],
+  allowedDecisions: readonly ExecApprovalReplyDecision[] = ["allow-once", "allow-always", "deny"],
 ): TelegramInlineButtons | undefined {
   const allowOnce = `/approve ${approvalId} allow-once`;
   if (!allowedDecisions.includes("allow-once") || !fitsCallbackData(allowOnce)) {
     return undefined;
   }
-
-  const primaryRow: Array<{ text: string; callback_data: string }> = [{ text: "Allow Once", callback_data: allowOnce }];
+  const row: Array<{ text: string; callback_data: string }> = [
+    { text: EXEC_APPROVAL_ANSWER_LABELS["allow-once"], callback_data: allowOnce },
+  ];
   const allowAlways = `/approve ${approvalId} allow-always`;
   if (allowedDecisions.includes("allow-always") && fitsCallbackData(allowAlways)) {
-    primaryRow.push({ text: "Allow Always", callback_data: allowAlways });
+    row.push({ text: EXEC_APPROVAL_ANSWER_LABELS["allow-always"], callback_data: allowAlways });
   }
-  const rows: Array<Array<{ text: string; callback_data: string }>> = [primaryRow];
   const deny = `/approve ${approvalId} deny`;
   if (allowedDecisions.includes("deny") && fitsCallbackData(deny)) {
-    rows.push([{ text: "Deny", callback_data: deny }]);
+    row.push({ text: EXEC_APPROVAL_ANSWER_LABELS.deny, callback_data: deny });
   }
-  return rows;
+  return [row];
 }

@@ -46,24 +46,24 @@ export const PERMISSION_MODE_TONES: Readonly<
   Record<PermissionModeChoice, { icon: string; ring: string; tint: string }>
 > = {
   conservative: {
-    icon: "text-[hsl(var(--status-done))]",
-    ring: "ring-[hsl(var(--status-done))]",
-    tint: "bg-[hsl(var(--status-done)/0.1)]",
+    icon: "text-[hsl(var(--permission-conservative))]",
+    ring: "ring-[hsl(var(--permission-conservative))]",
+    tint: "bg-[hsl(var(--permission-conservative)/0.1)]",
   },
   "most-things": {
-    icon: "text-[hsl(var(--status-running))]",
-    ring: "ring-[hsl(var(--status-running))]",
-    tint: "bg-[hsl(var(--status-running)/0.1)]",
+    icon: "text-[hsl(var(--permission-most-things))]",
+    ring: "ring-[hsl(var(--permission-most-things))]",
+    tint: "bg-[hsl(var(--permission-most-things)/0.1)]",
   },
   everything: {
-    icon: "text-[hsl(var(--accent-orange))]",
-    ring: "ring-[hsl(var(--accent-orange))]",
-    tint: "bg-[hsl(var(--accent-orange)/0.1)]",
+    icon: "text-[hsl(var(--permission-everything))]",
+    ring: "ring-[hsl(var(--permission-everything))]",
+    tint: "bg-[hsl(var(--permission-everything)/0.1)]",
   },
   custom: {
-    icon: "text-[hsl(var(--accent-purple))]",
-    ring: "ring-[hsl(var(--accent-purple))]",
-    tint: "bg-[hsl(var(--accent-purple)/0.1)]",
+    icon: "text-[hsl(var(--permission-custom))]",
+    ring: "ring-[hsl(var(--permission-custom))]",
+    tint: "bg-[hsl(var(--permission-custom)/0.1)]",
   },
 };
 

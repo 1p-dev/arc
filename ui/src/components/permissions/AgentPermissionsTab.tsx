@@ -22,6 +22,7 @@ import {
   addProgram,
   clearBlockedPrograms,
   composeEdits,
+  isProgramPattern,
   removeProgram,
   setAgentMode,
   setProgramBlocked,
@@ -443,21 +444,28 @@ function ProgramStateMenu({
         {PROGRAM_STATES.map((state) => {
           const Icon = state.icon;
           const active = state.blocked === row.blocked;
+          // A block names one program; `*` or a glob would block nothing in particular.
+          const unavailable = state.blocked && !row.blockable;
           return (
             <button
               key={state.label}
               type="button"
+              disabled={unavailable}
               aria-current={active ? "true" : undefined}
               onClick={() => {
                 setOpen(false);
                 if (!active) onSetBlocked(row, state.blocked);
               }}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent disabled:cursor-not-allowed disabled:hover:bg-transparent"
             >
               <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1">
-                <span className="block font-medium text-foreground">{state.label}</span>
-                <span className="block text-xs text-muted-foreground">{state.detail}</span>
+                <span className={cn("block font-medium", unavailable ? "text-muted-foreground" : "text-foreground")}>
+                  {state.label}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {unavailable ? "Block programs one by one, by name" : state.detail}
+                </span>
               </span>
               {active ? <Check aria-hidden="true" className="h-4 w-4 text-foreground" /> : null}
             </button>
@@ -478,6 +486,10 @@ function AddProgram({ disabled, onAdd }: { disabled: boolean; onAdd: (program: s
     if (!program) return;
     if (/\s/u.test(program)) {
       setProblem("One program name, without arguments.");
+      return;
+    }
+    if (isProgramPattern(program)) {
+      setProblem("Name one program, not a pattern.");
       return;
     }
     if (await onAdd(program, blocked)) {
@@ -535,7 +547,9 @@ function AddProgram({ disabled, onAdd }: { disabled: boolean; onAdd: (program: s
               Block
             </Button>
           </div>
-          <p className="text-[10px] text-muted-foreground">By name, wherever it is installed. A block stops it however it is run.</p>
+          <p className="text-[10px] text-muted-foreground">
+            By name, wherever it is installed. A block is kept by name and stops the program however it is run.
+          </p>
         </form>
       </PopoverContent>
     </Popover>
