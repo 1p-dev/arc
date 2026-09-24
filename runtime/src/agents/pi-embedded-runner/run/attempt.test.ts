@@ -1044,13 +1044,15 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
       dropOperatorDeviceEntries: true,
     });
     await Promise.resolve(denied({} as never, { messages: [riderEntry, question] } as never, {} as never));
-    const deniedMessages = (baseFn.mock.calls[0]?.[1] as { messages: Array<{ content: unknown }> }).messages;
+    const [, deniedContext] = baseFn.mock.calls[0] ?? [];
+    const deniedMessages = (deniedContext as { messages: Array<{ content: unknown }> }).messages;
     expect(JSON.stringify(deniedMessages)).not.toContain("Easy Rider");
     expect(deniedMessages.at(-1)?.content).toEqual(question.content);
 
     const allowed = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]));
     await Promise.resolve(allowed({} as never, { messages: [riderEntry, question] } as never, {} as never));
-    const allowedMessages = (baseFn.mock.calls[1]?.[1] as { messages: unknown[] }).messages;
+    const [, allowedContext] = baseFn.mock.calls[1] ?? [];
+    const allowedMessages = (allowedContext as { messages: unknown[] }).messages;
     expect(JSON.stringify(allowedMessages)).toContain("Easy Rider on Frank's PC");
   });
 
