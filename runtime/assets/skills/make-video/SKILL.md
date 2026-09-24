@@ -42,18 +42,14 @@ The brand and the brief override these.
 
 ## Voiceover
 
-- Read the provider's prompting guide for the exact model before writing the script (eleven_v3: elevenlabs.io/docs/best-practices/prompting/eleven-v3). Use only documented tags; `[emphasized]` is not one. Add new lessons to this skill's NOTES.md.
-- Record with `audio_say` and `model: "narration"` (eleven_v3). One call takes up to 4,000 characters and 30 seconds, so render a long script in sections with the same model and voice settings, so it sounds like one read. Reuse an approved read's echoed `model` and `voiceSettings` on every call.
-- Check the voice with `voice_setup` `get_voice`, then test one short line. If an accent slips, try eleven_multilingual_v2 or change one voice setting at a time.
-- The operator judges delivery: short test lines first, A/B takes labelled blind.
-- Fix a bad line by re-wording or re-tagging and rendering again, never by pitch-shifting, stretching or boosting it: that sounds processed.
-- Cut at pauses (`silencedetect` at −35 dB, 0.18 s), place each phrase on its scene, and duck the music about 12 dB under speech.
+- Load `voiceover` before writing the script: it covers the narration route, direction, voices and repeatable takes. What follows is what video adds.
+- You cannot hear the result, so the operator judges delivery: short test lines first, A/B takes labelled blind.
+- Cut the take at its pauses (`silencedetect` at −35 dB, 0.18 s), place each phrase on the scene it describes, and duck the music about 12 dB under speech.
 - Time text to the voice, not the beat, or it lands after the words are spoken: word timestamps from the final mix (ElevenLabs speech-to-text, `scribe_v1`, key through `vault-use`), each line in about 0.05 s before its first word. Key words on screen, not subtitles, stressed where the voice stresses them.
-- `plan_limit` and `out_of_credits` from `audio_say` are account limits: tell the operator.
 
 ## Done
 
-The MP4 is in the workspace, open beside the chat with `workspace_preview`, and your reply says in a line or two what is in it and offers two or three concrete changes.
+The MP4 is in the workspace, open beside the chat with `workspace_preview`, and your reply says in a line or two what is in it and offers two or three concrete changes. Record anything the video taught you with `save_memory({ skill: "make-video", lesson })`.
 
 ## Limits
 
