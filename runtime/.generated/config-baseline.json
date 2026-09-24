@@ -1690,7 +1690,7 @@
       "tags": [
         "advanced"
       ],
-      "help": "Delivery target (\"last\", \"none\", or a channel id). Known channels: telegram, whatsapp, discord, irc, googlechat, slack, signal, imessage, line, email, feishu, matrix, mattermost, msteams, nextcloud-talk, nostr, synology-chat, tlon, twitch, zalo, zalouser.",
+      "help": "Delivery target (\"last\", \"none\", or a channel id). Known channels: telegram, whatsapp, discord, irc, googlechat, slack, signal, imessage, line, email, feishu, matrix, mattermost, mcp, msteams, nextcloud-talk, nostr, synology-chat, tlon, twitch, zalo, zalouser.",
       "hasChildren": false
     },
     {
@@ -4566,7 +4566,7 @@
       "tags": [
         "advanced"
       ],
-      "help": "Delivery target (\"last\", \"none\", or a channel id). Known channels: telegram, whatsapp, discord, irc, googlechat, slack, signal, imessage, line, email, feishu, matrix, mattermost, msteams, nextcloud-talk, nostr, synology-chat, tlon, twitch, zalo, zalouser.",
+      "help": "Delivery target (\"last\", \"none\", or a channel id). Known channels: telegram, whatsapp, discord, irc, googlechat, slack, signal, imessage, line, email, feishu, matrix, mattermost, mcp, msteams, nextcloud-talk, nostr, synology-chat, tlon, twitch, zalo, zalouser.",
       "hasChildren": false
     },
     {
@@ -5501,7 +5501,7 @@
         "advanced"
       ],
       "label": "Agent Runtime",
-      "help": "Optional runtime descriptor for this agent. Use embedded for default Easy execution or acp for external ACP harness defaults.",
+      "help": "Optional runtime descriptor for this agent. Use embedded for default Easy execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
       "hasChildren": true
     },
     {
@@ -5589,7 +5589,7 @@
         "advanced"
       ],
       "label": "Agent Runtime Type",
-      "help": "Runtime type for this agent: \"embedded\" (default Easy runtime) or \"acp\" (ACP harness defaults).",
+      "help": "Runtime type for this agent: \"embedded\" (default Easy runtime), \"acp\" (ACP harness defaults) or \"a2a\" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).",
       "hasChildren": false
     },
     {
@@ -10638,6 +10638,30 @@
       "hasChildren": false
     },
     {
+      "path": "channels.discord.accounts.*.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.discord.accounts.*.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.discord.accounts.*.inboundWorker",
       "kind": "channel",
       "type": "object",
@@ -13610,6 +13634,30 @@
       "hasChildren": false
     },
     {
+      "path": "channels.discord.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.discord.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.discord.inboundWorker",
       "kind": "channel",
       "type": "object",
@@ -15087,6 +15135,86 @@
       "hasChildren": false
     },
     {
+      "path": "channels.email.accounts.*.auth",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.auth.connectionRef",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.auth.connectionRef.adapter",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.auth.connectionRef.id",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.auth.connectionRef.provider",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.auth.connectionRef.source",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.auth.mode",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.auth.provider",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.email.accounts.*.bounce",
       "kind": "channel",
       "type": "object",
@@ -15241,6 +15369,26 @@
       "hasChildren": false
     },
     {
+      "path": "channels.email.accounts.*.filters.blockFrom",
+      "kind": "channel",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.blockFrom.*",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.email.accounts.*.filters.blockSubject",
       "kind": "channel",
       "type": "array",
@@ -15255,6 +15403,16 @@
       "path": "channels.email.accounts.*.filters.blockSubject.*",
       "kind": "channel",
       "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.maxBodyKb",
+      "kind": "channel",
+      "type": "integer",
       "required": false,
       "deprecated": false,
       "sensitive": false,
@@ -15343,11 +15501,46 @@
       "hasChildren": false
     },
     {
+      "path": "channels.email.accounts.*.filters.rejectBulk",
+      "kind": "channel",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.email.accounts.*.filters.rejectListUnsubscribe",
       "kind": "channel",
       "type": "boolean",
       "required": true,
       "defaultValue": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rejectNoReply",
+      "kind": "channel",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.requireDkim",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "off",
+        "not-fail",
+        "strict"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -15365,6 +15558,41 @@
         "strict"
       ],
       "defaultValue": "off",
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.requireSpf",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "off",
+        "not-fail",
+        "strict"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.requireSubject",
+      "kind": "channel",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.requireSubject.*",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -15429,7 +15657,7 @@
         "object",
         "string"
       ],
-      "required": true,
+      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -15597,6 +15825,20 @@
       "hasChildren": false
     },
     {
+      "path": "channels.email.accounts.*.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.email.accounts.*.inbound.webhook",
       "kind": "channel",
       "type": "object",
@@ -15756,7 +15998,7 @@
         "object",
         "string"
       ],
-      "required": true,
+      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -18400,6 +18642,30 @@
       "hasChildren": false
     },
     {
+      "path": "channels.googlechat.accounts.*.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.googlechat.accounts.*.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.googlechat.accounts.*.mediaMaxMb",
       "kind": "channel",
       "type": "number",
@@ -19075,6 +19341,30 @@
       "kind": "channel",
       "type": "integer",
       "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.googlechat.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.googlechat.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -23583,6 +23873,21 @@
       "hasChildren": false
     },
     {
+      "path": "channels.mcp",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "channels",
+        "network"
+      ],
+      "label": "@openclaw/mcp",
+      "help": "The coding-harness channel: an Easy agent's message to a harness connected over MCP, which the harness reads from its inbox.",
+      "hasChildren": false
+    },
+    {
       "path": "channels.msteams",
       "kind": "channel",
       "type": "object",
@@ -23952,6 +24257,30 @@
       "kind": "channel",
       "type": "integer",
       "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.msteams.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.msteams.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -26648,6 +26977,30 @@
       "hasChildren": false
     },
     {
+      "path": "channels.signal.accounts.*.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.signal.accounts.*.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.signal.accounts.*.markdown",
       "kind": "channel",
       "type": "object",
@@ -27436,6 +27789,30 @@
       "kind": "channel",
       "type": "boolean",
       "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.signal.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.signal.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -28569,6 +28946,30 @@
       "kind": "channel",
       "type": "integer",
       "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.slack.accounts.*.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.slack.accounts.*.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -30013,6 +30414,30 @@
       "kind": "channel",
       "type": "integer",
       "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.slack.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.slack.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -32170,6 +32595,30 @@
       "hasChildren": false
     },
     {
+      "path": "channels.telegram.accounts.*.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.telegram.accounts.*.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.telegram.accounts.*.linkPreview",
       "kind": "channel",
       "type": "boolean",
@@ -34283,6 +34732,30 @@
       "hasChildren": false
     },
     {
+      "path": "channels.telegram.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.telegram.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.telegram.linkPreview",
       "kind": "channel",
       "type": "boolean",
@@ -36241,6 +36714,30 @@
       "hasChildren": false
     },
     {
+      "path": "channels.whatsapp.accounts.*.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.whatsapp.accounts.*.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.whatsapp.accounts.*.markdown",
       "kind": "channel",
       "type": "object",
@@ -36972,6 +37469,30 @@
       "kind": "channel",
       "type": "integer",
       "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.whatsapp.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.whatsapp.inbound.unclaimed",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "agent",
+        "none"
+      ],
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -39338,6 +39859,20 @@
       ],
       "label": "OpenTelemetry Traces Enabled",
       "help": "Enable trace signal export to the configured OpenTelemetry collector endpoint. Keep enabled when latency/debug tracing is needed, and disable if you only want metrics/logs.",
+      "hasChildren": false
+    },
+    {
+      "path": "diagnostics.promptCapture",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "observability"
+      ],
+      "label": "Prompt Capture",
+      "help": "Prompt capture: when enabled, every model call writes a diagnostic snapshot (system prompt, user message, tool schemas, token counts) under the agent's state directory, and the Observe page and the Prompt tab's captured-prompt panels appear. Default false. Enable it while investigating what an agent actually sends, and disable it afterwards: a snapshot is 150 to 200 KB and only the newest 20 per agent are kept.",
       "hasChildren": false
     },
     {
@@ -50824,6 +51359,127 @@
       "hasChildren": false
     },
     {
+      "path": "plugins.entries.mcp",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@openclaw/mcp",
+      "help": "The coding-harness channel: an Easy agent's message to a harness connected over MCP, which the harness reads from its inbox. (plugin: mcp)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.mcp.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@openclaw/mcp Config",
+      "help": "Plugin-defined config payload for mcp.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.mcp.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable @openclaw/mcp",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.mcp.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.mcp.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.mcp.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.mcp.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.mcp.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.mcp.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
+    },
+    {
       "path": "plugins.entries.memory-core",
       "kind": "plugin",
       "type": "object",
@@ -59402,7 +60058,7 @@
         "storage"
       ],
       "label": "Deprecated Agent-to-Agent Turn Limit",
-      "help": "Deprecated compatibility field. It is ignored; current team chat uses a fixed 28-hop guard scoped to each causal chain.",
+      "help": "Deprecated compatibility field. It is ignored; current team chat uses a fixed causal-hop guard scoped to each chain.",
       "hasChildren": false
     },
     {
@@ -59979,13 +60635,13 @@
       "kind": "core",
       "type": "array",
       "required": false,
-      "deprecated": false,
+      "deprecated": true,
       "sensitive": false,
       "tags": [
         "storage"
       ],
-      "label": "Session Reset Triggers",
-      "help": "Lists message triggers that force a session reset when matched in inbound content. Use sparingly for explicit reset phrases so context is not dropped unexpectedly during normal conversation.",
+      "label": "Session Reset Triggers (Deprecated, Ignored)",
+      "help": "Deprecated and ignored. No message text resets a session any more: typed commands such as /new and /reset reach the model as ordinary words. The key is still accepted so existing configs keep loading.",
       "hasChildren": true
     },
     {
@@ -61249,7 +61905,7 @@
         "tools"
       ],
       "label": "apply_patch Model Allowlist",
-      "help": "Optional allowlist of model ids (e.g. \"gpt-5.2\" or \"openai/gpt-5.2\").",
+      "help": "Optional allowlist of model ids (e.g. \"<model>\" or \"<provider>/<model>\").",
       "hasChildren": true
     },
     {
@@ -65709,7 +66365,7 @@
         "advanced"
       ],
       "label": "Compact Presentation Frame Ancestors",
-      "help": "Origins allowed to embed the compact presentation route (/chat/...?presentation=compact) in a frame, such as a pinned browser-extension origin. Empty by default, which keeps frame-ancestors 'none' on every Control UI response; every other route stays unframeable whatever is listed here.",
+      "help": "Extra origins allowed to embed the Rider presentation routes (/chat/...?presentation=compact, /rider?presentation=sidebar) in a frame. The Easy Rider browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
       "hasChildren": true
     },
     {
