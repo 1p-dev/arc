@@ -102,3 +102,31 @@ describe("easy-models generic hook on the shipped catalogue", () => {
     ).toBeUndefined();
   });
 });
+
+describe("easy-models hand-written hooks keep what the routing check keeps", () => {
+  beforeEach(() => {
+    authState.value = "present";
+    authState.calls.length = 0;
+  });
+
+  it("keeps a row's id, other id and dated snapshots, and suppresses a sibling tier", () => {
+    const hooks = registeredHooks();
+    const handle = realCatalogue.where(
+      "a row with other ids on a provider that has its own hook",
+      (row) => (row.otherIds?.length ?? 0) > 0 && hooks.has(`easy-curated-${row.provider}`),
+    );
+    const hook = hooks.get(`easy-curated-${handle.provider}`);
+    const otherId = handle.row.otherIds?.[0];
+    if (!hook || !otherId) {
+      throw new Error("no hand-hooked row with an other id");
+    }
+    // The suppression resolver lowercases an id before any hook sees it.
+    const ask = (modelId: string) => hook({ provider: handle.provider, modelId: modelId.toLowerCase() });
+    expect(ask(handle.id)).toBeUndefined();
+    expect(ask(otherId)).toBeUndefined();
+    expect(ask(`${handle.id}-20260630`)).toBeUndefined();
+    expect(ask(`${otherId}-2026-06-30`)).toBeUndefined();
+    // Only a date suffix is a snapshot: any other suffix names another model.
+    expect(ask(`${handle.id}-sibling-tier`)).toEqual({ suppress: true });
+  });
+});

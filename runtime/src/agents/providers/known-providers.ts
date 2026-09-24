@@ -31,6 +31,14 @@ export interface KnownProvider {
   api: string;
   /** Default connection base URL. */
   baseUrl: string;
+  /**
+   * The base URL for each wire API the provider serves on a path of its own,
+   * keyed by the catalogue row's `api` (for example a gateway that serves
+   * `openai-responses` rows and `anthropic-messages` rows at different paths).
+   * A curated row whose `api` has no entry dispatches at `baseUrl`. Read by
+   * the generic curated registration (resolveGenericCuratedProviders).
+   */
+  baseUrlByApi?: Readonly<Record<string, string>>;
   /** See the file header: true => curated list (discovery off); false => live /models. */
   curated: boolean;
   /** Env var(s) that also carry this provider's key (display/help only). */

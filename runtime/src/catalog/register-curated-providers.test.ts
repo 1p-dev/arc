@@ -229,6 +229,39 @@ describe("registerCuratedProviders generic gated providers", () => {
     expect(call?.config.models).toHaveLength(dispatchable.length);
   });
 
+  it("registers each row of a two-API provider at its own API's base URL", () => {
+    const responses = fixtureModel("gateway-responses");
+    const messages = fixtureModel("gateway-messages");
+    expect(responses.provider).toBe(messages.provider);
+    expect(responses.row.api).not.toBe(messages.row.api);
+    const calls: Array<{ id: string; config: { baseUrl?: string; models?: Array<{ id: string; baseUrl?: string }> } }> =
+      [];
+    registerCuratedProviders(
+      {
+        registerProvider(id: string, config: (typeof calls)[number]["config"]) {
+          calls.push({ id, config });
+        },
+      } as never,
+      {
+        gatedProviders: [
+          {
+            id: responses.provider,
+            baseUrl: "https://gateway.invalid/v1",
+            api: "openai-completions",
+            baseUrlByApi: { [messages.row.api!]: "https://gateway.invalid/messages" },
+          },
+        ],
+      },
+    );
+    const models = calls.find((entry) => entry.id === responses.provider)?.config.models ?? [];
+    // The row whose API has an entry dispatches there; the other keeps the
+    // provider's base URL (no model-level override at all).
+    expect(models.find((model) => model.id === messages.id)?.baseUrl).toBe("https://gateway.invalid/messages");
+    expect(models.find((model) => model.id === responses.id)).toBeDefined();
+    expect(models.find((model) => model.id === responses.id)?.baseUrl).toBeUndefined();
+    expect(calls.find((entry) => entry.id === responses.provider)?.config.baseUrl).toBe("https://gateway.invalid/v1");
+  });
+
   it("skips a gated provider with no dispatchable row", () => {
     const media = fixtureModel("media-image");
     const registry = capturingRegistry();

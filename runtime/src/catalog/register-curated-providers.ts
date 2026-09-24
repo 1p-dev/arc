@@ -44,6 +44,13 @@ export interface CuratedRegistryProvider {
   /** Per-provider auth key. Defaults to the inert sentinel (auth via
    *  auth-profiles); cloud-ollama overrides it with its real operator key. */
   apiKey?: string;
+  /**
+   * A base URL per wire API, for a provider that serves several APIs from
+   * different paths (a gateway with a responses path for some models and a
+   * messages path for others). A row whose `api` has an entry is registered at
+   * that URL; every other row uses `baseUrl`.
+   */
+  baseUrlByApi?: Readonly<Record<string, string>>;
 }
 
 // The fixed-connection curated providers, registered unconditionally (their
@@ -186,7 +193,10 @@ export interface CuratedProviderRegistrationOptions {
   gatedProviders?: readonly CuratedRegistryProvider[];
 }
 
-function toRegistryModels(rows: readonly CuratedModel[]): NonNullable<ProviderConfigInput["models"]> {
+function toRegistryModels(
+  rows: readonly CuratedModel[],
+  baseUrlByApi?: Readonly<Record<string, string>>,
+): NonNullable<ProviderConfigInput["models"]> {
   // Only dispatchable rows: `api` set AND `cost` present. pi-ai's calculateCost
   // reads model.cost.input with no guard, so a cost-less row would throw at
   // runtime. Every api-bearing curated row carries cost; the filter is a
@@ -195,7 +205,10 @@ function toRegistryModels(rows: readonly CuratedModel[]): NonNullable<ProviderCo
     .filter((m) => Boolean(m.api && m.cost))
     .map((m) => {
       const def = toModelDefinition(m);
+      // pi takes a model's own baseUrl over the provider's.
+      const baseUrl = def.api ? baseUrlByApi?.[def.api] : undefined;
       return {
+        ...(baseUrl ? { baseUrl } : {}),
         id: def.id,
         name: def.name,
         api: def.api,
@@ -244,14 +257,19 @@ export function registerCuratedProviders(
   }
   for (const gated of options?.gatedProviders ?? []) {
     if (!isHandWiredCuratedProvider(gated.id)) {
-      providers.push({ id: gated.id, baseUrl: gated.baseUrl, api: gated.api });
+      providers.push({
+        id: gated.id,
+        baseUrl: gated.baseUrl,
+        api: gated.api,
+        ...(gated.baseUrlByApi ? { baseUrlByApi: gated.baseUrlByApi } : {}),
+      });
     }
   }
   for (const provider of providers) {
     try {
       // The provider's rows are read here, at registration, so a registry built
       // after a catalogue swap registers the catalogue in hand.
-      const models = toRegistryModels(curatedRowsForProvider(provider.id));
+      const models = toRegistryModels(curatedRowsForProvider(provider.id), provider.baseUrlByApi);
       if (models.length === 0) {
         continue;
       }

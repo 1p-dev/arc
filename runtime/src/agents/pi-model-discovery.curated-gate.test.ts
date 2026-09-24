@@ -211,6 +211,15 @@ describe("curated gate: the generic rule for providers not wired by hand", () =>
     expect(entry).toEqual({ id: provider(), baseUrl: known().baseUrl, api: known().api });
   });
 
+  it("passes a provider's per-API base URLs through to the registration", () => {
+    const { agentDir } = makeDirs();
+    const baseUrlByApi = { "anthropic-messages": "https://fixture.invalid/messages" };
+    KNOWN_PROVIDERS[provider()] = { ...known(), baseUrlByApi };
+    process.env[envVar()] = "fixture-env-key"; // secret-scan-ok: fixture
+    const entry = resolveCuratedProviderGates(agentDir).gatedProviders.find((item) => item.id === provider());
+    expect(entry?.baseUrlByApi).toEqual(baseUrlByApi);
+  });
+
   it("registers the provider from an auth profile for its id", () => {
     const { agentDir } = makeDirs();
     saveAuthProfileStore(

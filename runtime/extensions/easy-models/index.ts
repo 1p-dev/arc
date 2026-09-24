@@ -20,12 +20,7 @@
 // glm-*-flash/-v rows, any stale pi built-ins). Do NOT reintroduce an augment
 // hook here — curated display data has ONE home: curated-models.ts.
 
-import {
-  CURATED,
-  curatedRowsForProvider,
-  isCuratedProvider,
-  isCurrentRowOrDatedSnapshot,
-} from "easy/plugin-sdk/curated-models";
+import { curatedRowsForProvider, isCuratedProvider, isCurrentRowOrDatedSnapshot } from "easy/plugin-sdk/curated-models";
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { getProviderEnvVars } from "easy/plugin-sdk/provider-env-vars";
 import { providerAuthState, type AuthState } from "./auth-state.js";
@@ -36,9 +31,16 @@ import { providerAuthState, type AuthState } from "./auth-state.js";
 // (everything else for that provider is suppressed) at the moment it runs,
 // never from a list captured at import: a hosted catalogue can add or retire
 // rows while the gateway runs, and the hooks must see the catalogue in hand.
-function isCuratedId(group: keyof typeof CURATED, modelId: string): boolean {
-  const id = modelId.trim();
-  return CURATED[group].some((m) => m.id === id);
+//
+// A kept id is any name the catalogue gives a current row: its id, an other
+// id, or a dated snapshot of either, compared without case. That is the rule
+// the boot routing check keeps a pin by, so a pin the check leaves alone is
+// never suppressed at dispatch. The suppression resolver lowercases the id
+// before any hook sees it, so an exact comparison refused every capitalised
+// row id, every other id and every dated snapshot. A sibling tier (`<row>-mini`)
+// is not a snapshot and stays suppressed.
+function isCuratedId(provider: string, modelId: string): boolean {
+  return isCurrentRowOrDatedSnapshot(provider, modelId);
 }
 
 // The providers that have a hook of their own below. Every other curated
@@ -130,7 +132,7 @@ export default definePluginEntry({
       label: "OpenAI Codex (curated)",
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai-codex") return undefined;
-        if (isCuratedId("codex", ctx.modelId)) return undefined;
+        if (isCuratedId("openai-codex", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -171,7 +173,7 @@ export default definePluginEntry({
       label: "Cloud Ollama (curated)",
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "cloud-ollama") return undefined;
-        if (isCuratedId("cloudOllama", ctx.modelId)) return undefined;
+        if (isCuratedId("cloud-ollama", ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });
@@ -251,7 +253,7 @@ export default definePluginEntry({
         if (PROVIDERS_WITH_OWN_HOOK.has(provider) || !isCuratedProvider(provider)) return undefined;
         if (!curatedRowsForProvider(provider).some((row) => row.api !== undefined)) return undefined;
         if (providerAuthState([provider], getProviderEnvVars(provider)) === "absent") return { suppress: true };
-        if (isCurrentRowOrDatedSnapshot(provider, ctx.modelId)) return undefined;
+        if (isCuratedId(provider, ctx.modelId)) return undefined;
         return { suppress: true };
       },
     });

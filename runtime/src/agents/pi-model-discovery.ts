@@ -245,7 +245,12 @@ function resolveGenericCuratedProviders(credentials: PiCredentialMap | undefined
     }
     const hasEnvKey = getProviderEnvVars(known.id).some((envVar) => (process.env[envVar] ?? "").trim().length > 0);
     if (hasEnvKey || credentials?.[known.id]) {
-      providers.push({ id: known.id, baseUrl: known.baseUrl, api: known.api });
+      providers.push({
+        id: known.id,
+        baseUrl: known.baseUrl,
+        api: known.api,
+        ...(known.baseUrlByApi ? { baseUrlByApi: known.baseUrlByApi } : {}),
+      });
     }
   }
   return providers;
