@@ -1,10 +1,11 @@
 import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
 import { createTestPluginApi } from "../../test/helpers/extensions/plugin-api.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import plugin from "./index.js";
+import { buildOpenrouterProvider } from "./provider-catalog.js";
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY ?? "";
-const LIVE_MODEL_ID = process.env.OPENCLAW_LIVE_OPENROUTER_PLUGIN_MODEL?.trim() || "openai/gpt-5.4-nano";
 const liveEnabled = OPENROUTER_API_KEY.trim().length > 0 && process.env.OPENCLAW_LIVE_TEST === "1";
 const describeLive = liveEnabled ? describe : describe.skip;
 
@@ -58,42 +59,16 @@ describe("openrouter plugin", () => {
 });
 
 describeLive("openrouter plugin live", () => {
-  it("registers an OpenRouter provider that can complete a live request", async () => {
-    const { providers } = registerOpenRouterPlugin();
-    const provider =
-      // oxlint-disable-next-line typescript/no-explicit-any
-      providers.find((entry) => (entry as any).id === "openrouter");
-    if (!provider) {
-      throw new Error("openrouter provider was not registered");
-    }
-
-    // oxlint-disable-next-line typescript/no-explicit-any
-    const resolved = (provider as any).resolveDynamicModel?.({
-      provider: "openrouter",
-      modelId: LIVE_MODEL_ID,
-      modelRegistry: {
-        find() {
-          return null;
-        },
-      },
-    });
-    if (!resolved) {
-      throw new Error(`openrouter provider did not resolve ${LIVE_MODEL_ID}`);
-    }
-
-    expect(resolved).toMatchObject({
-      provider: "openrouter",
-      id: LIVE_MODEL_ID,
-      api: "openai-completions",
-      baseUrl: "https://openrouter.ai/api/v1",
-    });
+  it("serves the catalogue's recommended OpenRouter model on a live request", async () => {
+    const recommended = realCatalogue.recommended("openrouter");
+    const provider = buildOpenrouterProvider();
 
     const client = new OpenAI({
       apiKey: OPENROUTER_API_KEY,
-      baseURL: resolved.baseUrl,
+      baseURL: provider.baseUrl,
     });
     const response = await client.chat.completions.create({
-      model: resolved.id,
+      model: recommended.id,
       messages: [{ role: "user", content: "Reply with exactly OK." }],
       max_tokens: 16,
     });

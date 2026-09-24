@@ -390,12 +390,12 @@ describe("checkAndFixModelRouting", () => {
       expect(readConfig().agents.defaults.model.primary).toBe(STALE);
     });
 
-    it("leaves non-curated providers alone (openrouter, custom)", async () => {
+    it("leaves non-curated providers alone (a custom gateway, self-hosted)", async () => {
       writeConfig({
         agents: {
           defaults: {
             model: {
-              primary: `openrouter/anthropic/${STALE}`,
+              primary: `my-gateway/anthropic/${STALE}`,
               fallbacks: ["my-vllm/some-model", "groq/some-other-model"],
             },
           },

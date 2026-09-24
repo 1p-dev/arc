@@ -1,26 +1,41 @@
-import { applyAgentDefaultModelPrimary, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import {
+  applyAgentDefaultModelPrimary,
+  withAgentModelAliases,
+  type EasyConfig,
+} from "easy/plugin-sdk/provider-onboard";
+import { OPENROUTER_PROVIDER_ID } from "./provider-catalog.js";
 
-export const OPENROUTER_DEFAULT_MODEL_REF = "openrouter/auto";
+/** `openrouter/<id>` of OpenRouter's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
+export function openrouterDefaultModelRef(): string | undefined {
+  return curatedDefaultModelRef(OPENROUTER_PROVIDER_ID);
+}
 
+/**
+ * Adds OpenRouter's recommended model to the model allowlist, keeping any
+ * alias the operator gave it. The catalogue is OpenRouter's model source, so
+ * no model rows are written.
+ */
 export function applyOpenrouterProviderConfig(cfg: EasyConfig): EasyConfig {
-  const models = { ...cfg.agents?.defaults?.models };
-  models[OPENROUTER_DEFAULT_MODEL_REF] = {
-    ...models[OPENROUTER_DEFAULT_MODEL_REF],
-    alias: models[OPENROUTER_DEFAULT_MODEL_REF]?.alias ?? "OpenRouter",
-  };
-
+  const modelRef = openrouterDefaultModelRef();
+  if (!modelRef) {
+    return cfg;
+  }
   return {
     ...cfg,
     agents: {
       ...cfg.agents,
       defaults: {
         ...cfg.agents?.defaults,
-        models,
+        models: withAgentModelAliases(cfg.agents?.defaults?.models, [modelRef]),
       },
     },
   };
 }
 
+/** The allowlist entry, with OpenRouter's recommended model as the default. */
 export function applyOpenrouterConfig(cfg: EasyConfig): EasyConfig {
-  return applyAgentDefaultModelPrimary(applyOpenrouterProviderConfig(cfg), OPENROUTER_DEFAULT_MODEL_REF);
+  const modelRef = openrouterDefaultModelRef();
+  const next = applyOpenrouterProviderConfig(cfg);
+  return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

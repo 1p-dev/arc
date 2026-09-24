@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 112,
-  "news": null,
+  "revision": 113,
+  "news": "## Nine more providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue, with their prices and limits kept up to date:\\n\\n- Venice, billed per token\\n- Xiaomi MiMo, pay as you go and the Token Plan\\n- Together AI\\n- Chutes\\n- Mistral\\n- DeepSeek\\n- Alibaba Model Studio, the Coding Plan and pay as you go\\n- NVIDIA, a free trial API for evaluation only\\n- OpenRouter\\n\\nConnect them under Settings, Providers, More providers.",
   "providers": [
     {
       "id": "anthropic",
@@ -118,6 +118,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "nvidia",
       "sha256": "3c380582f39cdf1af8e74db170367e2869d1bd777d4a5e50b8db79652c0a71a0",
       "url": "nvidia.3c380582f39cdf1a.json"
+    },
+    {
+      "id": "openrouter",
+      "sha256": "95303133e1943733fa8e66bf20249e4253f3291432b53a089bba683e49fd9aaf",
+      "url": "openrouter.95303133e1943733.json"
     }
   ]
 }
@@ -4527,6 +4532,578 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "nvidia/llama-3.1-nemotron-70b-instruct": "nvidia/nemotron-3-super-120b-a12b",
     "meta/llama-3.3-70b-instruct": "nvidia/nemotron-3-super-120b-a12b",
     "nvidia/mistral-nemo-minitron-8b-8k-instruct": "nvidia/nemotron-3.5-lightning-30b-a3b"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  openrouter: `{
+  "provider": "openrouter",
+  "models": [
+    {
+      "id": "anthropic/claude-opus-5.5",
+      "name": "Claude Opus 5.5",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
+      },
+      "tokenizerFamily": "openrouter-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter."
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "Anthropic's flagship Claude, through OpenRouter",
+      "description": "Claude Opus 5.5 through OpenRouter: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes."
+    },
+    {
+      "id": "anthropic/claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "tokenizerFamily": "openrouter-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is low, medium or high on OpenRouter."
+      },
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "average",
+      "tagline": "Near-Opus Claude at Sonnet price, through OpenRouter",
+      "description": "Claude Sonnet 5 through OpenRouter: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes."
+    },
+    {
+      "id": "openai/gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "tokenizerFamily": "openrouter-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is low, medium or high on OpenRouter; off sends none."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "OpenAI's GPT-6 coding and agent model, through OpenRouter",
+      "description": "GPT-6 Sol through OpenRouter: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes."
+    },
+    {
+      "id": "openai/gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "tokenizerFamily": "openrouter-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is low, medium or high on OpenRouter; off sends none."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "OpenAI's most efficient GPT-6, through OpenRouter",
+      "description": "GPT-6 Luna through OpenRouter: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens."
+    },
+    {
+      "id": "google/gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15,
+        "cacheWrite": 0.083333
+      },
+      "tokenizerFamily": "openrouter-google",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter."
+      },
+      "releasedAt": "2026-09-02",
+      "tokenUsage": "average",
+      "tagline": "Google's current Gemini Flash, through OpenRouter",
+      "description": "Gemini 3.8 Flash through OpenRouter: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount."
+    },
+    {
+      "id": "x-ai/grok-4.7",
+      "name": "Grok 4.7",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 500000,
+      "maxTokens": 450000,
+      "cost": {
+        "input": 1.6,
+        "output": 4.8,
+        "cacheRead": 0.4,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "openrouter-xai",
+      "capabilities": {
+        "agentic": "native",
+        "tool-use": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter."
+      },
+      "releasedAt": "2026-09-21",
+      "tokenUsage": "average",
+      "tagline": "xAI's current Grok, through OpenRouter",
+      "description": "Grok 4.7 through OpenRouter: xAI's current flagship with a 500K-token context, 450K output, vision and always-on reasoning, served by xAI. $1.60/$4.80 per 1M tokens, $0.40 cache reads."
+    },
+    {
+      "id": "moonshotai/kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 943718,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "openrouter-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low or high on OpenRouter. Kimi K3's own default is max."
+      },
+      "params": {
+        "provider": {
+          "order": [
+            "moonshotai"
+          ]
+        }
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship, from Moonshot via OpenRouter",
+      "description": "Kimi K3 through OpenRouter, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price."
+    },
+    {
+      "id": "z-ai/glm-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "openrouter-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low or high on OpenRouter. GLM-5.3's own default is max."
+      },
+      "params": {
+        "provider": {
+          "order": [
+            "z-ai"
+          ]
+        }
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship, from Z.ai via OpenRouter",
+      "description": "GLM-5.3 through OpenRouter, routed to Z.ai's own endpoint: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. $1.40/$4.40 per 1M tokens, $0.26 cache reads; if Z.ai's endpoint is down another provider serves it at its own price."
+    },
+    {
+      "id": "z-ai/glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "openrouter-zai",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is low or high on OpenRouter. GLM-5.3 Flash's own default is max."
+      },
+      "params": {
+        "provider": {
+          "order": [
+            "z-ai"
+          ]
+        }
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5 at flash price, via OpenRouter",
+      "description": "GLM-5.3 Flash through OpenRouter, routed to Z.ai's own endpoint: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads; if Z.ai's endpoint is down another provider serves it at its own price."
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 393216,
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.006,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "openrouter-deepseek-v4.1",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is low or high on OpenRouter."
+      },
+      "params": {
+        "provider": {
+          "order": [
+            "deepseek"
+          ]
+        }
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "low",
+      "tagline": "Multimodal DeepSeek Flash, from DeepSeek via OpenRouter",
+      "description": "DeepSeek V4.1 Flash through OpenRouter, routed to DeepSeek's own endpoint: DeepSeek's multimodal Flash generation with a 1M-token context and 384K output. $0.30/$1.20 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price."
+    },
+    {
+      "id": "deepseek/deepseek-v4-pro-0813",
+      "name": "DeepSeek V4 Pro 0813",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 393216,
+      "cost": {
+        "input": 1.32,
+        "output": 3.96,
+        "cacheRead": 0.044,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "openrouter-deepseek-v4",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is low or high on OpenRouter."
+      },
+      "params": {
+        "provider": {
+          "order": [
+            "deepseek"
+          ]
+        }
+      },
+      "releasedAt": "2026-08-13",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's frontier open coder, from DeepSeek via OpenRouter",
+      "description": "DeepSeek V4 Pro 0813 through OpenRouter, routed to DeepSeek's own endpoint: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, with a 1M-token context and 384K output. Text only. $1.32/$3.96 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price."
+    },
+    {
+      "id": "google/gemini-3.1-flash-image",
+      "name": "Gemini 3.1 Flash Image (Nano Banana 2)",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 65536,
+      "maxTokens": 32768,
+      "tokenizerFamily": "openrouter-google",
+      "capabilities": {
+        "agentic": "limited",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-05-28",
+      "tokenUsage": "low",
+      "tagline": "Fast image generation and editing, through OpenRouter",
+      "description": "Gemini 3.1 Flash Image (Nano Banana 2) through OpenRouter: Google's fast image generation and editing model. An image-generation specialist; it does not chat."
+    },
+    {
+      "id": "google/gemini-3.1-flash-lite-image",
+      "name": "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite)",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 65536,
+      "maxTokens": 4096,
+      "tokenizerFamily": "openrouter-google",
+      "capabilities": {
+        "agentic": "limited",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "low",
+      "tagline": "Cheapest Gemini image generation, through OpenRouter",
+      "description": "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite) through OpenRouter: Google's lowest-cost image generation model. An image-generation specialist; it does not chat."
+    },
+    {
+      "id": "google/gemini-3-pro-image",
+      "name": "Gemini 3 Pro Image (Nano Banana Pro)",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 65536,
+      "maxTokens": 32768,
+      "tokenizerFamily": "openrouter-google",
+      "capabilities": {
+        "agentic": "limited",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-05-28",
+      "tokenUsage": "high",
+      "tagline": "Google's highest-quality image generation, through OpenRouter",
+      "description": "Gemini 3 Pro Image (Nano Banana Pro) through OpenRouter: Google's highest-quality image generation and editing model. An image-generation specialist; it does not chat."
+    },
+    {
+      "id": "openai/gpt-5.4-image-2",
+      "name": "GPT-5.4 Image 2",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 272000,
+      "maxTokens": 128000,
+      "tokenizerFamily": "openrouter-openai-image",
+      "capabilities": {
+        "agentic": "limited",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "tokenUsage": "average",
+      "tagline": "OpenAI image generation, through OpenRouter",
+      "description": "GPT-5.4 Image 2 through OpenRouter: OpenAI's image generation and editing model. An image-generation specialist; it does not chat."
+    }
+  ],
+  "superseded": {
+    "auto": "anthropic/claude-opus-5.5"
   },
   "removed": [],
   "disabled": []

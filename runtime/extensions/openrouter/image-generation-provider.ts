@@ -1,3 +1,4 @@
+import { curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
 import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
@@ -14,13 +15,11 @@ import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
 // backends (Gemini image, GPT image, ...), which is the closest thing to
 // "coverage for providers we haven't explicitly added".
 const OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
-const DEFAULT_MODEL = "google/gemini-3.1-flash-image";
-const SUPPORTED_MODELS = [
-  DEFAULT_MODEL,
-  "google/gemini-3.1-flash-lite-image",
-  "google/gemini-3-pro-image",
-  "openai/gpt-5.4-image-2",
-];
+// The image models are the catalogue's openrouter rows graded `image: native`,
+// read on every call; the first is the default.
+function openRouterImageModels(): string[] {
+  return curatedImageModelIdsForProvider("openrouter");
+}
 const DEFAULT_TIMEOUT_MS = 180_000;
 const MAX_IMAGE_RESULTS = 4;
 const SUPPORTED_ASPECT_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
@@ -116,6 +115,8 @@ function extractOpenRouterImages(body: unknown): GeneratedImageAsset[] {
   return images;
 }
 
+// `google/gemini-` is OpenRouter's vendor namespace for Google's Gemini family, not a model id: it picks the
+// Gemini image_config shape for every Gemini image model, current or future.
 function isGeminiImageModel(model: string): boolean {
   return model.startsWith("google/gemini-");
 }
@@ -141,8 +142,12 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
   return {
     id: "openrouter",
     label: "OpenRouter",
-    defaultModel: DEFAULT_MODEL,
-    models: [...SUPPORTED_MODELS],
+    get defaultModel() {
+      return openRouterImageModels()[0];
+    },
+    get models() {
+      return openRouterImageModels();
+    },
     capabilities: {
       generate: {
         maxCount: MAX_IMAGE_RESULTS,
@@ -173,7 +178,10 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
       if (!auth.apiKey) {
         throw new Error("OpenRouter API key missing");
       }
-      const model = req.model || DEFAULT_MODEL;
+      const model = req.model || openRouterImageModels()[0];
+      if (!model) {
+        throw new Error("The model catalogue has no OpenRouter image model");
+      }
       const imageConfig = buildImageConfig(req, model);
       const count = Math.max(1, Math.min(MAX_IMAGE_RESULTS, Math.trunc(req.count ?? 1)));
 

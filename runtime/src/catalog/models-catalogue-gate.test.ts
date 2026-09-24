@@ -304,7 +304,11 @@ describe("the gate against a published per-provider catalogue", () => {
     expect(same.status).toBe(1);
     expect(same.output).toContain("must be higher than the published");
 
+    // The next revision clears the published news, as a provider commit does:
+    // news carried over is the stale-news rule's case, tested below.
     const bumped = copySources();
+    const bumpedIndex = path.join(bumped, "index.jsonc");
+    fs.writeFileSync(bumpedIndex, JSON.stringify({ ...readJsonc(bumpedIndex), news: null }));
     raiseRevision(bumped);
     expect(runCheck(bumped, previous).status).toBe(0);
   });

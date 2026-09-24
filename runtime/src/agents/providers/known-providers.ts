@@ -12,9 +12,9 @@
 //     drives the picker, and a live /models scan would OVERRIDE that curated set
 //     (registerDiscoveredProviders runs after registerCuratedProviders). So a
 //     curated built-in shows its CURATED list, exactly like xai.
-//   - curated:false -- an aggregator / endpoint with no curated catalogue (e.g.
-//     OpenRouter). It connects with discovery:TRUE so its live /models populate
-//     the picker (all of them) -- the "regular OpenAI-compatible provider" path.
+//   - curated:false -- an endpoint with no curated catalogue. It connects with
+//     discovery:TRUE so its live /models populate the picker (all of them) --
+//     the "regular OpenAI-compatible provider" path.
 //
 // This is the connection half of the model/provider centralisation: ONE source
 // for models (curated-models.ts) and ONE registry for built-in connections
@@ -345,13 +345,17 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       docsUrl: "https://docs.api.nvidia.com/",
     },
   },
+  // OpenRouter: a router over many model providers. Its models are the curated
+  // catalogue's openrouter rows (curated:true keeps the live /models scan off,
+  // including for a connection stored while it was discovered). The UI has its
+  // own hand-written card for it, so this entry carries none.
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",
     type: "openai_compat",
     api: "openai-completions",
     baseUrl: "https://openrouter.ai/api/v1",
-    curated: false,
+    curated: true,
     envVars: ["OPENROUTER_API_KEY"],
   },
   // fal -- IMAGE GENERATION only (FLUX). fal has no chat models, so it connects

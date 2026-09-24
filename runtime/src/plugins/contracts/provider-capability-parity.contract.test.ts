@@ -144,7 +144,6 @@ describe("isModernModelRef coverage ledger", () => {
     "minimax-portal",
     "opencode",
     "opencode-go",
-    "openrouter",
     "xai",
     "zai",
   ];

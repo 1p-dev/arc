@@ -863,7 +863,7 @@ describe("applyAuthChoice", () => {
         expectEnvPrompt: true,
         expectedTextCalls: 0,
         expectedKey: "sk-openrouter-test",
-        expectedModel: "openrouter/auto",
+        expectedModel: realCatalogue.recommended("openrouter").ref,
       },
       {
         authChoice: "ai-gateway-api-key",

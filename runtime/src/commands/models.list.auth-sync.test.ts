@@ -68,14 +68,16 @@ function getProviderRow(payloadText: string, providerPrefix: string) {
   return payload.models?.find((model) => (model.key ?? "").startsWith(providerPrefix));
 }
 
-async function runModelsListAndGetProvider(providerPrefix: string) {
+async function runModelsListAndGetProvider(providerPrefix: string, { expectRow = true } = {}) {
   const runtime = createRuntime();
   await modelsListCommand({ all: true, json: true }, runtime as never);
 
   expect(runtime.error).not.toHaveBeenCalled();
   expect(runtime.log).toHaveBeenCalledTimes(1);
   const provider = getProviderRow(String(runtime.log.mock.calls[0]?.[0]), providerPrefix);
-  expect(provider).toBeDefined();
+  if (expectRow) {
+    expect(provider).toBeDefined();
+  }
   return provider;
 }
 
@@ -120,7 +122,8 @@ describe("models list auth-profile sync", () => {
         agentDir,
       );
 
-      await runModelsListAndGetProvider("openrouter/");
+      // A blank key is no credential, so the curated provider is not listed.
+      await runModelsListAndGetProvider("openrouter/", { expectRow: false });
       if (await pathExists(authPath)) {
         const parsed = JSON.parse(await fs.readFile(authPath, "utf8")) as Record<
           string,

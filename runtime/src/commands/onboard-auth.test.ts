@@ -21,11 +21,7 @@ import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { ModelApi } from "../config/types.models.js";
 import { applyAuthProfileConfig } from "../plugins/provider-auth-helpers.js";
-import {
-  OPENROUTER_DEFAULT_MODEL_REF,
-  setMinimaxApiKey,
-  writeOAuthCredentials,
-} from "../plugins/provider-auth-storage.js";
+import { setMinimaxApiKey, writeOAuthCredentials } from "../plugins/provider-auth-storage.js";
 import { ZAI_CODING_CN_BASE_URL, ZAI_GLOBAL_BASE_URL } from "../plugins/provider-model-definitions.js";
 import { applyLitellmProviderConfig } from "./onboard-auth.config-litellm.js";
 import { createAuthTestLifecycle, readAuthProfilesForAgent, setupAuthTestEnv } from "./test-wizard-helpers.js";
@@ -648,7 +644,7 @@ describe("allowlist provider helpers", () => {
       },
       {
         applyConfig: applyOpenrouterProviderConfig,
-        modelRef: OPENROUTER_DEFAULT_MODEL_REF,
+        modelRef: realCatalogue.recommended("openrouter").ref,
         alias: "Router",
       },
     ] as const;
@@ -704,7 +700,7 @@ describe("default-model config helpers", () => {
       },
       {
         applyConfig: applyOpenrouterConfig,
-        primaryModel: OPENROUTER_DEFAULT_MODEL_REF,
+        primaryModel: realCatalogue.recommended("openrouter").ref,
       },
     ] as const;
     for (const { applyConfig, primaryModel } of configCases) {
