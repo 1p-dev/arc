@@ -3,14 +3,13 @@
 /**
  * A typed draft is sent only by Enter or the send button (#756).
  *
- * The composer sends the draft when its input loses focus on a device with an
- * on-screen keyboard: that is the iOS keyboard-dismiss gesture. On 0.3.246 a
- * customer's desktop, which has a mouse and a keyboard, sent every half-typed
- * message the moment he clicked away to select text to copy, so each draft
- * went out cut off at the same word. The device test read only the PRIMARY
- * pointer, which a touchscreen or convertible laptop can report as a finger
- * while a mouse is attached. A blur caused by the whole page losing focus
- * (switching app or tab) is not a keyboard dismissal either.
+ * Losing focus never sends, on any device. On 0.3.246 a customer's desktop
+ * sent every half-typed message the moment he clicked away to select text to
+ * copy; after that fix the composer still sent on blur on a phone, as the iOS
+ * keyboard-dismiss gesture, and on 2026-09-25 the operator's phone sent a
+ * draft when he tapped outside the input. The operator's ruling: putting the
+ * keyboard away or tapping outside keeps the text in the input exactly as
+ * typed, and tapping back in carries on from there.
  *
  * The harness is the one `a2a-composer-external-audience.test.tsx` uses: the
  * real Composer, its neighbours stubbed, and the queue hook as the send spy.
@@ -24,6 +23,9 @@ const state = vi.hoisted(() => ({
   agentName: "planner" as string | undefined,
   roster: [] as Array<Record<string, unknown>>,
   queueDraft: (() => undefined) as () => void,
+  isRunning: false,
+  setText: (() => undefined) as (text: string) => void,
+  reset: (() => undefined) as () => void,
 }));
 
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
@@ -35,15 +37,15 @@ vi.mock("@assistant-ui/store", () => {
   const composer = {
     addAttachment: vi.fn(),
     getState: () => ({ text: "Is this part of the", attachments: [] }),
-    setText: () => {},
-    reset: () => {},
+    setText: (text: string) => state.setText(text),
+    reset: () => state.reset(),
   };
   return {
     useAui: () => ({ composer: () => composer, thread: () => ({}) }),
     useAuiState: (selector: (value: unknown) => unknown) =>
       selector({
         composer: { isEditing: true, isEmpty: false, text: "Is this part of the", attachments: [] },
-        thread: { isRunning: false, messages: [], capabilities: {} },
+        thread: { isRunning: state.isRunning, messages: [], capabilities: {} },
         attachment: undefined,
       }),
   };
@@ -183,10 +185,17 @@ function pointers({ primary, anyFine }: Pointers) {
 }
 
 let send: ReturnType<typeof vi.fn>;
+let setText: ReturnType<typeof vi.fn>;
+let reset: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   send = vi.fn();
+  setText = vi.fn();
+  reset = vi.fn();
   state.queueDraft = send;
+  state.setText = setText;
+  state.reset = reset;
+  state.isRunning = false;
   state.roster = [];
 });
 
@@ -196,14 +205,81 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function blurTheInput() {
+const DRAFT = "Is this part of the";
+
+/** The real composer with a half-typed draft in its input, focused. */
+function typeADraft(): { input: HTMLTextAreaElement; submits: () => number } {
   render(<Composer started keyboardOpen={false} />);
-  const input = document.querySelector("form textarea");
+  const input = document.querySelector<HTMLTextAreaElement>("form textarea");
   expect(input).not.toBeNull();
-  fireEvent.blur(input!, { relatedTarget: null });
+  let submitted = 0;
+  input!.form!.addEventListener("submit", (event) => {
+    submitted += 1;
+    event.preventDefault();
+  });
+  input!.focus();
+  fireEvent.change(input!, { target: { value: DRAFT } });
+  // Mounting restores the (empty) saved draft through setText; only what
+  // happens from here on is under test.
+  setText.mockClear();
+  reset.mockClear();
+  return { input: input!, submits: () => submitted };
+}
+
+function blurTheInput() {
+  const { input } = typeADraft();
+  fireEvent.blur(input, { relatedTarget: null });
+}
+
+/** The draft is where it was: nothing sent, submitted, cleared or rewritten. */
+function expectDraftKept(input: HTMLTextAreaElement, submits: () => number) {
+  expect(send).not.toHaveBeenCalled();
+  expect(submits()).toBe(0);
+  expect(reset).not.toHaveBeenCalled();
+  expect(setText).not.toHaveBeenCalled();
+  expect(input.value).toBe(DRAFT);
 }
 
 describe("a typed draft and a blur (#756)", () => {
+  it("keeps the draft in the input when a phone's keyboard is put away, and resumes it on tapping back in", () => {
+    pointers({ primary: "coarse", anyFine: false });
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const { input, submits } = typeADraft();
+
+    // The iOS checkmark or a swipe-down: the input loses focus to nothing.
+    fireEvent.blur(input, { relatedTarget: null });
+    input.blur();
+    expectDraftKept(input, submits);
+
+    // Tapping back into the input carries on with the same text.
+    input.focus();
+    fireEvent.focus(input);
+    expect(document.activeElement).toBe(input);
+    expectDraftKept(input, submits);
+  });
+
+  it("keeps the draft in the input when a phone's user taps outside it", () => {
+    pointers({ primary: "coarse", anyFine: false });
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const { input, submits } = typeADraft();
+
+    // A tap on the transcript: pointer and touch down, the input blurs, then
+    // the tap lands as a click.
+    const outside = document.body;
+    fireEvent.pointerDown(outside, { pointerType: "touch" });
+    fireEvent.touchStart(outside);
+    fireEvent.blur(input, { relatedTarget: null });
+    input.blur();
+    fireEvent.touchEnd(outside);
+    fireEvent.pointerUp(outside, { pointerType: "touch" });
+    fireEvent.click(outside);
+    expectDraftKept(input, submits);
+
+    input.focus();
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe(DRAFT);
+  });
+
   it("does not send when a desktop with a touchscreen clicks away from the input", () => {
     // Primary pointer reported as a finger, but a mouse or trackpad is there.
     pointers({ primary: "coarse", anyFine: true });
@@ -224,10 +300,13 @@ describe("a typed draft and a blur (#756)", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("still sends when a phone's on-screen keyboard is put away", () => {
+  it("still sends on an explicit Enter, so the harness can see a send at all", () => {
+    // The positive control for every case above: while a reply runs, Enter
+    // queues the draft through the same send path a blur used to take.
     pointers({ primary: "coarse", anyFine: false });
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    blurTheInput();
+    state.isRunning = true;
+    const { input } = typeADraft();
+    fireEvent.keyDown(input, { key: "Enter" });
     expect(send).toHaveBeenCalledTimes(1);
   });
 });
