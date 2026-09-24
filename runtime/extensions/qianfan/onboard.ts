@@ -1,49 +1,51 @@
-import { createDefaultModelsPresetAppliers, type ModelApi, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
-import { buildQianfanProvider, QIANFAN_BASE_URL, QIANFAN_DEFAULT_MODEL_ID } from "./provider-catalog.js";
+import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { applyProviderConfigWithDefaultModelsPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import {
+  QIANFAN_BASE_URL,
+  QIANFAN_PROVIDER_ID,
+  QIANFAN_TOKEN_PLAN_BASE_URL,
+  QIANFAN_TOKEN_PLAN_PROVIDER_ID,
+} from "./provider-catalog.js";
 
-export const QIANFAN_DEFAULT_MODEL_REF = `qianfan/${QIANFAN_DEFAULT_MODEL_ID}`;
+// Onboarding writes the connection only (base URL and adapter), never model
+// rows: the curated catalogue is the only model source, and a row copied into
+// the config would win resolution over it and go stale. The default is the
+// provider's recommended row, read when onboarding runs; per-token Qianfan has
+// none until its CNY rows come, so it seeds no model.
 
-function resolveQianfanPreset(cfg: EasyConfig): {
-  api: ModelApi;
-  baseUrl: string;
-  defaultModels: NonNullable<ReturnType<typeof buildQianfanProvider>["models"]>;
-} {
-  const defaultProvider = buildQianfanProvider();
-  const existingProvider = cfg.models?.providers?.qianfan as
-    | {
-        baseUrl?: unknown;
-        api?: unknown;
-      }
-    | undefined;
-  const existingBaseUrl = typeof existingProvider?.baseUrl === "string" ? existingProvider.baseUrl.trim() : "";
-  const api = typeof existingProvider?.api === "string" ? (existingProvider.api as ModelApi) : "openai-completions";
-
-  return {
-    api,
-    baseUrl: existingBaseUrl || QIANFAN_BASE_URL,
-    defaultModels: defaultProvider.models ?? [],
-  };
+function applyConnection(
+  cfg: EasyConfig,
+  params: { providerId: string; baseUrl: string; primaryModelRef?: string },
+): EasyConfig {
+  return applyProviderConfigWithDefaultModelsPreset(cfg, {
+    providerId: params.providerId,
+    api: "openai-completions",
+    baseUrl: params.baseUrl,
+    defaultModels: [],
+    primaryModelRef: params.primaryModelRef,
+  });
 }
 
-const qianfanPresetAppliers = createDefaultModelsPresetAppliers({
-  primaryModelRef: QIANFAN_DEFAULT_MODEL_REF,
-  resolveParams: (cfg: EasyConfig) => {
-    const preset = resolveQianfanPreset(cfg);
-    return {
-      providerId: "qianfan",
-      api: preset.api,
-      baseUrl: preset.baseUrl,
-      defaultModels: preset.defaultModels,
-      defaultModelId: QIANFAN_DEFAULT_MODEL_ID,
-      aliases: [{ modelRef: QIANFAN_DEFAULT_MODEL_REF, alias: "QIANFAN" }],
-    };
-  },
-});
-
 export function applyQianfanProviderConfig(cfg: EasyConfig): EasyConfig {
-  return qianfanPresetAppliers.applyProviderConfig(cfg);
+  return applyConnection(cfg, { providerId: QIANFAN_PROVIDER_ID, baseUrl: QIANFAN_BASE_URL });
 }
 
 export function applyQianfanConfig(cfg: EasyConfig): EasyConfig {
-  return qianfanPresetAppliers.applyConfig(cfg);
+  return applyConnection(cfg, {
+    providerId: QIANFAN_PROVIDER_ID,
+    baseUrl: QIANFAN_BASE_URL,
+    primaryModelRef: curatedDefaultModelRef(QIANFAN_PROVIDER_ID),
+  });
+}
+
+export function applyQianfanTokenPlanProviderConfig(cfg: EasyConfig): EasyConfig {
+  return applyConnection(cfg, { providerId: QIANFAN_TOKEN_PLAN_PROVIDER_ID, baseUrl: QIANFAN_TOKEN_PLAN_BASE_URL });
+}
+
+export function applyQianfanTokenPlanConfig(cfg: EasyConfig): EasyConfig {
+  return applyConnection(cfg, {
+    providerId: QIANFAN_TOKEN_PLAN_PROVIDER_ID,
+    baseUrl: QIANFAN_TOKEN_PLAN_BASE_URL,
+    primaryModelRef: curatedDefaultModelRef(QIANFAN_TOKEN_PLAN_PROVIDER_ID),
+  });
 }

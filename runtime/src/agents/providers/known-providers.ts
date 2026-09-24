@@ -281,6 +281,31 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       ],
     },
   },
+  // Baidu Qianfan Token Plan Personal: the plan's dedicated key on its own
+  // endpoint, billed from the plan's quota. Its terms and billing notes are the
+  // catalogue's. Per-token Qianfan (`qianfan`) has no rows until the catalogue
+  // carries CNY prices, so it has no card. Key, endpoint and terms:
+  // https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6 ("您可以在 我的订阅 模块获取专属API-KEY").
+  "qianfan-token-plan": {
+    id: "qianfan-token-plan",
+    displayName: "Qianfan Token Plan",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://qianfan.baidubce.com/v2/tokenplan/personal",
+    curated: true,
+    envVars: ["QIANFAN_TOKEN_PLAN_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Subscription, uses your Qianfan Token Plan quota",
+      keyPlaceholder: "Token Plan API key",
+      keyHelp: {
+        url: "https://cloud.baidu.com/product/codingplan.html",
+        linkText: "Open Qianfan's Token Plan",
+        hint: "Use the plan's dedicated key, shown under My subscription (我的订阅). An ordinary Qianfan key will not work here.",
+      },
+      docsUrl: "https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6",
+    },
+  },
   // Mistral (La Plateforme), per-token. curated:true: its models are the
   // catalogue's mistral rows (catalog/models/mistral.jsonc), registered by the
   // generic curated gate, so no /models scan runs.

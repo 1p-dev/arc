@@ -12,8 +12,6 @@ export {
   buildKilocodeProvider,
   buildModelStudioProvider,
   buildNvidiaProvider,
-  QIANFAN_BASE_URL,
-  QIANFAN_DEFAULT_MODEL_ID,
   buildQianfanProvider,
   buildXiaomiProvider,
 } from "../plugin-sdk/provider-catalog.js";

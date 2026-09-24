@@ -153,6 +153,7 @@ export async function modelsStatusCommand(
     "volcengine-plan",
     "minimax",
     "minimax-portal",
+    "qianfan-token-plan",
   ];
   for (const provider of envProbeProviders) {
     if (resolveEnvApiKey(provider)) {

@@ -14,6 +14,8 @@
 //     cost zero);
 //   - minimax-portal is the MiniMax Token Plan (plan quota, catalogue cost
 //     zero; usage past the quota draws purchased Credits);
+//   - qianfan-token-plan is Baidu Qianfan's Token Plan Personal (plan quota,
+//     catalogue cost zero);
 //   - anthropic / xai are subscriptions when connected via OAuth (Claude
 //     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
 //   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
@@ -41,6 +43,7 @@ const ALWAYS_SUBSCRIPTION = new Set([
   "modelstudio",
   "volcengine-plan",
   "minimax-portal",
+  "qianfan-token-plan",
 ]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 

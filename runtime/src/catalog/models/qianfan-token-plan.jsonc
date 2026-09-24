@@ -1,0 +1,155 @@
+// Baidu Qianfan Token Plan Personal (Token Plan 个人版, subscription). Qianfan's own plan endpoint, OpenAI-compatible
+// at https://qianfan.baidubce.com/v2/tokenplan/personal, with the plan's dedicated key: "Token Plan 个人版采用专属API-KEY，
+// 仅限在Token Plan 个人版使用" (the plan uses its own API key, usable only on the plan)
+// (https://cloud.baidu.com/doc/qianfan/s/Dmrabu8b6, updated 2026-09-23). It is billed from the plan, so every row costs
+// 0. It replaced Qianfan's Coding Plan: "Token Plan 个人版全面开放购买，Coding Plan 全档位停止购买" (from 2026-07-13)
+// (https://cloud.baidu.com/doc/qianfan/s/Fmrexuejc). Per-token Qianfan (`qianfan`) has no rows until the catalogue can
+// carry CNY prices (operator ruling, 2026-09-24).
+//
+// Plan (Dmrabu8b6): Mini ¥9.9, Lite ¥40, Pro ¥200 and Max ¥600 a month, as a monthly token or credit quota. "套餐额度在
+// 时间周期内耗尽后，需要等待下一个周期自动恢复额度，不会消耗其他资源包或账户余额" (when the quota runs out, it refills next
+// period; no other package or the account balance is drawn), which the billing note says.
+//
+// Terms (Dmrabu8b6): "仅限在兼容的AI编程和智能体工具中交互式使用，不可用于自动化脚本或应用后端。违规使用可能导致订阅暂停或API
+// Key封禁。" (interactive use in compatible AI coding and agent tools only, not automated scripts or app backends;
+// violations can suspend the subscription or ban the key). The operator ruled to offer the plan anyway, with this note
+// shown on connect and in the provider panel ({f3e}, 2026-09-24, under billing caveats 1).
+//
+// Models: the plan's "通过 API 指定模型" (name the model in the request) list (Dmrabu8b6): deepseek-v4-pro,
+// deepseek-v4-pro-0813, deepseek-v4-flash, deepseek-v4-flash-0731, glm-5.3, glm-5.3-flash, glm-5.2, glm-5.1 and
+// kimi-k2.6. `qianfan-code-latest` is not a model: it is whatever the operator picks on the plan's console page.
+//
+// Windows: Qianfan's model list gives context, input and output per model (https://cloud.baidu.com/doc/qianfan/s/rmh4stp0j,
+// updated 2026-09-16), writing "1M" rather than a token count; it is read as 1,000,000, the lower reading ({f3e}
+// ruling V1). Output caps are the list's "最大输出" ranges.
+//
+// Effort: Qianfan documents no current thinking control for these ids (its deep-thinking page predates them), so the
+// extension sends none and every row thinks as Qianfan serves it, with no off, until a live probe shows the controls.
+//
+// Tokenisers: nothing shows that Qianfan's copies tokenise exactly like their vendors' own rows, so every row has its
+// own family.
+{
+  "provider": "qianfan-token-plan",
+  "account": {
+    "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
+    "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance.",
+  },
+  "models": [
+    // rmh4stp0j: "DeepSeek-V4-Pro-0813 | deepseek-v4-pro-0813 | 1M | 1M | [1,393216]". Dmrabu8b6: "DeepSeek-V4-Pro 的正式
+    // 版本，该版本大幅增强代理功能，并显著提升性能" (the GA of V4 Pro, with much stronger agent ability). DeepSeek-V4-Pro heads
+    // Qianfan's recommended models (rmh4stp0j).
+    {
+      "id": "deepseek-v4-pro-0813",
+      "name": "DeepSeek V4 Pro (Token Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1000000,
+      "maxTokens": 393216,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "qianfan-deepseek-v4-pro-0813",
+      "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Qianfan serves it; the plan documents no thinking switch.",
+      },
+      "tokenUsage": "high",
+      "tagline": "DeepSeek's V4 Pro GA on Qianfan's Token Plan",
+      "description": "DeepSeek V4 Pro (0813 GA) on Baidu Qianfan's Token Plan: DeepSeek's model for complex reasoning, deep analysis and multi-step agent work, with a 1M-token context, billed from the plan's quota.",
+    },
+    // rmh4stp0j: "DeepSeek-V4-Flash-0731 | deepseek-v4-flash-0731 | 1M | 1M | [1,393216]". Dmrabu8b6: "DeepSeek-V4-Flash 的官方
+    // 正式版本，取代了预览版，并大幅增强了智能体（agentic）能力" (the GA that replaces the preview, with much stronger agent
+    // ability).
+    {
+      "id": "deepseek-v4-flash-0731",
+      "name": "DeepSeek V4 Flash (Token Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1000000,
+      "maxTokens": 393216,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "qianfan-deepseek-v4-flash-0731",
+      "capabilities": { "agentic": "limited", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Qianfan serves it; the plan documents no thinking switch.",
+      },
+      "tokenUsage": "low",
+      "tagline": "DeepSeek's efficient V4 Flash on the Token Plan",
+      "description": "DeepSeek V4 Flash (0731 GA) on Baidu Qianfan's Token Plan: DeepSeek's efficient model for everyday agent and development work, with a 1M-token context, billed from the plan's quota.",
+    },
+    // rmh4stp0j: "GLM-5.3 | glm-5.3 | 1M | 1M | [1，131072]". Dmrabu8b6: "智谱最新旗舰模型，编程与网络安全能力突出，可靠交付生产级
+    // 代码。支持 1M 上下文窗口" (Zhipu's newest flagship, strong at coding and security, 1M context).
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3 (Token Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "qianfan-glm-5.3",
+      "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Qianfan serves it; the plan documents no thinking switch.",
+      },
+      "tokenUsage": "average",
+      "tagline": "Z.AI's GLM-5.3 flagship on Qianfan's Token Plan",
+      "description": "GLM-5.3 on Baidu Qianfan's Token Plan: Zhipu's newest flagship, strong at coding and security work, with a 1M-token context, billed from the plan's quota.",
+    },
+    // rmh4stp0j: "GLM-5.3-Flash | glm-5.3-flash | 1M | 1M | [1，131072]". Dmrabu8b6: "GLM-5 系列首个原生多模态模型" (the GLM-5
+    // line's first native multimodal model).
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash (Token Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "qianfan-glm-5.3-flash",
+      "capabilities": { "agentic": "limited" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Qianfan serves it; the plan documents no thinking switch.",
+      },
+      "tokenUsage": "low",
+      "tagline": "Z.AI's low-cost multimodal GLM on the Token Plan",
+      "description": "GLM-5.3 Flash on Baidu Qianfan's Token Plan: the GLM-5 line's first native multimodal model, low cost with image input and a 1M-token context, billed from the plan's quota.",
+    },
+  ],
+  "superseded": {
+    // Not a model: whatever the operator picks on the plan's console page (Dmrabu8b6). A pin on it now runs the plan's
+    // recommended row, a fixed model, instead of the console's choice (the same ruling as ark-code-latest, {f3e} V2).
+    "qianfan-code-latest": "deepseek-v4-pro-0813",
+    // The preview ids beside their GA versions (Dmrabu8b6). deepseek-v4-flash goes offline "2026年9月29日" (29 Sep 2026).
+    "deepseek-v4-pro": "deepseek-v4-pro-0813",
+    "deepseek-v4-flash": "deepseek-v4-flash-0731",
+    // The plan's price is level, so the newer GLM replaces the older: glm-5.2 has the same 1M context, and glm-5.1 has
+    // 198k (rmh4stp0j).
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    // Offline "2026年9月29日" (Dmrabu8b6); Qianfan's retirement notice names GLM-5.3-Flash as its replacement
+    // (https://cloud.baidu.com/doc/qianfan/s/zmh4stou3, updated 2026-09-24). Both take text and image input.
+    "kimi-k2.6": "glm-5.3-flash",
+  },
+  "removed": [],
+  "disabled": [],
+}

@@ -56,6 +56,7 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // sign-in) and pay as you go (`minimax`, per token) take separate keys.
   { id: "minimax-portal", label: "MiniMax Token Plan", providers: ["minimax-portal"] },
   { id: "minimax", label: "MiniMax API", providers: ["minimax"] },
+  { id: "qianfan-token-plan", label: "Qianfan Token Plan", providers: ["qianfan-token-plan"] },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -147,6 +148,8 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //     cost zero);
 //   - minimax-portal is the MiniMax Token Plan (plan quota, catalogue cost
 //     zero; usage past the quota draws purchased Credits);
+//   - qianfan-token-plan is Baidu Qianfan's Token Plan Personal (plan quota,
+//     catalogue cost zero);
 //   - anthropic / xai are subscriptions when connected via OAuth
 //     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
 // Routing should STRONGLY prefer subscription-served models -- the same model
@@ -161,6 +164,7 @@ const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set([
   "modelstudio",
   "volcengine-plan",
   "minimax-portal",
+  "qianfan-token-plan",
 ]);
 const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 119,
+  "revision": 120,
   "news": null,
   "newsHistory": [
     {
@@ -158,6 +158,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "minimax-portal",
       "sha256": "dd510e7b139a174260574d3dbfe7dac0dbf7e1df5ecc306ed12ac8593fd5a14f",
       "url": "minimax-portal.dd510e7b139a1742.json"
+    },
+    {
+      "id": "qianfan-token-plan",
+      "sha256": "638726cfbabbceceb3a02811b3212a7da2c847bcd97ab7fdc8c96bb179571672",
+      "url": "qianfan-token-plan.638726cfbabbcece.json"
     }
   ]
 }
@@ -6543,6 +6548,165 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "MiniMax-M2": "MiniMax-M3",
     "MiniMax-M2.5-highspeed": "MiniMax-M2.7",
     "MiniMax-M2.1-highspeed": "MiniMax-M2.7"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "qianfan-token-plan": `{
+  "provider": "qianfan-token-plan",
+  "account": {
+    "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
+    "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance."
+  },
+  "models": [
+    {
+      "id": "deepseek-v4-pro-0813",
+      "name": "DeepSeek V4 Pro (Token Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 393216,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qianfan-deepseek-v4-pro-0813",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
+      },
+      "tokenUsage": "high",
+      "tagline": "DeepSeek's V4 Pro GA on Qianfan's Token Plan",
+      "description": "DeepSeek V4 Pro (0813 GA) on Baidu Qianfan's Token Plan: DeepSeek's model for complex reasoning, deep analysis and multi-step agent work, with a 1M-token context, billed from the plan's quota."
+    },
+    {
+      "id": "deepseek-v4-flash-0731",
+      "name": "DeepSeek V4 Flash (Token Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 393216,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qianfan-deepseek-v4-flash-0731",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
+      },
+      "tokenUsage": "low",
+      "tagline": "DeepSeek's efficient V4 Flash on the Token Plan",
+      "description": "DeepSeek V4 Flash (0731 GA) on Baidu Qianfan's Token Plan: DeepSeek's efficient model for everyday agent and development work, with a 1M-token context, billed from the plan's quota."
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3 (Token Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qianfan-glm-5.3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
+      },
+      "tokenUsage": "average",
+      "tagline": "Z.AI's GLM-5.3 flagship on Qianfan's Token Plan",
+      "description": "GLM-5.3 on Baidu Qianfan's Token Plan: Zhipu's newest flagship, strong at coding and security work, with a 1M-token context, billed from the plan's quota."
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash (Token Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "qianfan-glm-5.3-flash",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
+      },
+      "tokenUsage": "low",
+      "tagline": "Z.AI's low-cost multimodal GLM on the Token Plan",
+      "description": "GLM-5.3 Flash on Baidu Qianfan's Token Plan: the GLM-5 line's first native multimodal model, low cost with image input and a 1M-token context, billed from the plan's quota."
+    }
+  ],
+  "superseded": {
+    "qianfan-code-latest": "deepseek-v4-pro-0813",
+    "deepseek-v4-pro": "deepseek-v4-pro-0813",
+    "deepseek-v4-flash": "deepseek-v4-flash-0731",
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "kimi-k2.6": "glm-5.3-flash"
   },
   "removed": [],
   "disabled": []

@@ -754,7 +754,8 @@ describe("onboard (non-interactive): provider auth", () => {
     });
   });
 
-  it("infers QIANFAN auth choice from --qianfan-api-key and sets default model", async () => {
+  // Per-token Qianfan has no rows until the catalogue carries CNY prices, so the key is stored and no model is seeded.
+  it("infers QIANFAN auth choice from --qianfan-api-key and stores the key", async () => {
     await withOnboardEnv("easy-onboard-qianfan-infer-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         qianfanApiKey: "qianfan-test-key", // pragma: allowlist secret
@@ -762,7 +763,7 @@ describe("onboard (non-interactive): provider auth", () => {
 
       expect(cfg.auth?.profiles?.["qianfan:default"]?.provider).toBe("qianfan");
       expect(cfg.auth?.profiles?.["qianfan:default"]?.mode).toBe("api_key");
-      expect(cfg.agents?.defaults?.model?.primary).toBe("qianfan/deepseek-v3.2");
+      expect(cfg.agents?.defaults?.model?.primary?.startsWith("qianfan/")).not.toBe(true);
       await expectApiKeyProfile({
         profileId: "qianfan:default",
         provider: "qianfan",

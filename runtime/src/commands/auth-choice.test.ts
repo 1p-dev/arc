@@ -713,12 +713,13 @@ describe("applyAuthChoice", () => {
       provider: "together",
       modelPrefix: "together/",
     },
+    // Per-token Qianfan has no rows until the catalogue carries CNY prices, so the Token Plan is the scenario.
     {
-      authChoice: "qianfan-api-key",
-      tokenProvider: "qianfan",
-      profileId: "qianfan:default",
-      provider: "qianfan",
-      modelPrefix: "qianfan/",
+      authChoice: "qianfan-token-plan-api-key",
+      tokenProvider: "qianfan-token-plan",
+      profileId: "qianfan-token-plan:default",
+      provider: "qianfan-token-plan",
+      modelPrefix: "qianfan-token-plan/",
     },
     {
       authChoice: "synthetic-api-key",
