@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  applyCatalogueGates,
   buildCandidates,
   candidateLabel,
   cleanCandidateText,
@@ -12,10 +13,12 @@ import {
   formatCandidateDate,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
+  prioritiseNameMatches,
   type Candidate,
   type CandidateRoots,
 } from "./context-search-candidates.js";
 import { buildFts5RankFacts } from "./context-search-providers.js";
+import { RANKED_TOTAL_BUDGET, rankedSourceCap } from "./context-search-rankers.js";
 import type { UnifiedResult } from "./context-search-shared.js";
 
 const ROOTS: CandidateRoots = {
@@ -536,6 +539,7 @@ describe("chats", () => {
         source: "fts5",
         sources: ["fts5"],
         budgetSource: "fts5",
+        names: ["Telegram setup"],
       },
     ]);
   });
@@ -745,5 +749,158 @@ describe("query buckets", () => {
       [job("2"), job("1"), fold("20-30")],
     ]);
     expect(merged.map((r) => r.path)).toEqual(["job:1", "job:2", "a.md:1-9"]);
+  });
+});
+
+describe("per-source caps by kind of source", () => {
+  it("take each source's own cap in the budget", () => {
+    const many = (source: string, n: number) =>
+      Array.from({ length: n }, (_, index) => candidate({ kind: "tool", id: `${source}-${index + 1}`, source }));
+    const { sent, overBudget } = fillCandidateBudget(
+      [...many("skills", 12), ...many("forge_templates", 8), ...many("fold:mai", 20)],
+      rankedSourceCap,
+      80,
+    );
+    const counts = sent.reduce<Record<string, number>>(
+      (acc, c) => ({ ...acc, [c.source]: (acc[c.source] ?? 0) + 1 }),
+      {},
+    );
+    expect(counts).toEqual({ skills: 10, forge_templates: 5, "fold:mai": 15 });
+    expect(overBudget).toHaveLength(10);
+  });
+});
+
+describe("raw mode's relevance gates in ranked mode", () => {
+  it("keeps no Forge template under raw mode's score floor", () => {
+    const template = (id: string, score?: number) =>
+      hit({
+        provider: "forge_templates",
+        type: "template",
+        path: id,
+        ...(score === undefined ? {} : { score }),
+        rank: { name: id },
+      });
+    const kept = applyCatalogueGates([
+      template("support-desk", 1.8),
+      template("china-marketing-specialist", 0.31),
+      template("translator-localizer", 0.59),
+      template("unscored"),
+      hit({ provider: "skills", path: "low", score: 0.01 }),
+    ]);
+    expect(kept.map((r) => r.path)).toEqual(["support-desk", "unscored", "low"]);
+  });
+});
+
+describe("name matches go first in their own source", () => {
+  const fold = (source: string, file: string, title = "") =>
+    candidate({ kind: "file", id: `/data/${file}`, source, label: title, names: [title, file] });
+
+  it("Local: the project's own concept note survives the budget however deep Fold returned it", () => {
+    const foldRows = Array.from({ length: 11 }, (_, index) =>
+      fold("fold:mai", `engram/events/2026/09/${index + 1}.md`, `Event ${index + 1}`),
+    );
+    const localOne = fold("fold:mai", "engram/concepts/projects/local-one.md", "Example Org project");
+    const filler = (source: string, n: number) =>
+      Array.from({ length: n }, (_, index) =>
+        candidate({ kind: "tool", id: `${source}-${index + 1}`, source, names: [`${source}-${index + 1}`] }),
+      );
+    const templates = [
+      "translator-localizer",
+      "china-marketing-specialist",
+      "localisation-lead",
+      "local-seo",
+      "a",
+      "b",
+    ].map((id) => candidate({ kind: "template", id, source: "forge_templates", names: [id] }));
+    const candidates = [
+      ...filler("fts5", 15),
+      ...filler("skills", 10),
+      ...filler("tools", 10),
+      ...Array.from({ length: 3 }, (_, index) =>
+        candidate({
+          kind: "toolset",
+          id: `set-${index}`,
+          source: "tools",
+          budgetSource: "toolsets",
+          names: [`set-${index}`],
+        }),
+      ),
+      ...templates,
+      ...filler("agents", 5),
+      ...filler("flows", 5),
+      ...filler("triggers", 5),
+      ...foldRows,
+      localOne,
+      ...filler("fold:x", 15),
+      ...filler("fold:y", 15),
+    ];
+
+    // Without the name rule the round-robin fills 80 slots before Fold's twelfth row.
+    expect(fillCandidateBudget(candidates, rankedSourceCap, RANKED_TOTAL_BUDGET).sent).not.toContain(localOne);
+
+    const ordered = prioritiseNameMatches(candidates, "Local");
+    const { sent } = fillCandidateBudget(ordered, rankedSourceCap, RANKED_TOTAL_BUDGET);
+    expect(sent).toContain(localOne);
+    // It moved to the front of its own source, and nothing moved between sources.
+    expect(ordered.filter((c) => c.source === "fold:mai")[0]).toBe(localOne);
+    expect(ordered.map((c) => c.budgetSource)).toEqual(candidates.map((c) => c.budgetSource));
+    // "localizer" and "localisation" are other words: those templates keep their places.
+    expect(ordered.filter((c) => c.source === "forge_templates").map((c) => c.id)).toEqual([
+      "local-seo",
+      "translator-localizer",
+      "china-marketing-specialist",
+      "localisation-lead",
+      "a",
+      "b",
+    ]);
+  });
+
+  it("Generation One: a row whose title carries every search word goes first", () => {
+    const rows = [
+      fold("fold:mai", "infra/servers.md", "Server inventory"),
+      fold("fold:mai", "infra/github.md", "Expo GitHub App — Acme-Org org"),
+      fold("fold:mai", "notes/one-generation.md", "One more generation of notes"),
+    ];
+    expect(prioritiseNameMatches(rows, "Generation One").map((c) => c.id)).toEqual([
+      "/data/infra/github.md",
+      "/data/notes/one-generation.md",
+      "/data/infra/servers.md",
+    ]);
+  });
+
+  it("needs every search word, ignores one-character words, and reads any script", () => {
+    const rows = [
+      candidate({ kind: "skill", id: "telegram-connect", source: "skills", names: ["telegram-connect"] }),
+      candidate({ kind: "skill", id: "telegram-voice", source: "skills", names: ["telegram-voice"] }),
+      candidate({ kind: "skill", id: "café-notizen", source: "skills", names: ["Café-Notizen"] }),
+    ];
+    expect(prioritiseNameMatches(rows, "telegram voice").map((c) => c.id)).toEqual([
+      "telegram-voice",
+      "telegram-connect",
+      "café-notizen",
+    ]);
+    expect(prioritiseNameMatches(rows, "a café").map((c) => c.id)).toEqual([
+      "café-notizen",
+      "telegram-connect",
+      "telegram-voice",
+    ]);
+    expect(prioritiseNameMatches(rows, "x")).toEqual(rows);
+    expect(prioritiseNameMatches(rows, "")).toEqual(rows);
+  });
+
+  it("builders give each kind its names: the title, the file and its folder, the id", () => {
+    const c = one(
+      hit({
+        provider: "fold:mai",
+        path: "engram/concepts/projects/local-one.md:1-40",
+        filePath: "engram/concepts/projects/local-one.md",
+        rank: { title: "Example Org", description: "The Local project." },
+      }),
+    );
+    expect(c.names).toEqual(["Example Org", "projects/local-one.md"]);
+    const tool = one(
+      hit({ provider: "tools", path: "telegram_send", rank: { name: "telegram_send", description: "Send." } }),
+    );
+    expect(tool.names).toEqual(["telegram_send"]);
   });
 });

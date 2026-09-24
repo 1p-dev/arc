@@ -17,8 +17,9 @@ import {
   joinRankerScores,
   KIND_GUIDE,
   parseRankingScores,
-  RANKED_PER_SOURCE_CAP,
+  RANKED_SOURCE_CAPS,
   RANKED_TOTAL_BUDGET,
+  rankedSourceCap,
   RANKER_DEADLINE_MS,
   RANKER_THRESHOLDS,
   renderNothingFound,
@@ -49,8 +50,22 @@ const CHAT = candidate("chat", "chat:main/aa/u@e", '"can we setup telegram" (26 
 
 describe("the numbers live in one place", () => {
   it("holds the plan's starting values", () => {
-    expect(RANKED_PER_SOURCE_CAP).toBe(15);
-    expect(RANKED_TOTAL_BUDGET).toBe(40);
+    // 80 candidates for both rankers, inside the judge's 100-question cap.
+    expect(RANKED_TOTAL_BUDGET).toBe(80);
+    expect(RANKED_SOURCE_CAPS).toEqual({
+      fts5: 15,
+      fold: 15,
+      skills: 10,
+      tools: 10,
+      toolsets: 3,
+      flows: 5,
+      triggers: 5,
+      agents: 5,
+      forge_templates: 5,
+    });
+    expect(rankedSourceCap("fold:mai")).toBe(15);
+    expect(rankedSourceCap("toolsets")).toBe(3);
+    expect(rankedSourceCap("forge_templates")).toBe(5);
     expect(RANKER_THRESHOLDS).toEqual({ judgement: { upper: 0.7, lower: 0.5 }, chat: { upper: 0.7, lower: 0.5 } });
     expect(RANKER_DEADLINE_MS).toEqual({ judgement: 3000, chat: 6000 });
   });
@@ -216,13 +231,21 @@ describe("thresholds", () => {
   const ranked = (probabilities: number[]): RankedCandidate[] =>
     probabilities.map((probability, index) => ({ key: `c${index}`, candidate: SKILL, probability }));
 
-  it("shows everything at or above the upper threshold and at most three between", () => {
+  it("shows everything at or above the upper threshold, then fills from the band between, best first", () => {
     const { shown, notShown } = selectShown(
       ranked([0.95, 0.8, 0.7, 0.69, 0.6, 0.55, 0.5, 0.49, 0.1]),
       RANKER_THRESHOLDS.judgement,
     );
-    expect(shown.map((s) => s.probability)).toEqual([0.95, 0.8, 0.7, 0.69, 0.6, 0.55]);
-    expect(notShown.map((s) => s.probability)).toEqual([0.5, 0.49, 0.1]);
+    expect(shown.map((s) => s.probability)).toEqual([0.95, 0.8, 0.7, 0.69, 0.6, 0.55, 0.5]);
+    expect(notShown.map((s) => s.probability)).toEqual([0.49, 0.1]);
+  });
+
+  it("fills the band between only up to the total of ten", () => {
+    const { shown } = selectShown(ranked([0.9, 0.8, 0.69, 0.68, 0.67, 0.66, 0.65, 0.64, 0.63, 0.62, 0.61, 0.6]), {
+      upper: 0.7,
+      lower: 0.5,
+    });
+    expect(shown.map((s) => s.probability)).toEqual([0.9, 0.8, 0.69, 0.68, 0.67, 0.66, 0.65, 0.64, 0.63, 0.62]);
   });
 
   it("shows ten rows at most, best first, however many clear the upper threshold", () => {

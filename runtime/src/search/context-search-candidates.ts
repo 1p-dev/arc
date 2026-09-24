@@ -17,7 +17,7 @@
 import path from "node:path";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { toChatReference } from "../sessions/chat-reference.js";
-import { firstSentence, type UnifiedResult } from "./context-search-shared.js";
+import { FORGE_TEMPLATES_MIN_SCORE, firstSentence, type UnifiedResult } from "./context-search-shared.js";
 
 // ---------------------------------------------------------------------------
 // Shape
@@ -62,6 +62,9 @@ export type Candidate = {
   agentId?: string;
   /** Fold hits: the slug the roots footer keys on. */
   foldSlug?: string;
+  /** What the thing is called, for the name rule of the budget
+   *  (`prioritiseNameMatches`): a title, a file and its folder, an id. */
+  names?: string[];
 };
 
 /** A hit that never became a candidate, for the drop log. */
@@ -256,9 +259,44 @@ export function mergeRankedBuckets(buckets: ReadonlyArray<readonly UnifiedResult
 
 type Built = { candidate: Candidate } | { unjudgeable: UnjudgeableHit } | null;
 
+/** A file's own name and the folder it sits in: `projects/local-one.md`. */
+function pathTail(path: string): string {
+  return path.split("/").filter(Boolean).slice(-2).join("/");
+}
+
+function namesOf(...values: Array<string | undefined>): string[] {
+  return [...new Set(values.map((value) => value?.trim() ?? "").filter(Boolean))];
+}
+
+/**
+ * What a candidate is called: a file's title and its final path segments
+ * (never the whole path, whose folders would match everything under them), a
+ * job's or task's title, an agent's or template's id and names, and otherwise
+ * the name the next call takes.
+ */
+function namesFor(result: UnifiedResult, kind: CandidateKind, id: string): string[] {
+  const rank = result.rank ?? {};
+  switch (kind) {
+    case "file":
+    case "note": {
+      const path = result.filePath ?? rank.workspacePath;
+      return namesOf(rank.title, path ? pathTail(path) : undefined);
+    }
+    case "job":
+    case "task":
+      return namesOf(rank.title);
+    case "agent":
+    case "template":
+      return namesOf(rank.name, rank.displayName, rank.title);
+    default:
+      return namesOf(rank.name ?? id);
+  }
+}
+
 function candidate(result: UnifiedResult, fields: Omit<Candidate, "source" | "sources" | "budgetSource">): Candidate {
   const source = sourceOf(result);
   return {
+    names: namesFor(result, fields.kind, fields.id),
     ...fields,
     source,
     sources: sourcesOf(result),
@@ -581,6 +619,7 @@ function buildChat(rows: UnifiedResult[]): Built {
       source: sourceOf(first),
       sources,
       budgetSource: sourceOf(first),
+      names: namesOf(title),
     },
   };
 }
@@ -668,6 +707,74 @@ export function buildCandidates(
     take(buildOne(result, roots));
   }
   return { candidates, unjudgeable: dropped };
+}
+
+// ---------------------------------------------------------------------------
+// Raw mode's relevance gates
+// ---------------------------------------------------------------------------
+
+/**
+ * A catalogue row raw mode would not show takes no ranking slot. Forge
+ * templates under FORGE_TEMPLATES_MIN_SCORE go (raw mode's floor, applied in
+ * `orderAndCapForgeTemplateResults`); the primary-field gate for templates and
+ * agents lives in their scorers, which both modes share, and ranked mode never
+ * relaxes it.
+ */
+export function applyCatalogueGates(results: readonly UnifiedResult[]): UnifiedResult[] {
+  return results.filter(
+    (result) =>
+      result.provider !== "forge_templates" || result.score == null || result.score >= FORGE_TEMPLATES_MIN_SCORE,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Name matches first
+// ---------------------------------------------------------------------------
+
+/**
+ * Words for the name rule: lowercased, split on anything that is not a letter
+ * or a digit in any script, one-character words dropped. No aliases and no
+ * stemming: "localizer" is not "local", and "g1" is not "Generation One".
+ */
+export function nameTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => token.length >= 2);
+}
+
+/**
+ * Before the budget, a candidate whose name carries every word of the search
+ * (`keywords`, else `query`) moves to the front of its own source's queue,
+ * keeping the source's order among such matches. Only order within a source
+ * changes: every position keeps its source, nothing is added, and the caps and
+ * gates have already run. A project's own concept note that Fold returned
+ * twelfth was cut by the budget on a live search while templates held slots.
+ */
+export function prioritiseNameMatches(candidates: readonly Candidate[], searchText: string | undefined): Candidate[] {
+  const wanted = [...new Set(nameTokens(searchText ?? ""))];
+  if (wanted.length === 0) {
+    return [...candidates];
+  }
+  const matches = (candidate: Candidate) => {
+    const have = new Set((candidate.names ?? []).flatMap(nameTokens));
+    return wanted.every((token) => have.has(token));
+  };
+  const queues = new Map<string, Candidate[]>();
+  for (const candidate of candidates) {
+    const queue = queues.get(candidate.budgetSource) ?? [];
+    queue.push(candidate);
+    queues.set(candidate.budgetSource, queue);
+  }
+  for (const [source, queue] of queues) {
+    queues.set(source, [...queue.filter(matches), ...queue.filter((candidate) => !matches(candidate))]);
+  }
+  const taken = new Map<string, number>();
+  return candidates.map((candidate) => {
+    const index = taken.get(candidate.budgetSource) ?? 0;
+    taken.set(candidate.budgetSource, index + 1);
+    return queues.get(candidate.budgetSource)![index];
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -768,20 +875,21 @@ export function mergeDuplicateCandidates(candidates: readonly Candidate[]): Cand
 // ---------------------------------------------------------------------------
 
 /**
- * Fill the budget round-robin across sources, each source in its own native
- * order and never more than `perSource` from one (decision 10: 15 per source,
- * 40 in all). Whatever does not fit is returned, for the drop log.
+ * Fill the budget round-robin across sources, each source in its own order and
+ * never more than its cap from one (`rankedSourceCap`, or one number for every
+ * source). Whatever does not fit is returned, for the drop log.
  */
 export function fillCandidateBudget(
   candidates: readonly Candidate[],
-  perSource: number,
+  perSource: number | ((budgetSource: string) => number),
   total: number,
 ): { sent: Candidate[]; overBudget: Candidate[] } {
+  const capOf = typeof perSource === "number" ? () => perSource : perSource;
   const queues = new Map<string, Candidate[]>();
   const overBudget: Candidate[] = [];
   for (const candidate of candidates) {
     const queue = queues.get(candidate.budgetSource) ?? [];
-    if (queue.length >= perSource) {
+    if (queue.length >= capOf(candidate.budgetSource)) {
       overBudget.push(candidate);
       continue;
     }
