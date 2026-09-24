@@ -14,7 +14,7 @@ import {
   SYNTHETIC_DEFAULT_MODEL_REF,
 } from "../../extensions/synthetic/onboard.js";
 import { applyXaiConfig, applyXaiProviderConfig } from "../../extensions/xai/onboard.js";
-import { applyZaiConfig, applyZaiProviderConfig, ZAI_DEFAULT_MODEL_REF } from "../../extensions/zai/onboard.js";
+import { applyZaiConfig, applyZaiProviderConfig } from "../../extensions/zai/onboard.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { SYNTHETIC_DEFAULT_MODEL_ID } from "../agents/synthetic-models.js";
 import type { EasyConfig } from "../config/config.js";
@@ -449,25 +449,25 @@ describe("provider config helpers", () => {
 });
 
 describe("applyZaiConfig", () => {
-  it("adds zai provider with correct settings", () => {
+  it("adds the Z.AI connection, copies no catalogue row, and defaults to the recommended row", () => {
     const cfg = applyZaiConfig({});
     expect(cfg.models?.providers?.zai).toMatchObject({
       // Default: general (non-coding) endpoint. Coding Plan endpoint is detected during setup.
       baseUrl: ZAI_GLOBAL_BASE_URL,
       api: "openai-completions",
     });
-    const ids = cfg.models?.providers?.zai?.models?.map((m) => m.id);
-    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(ZAI_DEFAULT_MODEL_REF);
-    // Seeded from the curated list: the GLM-5.3 tiers, never a superseded id.
-    expect(ids).toEqual(expect.arrayContaining(["glm-5.3", "glm-5.3-flash"]));
-    expect(ids).not.toContain("glm-5.2");
-    expect(ids).not.toContain("glm-4.7");
-    expect(ids).not.toContain("glm-4.7-flash");
-    expect(ids).not.toContain("glm-4.7-flashx");
+    // The catalogue is Z.AI's model source: an inline copy of a row would win
+    // resolution and freeze its price and window against every refresh.
+    expect(cfg.models?.providers?.zai?.models).toEqual([]);
+    const recommended = realCatalogue.recommended("zai");
+    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(recommended.ref);
+    expect(cfg.agents?.defaults?.models?.[recommended.ref]?.alias).toBe("GLM");
   });
 
-  it("supports CN endpoint for supported coding models", () => {
-    for (const modelId of ["glm-4.7-flash", "glm-4.7-flashx"] as const) {
+  it("supports the CN coding endpoint for the model detection verified", () => {
+    const rows = realCatalogue.all().filter((model) => model.provider === "zai");
+    expect(rows.length).toBeGreaterThan(0);
+    for (const modelId of rows.map((model) => model.id)) {
       const cfg = applyZaiConfig({}, { endpoint: "coding-cn", modelId });
       expect(cfg.models?.providers?.zai?.baseUrl).toBe(ZAI_CODING_CN_BASE_URL);
       expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(`zai/${modelId}`);
@@ -508,8 +508,8 @@ describe("primary model defaults", () => {
         primaryModel: realCatalogue.recommended("minimax").ref,
       },
       {
-        getConfig: () => applyZaiConfig({}, { modelId: "glm-5" }),
-        primaryModel: "zai/glm-5",
+        getConfig: () => applyZaiConfig({}, { modelId: realCatalogue.recommended("zai").id }),
+        primaryModel: realCatalogue.recommended("zai").ref,
       },
       {
         getConfig: () => applySyntheticConfig({}),

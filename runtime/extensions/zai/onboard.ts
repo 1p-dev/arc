@@ -1,10 +1,12 @@
-import { CURATED } from "easy/plugin-sdk/curated-models";
-import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
-import { buildZaiModelDefinition, resolveZaiBaseUrl, ZAI_DEFAULT_MODEL_ID } from "./model-definitions.js";
+import {
+  applyAgentDefaultModelPrimary,
+  applyProviderConfigWithDefaultModels,
+  withAgentModelAliases,
+  type EasyConfig,
+} from "easy/plugin-sdk/provider-onboard";
+import { resolveZaiBaseUrl, zaiDefaultModelRef } from "./model-definitions.js";
 
-export const ZAI_DEFAULT_MODEL_REF = `zai/${ZAI_DEFAULT_MODEL_ID}`;
-
-const ZAI_DEFAULT_MODELS = CURATED.zai.map((model) => buildZaiModelDefinition({ id: model.id }));
+type ZaiOnboardParams = { endpoint?: string; modelId?: string };
 
 function resolveZaiPresetBaseUrl(cfg: EasyConfig, endpoint?: string): string {
   const existingProvider = cfg.models?.providers?.zai;
@@ -12,29 +14,31 @@ function resolveZaiPresetBaseUrl(cfg: EasyConfig, endpoint?: string): string {
   return endpoint ? resolveZaiBaseUrl(endpoint) : existingBaseUrl || resolveZaiBaseUrl();
 }
 
-function applyZaiPreset(
-  cfg: EasyConfig,
-  params?: { endpoint?: string; modelId?: string },
-  primaryModelRef?: string,
-): EasyConfig {
-  const modelId = params?.modelId?.trim() || ZAI_DEFAULT_MODEL_ID;
-  const modelRef = `zai/${modelId}`;
-  return applyProviderConfigWithModelCatalogPreset(cfg, {
+/** The model onboarding picks: the one endpoint detection verified, else the catalogue's recommended row. */
+function zaiOnboardModelRef(params?: ZaiOnboardParams): string | undefined {
+  const modelId = params?.modelId?.trim();
+  return modelId ? `zai/${modelId}` : zaiDefaultModelRef();
+}
+
+// The connection only, never a copy of a catalogue row: an inline config row
+// wins resolution over the catalogue and would freeze its price and window
+// against every refresh (the boot routing check drops such copies).
+export function applyZaiProviderConfig(cfg: EasyConfig, params?: ZaiOnboardParams): EasyConfig {
+  const modelRef = zaiOnboardModelRef(params);
+  return applyProviderConfigWithDefaultModels(cfg, {
+    agentModels: modelRef
+      ? withAgentModelAliases(cfg.agents?.defaults?.models, [{ modelRef, alias: "GLM" }])
+      : { ...cfg.agents?.defaults?.models },
     providerId: "zai",
     api: "openai-completions",
     baseUrl: resolveZaiPresetBaseUrl(cfg, params?.endpoint),
-    catalogModels: ZAI_DEFAULT_MODELS,
-    aliases: [{ modelRef, alias: "GLM" }],
-    primaryModelRef,
+    defaultModels: [],
   });
 }
 
-export function applyZaiProviderConfig(cfg: EasyConfig, params?: { endpoint?: string; modelId?: string }): EasyConfig {
-  return applyZaiPreset(cfg, params);
-}
-
-export function applyZaiConfig(cfg: EasyConfig, params?: { endpoint?: string; modelId?: string }): EasyConfig {
-  const modelId = params?.modelId?.trim() || ZAI_DEFAULT_MODEL_ID;
-  const modelRef = modelId === ZAI_DEFAULT_MODEL_ID ? ZAI_DEFAULT_MODEL_REF : `zai/${modelId}`;
-  return applyZaiPreset(cfg, params, modelRef);
+/** The connection, plus the chosen Z.AI model as the agent default. */
+export function applyZaiConfig(cfg: EasyConfig, params?: ZaiOnboardParams): EasyConfig {
+  const next = applyZaiProviderConfig(cfg, params);
+  const modelRef = zaiOnboardModelRef(params);
+  return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

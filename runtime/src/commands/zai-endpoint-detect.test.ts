@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { detectZaiEndpoint } from "./zai-endpoint-detect.js";
 
-// Detection probes with Z.AI's recommended catalogue row, read by role.
+// Detection probes with Z.AI's recommended catalogue row first, then each other
+// current row in catalogue order. Both are read by role.
 const ZAI_DEFAULT_MODEL_ID = realCatalogue.recommended("zai").id;
+const ZAI_OTHER_MODEL_ID = realCatalogue.where(
+  "a dispatchable zai row that is not the recommended one",
+  (row) => row.provider === "zai" && row.api !== undefined && row.id !== ZAI_DEFAULT_MODEL_ID,
+).id;
 
 type FetchResponse = { status: number; body?: unknown };
 
@@ -43,7 +48,7 @@ describe("detectZaiEndpoint", () => {
             status: 404,
             body: { error: { message: "not found" } },
           },
-          "https://api.z.ai/api/paas/v4/chat/completions::glm-5": {
+          [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: {
             status: 404,
             body: { error: { message: "not found" } },
           },
@@ -58,11 +63,11 @@ describe("detectZaiEndpoint", () => {
           [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
             status: 404,
           },
-          "https://api.z.ai/api/paas/v4/chat/completions::glm-5": { status: 404 },
+          [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: { status: 404 },
           [`https://open.bigmodel.cn/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
             status: 404,
           },
-          "https://open.bigmodel.cn/api/paas/v4/chat/completions::glm-5": { status: 404 },
+          [`https://open.bigmodel.cn/api/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: { status: 404 },
           [`https://api.z.ai/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
             status: 200,
           },
@@ -76,13 +81,9 @@ describe("detectZaiEndpoint", () => {
             status: 404,
             body: { error: { message: `${ZAI_DEFAULT_MODEL_ID} unavailable` } },
           },
-          "https://api.z.ai/api/coding/paas/v4/chat/completions::glm-5": {
-            status: 404,
-            body: { error: { message: "glm-5 unavailable" } },
-          },
-          "https://api.z.ai/api/coding/paas/v4/chat/completions::glm-4.7": { status: 200 },
+          [`https://api.z.ai/api/coding/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: { status: 200 },
         },
-        expected: { endpoint: "coding-global", modelId: "glm-4.7" },
+        expected: { endpoint: "coding-global", modelId: ZAI_OTHER_MODEL_ID },
       },
       {
         endpoint: "coding-cn",
@@ -100,32 +101,30 @@ describe("detectZaiEndpoint", () => {
             status: 404,
             body: { error: { message: `${ZAI_DEFAULT_MODEL_ID} unavailable` } },
           },
-          "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::glm-5": {
+          [`https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: {
             status: 200,
           },
         },
-        expected: { endpoint: "coding-cn", modelId: "glm-5" },
+        expected: { endpoint: "coding-cn", modelId: ZAI_OTHER_MODEL_ID },
       },
       {
         responses: {
           [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
             status: 401,
           },
-          "https://api.z.ai/api/paas/v4/chat/completions::glm-5": { status: 401 },
+          [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: { status: 401 },
           [`https://open.bigmodel.cn/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
             status: 401,
           },
-          "https://open.bigmodel.cn/api/paas/v4/chat/completions::glm-5": { status: 401 },
+          [`https://open.bigmodel.cn/api/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: { status: 401 },
           [`https://api.z.ai/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
             status: 401,
           },
-          "https://api.z.ai/api/coding/paas/v4/chat/completions::glm-5": { status: 401 },
-          "https://api.z.ai/api/coding/paas/v4/chat/completions::glm-4.7": { status: 401 },
+          [`https://api.z.ai/api/coding/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: { status: 401 },
           [`https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
             status: 401,
           },
-          "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::glm-5": { status: 401 },
-          "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::glm-4.7": { status: 401 },
+          [`https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::${ZAI_OTHER_MODEL_ID}`]: { status: 401 },
         },
         expected: null,
       },

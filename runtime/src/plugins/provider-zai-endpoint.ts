@@ -1,3 +1,4 @@
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import { fetchWithTimeout } from "../utils/fetch-timeout.js";
 import {
   ZAI_CN_BASE_URL,
@@ -98,114 +99,41 @@ export async function detectZaiEndpoint(params: {
     return null;
   }
 
-  // The catalogue's recommended Z.AI row, read now. With none there is
-  // nothing to probe for, so detection answers nothing.
-  const ZAI_DEFAULT_MODEL_ID = zaiDefaultModelId();
-  if (!ZAI_DEFAULT_MODEL_ID) {
+  // What to probe with, read from the catalogue now: the recommended Z.AI row
+  // first, then every other current row in catalogue order, so a key or plan
+  // that lacks the recommended model still finds one it has. With no rows there
+  // is nothing to probe for, so detection answers nothing.
+  const recommended = zaiDefaultModelId();
+  const modelIds = [
+    ...(recommended ? [recommended] : []),
+    ...curatedRowsForProvider("zai")
+      .filter((row) => row.api !== undefined && row.id !== recommended)
+      .map((row) => row.id),
+  ];
+  if (modelIds.length === 0) {
     return null;
   }
 
   const timeoutMs = params.timeoutMs ?? 5_000;
-  const probeCandidates = (() => {
-    const generalDefault = [
-      {
-        endpoint: "global" as const,
-        baseUrl: ZAI_GLOBAL_BASE_URL,
-        modelId: ZAI_DEFAULT_MODEL_ID,
-        note: `Verified ${ZAI_DEFAULT_MODEL_ID} on global endpoint.`,
-      },
-      {
-        endpoint: "cn" as const,
-        baseUrl: ZAI_CN_BASE_URL,
-        modelId: ZAI_DEFAULT_MODEL_ID,
-        note: `Verified ${ZAI_DEFAULT_MODEL_ID} on cn endpoint.`,
-      },
-    ];
-    const generalFallback = [
-      {
-        endpoint: "global" as const,
-        baseUrl: ZAI_GLOBAL_BASE_URL,
-        modelId: "glm-5",
-        note: `Global endpoint verified, but this key does not expose ${ZAI_DEFAULT_MODEL_ID}. Defaulting to GLM-5.`,
-      },
-      {
-        endpoint: "cn" as const,
-        baseUrl: ZAI_CN_BASE_URL,
-        modelId: "glm-5",
-        note: `CN endpoint verified, but this key does not expose ${ZAI_DEFAULT_MODEL_ID}. Defaulting to GLM-5.`,
-      },
-    ];
-    const codingDefault = [
-      {
-        endpoint: "coding-global" as const,
-        baseUrl: ZAI_CODING_GLOBAL_BASE_URL,
-        modelId: ZAI_DEFAULT_MODEL_ID,
-        note: `Verified ${ZAI_DEFAULT_MODEL_ID} on coding-global endpoint.`,
-      },
-      {
-        endpoint: "coding-cn" as const,
-        baseUrl: ZAI_CODING_CN_BASE_URL,
-        modelId: ZAI_DEFAULT_MODEL_ID,
-        note: `Verified ${ZAI_DEFAULT_MODEL_ID} on coding-cn endpoint.`,
-      },
-    ];
-    const codingGlm5Fallback = [
-      {
-        endpoint: "coding-global" as const,
-        baseUrl: ZAI_CODING_GLOBAL_BASE_URL,
-        modelId: "glm-5",
-        note: `Coding Plan endpoint verified, but this key/plan does not expose ${ZAI_DEFAULT_MODEL_ID} there. Defaulting to GLM-5.`,
-      },
-      {
-        endpoint: "coding-cn" as const,
-        baseUrl: ZAI_CODING_CN_BASE_URL,
-        modelId: "glm-5",
-        note: `Coding Plan CN endpoint verified, but this key/plan does not expose ${ZAI_DEFAULT_MODEL_ID} there. Defaulting to GLM-5.`,
-      },
-    ];
-    const codingLegacyFallback = [
-      {
-        endpoint: "coding-global" as const,
-        baseUrl: ZAI_CODING_GLOBAL_BASE_URL,
-        modelId: "glm-4.7",
-        note: "Coding Plan endpoint verified, but this key/plan exposes neither the current default nor GLM-5. Defaulting to GLM-4.7.",
-      },
-      {
-        endpoint: "coding-cn" as const,
-        baseUrl: ZAI_CODING_CN_BASE_URL,
-        modelId: "glm-4.7",
-        note: "Coding Plan CN endpoint verified, but this key/plan exposes neither the current default nor GLM-5. Defaulting to GLM-4.7.",
-      },
-    ];
-
-    const general = [
-      ...generalDefault.filter((candidate) => candidate.endpoint === "global"),
-      ...generalFallback.filter((candidate) => candidate.endpoint === "global"),
-      ...generalDefault.filter((candidate) => candidate.endpoint === "cn"),
-      ...generalFallback.filter((candidate) => candidate.endpoint === "cn"),
-    ];
-    const coding = [
-      ...codingDefault.filter((candidate) => candidate.endpoint === "coding-global"),
-      ...codingGlm5Fallback.filter((candidate) => candidate.endpoint === "coding-global"),
-      ...codingLegacyFallback.filter((candidate) => candidate.endpoint === "coding-global"),
-      ...codingDefault.filter((candidate) => candidate.endpoint === "coding-cn"),
-      ...codingGlm5Fallback.filter((candidate) => candidate.endpoint === "coding-cn"),
-      ...codingLegacyFallback.filter((candidate) => candidate.endpoint === "coding-cn"),
-    ];
-
-    switch (params.endpoint) {
-      case "global":
-        return general.filter((candidate) => candidate.endpoint === "global");
-      case "cn":
-        return general.filter((candidate) => candidate.endpoint === "cn");
-      case "coding-global":
-        return coding.filter((candidate) => candidate.endpoint === "coding-global");
-      case "coding-cn":
-        return coding.filter((candidate) => candidate.endpoint === "coding-cn");
-      default:
-        return [...general, ...coding];
-    }
-  })();
+  const endpoints: Array<{ endpoint: ZaiEndpointId; baseUrl: string; label: string }> = [
+    { endpoint: "global", baseUrl: ZAI_GLOBAL_BASE_URL, label: "Global endpoint" },
+    { endpoint: "cn", baseUrl: ZAI_CN_BASE_URL, label: "CN endpoint" },
+    { endpoint: "coding-global", baseUrl: ZAI_CODING_GLOBAL_BASE_URL, label: "Coding Plan endpoint" },
+    { endpoint: "coding-cn", baseUrl: ZAI_CODING_CN_BASE_URL, label: "Coding Plan CN endpoint" },
+  ];
+  const probeCandidates: ZaiDetectedEndpoint[] = endpoints
+    .filter((entry) => !params.endpoint || entry.endpoint === params.endpoint)
+    .flatMap((entry) =>
+      modelIds.map((modelId) => ({
+        endpoint: entry.endpoint,
+        baseUrl: entry.baseUrl,
+        modelId,
+        note:
+          modelId === modelIds[0]
+            ? `Verified ${modelId} on ${entry.endpoint} endpoint.`
+            : `${entry.label} verified, but this key or plan does not expose ${modelIds[0]} there. Defaulting to ${modelId}.`,
+      })),
+    );
 
   for (const candidate of probeCandidates) {
     const result = await probeZaiChatCompletions({

@@ -25,6 +25,11 @@ import {
 const OPENAI_DEFAULT_MODEL = realCatalogue.recommended("openai").ref;
 const XAI_DEFAULT_MODEL_ID = realCatalogue.recommended("xai").id;
 const ZAI_DEFAULT_MODEL_ID = realCatalogue.recommended("zai").id;
+// Detection falls back to each other current Z.AI row in catalogue order.
+const ZAI_OTHER_MODEL_ID = realCatalogue.where(
+  "a dispatchable zai row that is not the recommended one",
+  (row) => row.provider === "zai" && row.api !== undefined && row.id !== ZAI_DEFAULT_MODEL_ID,
+).id;
 
 type OnboardEnv = {
   configPath: string;
@@ -351,12 +356,11 @@ describe("onboard (non-interactive): provider auth", () => {
     );
   });
 
-  it("supports Z.AI CN coding endpoint auth choice", async () => {
+  it("supports Z.AI CN coding endpoint auth choice, falling back to a row the plan exposes", async () => {
     await withZaiProbeFetch(
       {
         [`${ZAI_CODING_CN_BASE_URL}/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: 404,
-        [`${ZAI_CODING_CN_BASE_URL}/chat/completions::glm-5`]: 404,
-        [`${ZAI_CODING_CN_BASE_URL}/chat/completions::glm-4.7`]: 200,
+        [`${ZAI_CODING_CN_BASE_URL}/chat/completions::${ZAI_OTHER_MODEL_ID}`]: 200,
       },
       async (fetchMock) =>
         await withOnboardEnv("easy-onboard-zai-cn-", async (env) => {
@@ -366,7 +370,7 @@ describe("onboard (non-interactive): provider auth", () => {
           });
 
           expect(cfg.models?.providers?.zai?.baseUrl).toBe(ZAI_CODING_CN_BASE_URL);
-          expect(cfg.agents?.defaults?.model?.primary).toBe("zai/glm-4.7");
+          expect(cfg.agents?.defaults?.model?.primary).toBe(`zai/${ZAI_OTHER_MODEL_ID}`);
           expect(fetchMock).toHaveBeenCalled();
         }),
     );

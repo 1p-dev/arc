@@ -137,11 +137,12 @@ describe("isModernModelRef coverage ledger", () => {
   // Claude row, and the catalogue now answers for it. google and
   // google-gemini-cli lost theirs the same day: a "gemini-3" prefix is an id
   // rule the catalogue answers without. xai lost its hook too: its "grok-3",
-  // "grok-4" and "grok-code-fast" prefixes answered false for Grok Build.
+  // "grok-4" and "grok-code-fast" prefixes answered false for Grok Build. zai's
+  // "glm-5" and "glm-4.7" prefixes were an id rule the catalogue answers without.
   //
   // Pinning the set makes a change a visible edit. openai and openai-codex are
   // absent on purpose: the agency-agent plugin owns their hook.
-  const PROVIDERS_WITH_MODERN_HOOK = ["zai"];
+  const PROVIDERS_WITH_MODERN_HOOK: string[] = [];
 
   it("matches the bundled providers that implement the hook", () => {
     const actual = providerContractRegistry

@@ -3,8 +3,6 @@ import {
   type ProviderAuthContext,
   type ProviderAuthMethod,
   type ProviderAuthMethodNonInteractiveContext,
-  type ProviderResolveDynamicModelContext,
-  type ProviderRuntimeModel,
 } from "easy/plugin-sdk/plugin-entry";
 import {
   applyAuthProfileConfig,
@@ -16,50 +14,19 @@ import {
   upsertAuthProfileVaultBacked,
   validateApiKeyInput,
 } from "easy/plugin-sdk/provider-auth-api-key";
-import { DEFAULT_CONTEXT_TOKENS, normalizeModelCompat } from "easy/plugin-sdk/provider-models";
 import { createZaiToolStreamWrapper } from "easy/plugin-sdk/provider-stream";
 import { fetchZaiUsage, resolveLegacyPiAgentAccessToken } from "easy/plugin-sdk/provider-usage";
 import { detectZaiEndpoint, type ZaiEndpointId } from "./detect.js";
 import { zaiMediaUnderstandingProvider } from "./media-understanding-provider.js";
-import { applyZaiConfig, applyZaiProviderConfig, ZAI_DEFAULT_MODEL_REF } from "./onboard.js";
+import { zaiDefaultModelRef } from "./model-definitions.js";
+import { applyZaiConfig, applyZaiProviderConfig } from "./onboard.js";
 
 const PROVIDER_ID = "zai";
-const GLM5_MODEL_ID = "glm-5";
-const GLM5_TEMPLATE_MODEL_ID = "glm-4.7";
 const PROFILE_ID = "zai:default";
 
-function resolveGlm5ForwardCompatModel(ctx: ProviderResolveDynamicModelContext): ProviderRuntimeModel | undefined {
-  const trimmedModelId = ctx.modelId.trim();
-  const lower = trimmedModelId.toLowerCase();
-  if (lower !== GLM5_MODEL_ID && !lower.startsWith(`${GLM5_MODEL_ID}-`)) {
-    return undefined;
-  }
-
-  const template = ctx.modelRegistry.find(PROVIDER_ID, GLM5_TEMPLATE_MODEL_ID) as ProviderRuntimeModel | null;
-  if (template) {
-    return normalizeModelCompat({
-      ...template,
-      id: trimmedModelId,
-      name: trimmedModelId,
-      reasoning: true,
-    } as ProviderRuntimeModel);
-  }
-
-  return normalizeModelCompat({
-    id: trimmedModelId,
-    name: trimmedModelId,
-    api: "openai-completions",
-    provider: PROVIDER_ID,
-    reasoning: true,
-    input: ["text"],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: DEFAULT_CONTEXT_TOKENS,
-    maxTokens: DEFAULT_CONTEXT_TOKENS,
-  } as ProviderRuntimeModel);
-}
-
-function resolveZaiDefaultModel(modelIdOverride?: string): string {
-  return modelIdOverride ? `zai/${modelIdOverride}` : ZAI_DEFAULT_MODEL_REF;
+/** The model an auth run defaults to: the one endpoint detection verified, else the catalogue's recommended row. */
+function resolveZaiDefaultModel(modelIdOverride?: string): string | undefined {
+  return modelIdOverride ? `zai/${modelIdOverride}` : zaiDefaultModelRef();
 }
 
 async function promptForZaiEndpoint(ctx: ProviderAuthContext): Promise<ZaiEndpointId> {
@@ -89,7 +56,7 @@ async function runZaiApiKeyAuth(
 ): Promise<{
   profiles: Array<{ profileId: string; credential: ReturnType<typeof buildApiKeyCredential> }>;
   configPatch: ReturnType<typeof applyZaiProviderConfig>;
-  defaultModel: string;
+  defaultModel?: string;
   notes?: string[];
 }> {
   let capturedSecretInput: SecretInput | undefined;
@@ -123,6 +90,7 @@ async function runZaiApiKeyAuth(
   const detected = await detectZaiEndpoint({ apiKey, ...(endpoint ? { endpoint } : {}) });
   const modelIdOverride = detected?.modelId;
   const nextEndpoint = detected?.endpoint ?? endpoint ?? (await promptForZaiEndpoint(ctx));
+  const defaultModel = resolveZaiDefaultModel(modelIdOverride);
   return {
     profiles: [
       {
@@ -139,7 +107,7 @@ async function runZaiApiKeyAuth(
       ...(nextEndpoint ? { endpoint: nextEndpoint } : {}),
       ...(modelIdOverride ? { modelId: modelIdOverride } : {}),
     }),
-    defaultModel: resolveZaiDefaultModel(modelIdOverride),
+    ...(defaultModel ? { defaultModel } : {}),
     ...(detected?.note ? { notes: [detected.note] } : {}),
   };
 }
@@ -258,7 +226,6 @@ export default definePluginEntry({
           endpoint: "cn",
         }),
       ],
-      resolveDynamicModel: (ctx) => resolveGlm5ForwardCompatModel(ctx),
       prepareExtraParams: (ctx) => {
         if (ctx.extraParams?.tool_stream !== undefined) {
           return ctx.extraParams;
@@ -270,15 +237,6 @@ export default definePluginEntry({
       },
       wrapStreamFn: (ctx) => createZaiToolStreamWrapper(ctx.streamFn, ctx.extraParams?.tool_stream !== false),
       isBinaryThinking: () => true,
-      isModernModelRef: ({ modelId }) => {
-        const lower = modelId.trim().toLowerCase();
-        return (
-          lower.startsWith("glm-5") ||
-          lower.startsWith("glm-4.7") ||
-          lower.startsWith("glm-4.7-flash") ||
-          lower.startsWith("glm-4.7-flashx")
-        );
-      },
       resolveUsageAuth: async (ctx) => {
         const apiKey = ctx.resolveApiKeyFromConfigAndStore({
           providerIds: [PROVIDER_ID, "z-ai"],
