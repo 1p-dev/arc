@@ -431,7 +431,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
           </>
         )}
       </div>
-      <div className="text-foreground pb-3 text-base">
+      <div className="text-foreground pb-3 text-[15px] [&_.prose]:text-[15px]">
         {/* The tint is the only visual difference from a normal assistant
             reply -- it marks the words as a teammate's, not this agent's. */}
         <div className="group/message-copy relative mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5">
