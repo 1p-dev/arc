@@ -111,9 +111,52 @@ export function clearFlowdownCompileDispatches(jobId: string): FlowdownCompileDi
 }
 
 /**
+ * Whether the task a compiler stage was reserved for has finished for good, so
+ * the stage can never accept another build (#763).
+ *
+ * The reservation outlives its task: nothing releases it when the task
+ * completes, because the single-compiler rule holds for the whole seal. A done
+ * task cannot be retried and a missing one cannot be claimed, so no worker can
+ * ever bring such a stage back; only a re-seal can open a fresh one. Every
+ * other status is still a live lane: `failed` and `dropped` come back through
+ * task_retry, and `cancelled` through job_resume.
+ *
+ * Compiler stages only. A planner stage's `done` is the success the compiler
+ * stage is dispatched on, and a complex compile needs it to stay reserved.
+ */
+export function isFinishedFlowdownCompilerTask(task: { status: string } | null | undefined): boolean {
+  return !task || task.status === "done";
+}
+
+/**
+ * Clear the compiler stage when its task has finished (see
+ * {@link isFinishedFlowdownCompilerTask}), and return what was cleared so the
+ * caller can retire what held it. A re-seal of a live run refreshes the stages
+ * that are still in flight; a finished one has nothing in flight to keep, and
+ * refreshing it carried a dead reservation onto the new seal, which refused
+ * every fresh worker and every build after it (#763).
+ */
+export function clearFinishedFlowdownCompilerDispatch(jobId: string): FlowdownCompileDispatch[] {
+  const dispatch = getFlowdownCompileDispatch(jobId, "compiler");
+  if (!dispatch) {
+    return [];
+  }
+  const task = getDb()
+    .prepare("SELECT status FROM tasks WHERE id = ? AND jobId = ?")
+    .get(...sqlParams(dispatch.taskId, jobId)) as { status: string } | undefined;
+  if (!isFinishedFlowdownCompilerTask(task)) {
+    return [];
+  }
+  releaseFlowdownCompileDispatch(jobId, "compiler", dispatch.taskId);
+  return [dispatch];
+}
+
+/**
  * Rebind an in-flight compile lane after the operator has re-sealed the source.
  * The task and worker session stay intact, while clearing planHash unlocks the
  * coordinator-owned plan for the amended decision before acceptance resumes.
+ * Call {@link clearFinishedFlowdownCompilerDispatch} first: a finished stage is
+ * not in flight.
  */
 export function refreshFlowdownCompileDispatches(jobId: string, sourceHash: string): void {
   getDb()
