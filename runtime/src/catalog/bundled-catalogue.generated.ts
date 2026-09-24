@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 139,
+  "revision": 140,
   "news": null,
   "newsHistory": [
     {
@@ -43,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "a4ebddf9fafd81e051c082016e14b6c84f7952669bdc00b1cd6347e69de68ed0",
-      "url": "openai.a4ebddf9fafd81e0.json"
+      "sha256": "6186d61171da004a7e30290abc9661b629d1086471d9d35ddaada7448ced213f",
+      "url": "openai.6186d61171da004a.json"
     },
     {
       "id": "openai-codex",
@@ -857,27 +857,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tagline": "Low-latency transcription, live or from a file"
       },
       {
-        "id": "gpt-4o-transcribe",
-        "name": "GPT-4o Transcribe",
+        "id": "gpt-transcribe",
+        "name": "GPT Transcribe",
         "realtime": true,
         "price": {
-          "audioInput": 2.5,
-          "textOutput": 10
+          "perMinute": 0.0045
         },
-        "releasedAt": "2025-03-20",
-        "tagline": "Most accurate GPT-4o transcription"
-      },
-      {
-        "id": "whisper-1",
-        "name": "Whisper",
-        "realtime": true,
-        "price": {
-          "perMinute": 0.006
-        },
-        "tagline": "The original Whisper model"
+        "releasedAt": "2026-07-28",
+        "tagline": "OpenAI's most accurate transcription, live or from a file"
       }
     ],
-    "superseded": {},
+    "superseded": {
+      "gpt-4o-transcribe": "gpt-transcribe",
+      "whisper-1": "gpt-transcribe"
+    },
     "removed": [],
     "disabled": []
   },

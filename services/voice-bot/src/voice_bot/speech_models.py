@@ -18,7 +18,7 @@ ELEVENLABS_REPLY_TTS = "eleven_flash_v2_5"
 # which gpt-live-transcribe does not support, so a realtime row without server
 # VAD stays out of this set; anything else falls back to OPENAI_STT.
 OPENAI_STT = "gpt-4o-mini-transcribe"
-OPENAI_STT_SERVER_VAD = frozenset({"gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"})
+OPENAI_STT_SERVER_VAD = frozenset({"gpt-4o-mini-transcribe", "gpt-transcribe"})
 
 # OpenAI's unified speech-to-speech path: the conversation model, and the
 # model that transcribes the caller's side of it.

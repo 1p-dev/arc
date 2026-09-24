@@ -35,8 +35,10 @@ class OpenAISpeechModelTests(unittest.TestCase):
     """The OpenAI services take their model ids from speech_models."""
 
     def test_stt_keeps_a_server_vad_model_and_replaces_any_other(self):
-        kept = build_stt_service(openai_session(stt_model="gpt-4o-transcribe"), app_config())
-        self.assertEqual(kept._settings.model, "gpt-4o-transcribe")
+        # A server-VAD model that is not the default, so keeping it is visible.
+        other = sorted(speech_models.OPENAI_STT_SERVER_VAD - {speech_models.OPENAI_STT})[0]
+        kept = build_stt_service(openai_session(stt_model=other), app_config())
+        self.assertEqual(kept._settings.model, other)
         replaced = build_stt_service(openai_session(stt_model="gpt-live-transcribe"), app_config())
         self.assertEqual(replaced._settings.model, speech_models.OPENAI_STT)
 
