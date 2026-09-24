@@ -142,32 +142,22 @@ describe("resolvePluginProviders", () => {
     expect(allow).not.toContain("workspace-provider");
   });
 
-  it("scopes bundled provider compat expansion to the requested plugin ids", () => {
-    resolvePluginProviders({
-      config: {
-        plugins: {
-          allow: ["openrouter"],
-        },
-      },
-      bundledProviderAllowlistCompat: true,
-      onlyPluginIds: ["moonshot"],
-    });
+  // #824: the scope is the loader's view, not part of the compat config. A
+  // config built from the scoped ids alone was a separate plugin generation per
+  // scope, so the same plugin registered again for every scope it appeared in.
+  it("builds one compat config for every scope and hands the scope to the loader", () => {
+    const config = { plugins: { allow: ["openrouter"] } };
+    resolvePluginProviders({ config, bundledProviderAllowlistCompat: true, onlyPluginIds: ["moonshot"] });
+    resolvePluginProviders({ config, bundledProviderAllowlistCompat: true, onlyPluginIds: ["google", "kilocode"] });
+    resolvePluginProviders({ config, bundledProviderAllowlistCompat: true });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        onlyPluginIds: ["moonshot"],
-        config: expect.objectContaining({
-          plugins: expect.objectContaining({
-            allow: expect.arrayContaining(["openrouter", "moonshot"]),
-          }),
-        }),
-      }),
+    const calls = loadEasyPluginsMock.mock.calls.map((args) => args[0]);
+    expect(calls.map((call) => call.onlyPluginIds)).toEqual([["moonshot"], ["google", "kilocode"], undefined]);
+    expect(calls[0].config.plugins.allow).toEqual(
+      expect.arrayContaining(["openrouter", "google", "kilocode", "moonshot"]),
     );
-
-    const call = loadEasyPluginsMock.mock.calls.at(-1)?.[0];
-    const allow = call?.config?.plugins?.allow;
-    expect(allow).not.toContain("google");
-    expect(allow).not.toContain("kilocode");
+    expect(calls[1].config).toEqual(calls[0].config);
+    expect(calls[2].config).toEqual(calls[0].config);
   });
 
   it("maps provider ids to owning plugin ids via manifests", () => {

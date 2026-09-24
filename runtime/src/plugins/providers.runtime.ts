@@ -19,13 +19,19 @@ export function resolvePluginProviders(params: {
   cache?: boolean;
 }): ProviderPlugin[] {
   const env = params.env ?? process.env;
+  // The compat config names EVERY bundled provider plugin, whatever the scope,
+  // and the scope is applied by the loader as a view (#824). A config built
+  // from the scoped ids alone was a different plugin generation for every
+  // distinct scope, so a plugin registered once per scope it appeared in: the
+  // per-provider runtime hooks, a scoped catalogue build and the full list
+  // each built their own. One config means one generation, and a scoped call
+  // registers only the scoped plugins that generation has not registered yet.
   const bundledProviderCompatPluginIds =
     params.bundledProviderAllowlistCompat || params.bundledProviderVitestCompat
       ? resolveBundledProviderCompatPluginIds({
           config: params.config,
           workspaceDir: params.workspaceDir,
           env,
-          onlyPluginIds: params.onlyPluginIds,
         })
       : [];
   const maybeAllowlistCompat = params.bundledProviderAllowlistCompat
