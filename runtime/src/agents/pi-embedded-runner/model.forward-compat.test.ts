@@ -23,26 +23,28 @@ const ANTHROPIC_SONNET_TEMPLATE = buildForwardCompatTemplate({
 });
 
 // The dynamic-hook control case. It used zai/glm-5 until GLM-5 left the
-// catalogue on 2026-09-24: zai's suppress hook now drops every uncurated id
-// before the hook runs, so the control needs a provider nothing suppresses.
-const COPILOT_FORWARD_COMPAT_CASE = {
-  provider: "github-copilot",
-  id: "gpt-5.4",
+// catalogue on 2026-09-24, then github-copilot until Copilot joined the
+// catalogue the same day: a curated provider's suppress hook drops every
+// uncurated id before the hook runs, so the control is a fixture provider no
+// catalogue names.
+const DYNAMIC_FORWARD_COMPAT_CASE = {
+  provider: "easy-fixture-dynamic",
+  id: "easy-fixture-dynamic-next",
   expectedModel: {
-    provider: "github-copilot",
-    id: "gpt-5.4",
+    provider: "easy-fixture-dynamic",
+    id: "easy-fixture-dynamic-next",
     api: "openai-responses",
   },
   registryEntries: [
     {
-      provider: "github-copilot",
-      modelId: "gpt-5.2-codex",
+      provider: "easy-fixture-dynamic",
+      modelId: "easy-fixture-dynamic-template",
       model: buildForwardCompatTemplate({
-        id: "gpt-5.2-codex",
-        name: "GPT-5.2 Codex",
-        provider: "github-copilot",
+        id: "easy-fixture-dynamic-template",
+        name: "Fixture template",
+        provider: "easy-fixture-dynamic",
         api: "openai-responses",
-        baseUrl: "https://api.githubcopilot.com",
+        baseUrl: "https://fixture.example.com/v1",
         input: ["text", "image"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         maxTokens: 128000,
@@ -53,7 +55,7 @@ const COPILOT_FORWARD_COMPAT_CASE = {
 
 function createRuntimeHooks() {
   return createProviderRuntimeTestMock({
-    handledDynamicProviders: ["anthropic", "github-copilot", "openai-codex"],
+    handledDynamicProviders: ["anthropic", "easy-fixture-dynamic", "openai-codex"],
   });
 }
 
@@ -99,13 +101,13 @@ function expectNoSiblingSynthesis(params: { modelId: string; templateId: string;
   ).toBeUndefined();
 }
 
-function runCopilotForwardCompatFallback() {
+function runDynamicForwardCompatFallback() {
   const result = resolveModelWithRegistry({
-    provider: COPILOT_FORWARD_COMPAT_CASE.provider,
-    modelId: COPILOT_FORWARD_COMPAT_CASE.id,
+    provider: DYNAMIC_FORWARD_COMPAT_CASE.provider,
+    modelId: DYNAMIC_FORWARD_COMPAT_CASE.id,
     agentDir: "/tmp/agent",
     modelRegistry: createRegistry(
-      COPILOT_FORWARD_COMPAT_CASE.registryEntries.map((entry) => ({
+      DYNAMIC_FORWARD_COMPAT_CASE.registryEntries.map((entry) => ({
         provider: entry.provider,
         modelId: entry.modelId,
         model: entry.model,
@@ -115,7 +117,7 @@ function runCopilotForwardCompatFallback() {
   });
   expectResolvedForwardCompatFallbackWithRegistryResult({
     result,
-    expectedModel: COPILOT_FORWARD_COMPAT_CASE.expectedModel,
+    expectedModel: DYNAMIC_FORWARD_COMPAT_CASE.expectedModel,
   });
 }
 
@@ -140,5 +142,5 @@ describe("resolveModel forward-compat tail", () => {
   // that proves it: a provider whose dynamic-model hook handles the id still
   // resolves one. Without it, a future change could delete dynamic resolution
   // entirely and both assertions above would still pass.
-  it("still resolves a forward-compat model through the provider hook", runCopilotForwardCompatFallback);
+  it("still resolves a forward-compat model through the provider hook", runDynamicForwardCompatFallback);
 });

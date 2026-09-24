@@ -100,39 +100,32 @@ function buildDynamicModel(
         maxTokens: capabilities?.maxTokens ?? DEFAULT_MAX_TOKENS,
       };
     }
-    case "github-copilot": {
-      const existing = params.modelRegistry.find("github-copilot", lower);
+    // A provider no catalogue names, so no suppression hook drops its ids
+    // before this hook runs: the forward-compat control. (It was github-copilot
+    // until Copilot joined the catalogue on 2026-09-24 and lost its catch-all.)
+    case "easy-fixture-dynamic": {
+      const existing = params.modelRegistry.find("easy-fixture-dynamic", lower);
       if (existing) {
         return undefined;
       }
-      const template = findTemplate(params, "github-copilot", ["gpt-5.2-codex"]);
-      if (lower === "gpt-5.4" && template) {
-        return cloneTemplate(
-          template,
-          modelId,
-          {},
-          {
-            provider: "github-copilot",
-            api: "openai-responses",
-            reasoning: false,
-            input: ["text", "image"],
-            cost: OPENROUTER_FALLBACK_COST,
-            contextWindow: 128_000,
-            maxTokens: DEFAULT_MAX_TOKENS,
-          },
-        );
+      const template = findTemplate(params, "easy-fixture-dynamic", ["easy-fixture-dynamic-template"]);
+      if (!template) {
+        return undefined;
       }
-      return {
-        id: modelId,
-        name: modelId,
-        provider: "github-copilot",
-        api: "openai-responses",
-        reasoning: /^o[13](\b|$)/.test(lower),
-        input: ["text", "image"],
-        cost: OPENROUTER_FALLBACK_COST,
-        contextWindow: 128_000,
-        maxTokens: DEFAULT_MAX_TOKENS,
-      };
+      return cloneTemplate(
+        template,
+        modelId,
+        {},
+        {
+          provider: "easy-fixture-dynamic",
+          api: "openai-responses",
+          reasoning: false,
+          input: ["text", "image"],
+          cost: OPENROUTER_FALLBACK_COST,
+          contextWindow: 128_000,
+          maxTokens: DEFAULT_MAX_TOKENS,
+        },
+      );
     }
     case "openai-codex": {
       const template =
@@ -297,7 +290,14 @@ function buildDynamicModel(
 
 export function createProviderRuntimeTestMock(options: ProviderRuntimeTestMockOptions = {}) {
   const handledDynamicProviders = new Set(
-    options.handledDynamicProviders ?? ["openrouter", "github-copilot", "openai-codex", "openai", "anthropic", "zai"],
+    options.handledDynamicProviders ?? [
+      "openrouter",
+      "easy-fixture-dynamic",
+      "openai-codex",
+      "openai",
+      "anthropic",
+      "zai",
+    ],
   );
   const getOpenRouterModelCapabilities = options.getOpenRouterModelCapabilities ?? (() => undefined);
   const loadOpenRouterModelCapabilities = options.loadOpenRouterModelCapabilities ?? (async () => {});

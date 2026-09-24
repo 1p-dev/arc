@@ -53,8 +53,8 @@ export function supportsBuiltInXHighThinking(provider?: string | null, model?: s
   // either already curated, so the branch was unreachable, or a retired model
   // (5.1 through 5.4); only 5.5 and 5.6 are in use, on the API as well as the
   // subscription surfaces. github-copilot's two ids were a verbatim copy of the
-  // list its own extension carries, so its hook still answers for them through
-  // the plugin path and nothing there changes.
+  // list its own extension carried, and that list went too when github-copilot
+  // joined the catalogue (2026-09-24), so its rows answer here like any other.
   //
   // An uncurated model now gets no xhigh from core. Its provider may still
   // claim one through `supportsXHighThinking`, which is where a provider-owned

@@ -114,6 +114,21 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://chatgpt.com/backend-api",
     curated: true,
   },
+  // GitHub Copilot: a Copilot plan, connected by the plugin's GitHub device
+  // login, so no generic card. curated:true, registered by the generic curated
+  // gate on the device login's token profile or a GitHub token in the env.
+  // The plugin exchanges that token for a Copilot API token, which names the
+  // real host for each dispatch (prepareRuntimeAuth); this is the individual
+  // plan's default host, the one the plugin falls back to.
+  "github-copilot": {
+    id: "github-copilot",
+    displayName: "GitHub Copilot",
+    type: "github-copilot",
+    api: "openai-responses",
+    baseUrl: "https://api.individual.githubcopilot.com",
+    curated: true,
+    envVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
+  },
   google: {
     id: "google",
     displayName: "Google Gemini",

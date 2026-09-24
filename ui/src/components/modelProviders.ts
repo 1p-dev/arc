@@ -61,6 +61,7 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // Zen (`opencode`, per token) serve the same model ids on one key.
   { id: "opencode-go", label: "OpenCode Go", providers: ["opencode-go"] },
   { id: "opencode", label: "OpenCode Zen", providers: ["opencode"] },
+  { id: "github-copilot", label: "GitHub Copilot", providers: ["github-copilot"] },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -156,6 +157,8 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //     catalogue cost zero);
 //   - opencode-go is the OpenCode Go subscription (per-model usage limits,
 //     catalogue cost zero; per token is opencode, OpenCode Zen);
+//   - github-copilot is a GitHub Copilot plan (monthly AI Credits, catalogue
+//     cost zero; usage past the allowance is billed per token);
 //   - anthropic / xai are subscriptions when connected via OAuth
 //     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
 // Routing should STRONGLY prefer subscription-served models -- the same model
@@ -172,6 +175,7 @@ const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set([
   "minimax-portal",
   "qianfan-token-plan",
   "opencode-go",
+  "github-copilot",
 ]);
 const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 

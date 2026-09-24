@@ -18,6 +18,8 @@
 //     catalogue cost zero);
 //   - opencode-go is the OpenCode Go subscription (per-model usage limits,
 //     catalogue cost zero; per token is opencode, OpenCode Zen);
+//   - github-copilot is a GitHub Copilot plan (monthly AI Credits, catalogue
+//     cost zero; usage past the allowance is billed per token);
 //   - anthropic / xai are subscriptions when connected via OAuth (Claude
 //     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
 //   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
@@ -47,6 +49,7 @@ const ALWAYS_SUBSCRIPTION = new Set([
   "minimax-portal",
   "qianfan-token-plan",
   "opencode-go",
+  "github-copilot",
 ]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 

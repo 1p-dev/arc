@@ -205,6 +205,14 @@ describe("provider discovery contract", () => {
     listProfilesForProviderMock.mockReset();
   });
 
+  // The catalog's models are the catalogue's github-copilot rows, whatever
+  // host the token names.
+  function githubCopilotCatalogueModels() {
+    const rows = curatedRowsForProvider("github-copilot");
+    expect(rows.length).toBeGreaterThan(0);
+    return rows.map((row) => expect.objectContaining({ id: row.id }));
+  }
+
   it("keeps GitHub Copilot catalog disabled without env tokens or profiles", async () => {
     await expect(runCatalog({ provider: githubCopilotProvider })).resolves.toBeNull();
   });
@@ -219,7 +227,7 @@ describe("provider discovery contract", () => {
     ).resolves.toEqual({
       provider: {
         baseUrl: "https://api.individual.githubcopilot.com",
-        models: [],
+        models: githubCopilotCatalogueModels(),
       },
     });
   });
@@ -242,7 +250,7 @@ describe("provider discovery contract", () => {
     ).resolves.toEqual({
       provider: {
         baseUrl: "https://copilot-proxy.example.com",
-        models: [],
+        models: githubCopilotCatalogueModels(),
       },
     });
     expect(resolveCopilotApiTokenMock).toHaveBeenCalledWith({

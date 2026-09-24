@@ -254,7 +254,8 @@ describe("provider auth contract", () => {
             },
           },
         ],
-        defaultModel: "github-copilot/gpt-4o",
+        // The catalogue's recommended github-copilot row, not an id in code.
+        defaultModel: realCatalogue.recommended("github-copilot").ref,
       });
     } finally {
       if (previousIsTTYDescriptor) {

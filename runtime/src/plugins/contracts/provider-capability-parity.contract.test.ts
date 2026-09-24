@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { supportsXHighThinking } from "../../auto-reply/thinking.js";
-import { supportsBuiltInXHighThinking } from "../../auto-reply/thinking.shared.js";
 import { providerContractRegistry } from "./registry.js";
 
 /**
@@ -30,23 +30,6 @@ function readSource(relativePath: string): string {
   return fs.readFileSync(path.join(runtimePackageRoot, relativePath), "utf8");
 }
 
-/**
- * Pulls a `const NAME = [...] as const` string-array literal out of a source
- * file. Reading the source rather than importing is deliberate: the list is
- * module-private, and exporting it purely to be testable would widen a
- * fork-patched surface for no runtime benefit. It also means a NEW id added to
- * the list is picked up automatically, which a hard-coded probe set in this
- * file could never do.
- */
-function readStringArrayConst(relativePath: string, constName: string): string[] {
-  const source = readSource(relativePath);
-  const match = new RegExp(`const\\s+${constName}[^=]*=\\s*\\[([^\\]]*)\\]`).exec(source);
-  if (!match) {
-    throw new Error(`${constName} not found in ${relativePath}; the guard cannot pass vacuously`);
-  }
-  return [...match[1].matchAll(/["']([^"']+)["']/g)].map((entry) => entry[1]);
-}
-
 function findContractProvider(providerId: string) {
   const entry = providerContractRegistry.find((candidate) => candidate.provider.id === providerId);
   if (!entry) {
@@ -66,7 +49,8 @@ describe("the catalogue answers xhigh; nobody hardcodes model ids", () => {
    * curated, so the branch could never run, or a retired model: only 5.5 and
    * 5.6 are in use, on the OpenAI API as well as the subscription surfaces.
    * github-copilot's two ids were a verbatim copy of the list its own extension
-   * carries, so its hook still answers through the plugin path.
+   * carried; that list went too when github-copilot joined the catalogue
+   * (2026-09-24), so its rows answer like every other provider's.
    *
    * This is the guard that keeps them gone. A baseline of known-dead entries
    * would only have let them rot in place.
@@ -110,19 +94,17 @@ describe("the catalogue answers xhigh; nobody hardcodes model ids", () => {
     }
   });
 
-  it("leaves github-copilot's uncurated ids to its own extension hook", () => {
-    // Core no longer carries a copy. The extension is the single owner, and
-    // this is what makes removing core's duplicate behaviour-neutral.
-    const extensionIds = readStringArrayConst("extensions/github-copilot/index.ts", "COPILOT_XHIGH_MODEL_IDS");
-    expect(extensionIds.length).toBeGreaterThan(0);
-    const hook = findContractProvider("github-copilot").supportsXHighThinking;
-    expect(typeof hook).toBe("function");
-    for (const modelId of extensionIds) {
-      expect({
-        modelId,
-        viaHook: hook?.({ provider: "github-copilot", modelId }),
-        viaCore: supportsBuiltInXHighThinking("github-copilot", modelId),
-      }).toEqual({ modelId, viaHook: true, viaCore: false });
+  it("answers github-copilot from its catalogue rows, with no hook of its own", () => {
+    // Its extension's id list went when github-copilot joined the catalogue, so
+    // each row's own effort levels are the whole answer.
+    expect(findContractProvider("github-copilot").supportsXHighThinking).toBeUndefined();
+    const rows = realCatalogue.all().filter((model) => model.provider === "github-copilot");
+    expect(rows.length).toBeGreaterThan(0);
+    for (const model of rows) {
+      expect({ modelId: model.id, xhigh: supportsXHighThinking(model.provider, model.id) }).toEqual({
+        modelId: model.id,
+        xhigh: model.row.effort?.levels.includes("xhigh") ?? false,
+      });
     }
   });
 });

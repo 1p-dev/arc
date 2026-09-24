@@ -2,12 +2,12 @@ import { ensureAuthProfileStore, listProfilesForProvider } from "easy/plugin-sdk
 import { definePluginEntry, type ProviderAuthContext } from "easy/plugin-sdk/plugin-entry";
 import { coerceSecretRef } from "easy/plugin-sdk/provider-auth";
 import { githubCopilotLoginCommand } from "easy/plugin-sdk/provider-auth-login";
-import { PROVIDER_ID, resolveCopilotForwardCompatModel } from "./models.js";
+import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "easy/plugin-sdk/provider-models";
+import { applyCopilotCompletionsCompat, PROVIDER_ID } from "./models.js";
 import { DEFAULT_COPILOT_API_BASE_URL, resolveCopilotApiToken } from "./token.js";
 import { fetchCopilotUsage } from "./usage.js";
 
 const COPILOT_ENV_VARS = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
-const COPILOT_XHIGH_MODEL_IDS = ["gpt-5.2", "gpt-5.2-codex"] as const;
 
 function resolveFirstGithubToken(params: { agentDir?: string; env: NodeJS.ProcessEnv }): {
   githubToken: string;
@@ -71,6 +71,7 @@ async function runGitHubCopilotAuth(ctx: ProviderAuthContext) {
     return { profiles: [] };
   }
 
+  const defaultModel = curatedDefaultModelRef(PROVIDER_ID);
   return {
     profiles: [
       {
@@ -78,7 +79,7 @@ async function runGitHubCopilotAuth(ctx: ProviderAuthContext) {
         credential,
       },
     ],
-    defaultModel: "github-copilot/gpt-4o",
+    ...(defaultModel ? { defaultModel } : {}),
   };
 }
 
@@ -131,19 +132,20 @@ export default definePluginEntry({
               baseUrl = DEFAULT_COPILOT_API_BASE_URL;
             }
           }
+          // The models are the catalogue's github-copilot rows. An id the
+          // catalogue does not name does not resolve: there is no stand-in.
           return {
             provider: {
               baseUrl,
-              models: [],
+              models: curatedModelDefinitionsForProvider(PROVIDER_ID),
             },
           };
         },
       },
-      resolveDynamicModel: (ctx) => resolveCopilotForwardCompatModel(ctx),
+      normalizeResolvedModel: ({ model }) => applyCopilotCompletionsCompat(model),
       capabilities: {
         dropThinkingBlockModelHints: ["claude"],
       },
-      supportsXHighThinking: ({ modelId }) => COPILOT_XHIGH_MODEL_IDS.includes(modelId.trim().toLowerCase() as never),
       prepareRuntimeAuth: async (ctx) => {
         const token = await resolveCopilotApiToken({
           githubToken: ctx.apiKey,

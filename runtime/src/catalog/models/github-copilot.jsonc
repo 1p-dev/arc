@@ -1,0 +1,376 @@
+// GitHub Copilot (a Copilot plan, connected by GitHub device login). The extension exchanges the GitHub token for a
+// Copilot API token, and that token names the API host (the default is https://api.individual.githubcopilot.com).
+// Read 2026-09-24 from GitHub's own public pages, with no Copilot account (operator ruling, 2026-09-24: "from github,
+// we dont have copilot ourselves"), so nothing here comes from the API's own model list:
+//   models:       https://docs.github.com/en/copilot/reference/ai-models/supported-models (release status, the
+//                 1M-context and configurable-reasoning table, the retirement history with suggested alternatives)
+//   rates:        https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing (per 1M tokens)
+//   billing:      https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing
+//   task guide:   https://docs.github.com/en/copilot/reference/ai-models/model-comparison
+//   CLI releases: https://github.com/github/copilot-cli/blob/main/changelog.md (the only GitHub page that writes model
+//                 ids, as in "Add support for the kimi-k3 model")
+//
+// Ids: where the changelog writes a row's id, the row says so. Every other id follows the changelog's own spelling
+// (lowercase, hyphens, dotted versions: claude-opus-4.7, claude-sonnet-4.6, gpt-5.4-mini, gemini-3.6-flash, grok-4.5)
+// and its comment marks it "unconfirmed, no Copilot account to verify".
+//
+// Billing: "Copilot usage is measured in AI credits. All Copilot plans include a monthly allowance of AI credits"
+// (billing page), and "When usage exceeds the included allowances for any Copilot plan, additional usage is billed in
+// GitHub AI Credits at the per-token rates shown in the pricing tables" (rates page; 1 AI credit = $0.01). So the rows
+// cost 0 on the plan and the account note says what happens past the allowance (ruling, 2026-09-24). Each row's
+// description gives GitHub's per-token rate, since that is what an interaction draws from the allowance. Premium
+// requests survive only on annual Pro and Pro+ plans that kept request-based billing.
+//
+// Limits, the same on every row and conservative, since GitHub states neither for the API:
+//   contextWindow 128000. GitHub describes a default context tier and a 1M tier chosen in VS Code and Copilot CLI only
+//     (models page; the changelog puts the default at "~200K"), and prices a "Default" tier up to 272K input tokens for
+//     GPT-6 and 200K for Grok (rates page). None of that says what the API serves with no tier chosen, so the figure
+//     sits below every default tier GitHub describes, and is the one the extension gave any Copilot model it had no
+//     data for. Unconfirmed, no Copilot account to verify.
+//   maxTokens 8192. No GitHub page gives an output cap. This is the output figure the extension always gave a
+//     Copilot model it had no data for. It covers thinking as well as the answer, so a long answer at high effort can
+//     stop short; one read of the API's model list would give the real caps. Unconfirmed, no Copilot account to
+//     verify.
+//
+// Wire: GitHub documents no API. Each family runs on the endpoint the provider path used for it until now (pi-ai's
+// bundled Copilot registry: Claude on Anthropic Messages, except Fable on Chat Completions; GPT on Responses; the
+// other vendors on Chat Completions). Unconfirmed, no Copilot account to verify. On Chat Completions the extension
+// sends no `store`, no developer role and no reasoning_effort, as that registry did for this host, so those rows
+// think at the endpoint's default. Claude and GPT rows take effort: GitHub's Copilot CLI sends Anthropic effort levels
+// up to max ("Add the max reasoning effort level for Anthropic models", CLI 1.0.60), and the GPT rows offer low,
+// medium and high only, the levels every Copilot client has offered. Defaults follow the platform's starting-effort
+// floor (high), not GitHub's advice to start at regular reasoning; a higher level draws more credits.
+//
+// Model facts (tokeniser family, capability grades, release date, token usage, adaptive thinking) are the same models'
+// facts, with their evidence in anthropic.jsonc, openai.jsonc, google.jsonc, xai.jsonc and moonshot.jsonc.
+//
+// Not rows here:
+// - Claude Haiku 4.5: the provider path ran it on Copilot's Anthropic endpoint with eager tool-input streaming off,
+//   and the catalogue has no field to say so, so every tool call would send a field that path never sent.
+// - MAI-Code-1.1-Flash has no id on any GitHub page, and Claude Opus 4.8 fast mode is a preview. The older
+//   generations are superseded below.
+{
+  "provider": "github-copilot",
+  "account": {
+    "billingNote": "Usage draws your Copilot plan's GitHub AI Credits allowance; past it, GitHub bills each request per token at its published rates.",
+  },
+  "models": [
+    // Models page: GA, 1M context and configurable reasoning. Rates: $2 in, $0.20 cached, $2.50 cache write, $10 out.
+    // Task guide: "General-purpose coding and agent tasks". Recommended: the Claude generation Copilot has served
+    // longest of the current rows (VS Code v1.124, in Auto model selection), at the same rate as GPT-6 Sol, whose
+    // model card GitHub still lists as "Coming soon". Id claude-sonnet-5: unconfirmed, no Copilot account to verify.
+    {
+      "id": "claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is on by default; off is an explicit opt-out.",
+      },
+      "compat": { "anthropicAdaptiveThinking": true },
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "average",
+      "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
+      "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
+    },
+    // Models page: GA, 1M context and configurable reasoning; it is GitHub's suggested alternative for every retired
+    // Opus. Rates: $4 in, $0.20 cached, $5 cache write, $20 out. Task guide: "Long-running agentic coding and knowledge
+    // work". Id claude-opus-5.5: unconfirmed, no Copilot account to verify.
+    {
+      "id": "claude-opus-5.5",
+      "name": "Claude Opus 5.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off.",
+      },
+      "compat": { "anthropicAdaptiveThinking": true },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "Flagship Claude for long-running agentic work, on your Copilot plan",
+      "description": "Claude Opus 5.5 on GitHub Copilot: Anthropic's latest Opus, built for long-running agentic coding and knowledge work, with adaptive thinking always on. Draws your plan's AI credits at $4/$20 per 1M tokens in/out, below the older Opus models' $5/$25.",
+    },
+    // Models page: GA, 1M context and configurable reasoning. Fable is outside GitHub's data retention agreement:
+    // Anthropic retains prompts and outputs by default, and Business and Enterprise must enable it. Rates: $10 in,
+    // $0.25 cached, $12.50 cache write, $50 out. Id claude-fable-5.1: stated ("Adding support for claude-fable-5.1",
+    // CLI 1.0.83).
+    {
+      "id": "claude-fable-5.1",
+      "name": "Claude Fable 5.1",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; its effort setting is not wired on this endpoint yet.",
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-01",
+      "tokenUsage": "high",
+      "tagline": "Anthropic's top tier, at 2.5x Opus 5.5's rate",
+      "description": "Claude Fable 5.1 on GitHub Copilot: Anthropic's most capable model, for substantial long-running coding and research. Anthropic retains its prompts and outputs by default, unlike the other Claude models on Copilot. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, so route it at work that earns it.",
+    },
+    // Base and LTS page (https://docs.github.com/en/copilot/concepts/models/fallback-and-lts-models): "On March 18,
+    // 2026, GitHub designated GPT-5.3-Codex as the base model" (the default when no other model is enabled) "and as
+    // the LTS model", supported for one year from that date; both apply to Business and Enterprise only. Models
+    // page: GA, 1M context and configurable reasoning; it is GitHub's suggested alternative for the retired GPT-5.1
+    // and Codex models. Rates: $1.75 in, $0.175 cached, $14 out, with no long-context tier. Task guide: "Agentic
+    // software development". Id gpt-5.3-codex: unconfirmed, no Copilot account to verify (the changelog writes
+    // gpt-5.1-codex this way). GitHub gives no release date, so the row has none.
+    {
+      "id": "gpt-5.3-codex",
+      "name": "GPT-5.3-Codex",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
+      "tokenUsage": "average",
+      "tagline": "Copilot's base and long-term-support model",
+      "description": "GPT-5.3-Codex on GitHub Copilot: OpenAI's agentic coding model, which GitHub made its base and long-term-support model for Business and Enterprise on 18 March 2026, supported for a year from then. Draws your plan's AI credits at $1.75/$14 per 1M tokens in/out.",
+    },
+    // Models page: GA, 1M context and configurable reasoning. Rates (up to 272K input): $10 in, $1 cached, $12.50
+    // cache write, $50 out; above 272K $20/$75. Task guide: "Long-horizon, autonomous coding and agentic tasks". Id
+    // gpt-6-astra: unconfirmed, no Copilot account to verify.
+    {
+      "id": "gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
+      "releasedAt": "2026-09-03",
+      "tokenUsage": "high",
+      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's rate",
+      "description": "GPT-6 Astra on GitHub Copilot: OpenAI's frontier GPT-6 model for the hardest long-horizon coding and agentic work. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, five times GPT-6 Sol, so route it at work that earns it.",
+    },
+    // Models page: GA, 1M context and configurable reasoning. Rates (up to 272K input): $2 in, $0.20 cached, $2.50
+    // cache write, $10 out; above 272K $4/$15. Task guide: "Interactive and agentic coding". Id gpt-6-sol: unconfirmed,
+    // no Copilot account to verify.
+    {
+      "id": "gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "Workhorse GPT-6 for coding, on your Copilot plan",
+      "description": "GPT-6 Sol on GitHub Copilot: OpenAI's workhorse GPT-6 for interactive and agentic coding, with careful multistep validation. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, below every GPT-5 generation model on Copilot.",
+    },
+    // Models page: GA, 1M context and configurable reasoning. Rates (up to 272K input): $0.10 in, $0.01 cached, $0.125
+    // cache write, $0.50 out; above 272K $0.20/$0.75. Task guide: "Fast help with simple or repetitive tasks". Id
+    // gpt-6-luna: unconfirmed, no Copilot account to verify.
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "The cheapest model on Copilot, for quick high-volume work",
+      "description": "GPT-6 Luna on GitHub Copilot: OpenAI's most efficient GPT-6, for quick, focused tasks. Draws your plan's AI credits at $0.10/$0.50 per 1M tokens in/out, the lowest rate on Copilot.",
+    },
+    // Models page: GA; GitHub's suggested alternative for every retired Gemini. Not in the configurable-reasoning
+    // table. Rates: $0.75 in, $0.075 cached, $3.75 out, a promotional rate through 31 December 2026. Task guide: "Fast
+    // help with simple or repetitive tasks". Id gemini-3.8-flash: unconfirmed, no Copilot account to verify.
+    {
+      "id": "gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "google",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet.",
+      },
+      "releasedAt": "2026-09-02",
+      "tokenUsage": "average",
+      "tagline": "Google's newest Flash, on your Copilot plan",
+      "description": "Gemini 3.8 Flash on GitHub Copilot: Google's newest Flash generation, for fast answers and long-horizon agents. Draws your plan's AI credits at $0.75/$3.75 per 1M tokens in/out, a promotional rate through 31 December 2026.",
+    },
+    // Models page: GA. Not in the configurable-reasoning table. Rates (up to 200K input): $2 in, $0.50 cached, $6 out;
+    // above 200K $4/$12. Task guide: "Agentic coding and complex, multistep workflows". Id grok-4.7: unconfirmed, no
+    // Copilot account to verify.
+    {
+      "id": "grok-4.7",
+      "name": "Grok 4.7",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "xai",
+      "capabilities": { "agentic": "native", "tool-use": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet.",
+      },
+      "releasedAt": "2026-09-21",
+      "tokenUsage": "average",
+      "tagline": "xAI's frontier Grok, on your Copilot plan",
+      "description": "Grok 4.7 on GitHub Copilot: xAI's most capable model for agentic coding and complex multistep work. Draws your plan's AI credits at $2/$6 per 1M tokens in/out, doubling above 200K input tokens.",
+    },
+    // Models page: GA, 1M context and configurable reasoning; an open-weight model, which Business and Enterprise must
+    // enable. Rates: $3 in, $0.30 cached, $15 out. Task guide: "Agentic coding and long-context work". Id kimi-k3:
+    // stated ("Add support for the kimi-k3 model", CLI 1.0.79).
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; its effort setting is not wired on this endpoint yet.",
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's open flagship, on your Copilot plan",
+      "description": "Kimi K3 on GitHub Copilot: Moonshot AI's open-weight flagship for multi-step agent work across large codebases, always thinking. Draws your plan's AI credits at $3/$15 per 1M tokens in/out.",
+    },
+  ],
+  // Keys: the ids the provider offered until now (the extension's old default list and pi-ai's bundled Copilot
+  // registry) and the models GitHub still serves that are not rows here, so pins on them move. Each goes to GitHub's
+  // suggested alternative from the models page's retirement history where there is one (one step on to the row that
+  // replaces that alternative here), otherwise to the same-tier row. The price step is GitHub's own rates, since each
+  // interaction draws credits at them.
+  "superseded": {
+    // Opus: Opus 5, 4.8 and 4.7 at $5/$25 -> Opus 5.5 at $4/$20. GitHub retires 4.7 on 2026-10-02, and retired 4.6
+    // and 4.5 on 2026-09-01, each to Opus 5.
+    "claude-opus-5": "claude-opus-5.5",
+    "claude-opus-4.8": "claude-opus-5.5",
+    "claude-opus-4.7": "claude-opus-5.5",
+    "claude-opus-4.6": "claude-opus-5.5",
+    "claude-opus-4.5": "claude-opus-5.5",
+    // Sonnet: GitHub retired 4.6 and 4.5 on 2026-09-01 to Sonnet 5 (4.6 stays on annual Pro and Pro+ plans), and
+    // Sonnet 4 on 2026-05-01 to 4.6. Sonnet 4.6 and 4 at $3/$15 -> Sonnet 5 at $2/$10.
+    "claude-sonnet-4.6": "claude-sonnet-5",
+    "claude-sonnet-4.5": "claude-sonnet-5",
+    "claude-sonnet-4": "claude-sonnet-5",
+    // Fable 5 -> 5.1: the same $10/$50, cache reads $1.00 -> $0.25.
+    "claude-fable-5": "claude-fable-5.1",
+    // GPT-5 generation -> GPT-6 Sol at $2/$10: GPT-5.4 $2.50/$15, GPT-5.5 $5/$30, GPT-5.6 Sol $4/$20 and Terra $2/$12.
+    // GitHub retired GPT-5.2 (2026-06-05), GPT-4.1 (2026-06-01), GPT-5 (2026-02-17) and o3 (2025-10-23) to GPT-5.5.
+    // GPT-4o and o1 are gone from the picker with no alternative named (GPT-4o is now a background utility model),
+    // so they go the way of GPT-4.1 and o3.
+    "gpt-5.6-sol": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.5": "gpt-6-sol",
+    "gpt-5.4": "gpt-6-sol",
+    "gpt-5.2": "gpt-6-sol",
+    "gpt-5": "gpt-6-sol",
+    "gpt-4.1": "gpt-6-sol",
+    "gpt-4o": "gpt-6-sol",
+    "o3": "gpt-6-sol",
+    "o1": "gpt-6-sol",
+    // GitHub retired GPT-5.2-Codex (2026-06-05), GPT-5.1 (2026-04-15), the GPT-5.1-Codex models (2026-04-01) and
+    // GPT-5-Codex (2026-02-17) to GPT-5.3-Codex.
+    "gpt-5.2-codex": "gpt-5.3-codex",
+    "gpt-5.1": "gpt-5.3-codex",
+    "gpt-5.1-codex": "gpt-5.3-codex",
+    "gpt-5.1-codex-max": "gpt-5.3-codex",
+    "gpt-5.1-codex-mini": "gpt-5.3-codex",
+    "gpt-5-codex": "gpt-5.3-codex",
+    // Small tier -> GPT-6 Luna at $0.10/$0.50: GPT-5.6 Luna $0.20/$1.20, GPT-5.4 mini $0.75/$4.50, GPT-5.4 nano
+    // $0.20/$1.25, GPT-5 mini $0.25/$2. GitHub retired o4-mini, o3-mini and o1-mini to GPT-5 mini (2025-10-23); GPT-4.1
+    // mini and nano, from the extension's old list, have no alternative named and take the same tier.
+    "gpt-5.6-luna": "gpt-6-luna",
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.4-nano": "gpt-6-luna",
+    "gpt-5-mini": "gpt-6-luna",
+    "o4-mini": "gpt-6-luna",
+    "o3-mini": "gpt-6-luna",
+    "o1-mini": "gpt-6-luna",
+    "gpt-4.1-mini": "gpt-6-luna",
+    "gpt-4.1-nano": "gpt-6-luna",
+    // Gemini: GitHub retires 3.5 and 3.6 Flash on 2026-10-02 to 3.8 Flash, and retired 2.5 Pro and 3 Pro to 3.8 Flash,
+    // 3 Flash and 3.1 Pro to 3.6 Flash. 3.7 Flash is at 3.8's $0.75/$3.75; 3.5 Flash is $1.50/$9.
+    "gemini-3.7-flash": "gemini-3.8-flash",
+    "gemini-3.6-flash": "gemini-3.8-flash",
+    "gemini-3.5-flash": "gemini-3.8-flash",
+    "gemini-3.1-pro-preview": "gemini-3.8-flash",
+    "gemini-3-pro-preview": "gemini-3.8-flash",
+    "gemini-3-flash-preview": "gemini-3.8-flash",
+    "gemini-2.5-pro": "gemini-3.8-flash",
+    // Grok 4.6 and 4.5 -> 4.7: the same $2/$6.
+    "grok-4.6": "grok-4.7",
+    "grok-4.5": "grok-4.7",
+    // GitHub retires Kimi K2.7 Code on 2026-10-02 to Kimi K3, a step up from $0.95/$4 to $3/$15.
+    "kimi-k2.7-code": "kimi-k3",
+  },
+  "removed": [],
+  "disabled": [],
+}

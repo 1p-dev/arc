@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import {
   installModelsConfigTestHooks,
@@ -21,11 +22,14 @@ describe("models-config", () => {
 
         const raw = await fs.readFile(path.join(agentDir, "models.json"), "utf8");
         const parsed = JSON.parse(raw) as {
-          providers: Record<string, { baseUrl?: string; models?: unknown[] }>;
+          providers: Record<string, { baseUrl?: string; models?: Array<{ id: string }> }>;
         };
 
         expect(parsed.providers["github-copilot"]?.baseUrl).toBe("https://api.copilot.example");
-        expect(parsed.providers["github-copilot"]?.models?.length ?? 0).toBe(0);
+        // The models are the catalogue's github-copilot rows.
+        const rowIds = curatedRowsForProvider("github-copilot").map((row) => row.id);
+        expect(rowIds.length).toBeGreaterThan(0);
+        expect(parsed.providers["github-copilot"]?.models?.map((model) => model.id)).toEqual(rowIds);
       });
     });
   });
