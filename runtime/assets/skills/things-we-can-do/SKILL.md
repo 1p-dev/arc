@@ -49,7 +49,7 @@ A handful of skills exist to *route* a class of request to the right place. Wort
 - **`flow-router`** -- route Flowdown work to authoring, compile, run, trigger setup, provider approval, or debugging.
 - **`creative-path`** -- scan the primitives for a smarter composition before creating a job, flow, agent, skill, trigger, or multi-step plan.
 - **`agent-router`** -- any request to make a new agent.
-- **`hyperframes-router`** -- anything video / animation / motion.
+- **`media-production-router`** -- anything image, video, animation or audio.
 - **`google-workspace`** -- anything in Gmail, Calendar, Drive, Docs, Sheets, etc.
 - **`pdf`** -- create, read, edit, OCR, fill, validate or visually review PDFs.
 - **`presentations`** -- create, redesign, edit, render or validate PowerPoint and slide decks.
@@ -145,13 +145,9 @@ For each capability: example operator phrasings, then a few keywords to drop int
 ### Make videos, animations, motion graphics
 
 - **Make a video, social ad, promo, animated explainer.**
-  Keywords: *html video composition, render to video, hyperframes*
-- **Turn a website or URL into a video.**
-  Keywords: *capture website as video, url to promo*
-- **Add captions, voiceover (TTS), or audio-reactive effects to a video.**
-  Keywords: *captions, voiceover, audio-reactive*
-- **Write or fix an animation tween / timeline / easing.**
-  Keywords: *GSAP, timeline, easing, stagger*
+  Keywords: *make video, render mp4, motion graphics*
+- **Give a video its own soundtrack, beat-synced visuals or a voiceover.**
+  Keywords: *soundtrack, music, voiceover*
 
 ### Write, edit, present
 
