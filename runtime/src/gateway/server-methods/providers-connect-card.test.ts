@@ -61,6 +61,22 @@ useFixtureCatalogue();
 const plan = fixtureModel("plan-default").provider;
 const notes = fixtureModel("notes-default").provider;
 const api = fixtureModel("api-flagship").provider;
+const linked = fixtureModel("links-default").provider;
+
+/** easy-fixture-l9's page links, as its catalogue file declares them (never the models endpoint). */
+const LINKED_PAGES = {
+  models: "https://docs.easy-fixture-l9.example/models",
+  pricing: "https://docs.easy-fixture-l9.example/pricing",
+  deprecations: "https://docs.easy-fixture-l9.example/deprecations",
+  changelog: "https://docs.easy-fixture-l9.example/changelog",
+  docs: "https://docs.easy-fixture-l9.example/api",
+  status: "https://status.easy-fixture-l9.example/",
+  keys: "https://console.easy-fixture-l9.example/keys",
+  terms: "https://easy-fixture-l9.example/terms/api",
+  dataUse: "https://docs.easy-fixture-l9.example/your-data",
+  subscriptionTerms: "https://easy-fixture-l9.example/terms/consumer",
+  subscriptionDataUse: "https://easy-fixture-l9.example/privacy/consumer",
+};
 
 const PLAN_BASE_URL = "https://plan.fixture.invalid/v1";
 const PLAN_SECOND_REGION = "https://plan-two.fixture.invalid/v1";
@@ -102,6 +118,25 @@ const FIXTURE_KNOWN: Record<string, KnownProvider> = {
       },
       docsUrl: "https://notes.fixture.invalid/docs",
       logo: "easy-fixture-l5.svg",
+    },
+  },
+  // Its card names a key page of its own; the catalogue's `links.keys` replaces it.
+  [linked]: {
+    id: linked,
+    displayName: "Fixture Links",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://links.fixture.invalid/v1",
+    curated: true,
+    card: {
+      auth: "api_key",
+      description: "The fixture's provider with page links",
+      keyPlaceholder: "fixture-links-...",
+      keyHelp: {
+        url: "https://links.fixture.invalid/old-keys",
+        linkText: "Create a fixture links key",
+        hint: "then paste it.",
+      },
     },
   },
 };
@@ -160,6 +195,20 @@ describe("what a connectable row adds for the connect card", () => {
     expect(connectCardFields(api)).toEqual({});
   });
 
+  it("carries the catalogue's page links, never its models endpoint, and takes the card's key link from them", () => {
+    const fields = connectCardFields(linked);
+    expect(fields.links).toEqual(LINKED_PAGES);
+    expect(fields.links).not.toHaveProperty("modelsEndpoint");
+    expect(fields.card?.keyHelp).toEqual({
+      url: LINKED_PAGES.keys,
+      linkText: "Create a fixture links key",
+      hint: "then paste it.",
+    });
+    // A provider whose file declares no links keeps its card's own key link, and carries none.
+    expect(connectCardFields(notes).card?.keyHelp.url).toBe("https://notes.fixture.invalid/keys");
+    expect(connectCardFields(notes)).not.toHaveProperty("links");
+  });
+
   it("is a copy, so a caller cannot change the registry", () => {
     const fields = connectCardFields(plan);
     if (fields.card?.endpoints) {
@@ -211,6 +260,8 @@ describe("providers.available, the connectable list", () => {
     });
     expect(byId.get(api)).not.toHaveProperty("card");
     expect(byId.get(api)).not.toHaveProperty("account");
+    expect(byId.get(api)).not.toHaveProperty("links");
+    expect(byId.get(linked)).toMatchObject({ links: LINKED_PAGES, card: { keyHelp: { url: LINKED_PAGES.keys } } });
     expect(byId.get("custom")).not.toHaveProperty("card");
   });
 });
