@@ -3,8 +3,8 @@ import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
 import { normalizeProviderId, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
 import { fetchKimiCodeUsage } from "easy/plugin-sdk/provider-usage";
 import { isRecord } from "easy/plugin-sdk/text-runtime";
-import { applyKimiCodeConfig, KIMI_CODING_MODEL_REF } from "./onboard.js";
-import { buildKimiCodingProvider, KIMI_BASE_URL } from "./provider-catalog.js";
+import { applyKimiCodeConfig } from "./onboard.js";
+import { buildKimiCodingProvider, KIMI_BASE_URL, kimiCodingDefaultModelRef } from "./provider-catalog.js";
 
 const PLUGIN_ID = "kimi";
 const PROVIDER_ID = "kimi";
@@ -59,7 +59,7 @@ export default definePluginEntry({
           flagName: "--kimi-code-api-key",
           envVar: "KIMI_API_KEY",
           promptMessage: "Enter Kimi Code API key",
-          defaultModel: KIMI_CODING_MODEL_REF,
+          defaultModel: kimiCodingDefaultModelRef,
           expectedProviders: ["kimi", "kimi-code", "kimi-coding"],
           applyConfig: (cfg) => applyKimiCodeConfig(cfg),
           noteMessage: [

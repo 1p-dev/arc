@@ -1,36 +1,34 @@
-import { createDefaultModelPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
-import { buildKimiCodingProvider, KIMI_CODING_BASE_URL, KIMI_CODING_DEFAULT_MODEL_ID } from "./provider-catalog.js";
+import {
+  applyAgentDefaultModelPrimary,
+  applyProviderConfigWithDefaultModels,
+  withAgentModelAliases,
+  type EasyConfig,
+} from "easy/plugin-sdk/provider-onboard";
+import { KIMI_CODING_BASE_URL, kimiCodingDefaultModelRef } from "./provider-catalog.js";
 
-export const KIMI_MODEL_REF = `kimi/${KIMI_CODING_DEFAULT_MODEL_ID}`;
-export const KIMI_CODING_MODEL_REF = KIMI_MODEL_REF;
+// "Kimi Code", not "Kimi": the Kimi API (moonshot) extension labels its own
+// default "Kimi", and two config entries under one alias would resolve by order.
+const KIMI_CODING_ALIAS = "Kimi Code";
 
-function resolveKimiCodingDefaultModel() {
-  const models = buildKimiCodingProvider().models;
-  return models.find((model) => model.id === KIMI_CODING_DEFAULT_MODEL_ID) ?? models[0];
-}
-
-const kimiCodingPresetAppliers = createDefaultModelPresetAppliers({
-  primaryModelRef: KIMI_MODEL_REF,
-  resolveParams: (_cfg: EasyConfig) => {
-    const defaultModel = resolveKimiCodingDefaultModel();
-    if (!defaultModel) {
-      return null;
-    }
-    return {
-      providerId: "kimi",
-      api: "anthropic-messages",
-      baseUrl: KIMI_CODING_BASE_URL,
-      defaultModel,
-      defaultModelId: KIMI_CODING_DEFAULT_MODEL_ID,
-      aliases: [{ modelRef: KIMI_MODEL_REF, alias: "Kimi" }],
-    };
-  },
-});
-
+// The connection only, never a copy of a catalogue row: an inline config row
+// wins resolution over the catalogue and would freeze its price and window
+// against every refresh (the boot routing check drops such copies).
 export function applyKimiCodeProviderConfig(cfg: EasyConfig): EasyConfig {
-  return kimiCodingPresetAppliers.applyProviderConfig(cfg);
+  const modelRef = kimiCodingDefaultModelRef();
+  return applyProviderConfigWithDefaultModels(cfg, {
+    agentModels: modelRef
+      ? withAgentModelAliases(cfg.agents?.defaults?.models, [{ modelRef, alias: KIMI_CODING_ALIAS }])
+      : { ...cfg.agents?.defaults?.models },
+    providerId: "kimi",
+    api: "anthropic-messages",
+    baseUrl: KIMI_CODING_BASE_URL,
+    defaultModels: [],
+  });
 }
 
+/** The connection, plus the catalogue's recommended Kimi Code model as the agent default. */
 export function applyKimiCodeConfig(cfg: EasyConfig): EasyConfig {
-  return kimiCodingPresetAppliers.applyConfig(cfg);
+  const next = applyKimiCodeProviderConfig(cfg);
+  const modelRef = kimiCodingDefaultModelRef();
+  return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

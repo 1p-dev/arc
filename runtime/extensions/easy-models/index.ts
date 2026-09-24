@@ -245,9 +245,9 @@ export default definePluginEntry({
     });
 
     // Kimi Code subscription — curated like moonshot. The bundled kimi-coding
-    // extension owns dispatch (api.kimi.com/coding, Anthropic Messages); the
-    // legacy kimi-code / k2p5 aliases stay dispatchable for existing pins but
-    // are hidden from the picker (outside the curated kimi rows). Gated on the kimi
+    // extension owns dispatch (api.kimi.com/coding, Anthropic Messages). Its older
+    // names kimi-code and k2p5 are the kimi-for-coding row's otherIds, so a pin on
+    // either parses to that row before it reaches this hook. Gated on the kimi
     // credential so a box without a Kimi Code key never advertises the rows.
     (api as any).registerProvider({
       id: "easy-curated-kimi",

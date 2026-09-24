@@ -3,8 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { applyKimiCodeConfig } from "../../extensions/kimi-coding/onboard.js";
 import { applyMinimaxApiConfig, applyMinimaxApiProviderConfig } from "../../extensions/minimax/onboard.js";
 import { applyMistralConfig, applyMistralProviderConfig } from "../../extensions/mistral/onboard.js";
+import { applyMoonshotConfig } from "../../extensions/moonshot/onboard.js";
 import { applyOpencodeGoConfig, applyOpencodeGoProviderConfig } from "../../extensions/opencode-go/onboard.js";
 import { applyOpencodeZenConfig, applyOpencodeZenProviderConfig } from "../../extensions/opencode/onboard.js";
 import { applyOpenrouterConfig, applyOpenrouterProviderConfig } from "../../extensions/openrouter/onboard.js";
@@ -618,6 +620,19 @@ describe("provider alias defaults", () => {
       const cfg = testCase.applyConfig();
       expect(cfg.agents?.defaults?.models?.[testCase.modelRef]?.alias).toBe(testCase.alias);
     }
+  });
+});
+
+describe("Kimi API and Kimi Code onboarding", () => {
+  it("label their defaults apart, write the connection only, and default to each recommended row", () => {
+    const cfg = applyKimiCodeConfig(applyMoonshotConfig({}));
+    const moonshot = realCatalogue.recommended("moonshot").ref;
+    const kimiCode = realCatalogue.recommended("kimi").ref;
+    expect(cfg.agents?.defaults?.models?.[moonshot]?.alias).toBe("Kimi");
+    expect(cfg.agents?.defaults?.models?.[kimiCode]?.alias).toBe("Kimi Code");
+    expect(cfg.models?.providers?.moonshot?.models).toEqual([]);
+    expect(cfg.models?.providers?.kimi?.models).toEqual([]);
+    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(kimiCode);
   });
 });
 

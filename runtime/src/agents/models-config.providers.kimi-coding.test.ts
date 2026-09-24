@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { captureEnv } from "../test-utils/env.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 import { buildKimiCodingProvider } from "./models-config.providers.js";
@@ -29,15 +30,21 @@ describe("Kimi implicit provider (#22409)", () => {
     expect(provider.headers).toEqual({ "User-Agent": "claude-code/0.1.0" });
     expect(provider.models).toBeDefined();
     expect(provider.models.length).toBeGreaterThan(0);
-    // Curated rows lead (recommended flagship first); the legacy aliases stay
-    // dispatchable at the tail for existing pins.
-    expect(provider.models[0].id).toBe("kimi-for-coding");
-    const ids = provider.models.map((model) => model.id);
-    expect(ids).toEqual(expect.arrayContaining(["k3", "k3-256k", "kimi-for-coding-highspeed"]));
-    // k3[1m] is Claude Code environment syntax, not a served Kimi Code id, so it
-    // is no longer curated; the real 256k row is k3-256k.
-    expect(ids).not.toContain("k3[1m]");
-    expect(ids).toEqual(expect.arrayContaining(["kimi-code", "k2p5"]));
+    // The catalogue is Kimi Code's only model source: exactly its dispatchable
+    // rows, in catalogue order. Older names (kimi-code, k2p5) are a row's
+    // otherIds, never extra model entries.
+    const rows = realCatalogue
+      .all()
+      .filter((model) => model.provider === "kimi" && model.row.api !== undefined)
+      .map((model) => model.id);
+    expect(provider.models.map((model) => model.id)).toEqual(rows);
+    const spelled = realCatalogue.where(
+      "a kimi row with an other id",
+      (row) => row.provider === "kimi" && (row.otherIds?.length ?? 0) > 0,
+    );
+    for (const otherId of spelled.row.otherIds ?? []) {
+      expect(provider.models.map((model) => model.id)).not.toContain(otherId);
+    }
   });
 
   it("should not include Kimi when no API key is configured", async () => {
