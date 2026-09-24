@@ -54,12 +54,11 @@ import {
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  AccessRequestsPanel,
-  CapabilityAccessPanel,
   GrantHistoryPanel,
   PendingBadge,
   useAccessRequests,
   useTabNavigate,
+  VaultRequestsPanels,
 } from "@/components/settings/VaultAccessPanels";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useProject } from "@/contexts/ProjectContext";
@@ -121,10 +120,12 @@ const VAULT_ASSIST_DEFS = [
     },
     summary:
       "Requests holds secure-item sharing changes waiting for an operator, including cross-project shares, blocks " +
-      "and changes to operator-controlled items. Review the exact item, authenticated requester, recipient, scope " +
-      "and rights before approval. Unknown or inconsistent identities cannot be approved. Capabilities below the " +
-      "sharing rows are what an agent may do rather than what it may read, such as Process inspection; nobody " +
-      "holds one by default and each is granted, seen and revoked per agent and project here.",
+      "and changes to operator-controlled items. Each row names its item. Review the exact item, authenticated " +
+      "requester, recipient, scope and rights before approval. Unknown or inconsistent identities cannot be " +
+      "approved. Capabilities, in their own section below, are what an agent may do rather than what it may read, " +
+      "such as Process inspection; nobody holds one by default, each is approved through its own review, and each " +
+      "is granted, seen and revoked per agent and project here. A link to a request that is no longer pending says " +
+      "it was already approved, denied or expired.",
     skills: ["ui-vault"],
     prompts: [
       {
@@ -1020,15 +1021,7 @@ export function VaultSection({
               All projects
             </label>
           </div>
-          <AccessRequestsPanel
-            requests={access.requests}
-            isPending={access.isPending}
-            busyId={access.busyId}
-            onDecide={(requestId, decision) => access.decide(requestId, decision)}
-            showItemLink
-            highlightId={highlightRequestId}
-          />
-          <CapabilityAccessPanel />
+          <VaultRequestsPanels access={access} highlightId={highlightRequestId} allProjects={allProjects} />
         </TabsContent>
 
         <TabsContent value="activity" className="space-y-5">
