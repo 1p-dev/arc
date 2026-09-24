@@ -18,6 +18,7 @@ import {
   __testing,
   acquireSessionWriteLock,
   cleanStaleLockFiles,
+  isSessionWriteLockTimeoutError,
   resetSessionWriteLockStateForTest,
   resolveSessionLockMaxHoldFromTimeout,
 } from "./session-write-lock.js";
@@ -187,6 +188,75 @@ describe("acquireSessionWriteLock", () => {
       const lock = await acquireSessionWriteLock({ sessionFile, timeoutMs: 500, staleMs: 10_000 });
       await lock.release();
       await expect(fs.access(lockPath)).rejects.toThrow();
+    });
+  });
+
+  // #816, mai 2026-09-24: a shutdown created the session store's lock and
+  // exited before writing its owner into it. The resumed turn at the next boot
+  // waited its 10 s behind the empty file and was lost, because an ownerless
+  // lock only went stale by mtime after the store's 30 s.
+  it("takes a lock a dead writer left without an owner once it has watched it stay ownerless", async () => {
+    await withTempSessionLockFile(async ({ sessionFile, lockPath }) => {
+      await fs.writeFile(lockPath, "", "utf8");
+
+      const lock = await acquireSessionWriteLock({
+        sessionFile,
+        timeoutMs: 2_000,
+        staleMs: 30_000,
+        ownerlessStaleMs: 200,
+      });
+
+      const payload = JSON.parse(await fs.readFile(lockPath, "utf8")) as { pid: number };
+      expect(payload.pid).toBe(process.pid);
+      await lock.release();
+    });
+  });
+
+  it("never takes an ownerless lock this process is still creating", async () => {
+    await withTempSessionLockFile(async ({ root, sessionFile }) => {
+      const lockPath = path.join(await fs.realpath(root), "sessions.json.lock");
+      await fs.writeFile(lockPath, "", "utf8");
+      __testing.creatingLocks.set(lockPath, true);
+      try {
+        await expect(
+          acquireSessionWriteLock({ sessionFile, timeoutMs: 600, staleMs: 30_000, ownerlessStaleMs: 50 }),
+        ).rejects.toThrow(/session file locked/);
+        await expect(fs.access(lockPath)).resolves.toBeUndefined();
+      } finally {
+        __testing.creatingLocks.delete(lockPath);
+      }
+    });
+  });
+
+  it("removes a lock it created but had not yet written its owner into when the process exits", async () => {
+    await withTempSessionLockFile(async ({ root }) => {
+      const lockPath = path.join(await fs.realpath(root), "sessions.json.lock");
+      await fs.writeFile(lockPath, "", "utf8");
+      __testing.creatingLocks.set(lockPath, true);
+
+      __testing.releaseAllLocksSync();
+
+      await expect(fs.access(lockPath)).rejects.toThrow();
+      expect(__testing.creatingLocks.has(lockPath)).toBe(false);
+    });
+  });
+
+  it("waits for an ownerless lock well inside the session store's 10 s acquire timeout", () => {
+    // Longer than that, and a waiter gives up before it may take the lock.
+    expect(__testing.defaultOwnerlessStaleMs).toBeLessThan(10_000);
+  });
+
+  it("recognises its timeout, also when a caller re-wraps it", async () => {
+    await withTempSessionLockFile(async ({ sessionFile }) => {
+      const lock = await acquireSessionWriteLock({ sessionFile, timeoutMs: 500 });
+      const error = await acquireSessionWriteLock({ sessionFile, timeoutMs: 50, allowReentrant: false }).catch(
+        (caught: unknown) => caught,
+      );
+      await lock.release();
+
+      expect(isSessionWriteLockTimeoutError(error)).toBe(true);
+      expect(isSessionWriteLockTimeoutError(new Error(`agent turn failed: ${(error as Error).message}`))).toBe(true);
+      expect(isSessionWriteLockTimeoutError(new Error("gateway stopped before run start"))).toBe(false);
     });
   });
 

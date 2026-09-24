@@ -624,6 +624,55 @@ describe("session input delivery service", () => {
     expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
   });
 
+  // #816: the resumed turn after a restart failed on a session lock the old
+  // process left behind, and its consume-on-claim receipt dropped it for good.
+  it("re-queues an at-most-once input once, delayed, when its turn cannot take a session lock", async () => {
+    const runTurn = vi.fn(async (_item: { idempotencyKey: string }) => {
+      throw new Error("session file locked (timeout 10000ms): unknown /state/agents/main/sessions/sessions.json.lock");
+    });
+    const harness = createHarness({
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    const request = {
+      sessionKey: "agent:main:restart-locked",
+      idempotencyKey: "restart-locked",
+      input: {
+        kind: "system" as const,
+        type: "gateway-restart" as const,
+        text: "Review the interrupted turn",
+      },
+      consumeOnClaim: true as const,
+    };
+    harness.service.deliver(request);
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn).toHaveBeenCalledOnce();
+    expect(harness.store.countQueued()).toBe(1);
+
+    // Delayed: not claimable straight away.
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn).toHaveBeenCalledOnce();
+
+    harness.advance(30_000);
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn.mock.calls.map(([item]) => item.idempotencyKey)).toEqual([
+      "restart-locked",
+      "restart-locked:lock-retry",
+    ]);
+
+    // Once only: the copy failing the same way is not re-queued.
+    expect(harness.store.countQueued()).toBe(0);
+    harness.advance(120_000);
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn).toHaveBeenCalledTimes(2);
+    expect(harness.service.deliver(request).status).toBe("processed");
+  });
+
   it("does not reclaim at-most-once input after the old gateway stops", async () => {
     const first = createHarness({
       runTurn: vi.fn(
