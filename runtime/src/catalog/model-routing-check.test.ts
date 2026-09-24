@@ -27,8 +27,10 @@ import { checkAndFixModelRouting, removedModelRowsSidecarPath } from "./model-ro
 const ANTHROPIC_FLAGSHIP = realCatalogue.recommended("anthropic").id;
 const OPENAI_FLAGSHIP = realCatalogue.recommended("openai").id;
 const CODEX_FLAGSHIP = realCatalogue.recommended("openai-codex").id;
-// Every provider with a row is scanned (the catalogue in hand says which).
-const SCANNED = new Set(realCatalogue.providers());
+// Every provider with a chat row is scanned (the catalogue in hand says which).
+// A provider with only speech, transcription or embedding models has none, and
+// its pins are not the scanner's.
+const SCANNED = new Set(realCatalogue.providers().filter((provider) => curatedRowsForProvider(provider).length > 0));
 const realCatalogueProviders = () => [...SCANNED];
 
 /** A provider's flagship as the scanner reads it: its recommended row, else its first. */
@@ -525,7 +527,7 @@ describe("checkAndFixModelRouting", () => {
     const SUPERSEDED_ID = "retired-superseded";
     function catalogueWhereEveryProviderSupersedesOne() {
       const { index, files } = readCatalogueSources(catalogueSourceDir());
-      for (const provider of index.providers) {
+      for (const provider of index.providers.filter((id) => SCANNED.has(id))) {
         const file = files.get(provider) as { models: Array<{ id: string }>; superseded: Record<string, string> };
         files.set(provider, { ...file, superseded: { ...file.superseded, [SUPERSEDED_ID]: flagshipOf(provider) } });
       }

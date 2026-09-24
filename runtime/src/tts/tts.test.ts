@@ -69,8 +69,8 @@ const {
   isValidVoiceId,
   isValidOpenAIVoice,
   isValidOpenAIModel,
-  OPENAI_TTS_MODELS,
-  OPENAI_TTS_VOICES,
+  openaiTtsModels,
+  openaiTtsVoices,
   parseTtsDirectives,
   resolveOpenAITtsInstructions,
   resolveModelOverridePolicy,
@@ -158,14 +158,37 @@ describe("tts", () => {
     });
   });
 
+  // The OpenAI speech rows of the real catalogue, by what each is: which
+  // voices it takes and whether it takes speaking instructions.
+  const openaiSpeechRows = () => realCatalogue.kindRows("speech", "openai");
+  const withInstructions = () => {
+    const row = openaiSpeechRows().find((candidate) => candidate.row.instructions === true);
+    if (!row) {
+      throw new Error("no OpenAI speech row takes instructions");
+    }
+    return row;
+  };
+
   describe("isValidOpenAIVoice", () => {
-    it("accepts all valid OpenAI voices including newer additions", () => {
-      for (const voice of OPENAI_TTS_VOICES) {
-        expect(isValidOpenAIVoice(voice)).toBe(true);
+    it("accepts every voice an OpenAI speech row lists, and each row's own voices for that row", () => {
+      expect(openaiTtsVoices().length).toBeGreaterThan(0);
+      for (const { id, row } of openaiSpeechRows()) {
+        for (const voice of row.voices ?? []) {
+          expect(isValidOpenAIVoice(voice), voice).toBe(true);
+          expect(isValidOpenAIVoice(voice, undefined, id), `${id} ${voice}`).toBe(true);
+        }
       }
-      for (const newerVoice of ["ballad", "cedar", "juniper", "marin", "verse"]) {
-        expect(isValidOpenAIVoice(newerVoice), newerVoice).toBe(true);
-      }
+    });
+
+    it("refuses a voice for a model whose row does not list it", () => {
+      const rows = openaiSpeechRows();
+      const narrow = rows.find((candidate) =>
+        openaiTtsVoices().some((voice) => !(candidate.row.voices ?? []).includes(voice)),
+      );
+      expect(narrow).toBeDefined();
+      const missing = openaiTtsVoices().find((voice) => !(narrow?.row.voices ?? []).includes(voice)) ?? "";
+      expect(isValidOpenAIVoice(missing)).toBe(true);
+      expect(isValidOpenAIVoice(missing, undefined, narrow?.id)).toBe(false);
     });
 
     it("rejects invalid voice names", () => {
@@ -182,24 +205,16 @@ describe("tts", () => {
   });
 
   describe("isValidOpenAIModel", () => {
-    it("matches the supported model set and rejects unsupported values", () => {
-      expect(OPENAI_TTS_MODELS).toContain("gpt-4o-mini-tts");
-      expect(OPENAI_TTS_MODELS).toContain("tts-1");
-      expect(OPENAI_TTS_MODELS).toContain("tts-1-hd");
-      expect(OPENAI_TTS_MODELS).toHaveLength(3);
-      expect(Array.isArray(OPENAI_TTS_MODELS)).toBe(true);
-      expect(OPENAI_TTS_MODELS.length).toBeGreaterThan(0);
-      const cases = [
-        { model: "gpt-4o-mini-tts", expected: true },
-        { model: "tts-1", expected: true },
-        { model: "tts-1-hd", expected: true },
-        { model: "invalid", expected: false },
-        { model: "", expected: false },
-        { model: "gpt-4", expected: false },
-      ] as const;
-      for (const testCase of cases) {
-        expect(isValidOpenAIModel(testCase.model), testCase.model).toBe(testCase.expected);
+    it("accepts the catalogue's OpenAI speech models and their dated snapshots, and nothing else", () => {
+      expect(openaiTtsModels()).toEqual(openaiSpeechRows().map((row) => row.id));
+      for (const { id } of openaiSpeechRows()) {
+        expect(isValidOpenAIModel(id), id).toBe(true);
       }
+      expect(isValidOpenAIModel(`${withInstructions().id}-2025-12-15`)).toBe(true);
+      expect(isValidOpenAIModel("invalid")).toBe(false);
+      expect(isValidOpenAIModel("")).toBe(false);
+      // A chat model is not a speech model.
+      expect(isValidOpenAIModel(realCatalogue.recommended("openai").id)).toBe(false);
     });
 
     it("treats the default endpoint with trailing slash as the default endpoint", () => {
@@ -208,12 +223,14 @@ describe("tts", () => {
   });
 
   describe("resolveOpenAITtsInstructions", () => {
-    it("keeps instructions only for gpt-4o-mini-tts variants", () => {
-      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts", " Speak warmly ")).toBe("Speak warmly");
-      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts-2025-12-15", "Speak warmly")).toBe("Speak warmly");
-      expect(resolveOpenAITtsInstructions("tts-1", "Speak warmly")).toBeUndefined();
-      expect(resolveOpenAITtsInstructions("tts-1-hd", "Speak warmly")).toBeUndefined();
-      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts", "   ")).toBeUndefined();
+    it("keeps instructions only for a model whose catalogue row takes them", () => {
+      const taker = withInstructions().id;
+      expect(resolveOpenAITtsInstructions(taker, " Speak warmly ")).toBe("Speak warmly");
+      expect(resolveOpenAITtsInstructions(`${taker}-2025-12-15`, "Speak warmly")).toBe("Speak warmly");
+      for (const { id, row } of openaiSpeechRows().filter((candidate) => candidate.row.instructions !== true)) {
+        expect(resolveOpenAITtsInstructions(id, "Speak warmly"), `${id} ${String(row.instructions)}`).toBeUndefined();
+      }
+      expect(resolveOpenAITtsInstructions(taker, "   ")).toBeUndefined();
     });
   });
 

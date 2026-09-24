@@ -1,5 +1,12 @@
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { defaultVoiceSpeechModel } from "../../canon/voice-speech-models.js";
+import {
+  curatedDefaultFor,
+  curatedKindDispatchId,
+  curatedKindModels,
+  curatedKindProviders,
+  curatedKindSuccessor,
+} from "../../catalog/curated-models.js";
 /**
  * The voice chunk's runtime methods.
  *
@@ -59,21 +66,34 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 const logVoice = createSubsystemLogger("voice");
 
-const OPENAI_VOICE_IDS = new Set([
-  "alloy",
-  "ash",
-  "ballad",
-  "coral",
-  "echo",
-  "fable",
-  "nova",
-  "onyx",
-  "sage",
-  "shimmer",
-  "verse",
-  "marin",
-  "cedar",
-]);
+/** The providers a live call can speak and listen with (voice/credentials.ts supports these). */
+const VOICE_PROVIDERS = ["elevenlabs", "openai"];
+
+/** The voice providers whose speech rows name `model` (a current row, a spelling or a superseded id). */
+function speechProvidersForModel(model: string): string[] {
+  const current = curatedKindProviders("speech", model).filter((provider) => VOICE_PROVIDERS.includes(provider));
+  if (current.length > 0) {
+    return current;
+  }
+  return VOICE_PROVIDERS.filter((provider) => curatedKindSuccessor("speech", provider, model) !== undefined);
+}
+
+/**
+ * The voice providers a stored voice id belongs to: those whose speech rows
+ * list it as a fixed voice, else, for an id no fixed list holds, those whose
+ * voices come from the account's own library (a speech row with no list).
+ */
+function speechProvidersForVoice(voiceId: string): string[] {
+  const listing = VOICE_PROVIDERS.filter((provider) =>
+    curatedKindModels("speech", provider).some((row) => row.voices?.includes(voiceId)),
+  );
+  if (listing.length > 0) {
+    return listing;
+  }
+  return VOICE_PROVIDERS.filter((provider) =>
+    curatedKindModels("speech", provider).some((row) => row.voices === undefined),
+  );
+}
 
 function inferConfiguredVoiceProvider(
   config: AgentVoiceConfig | null,
@@ -84,21 +104,30 @@ function inferConfiguredVoiceProvider(
     return configured;
   }
 
-  const model = config?.ttsModel?.trim().toLowerCase() ?? "";
-  const voiceId = config?.ttsVoiceId?.trim().toLowerCase() ?? "";
-  if (model.startsWith("gpt-") || OPENAI_VOICE_IDS.has(voiceId)) {
-    return "openai";
+  // The catalogue says whose model or voice a stored one is.
+  const model = config?.ttsModel?.trim() ?? "";
+  const byModel = model ? speechProvidersForModel(model) : [];
+  if (byModel.length === 1) {
+    return byModel[0];
   }
-  if (model.startsWith("eleven_") || (voiceId && !OPENAI_VOICE_IDS.has(voiceId))) {
-    return "elevenlabs";
+  const voiceId = config?.ttsVoiceId?.trim().toLowerCase() ?? "";
+  const byVoice = voiceId ? speechProvidersForVoice(voiceId) : [];
+  if (byVoice.length === 1) {
+    return byVoice[0];
   }
 
   const providers = [...new Set(credentials.map((credential) => credential.provider))];
   return providers.length === 1 ? providers[0] : undefined;
 }
 
+/** A speech model as the catalogue's current id for it, so a stored superseded id speaks on its successor. */
+function speechModelToSend(provider: string, model: string | undefined): string | undefined {
+  return model ? curatedKindDispatchId("speech", provider, model) : undefined;
+}
+
+/** The model a live call uses when nothing more specific is set: the catalogue's reply model for TTS. */
 function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | undefined {
-  return defaultVoiceSpeechModel(provider, kind === "stt" ? "stt" : "reply");
+  return kind === "stt" ? defaultVoiceSpeechModel(provider, "stt") : curatedDefaultFor(provider, "speech");
 }
 
 /**
@@ -295,10 +324,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
         ),
         sttCredentialId: runtime.sttCredentialId,
         ttsProvider: resolvedTtsProvider,
-        ttsModel: withDefault(
-          readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
-          (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
-            defaultVoiceModel(resolvedTtsProvider, "tts"),
+        ttsModel: speechModelToSend(
+          resolvedTtsProvider,
+          withDefault(
+            readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+            (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
+              defaultVoiceModel(resolvedTtsProvider, "tts"),
+          ),
         ),
         ttsVoiceId: withDefault(
           readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,

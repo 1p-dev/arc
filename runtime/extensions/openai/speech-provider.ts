@@ -1,13 +1,18 @@
 import type { SpeechProviderPlugin } from "easy/plugin-sdk/core";
-import { OPENAI_TTS_MODELS, OPENAI_TTS_VOICES, openaiTTS } from "easy/plugin-sdk/speech";
+import { openaiTTS, openaiTtsModels, openaiTtsVoices } from "easy/plugin-sdk/speech";
 
 export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
   return {
     id: "openai",
     label: "OpenAI",
-    models: OPENAI_TTS_MODELS,
-    voices: OPENAI_TTS_VOICES,
-    listVoices: async () => OPENAI_TTS_VOICES.map((voice) => ({ id: voice, name: voice })),
+    // The model catalogue's OpenAI speech rows, read when asked.
+    get models() {
+      return openaiTtsModels();
+    },
+    get voices() {
+      return openaiTtsVoices();
+    },
+    listVoices: async () => openaiTtsVoices().map((voice) => ({ id: voice, name: voice })),
     isConfigured: ({ config }) => Boolean(config.openai.apiKey || process.env.OPENAI_API_KEY),
     synthesize: async (req) => {
       const apiKey = req.config.openai.apiKey || process.env.OPENAI_API_KEY;

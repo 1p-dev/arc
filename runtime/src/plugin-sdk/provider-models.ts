@@ -35,7 +35,6 @@ export {
   applyOpenAIConfig,
   OPENAI_DEFAULT_AUDIO_TRANSCRIPTION_MODEL,
   OPENAI_DEFAULT_EMBEDDING_MODEL,
-  OPENAI_DEFAULT_TTS_MODEL,
   OPENAI_DEFAULT_TTS_VOICE,
   openaiCodexDefaultModelRef,
   openaiDefaultImageModel,

@@ -1,0 +1,65 @@
+// ElevenLabs: text to speech. It serves no chat models, so `models` is empty and ElevenLabs stays uncurated for chat;
+// its models live in the kind blocks (catalogue-format.ts MODEL_KINDS). Read 2026-09-24 from ElevenLabs' own pages:
+// the models page (elevenlabs.io/docs/overview/models), API pricing (elevenlabs.io/pricing/api), the changelog and
+// the blog.
+//
+// Billing: "API usage is billed in US dollars, not credits" (/pricing/api FAQ). The model pricing table gives each rate
+// the same in every plan column (Free / Pay as you go, Starter, Creator, Pro, Scale, Business); a plan changes only how
+// much is included. So these rows carry the per-unit API rate: $0.05 per 1K characters for Flash / Turbo, $0.10 for v2
+// Multilingual and v3, stored per 1M characters.
+//
+// Voices come from the account's own voice library, so no speech row lists fixed voices.
+{
+  "provider": "elevenlabs",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "speech": {
+    "models": [
+      // "Eleven Flash v2.5 is our fastest speech synthesis model, designed for real-time applications and Agents
+      // Platform ... (~75ms†) across 32 languages"; 40,000 characters a request (models page). Flash / Turbo, $0.05
+      // per 1K characters. Released 18 Dec 2024 (blog, "Meet Flash"). The default for spoken replies: live calls,
+      // audio_say's default route and messaging-channel TTS.
+      {
+        "id": "eleven_flash_v2_5",
+        "name": "Eleven Flash v2.5",
+        "defaultFor": ["speech"],
+        "price": { "perMillionCharacters": 50 },
+        "releasedAt": "2024-12-18",
+        "tagline": "Lowest latency, 32 languages",
+      },
+      // "higher latency & cost per character than Flash models, it delivers superior quality ... Our multilingual v2
+      // models support 29 languages"; 10,000 characters a request (models page). v2 Multilingual, $0.10 per 1K
+      // characters. Released 22 Aug 2023 (blog).
+      {
+        "id": "eleven_multilingual_v2",
+        "name": "Eleven Multilingual v2",
+        "price": { "perMillionCharacters": 100 },
+        "releasedAt": "2023-08-22",
+        "tagline": "Lifelike quality, 29 languages",
+      },
+      // Eleven v3: 70+ languages, 5,000 characters a request, follows inline audio tags. "not suitable for real-time
+      // or conversational use cases" (help centre), and the TTS WebSocket does not take it. v3, $0.10 per 1K
+      // characters. Alpha 3 Jun 2025, generally available 2 Feb 2026 (blog). The default for audio_say's narration
+      // route (#802).
+      {
+        "id": "eleven_v3",
+        "name": "Eleven v3",
+        "defaultFor": ["narration"],
+        "price": { "perMillionCharacters": 100 },
+        "releasedAt": "2025-06-03",
+        "tagline": "Most expressive, follows audio tags",
+      },
+    ],
+    "superseded": {
+      // Deprecated. "We recommend using the Flash models over Turbo models in all use cases", and the deprecated table
+      // names eleven_flash_v2_5 as the replacement: the same $0.05 (Flash / Turbo) at lower latency.
+      "eleven_turbo_v2_5": "eleven_flash_v2_5",
+      // Deprecated: "will be removed on July 9, 2026. Migrate to eleven_multilingual_v2" (changelog, 8 Jun 2026).
+      "eleven_monolingual_v1": "eleven_multilingual_v2",
+    },
+    "removed": [],
+    "disabled": [],
+  },
+}

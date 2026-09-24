@@ -32,7 +32,7 @@ export function googleDefaultModelRef(): string | undefined {
   return id ? `google/${id}` : undefined;
 }
 
-export const OPENAI_DEFAULT_TTS_MODEL = "gpt-4o-mini-tts";
+// The TTS model is the catalogue's: curatedDefaultFor("openai", "speech"). This is a voice, not a model.
 export const OPENAI_DEFAULT_TTS_VOICE = "alloy";
 export const OPENAI_DEFAULT_AUDIO_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
 export const OPENAI_DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";

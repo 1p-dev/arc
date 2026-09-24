@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 130,
+  "revision": 131,
   "news": null,
   "newsHistory": [
     {
@@ -31,8 +31,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "a2f162c882c5c8ddd5a2c7a3e4749713455b5973e252e2455400894339475a91",
-      "url": "openai.a2f162c882c5c8dd.json"
+      "sha256": "f98ed65cc6e2a0c9fcd2e000c43b945da143418768dbd75821e3d1dbe7cb5bce",
+      "url": "openai.f98ed65cc6e2a0c9.json"
     },
     {
       "id": "openai-codex",
@@ -183,6 +183,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "github-copilot",
       "sha256": "64ac0374c7e5a53a4a7bc20d5348e3e2469c9c98b74b11206ac0bca81b556634",
       "url": "github-copilot.64ac0374c7e5a53a.json"
+    },
+    {
+      "id": "elevenlabs",
+      "sha256": "629b2eb161e1e080acde4128b2c3dc8d806c7761c0a6dcbe8ff7a4e29a17d173",
+      "url": "elevenlabs.629b2eb161e1e080.json"
     }
   ]
 }
@@ -729,7 +734,84 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Earlier GPT-5 series model; tone-focused update",
       "description": "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed."
     }
-  ]
+  ],
+  "speech": {
+    "models": [
+      {
+        "id": "gpt-4o-mini-tts",
+        "name": "GPT-4o mini TTS",
+        "defaultFor": [
+          "speech",
+          "narration"
+        ],
+        "voices": [
+          "alloy",
+          "ash",
+          "ballad",
+          "coral",
+          "echo",
+          "fable",
+          "nova",
+          "onyx",
+          "sage",
+          "shimmer",
+          "verse",
+          "marin",
+          "cedar"
+        ],
+        "instructions": true,
+        "price": {
+          "textInput": 0.6,
+          "audioOutput": 12
+        },
+        "releasedAt": "2025-03-20",
+        "tagline": "Fast, natural voices that take speaking instructions"
+      },
+      {
+        "id": "tts-1",
+        "name": "TTS-1",
+        "voices": [
+          "alloy",
+          "ash",
+          "coral",
+          "echo",
+          "fable",
+          "onyx",
+          "nova",
+          "sage",
+          "shimmer"
+        ],
+        "price": {
+          "perMillionCharacters": 15
+        },
+        "releasedAt": "2023-11-06",
+        "tagline": "Classic low-latency speech"
+      },
+      {
+        "id": "tts-1-hd",
+        "name": "TTS-1 HD",
+        "voices": [
+          "alloy",
+          "ash",
+          "coral",
+          "echo",
+          "fable",
+          "onyx",
+          "nova",
+          "sage",
+          "shimmer"
+        ],
+        "price": {
+          "perMillionCharacters": 30
+        },
+        "releasedAt": "2023-11-06",
+        "tagline": "Classic higher-fidelity speech"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
   "openai-codex": `{
@@ -8223,6 +8305,57 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "removed": [],
   "disabled": []
+}
+`,
+  elevenlabs: `{
+  "provider": "elevenlabs",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "speech": {
+    "models": [
+      {
+        "id": "eleven_flash_v2_5",
+        "name": "Eleven Flash v2.5",
+        "defaultFor": [
+          "speech"
+        ],
+        "price": {
+          "perMillionCharacters": 50
+        },
+        "releasedAt": "2024-12-18",
+        "tagline": "Lowest latency, 32 languages"
+      },
+      {
+        "id": "eleven_multilingual_v2",
+        "name": "Eleven Multilingual v2",
+        "price": {
+          "perMillionCharacters": 100
+        },
+        "releasedAt": "2023-08-22",
+        "tagline": "Lifelike quality, 29 languages"
+      },
+      {
+        "id": "eleven_v3",
+        "name": "Eleven v3",
+        "defaultFor": [
+          "narration"
+        ],
+        "price": {
+          "perMillionCharacters": 100
+        },
+        "releasedAt": "2025-06-03",
+        "tagline": "Most expressive, follows audio tags"
+      }
+    ],
+    "superseded": {
+      "eleven_turbo_v2_5": "eleven_flash_v2_5",
+      "eleven_monolingual_v1": "eleven_multilingual_v2"
+    },
+    "removed": [],
+    "disabled": []
+  }
 }
 `,
 };

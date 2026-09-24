@@ -210,4 +210,67 @@
       "description": "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
     },
   ],
+  // Text to speech (a kind block: catalogue-format.ts MODEL_KINDS). Read 2026-09-24 from OpenAI's docs, which now live
+  // at developers.openai.com/api/docs (platform.openai.com redirects there): the speech reference
+  // (/api/reference/resources/audio/subresources/speech/methods/create), the text-to-speech guide
+  // (/api/docs/guides/text-to-speech), the pricing page (/api/docs/pricing) and each model's page. The speech endpoint
+  // takes at most 4,096 characters a request ("The maximum length is 4096 characters"). None of the three is
+  // deprecated.
+  "speech": {
+    "models": [
+      // "Text tokens Per 1M tokens Input $0.60" and "Audio tokens Per 1M tokens Output $12.00" (model page); OpenAI's
+      // docs estimate $0.015 a minute. All 13 built-in voices ("The TTS endpoint provides 13 built-in voices"), and
+      // the only one of the three that takes speaking instructions ("Does not work with tts-1 or tts-1-hd"). Released
+      // 20 Mar 2025 (changelog); since 13 Jan 2026 the alias points at the 2025-12-15 snapshot, and a dated id
+      // resolves to this row. The default for spoken replies and, since OpenAI has no separate expressive model, for
+      // narration too.
+      {
+        "id": "gpt-4o-mini-tts",
+        "name": "GPT-4o mini TTS",
+        "defaultFor": ["speech", "narration"],
+        "voices": [
+          "alloy",
+          "ash",
+          "ballad",
+          "coral",
+          "echo",
+          "fable",
+          "nova",
+          "onyx",
+          "sage",
+          "shimmer",
+          "verse",
+          "marin",
+          "cedar",
+        ],
+        "instructions": true,
+        "price": { "textInput": 0.6, "audioOutput": 12 },
+        "releasedAt": "2025-03-20",
+        "tagline": "Fast, natural voices that take speaking instructions",
+      },
+      // "Cost / 1M characters $15.00" (model page). "The tts-1 and tts-1-hd models support a smaller set: alloy, ash,
+      // coral, echo, fable, onyx, nova, sage, and shimmer" (guide). Released with the text-to-speech API on
+      // 6 Nov 2023 (changelog).
+      {
+        "id": "tts-1",
+        "name": "TTS-1",
+        "voices": ["alloy", "ash", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"],
+        "price": { "perMillionCharacters": 15 },
+        "releasedAt": "2023-11-06",
+        "tagline": "Classic low-latency speech",
+      },
+      // "Cost / 1M characters $30.00" (model page); the same nine voices as tts-1. Released 6 Nov 2023.
+      {
+        "id": "tts-1-hd",
+        "name": "TTS-1 HD",
+        "voices": ["alloy", "ash", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"],
+        "price": { "perMillionCharacters": 30 },
+        "releasedAt": "2023-11-06",
+        "tagline": "Classic higher-fidelity speech",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
 }

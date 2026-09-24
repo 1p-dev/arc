@@ -1,8 +1,8 @@
 import { loadConfig } from "../../config/config.js";
 import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "../../tts/provider-registry.js";
 import {
-  OPENAI_TTS_MODELS,
-  OPENAI_TTS_VOICES,
+  openaiTtsModels,
+  openaiTtsVoices,
   getTtsProvider,
   isTtsEnabled,
   isTtsProviderConfigured,
@@ -125,9 +125,9 @@ export const ttsHandlers: GatewayRequestHandlers = {
           name: provider.label,
           configured: provider.isConfigured({ cfg, config }),
           models:
-            provider.id === "openai" && provider.models == null ? [...OPENAI_TTS_MODELS] : [...(provider.models ?? [])],
+            provider.id === "openai" && provider.models == null ? openaiTtsModels() : [...(provider.models ?? [])],
           voices:
-            provider.id === "openai" && provider.voices == null ? [...OPENAI_TTS_VOICES] : [...(provider.voices ?? [])],
+            provider.id === "openai" && provider.voices == null ? openaiTtsVoices() : [...(provider.voices ?? [])],
         })),
         active: getTtsProvider(config, prefsPath),
       });
