@@ -9,13 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { OPENAI_REALTIME_DEFAULT_VOICE } from "../canon/voice-speech-models.js";
 
-const { agentScope, instructions, operator, jail, cardFacts, config } = vi.hoisted(() => ({
+const { agentScope, instructions, operator, jail, cardFacts, loadConfig } = vi.hoisted(() => ({
   agentScope: { resolveAgentConfig: vi.fn(), resolveAgentWorkspaceDir: vi.fn() },
   instructions: { readPresentInstructionScopes: vi.fn(), rendersInstructionHierarchy: vi.fn(() => true) },
   operator: { withholdsOperatorFacts: vi.fn(() => false) },
   jail: { isAgentJailed: vi.fn(() => false) },
   cardFacts: { readOperatorCardFacts: vi.fn() },
-  config: { loadConfig: vi.fn(() => ({})) },
+  loadConfig: vi.fn(() => ({})),
 }));
 
 vi.mock("../agents/agent-scope.js", () => agentScope);
@@ -23,7 +23,12 @@ vi.mock("../agents/prompt-config/instruction-files.js", () => instructions);
 vi.mock("../agents/prompt/operator-section.js", () => operator);
 vi.mock("../agents/policy/local-resource-principal.js", () => jail);
 vi.mock("../infra/operator-card-facts.js", () => cardFacts);
-vi.mock("../config/config.js", () => config);
+// A partial mock: config.js is a high-traffic barrel, and replacing it
+// wholesale drops exports a sibling sharing the fork needs.
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig,
+}));
 
 const {
   buildRealtimeVoiceInstructions,
