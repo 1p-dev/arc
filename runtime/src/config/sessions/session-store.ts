@@ -11,6 +11,7 @@ import {
   getManySessionEntries,
   getSessionEntry,
   getSessionEntryStrict,
+  importSessionStoreTitleWithoutSource,
   isSessionLabelTaken,
   listSessionEntries,
   listSessionEntriesPage,
@@ -102,6 +103,11 @@ export const SessionStore = {
       source,
       publish: options?.publish,
     });
+  },
+
+  /** A restored chat's title whose archive recorded no source: kept with none, so protected (#825). */
+  importTitleWithoutSource(storePath: string, sessionKey: string, title: string) {
+    return importSessionStoreTitleWithoutSource(storePath, sessionKey, title);
   },
 
   /** Import a pristine cache-only title once the authoritative row exists. */

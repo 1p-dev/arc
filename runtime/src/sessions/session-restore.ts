@@ -222,9 +222,15 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
   await SessionStore.upsert(storePath, sessionKey, entry);
 
   if (input.title !== undefined) {
-    await SessionStore.setTitle(storePath, sessionKey, input.title, input.titleSource ?? "system", {
-      publish: false,
-    });
+    if (input.titleSource) {
+      await SessionStore.setTitle(storePath, sessionKey, input.title, input.titleSource, {
+        publish: false,
+      });
+    } else if (input.title) {
+      // No recorded source: keep none, which is protected, rather than
+      // `system`, which the auto-titler may replace (#825).
+      await SessionStore.importTitleWithoutSource(storePath, sessionKey, input.title);
+    }
   }
 
   // Membership first, then the catalogue row: `importChats` mirrors whatever
