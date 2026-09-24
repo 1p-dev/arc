@@ -8,17 +8,15 @@ import { GatewayClient } from "../gateway/client.js";
 import { resolveGatewayConnectionAuth } from "../gateway/connection-auth.js";
 import { isMainModule } from "../infra/is-main.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
-import { readAcpRuntimeGatewayCapability } from "./runtime-capability.js";
 import { readSecretFromFile } from "./secret-file.js";
 import { AcpGatewayAgent } from "./translator.js";
 import { normalizeAcpProvenanceMode, type AcpServerOptions } from "./types.js";
 
 export async function serveAcpGateway(opts: AcpServerOptions = {}): Promise<void> {
   const cfg = loadConfig();
-  const runtimeCapability = readAcpRuntimeGatewayCapability();
   const connection = buildGatewayConnectionDetails({
     config: cfg,
-    url: opts.gatewayUrl ?? runtimeCapability?.url,
+    url: opts.gatewayUrl,
   });
   const gatewayUrlOverrideSource =
     connection.urlSource === "cli --url"
@@ -29,7 +27,7 @@ export async function serveAcpGateway(opts: AcpServerOptions = {}): Promise<void
   const creds = await resolveGatewayConnectionAuth({
     config: cfg,
     explicitAuth: {
-      token: opts.gatewayToken ?? runtimeCapability?.token,
+      token: opts.gatewayToken,
       password: opts.gatewayPassword,
     },
     env: process.env,

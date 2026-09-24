@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -17,21 +16,9 @@ import {
 import { isKnownCoreToolId } from "../agents/tool-catalog.js";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
-import { prepareAgentExecRuntime, type PreparedAgentExecRuntime } from "../infra/exec-runtime.js";
 import { ensureEasyCliOnPath } from "../infra/path-env.js";
-import {
-  issueLocalRuntimeGatewayCapability,
-  revokeLocalRuntimeGatewayCapability,
-} from "../plugin-sdk/gateway-runtime.js";
 import { materializeWindowsSpawnProgram, resolveWindowsSpawnProgram } from "../plugin-sdk/windows-spawn.js";
 import { DANGEROUS_ACP_TOOLS } from "../security/dangerous-tools.js";
-import {
-  ACP_RUNTIME_GATEWAY_CAPABILITY_ENV,
-  ACP_RUNTIME_GATEWAY_CAPABILITY_TTL_MS,
-  ACP_RUNTIME_GATEWAY_METHODS,
-  ACP_RUNTIME_GATEWAY_URL_ENV,
-  resolveAcpLoopbackGatewayUrl,
-} from "./runtime-capability.js";
 
 const SAFE_AUTO_APPROVE_TOOL_IDS = new Set(["read", "search", "web_search", "memory_search"]);
 const TRUSTED_SAFE_TOOL_ALIASES = new Set(["search"]);
@@ -351,121 +338,44 @@ function buildServerArgs(opts: AcpClientOptions): string[] {
   return args;
 }
 
-export function resolveAcpClientSpawnEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+// Both spellings (R2): this marker exists to be read by a tenant's own shell
+// startup files, so dropping the legacy name would break a .bashrc written
+// against it. The legacy spelling is composed from the canon pair and lives
+// until the operator ends the compat window.
+function acpClientShellMarker(): Record<string, string> {
   return {
-    ...buildAgentRuntimeBaseEnv({ sourceEnv: baseEnv }),
-    // Both spellings (R2): this marker exists to be read by a tenant's own
-    // shell startup files, so dropping the legacy name would break a
-    // .bashrc written against it. The legacy spelling is composed from the
-    // canon pair and lives until the operator ends the compat window.
     EASY_SHELL: "acp-client",
     [requireEasyEnvAlias("EASY_SHELL").legacy]: "acp-client",
   };
 }
 
-type AcpClientRuntimeDependencies = {
-  prepareRuntime?: typeof prepareAgentExecRuntime;
-  issueGatewayCapability?: typeof issueLocalRuntimeGatewayCapability;
-  revokeGatewayCapability?: typeof revokeLocalRuntimeGatewayCapability;
-};
-
-type PreparedAcpClientRuntime = {
-  command: string;
-  args: string[];
-  cwd: string;
-  env: Record<string, string>;
-  capabilityId?: string;
-  revokeCapability: () => void;
-};
-
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
+/**
+ * The environment for an ACP server the person named with `--server`: another
+ * program, so it gets the clean agent-runtime boundary and no gateway
+ * credential, provider key or platform secret.
+ */
+export function resolveAcpClientSpawnEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return {
+    ...buildAgentRuntimeBaseEnv({ sourceEnv: baseEnv }),
+    ...acpClientShellMarker(),
+  };
 }
 
 /**
- * The agent id a client's gateway capability is issued to: a label keyed by the
- * working directory, so a capability is attributable to the workspace it was
- * minted for. It names no OS user; the client runs as the gateway.
+ * The environment for the default bridge, `easy acp`: this CLI starting itself.
+ * It gets the CLI's own environment, so it finds the same config and reaches
+ * the gateway with the same URL and credential as every other gateway client
+ * this CLI runs (#781). A capability minted here would live only in this
+ * process's memory, which the gateway never sees.
  */
-function acpClientAgentId(cwd: string): string {
-  const workspaceHash = createHash("sha256").update(cwd, "utf8").digest("hex").slice(0, 16);
-  return `acp-client:${workspaceHash}`;
-}
-
-export async function prepareAcpClientRuntime(
-  params: {
-    command: string;
-    args: string[];
-    cwd: string;
-    env: Record<string, string>;
-    gatewayAccess: boolean;
-  },
-  dependencies: AcpClientRuntimeDependencies = {},
-): Promise<PreparedAcpClientRuntime> {
-  const prepareRuntime = dependencies.prepareRuntime ?? prepareAgentExecRuntime;
-  const issueGatewayCapability = dependencies.issueGatewayCapability ?? issueLocalRuntimeGatewayCapability;
-  const revokeGatewayCapability = dependencies.revokeGatewayCapability ?? revokeLocalRuntimeGatewayCapability;
-  const agentId = acpClientAgentId(params.cwd);
-  let capabilityId: string | undefined;
-  let revoked = false;
-  const revokeCapability = () => {
-    if (revoked || !capabilityId) {
-      return;
+export function resolveAcpBridgeSpawnEnv(baseEnv: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (typeof value === "string") {
+      env[key] = value;
     }
-    revoked = true;
-    revokeGatewayCapability(capabilityId);
-  };
-
-  // The runtime is asked for its identity and, with gateway access, for the
-  // capability bound to that identity; the process itself is spawned below
-  // from the resolved invocation, as the gateway user, in the requested cwd.
-  let runtime: PreparedAgentExecRuntime;
-  try {
-    runtime = await prepareRuntime({
-      command: [params.command, ...params.args].map(shellQuote).join(" "),
-      workdir: params.cwd,
-      env: params.env,
-      usePty: false,
-      shell: { command: "/bin/sh", args: ["-lc"] },
-      augmentEnvironment: params.gatewayAccess
-        ? async ({ env, runtimeIdentity, runtimeUid }) => {
-            const issued = issueGatewayCapability({
-              agentId,
-              allowedMethods: ACP_RUNTIME_GATEWAY_METHODS,
-              ttlMs: ACP_RUNTIME_GATEWAY_CAPABILITY_TTL_MS,
-              runtimeIdentity,
-              runtimeUid,
-            });
-            capabilityId = issued.capability.capabilityId;
-            return {
-              ...env,
-              [ACP_RUNTIME_GATEWAY_CAPABILITY_ENV]: issued.token,
-              [ACP_RUNTIME_GATEWAY_URL_ENV]: resolveAcpLoopbackGatewayUrl(),
-            };
-          }
-        : undefined,
-    });
-  } catch (error) {
-    revokeCapability();
-    throw error;
   }
-
-  return {
-    command: params.command,
-    args: params.args,
-    cwd: params.cwd,
-    env: runtime.env,
-    capabilityId,
-    revokeCapability,
-  };
-}
-
-export function attachAcpRuntimeCapabilityLifecycle(
-  child: Pick<ChildProcess, "once">,
-  revokeCapability: () => void,
-): void {
-  child.once("error", revokeCapability);
-  child.once("exit", revokeCapability);
+  return { ...env, ...acpClientShellMarker() };
 }
 
 type AcpSpawnRuntime = {
@@ -569,7 +479,9 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
   const usesDefaultGatewayBridge = !opts.serverCommand;
   const serverCommand = opts.serverCommand ?? defaultServerCommand;
   const effectiveArgs = opts.serverCommand || !entryPath ? serverArgs : defaultServerArgs;
-  const spawnEnv = resolveAcpClientSpawnEnv(process.env);
+  const spawnEnv = usesDefaultGatewayBridge
+    ? resolveAcpBridgeSpawnEnv(process.env)
+    : resolveAcpClientSpawnEnv(process.env);
   const spawnInvocation = resolveAcpClientSpawnInvocation(
     { serverCommand, serverArgs: effectiveArgs },
     {
@@ -578,27 +490,17 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
       execPath: process.execPath,
     },
   );
-  const preparedRuntime = await prepareAcpClientRuntime({
-    command: spawnInvocation.command,
-    args: spawnInvocation.args,
-    cwd,
-    env: spawnEnv as Record<string, string>,
-    gatewayAccess: usesDefaultGatewayBridge,
-  });
+  log(`spawning: ${spawnInvocation.command} ${spawnInvocation.args.join(" ")}`);
 
-  log(`spawning: ${preparedRuntime.command} ${preparedRuntime.args.join(" ")}`);
-
-  const agent = spawn(preparedRuntime.command, preparedRuntime.args, {
+  const agent = spawn(spawnInvocation.command, spawnInvocation.args, {
     stdio: ["pipe", "pipe", "inherit"],
-    cwd: preparedRuntime.cwd,
-    env: preparedRuntime.env,
+    cwd,
+    env: spawnEnv,
     shell: spawnInvocation.shell,
     windowsHide: spawnInvocation.windowsHide,
   });
-  attachAcpRuntimeCapabilityLifecycle(agent, preparedRuntime.revokeCapability);
 
   if (!agent.stdin || !agent.stdout) {
-    preparedRuntime.revokeCapability();
     agent.kill();
     throw new Error("Failed to create ACP stdio pipes");
   }

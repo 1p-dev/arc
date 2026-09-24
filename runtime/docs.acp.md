@@ -183,6 +183,7 @@ Runtime streaming events are translated into ACP `message` and `tool_call` updat
 
 - `--url` / `--token` / `--password` take precedence.
 - Otherwise use configured `gateway.remote.*` settings.
+- `openclaw acp client` starts `openclaw acp` with the CLI's own environment, so the bridge finds the same config and reaches the Runtime with the same URL and credential as the CLI's other commands. A custom `--server` gets a clean environment with no Runtime credential.
 
 ## Operational Notes
 
