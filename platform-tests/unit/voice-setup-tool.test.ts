@@ -4,12 +4,18 @@ const {
   getAgentVoiceConfig,
   listProviderVoices,
   listVoiceCredentials,
+  readElevenLabsAccount,
+  readElevenLabsVoice,
+  resolveVoiceCredentials,
   setAgentVoiceConfig,
   validateVoiceCredential,
 } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
   listProviderVoices: vi.fn(),
   listVoiceCredentials: vi.fn(),
+  readElevenLabsAccount: vi.fn(),
+  readElevenLabsVoice: vi.fn(),
+  resolveVoiceCredentials: vi.fn(),
   setAgentVoiceConfig: vi.fn(),
   validateVoiceCredential: vi.fn(),
 }));
@@ -23,13 +29,19 @@ const {
 vi.mock("../../runtime/src/voice/credentials.js", () => ({
   listProviderVoices,
   listVoiceCredentials,
+  resolveVoiceCredentials,
   validateVoiceCredential,
+}));
+vi.mock("../../runtime/src/voice/elevenlabs-api.js", () => ({
+  readElevenLabsAccount,
+  readElevenLabsVoice,
 }));
 vi.mock("../../runtime/src/voice/config.js", () => ({
   getAgentVoiceConfig,
   setAgentVoiceConfig,
 }));
 
+import { VOICE_SPEECH_MODELS } from "../../runtime/src/canon/voice-speech-models.js";
 import { createVoiceCredentialSaveTool } from "../../runtime/src/voice/setup-tool.js";
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
@@ -171,7 +183,57 @@ describe("voice_setup", () => {
       sttProvider: "elevenlabs",
       ttsProvider: "elevenlabs",
       ttsVoiceId: "AbC123VoiceId",
+      // The fast reply model, which is what audio_say renders with by default.
+      ttsModel: VOICE_SPEECH_MODELS.elevenlabs.reply,
     }));
+  });
+
+  it("stores a narration model on its own, without a provider, as given", async () => {
+    // Like ttsModel, the id is not checked against a list: ElevenLabs refuses
+    // an id it does not know when audio_say renders, and says so.
+    await expect(run({
+      action: "set_voice",
+      agentId: "main",
+      narrationModel: " eleven_v4_whatever ",
+    })).resolves.toMatchObject({ agentId: "main" });
+
+    expect(setAgentVoiceConfig).toHaveBeenCalledWith("main", expect.objectContaining({
+      narrationModel: "eleven_v4_whatever",
+    }));
+    const patch = setAgentVoiceConfig.mock.calls[0][1] as Record<string, unknown>;
+    // Setting it touches nothing else the agent already has.
+    expect(patch.ttsProvider).toBeUndefined();
+    expect(patch.ttsModel).toBeUndefined();
+    expect(patch.ttsVoiceId).toBeUndefined();
+  });
+
+  it("refuses the narration alias as a stored narration model", async () => {
+    await expect(run({
+      action: "set_voice",
+      agentId: "main",
+      narrationModel: "Narration",
+    })).resolves.toMatchObject({ error: "invalid_model" });
+    expect(setAgentVoiceConfig).not.toHaveBeenCalled();
+  });
+
+  it("stores a narration stability from 0 to 1 and refuses anything else", async () => {
+    await run({ action: "set_voice", agentId: "main", narrationStability: 0 });
+    expect(setAgentVoiceConfig).toHaveBeenCalledWith("main", expect.objectContaining({ narrationStability: 0 }));
+
+    for (const bad of [1.5, -1, "natural"]) {
+      setAgentVoiceConfig.mockClear();
+      await expect(run({ action: "set_voice", agentId: "main", narrationStability: bad })).resolves.toMatchObject({
+        error: "invalid_voice_settings",
+      });
+      expect(setAgentVoiceConfig).not.toHaveBeenCalled();
+    }
+  });
+
+  it("describes narrationModel with the real narration default", () => {
+    const tool = createVoiceCredentialSaveTool({ linkCredential });
+    expect(tool.parameters.properties.narrationModel.description).toContain(
+      VOICE_SPEECH_MODELS.elevenlabs.narration,
+    );
   });
 
   it("requires an ElevenLabs voice ID when switching providers", async () => {
@@ -183,5 +245,51 @@ describe("voice_setup", () => {
       agentId: "main",
     })).resolves.toMatchObject({ error: "missing_params" });
     expect(setAgentVoiceConfig).not.toHaveBeenCalled();
+  });
+});
+
+describe("voice_setup reads from ElevenLabs", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveVoiceCredentials.mockResolvedValue({ ttsApiKey: "el-key", ttsBaseUrl: undefined });
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsVoiceId: "agent-voice" });
+  });
+
+  it("inspects the agent's own voice when no voice is named", async () => {
+    readElevenLabsVoice.mockResolvedValue({ voiceId: "agent-voice", verifiedLanguages: [] });
+    await expect(run({ action: "get_voice", agentId: "main" })).resolves.toMatchObject({
+      provider: "elevenlabs",
+      voice: { voiceId: "agent-voice" },
+    });
+    expect(readElevenLabsVoice).toHaveBeenCalledWith({ apiKey: "el-key", baseUrl: undefined, voiceId: "agent-voice" });
+
+    await run({ action: "get_voice", agentId: "main", ttsVoiceId: "other-voice" });
+    expect(readElevenLabsVoice).toHaveBeenLastCalledWith(expect.objectContaining({ voiceId: "other-voice" }));
+  });
+
+  it("shows the plan and usage, or says plainly why it cannot", async () => {
+    readElevenLabsAccount.mockResolvedValueOnce({ ok: true, account: { tier: "creator", charactersLeft: 5 } });
+    await expect(run({ action: "get_account" })).resolves.toMatchObject({
+      account: { tier: "creator", charactersLeft: 5 },
+    });
+
+    readElevenLabsAccount.mockResolvedValueOnce({
+      ok: false,
+      reason: "missing_permission",
+      message: "This ElevenLabs key is not allowed to read the account (user_read).",
+    });
+    await expect(run({ action: "get_account" })).resolves.toEqual({
+      error: "missing_permission",
+      message: "This ElevenLabs key is not allowed to read the account (user_read).",
+    });
+  });
+
+  it("reads ElevenLabs only, and needs a credential", async () => {
+    await expect(run({ action: "get_account", provider: "openai" })).resolves.toMatchObject({
+      error: "unsupported_provider",
+    });
+    resolveVoiceCredentials.mockResolvedValue({});
+    await expect(run({ action: "get_voice", agentId: "main" })).resolves.toMatchObject({ error: "no_credential" });
+    expect(readElevenLabsVoice).not.toHaveBeenCalled();
   });
 });

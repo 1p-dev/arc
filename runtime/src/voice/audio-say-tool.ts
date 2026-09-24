@@ -1,21 +1,36 @@
 /**
  * Tool: audio_say
  *
- * Generate a short TTS clip and save it as an MP3 in a workspace. The result
- * includes audio metadata consumed automatically by the web UI. The agent
- * writes the spoken wording as ordinary reply text and never predicts a media
- * tag before the tool has finished.
+ * Render text to speech and save it as an MP3 in a workspace: a spoken reply,
+ * a pronunciation, or a narration or voiceover file. The result includes audio
+ * metadata consumed automatically by the web UI. The agent writes the spoken
+ * wording as ordinary reply text and never predicts a media tag before the
+ * tool has finished.
  *
  * Provider selection is open: whichever credential is configured wins. Explicit
  * provider arg > agent voice-config ttsProvider > first available credential.
  * Voice selection mirrors voice calls: explicit voiceId > agent voice-config
- * ttsVoiceId > provider's house default.
+ * ttsVoiceId > provider's house voice.
+ * Model selection: explicit model id > `model: "narration"` (agent
+ * narrationModel, else the provider's narration default) > agent ttsModel >
+ * the provider's reply default. The defaults are the canon's
+ * (`canon/voice-speech-models.ts`); stored voice, model and narration settings
+ * count only when the agent's ttsProvider is the provider chosen.
+ * ElevenLabs voice settings go only where something sets them: the call's
+ * own, and on the narration route the agent's narrationStability when the call
+ * sets no stability. Anything unset keeps the voice's stored setting, and the
+ * result echoes exactly what was sent so an approved read can be repeated.
  *
  * On no credential the tool returns a structured error the agent can react to
  * (prompt the operator for a key, save it via voice_setup, retry).
  */
 
 import * as path from "node:path";
+import {
+  ELEVENLABS_STABILITY_PRESETS,
+  isNarrationModelAlias,
+  VOICE_SPEECH_MODELS,
+} from "../canon/voice-speech-models.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
@@ -23,15 +38,55 @@ import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "../workspaces/manager.js";
 import { getAgentVoiceConfig } from "./config.js";
 import { listVoiceCredentials, resolveVoiceCredentials } from "./credentials.js";
+import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
 
 type SupportedProvider = "elevenlabs" | "openai";
 const SUPPORTED: SupportedProvider[] = ["elevenlabs", "openai"];
 
-const HOUSE_DEFAULTS: Record<SupportedProvider, { voiceId: string; model: string }> = {
+const HOUSE_VOICES: Record<SupportedProvider, string> = {
   // Rachel — ElevenLabs' stock voice, present on every account.
-  elevenlabs: { voiceId: "21m00Tcm4TlvDq8ikWAM", model: "eleven_turbo_v2_5" },
-  openai: { voiceId: "alloy", model: "gpt-4o-mini-tts" },
+  elevenlabs: "21m00Tcm4TlvDq8ikWAM",
+  openai: "alloy",
 };
+
+/**
+ * One call's ceiling. It sits under every model this tool reaches: OpenAI's
+ * speech endpoint (4,096 characters) and ElevenLabs' eleven_v3 (5,000) are the
+ * tightest. There is no chunking: a longer script is several calls.
+ */
+const MAX_TEXT_CHARS = 4000;
+
+/**
+ * How long one render may take. A spoken reply is short and latency is the
+ * point, so it gives up at 30 s. A narration render (the narration route, or
+ * any eleven_v3 render, which is how an approved take is repeated) can be a
+ * long script on a slower model, so it gets 120 s (operator ruling, #802).
+ */
+const REPLY_TIMEOUT_MS = 30_000;
+const NARRATION_TIMEOUT_MS = 120_000;
+
+/** The ElevenLabs voice settings a call may set, with the ranges ElevenLabs documents. */
+const VOICE_SETTING_RANGES = {
+  stability: { min: 0, max: 1 },
+  similarityBoost: { min: 0, max: 1 },
+  style: { min: 0, max: 1 },
+  speed: { min: 0.7, max: 1.2 },
+} as const;
+
+type VoiceSettingName = keyof typeof VOICE_SETTING_RANGES;
+type VoiceSettings = Partial<Record<VoiceSettingName, number>>;
+
+/** Each setting's name on the ElevenLabs wire. */
+const WIRE_NAMES: Record<VoiceSettingName, string> = {
+  stability: "stability",
+  similarityBoost: "similarity_boost",
+  style: "style",
+  speed: "speed",
+};
+
+const PRESETS_TEXT = Object.entries(ELEVENLABS_STABILITY_PRESETS)
+  .map(([name, value]) => `${value} ${name}`)
+  .join(", ");
 
 const AudioSayInput = {
   type: "object",
@@ -39,8 +94,7 @@ const AudioSayInput = {
   properties: {
     text: {
       type: "string",
-      description:
-        "What to speak. Keep short (a sentence or two) -- this is for inline replies, not long-form narration.",
+      description: `What to speak, up to ${MAX_TEXT_CHARS} characters: a reply, a pronunciation, or a narration or voiceover script. Render a longer script in sections, one call each.`,
     },
     voiceId: {
       type: "string",
@@ -55,7 +109,24 @@ const AudioSayInput = {
     },
     model: {
       type: "string",
-      description: "Optional model override. Default: provider's house default (eleven_turbo_v2_5 / gpt-4o-mini-tts).",
+      description: `Optional. A model id, or "narration" for the agent's narration model (voice_setup narrationModel, else ${VOICE_SPEECH_MODELS.elevenlabs.narration} on ElevenLabs). Default: the agent's ttsModel from voice setup, else ${VOICE_SPEECH_MODELS.elevenlabs.reply} / ${VOICE_SPEECH_MODELS.openai.reply}. The result names the model used.`,
+    },
+    stability: {
+      type: "number",
+      description: `ElevenLabs only, 0 to 1; lower is more expressive and less stable. ${VOICE_SPEECH_MODELS.elevenlabs.narration}'s presets: ${PRESETS_TEXT}. Default: on the narration route the agent's narrationStability, otherwise the voice's own setting.`,
+    },
+    similarityBoost: {
+      type: "number",
+      description: "ElevenLabs only, 0 to 1. How closely to hold the original voice. Default: the voice's own setting.",
+    },
+    style: {
+      type: "number",
+      description:
+        "ElevenLabs only, 0 to 1. Style exaggeration; above 0 adds latency. Default: the voice's own setting.",
+    },
+    speed: {
+      type: "number",
+      description: "ElevenLabs only, 0.7 to 1.2. Default: the voice's own setting.",
     },
     workspaceId: {
       type: "string",
@@ -86,6 +157,43 @@ function slugify(text: string, maxLen = 40): string {
   );
 }
 
+/** The call's own voice settings, or the reason they cannot be sent. Checked before anything is billed. */
+function readVoiceSettings(params: Record<string, unknown>): { settings: VoiceSettings } | { error: string } {
+  const settings: VoiceSettings = {};
+  for (const [key, range] of Object.entries(VOICE_SETTING_RANGES) as Array<
+    [VoiceSettingName, { min: number; max: number }]
+  >) {
+    const value = params[key];
+    if (value === undefined || value === null || value === "") {
+      continue;
+    }
+    if (typeof value !== "number" || !Number.isFinite(value) || value < range.min || value > range.max) {
+      return { error: `${key} must be a number from ${range.min} to ${range.max}.` };
+    }
+    settings[key] = value;
+  }
+  return { settings };
+}
+
+/** The request body's `voice_settings`, holding only what something set. */
+function elevenLabsVoiceSettings(settings: VoiceSettings): Record<string, number> | undefined {
+  const wire: Record<string, number> = {};
+  for (const [key, value] of Object.entries(settings) as Array<[VoiceSettingName, number | undefined]>) {
+    if (value !== undefined) {
+      wire[WIRE_NAMES[key]] = value;
+    }
+  }
+  return Object.keys(wire).length > 0 ? wire : undefined;
+}
+
+/** A failed ElevenLabs speech request, with what ElevenLabs said about it. */
+class ElevenLabsSpeechError extends Error {
+  constructor(readonly failure: ElevenLabsFailure) {
+    super(`ElevenLabs TTS failed: ${failure.message ?? `${failure.status}`}`);
+    this.name = "ElevenLabsSpeechError";
+  }
+}
+
 function pickProvider(
   explicit: string | undefined,
   agentDefault: string | undefined,
@@ -107,11 +215,13 @@ async function synthesizeElevenLabs(input: {
   model: string;
   apiKey: string;
   baseUrl?: string;
+  voiceSettings?: Record<string, number>;
+  timeoutMs: number;
 }): Promise<Buffer> {
   const base = (input.baseUrl ?? "https://api.elevenlabs.io").replace(/\/+$/, "");
   const url = `${base}/v1/text-to-speech/${encodeURIComponent(input.voiceId)}?output_format=mp3_44100_128`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), input.timeoutMs);
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -120,24 +230,34 @@ async function synthesizeElevenLabs(input: {
         "Content-Type": "application/json",
         Accept: "audio/mpeg",
       },
-      body: JSON.stringify({ text: input.text, model_id: input.model }),
+      body: JSON.stringify({
+        text: input.text,
+        model_id: input.model,
+        ...(input.voiceSettings ? { voice_settings: input.voiceSettings } : {}),
+      }),
       signal: controller.signal,
     });
     if (!response.ok) {
-      let detail = `${response.status} ${response.statusText}`;
-      try {
-        const body = (await response.json()) as { detail?: { message?: string }; message?: string };
-        detail = body.detail?.message ?? body.message ?? detail;
-      } catch {
-        /* non-JSON error body */
-      }
-      throw new Error(`ElevenLabs TTS failed: ${detail}`);
+      const failure = await readElevenLabsFailure(response);
+      throw new ElevenLabsSpeechError({
+        ...failure,
+        message: failure.message ?? `${response.status} ${response.statusText}`,
+      });
     }
     const arrayBuffer = await response.arrayBuffer();
     return Buffer.from(arrayBuffer);
+  } catch (error) {
+    throw timedOutOr(error, "ElevenLabs", input.timeoutMs);
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/** An aborted request is a timeout: say so, with the budget it ran out of. */
+function timedOutOr(error: unknown, provider: string, timeoutMs: number): unknown {
+  return error instanceof Error && error.name === "AbortError"
+    ? new Error(`${provider} TTS timed out after ${timeoutMs / 1000} s.`, { cause: error })
+    : error;
 }
 
 async function synthesizeOpenAI(input: {
@@ -146,11 +266,12 @@ async function synthesizeOpenAI(input: {
   model: string;
   apiKey: string;
   baseUrl?: string;
+  timeoutMs: number;
 }): Promise<Buffer> {
   const base = (input.baseUrl ?? "https://api.openai.com").replace(/\/+$/, "");
   const url = `${base}/v1/audio/speech`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), input.timeoutMs);
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -179,6 +300,8 @@ async function synthesizeOpenAI(input: {
     }
     const arrayBuffer = await response.arrayBuffer();
     return Buffer.from(arrayBuffer);
+  } catch (error) {
+    throw timedOutOr(error, "OpenAI", input.timeoutMs);
   } finally {
     clearTimeout(timeout);
   }
@@ -211,15 +334,22 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
     name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
     description:
-      "Generate a short TTS audio clip and save it as an MP3 in the workspace. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success, put the exact spoken wording in your normal reply text. Use for pronunciations, short voice replies, and ambience-style answers. The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a `user_prompt` secret field, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
+      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success, put the exact spoken wording in your normal reply text. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a `user_prompt` secret field, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
       if (!text) {
         return fail("missing_text", "text is required.");
       }
-      if (text.length > 4000) {
-        return fail("text_too_long", "Keep text under 4000 chars for inline audio.");
+      if (text.length > MAX_TEXT_CHARS) {
+        return fail(
+          "text_too_long",
+          `audio_say takes up to ${MAX_TEXT_CHARS} characters per call. Render a longer script in sections, one call each.`,
+        );
+      }
+      const requestedSettings = readVoiceSettings(params);
+      if ("error" in requestedSettings) {
+        return fail("invalid_voice_settings", requestedSettings.error);
       }
 
       const agentId = context.agentId?.trim() || "main";
@@ -288,25 +418,66 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         return fail("no_credential", `No ${provider} credential available.`, { supportedProviders: SUPPORTED });
       }
 
-      // Voice + model selection.
-      const houseDefault = HOUSE_DEFAULTS[provider];
+      // Voice + model selection. A stored value is provider-specific, so it
+      // counts only when the agent's ttsProvider is the provider chosen.
+      const storedVoice = agentVoice?.ttsProvider === provider ? agentVoice : undefined;
       const voiceId =
         (typeof params.voiceId === "string" && params.voiceId.trim()) ||
-        (agentVoice?.ttsProvider === provider ? agentVoice?.ttsVoiceId : undefined) ||
-        houseDefault.voiceId;
-      const model =
-        (typeof params.model === "string" && params.model.trim()) ||
-        (agentVoice?.ttsProvider === provider ? agentVoice?.ttsModel : undefined) ||
-        houseDefault.model;
+        storedVoice?.ttsVoiceId ||
+        HOUSE_VOICES[provider];
+      const requestedModel = typeof params.model === "string" ? params.model.trim() : "";
+      const narrationRoute = isNarrationModelAlias(requestedModel);
+      const model = narrationRoute
+        ? storedVoice?.narrationModel || VOICE_SPEECH_MODELS[provider].narration
+        : requestedModel || storedVoice?.ttsModel || VOICE_SPEECH_MODELS[provider].reply;
+
+      // Voice settings are ElevenLabs'. Only what the call (or, on the
+      // narration route, the agent's narrationStability) sets is sent; the
+      // rest stays the voice's stored setting.
+      let voiceSettings: VoiceSettings | undefined;
+      if (provider === "elevenlabs") {
+        voiceSettings = { ...requestedSettings.settings };
+        const storedStability = storedVoice?.narrationStability;
+        if (voiceSettings.stability === undefined && narrationRoute && typeof storedStability === "number") {
+          voiceSettings.stability = storedStability;
+        }
+      }
+      const wireVoiceSettings = voiceSettings ? elevenLabsVoiceSettings(voiceSettings) : undefined;
+      const timeoutMs =
+        narrationRoute || model === VOICE_SPEECH_MODELS.elevenlabs.narration ? NARRATION_TIMEOUT_MS : REPLY_TIMEOUT_MS;
 
       // Synthesize.
       let mp3: Buffer;
       try {
         mp3 =
           provider === "elevenlabs"
-            ? await synthesizeElevenLabs({ text, voiceId, model, apiKey, baseUrl })
-            : await synthesizeOpenAI({ text, voiceId, model, apiKey, baseUrl });
+            ? await synthesizeElevenLabs({
+                text,
+                voiceId,
+                model,
+                apiKey,
+                baseUrl,
+                voiceSettings: wireVoiceSettings,
+                timeoutMs,
+              })
+            : await synthesizeOpenAI({ text, voiceId, model, apiKey, baseUrl, timeoutMs });
       } catch (error) {
+        const kind = error instanceof ElevenLabsSpeechError ? classifyElevenLabsFailure(error.failure) : "other";
+        const said = error instanceof ElevenLabsSpeechError ? (error.failure.message ?? "") : "";
+        if (kind === "plan_limit") {
+          return fail(
+            "plan_limit",
+            `The ElevenLabs plan on this key does not include this request (${said}). The key works: use a model or setting the plan includes, or ask the operator to upgrade the plan.`,
+            { provider, model },
+          );
+        }
+        if (kind === "out_of_credits") {
+          return fail(
+            "out_of_credits",
+            `The ElevenLabs account has no credits left for this request (${said}). The key works: the operator can top up or wait for the plan's reset.`,
+            { provider, model },
+          );
+        }
         return fail("tts_failed", (error as Error).message, { provider, voiceId });
       }
 
@@ -352,6 +523,9 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         provider,
         voiceId,
         model,
+        // What was sent, in this tool's parameter names, so an approved read
+        // can be repeated exactly. A setting not listed was the voice's own.
+        ...(voiceSettings ? { voiceSettings } : {}),
         workspaceId,
         path: written.path,
         sizeBytes: written.size,

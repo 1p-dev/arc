@@ -230,7 +230,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     id: "audio",
     label: "Inline audio reply",
     description:
-      "Generate a short TTS clip and embed it as an inline audio player in the chat reply (different from oc_tts, which attaches audio for messaging channels and is unavailable on live voice calls).",
+      "Render speech (a reply, a pronunciation, or a narration or voiceover file) and embed it as an inline audio player in the chat reply (different from oc_tts, which attaches audio for messaging channels and is unavailable on live voice calls).",
     tools: ["audio_say"],
   },
 

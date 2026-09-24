@@ -1,0 +1,200 @@
+/**
+ * ElevenLabs reads the voice tools make besides speech itself, and how they
+ * read a failed ElevenLabs response.
+ *
+ * Every ElevenLabs error body is `{ detail: { type, code, message, status,
+ * request_id, param } }`; `status` is the legacy name for `code`, and older
+ * responses carry only it (https://elevenlabs.io/docs/eleven-api/resources/errors).
+ * A 403 is not always a key fault: `subscription_required` and
+ * `feature_not_available` mean the key works but its plan does not include the
+ * request (a 192 kbps MP3, for example, needs the Creator tier), and telling
+ * the agent "check the key" there sends the operator after the wrong thing.
+ */
+
+const DEFAULT_BASE_URL = "https://api.elevenlabs.io";
+const READ_TIMEOUT_MS = 15_000;
+
+export type ElevenLabsFailure = { status: number; code?: string; message?: string };
+
+function clean(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** Status, code and message of a failed ElevenLabs response; never throws. */
+export async function readElevenLabsFailure(response: Response): Promise<ElevenLabsFailure> {
+  const failure: ElevenLabsFailure = { status: response.status };
+  try {
+    const body = (await response.json()) as { detail?: unknown; message?: unknown };
+    const detail =
+      body.detail && typeof body.detail === "object" && !Array.isArray(body.detail)
+        ? (body.detail as Record<string, unknown>)
+        : undefined;
+    failure.code = clean(detail?.code) ?? clean(detail?.status);
+    failure.message = clean(detail?.message) ?? clean(body.message) ?? clean(body.detail);
+  } catch {
+    /* non-JSON error body */
+  }
+  return failure;
+}
+
+const PLAN_LIMIT_CODES = new Set(["subscription_required", "feature_not_available"]);
+
+/**
+ * What a failed speech request means for the operator. `plan_limit`: the plan
+ * on this key does not include the request. `out_of_credits`: the account has
+ * no credits left for it. Anything else is an ordinary failure.
+ */
+export function classifyElevenLabsFailure(failure: ElevenLabsFailure): "plan_limit" | "out_of_credits" | "other" {
+  if (failure.code && PLAN_LIMIT_CODES.has(failure.code)) {
+    return "plan_limit";
+  }
+  if (failure.status === 402 || failure.code === "insufficient_credits") {
+    return "out_of_credits";
+  }
+  return "other";
+}
+
+function baseUrlOf(baseUrl: string | undefined): string {
+  return (clean(baseUrl) ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+}
+
+async function getJson(url: string, apiKey: string): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: "GET",
+      headers: { "xi-api-key": apiKey, Accept: "application/json" },
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("Timed out while reading from ElevenLabs.", { cause: error });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export type ElevenLabsVoiceDetail = {
+  voiceId: string;
+  name?: string;
+  category?: string;
+  /** The languages, accents and models ElevenLabs has verified this voice on. */
+  verifiedLanguages: Array<{ language: string; modelId: string; accent?: string; locale?: string }>;
+  /** The base models this voice is high quality on. */
+  highQualityBaseModelIds: string[];
+  /**
+   * The voice's stored settings, in audio_say's parameter names: what a render
+   * uses for any setting the call leaves unset.
+   */
+  storedSettings: { stability?: number; similarityBoost?: number; style?: number; speed?: number };
+};
+
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** GET /v1/voices/{voice_id}: which models and accents a voice is verified on. */
+export async function readElevenLabsVoice(input: {
+  apiKey: string;
+  baseUrl?: string;
+  voiceId: string;
+}): Promise<ElevenLabsVoiceDetail> {
+  const response = await getJson(
+    `${baseUrlOf(input.baseUrl)}/v1/voices/${encodeURIComponent(input.voiceId)}`,
+    input.apiKey,
+  );
+  if (!response.ok) {
+    const failure = await readElevenLabsFailure(response);
+    if (failure.status === 404 || failure.code === "voice_not_found") {
+      throw new Error(`ElevenLabs has no voice '${input.voiceId}' on this account. Run list_voices for the IDs.`);
+    }
+    throw new Error(`ElevenLabs could not read voice '${input.voiceId}' (${failure.status}).`);
+  }
+  const body = (await response.json()) as {
+    voice_id?: unknown;
+    name?: unknown;
+    category?: unknown;
+    verified_languages?: unknown;
+    high_quality_base_model_ids?: unknown;
+    settings?: Record<string, unknown> | null;
+  };
+  const stored = body.settings ?? {};
+  const verified = Array.isArray(body.verified_languages) ? (body.verified_languages as unknown[]) : [];
+  return {
+    voiceId: clean(body.voice_id) ?? input.voiceId,
+    name: clean(body.name),
+    category: clean(body.category),
+    verifiedLanguages: verified.flatMap((entry) => {
+      const row = (entry ?? {}) as Record<string, unknown>;
+      const language = clean(row.language);
+      const modelId = clean(row.model_id);
+      return language && modelId ? [{ language, modelId, accent: clean(row.accent), locale: clean(row.locale) }] : [];
+    }),
+    highQualityBaseModelIds: Array.isArray(body.high_quality_base_model_ids)
+      ? body.high_quality_base_model_ids.flatMap((id) => (clean(id) ? [clean(id) as string] : []))
+      : [],
+    storedSettings: {
+      stability: numberOrUndefined(stored.stability),
+      similarityBoost: numberOrUndefined(stored.similarity_boost),
+      style: numberOrUndefined(stored.style),
+      speed: numberOrUndefined(stored.speed),
+    },
+  };
+}
+
+export type ElevenLabsAccount = {
+  tier: string;
+  status?: string;
+  characterCount: number;
+  characterLimit: number;
+  charactersLeft: number;
+  nextResetAt?: string;
+};
+
+export type ElevenLabsAccountRead =
+  | { ok: true; account: ElevenLabsAccount }
+  | { ok: false; reason: "missing_permission" | "invalid_key" | "failed"; message: string };
+
+/**
+ * GET /v1/user/subscription: plan, usage and the next reset. A key may speak
+ * without being allowed to read the account; that is an answer, not an error.
+ */
+export async function readElevenLabsAccount(input: {
+  apiKey: string;
+  baseUrl?: string;
+}): Promise<ElevenLabsAccountRead> {
+  const response = await getJson(`${baseUrlOf(input.baseUrl)}/v1/user/subscription`, input.apiKey);
+  if (!response.ok) {
+    const failure = await readElevenLabsFailure(response);
+    if (failure.code === "invalid_api_key") {
+      return { ok: false, reason: "invalid_key", message: "ElevenLabs rejected this API key." };
+    }
+    if (failure.status === 401 || failure.status === 403) {
+      return {
+        ok: false,
+        reason: "missing_permission",
+        message:
+          "This ElevenLabs key is not allowed to read the account, so plan and usage cannot be shown. Give the key the User read permission (user_read) in ElevenLabs' API key settings, or check usage on the ElevenLabs website.",
+      };
+    }
+    return { ok: false, reason: "failed", message: `ElevenLabs could not report the account (${failure.status}).` };
+  }
+  const body = (await response.json()) as Record<string, unknown>;
+  const count = typeof body.character_count === "number" ? body.character_count : 0;
+  const limit = typeof body.character_limit === "number" ? body.character_limit : 0;
+  const reset = typeof body.next_character_count_reset_unix === "number" ? body.next_character_count_reset_unix : 0;
+  return {
+    ok: true,
+    account: {
+      tier: clean(body.tier) ?? "unknown",
+      status: clean(body.status),
+      characterCount: count,
+      characterLimit: limit,
+      charactersLeft: Math.max(0, limit - count),
+      nextResetAt: reset > 0 ? new Date(reset * 1000).toISOString() : undefined,
+    },
+  };
+}

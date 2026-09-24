@@ -14,12 +14,19 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
+import { isNarrationModelAlias, VOICE_SPEECH_MODELS } from "../canon/voice-speech-models.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef } from "../vault/types.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
-import { listProviderVoices, listVoiceCredentials, validateVoiceCredential } from "./credentials.js";
+import {
+  listProviderVoices,
+  listVoiceCredentials,
+  resolveVoiceCredentials,
+  validateVoiceCredential,
+} from "./credentials.js";
+import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
 
 type VoiceProviderDefaults = {
   sttModel: string;
@@ -30,12 +37,12 @@ type VoiceProviderDefaults = {
 
 const PROVIDER_DEFAULTS: Record<"elevenlabs" | "openai", VoiceProviderDefaults> = {
   elevenlabs: {
-    sttModel: "scribe_v2_realtime",
-    ttsModel: "eleven_flash_v2_5",
+    sttModel: VOICE_SPEECH_MODELS.elevenlabs.stt,
+    ttsModel: VOICE_SPEECH_MODELS.elevenlabs.reply,
   },
   openai: {
-    sttModel: "gpt-4o-mini-transcribe",
-    ttsModel: "gpt-4o-mini-tts",
+    sttModel: VOICE_SPEECH_MODELS.openai.stt,
+    ttsModel: VOICE_SPEECH_MODELS.openai.reply,
     ttsVoiceId: "alloy",
     ttsVoiceName: "Alloy",
   },
@@ -355,8 +362,9 @@ const VoiceSetupInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["save_credential", "list_voices", "set_voice", "get_config"],
-      description: "save_credential | list_voices | set_voice | get_config",
+      enum: ["save_credential", "list_voices", "set_voice", "get_config", "get_voice", "get_account"],
+      description:
+        "save_credential | list_voices | set_voice | get_config | get_voice (ElevenLabs: the models and accents a voice is verified on, and its stored settings) | get_account (ElevenLabs: plan and characters left)",
     },
     provider: { type: "string", enum: ["elevenlabs", "openai"] },
     credentialRef: {
@@ -369,11 +377,23 @@ const VoiceSetupInput = {
       description: "Optional current project ID from the secure capture receipt.",
     },
     agentId: { type: "string", description: "Agent ID. Required for set_voice. Defaults to main for get_config." },
-    ttsVoiceId: { type: "string" },
+    ttsVoiceId: {
+      type: "string",
+      description: "The voice to set (set_voice) or inspect (get_voice; default: the agent's voice).",
+    },
     ttsVoiceName: { type: "string" },
     ttsModel: { type: "string" },
     ttsInstructions: { type: "string" },
     ttsSpeed: { type: "number", description: "TTS speed (0.7-1.2). set_voice only." },
+    narrationModel: {
+      type: "string",
+      description: `Model id audio_say renders with for model "narration", on the agent's own provider. set_voice only; no provider needed. Unset: ${VOICE_SPEECH_MODELS.elevenlabs.narration} on ElevenLabs.`,
+    },
+    narrationStability: {
+      type: "number",
+      description:
+        'ElevenLabs stability (0 to 1) audio_say sends for model "narration" when the call sets none. set_voice only. Unset: the voice\'s own setting.',
+    },
   },
 } as const;
 
@@ -394,7 +414,7 @@ export function createVoiceCredentialSaveTool(
     name: "voice_setup",
     label: "Voice Setup",
     description:
-      "Link securely captured voice credentials, list provider voices, and set per-agent voice defaults. save_credential accepts only a permanent native credentialRef from direct browser capture, never a raw key or legacy vault: token.",
+      "Link securely captured voice credentials, list provider voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. save_credential accepts only a permanent native credentialRef from direct browser capture, never a raw key or legacy vault: token.",
     parameters: VoiceSetupInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as string;
@@ -468,6 +488,27 @@ export function createVoiceCredentialSaveTool(
                 `No ${provider} credential is connected. Link and validate a captured credential first.`,
               );
             }
+            // Stored as given, like ttsModel: the provider refuses an id it does
+            // not know when audio_say renders. Only the alias itself is refused,
+            // because a stored "narration" would name no model at all.
+            const narrationModel = typeof params.narrationModel === "string" ? params.narrationModel.trim() : "";
+            if (isNarrationModelAlias(narrationModel)) {
+              return fail(
+                "invalid_model",
+                `narrationModel must be a model id such as ${VOICE_SPEECH_MODELS.elevenlabs.narration}, not the alias itself.`,
+              );
+            }
+            const narrationStability = params.narrationStability;
+            if (
+              narrationStability !== undefined &&
+              narrationStability !== null &&
+              (typeof narrationStability !== "number" ||
+                !Number.isFinite(narrationStability) ||
+                narrationStability < 0 ||
+                narrationStability > 1)
+            ) {
+              return fail("invalid_voice_settings", "narrationStability must be a number from 0 to 1.");
+            }
             const rawVoiceId = typeof params.ttsVoiceId === "string" ? params.ttsVoiceId.trim() : "";
             // OpenAI's built-in IDs are lowercase names. ElevenLabs IDs are
             // opaque and case-sensitive, so never normalise those values.
@@ -493,6 +534,8 @@ export function createVoiceCredentialSaveTool(
               ttsModel: (params.ttsModel as string | undefined) || defaults?.ttsModel,
               ttsInstructions: params.ttsInstructions as string | undefined,
               ttsSpeed: params.ttsSpeed != null ? Number(params.ttsSpeed) : undefined,
+              narrationModel: narrationModel || undefined,
+              narrationStability: typeof narrationStability === "number" ? narrationStability : undefined,
             });
             return ok({ agentId, config });
           }
@@ -505,6 +548,37 @@ export function createVoiceCredentialSaveTool(
               agentId,
               config: config || {},
               credentials: creds.map((c) => ({ id: c.credentialId, provider: c.provider, preview: c.preview })),
+            });
+          }
+
+          case "get_voice":
+          case "get_account": {
+            const agentId = (params.agentId as string) || "main";
+            const stored = getAgentVoiceConfig(agentId);
+            const provider =
+              (typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "") ||
+              stored?.ttsProvider ||
+              "elevenlabs";
+            if (provider !== "elevenlabs") {
+              return fail("unsupported_provider", `${action} reads from ElevenLabs only.`);
+            }
+            const { ttsApiKey, ttsBaseUrl } = await resolveVoiceCredentials({ ttsProvider: "elevenlabs" });
+            if (!ttsApiKey) {
+              return fail("no_credential", "No elevenlabs credential is connected. Link one first.");
+            }
+            if (action === "get_account") {
+              const read = await readElevenLabsAccount({ apiKey: ttsApiKey, baseUrl: ttsBaseUrl });
+              return read.ok ? ok({ provider, account: read.account }) : fail(read.reason, read.message);
+            }
+            const voiceId =
+              (typeof params.ttsVoiceId === "string" && params.ttsVoiceId.trim()) ||
+              (stored?.ttsProvider === "elevenlabs" ? stored.ttsVoiceId : undefined);
+            if (!voiceId) {
+              return fail("missing_params", "ttsVoiceId is required: this agent has no ElevenLabs voice set.");
+            }
+            return ok({
+              provider,
+              voice: await readElevenLabsVoice({ apiKey: ttsApiKey, baseUrl: ttsBaseUrl, voiceId }),
             });
           }
 
