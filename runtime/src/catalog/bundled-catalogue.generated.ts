@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 142,
-  "news": null,
+  "revision": 143,
+  "news": "## Synthetic joins the model catalogue\\n\\nConnect Synthetic under Settings, Providers, More providers for Kimi K3 (recommended), GLM 5.3 Flash and five more open-weight models, billed per token or covered by a Synthetic Subscription Pack. If your account has a pack, tick \\"This account is on a plan\\" when you connect it, and its turns are recorded at $0.",
   "newsHistory": [
     {
       "revision": 137,
@@ -215,6 +215,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "voyage",
       "sha256": "57512c0a0032297cdb607636176775ad1357adbd2220222ca0ca185e578f267c",
       "url": "voyage.57512c0a0032297c.json"
+    },
+    {
+      "id": "synthetic",
+      "sha256": "80cd29832e348a5cd3e56e7845f18e2a2b4a098f939c5bd273fbd118ce4fd737",
+      "url": "synthetic.80cd29832e348a5c.json"
     }
   ]
 }
@@ -9897,6 +9902,306 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "removed": [],
     "disabled": []
   }
+}
+`,
+  synthetic: `{
+  "provider": "synthetic",
+  "links": {
+    "pricing": "https://synthetic.new/pricing",
+    "docs": "https://dev.synthetic.new/docs/api/overview",
+    "status": "https://status.synthetic.new/",
+    "terms": "https://synthetic.new/policies/terms-of-service",
+    "dataUse": "https://synthetic.new/policies/privacy",
+    "modelsEndpoint": {
+      "url": "https://api.synthetic.new/openai/v1/models",
+      "auth": "none"
+    }
+  },
+  "account": {
+    "billingNote": "Billed per token at the listed rates, unless the account has a Subscription Pack, which covers every model here for a flat monthly price within its rate limits. Mark the account as on a plan when you connect it if it has a pack.",
+    "accountPlan": true
+  },
+  "models": [
+    {
+      "id": "hf:moonshotai/Kimi-K3",
+      "name": "Kimi K3",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.45,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is reasoning_effort low, high or max, and Kimi K3's own default is max."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's open-weight flagship, on Synthetic",
+      "description": "Kimi K3 on Synthetic: Moonshot AI's open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads."
+    },
+    {
+      "id": "hf:zai-org/GLM-5.3-Flash",
+      "name": "GLM 5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.04,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-zai-glm-5.3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is reasoning_effort low, high or max, and GLM-5.3 Flash's own default is max."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Cheap, strong GLM with vision, on Synthetic",
+      "description": "GLM-5.3 Flash on Synthetic: Z.ai's efficient GLM with vision and always-on reasoning, strong on coding and agentic work at a low price, served with a 512K-token context and 64K output. $0.15/$0.50 per 1M tokens, $0.04 cache reads."
+    },
+    {
+      "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+      "name": "DeepSeek V4.1 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 524288,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.6,
+        "output": 1.2,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-deepseek-v4.1",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Thinks by default; effort is reasoning_effort low, high, xhigh or max, and DeepSeek's own default is high."
+      },
+      "releasedAt": "2026-09-10",
+      "tokenUsage": "average",
+      "tagline": "DeepSeek's fast reasoning model, beta on Synthetic",
+      "description": "DeepSeek V4.1 Flash on Synthetic, where it is a beta: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads."
+    },
+    {
+      "id": "hf:Qwen/Qwen3.8-27B",
+      "name": "Qwen 3.8 27B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.45,
+        "output": 2.2,
+        "cacheRead": 0.09,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-qwen3.8",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "xhigh"
+        ],
+        "native": "medium",
+        "default": "xhigh",
+        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Easy starts at xhigh."
+      },
+      "tokenUsage": "average",
+      "tagline": "Small Qwen for coding and vision, on Synthetic",
+      "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads."
+    },
+    {
+      "id": "hf:zai-org/GLM-4.7-Flash",
+      "name": "GLM 4.7 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 196608,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.02,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-zai-glm-4.7",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+      },
+      "tokenUsage": "low",
+      "tagline": "Small, fast GLM, on Synthetic",
+      "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads."
+    },
+    {
+      "id": "hf:openai/gpt-oss-120b",
+      "name": "GPT-OSS 120B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 131072,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.1,
+        "output": 0.1,
+        "cacheRead": 0.02,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-openai-oss",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+      },
+      "tokenUsage": "low",
+      "tagline": "OpenAI's open-weight reasoning model, on Synthetic",
+      "description": "GPT-OSS 120B on Synthetic: OpenAI's largest open-weight model, a text-only reasoning model with good support for agentic tasks, served with a 128K-token context and 64K output. $0.10/$0.10 per 1M tokens, $0.02 cache reads."
+    },
+    {
+      "id": "hf:nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
+      "name": "Nemotron 3 Super 120B",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 0.3,
+        "output": 1,
+        "cacheRead": 0.06,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "synthetic-nemotron-3",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+      },
+      "releasedAt": "2026-03-11",
+      "tokenUsage": "low",
+      "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
+      "description": "Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads."
+    }
+  ],
+  "superseded": {
+    "hf:moonshotai/Kimi-K2-Thinking": "hf:moonshotai/Kimi-K3",
+    "hf:moonshotai/Kimi-K2-Instruct-0905": "hf:moonshotai/Kimi-K3",
+    "hf:moonshotai/Kimi-K2.5": "hf:moonshotai/Kimi-K3",
+    "hf:zai-org/GLM-4.5": "hf:zai-org/GLM-5.3-Flash",
+    "hf:zai-org/GLM-4.6": "hf:zai-org/GLM-5.3-Flash",
+    "hf:zai-org/GLM-4.7": "hf:zai-org/GLM-5.3-Flash",
+    "hf:zai-org/GLM-5": "hf:zai-org/GLM-5.3-Flash",
+    "hf:deepseek-ai/DeepSeek-R1-0528": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3-0324": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3.1": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3.1-Terminus": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+    "hf:deepseek-ai/DeepSeek-V3.2": "hf:deepseek-ai/DeepSeek-V4.1-Flash"
+  },
+  "removed": [
+    {
+      "idPattern": "hf:MiniMaxAI/MiniMax-M2\\\\.5|hf:meta-llama/Llama-3\\\\.3-70B-Instruct|hf:meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8|hf:Qwen/Qwen3-235B-A22B-Instruct-2507|hf:Qwen/Qwen3-235B-A22B-Thinking-2507|hf:Qwen/Qwen3-Coder-480B-A35B-Instruct|hf:Qwen/Qwen3-VL-235B-A22B-Instruct",
+      "flags": "i"
+    }
+  ],
+  "disabled": []
 }
 `,
 };
