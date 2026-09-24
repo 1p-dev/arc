@@ -12,7 +12,7 @@
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
   "revision": 137,
-  "news": null,
+  "news": "## Live voice on OpenAI moves to GPT Realtime 2.1\\n\\nFull Realtime calls on OpenAI now run on GPT Realtime 2.1, OpenAI's replacement for gpt-realtime, which OpenAI retires on 20 January 2027. Audio costs the same, and a call can run about four times as long before its context fills. GPT Realtime 2.1 mini is also available, at about a third of the price. Agents set to the older models move across on their own.",
   "newsHistory": [
     {
       "revision": 136,
