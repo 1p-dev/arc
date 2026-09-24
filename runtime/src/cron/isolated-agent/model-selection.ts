@@ -225,8 +225,8 @@ export async function resolveCronModelSelection(
     if (candidate.source === "run") {
       // Admission with no allowlist answers allowAny, so a model that exists
       // nowhere passes it and reaches the chain, which runs the job on the
-      // routing default and calls it healthy: `anthropic/claude-nonexistent-9`
-      // ran on gpt-5.6-terra in the 0.3.219 shakedown. The spawn path refuses
+      // routing default and calls it healthy: an invented Anthropic id ran on
+      // the routing default in the 0.3.219 shakedown. The spawn path refuses
       // the same string by name; the run tier does too.
       // Fails OPEN on an empty catalogue, as the spawn path's check does: a
       // catalogue that has not built yet is "we do not know", not "unknown".

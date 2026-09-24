@@ -9,9 +9,9 @@
  * agents/model-ref-profile.ts). Since 2026-09-03 it may also end in a thinking
  * level in square brackets:
  *
- *   anthropic/claude-opus-5-5[high]
- *   anthropic/claude-sonnet-5[medium]
- *   openai/gpt-5.5@work[off]
+ *   <provider>/<model>[high]
+ *   <provider>/<model>[medium]
+ *   <provider>/<model>@work[off]
  *
  * The level belongs to THAT entry and follows it: when the fallback answers,
  * the fallback's own level applies (operator ruling, 2026-09-03: "opus at
@@ -22,7 +22,7 @@
  *
  * Square brackets because no curated id contains one, `@` is the account, `:`
  * appears inside Ollama and OpenRouter ids, and the codex harness already
- * spells effort this way (`gpt-5.5[high]`). The level is always the LAST token
+ * spells effort this way (`<model>[high]`). The level is always the LAST token
  * of the entry; an account suffix precedes it.
  *
  * Three readers share this grammar and none of them may parse it on their own:

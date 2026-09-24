@@ -33,7 +33,7 @@ export type FailoverReason =
   | "model_not_found"
   /** THIS ACCOUNT's plan does not carry this model, though the model exists
    * and the credential is fine (#732). A ChatGPT subscription says so by name:
-   * "The 'gpt-6-astra' model is not supported when using Codex with a ChatGPT
+   * "The '<model>' model is not supported when using Codex with a ChatGPT
    * account." Support is plan-gated and rolled out per account, so the verdict
    * is true of one account and says nothing about the next: the walk owes the
    * tenant's other accounts of the same provider a try before it leaves the

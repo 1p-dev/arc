@@ -1462,7 +1462,7 @@ export type PluginHookBeforeModelResolveEvent = {
 };
 
 export type PluginHookBeforeModelResolveResult = {
-  /** Override the model for this agent run. E.g. "llama3.3:8b" */
+  /** Override the model for this agent run: the model id, `<model>`. */
   modelOverride?: string;
   /** Override the provider for this agent run. E.g. "ollama" */
   providerOverride?: string;

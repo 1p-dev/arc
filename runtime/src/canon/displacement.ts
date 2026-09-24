@@ -80,7 +80,7 @@ export function shouldAnnounceDisplacement(params: {
  */
 export function formatDisplacementDetail(params: {
   reason: DisplacementReason;
-  /** Provider-qualified model ref, e.g. `openai-codex/gpt-5.6-terra`. */
+  /** Provider-qualified model ref, `<provider>/<model>`. */
   from: string;
 }): string | undefined {
   switch (params.reason) {
@@ -114,7 +114,7 @@ export type TraceOutcome = "skipped" | "failed" | "served";
  * (compile drop, refusal, cooldown, capability); `failed` = dispatched and
  * failed; `served` = the candidate that answered (always last, no reason). */
 export type TraceStep = {
-  /** Provider-qualified model ref, e.g. `openai-codex/gpt-5.6-terra`. */
+  /** Provider-qualified model ref, `<provider>/<model>`. */
   ref: string;
   outcome: TraceOutcome;
   reason?: TraceReason;

@@ -13990,7 +13990,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.exec.applyPatch.allowModels": {
       label: "apply_patch Model Allowlist",
-      help: 'Optional allowlist of model ids (e.g. "gpt-5.2" or "openai/gpt-5.2").',
+      help: 'Optional allowlist of model ids (e.g. "<model>" or "<provider>/<model>").',
       tags: ["access", "tools"],
     },
     "tools.loopDetection.enabled": {

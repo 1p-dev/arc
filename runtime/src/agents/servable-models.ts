@@ -17,7 +17,7 @@ import {
  * worse than no listing at all.
  *
  * THIS IS NOT `openclaw models list`. That command reports the CONFIGURED set,
- * and the two genuinely differ: on mai, `anthropic/claude-fable-5` is absent
+ * and the two genuinely differ: on mai, an Anthropic catalogue row was absent
  * from the configured list and is served on request, because a qualified
  * override is admitted for any CATALOGUE member. Verified live on 2026-08-22
  * (#562), where predicting a refusal from the configured list was wrong.

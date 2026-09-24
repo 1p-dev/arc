@@ -45,7 +45,7 @@ export const MODEL_FIT_ESTIMATE_ERROR_BAND = 1.15;
 
 export interface ModelFitRefusal {
   kind: "MODEL_TOO_SMALL";
-  /** Provider-qualified model id, e.g. `openai-codex/gpt-5.2`. */
+  /** Provider-qualified model id, `<provider>/<model>`. */
   candidate: string;
   /** Candidate's published context window in tokens, or 0 if unknown. */
   candidateContextWindow: number;

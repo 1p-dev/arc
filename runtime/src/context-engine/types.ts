@@ -174,7 +174,7 @@ export interface ContextEngine {
     sessionKey?: string;
     messages: AgentMessage[];
     tokenBudget?: number;
-    /** Current model identifier (e.g. "claude-opus-4", "gpt-4o", "qwen2.5-7b").
+    /** Current model identifier (the bare model id, `<model>`).
      *  Allows context engine plugins to adapt formatting per model. */
     model?: string;
     /** The incoming user prompt for this turn (useful for retrieval-oriented engines). */

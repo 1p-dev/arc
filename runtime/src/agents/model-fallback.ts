@@ -87,7 +87,7 @@ const log = createSubsystemLogger("model-fallback");
 // overloaded, rate limit, timeout -- must not promote the served fallback into
 // the session's stored selection, because that is a pin the user did not make
 // and the chat never returns to its primary on its own (live: the main chat
-// fell to kimi-k3 during an overload drill and stayed there). A transient
+// fell to a Kimi fallback during an overload drill and stayed there). A transient
 // fallback leaves the selection alone; the next turn re-resolves the chain.
 const STICKY_FALLBACK_REASONS: ReadonlySet<string> = new Set([
   "billing",
@@ -1044,7 +1044,7 @@ function resolveCooldownDecision(params: {
   // accounts already recorded at mark time.
   //
   // Measured on 2026-08-31: with every ChatGPT account under a weekly window 24 days out, the primary skipped instantly
-  // and the same-provider sibling `gpt-5.6-terra` still dispatched, costing
+  // and a same-provider sibling still dispatched, costing
   // 213.7 s of provider calls before failing with the message the primary had
   // already produced in 195 ms.
   const siblingCannotEscapeAccountWideCeiling =

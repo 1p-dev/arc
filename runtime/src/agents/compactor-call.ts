@@ -21,7 +21,7 @@ import { reportSystemUsage } from "./usage-sink.js";
  * Summarising needs no deep reasoning, so the compactor asks for the bottom of
  * the ladder -- but "minimal" is not a universal rung. Sending it to a model
  * whose catalogue row omits it is a hard 400 that kills the compaction before
- * a single token is summarised: `openai-codex/gpt-5.6-luna` answers
+ * a single token is summarised: a Codex row whose ladder starts at `none` answers
  * "Unsupported value: 'minimal' ... Supported values are: 'none', 'low',
  * 'medium', 'high', 'xhigh', and 'max'". The catalogue already records each
  * model's ladder, and `clampEffortLevel` already snaps onto it without

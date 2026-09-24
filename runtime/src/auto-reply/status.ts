@@ -492,7 +492,7 @@ export function buildStatusMessage(args: StatusArgs): string {
             activeProvider = provider;
             activeModel = model;
             // Preserve model-only lookup for transcript-derived provider/model IDs
-            // like "google/gemini-2.5-pro" that may come from a different upstream
+            // like "<vendor>/<model>" that may come from a different upstream
             // provider (for example OpenRouter).
             contextLookupProvider = undefined;
             contextLookupModel = logUsage.model;

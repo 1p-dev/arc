@@ -24,7 +24,7 @@ export type AgentProfile = {
   searchKeywords?: string[];
   /** Skills to auto-load at session start. The agent receives a directive to read these before starting work. */
   preloadSkills?: string[];
-  /** Model override for this agent (e.g. "claude-sonnet-4-5-20250514"). Undefined means site default. */
+  /** Model override for this agent (a `<provider>/<model>` ref). Undefined means site default. */
   model?: string;
 
   // --- Provisioning fields (consumed by agent-provision.ts) ---

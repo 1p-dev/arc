@@ -241,8 +241,8 @@ export async function persistInlineDirectives(params: {
   //
   // The general lookup ends in a BARE model-id cache, which cannot tell two
   // providers apart, and eight curated ids exist under two providers with
-  // different windows (`gpt-5.6-terra`: openai 1,050,000, openai-codex
-  // 372,000). A codex-served session resolved openai's number (#573).
+  // different windows (one row: openai 1,050,000, openai-codex 372,000). A
+  // codex-served session resolved openai's number (#573).
   // `curatedContextWindow` is a synchronous catalogue fact -- no priming, no
   // discovery -- so it answers on a cold session's first turn, which the
   // primed-catalogue route did not. An uncurated model still falls through to

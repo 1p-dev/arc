@@ -52,7 +52,7 @@ export type RoutingListRef = { list: string } | { models: string[] } | { role: s
  * activation, is `provider/model[@profile][ [level] ]` (canon/chain-entry.ts):
  * an optional account, then an optional thinking level in brackets that
  * belongs to THAT entry and follows it through fallback, e.g.
- * `anthropic/claude-opus-5-5[high]`, `anthropic/claude-sonnet-5[medium]`. No
+ * `<provider>/<model>[high]`, `<provider>/<model>[medium]`. No
  * brackets means the entry has no level of its own and the defaults ladder
  * decides (canon/thinking-precedence.ts). The router strips the level before
  * it parses the ref and carries it on `ResolvedRoute.thinking`.

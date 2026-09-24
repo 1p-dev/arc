@@ -171,7 +171,7 @@ export function resolveImageGenerationSelectionPlan(params: {
     if (!parsed) {
       return;
     }
-    // Dedup on the NORMALIZED provider id so a user-typed "OpenAI/gpt-image-1"
+    // Dedup on the NORMALIZED provider id so a user-typed "OpenAI/<model>"
     // config ref collapses with the canonical extension entry instead of the
     // same model being attempted twice.
     const key = `${normalizeProviderId(parsed.provider) ?? parsed.provider}/${parsed.model}`;
@@ -245,7 +245,7 @@ export function resolveImageGenerationSelectionPlan(params: {
   // a provider outage: those happen after planning and still fall through.
   // `allowFallback` is the explicit opt-out.
   //
-  // Real case (2026-08-14): an operator set openai-codex/gpt-image-2 as their image
+  // Real case (2026-08-14): an operator set a Codex image row as their image
   // model; an agent passed an aspectRatio the ChatGPT surface cannot honour, so the
   // provider was capability-excluded and the prompt silently ran on Google instead.
   // Expecting GPT and repeatedly getting Gemini is exactly the failure to prevent.

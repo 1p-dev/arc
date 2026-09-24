@@ -727,7 +727,7 @@ export function resolveSessionModelRef(
     if (runtimeProvider) {
       // Provider is explicitly recorded — use it directly. Re-parsing the
       // model string through parseModelRef would incorrectly split OpenRouter
-      // vendor-prefixed model names (e.g. model="anthropic/claude-haiku-4.5"
+      // vendor-prefixed model names (e.g. model="anthropic/<model>"
       // with provider="openrouter") into { provider: "anthropic" }, discarding
       // the stored OpenRouter provider and causing direct API calls to a
       // provider the user has no credentials for.

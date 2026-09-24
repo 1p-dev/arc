@@ -180,7 +180,7 @@ export type TokenUsageTracking =
 
 export interface SessionContextUsage {
   sessionKey: string;
-  /** Model id reported by the session store entry (e.g. `claude-opus-4-8`, `grok-4-1-fast`). */
+  /** Model id reported by the session store entry (the bare id, `<model>`). */
   model: string | null;
   /** Provider reported by the session store entry (e.g. `anthropic`, `xai`, `openai-codex`). */
   modelProvider: string | null;

@@ -36,7 +36,7 @@ const HARNESS_MODEL_SPEC: Record<string, { provider: string; subscription: boole
  *   3. Else undefined → the harness keeps its own baked default (don't override).
  *
  * Returns a `<provider>/<id>` ref; the acpx layer normalises it to the CLI's accepted
- * format (e.g. codex requires `gpt-5.5[medium]`). Best-effort: never throws.
+ * format (e.g. codex requires `<model>[medium]`). Best-effort: never throws.
  */
 export function resolveHarnessModel(harness: string, opts?: { cfg?: EasyConfig }): string | undefined {
   return resolveHarnessRoute(harness, opts)?.model;

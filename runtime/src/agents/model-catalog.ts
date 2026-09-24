@@ -445,8 +445,8 @@ export async function loadModelCatalog(params?: {
         const curated = metaByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
         // Display name: a REAL discovered name wins (operator-configured rows
         // like kilocode keep the registry's label); the curated config name
-        // only replaces a bare id-as-name (the injected-row case, e.g.
-        // "gpt-5.5" -> "GPT-5.5").
+        // only replaces a bare id-as-name (the injected-row case: the row's id
+        // shown as its name becomes the row's display name).
         const discoveredName = (entry?.name ?? id).trim() || id;
         const name = (discoveredName === id ? curated?.name : undefined) ?? discoveredName;
         const contextWindow =

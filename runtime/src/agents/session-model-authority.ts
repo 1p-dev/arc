@@ -54,9 +54,9 @@
  * task/scope rule was skipped and the DEFAULT chain's head came back; pinning
  * it then REPLACED the primary of the richer run-time resolution while that
  * resolution's fallbacks were still used. On mai every job worker was pinned
- * `openai-codex/gpt-5.6-terra` and walked [terra, sol] instead of the compiler
- * rule's [opus-5, sol, terra], dying on its first model call for as long as
- * codex was rate-limited. `routeRole`'s docstring and the 2026-07-31
+ * to a Codex model and walked only the Codex rows instead of the compiled
+ * rule's chain, which led with Anthropic, dying on its first model call for
+ * as long as codex was rate-limited. `routeRole`'s docstring and the 2026-07-31
  * capability-scope ruling say the same thing: a routed spawn "does not pin a
  * concrete provider or model". The fallback chain is unchanged by this module
  * and must stay that way.

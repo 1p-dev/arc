@@ -102,7 +102,7 @@ export function resolveAgentIdFromModel(model: string | undefined): string | und
  * qualified model to anything that only reads the shape. Splitting first would
  * route agent beta to a provider called "easy".
  *
- * A bare name with no slash is not an override either. `gpt-4` names no provider,
+ * A bare name with no slash is not an override either. `<model>` names no provider,
  * so it keeps falling through to the default agent as it always has, which is
  * what stops this change reaching callers who send an unqualified model.
  */
