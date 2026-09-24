@@ -248,9 +248,9 @@
       "maxTokens": 131072,
       // https://api.venice.ai/api/v1/models: $0.375 in, $1.50 out, $0.0075 cache read; no cache-write price.
       "cost": { "input": 0.375, "output": 1.5, "cacheRead": 0.0075, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 7 at
-      // low, 3.12 s for 500 tokens on DeepSeek (AA's non-reasoning timing).
-      "grades": { "power": 7, "speed": 7 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
+      // low, 11.7 s for 500 tokens on DeepSeek (AA's max timing).
+      "grades": { "power": 7, "speed": 4 },
       // Its own family: DeepSeek has not said whether V4.1 kept V4's tokeniser, so it shares nothing on a guess.
       "tokenizerFamily": "venice-deepseek-v4.1",
       "capabilities": { "agentic": "native" },
@@ -279,9 +279,9 @@
       "maxTokens": 32768,
       // https://api.venice.ai/api/v1/models: $1.65 in, $4.95 out, $0.165 cache read; no cache-write price.
       "cost": { "input": 1.65, "output": 4.95, "cacheRead": 0.165, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 5 at
-      // low, 8.18 s for 500 tokens on DeepSeek (AA's non-reasoning timing).
-      "grades": { "power": 5, "speed": 5 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 1 at
+      // low, 36.48 s for 500 tokens on DeepSeek (AA's high timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "venice-deepseek-v4",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       // https://api.venice.ai/api/v1/models: reasoningEffortOptions none, low, high, max; defaultReasoningEffort high.

@@ -151,7 +151,7 @@
         "cacheWrite": 4,
       },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 5 at minimal, 9.21 s for 500 tokens on Anthropic (AA's non-reasoning timing); powerOff 4, the
+      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
       // non-reasoning index.
       "grades": { "power": 6, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "anthropic-4.7+",
@@ -201,9 +201,10 @@
         "cacheWrite": 2,
       },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Claude Haiku 4.5 reasoning (no effort label)
-      // index 16.9; speed 5 at minimal, 6.5 s for 500 tokens on Google (Vertex) (AA's non-reasoning timing); powerOff
-      // 3, the non-reasoning index.
-      "grades": { "power": 3, "speed": 5, "powerOff": 3 },
+      // index 16.9; speed 4 at minimal, 20.09 s for 500 tokens on Google (Vertex); powerOff 3, the non-reasoning
+      // index; +1 speed: AA times Haiku 4.5's thinking only at one unlabelled budget (20.09 s on Vertex); the pick
+      // runs it at minimal, a smaller budget.
+      "grades": { "power": 3, "speed": 4, "powerOff": 3 },
       "tokenizerFamily": "anthropic-pre-4.7",
       "capabilities": {
         "agentic": "limited",

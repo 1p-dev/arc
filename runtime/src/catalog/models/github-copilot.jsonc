@@ -101,7 +101,7 @@
       "maxTokens": 8192,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 5 at minimal, 9.21 s for 500 tokens on Anthropic (AA's non-reasoning timing); powerOff 4, the
+      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
       // non-reasoning index.
       "grades": { "power": 6, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "anthropic-4.7+",

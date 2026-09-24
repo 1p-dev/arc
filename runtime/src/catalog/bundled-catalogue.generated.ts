@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 144,
+  "revision": 145,
   "news": null,
   "newsHistory": [
     {
@@ -42,8 +42,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "f6f38857e2c142fe860e1076c0902ed00204e3bc54747ead53de1e78ec3a7dec",
-      "url": "anthropic.f6f38857e2c142fe.json"
+      "sha256": "dac2e9db8e304c5e1c1cba8e8330df437ec260ab3a6332f650ca851c301e5d7c",
+      "url": "anthropic.dac2e9db8e304c5e.json"
     },
     {
       "id": "openai",
@@ -62,8 +62,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "e9dcf215890fc12221cbe6c4613d38496057856a9d7813a90a7620ecc5aafa66",
-      "url": "google.e9dcf215890fc122.json"
+      "sha256": "6fba1291957a033dc973bfdfd840086d7ad9a9eae51f041fa8bebf6e42699336",
+      "url": "google.6fba1291957a033d.json"
     },
     {
       "id": "cloud-ollama",
@@ -97,8 +97,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "206c41e131edd90ab27613d3580eada7fa3dcc9f85b9c97b0b19c2b670864186",
-      "url": "venice.206c41e131edd90a.json"
+      "sha256": "4d05624d3ee92609923434aaab1403fd81a458525ac852d512ec603b7c0ab703",
+      "url": "venice.4d05624d3ee92609.json"
     },
     {
       "id": "xiaomi",
@@ -127,8 +127,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "deepseek",
-      "sha256": "d28ad683f4a412f1ab899e6a58ec6ee779e27fe888e6a166995515ad1d1b40a5",
-      "url": "deepseek.d28ad683f4a412f1.json"
+      "sha256": "b27d3a1fef4fb7c2a2e44c64d2c1b5da46ea190f3e9cdffc71a2bf74fd08247f",
+      "url": "deepseek.b27d3a1fef4fb7c2.json"
     },
     {
       "id": "modelstudio",
@@ -147,13 +147,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "cde1f3480d44b40400be1fcaba37c30d2cab214c3344a52e2d58d52a7db587fd",
-      "url": "openrouter.cde1f3480d44b404.json"
+      "sha256": "f3e6a0477978f00d7e107dd8acc92fb070dd3d280c8334a0fc3f1274ee215d60",
+      "url": "openrouter.f3e6a0477978f00d.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "62fc711140b2447f4e999ad3ebac72f80b676075a93884f2a968458e7804ca05",
-      "url": "anthropic-vertex.62fc711140b2447f.json"
+      "sha256": "57e59282d334be8e83a38ec7e6caca52cda336483abbeb2fe878727ba8bec74d",
+      "url": "anthropic-vertex.57e59282d334be8e.json"
     },
     {
       "id": "volcengine-plan",
@@ -222,8 +222,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "93f7e8337c1926aff75368d425ba496fdb77d7cc6c61f8173cf33b861b406b03",
-      "url": "synthetic.93f7e8337c1926af.json"
+      "sha256": "ca547fb3dad08a4cd6046e8cc5bf7eb16f91412bbecba1e830dcbd8aee423046",
+      "url": "synthetic.ca547fb3dad08a4c.json"
     }
   ]
 }
@@ -470,7 +470,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 3,
-        "speed": 5,
+        "speed": 3,
         "powerOff": 3,
         "cost": 6
       },
@@ -552,7 +552,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 4,
+        "speed": 1,
         "powerOff": 4,
         "cost": 8
       },
@@ -2340,7 +2340,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 7,
+        "speed": 6,
         "cost": 5
       },
       "tokenizerFamily": "google",
@@ -4004,7 +4004,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 7,
+        "speed": 4,
         "cost": 5
       },
       "tokenizerFamily": "venice-deepseek-v4.1",
@@ -4043,7 +4043,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 5,
+        "speed": 1,
         "cost": 7
       },
       "tokenizerFamily": "venice-deepseek-v4",
@@ -5500,7 +5500,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 7,
+        "speed": 4,
         "powerOff": 4,
         "cost": 4
       },
@@ -6770,7 +6770,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 7,
+        "speed": 4,
         "cost": 4
       },
       "tokenizerFamily": "openrouter-deepseek-v4.1",
@@ -6816,7 +6816,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 5,
+        "speed": 1,
         "cost": 6
       },
       "tokenizerFamily": "openrouter-deepseek-v4",
@@ -7226,7 +7226,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 3,
-        "speed": 5,
+        "speed": 4,
         "powerOff": 3,
         "cost": 6
       },
@@ -10943,7 +10943,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 7,
+        "speed": 4,
         "cost": 5
       },
       "tokenizerFamily": "synthetic-deepseek-v4.1",
@@ -11028,7 +11028,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 3,
-        "speed": 6,
+        "speed": 1,
         "cost": 3
       },
       "tokenizerFamily": "synthetic-zai-glm-4.7",

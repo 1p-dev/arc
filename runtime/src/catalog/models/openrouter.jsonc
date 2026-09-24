@@ -314,9 +314,9 @@
       "contextWindow": 1048576,
       "maxTokens": 393216,
       "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 7 at
-      // low, 3.12 s for 500 tokens on DeepSeek (AA's non-reasoning timing).
-      "grades": { "power": 7, "speed": 7 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
+      // low, 11.7 s for 500 tokens on DeepSeek (AA's max timing).
+      "grades": { "power": 7, "speed": 4 },
       "tokenizerFamily": "openrouter-deepseek-v4.1",
       "capabilities": { "agentic": "native" },
       "effort": {
@@ -342,9 +342,9 @@
       "contextWindow": 1048576,
       "maxTokens": 393216,
       "cost": { "input": 1.32, "output": 3.96, "cacheRead": 0.044, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 5 at
-      // low, 8.18 s for 500 tokens on DeepSeek (AA's non-reasoning timing).
-      "grades": { "power": 5, "speed": 5 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 1 at
+      // low, 36.48 s for 500 tokens on DeepSeek (AA's high timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "openrouter-deepseek-v4",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       "effort": {
