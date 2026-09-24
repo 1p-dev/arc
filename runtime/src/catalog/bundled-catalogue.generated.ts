@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 104,
-  "news": null,
+  "revision": 105,
+  "news": "## Venice is now a curated provider\\n\\nVenice joins the model catalogue with ten models, billed per token by Venice:\\n\\n- Kimi K3 (recommended)\\n- Claude Opus 5.5 and Claude Sonnet 5\\n- GPT-6 Sol and GPT-6 Luna\\n- GLM 5.3 Flash\\n- DeepSeek V4.1 Flash and DeepSeek V4 Pro\\n- Kimi K2.7 Code\\n- Venice Uncensored 1.2\\n\\nConnect it under Settings, Providers, More providers.",
   "providers": [
     {
       "id": "anthropic",
