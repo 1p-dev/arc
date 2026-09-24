@@ -7,13 +7,13 @@ const GUARDED_SURFACES = [
   "components/ConnectStorageButton.tsx",
   "components/CreateAgentModal.tsx",
   "components/setup/ProviderSetupScreen.tsx",
+  "components/voice/VoiceCredentialSetup.tsx",
   "components/workspace/CloudFolderModal.tsx",
   "components/workspace/CloudFoldersDialog.tsx",
   "components/workspace/WorkspaceRemoteBar.tsx",
   "components/WorkspaceRemotePanel.tsx",
-  "pages/Contacts.tsx",
   "pages/Agents.tsx",
-  "pages/Voice.tsx",
+  "pages/Contacts.tsx",
   "pages/WorkspaceSelector.tsx",
 ] as const;
 
