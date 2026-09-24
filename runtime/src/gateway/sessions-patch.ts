@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   type ModelPinRefusal,
@@ -576,7 +575,7 @@ export async function applySessionsPatchToStore(params: {
         cfg,
         catalog,
         raw: trimmed,
-        defaultProvider: resolvedDefault?.provider ?? DEFAULT_PROVIDER,
+        defaultProvider: resolvedDefault?.provider,
         defaultModel: subagentModelHint ?? resolvedDefault?.model,
       });
       if ("error" in resolved) {
@@ -710,7 +709,7 @@ export async function applySessionsPatchToStore(params: {
     if (reconciled.changed) {
       if (patch.rejectUnsupportedThinkingLevel === true && "thinkingLevel" in patch) {
         return invalid(
-          `thinkingLevel ${String(patch.thinkingLevel)} is not supported by ${effectiveModel ? `${effectiveProvider ?? DEFAULT_PROVIDER}/${effectiveModel}` : "a chat with no model"} ` +
+          `thinkingLevel ${String(patch.thinkingLevel)} is not supported by ${effectiveModel ? `${effectiveProvider ? `${effectiveProvider}/` : ""}${effectiveModel}` : "a chat with no model"} ` +
             `(use ${reconciled.allowed.join("|")})`,
         );
       }

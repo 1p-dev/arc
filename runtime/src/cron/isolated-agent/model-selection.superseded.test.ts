@@ -69,6 +69,21 @@ function agentTurn(model: string) {
   return { kind: "agentTurn", message: "digest", model } as never;
 }
 
+describe("a bare model named on a cron job", () => {
+  it("runs on the one catalogue model it names, not on the default route's provider", async () => {
+    // The default route is on the fixture's api provider; the job names a row
+    // of another fixture provider by its bare id, which no other row has.
+    const named = fixtureModel("named-flagship");
+    expect(named.provider).not.toBe(fixtureModel("api-mini").provider);
+    loadModelCatalogMock.mockResolvedValue([
+      ...catalogueRows(),
+      { provider: named.provider, id: named.id, name: named.row.name },
+    ]);
+    const result = await selection({}, { payload: agentTurn(named.id) });
+    expect(result).toMatchObject({ ok: true, provider: named.provider, model: named.id });
+  });
+});
+
 describe("a superseded model named on a cron job", () => {
   it("runs on its successor when nothing narrows admission", async () => {
     const superseded = fixtureSuperseded();

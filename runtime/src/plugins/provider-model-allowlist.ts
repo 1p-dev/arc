@@ -1,4 +1,3 @@
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { resolveAllowlistModelKey } from "../agents/model-selection.js";
 import type { EasyConfig } from "../config/config.js";
 
@@ -14,7 +13,7 @@ export function ensureModelAllowlistEntry(params: {
 
   const models = { ...params.cfg.agents?.defaults?.models };
   const keySet = new Set<string>([rawModelRef]);
-  const canonicalKey = resolveAllowlistModelKey(rawModelRef, params.defaultProvider ?? DEFAULT_PROVIDER);
+  const canonicalKey = resolveAllowlistModelKey(rawModelRef, params.defaultProvider, params.cfg);
   if (canonicalKey) {
     keySet.add(canonicalKey);
   }

@@ -173,6 +173,26 @@ export function resolveBareModelRef(name: string, cfg?: EasyConfig): BareModelRe
 }
 
 /**
+ * Why a bare id an operator typed names no model, as one sentence to show
+ * them, or undefined when `raw` is not a bare id read through the catalogue
+ * (it has a provider, the caller gave a context provider, or it resolves).
+ */
+export function bareModelRefError(raw: string, defaultProvider?: string, cfg?: EasyConfig): string | undefined {
+  const bare = raw.trim();
+  if (!bare || bare.includes("/") || defaultProvider?.trim()) {
+    return undefined;
+  }
+  const resolved = resolveBareModelRef(bare, cfg);
+  if (resolved.kind === "ambiguous") {
+    return `model "${bare}" names more than one model here; use one of: ${resolved.refs.join(", ")}`;
+  }
+  if (resolved.kind === "unknown") {
+    return `model "${bare}" names no model in the catalogue or the configured models; write it as provider/${bare}`;
+  }
+  return undefined;
+}
+
+/**
  * Of several connected candidates, the one whose provider the operator's own
  * provider order puts first, or undefined when the order names none of them
  * (or cannot be read).
@@ -220,6 +240,16 @@ export function parseModelRef(raw: string, defaultProvider?: string, cfg?: EasyC
     return null;
   }
   return normalizeModelRef(providerRaw, model);
+}
+
+/**
+ * A stored (provider, model) pair as a ref: normalised against its provider,
+ * or, when the provider is missing, the bare model read through the catalogue
+ * (resolveBareModelRef). Null when a provider-less model names no single model.
+ */
+export function modelRefFor(provider: string | undefined, model: string, cfg?: EasyConfig): ModelRef | null {
+  const providerId = provider?.trim();
+  return providerId ? normalizeModelRef(providerId, model) : parseModelRef(model, undefined, cfg);
 }
 
 export function inferUniqueProviderFromConfiguredModels(params: {
@@ -471,7 +501,8 @@ function admitConfiguredRef(
 export function buildAllowedModelSet(params: {
   cfg: EasyConfig;
   catalog: ModelCatalogEntry[];
-  defaultProvider: string;
+  /** The provider a bare id is read against; without one it resolves through the catalogue. */
+  defaultProvider?: string;
   defaultModel?: string;
   agentId?: string;
 }): {
@@ -510,7 +541,12 @@ export function buildAllowedModelSet(params: {
     // Explicit allowlist entries are always trusted, even when bundled catalog
     // data is stale and does not include the configured model yet -- except
     // on a curated provider, see admittedAllowlistRef.
-    admitConfiguredRef(parseModelRef(raw, params.defaultProvider), allowedKeys, catalogKeys, syntheticCatalogEntries);
+    admitConfiguredRef(
+      parseModelRef(raw, params.defaultProvider, params.cfg),
+      allowedKeys,
+      catalogKeys,
+      syntheticCatalogEntries,
+    );
   }
 
   for (const fallback of resolveAllowedFallbacks({
@@ -518,7 +554,7 @@ export function buildAllowedModelSet(params: {
     agentId: params.agentId,
   })) {
     admitConfiguredRef(
-      parseModelRef(fallback, params.defaultProvider),
+      parseModelRef(fallback, params.defaultProvider, params.cfg),
       allowedKeys,
       catalogKeys,
       syntheticCatalogEntries,
@@ -801,7 +837,7 @@ export function getModelRefStatus(params: {
   cfg: EasyConfig;
   catalog: ModelCatalogEntry[];
   ref: ModelRef;
-  defaultProvider: string;
+  defaultProvider?: string;
   defaultModel?: string;
 }): ModelRefStatus {
   const allowed = buildAllowedModelSet({
@@ -823,7 +859,8 @@ export function resolveAllowedModelRef(params: {
   cfg: EasyConfig;
   catalog: ModelCatalogEntry[];
   raw: string;
-  defaultProvider: string;
+  /** The provider a bare id is read against; without one it resolves through the catalogue. */
+  defaultProvider?: string;
   defaultModel?: string;
 }):
   | { ref: ModelRef; key: string }
@@ -842,10 +879,11 @@ export function resolveAllowedModelRef(params: {
   const resolved = resolveModelRefFromString({
     raw: trimmed,
     defaultProvider: params.defaultProvider,
+    cfg: params.cfg,
     aliasIndex,
   });
   if (!resolved) {
-    return { error: `invalid model: ${trimmed}` };
+    return { error: bareModelRefError(trimmed, params.defaultProvider, params.cfg) ?? `invalid model: ${trimmed}` };
   }
 
   const status = getModelRefStatus({
@@ -934,7 +972,7 @@ export function resolveReasoningDefault(params: {
  * Resolve the model configured for Gmail hook processing.
  * Returns null if hooks.gmail.model is not set.
  */
-export function resolveHooksGmailModel(params: { cfg: EasyConfig; defaultProvider: string }): ModelRef | null {
+export function resolveHooksGmailModel(params: { cfg: EasyConfig; defaultProvider?: string }): ModelRef | null {
   const hooksModel = params.cfg.hooks?.gmail?.model;
   if (!hooksModel?.trim()) {
     return null;
@@ -948,6 +986,7 @@ export function resolveHooksGmailModel(params: { cfg: EasyConfig; defaultProvide
   const resolved = resolveModelRefFromString({
     raw: hooksModel,
     defaultProvider: params.defaultProvider,
+    cfg: params.cfg,
     aliasIndex,
   });
 

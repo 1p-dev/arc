@@ -1,5 +1,4 @@
 import { CONTEXT_WINDOW_HARD_MIN_TOKENS } from "../agents/context-window-guard.js";
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { buildModelAliasIndex, modelKey } from "../agents/model-selection.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
 import type { EasyConfig } from "../config/config.js";
@@ -235,10 +234,7 @@ function resolveAliasError(params: { raw: string; cfg: EasyConfig; modelRef: str
   } catch (err) {
     return err instanceof Error ? err.message : "Alias is invalid.";
   }
-  const aliasIndex = buildModelAliasIndex({
-    cfg: params.cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-  });
+  const aliasIndex = buildModelAliasIndex({ cfg: params.cfg });
   const aliasKey = normalized.toLowerCase();
   const existing = aliasIndex.byAlias.get(aliasKey);
   if (!existing) {

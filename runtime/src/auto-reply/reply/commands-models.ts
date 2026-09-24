@@ -6,7 +6,6 @@ import {
   type ProviderInfo,
 } from "../../../extensions/telegram/api.js";
 import { resolveAgentDir, resolveSessionAgentId } from "../../agents/agent-scope.js";
-import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { resolveModelAuthLabel } from "../../agents/model-auth-label.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
@@ -41,8 +40,9 @@ export async function buildModelsProviderData(cfg: EasyConfig, agentId?: string)
     cfg,
     agentId,
   });
-  // The provider a bare id is read against: the default's, else the parse default.
-  const defaultProvider = resolvedDefault?.provider ?? DEFAULT_PROVIDER;
+  // The provider a bare id is read against: the default's. With none, a bare
+  // id resolves through the catalogue.
+  const defaultProvider = resolvedDefault?.provider;
 
   const catalog = await loadModelCatalog({ config: cfg });
   const allowed = buildAllowedModelSet({
@@ -74,6 +74,7 @@ export async function buildModelsProviderData(cfg: EasyConfig, agentId?: string)
     const resolved = resolveModelRefFromString({
       raw: trimmed,
       defaultProvider,
+      cfg,
       aliasIndex,
     });
     if (!resolved) {

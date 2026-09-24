@@ -1,4 +1,3 @@
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { parseModelRef } from "../agents/model-selection.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import type { EasyConfig } from "../config/config.js";
@@ -360,7 +359,7 @@ export async function runProviderModelSelectedHook(params: {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): Promise<void> {
-  const parsed = parseModelRef(params.model, DEFAULT_PROVIDER);
+  const parsed = parseModelRef(params.model, undefined, params.config);
   if (!parsed) {
     return;
   }

@@ -6,7 +6,6 @@ import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED, curatedBareModelCandidates, curatedEffortSpec, curatedSuccessor } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
-import { DEFAULT_PROVIDER } from "./defaults.js";
 import {
   buildAllowedModelSet,
   buildConfiguredModelCatalog,
@@ -857,13 +856,33 @@ describe("model-selection", () => {
   });
 
   describe("resolveConfiguredModelRef", () => {
-    it("resolves a providerless chain entry with the anthropic default prefix", () => {
-      // Bare model ids in a routing chain resolve via parseModelRef's default
-      // provider (anthropic). The old config-time warning path went away with
-      // the legacy keys; the router announces compile problems once instead.
+    it("resolves a providerless chain entry to the one catalogue model it names", () => {
+      // A bare id stored in a routing chain (as a legacy config migrated it)
+      // still resolves when exactly one catalogue model answers to it.
+      const unique = realCatalogue.where(
+        "a row whose bare id names exactly one catalogue model",
+        (row) => !row.id.includes("/") && curatedBareModelCandidates(row.id).length === 1,
+      );
+      seedRoutingStore({ default: { models: [unique.id] } });
+      expect(resolveConfiguredModelRef({ cfg: {} as EasyConfig })).toEqual({
+        provider: unique.provider,
+        model: unique.id,
+      });
+    });
+
+    it("drops a providerless chain entry that names no single model, rather than guess a provider", () => {
+      // The router announces the drop once, naming the entry (and each full
+      // ref when several models answer to it). Compile reads a bare entry
+      // through the catalogue alone, so a bare id several providers serve is
+      // dropped too, whichever of them are connected.
       seedRoutingStore({ default: { models: ["bare-model-id"] } });
-      const result = resolveConfiguredModelRef({ cfg: {} as EasyConfig });
-      expect(result).toEqual({ provider: DEFAULT_PROVIDER, model: "bare-model-id" });
+      expect(resolveConfiguredModelRef({ cfg: {} as EasyConfig })).toBeUndefined();
+      const shared = realCatalogue.where(
+        "a row whose bare id several catalogue providers answer to",
+        (row) => !row.id.includes("/") && new Set(curatedBareModelCandidates(row.id).map((c) => c.provider)).size > 1,
+      );
+      seedRoutingStore({ default: { models: [shared.id] } });
+      expect(resolveConfiguredModelRef({ cfg: {} as EasyConfig })).toBeUndefined();
     });
 
     it("answers no model when nothing is configured and no provider is connected", () => {

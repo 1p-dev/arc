@@ -1,7 +1,6 @@
 import { rmSync, statSync } from "node:fs";
 import type { TextContent } from "@earendil-works/pi-ai";
 import { EdgeTTS } from "node-edge-tts";
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { getApiKeyForModel, requireApiKey } from "../agents/model-auth.js";
 import {
   buildModelAliasIndex,
@@ -429,11 +428,13 @@ function resolveSummaryModelRef(cfg: EasyConfig, config: ResolvedTtsConfig): Sum
     return defaultRef ? { ref: defaultRef, source: "default" } : undefined;
   }
 
-  const defaultProvider = defaultRef?.provider ?? DEFAULT_PROVIDER;
+  // A bare override is read against the default's provider; with none, through the catalogue.
+  const defaultProvider = defaultRef?.provider;
   const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider });
   const resolved = resolveModelRefFromString({
     raw: override,
     defaultProvider,
+    cfg,
     aliasIndex,
   });
   if (!resolved) {

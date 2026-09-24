@@ -22,7 +22,6 @@
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
-import { DEFAULT_PROVIDER } from "../defaults.js";
 import { parseModelRef } from "../model-selection.js";
 import { isSubscriptionServed } from "./model-billing.js";
 
@@ -201,7 +200,7 @@ export function chainEffortWarnings(models: string[]): string[] {
     if (!entry.thinking) {
       continue;
     }
-    const ref = parseModelRef(entry.ref, DEFAULT_PROVIDER);
+    const ref = parseModelRef(entry.ref);
     if (!ref) {
       continue;
     }

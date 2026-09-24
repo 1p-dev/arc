@@ -48,7 +48,6 @@ import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
 import { lookupCachedContextTokens } from "../agents/context-cache.js";
 import { buildAgentRequestTimeContext, buildAgentTurnPromptWithTimeContext } from "../agents/current-time.js";
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import {
   resolveAgentElevatedDefault,
   resolveOwnerExecElevation,
@@ -82,6 +81,7 @@ import {
   resolveRunPrimaryRefusal,
   isCliProvider,
   modelKey,
+  modelRefFor,
   normalizeModelRef,
   normalizeProviderId,
   parseModelRef,
@@ -133,7 +133,7 @@ function routeDroppedTraceSteps(
   dropped: ReadonlyArray<{ ref: string; reason: TraceStep["reason"] }> | undefined,
 ): TraceStep[] {
   return (dropped ?? []).map((entry) => {
-    const parsed = parseModelRef(entry.ref, DEFAULT_PROVIDER);
+    const parsed = parseModelRef(entry.ref);
     return {
       ref: parsed ? modelKey(parsed.provider, parsed.model) : entry.ref,
       outcome: "skipped" as const,
@@ -1058,7 +1058,7 @@ async function agentCommandInternalAdmitted(
     modelDirective.hasDirective && modelDirective.rawModel
       ? resolveModelRefFromString({
           raw: modelDirective.rawModel,
-          defaultProvider: DEFAULT_PROVIDER,
+          cfg,
         })
       : undefined;
   let modelDirectiveRefused = false;
@@ -1560,10 +1560,11 @@ async function agentCommandInternalAdmitted(
     const voiceRouteOverridesSessionModel = route.voiceSpecific === true;
     // The route's model. With none (no provider connected) the chat's pin or
     // an explicit override may still name one; when nothing does, the turn
-    // refuses below, before anything is dispatched. The provider a bare id is
-    // read against falls back to the parse default.
+    // refuses below, before anything is dispatched. A bare id is read against
+    // the route's provider; with no route (empty here) it resolves through the
+    // catalogue.
     const routePrimary = route.primary ? normalizeModelRef(route.primary.provider, route.primary.model) : undefined;
-    const defaultProvider = routePrimary?.provider ?? DEFAULT_PROVIDER;
+    const defaultProvider = routePrimary?.provider ?? "";
     const defaultModel = routePrimary?.model;
     let provider = defaultProvider;
     let model: string | undefined = defaultModel;
@@ -1611,8 +1612,8 @@ async function agentCommandInternalAdmitted(
       const entry = sessionEntry;
       const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
       const overrideModel = sessionEntry.modelOverride?.trim();
-      if (overrideModel) {
-        const normalizedOverride = normalizeModelRef(overrideProvider, overrideModel);
+      const normalizedOverride = overrideModel ? modelRefFor(overrideProvider, overrideModel, cfg) : null;
+      if (normalizedOverride) {
         const key = modelKey(normalizedOverride.provider, normalizedOverride.model);
         const stickyRefusal = resolveRunPrimaryRefusal({
           cfg,
@@ -1709,9 +1710,13 @@ async function agentCommandInternalAdmitted(
 
     const storedProviderOverride = sessionEntry?.providerOverride?.trim();
     const storedModelOverride = sessionEntry?.modelOverride?.trim();
-    if (storedModelOverride && shouldApplyStoredOverride) {
-      const candidateProvider = storedProviderOverride || defaultProvider;
-      const normalizedStored = normalizeModelRef(candidateProvider, storedModelOverride);
+    // A pin with no provider and no route to read it against resolves through
+    // the catalogue; one that names no single model is not applied.
+    const normalizedStored =
+      storedModelOverride && shouldApplyStoredOverride
+        ? modelRefFor(storedProviderOverride || defaultProvider, storedModelOverride, cfg)
+        : null;
+    if (normalizedStored) {
       const key = modelKey(normalizedStored.provider, normalizedStored.model);
       const storedRefusal = resolveRunPrimaryRefusal({
         cfg,
@@ -1738,7 +1743,7 @@ async function agentCommandInternalAdmitted(
       const parsedExplicitRef = explicitModelOverride
         ? explicitProviderOverride
           ? normalizeModelRef(explicitProviderOverride, explicitModelOverride)
-          : parseModelRef(explicitModelOverride, provider)
+          : parseModelRef(explicitModelOverride, provider, cfg)
         : explicitProviderOverride && model
           ? normalizeModelRef(explicitProviderOverride, model)
           : null;
@@ -1811,7 +1816,7 @@ async function agentCommandInternalAdmitted(
       // ignore is not news (ruling 25: "we dont need to see ignored models in
       // general (hence ignored)"). Canon decides; nothing here re-derives it.
       if (droppedPrimary && shouldAnnounceDisplacement({ reason: droppedPrimary.reason, selection: "default" })) {
-        const requested = parseModelRef(droppedPrimary.ref, DEFAULT_PROVIDER) ?? {
+        const requested = parseModelRef(droppedPrimary.ref, undefined, cfg) ?? {
           provider: "",
           model: droppedPrimary.ref,
         };

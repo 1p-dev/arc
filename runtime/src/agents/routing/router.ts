@@ -5,9 +5,9 @@ import type { EasyConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { DEFAULT_PROVIDER } from "../defaults.js";
 import type { ModelInputType } from "../model-catalog.js";
 import {
+  bareModelRefError,
   buildModelAliasIndex,
   type ModelAliasIndex,
   type ModelRef,
@@ -453,16 +453,20 @@ function compileChain(params: {
     // token outside the vocabulary makes the entry unparseable, the reason
     // that already exists for an entry the router cannot read.
     const entry = splitTrailingThinkingLevel(value ?? "");
+    // A bare entry reads through the catalogue alone: the one model that
+    // answers to it. Compile never depends on which providers are connected
+    // (see CompiledRoutes.connectedProviders), so a bare id several providers
+    // serve does not parse here, and the announcement names each full ref.
     const resolved =
       entry.invalidThinking === undefined
         ? resolveModelRefFromString({
             raw: entry.ref,
-            defaultProvider: DEFAULT_PROVIDER,
             aliasIndex: params.aliasIndex,
           })
         : null;
     if (!resolved) {
-      announceOnce(params.cacheKey, `unparseable model ${JSON.stringify(value)}`, params.where);
+      const why = entry.invalidThinking === undefined ? bareModelRefError(entry.ref) : undefined;
+      announceOnce(params.cacheKey, why ?? `unparseable model ${JSON.stringify(value)}`, params.where);
       dropped.push({
         ref: value ?? "",
         reason: "unparseable",
@@ -657,7 +661,7 @@ function compileRoutes(cfg: EasyConfig): CompiledRoutes {
     return compiledCache;
   }
   const table: ModelRoutingConfig = readRoutingTable();
-  const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider: DEFAULT_PROVIDER });
+  const aliasIndex = buildModelAliasIndex({ cfg });
   const unavailable = readUnavailableModelKeys();
   const compiled: CompiledRoutes = {
     cacheKey,

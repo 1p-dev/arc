@@ -6,7 +6,6 @@ import type { AgentModelEntryConfig } from "../../config/types.agent-defaults.js
 import { type RuntimeEnv, writeRuntimeJson } from "../../runtime.js";
 import { loadModelsConfig } from "./load-config.js";
 import {
-  DEFAULT_PROVIDER,
   ensureFlagCompatibility,
   mergePrimaryFallbackConfig,
   modelKey,
@@ -115,15 +114,12 @@ export async function removeFallbackCommand(
   const updated = await updateConfig((cfg) => {
     const resolved = resolveModelTarget({ raw: modelRaw, cfg });
     const targetKey = modelKey(resolved.provider, resolved.model);
-    const aliasIndex = buildModelAliasIndex({
-      cfg,
-      defaultProvider: DEFAULT_PROVIDER,
-    });
+    const aliasIndex = buildModelAliasIndex({ cfg });
     const existing = getFallbacks(cfg, params.key);
     const filtered = existing.filter((entry) => {
       const resolvedEntry = resolveModelRefFromString({
         raw: entry ?? "",
-        defaultProvider: DEFAULT_PROVIDER,
+        cfg,
         aliasIndex,
       });
       if (!resolvedEntry) {

@@ -11,7 +11,9 @@ vi.mock("../../config/config.js", () => ({
   writeConfigFile: (...args: unknown[]) => mocks.writeConfigFile(...args),
 }));
 
-import { loadValidConfigOrThrow, updateConfig } from "./shared.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
+import { curatedBareModelCandidates } from "../../catalog/curated-models.js";
+import { loadValidConfigOrThrow, resolveModelTarget, updateConfig } from "./shared.js";
 
 describe("models/shared", () => {
   beforeEach(() => {
@@ -58,6 +60,27 @@ describe("models/shared", () => {
       expect.objectContaining({
         update: { channel: "beta" },
       }),
+    );
+  });
+
+  it("resolves a bare model the catalogue names once, and refuses one it names several times, listing each", () => {
+    // Found by role: how many catalogue models answer to the bare id.
+    const cfg = {} as EasyConfig;
+    const unique = realCatalogue.where(
+      "a row whose bare id names exactly one catalogue model",
+      (row) => !row.id.includes("/") && curatedBareModelCandidates(row.id).length === 1,
+    );
+    expect(resolveModelTarget({ raw: unique.id, cfg })).toEqual({ provider: unique.provider, model: unique.id });
+    const shared = realCatalogue.where(
+      "a row whose bare id several catalogue providers answer to",
+      (row) => !row.id.includes("/") && new Set(curatedBareModelCandidates(row.id).map((c) => c.provider)).size > 1,
+    );
+    const refs = curatedBareModelCandidates(shared.id).map((c) => `${c.provider}/${c.id}`);
+    expect(() => resolveModelTarget({ raw: shared.id, cfg })).toThrowError(
+      `model "${shared.id}" names more than one model here; use one of: ${refs.join(", ")}`,
+    );
+    expect(() => resolveModelTarget({ raw: "no-such-model-anywhere", cfg })).toThrowError(
+      'model "no-such-model-anywhere" names no model in the catalogue or the configured models; write it as provider/no-such-model-anywhere',
     );
   });
 });

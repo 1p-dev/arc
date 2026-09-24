@@ -6,9 +6,13 @@ import {
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import { getModelRefStatus, resolveConfiguredModelRef, resolveHooksGmailModel } from "../agents/model-selection.js";
+import {
+  bareModelRefError,
+  getModelRefStatus,
+  resolveConfiguredModelRef,
+  resolveHooksGmailModel,
+} from "../agents/model-selection.js";
 import { ensureEasyModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
@@ -158,11 +162,14 @@ export async function startGatewaySidecars(params: {
   });
 
   // Validate hooks.gmail.model if configured.
-  if (params.cfg.hooks?.gmail?.model) {
-    const hooksModelRef = resolveHooksGmailModel({
-      cfg: params.cfg,
-      defaultProvider: DEFAULT_PROVIDER,
-    });
+  const gmailModel = params.cfg.hooks?.gmail?.model;
+  if (gmailModel) {
+    const hooksModelRef = resolveHooksGmailModel({ cfg: params.cfg });
+    if (!hooksModelRef) {
+      // A stored bare id that names no single model says so once, at boot, by key.
+      const why = bareModelRefError(gmailModel, undefined, params.cfg) ?? `"${gmailModel}" does not parse`;
+      params.logHooks.warn(`hooks.gmail.model ${why} (will use primary instead)`);
+    }
     if (hooksModelRef) {
       const configuredDefault = resolveConfiguredModelRef({ cfg: params.cfg });
       const catalog = await loadModelCatalog({ config: params.cfg });
@@ -170,7 +177,7 @@ export async function startGatewaySidecars(params: {
         cfg: params.cfg,
         catalog,
         ref: hooksModelRef,
-        defaultProvider: configuredDefault?.provider ?? DEFAULT_PROVIDER,
+        defaultProvider: configuredDefault?.provider,
         defaultModel: configuredDefault?.model,
       });
       if (!status.allowed) {

@@ -1,4 +1,3 @@
-import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { formatTerminalModelFailureForUser, noConnectedProviderFailure } from "../../agents/model-fallback-failure.js";
 import {
@@ -7,6 +6,7 @@ import {
   normalizeModelSelection,
   resolveAllowedModelRef,
   resolveConfiguredModelRef,
+  resolveBareModelRef,
   resolveHooksGmailModel,
   resolveModelRefFromString,
   type ModelRef,
@@ -80,16 +80,33 @@ function supersededRef(ref: ModelRef): ModelRef {
 }
 
 /**
+ * A job's own model as the catalogue reads it: a bare id one catalogue model
+ * answers to (or one the operator's order or configured models settle) becomes
+ * its full ref, so a stored bare job model runs on the model it names rather
+ * than on whatever provider the default happens to be. Anything else is
+ * returned as written, for the alias index and admission below.
+ */
+function bareOrQualified(cfg: EasyConfig, raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("/")) {
+    return raw;
+  }
+  const resolved = resolveBareModelRef(trimmed, cfg);
+  return resolved.kind === "resolved" ? `${resolved.ref.provider}/${resolved.ref.model}` : raw;
+}
+
+/**
  * A tier's raw model string with a superseded model replaced by its successor,
  * parsed the way admission parses it (aliases and the default provider), so a
  * bare or aliased name moves too. Admission then checks the successor, which
  * is what an allowlist naming the superseded model admits. Anything that does
  * not parse, or names a current model, is returned as written.
  */
-function supersedeRawModel(params: { cfg: EasyConfig; raw: string; defaultProvider: string }): string {
+function supersedeRawModel(params: { cfg: EasyConfig; raw: string; defaultProvider?: string }): string {
   const resolved = resolveModelRefFromString({
     raw: params.raw,
     defaultProvider: params.defaultProvider,
+    cfg: params.cfg,
     aliasIndex: buildModelAliasIndex({ cfg: params.cfg, defaultProvider: params.defaultProvider }),
   });
   if (!resolved) {
@@ -131,8 +148,9 @@ export async function resolveCronModelSelection(
   // the gmail hook's model or the chat's pin may still name one, and the fire
   // refuses at the end when none does.
   const resolvedDefault = resolveConfiguredModelRef({ cfg: params.cfgWithAgentDefaults });
-  // The provider a bare id is read against: the default's, else the parse default.
-  const defaultProvider = resolvedDefault?.provider ?? DEFAULT_PROVIDER;
+  // The provider a bare pin is read against: the default's. With none (no
+  // provider connected), a bare id resolves through the catalogue.
+  const defaultProvider = resolvedDefault?.provider;
   const defaultModel = resolvedDefault?.model;
   // The same resolution `resolveConfiguredModelRef` is a thin wrapper over,
   // asked again for the whole route so the per-entry thinking levels travel
@@ -202,12 +220,7 @@ export async function resolveCronModelSelection(
   // when the payload named nothing, because a payload model either wins or
   // fails the run below.
   if (ladder[0]?.source !== "run") {
-    const configuredGmailModelRef = params.isGmailHook
-      ? resolveHooksGmailModel({
-          cfg: params.cfg,
-          defaultProvider: DEFAULT_PROVIDER,
-        })
-      : null;
+    const configuredGmailModelRef = params.isGmailHook ? resolveHooksGmailModel({ cfg: params.cfg }) : null;
     const hooksGmailModelRef = configuredGmailModelRef ? supersededRef(configuredGmailModelRef) : null;
     if (hooksGmailModelRef) {
       const status = getModelRefStatus({
@@ -228,12 +241,12 @@ export async function resolveCronModelSelection(
     // the run's default provider when it has none -- as cron has always read
     // it, so a bare pinned id never reaches the alias index. Every other tier
     // is passed as written, aliases and all.
+    const pinProvider = candidate.source === "session-pin" ? (candidate.provider ?? defaultProvider) : undefined;
     const raw = supersedeRawModel({
       cfg: params.cfgWithAgentDefaults,
-      raw:
-        candidate.source === "session-pin"
-          ? `${candidate.provider ?? defaultProvider}/${candidate.model}`
-          : candidate.model,
+      raw: pinProvider
+        ? `${pinProvider}/${candidate.model}`
+        : bareOrQualified(params.cfgWithAgentDefaults, candidate.model),
       defaultProvider,
     });
     const resolved = resolveAllowedModelRef({

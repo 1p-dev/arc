@@ -1,4 +1,3 @@
-import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { buildModelAliasIndex, type ModelAliasIndex } from "../../agents/model-selection.js";
 import { deriveRoutingContextFromSessionKey } from "../../agents/routing/providers.js";
 import { type ResolvedRoute, resolveRoute } from "../../agents/routing/router.js";
@@ -12,7 +11,11 @@ export function resolveDefaultModel(params: {
   messageChannel?: string;
   surface?: string;
 }): {
-  /** The route's provider, or the bare-id parse default when the route names no model. */
+  /**
+   * The route's provider, which a bare id in a directive is read against.
+   * Empty when the route names no model: a bare id then resolves through the
+   * catalogue (resolveBareModelRef).
+   */
   defaultProvider: string;
   /**
    * The route's model. Undefined when the route names none (no provider
@@ -40,11 +43,11 @@ export function resolveDefaultModel(params: {
     },
   });
   const mainModel = route.primary;
-  const defaultProvider = mainModel?.provider ?? DEFAULT_PROVIDER;
+  const defaultProvider = mainModel?.provider ?? "";
   const defaultModel = mainModel?.model;
   const aliasIndex = buildModelAliasIndex({
     cfg: params.cfg,
-    defaultProvider,
+    defaultProvider: defaultProvider || undefined,
   });
   return { defaultProvider, defaultModel, aliasIndex, route };
 }

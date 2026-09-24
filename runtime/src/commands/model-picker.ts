@@ -1,5 +1,4 @@
 import { ensureAuthProfileStore, listProfilesForProvider } from "../agents/auth-profiles.js";
-import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
@@ -214,16 +213,12 @@ export async function promptDefaultModel(params: PromptDefaultModelParams): Prom
     });
   }
 
-  const aliasIndex = buildModelAliasIndex({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-  });
+  const aliasIndex = buildModelAliasIndex({ cfg });
   let models = catalog;
   if (!ignoreAllowlist) {
     const { allowedCatalog } = buildAllowedModelSet({
       cfg,
       catalog,
-      defaultProvider: DEFAULT_PROVIDER,
     });
     models = allowedCatalog.length > 0 ? allowedCatalog : catalog;
   }
@@ -451,10 +446,7 @@ export async function promptModelAllowlist(params: {
     return { models: normalizeModelKeys(parsed) };
   }
 
-  const aliasIndex = buildModelAliasIndex({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-  });
+  const aliasIndex = buildModelAliasIndex({ cfg });
   const hasAuth = createProviderAuthChecker({ cfg, agentDir: params.agentDir });
 
   const options: WizardSelectOption[] = [];

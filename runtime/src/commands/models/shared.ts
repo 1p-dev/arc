@@ -1,6 +1,7 @@
 import { listAgentIds } from "../../agents/agent-scope.js";
 import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import {
+  bareModelRefError,
   buildModelAliasIndex,
   legacyModelKey,
   modelKey,
@@ -76,31 +77,26 @@ export function resolveModelTarget(params: { raw: string; cfg: EasyConfig }): {
   provider: string;
   model: string;
 } {
-  const aliasIndex = buildModelAliasIndex({
-    cfg: params.cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-  });
+  const aliasIndex = buildModelAliasIndex({ cfg: params.cfg });
   const resolved = resolveModelRefFromString({
     raw: params.raw,
-    defaultProvider: DEFAULT_PROVIDER,
+    cfg: params.cfg,
     aliasIndex,
   });
   if (!resolved) {
-    throw new Error(`Invalid model reference: ${params.raw}`);
+    // A bare id that names no single model says which full refs it could mean.
+    throw new Error(bareModelRefError(params.raw, undefined, params.cfg) ?? `Invalid model reference: ${params.raw}`);
   }
   return resolved.ref;
 }
 
 export function resolveModelKeysFromEntries(params: { cfg: EasyConfig; entries: readonly string[] }): string[] {
-  const aliasIndex = buildModelAliasIndex({
-    cfg: params.cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-  });
+  const aliasIndex = buildModelAliasIndex({ cfg: params.cfg });
   return params.entries
     .map((entry) =>
       resolveModelRefFromString({
         raw: entry,
-        defaultProvider: DEFAULT_PROVIDER,
+        cfg: params.cfg,
         aliasIndex,
       }),
     )
@@ -112,7 +108,7 @@ export function buildAllowlistSet(cfg: EasyConfig): Set<string> {
   const allowed = new Set<string>();
   const models = cfg.agents?.defaults?.models ?? {};
   for (const raw of Object.keys(models)) {
-    const parsed = parseModelRef(raw ?? "", DEFAULT_PROVIDER);
+    const parsed = parseModelRef(raw ?? "", undefined, cfg);
     if (!parsed) {
       continue;
     }

@@ -7,7 +7,7 @@ import {
   buildAllowedModelSet,
   type ModelAliasIndex,
   modelKey,
-  normalizeModelRef,
+  modelRefFor,
   normalizeProviderId,
   resolveModelRefFromString,
   resolveReasoningDefault,
@@ -323,8 +323,10 @@ export async function createModelSelectionState(params: {
   if (sessionEntry && sessionStore && sessionKey && hasStoredOverride) {
     const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
     const overrideModel = sessionEntry.modelOverride?.trim();
-    if (overrideModel) {
-      const normalizedOverride = normalizeModelRef(overrideProvider, overrideModel);
+    // A pin with no provider, and no route default to read it against, is read
+    // through the catalogue; one that names no single model is left alone here.
+    const normalizedOverride = overrideModel ? modelRefFor(overrideProvider, overrideModel, cfg) : null;
+    if (normalizedOverride) {
       const key = modelKey(normalizedOverride.provider, normalizedOverride.model);
       if (allowedModelKeys.size > 0 && !allowedModelKeys.has(key)) {
         const { updated } = applyModelOverrideToSessionEntry({
@@ -363,12 +365,11 @@ export async function createModelSelectionState(params: {
   // the regular session/parent model override behavior.
   const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
   if (storedOverride?.model && !skipStoredOverride) {
-    const normalizedStoredOverride = normalizeModelRef(
-      storedOverride.provider || defaultProvider,
-      storedOverride.model,
-    );
-    const key = modelKey(normalizedStoredOverride.provider, normalizedStoredOverride.model);
-    if (allowedModelKeys.size === 0 || allowedModelKeys.has(key)) {
+    const normalizedStoredOverride = modelRefFor(storedOverride.provider || defaultProvider, storedOverride.model, cfg);
+    const key = normalizedStoredOverride
+      ? modelKey(normalizedStoredOverride.provider, normalizedStoredOverride.model)
+      : undefined;
+    if (normalizedStoredOverride && key && (allowedModelKeys.size === 0 || allowedModelKeys.has(key))) {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
     }
