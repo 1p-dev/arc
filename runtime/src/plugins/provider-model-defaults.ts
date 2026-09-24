@@ -36,11 +36,6 @@ export const OPENAI_DEFAULT_TTS_MODEL = "gpt-4o-mini-tts";
 export const OPENAI_DEFAULT_TTS_VOICE = "alloy";
 export const OPENAI_DEFAULT_AUDIO_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
 export const OPENAI_DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
-export const OPENCODE_GO_DEFAULT_MODEL_REF = "opencode-go/kimi-k2.5";
-export const OPENCODE_ZEN_DEFAULT_MODEL = "opencode/claude-opus-4-6";
-
-const LEGACY_OPENCODE_ZEN_DEFAULT_MODELS = new Set(["opencode/claude-opus-4-5", "opencode-zen/claude-opus-4-5"]);
-
 export function applyGoogleGeminiModelDefault(cfg: EasyConfig): {
   next: EasyConfig;
   changed: boolean;
@@ -98,22 +93,4 @@ export function applyOpenAIConfig(cfg: EasyConfig): EasyConfig {
       },
     },
   };
-}
-
-export function applyOpencodeGoModelDefault(cfg: EasyConfig): {
-  next: EasyConfig;
-  changed: boolean;
-} {
-  return applyAgentDefaultPrimaryModel({ cfg, model: OPENCODE_GO_DEFAULT_MODEL_REF });
-}
-
-export function applyOpencodeZenModelDefault(cfg: EasyConfig): {
-  next: EasyConfig;
-  changed: boolean;
-} {
-  return applyAgentDefaultPrimaryModel({
-    cfg,
-    model: OPENCODE_ZEN_DEFAULT_MODEL,
-    legacyModels: LEGACY_OPENCODE_ZEN_DEFAULT_MODELS,
-  });
 }

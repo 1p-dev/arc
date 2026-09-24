@@ -1,9 +1,9 @@
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import { OPENCODE_GO_DEFAULT_MODEL_REF } from "easy/plugin-sdk/provider-models";
-import { applyOpencodeGoConfig } from "./onboard.js";
+import { applyOpencodeGoConfig, OPENCODE_GO_PROVIDER_ID, opencodeGoDefaultModelRef } from "./onboard.js";
+import { wrapOpencodeStream } from "./stream.js";
 
-const PROVIDER_ID = "opencode-go";
+const PROVIDER_ID = OPENCODE_GO_PROVIDER_ID;
 
 export default definePluginEntry({
   id: PROVIDER_ID,
@@ -26,12 +26,12 @@ export default definePluginEntry({
           envVar: "OPENCODE_API_KEY",
           promptMessage: "Enter OpenCode API key",
           profileIds: ["opencode:default", "opencode-go:default"],
-          defaultModel: OPENCODE_GO_DEFAULT_MODEL_REF,
+          defaultModel: opencodeGoDefaultModelRef,
           expectedProviders: ["opencode", "opencode-go"],
           applyConfig: (cfg) => applyOpencodeGoConfig(cfg),
           noteMessage: [
             "OpenCode uses one API key across the Zen and Go catalogs.",
-            "Go focuses on Kimi, GLM, and MiniMax coding models.",
+            "Go is a monthly subscription to open coding models, with usage limits per model.",
             "Get your API key at: https://opencode.ai/auth",
           ].join("\n"),
           noteTitle: "OpenCode",
@@ -49,7 +49,10 @@ export default definePluginEntry({
         geminiThoughtSignatureSanitization: true,
         geminiThoughtSignatureModelHints: ["gemini"],
       },
-      isModernModelRef: () => true,
+      // Go's models are the catalogue's opencode-go rows (curated:true in
+      // KNOWN_PROVIDERS), so the catalogue answers which are current; there is
+      // no isModernModelRef hook.
+      wrapStreamFn: (ctx) => wrapOpencodeStream(ctx.streamFn, ctx.thinkingLevel),
     });
   },
 });

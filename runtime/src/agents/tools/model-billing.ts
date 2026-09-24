@@ -16,6 +16,8 @@
 //     zero; usage past the quota draws purchased Credits);
 //   - qianfan-token-plan is Baidu Qianfan's Token Plan Personal (plan quota,
 //     catalogue cost zero);
+//   - opencode-go is the OpenCode Go subscription (per-model usage limits,
+//     catalogue cost zero; per token is opencode, OpenCode Zen);
 //   - anthropic / xai are subscriptions when connected via OAuth (Claude
 //     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
 //   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
@@ -44,6 +46,7 @@ const ALWAYS_SUBSCRIPTION = new Set([
   "volcengine-plan",
   "minimax-portal",
   "qianfan-token-plan",
+  "opencode-go",
 ]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 

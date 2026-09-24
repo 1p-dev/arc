@@ -496,6 +496,59 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       docsUrl: "https://vercel.com/docs/ai-gateway/pricing",
     },
   },
+  // OpenCode Zen: per token from a prepaid Zen balance, at the makers' list
+  // prices (https://opencode.ai/docs/zen/). curated:true: its models are the
+  // catalogue's opencode rows, registered by the generic curated gate. Each
+  // model speaks its maker's API: Chat Completions, Responses and Gemini under
+  // /zen/v1, Messages at /zen/v1/messages, so the Messages rows dispatch at
+  // /zen. One OpenCode key serves Zen and Go.
+  opencode: {
+    id: "opencode",
+    displayName: "OpenCode Zen",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://opencode.ai/zen/v1",
+    baseUrlByApi: { "anthropic-messages": "https://opencode.ai/zen" },
+    curated: true,
+    envVars: ["OPENCODE_API_KEY", "OPENCODE_ZEN_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed per token from your OpenCode Zen balance",
+      keyPlaceholder: "OpenCode API key",
+      keyHelp: {
+        url: "https://opencode.ai/auth",
+        linkText: "Get an OpenCode API key",
+        hint: "The same key serves OpenCode Go.",
+      },
+      docsUrl: "https://opencode.ai/docs/zen/",
+    },
+  },
+  // OpenCode Go: a monthly subscription (https://opencode.ai/docs/go/), so its
+  // rows cost 0 and the catalogue's account notes carry the plan's terms and
+  // limits. curated:true, registered by the generic curated gate. Chat
+  // Completions and Responses under /zen/go/v1, Messages at
+  // /zen/go/v1/messages.
+  "opencode-go": {
+    id: "opencode-go",
+    displayName: "OpenCode Go",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://opencode.ai/zen/go/v1",
+    baseUrlByApi: { "anthropic-messages": "https://opencode.ai/zen/go" },
+    curated: true,
+    envVars: ["OPENCODE_API_KEY", "OPENCODE_ZEN_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Subscription, uses your OpenCode Go plan's limits",
+      keyPlaceholder: "OpenCode API key",
+      keyHelp: {
+        url: "https://opencode.ai/auth",
+        linkText: "Get your OpenCode API key",
+        hint: "Subscribe to Go first. One OpenCode key serves Zen and Go, but Go's models answer only with a Go subscription.",
+      },
+      docsUrl: "https://opencode.ai/docs/go/",
+    },
+  },
   // fal -- IMAGE GENERATION only (FLUX). fal has no chat models, so it connects
   // via the centralised store path purely to (a) store a `fal:default`
   // auth-profile -- which is what lights fal up in the Settings -> Images

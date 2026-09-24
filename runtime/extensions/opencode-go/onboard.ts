@@ -1,37 +1,42 @@
-import { OPENCODE_GO_DEFAULT_MODEL_REF } from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
 import {
   applyAgentDefaultModelPrimary,
   withAgentModelAliases,
   type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
 
-export { OPENCODE_GO_DEFAULT_MODEL_REF };
+export const OPENCODE_GO_PROVIDER_ID = "opencode-go";
 
-const OPENCODE_GO_ALIAS_DEFAULTS: Record<string, string> = {
-  "opencode-go/kimi-k2.5": "Kimi",
-  "opencode-go/glm-5": "GLM",
-  "opencode-go/minimax-m2.5": "MiniMax",
-};
+/** `opencode-go/<id>` of Go's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
+export function opencodeGoDefaultModelRef(): string | undefined {
+  return curatedDefaultModelRef(OPENCODE_GO_PROVIDER_ID);
+}
 
+/**
+ * The recommended model's allowlist entry, with no label. Go's models come
+ * from the curated catalogue through the per-run registry (the generic curated
+ * gate), so onboarding writes no provider block and no model rows.
+ */
 export function applyOpencodeGoProviderConfig(cfg: EasyConfig): EasyConfig {
+  const modelRef = opencodeGoDefaultModelRef();
+  if (!modelRef) {
+    return cfg;
+  }
   return {
     ...cfg,
     agents: {
       ...cfg.agents,
       defaults: {
         ...cfg.agents?.defaults,
-        models: withAgentModelAliases(
-          cfg.agents?.defaults?.models,
-          Object.entries(OPENCODE_GO_ALIAS_DEFAULTS).map(([modelRef, alias]) => ({
-            modelRef,
-            alias,
-          })),
-        ),
+        models: withAgentModelAliases(cfg.agents?.defaults?.models, [modelRef]),
       },
     },
   };
 }
 
+/** The allowlist entry, with Go's recommended row as the default model. */
 export function applyOpencodeGoConfig(cfg: EasyConfig): EasyConfig {
-  return applyAgentDefaultModelPrimary(applyOpencodeGoProviderConfig(cfg), OPENCODE_GO_DEFAULT_MODEL_REF);
+  const modelRef = opencodeGoDefaultModelRef();
+  const next = applyOpencodeGoProviderConfig(cfg);
+  return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 120,
+  "revision": 121,
   "news": null,
   "newsHistory": [
     {
@@ -163,6 +163,16 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "qianfan-token-plan",
       "sha256": "638726cfbabbceceb3a02811b3212a7da2c847bcd97ab7fdc8c96bb179571672",
       "url": "qianfan-token-plan.638726cfbabbcece.json"
+    },
+    {
+      "id": "opencode",
+      "sha256": "cab1dfd3502ac977afe292e0d41bc7e451d0a6ca53d176b0f29ca56c948dd32c",
+      "url": "opencode.cab1dfd3502ac977.json"
+    },
+    {
+      "id": "opencode-go",
+      "sha256": "80119c60e7cf9f775267a698c52b7aadbcf846e007dd3ed40f513b33177f1a80",
+      "url": "opencode-go.80119c60e7cf9f77.json"
     }
   ]
 }
@@ -6707,6 +6717,801 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "glm-5.2": "glm-5.3",
     "glm-5.1": "glm-5.3",
     "kimi-k2.6": "glm-5.3-flash"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  opencode: `{
+  "provider": "opencode",
+  "models": [
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
+      },
+      "tokenizerFamily": "opencode-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "Anthropic's flagship Claude, through OpenCode Zen",
+      "description": "Claude Opus 5.5 through OpenCode Zen: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes."
+    },
+    {
+      "id": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 0.25,
+        "cacheWrite": 12.5
+      },
+      "tokenizerFamily": "opencode-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-01",
+      "tokenUsage": "high",
+      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Zen",
+      "description": "Claude Fable 5.1 through OpenCode Zen: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes."
+    },
+    {
+      "id": "claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "tokenizerFamily": "opencode-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is on by default; off is an explicit opt-out."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "average",
+      "tagline": "Near-Opus Claude at Sonnet price, through Zen",
+      "description": "Claude Sonnet 5 through OpenCode Zen: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes."
+    },
+    {
+      "id": "gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "tokenizerFamily": "opencode-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "OpenAI's GPT-6 coding and agent model, through Zen",
+      "description": "GPT-6 Sol through OpenCode Zen: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above."
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "tokenizerFamily": "opencode-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "OpenAI's most efficient GPT-6, through Zen",
+      "description": "GPT-6 Luna through OpenCode Zen: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens up to 272K tokens."
+    },
+    {
+      "id": "gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5
+      },
+      "tokenizerFamily": "opencode-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; reasoning cannot be switched off."
+      },
+      "releasedAt": "2026-09-03",
+      "tokenUsage": "high",
+      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Zen",
+      "description": "GPT-6 Astra through OpenCode Zen: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens up to 272K tokens."
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-google",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "releasedAt": "2026-09-02",
+      "tokenUsage": "average",
+      "tagline": "Google's current Gemini Flash, through Zen",
+      "description": "Gemini 3.8 Flash through OpenCode Zen: Google's current Flash model for agentic and coding work, with a 1M-token context, 64K output, vision and PDF input. $1.50/$7.50 per 1M tokens, $0.15 cache reads."
+    },
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks at max effort on Zen."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship, through Zen",
+      "description": "Kimi K3 through OpenCode Zen: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. $3/$15 per 1M tokens, $0.30 cache reads."
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is low, high or max."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship, through Zen",
+      "description": "GLM-5.3 through OpenCode Zen: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. $1.40/$4.40 per 1M tokens, $0.26 cache reads."
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-zai",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is low, high or max."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5 at flash price, through Zen",
+      "description": "GLM-5.3 Flash through OpenCode Zen: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads."
+    }
+  ],
+  "superseded": {
+    "claude-opus-4-6": "claude-opus-5-5",
+    "claude-opus-4-5": "claude-opus-5-5",
+    "claude-opus-4-7": "claude-opus-5-5",
+    "claude-opus-4-8": "claude-opus-5-5",
+    "claude-opus-5": "claude-opus-5-5",
+    "claude-fable-5": "claude-fable-5-1",
+    "claude-sonnet-4": "claude-sonnet-5",
+    "claude-sonnet-4-5": "claude-sonnet-5",
+    "claude-sonnet-4-6": "claude-sonnet-5",
+    "gpt-5.4": "gpt-6-sol",
+    "gpt-5.5": "gpt-6-sol",
+    "gpt-5.6-sol": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.4-nano": "gpt-6-luna",
+    "gpt-5.6-luna": "gpt-6-luna",
+    "gpt-5.4-pro": "gpt-6-astra",
+    "gpt-5.5-pro": "gpt-6-astra",
+    "gemini-3.5-flash": "gemini-3.8-flash",
+    "gemini-3.6-flash": "gemini-3.8-flash",
+    "gemini-3.7-flash": "gemini-3.8-flash",
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "glm-5": "glm-5.3-flash"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "opencode-go": `{
+  "provider": "opencode-go",
+  "account": {
+    "termsNote": "OpenCode Go is designed for OpenCode and other coding agents that send similar requests, and OpenCode monitors its traffic for abuse.",
+    "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price."
+  },
+  "models": [
+    {
+      "id": "kimi-k2.7-code",
+      "name": "Kimi K2.7 Code",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; effort is not configurable."
+      },
+      "releasedAt": "2026-06-12",
+      "tokenUsage": "average",
+      "tagline": "Moonshot's coding agent on the Go plan",
+      "description": "Kimi K2.7 Code on OpenCode Go: Moonshot's coding-dedicated open model with a 256K-token context and vision, tuned for end-to-end software engineering. Covered by the Go subscription, with a $60 monthly limit (about 6,750 requests a month by OpenCode's estimate)."
+    },
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks at max effort on Go."
+      },
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship on the Go plan",
+      "description": "Kimi K3 on OpenCode Go: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. Covered by the Go subscription, with a $15 monthly limit (about 490 requests a month)."
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is low, high or max."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "high",
+      "tagline": "Z.ai's GLM-5.3 flagship on the Go plan",
+      "description": "GLM-5.3 on OpenCode Go: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. Covered by the Go subscription, with a $15 monthly limit (about 1,080 requests a month)."
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-zai",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is low, high or max."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5 on the Go plan",
+      "description": "GLM-5.3 Flash on OpenCode Go: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. Covered by the Go subscription, with a $60 monthly limit (about 31,580 requests a month)."
+    },
+    {
+      "id": "mimo-v2.6-pro",
+      "name": "MiMo V2.6 Pro",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-xiaomi",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the model's own depth; effort is not configurable on Go."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "Xiaomi's 1M-context flagship on the Go plan",
+      "description": "MiMo V2.6 Pro on OpenCode Go: Xiaomi's flagship reasoning model with a 1M-token context and image input, built for long-horizon coding and agent work. Covered by the Go subscription, with a $15 monthly limit (about 16,300 requests a month)."
+    },
+    {
+      "id": "mimo-v2.6-flash",
+      "name": "MiMo V2.6 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-xiaomi",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the model's own depth; effort is not configurable on Go."
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "Xiaomi's low-cost reasoner on the Go plan",
+      "description": "MiMo V2.6 Flash on OpenCode Go: Xiaomi's low-cost reasoning model with a 1M-token context and image input. Covered by the Go subscription, with a $60 monthly limit (about 150,400 requests a month)."
+    },
+    {
+      "id": "qwen3.8-max",
+      "name": "Qwen3.8 Max",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-qwen",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks on its default budget; effort is not configurable here."
+      },
+      "releasedAt": "2026-08-02",
+      "tokenUsage": "high",
+      "tagline": "Alibaba's Qwen3.8 flagship on the Go plan",
+      "description": "Qwen3.8 Max on OpenCode Go: Alibaba's MoE flagship with a 1M-token context and image input, built for coding and long agent tasks. Covered by the Go subscription, with a $15 monthly limit (about 810 requests a month)."
+    },
+    {
+      "id": "qwen3.8-flash",
+      "name": "Qwen3.8 Flash",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-qwen",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks on its default budget; effort is not configurable here."
+      },
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Alibaba's cost-efficient Qwen3.8 on the Go plan",
+      "description": "Qwen3.8 Flash on OpenCode Go: the cost-efficient tier of the Qwen3.8 line, with a 1M-token context and image input. Covered by the Go subscription, with a $30 monthly limit (about 27,000 requests a month)."
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "opencode-go-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "OpenAI's most efficient GPT-6 on the Go plan",
+      "description": "GPT-6 Luna on OpenCode Go: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision. Covered by the Go subscription, with a $15 monthly limit (about 21,130 requests a month)."
+    }
+  ],
+  "superseded": {
+    "kimi-k2.5": "kimi-k2.7-code",
+    "kimi-k2.6": "kimi-k2.7-code",
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "glm-5": "glm-5.3-flash",
+    "mimo-v2.5-pro": "mimo-v2.6-pro",
+    "mimo-v2.5": "mimo-v2.6-flash",
+    "mimo-v2-pro": "mimo-v2.6-pro",
+    "mimo-v2-omni": "mimo-v2.6-flash",
+    "qwen3.7-max": "qwen3.8-max",
+    "gpt-5.6-luna": "gpt-6-luna"
   },
   "removed": [],
   "disabled": []

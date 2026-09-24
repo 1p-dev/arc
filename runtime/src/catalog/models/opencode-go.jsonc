@@ -1,0 +1,292 @@
+// OpenCode Go (opencode.ai/go). A $10 a month subscription to open coding models the OpenCode team has tested and
+// serves through its own providers, with the same OpenCode API key as Zen.
+//
+// Facts come from OpenCode's own pages and data, read on 2026-09-24:
+//   https://opencode.ai/docs/go.md (the model list, each model's monthly usage limit and its per-token price inside
+//     the plan, the endpoint table with each model's API and path, and the client rules)
+//   https://opencode.ai/zen/go/v1/models (the ids Go serves)
+//   https://models.dev/api.json, provider `opencode-go` (OpenCode's own model database: context and output limits,
+//     input kinds, release dates and `reasoning_options`)
+//
+// BILLING (the R3 ruling, 2026-09-24: a subscription is a plan, and a plan is its own surface at cost 0). Go is paid
+// monthly; each model has a monthly dollar limit, spent at the listed per-token price, with 20% of it available per
+// 5 hours and 50% per week. Past the limits Go refuses requests unless the account turns on "Use balance",
+// which draws on the Zen balance. So every row costs 0, and `tokenUsage` ranks how fast a model uses the plan (its
+// monthly limit and OpenCode's estimated requests per month).
+//
+// WIRE: Chat Completions and Responses sit under https://opencode.ai/zen/go/v1; the Messages API is
+// https://opencode.ai/zen/go/v1/messages, so the Messages rows dispatch at https://opencode.ai/zen/go (KNOWN_PROVIDERS
+// baseUrlByApi). Go asks every client to "Send a stable session ID in x-opencode-session", which the extension adds.
+//
+// EFFORT: a row offers exactly the effort values models.dev lists for it on Go, and the extension writes the level as
+// the model's own value. A model with no listed control has the fixed "adaptive" level: no effort is sent and the
+// model thinks at its own depth. Kimi K3 takes only "max". The Messages rows (Qwen) are not Claude, so they take pi's
+// thinking budget rather than Anthropic's adaptive payload.
+//
+// TOKENISER: OpenCode Go-scoped families; nothing here shares a family with another provider.
+//
+// Left out on purpose (2026-09-24): DeepSeek (OpenCode needs reasoning_content echoed back on tool turns, which the
+// catalogue cannot yet declare), MiniMax (no first-party output cap), Grok (no xAI wire compat per row yet),
+// LongCat and Hy (no maker row or page to take facts from), Muse Spark Contributor (it trains on the prompts), the free
+// and stealth models, and every older generation (see `superseded`).
+{
+  "provider": "opencode-go",
+  "account": {
+    // https://opencode.ai/docs/go.md, "Where can I use it?": "OpenCode Go is designed for OpenCode and other coding
+    // agents that produce similar types of requests. Traffic is monitored for abuse that degrades the experience for
+    // other users." ({f3e} ruling, 2026-09-24.)
+    "termsNote": "OpenCode Go is designed for OpenCode and other coding agents that send similar requests, and OpenCode monitors its traffic for abuse.",
+    "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price.",
+  },
+  "models": [
+    // Recommended. It is the old onboarding default (Kimi K2.5) brought up to date, and Go gives it a $60 monthly
+    // limit, about 6,750 requests a month against Kimi K3's 490, as kimi.jsonc recommends it on the Kimi Code plan.
+    // 256K context (models.dev). Output: models.dev lists 262,144, above Moonshot's own 32,768 cap (moonshot.jsonc),
+    // so the row takes the smaller. models.dev lists no effort control for it: it always thinks.
+    {
+      "id": "kimi-k2.7-code",
+      "name": "Kimi K2.7 Code",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 262144,
+      "maxTokens": 32768,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; effort is not configurable.",
+      },
+      // Kimi K2.7 Code's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-06-12",
+      "tokenUsage": "average",
+      "tagline": "Moonshot's coding agent on the Go plan",
+      "description": "Kimi K2.7 Code on OpenCode Go: Moonshot's coding-dedicated open model with a 256K-token context and vision, tuned for end-to-end software engineering. Covered by the Go subscription, with a $60 monthly limit (about 6,750 requests a month by OpenCode's estimate).",
+    },
+    // 1M context, 131K output (models.dev). Go gives it a $15 monthly limit, about 490 requests a month. models.dev
+    // lists "max" as its only effort value on Go.
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks at max effort on Go.",
+      },
+      // Kimi K3's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship on the Go plan",
+      "description": "Kimi K3 on OpenCode Go: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. Covered by the Go subscription, with a $15 monthly limit (about 490 requests a month).",
+    },
+    // 1M context, 131K output (models.dev). $15 monthly limit, about 1,080 requests a month. Effort low, high and max
+    // (models.dev), with max as Z.ai's default (zai.jsonc).
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-zai",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is low, high or max.",
+      },
+      // GLM-5.3's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "high",
+      "tagline": "Z.ai's GLM-5.3 flagship on the Go plan",
+      "description": "GLM-5.3 on OpenCode Go: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. Covered by the Go subscription, with a $15 monthly limit (about 1,080 requests a month).",
+    },
+    // 1M context, 131K output (models.dev). $60 monthly limit, about 31,580 requests a month. Effort low, high and max.
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-zai",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is low, high or max.",
+      },
+      // GLM-5.3 Flash's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5 on the Go plan",
+      "description": "GLM-5.3 Flash on OpenCode Go: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. Covered by the Go subscription, with a $60 monthly limit (about 31,580 requests a month).",
+    },
+    // 1M context, 131K output (models.dev; xiaomi.jsonc agrees). $15 monthly limit, about 16,300 requests a month.
+    // models.dev lists no effort control for it on Go.
+    {
+      "id": "mimo-v2.6-pro",
+      "name": "MiMo V2.6 Pro",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-xiaomi",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the model's own depth; effort is not configurable on Go.",
+      },
+      // MiMo V2.6 Pro's public release, as xiaomi.jsonc records it.
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "Xiaomi's 1M-context flagship on the Go plan",
+      "description": "MiMo V2.6 Pro on OpenCode Go: Xiaomi's flagship reasoning model with a 1M-token context and image input, built for long-horizon coding and agent work. Covered by the Go subscription, with a $15 monthly limit (about 16,300 requests a month).",
+    },
+    // 1M context, 131K output (models.dev; xiaomi.jsonc agrees). $60 monthly limit, about 150,400 requests a month.
+    {
+      "id": "mimo-v2.6-flash",
+      "name": "MiMo V2.6 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-xiaomi",
+      "capabilities": { "agentic": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at the model's own depth; effort is not configurable on Go.",
+      },
+      // MiMo V2.6 Flash's public release, as xiaomi.jsonc records it.
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "Xiaomi's low-cost reasoner on the Go plan",
+      "description": "MiMo V2.6 Flash on OpenCode Go: Xiaomi's low-cost reasoning model with a 1M-token context and image input. Covered by the Go subscription, with a $60 monthly limit (about 150,400 requests a month).",
+    },
+    // On the Messages API (Go's endpoint table). 1M context, 131K output (models.dev; modelstudio-api.jsonc agrees).
+    // $15 monthly limit, about 810 requests a month. It takes a thinking budget (models.dev), which pi sends.
+    {
+      "id": "qwen3.8-max",
+      "name": "Qwen3.8 Max",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-qwen",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks on its default budget; effort is not configurable here.",
+      },
+      // Qwen3.8 Max's public release, as modelstudio-api.jsonc records it.
+      "releasedAt": "2026-08-02",
+      "tokenUsage": "high",
+      "tagline": "Alibaba's Qwen3.8 flagship on the Go plan",
+      "description": "Qwen3.8 Max on OpenCode Go: Alibaba's MoE flagship with a 1M-token context and image input, built for coding and long agent tasks. Covered by the Go subscription, with a $15 monthly limit (about 810 requests a month).",
+    },
+    // On the Messages API. 1M context, 131K output (models.dev; modelstudio-api.jsonc agrees). $30 monthly limit,
+    // about 27,000 requests a month. Graded limited, as modelstudio-api.jsonc grades it.
+    {
+      "id": "qwen3.8-flash",
+      "name": "Qwen3.8 Flash",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-qwen",
+      "capabilities": { "agentic": "limited" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks on its default budget; effort is not configurable here.",
+      },
+      // Qwen3.8 Flash's public release, as modelstudio-api.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Alibaba's cost-efficient Qwen3.8 on the Go plan",
+      "description": "Qwen3.8 Flash on OpenCode Go: the cost-efficient tier of the Qwen3.8 line, with a 1M-token context and image input. Covered by the Go subscription, with a $30 monthly limit (about 27,000 requests a month).",
+    },
+    // On the Responses API. 1.05M context, 922K of it input, 128K output (models.dev). $15 monthly limit, about 21,130
+    // requests a month. Effort none through max (models.dev); off sends "none".
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-go-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+      },
+      // GPT-6 Luna's public release, as openai.jsonc records it.
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "OpenAI's most efficient GPT-6 on the Go plan",
+      "description": "GPT-6 Luna on OpenCode Go: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision. Covered by the Go subscription, with a $15 monthly limit (about 21,130 requests a month).",
+    },
+  ],
+  "superseded": {
+    // The plan's price is level, so an older generation Go still serves moves to the newer row of its line where that
+    // matches or adds capability, as the makers' own files move them (zai.jsonc, xiaomi.jsonc, modelstudio-api.jsonc,
+    // openai.jsonc). Kimi K2.5, the old onboarding default, and K2.6 move to K2.7 Code, Moonshot's coding successor
+    // with the same context and inputs.
+    "kimi-k2.5": "kimi-k2.7-code",
+    "kimi-k2.6": "kimi-k2.7-code",
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "glm-5": "glm-5.3-flash",
+    "mimo-v2.5-pro": "mimo-v2.6-pro",
+    "mimo-v2.5": "mimo-v2.6-flash",
+    "mimo-v2-pro": "mimo-v2.6-pro",
+    "mimo-v2-omni": "mimo-v2.6-flash",
+    "qwen3.7-max": "qwen3.8-max",
+    "gpt-5.6-luna": "gpt-6-luna",
+  },
+  "removed": [],
+  "disabled": [],
+}

@@ -5,7 +5,6 @@ import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyDefaultModelChoice } from "./auth-choice.default-model.js";
 import { applyGoogleGeminiModelDefault } from "./google-gemini-model-default.js";
 import { applyOpenAIConfig, applyOpenAIProviderConfig } from "./openai-model-default.js";
-import { applyOpencodeZenModelDefault, OPENCODE_ZEN_DEFAULT_MODEL } from "./opencode-zen-model-default.js";
 
 // The providers' defaults are their recommended catalogue rows, read by role.
 const GOOGLE_GEMINI_DEFAULT_MODEL = realCatalogue.recommended("google").ref;
@@ -50,16 +49,6 @@ const SHARED_DEFAULT_MODEL_CASES: SharedDefaultModelCase[] = [
     } as EasyConfig,
     alreadyDefaultConfig: {
       agents: { defaults: { model: { primary: GOOGLE_GEMINI_DEFAULT_MODEL } } },
-    } as EasyConfig,
-  },
-  {
-    apply: applyOpencodeZenModelDefault,
-    defaultModel: OPENCODE_ZEN_DEFAULT_MODEL,
-    overrideConfig: {
-      agents: { defaults: { model: "anthropic/claude-opus-4-5" } },
-    } as EasyConfig,
-    alreadyDefaultConfig: {
-      agents: { defaults: { model: OPENCODE_ZEN_DEFAULT_MODEL } },
     } as EasyConfig,
   },
 ];
@@ -197,34 +186,5 @@ describe("applyOpenAIConfig", () => {
       agents: { defaults: { model: { primary: "anthropic/claude-opus-4-6", fallbacks: [] } } },
     });
     expect(next.agents?.defaults?.model).toEqual({ primary: OPENAI_DEFAULT_MODEL, fallbacks: [] });
-  });
-});
-
-describe("applyOpencodeZenModelDefault", () => {
-  it("no-ops when already legacy opencode-zen default", () => {
-    const cfg = {
-      agents: { defaults: { model: "opencode-zen/claude-opus-4-5" } },
-    } as EasyConfig;
-    const applied = applyOpencodeZenModelDefault(cfg);
-    expectConfigUnchanged(applied, cfg);
-  });
-
-  it("preserves fallbacks when setting primary", () => {
-    const cfg: EasyConfig = {
-      agents: {
-        defaults: {
-          model: {
-            primary: "anthropic/claude-opus-4-5",
-            fallbacks: ["google/gemini-3-pro"],
-          },
-        },
-      },
-    };
-    const applied = applyOpencodeZenModelDefault(cfg);
-    expect(applied.changed).toBe(true);
-    expect(applied.next.agents?.defaults?.model).toEqual({
-      primary: OPENCODE_ZEN_DEFAULT_MODEL,
-      fallbacks: ["google/gemini-3-pro"],
-    });
   });
 });

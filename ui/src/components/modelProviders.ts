@@ -57,6 +57,10 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "minimax-portal", label: "MiniMax Token Plan", providers: ["minimax-portal"] },
   { id: "minimax", label: "MiniMax API", providers: ["minimax"] },
   { id: "qianfan-token-plan", label: "Qianfan Token Plan", providers: ["qianfan-token-plan"] },
+  // OpenCode likewise: Go (`opencode-go`, a subscription with usage limits) and
+  // Zen (`opencode`, per token) serve the same model ids on one key.
+  { id: "opencode-go", label: "OpenCode Go", providers: ["opencode-go"] },
+  { id: "opencode", label: "OpenCode Zen", providers: ["opencode"] },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -150,6 +154,8 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //     zero; usage past the quota draws purchased Credits);
 //   - qianfan-token-plan is Baidu Qianfan's Token Plan Personal (plan quota,
 //     catalogue cost zero);
+//   - opencode-go is the OpenCode Go subscription (per-model usage limits,
+//     catalogue cost zero; per token is opencode, OpenCode Zen);
 //   - anthropic / xai are subscriptions when connected via OAuth
 //     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
 // Routing should STRONGLY prefer subscription-served models -- the same model
@@ -165,6 +171,7 @@ const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set([
   "volcengine-plan",
   "minimax-portal",
   "qianfan-token-plan",
+  "opencode-go",
 ]);
 const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 

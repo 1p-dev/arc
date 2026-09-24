@@ -41,10 +41,6 @@ export {
   openaiDefaultImageModel,
   openaiDefaultModelRef,
 } from "../plugins/provider-model-defaults.js";
-export { OPENCODE_GO_DEFAULT_MODEL_REF } from "../plugins/provider-model-defaults.js";
-export { OPENCODE_ZEN_DEFAULT_MODEL } from "../plugins/provider-model-defaults.js";
-export { OPENCODE_ZEN_DEFAULT_MODEL_REF } from "../agents/opencode-zen-models.js";
-
 export { resolveCloudflareAiGatewayBaseUrl } from "../agents/cloudflare-ai-gateway.js";
 export { resolveAnthropicVertexRegion } from "../agents/anthropic-vertex-provider.js";
 export {

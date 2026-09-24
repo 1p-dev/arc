@@ -1,0 +1,332 @@
+// OpenCode Zen (opencode.ai/zen). A gateway run by the OpenCode team over models it has tested for coding agents,
+// billed per token in USD from a prepaid Zen balance.
+//
+// Facts come from OpenCode's own pages and data, read on 2026-09-24:
+//   https://opencode.ai/docs/zen.md (the endpoint table: each model's API and path; the pricing table per 1M tokens;
+//     deprecations; privacy)
+//   https://opencode.ai/zen/v1/models (the ids Zen serves)
+//   https://models.dev/api.json, provider `opencode` (OpenCode's own model database: context and output limits, input
+//     kinds, release dates and `reasoning_options`, the effort values each model takes)
+//
+// BILLING: per token at the listed rate. "Credit card fees are passed along at cost (4.4% + $0.30 per transaction)"
+// on top-ups; nothing is charged per token beyond the list. Where the pricing table splits a model at a context size
+// (GPT-6 above 272K tokens), the row carries the standard rate and says so.
+//
+// WIRE: Zen serves each model on its maker's API (the endpoint table). Chat Completions, Responses and the Gemini API
+// sit under https://opencode.ai/zen/v1; the Messages API is https://opencode.ai/zen/v1/messages, so Claude rows
+// dispatch at https://opencode.ai/zen (KNOWN_PROVIDERS baseUrlByApi). Claude rows set
+// `compat.anthropicAdaptiveThinking`, so Easy's effort wrapper sends adaptive thinking with output_config.effort.
+//
+// EFFORT: a row offers exactly the effort values models.dev lists for it on Zen, and the extension writes the level
+// as the model's own value (reasoning_effort on Chat Completions, reasoning.effort on Responses), because several
+// models here take a narrow set: Kimi K3 takes only "max".
+//
+// TOKENISER: OpenCode-scoped families; nothing here shares a family with another provider.
+//
+// Left out on purpose (2026-09-24): DeepSeek (OpenCode needs reasoning_content echoed back on tool turns, which the
+// catalogue cannot yet declare), MiniMax (no first-party output cap), Grok (no xAI wire compat per row yet), the free
+// and stealth models (limited time, and several train on the prompts), Jev (a judgement model on its own endpoint),
+// the deprecated models, and every model not listed here (a curated provider's catalogue is its only model source).
+{
+  "provider": "opencode",
+  "models": [
+    // Claude on the Messages API. Recommended, as anthropic.jsonc recommends it; it is also the old onboarding default
+    // (Claude Opus 4.6) brought up to date. $4/$20, cache reads $0.20, cache writes $5 (Zen's pricing table; the
+    // five-minute writes pi asks for). models.dev lists its effort as low, medium, high, xhigh and max.
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
+      "tokenizerFamily": "opencode-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
+      },
+      "compat": { "anthropicAdaptiveThinking": true },
+      // Like on Anthropic's own API, it refuses a forced tool choice (anthropic.jsonc).
+      "forcedToolChoice": false,
+      // Claude Opus 5.5's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "high",
+      "tagline": "Anthropic's flagship Claude, through OpenCode Zen",
+      "description": "Claude Opus 5.5 through OpenCode Zen: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+    },
+    // Claude on the Messages API. $10/$50, cache reads $0.25, cache writes $12.50. Always thinks (anthropic.jsonc).
+    {
+      "id": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
+      "tokenizerFamily": "opencode-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off.",
+      },
+      "compat": { "anthropicAdaptiveThinking": true },
+      "forcedToolChoice": false,
+      // Claude Fable 5.1's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-09-01",
+      "tokenUsage": "high",
+      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Zen",
+      "description": "Claude Fable 5.1 through OpenCode Zen: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
+    },
+    // Claude on the Messages API. $2/$10, cache reads $0.20, cache writes $2.50. The one Claude that thinks by default,
+    // so off is an explicit {type:"disabled"} (anthropic.jsonc).
+    {
+      "id": "claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+      "tokenizerFamily": "opencode-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is on by default; off is an explicit opt-out.",
+      },
+      "compat": { "anthropicAdaptiveThinking": true },
+      // Claude Sonnet 5's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-06-30",
+      "tokenUsage": "average",
+      "tagline": "Near-Opus Claude at Sonnet price, through Zen",
+      "description": "Claude Sonnet 5 through OpenCode Zen: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+    },
+    // GPT on the Responses API. $2/$10, cache reads $0.20, cache writes $2.50 up to 272K tokens; Zen bills $4/$15 above
+    // that, which the flat cost shape cannot hold. The context is 1.05M, 922K of it input (models.dev). models.dev
+    // lists its effort as none, low, medium, high, xhigh and max; off sends "none".
+    {
+      "id": "gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+      "tokenizerFamily": "opencode-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+      },
+      // GPT-6 Sol's public release, as openai.jsonc records it.
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "average",
+      "tagline": "OpenAI's GPT-6 coding and agent model, through Zen",
+      "description": "GPT-6 Sol through OpenCode Zen: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above.",
+    },
+    // GPT on the Responses API. $0.10/$0.50, cache reads $0.01, cache writes $0.125 up to 272K tokens ($0.20/$0.75
+    // above). Effort none through max (models.dev).
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
+      "tokenizerFamily": "opencode-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+      },
+      // GPT-6 Luna's public release, as openai.jsonc records it.
+      "releasedAt": "2026-09-22",
+      "tokenUsage": "low",
+      "tagline": "OpenAI's most efficient GPT-6, through Zen",
+      "description": "GPT-6 Luna through OpenCode Zen: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens up to 272K tokens.",
+    },
+    // GPT on the Responses API. $10/$50, cache reads $1, cache writes $12.50 up to 272K tokens ($20/$75 above). Effort
+    // low through max with no "none" (models.dev): it always thinks. It is the old GPT-5.4 Pro row brought up to date,
+    // as openai.jsonc supersedes it.
+    {
+      "id": "gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 },
+      "tokenizerFamily": "opencode-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; reasoning cannot be switched off.",
+      },
+      // GPT-6 Astra's public release, as openai.jsonc records it.
+      "releasedAt": "2026-09-03",
+      "tokenUsage": "high",
+      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Zen",
+      "description": "GPT-6 Astra through OpenCode Zen: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens up to 272K tokens.",
+    },
+    // Gemini on Google's API. $1.50/$7.50, cache reads $0.15: Zen lists Google's standard rate. Effort low, medium and
+    // high (models.dev), with medium as Google's default (google.jsonc).
+    {
+      "id": "gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 1.5, "output": 7.5, "cacheRead": 0.15, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-google",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+      },
+      // Gemini 3.8 Flash's public release, as google.jsonc records it.
+      "releasedAt": "2026-09-02",
+      "tokenUsage": "average",
+      "tagline": "Google's current Gemini Flash, through Zen",
+      "description": "Gemini 3.8 Flash through OpenCode Zen: Google's current Flash model for agentic and coding work, with a 1M-token context, 64K output, vision and PDF input. $1.50/$7.50 per 1M tokens, $0.15 cache reads.",
+    },
+    // Open, on Chat Completions. $3/$15, cache reads $0.30, Moonshot's own list price (moonshot.jsonc). 1M context,
+    // 131K output (models.dev). models.dev lists "max" as its only effort value on Zen, so the effort is fixed there.
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks at max effort on Zen.",
+      },
+      // Kimi K3's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-07-16",
+      "tokenUsage": "high",
+      "tagline": "Moonshot's 1M-context flagship, through Zen",
+      "description": "Kimi K3 through OpenCode Zen: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. $3/$15 per 1M tokens, $0.30 cache reads.",
+    },
+    // Open, on Chat Completions. $1.40/$4.40, cache reads $0.26, Z.ai's own list price (zai.jsonc). 1M context, 131K
+    // output (models.dev). Effort low, high and max (models.dev), with max as Z.ai's default (zai.jsonc).
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-zai",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is low, high or max.",
+      },
+      // GLM-5.3's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "average",
+      "tagline": "Z.ai's GLM-5.3 flagship, through Zen",
+      "description": "GLM-5.3 through OpenCode Zen: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. $1.40/$4.40 per 1M tokens, $0.26 cache reads.",
+    },
+    // Open, on Chat Completions. $0.15/$0.50, cache reads $0.03, Z.ai's own list price (zai.jsonc). 1M context, 131K
+    // output (models.dev). Effort low, high and max (models.dev).
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
+      "tokenizerFamily": "opencode-zai",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is low, high or max.",
+      },
+      // GLM-5.3 Flash's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tokenUsage": "low",
+      "tagline": "Z.ai's multimodal GLM-5 at flash price, through Zen",
+      "description": "GLM-5.3 Flash through OpenCode Zen: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads.",
+    },
+  ],
+  "superseded": {
+    // Older ids Zen still serves, each moved to a row here that costs the same or less on Zen's pricing table and is
+    // at least as capable, as the makers' own files move them (anthropic.jsonc, openai.jsonc, google.jsonc,
+    // zai.jsonc). Claude Opus 4.6 was the old onboarding default.
+    // Claude Opus 4.5 to 5 ($5/$25) -> Opus 5.5 ($4/$20).
+    "claude-opus-4-6": "claude-opus-5-5",
+    "claude-opus-4-5": "claude-opus-5-5",
+    "claude-opus-4-7": "claude-opus-5-5",
+    "claude-opus-4-8": "claude-opus-5-5",
+    "claude-opus-5": "claude-opus-5-5",
+    // Claude Fable 5 ($10/$50, $1 cache reads) -> Fable 5.1 ($0.25 cache reads).
+    "claude-fable-5": "claude-fable-5-1",
+    // Claude Sonnet 4, 4.5 and 4.6 ($3/$15) -> Sonnet 5 ($2/$10).
+    "claude-sonnet-4": "claude-sonnet-5",
+    "claude-sonnet-4-5": "claude-sonnet-5",
+    "claude-sonnet-4-6": "claude-sonnet-5",
+    // GPT-5.4 ($2.50/$15), GPT-5.5 ($5/$30), GPT-5.6 Sol ($4/$20) and GPT-5.6 Terra ($2/$12) -> GPT-6 Sol ($2/$10).
+    "gpt-5.4": "gpt-6-sol",
+    "gpt-5.5": "gpt-6-sol",
+    "gpt-5.6-sol": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6-sol",
+    // GPT-5.4 mini ($0.75/$4.50), GPT-5.4 nano ($0.20/$1.25) and GPT-5.6 Luna ($0.20/$1.20) -> GPT-6 Luna ($0.10/$0.50).
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.4-nano": "gpt-6-luna",
+    "gpt-5.6-luna": "gpt-6-luna",
+    // GPT-5.4 Pro and GPT-5.5 Pro ($30/$180) -> GPT-6 Astra ($10/$50).
+    "gpt-5.4-pro": "gpt-6-astra",
+    "gpt-5.5-pro": "gpt-6-astra",
+    // Gemini 3.5 Flash ($1.50/$9), 3.6 and 3.7 Flash ($1.50/$7.50) -> 3.8 Flash ($1.50/$7.50).
+    "gemini-3.5-flash": "gemini-3.8-flash",
+    "gemini-3.6-flash": "gemini-3.8-flash",
+    "gemini-3.7-flash": "gemini-3.8-flash",
+    // GLM-5.1 and 5.2 ($1.40/$4.40) -> GLM-5.3 ($1.40/$4.40); GLM-5 ($1/$3.20) -> GLM-5.3 Flash ($0.15/$0.50).
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "glm-5": "glm-5.3-flash",
+  },
+  "removed": [],
+  "disabled": [],
+}

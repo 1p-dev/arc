@@ -632,12 +632,12 @@ describe("allowlist provider helpers", () => {
     const providerCases = [
       {
         applyConfig: applyOpencodeZenProviderConfig,
-        modelRef: "opencode/claude-opus-4-6",
+        modelRef: realCatalogue.recommended("opencode").ref,
         alias: "My Opus",
       },
       {
         applyConfig: applyOpencodeGoProviderConfig,
-        modelRef: "opencode-go/kimi-k2.5",
+        modelRef: realCatalogue.recommended("opencode-go").ref,
         alias: "Kimi",
       },
       {
@@ -690,11 +690,11 @@ describe("default-model config helpers", () => {
     const configCases = [
       {
         applyConfig: applyOpencodeZenConfig,
-        primaryModel: "opencode/claude-opus-4-6",
+        primaryModel: realCatalogue.recommended("opencode").ref,
       },
       {
         applyConfig: applyOpencodeGoConfig,
-        primaryModel: "opencode-go/kimi-k2.5",
+        primaryModel: realCatalogue.recommended("opencode-go").ref,
       },
       {
         applyConfig: applyOpenrouterConfig,

@@ -1,17 +1,9 @@
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import { isMiniMaxModernModelId, OPENCODE_ZEN_DEFAULT_MODEL } from "easy/plugin-sdk/provider-models";
-import { applyOpencodeZenConfig } from "./onboard.js";
+import { applyOpencodeZenConfig, OPENCODE_ZEN_PROVIDER_ID, opencodeZenDefaultModelRef } from "./onboard.js";
+import { wrapOpencodeStream } from "./stream.js";
 
-const PROVIDER_ID = "opencode";
-
-function isModernOpencodeModel(modelId: string): boolean {
-  const lower = modelId.trim().toLowerCase();
-  if (lower.endsWith("-free") || lower === "alpha-glm-4.7") {
-    return false;
-  }
-  return !isMiniMaxModernModelId(lower);
-}
+const PROVIDER_ID = OPENCODE_ZEN_PROVIDER_ID;
 
 export default definePluginEntry({
   id: PROVIDER_ID,
@@ -34,7 +26,7 @@ export default definePluginEntry({
           envVar: "OPENCODE_API_KEY",
           promptMessage: "Enter OpenCode API key",
           profileIds: ["opencode:default", "opencode-go:default"],
-          defaultModel: OPENCODE_ZEN_DEFAULT_MODEL,
+          defaultModel: opencodeZenDefaultModelRef,
           expectedProviders: ["opencode", "opencode-go"],
           applyConfig: (cfg) => applyOpencodeZenConfig(cfg),
           noteMessage: [
@@ -58,7 +50,10 @@ export default definePluginEntry({
         geminiThoughtSignatureSanitization: true,
         geminiThoughtSignatureModelHints: ["gemini"],
       },
-      isModernModelRef: ({ modelId }) => isModernOpencodeModel(modelId),
+      // Zen's models are the catalogue's opencode rows (curated:true in
+      // KNOWN_PROVIDERS), so the catalogue answers which are current; there is
+      // no isModernModelRef hook.
+      wrapStreamFn: (ctx) => wrapOpencodeStream(ctx.streamFn, ctx.thinkingLevel),
     });
   },
 });

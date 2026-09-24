@@ -24,7 +24,6 @@ import { clearProviderRuntimeHookCache } from "../plugins/provider-runtime.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
 import { clearCliCredentialCaches } from "./cli-credentials.js";
 import { resetModelCatalogCache } from "./model-catalog.js";
-import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
 import { emitCatalogChanged } from "./providers/events.js";
 import { seedProvidersStoreAfterRecovery } from "./providers/migrate.js";
 import { resetProvidersStoreFailure } from "./providers/store.js";
@@ -59,7 +58,6 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   run("provider-runtime-hooks", clearProviderRuntimeHookCache);
   run("plugin-manifest-registry", clearPluginManifestRegistryCache);
   run("model-pricing", clearGatewayModelPricingCache);
-  run("opencode-zen-models", clearOpencodeZenModelCache);
   run("image-model-discovery", clearImageModelDiscoveryCache);
   // Not a cache: the providers store's fail-open latch (#561). One failed open
   // -- a lock held for a second, a disk that recovered -- otherwise served
