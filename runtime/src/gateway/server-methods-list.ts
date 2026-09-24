@@ -91,6 +91,7 @@ const BASE_METHODS = [
   "talk.mode",
   "models.list",
   "models.get",
+  "models.news",
   "routing.get",
   "routing.set",
   "routing.model.setIgnored",

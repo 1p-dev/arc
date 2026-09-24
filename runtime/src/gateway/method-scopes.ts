@@ -131,6 +131,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sidebar.chats.list",
     "models.list",
     "models.get",
+    "models.news",
     "routing.get",
     "routing.test",
     "routing.providers",

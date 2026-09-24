@@ -484,6 +484,18 @@ export function curatedCatalogueRevision(): number {
 }
 
 /**
+ * The catalogue in hand's revision and its news: optional Markdown the
+ * catalogue's author wrote for this revision (the models added and retired),
+ * or null. Read at call time, so a revision that changes only the news is seen
+ * as soon as the refresher swaps it in, although such a swap fires no
+ * catalogue-changed event.
+ */
+export function curatedCatalogueNews(): { revision: number; news: string | null } {
+  const catalogue = currentCatalogue();
+  return { revision: catalogue.revision, news: catalogue.news };
+}
+
+/**
  * The cheapest curated model a provider offers that can still hold a chat and
  * drive tools: the row tagged `tokenUsage: "low"` (Haiku, Nano, Flash) when
  * one exists, otherwise the lowest-priced dispatchable row. A telephone call

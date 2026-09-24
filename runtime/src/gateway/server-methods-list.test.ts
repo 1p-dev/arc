@@ -205,6 +205,7 @@ const ADVERTISED = [
   "logs.tail",
   "models.get",
   "models.list",
+  "models.news",
   "node.canvas.capability.refresh",
   "node.describe",
   "node.event",
