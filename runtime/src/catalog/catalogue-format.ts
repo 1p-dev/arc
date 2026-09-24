@@ -191,6 +191,22 @@ export interface CuratedModelCompat {
    * `<id>:cloud` model. OURS, like the flag above: pi reads nothing here.
    */
   openAiPayloadNormalization?: OpenAiPayloadNormalization;
+  /**
+   * The row's anthropic-messages endpoint takes Anthropic's adaptive thinking
+   * and effort payload (`thinking: {type: "adaptive"}` with
+   * `output_config.effort`), which our effort wrapper
+   * (createAnthropicEffortWrapper) writes from the row's effort spec. Set on
+   * Claude rows, whether Anthropic serves them or a gateway does; never on a
+   * non-Claude model on an Anthropic-compatible API (Kimi Code), which takes its
+   * own shape.
+   *
+   * OURS, deliberately not pi's `forceAdaptiveThinking` (considered and rejected
+   * 2026-09-24): pi reads that one too, and on it pi also skips its
+   * thinking-budget max_tokens adjustment and drops the interleaved-thinking
+   * beta, so adopting it would change every Claude request the wrapper already
+   * rewrites. pi ignores this field.
+   */
+  anthropicAdaptiveThinking?: boolean;
 }
 
 /**
@@ -622,7 +638,7 @@ const ROW_FIELDS = [
 const ROW_REQUIRED = ["id", "name", "reasoning", "input", "tokenizerFamily", "capabilities", "effort"] as const;
 const COST_FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 const EFFORT_FIELDS = ["levels", "native", "default", "adaptive", "binary", "toggles", "note"] as const;
-const COMPAT_FLAGS = ["supportsToolSearch", "supportsDeferredToolUniverse"] as const;
+const COMPAT_FLAGS = ["supportsToolSearch", "supportsDeferredToolUniverse", "anthropicAdaptiveThinking"] as const;
 const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
 /** An alias is typed bare, so it is one lowercase word: no provider slash, no effort brackets. */
 const ALIAS_SHAPE = /^[a-z0-9][a-z0-9.-]*$/;
@@ -812,6 +828,9 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
         if (value.compat[field] !== undefined) {
           checkBoolean(value.compat[field], `${label}.compat.${field}`, errors);
         }
+      }
+      if (value.compat.anthropicAdaptiveThinking === true && value.api !== "anthropic-messages") {
+        errors.push(`${label}.compat.anthropicAdaptiveThinking needs api "anthropic-messages"`);
       }
       if (value.compat.openAiPayloadNormalization !== undefined) {
         checkOneOf(

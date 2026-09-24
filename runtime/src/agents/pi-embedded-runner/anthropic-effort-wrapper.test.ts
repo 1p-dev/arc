@@ -1,7 +1,8 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { curatedEffortSpec } from "../../catalog/curated-models.js";
+import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { curatedEffortSpec, toModelDefinition } from "../../catalog/curated-models.js";
 import { createAnthropicEffortWrapper } from "./anthropic-stream-wrappers.js";
 
 /**
@@ -183,5 +184,71 @@ describe("anthropic effort wrapper", () => {
       payload: legacyBudgetPayload(),
     });
     expect(bedrock.thinking).toEqual({ type: "enabled", budget_tokens: 16384 });
+  });
+});
+
+describe("anthropic effort wrapper gate: catalogue facts, not a provider id", () => {
+  describe("on the fixture", () => {
+    useFixtureCatalogue();
+    const rewrite = (name: string) => {
+      const model = fixtureModel(name);
+      return patchPayload({
+        modelId: model.id,
+        provider: model.provider,
+        thinkingLevel: "high",
+        payload: legacyBudgetPayload(),
+      });
+    };
+
+    it("rewrites a flagged anthropic-messages row with an adaptive spec, on any provider", () => {
+      const payload = rewrite("named-messages-adaptive");
+      expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(payload.output_config).toEqual({ effort: "high" });
+      expect(payload.temperature).toBeUndefined();
+    });
+
+    it("leaves an unflagged adaptive row alone (a non-Claude model on an Anthropic-compatible API)", () => {
+      expect(rewrite("named-messages-unflagged")).toEqual(legacyBudgetPayload());
+    });
+
+    it("leaves a flagged row whose effort spec has no adaptive level alone", () => {
+      expect(rewrite("named-messages-fixed")).toEqual(legacyBudgetPayload());
+    });
+  });
+
+  describe("on the shipped catalogue", () => {
+    it("rewrites Anthropic's flagged rows exactly as before, and never hands pi its own adaptive flag", () => {
+      const flagged = realCatalogue.all().filter((handle) => handle.row.compat?.anthropicAdaptiveThinking === true);
+      expect(flagged.length).toBeGreaterThan(0);
+      for (const handle of flagged) {
+        const spec = curatedEffortSpec(handle.provider, handle.id);
+        const payload = patchPayload({ modelId: handle.id, provider: handle.provider, payload: legacyBudgetPayload() });
+        // The whole payload, not a part of it: the adaptive shape, the catalogue default, no sampling params.
+        expect(payload, handle.ref).toEqual({
+          thinking: { type: "adaptive", display: "summarized" },
+          output_config: { effort: spec?.default },
+        });
+        // Ours, never pi's forceAdaptiveThinking: on that one pi also changes max_tokens and the betas.
+        const compat = toModelDefinition(handle.row).compat as Record<string, unknown> | undefined;
+        expect(compat?.anthropicAdaptiveThinking, handle.ref).toBe(true);
+        expect(compat?.forceAdaptiveThinking, handle.ref).toBeUndefined();
+      }
+    });
+
+    it("leaves an anthropic-messages row that does not declare the payload alone, even with an adaptive spec", () => {
+      const unflagged = realCatalogue.where(
+        "an anthropic-messages row with an adaptive spec that does not declare Anthropic's payload",
+        (row) =>
+          row.api === "anthropic-messages" &&
+          row.compat?.anthropicAdaptiveThinking !== true &&
+          (curatedEffortSpec(row.provider, row.id)?.levels.includes("adaptive") ?? false),
+      );
+      const payload = patchPayload({
+        modelId: unflagged.id,
+        provider: unflagged.provider,
+        payload: legacyBudgetPayload(),
+      });
+      expect(payload).toEqual(legacyBudgetPayload());
+    });
   });
 });

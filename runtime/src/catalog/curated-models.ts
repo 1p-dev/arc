@@ -1248,6 +1248,15 @@ export function curatedSystemRoleMessages(provider: string, id: string): boolean
 }
 
 /**
+ * True when the curated row's anthropic-messages endpoint takes Anthropic's
+ * adaptive thinking and effort payload (`compat.anthropicAdaptiveThinking`;
+ * dated snapshot ids resolve to their row). Uncurated ids are false.
+ */
+export function curatedAnthropicAdaptiveThinking(provider: string, id: string): boolean {
+  return findCuratedRowFuzzy(provider, id)?.compat?.anthropicAdaptiveThinking === true;
+}
+
+/**
  * True when the curated row accepts a FORCED tool choice (dated snapshot ids
  * resolve to their row). Uncurated and ungraded ids are TRUE: forcing works
  * nearly everywhere, so silence must never downgrade a caller's explicit

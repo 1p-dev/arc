@@ -210,6 +210,11 @@ describe("the naming fields", () => {
       [{ harnessNames: { codex: "x" } }, 'harnessNames: unknown field "codex"'],
       [{ harnessNames: { claude: "" } }, "harnessNames.claude must be a non-empty string"],
       [{ compat: { openAiPayloadNormalization: "default" } }, "openAiPayloadNormalization must be one of"],
+      [{ compat: { anthropicAdaptiveThinking: "yes" } }, "compat.anthropicAdaptiveThinking must be true or false"],
+      [
+        { compat: { anthropicAdaptiveThinking: true } },
+        'compat.anthropicAdaptiveThinking needs api "anthropic-messages"',
+      ],
     ];
     for (const [extra, message] of cases) {
       const row = chatRow("fixture-flagship", { recommended: true, input: ["text", "image"], ...extra });

@@ -11,13 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 102,
+  "revision": 103,
   "news": null,
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "7fe5a48113d9d0132a127723904a07bc50f8f64830b3294b409e40b04eafd77a",
-      "url": "anthropic.7fe5a48113d9d013.json"
+      "sha256": "b30059a2341f29e78768064f5c178ce70800a12878ad71d7d9117c2bebaa54dc",
+      "url": "anthropic.b30059a2341f29e7.json"
     },
     {
       "id": "openai",
@@ -121,7 +121,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
       },
       "compat": {
-        "supportsDeferredToolUniverse": true
+        "supportsDeferredToolUniverse": true,
+        "anthropicAdaptiveThinking": true
       },
       "params": {
         "cache_control": {
@@ -175,7 +176,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks — reasoning cannot be switched off."
       },
       "compat": {
-        "supportsDeferredToolUniverse": true
+        "supportsDeferredToolUniverse": true,
+        "anthropicAdaptiveThinking": true
       },
       "params": {
         "cache_control": {
@@ -235,7 +237,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on by default; off is an explicit opt-out."
       },
       "compat": {
-        "supportsDeferredToolUniverse": true
+        "supportsDeferredToolUniverse": true,
+        "anthropicAdaptiveThinking": true
       },
       "params": {
         "cache_control": {

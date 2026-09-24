@@ -47,7 +47,7 @@
       },
       // Declared deferred tool universe: mechanism detail on CuratedModelCompat.supportsDeferredToolUniverse. Opus
       // 5.5 is in Anthropic's tool search model table.
-      "compat": { "supportsDeferredToolUniverse": true },
+      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
       "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
       "systemRoleMessages": true,
       // Refuses a FORCED tool choice like Fable 5.1: tool_choice {"type":"any"} and {"type":"tool","name":...} both
@@ -85,7 +85,7 @@
         "note": "Always thinks — reasoning cannot be switched off.",
       },
       // Declared deferred tool universe: mechanism detail on CuratedModelCompat.supportsDeferredToolUniverse.
-      "compat": { "supportsDeferredToolUniverse": true },
+      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
       "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
       "systemRoleMessages": true,
       // 5.1 refuses a FORCED tool choice: tool_choice {"type":"any"} and {"type":"tool","name":...} both return 400.
@@ -128,7 +128,7 @@
       // Declared deferred tool universe. Sonnet 5 appears in neither of Anthropic's feature tables, so this row is on
       // by measurement rather than by documentation: it took defer_loading and client-side tool_reference exactly as
       // Opus 5 did in the step 1 probe (.local/next-stage/anthropic-deferred-tools-step1.md).
-      "compat": { "supportsDeferredToolUniverse": true },
+      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
       "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
       // 30 Jun 2026: sorts by date in the newest-first picker (below Fable 5.1). The recommended flagship is
       // whichever row carries recommended: true, not this one.
