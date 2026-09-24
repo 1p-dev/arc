@@ -184,6 +184,34 @@ describe("the authored form", () => {
     expect(checkSourceProviderFile(PROVIDER, providerFile())).toEqual([]);
   });
 
+  it("asks grades of every row that dispatches and can chat, current or disabled, when the catalogue ships", () => {
+    const file = providerFile();
+    expect(checkSourceProviderFile(PROVIDER, file, { requireGrades: true })).toEqual([
+      `${PROVIDER}.models[1] (ungraded) dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Grades")`,
+    ]);
+    // A test fixture is not held to it: its rows carry grades only where a test needs them.
+    expect(checkSourceProviderFile(PROVIDER, file)).toEqual([]);
+    const specialist = chatRow("search-only", {
+      capabilities: { agentic: "limited", chat: "unsupported", vision: "unsupported" },
+    });
+    const display = chatRow("display-only") as Record<string, unknown>;
+    delete display.api;
+    delete display.cost;
+    const pausedUngraded = chatRow("paused-ungraded");
+    expect(
+      checkSourceProviderFile(
+        PROVIDER,
+        providerFile({
+          models: [chatRow("graded", { recommended: true, grades: { power: 6, speed: 7 } }), specialist, display],
+          disabled: [pausedUngraded],
+        }),
+        { requireGrades: true },
+      ),
+    ).toEqual([
+      `${PROVIDER}.disabled[0] (paused-ungraded) dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Grades")`,
+    ]);
+  });
+
   it("is held to that where a source directory is read, so the build and the lock refuse it too", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "catalogue-grades-"));
     try {

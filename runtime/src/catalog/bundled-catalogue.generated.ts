@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 141,
+  "revision": 142,
   "news": null,
   "newsHistory": [
     {
@@ -38,48 +38,48 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "47ba82ae7d5fa722828b96c7dcda30fa45f4a88e9d3eb60a1bafbe1286e700d4",
-      "url": "anthropic.47ba82ae7d5fa722.json"
+      "sha256": "fac6b8c8a07818ffc2f2346b3b5dd913ea675dd9b7060039b8172c4ca5667f4c",
+      "url": "anthropic.fac6b8c8a07818ff.json"
     },
     {
       "id": "openai",
-      "sha256": "6186d61171da004a7e30290abc9661b629d1086471d9d35ddaada7448ced213f",
-      "url": "openai.6186d61171da004a.json"
+      "sha256": "ff18403a81483dc906d3f9ddc478884b1371d24a159f8a5cfca76595d6d1ad6a",
+      "url": "openai.ff18403a81483dc9.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "5d4ba02ec263691523db8223b2f5e6e367f962f1600b495c622fcc50294c3855",
-      "url": "openai-codex.5d4ba02ec2636915.json"
+      "sha256": "f6c2472908ec0dd7a6cf70020bfdead608ac528fdfe8716344c7362d49df6d85",
+      "url": "openai-codex.f6c2472908ec0dd7.json"
     },
     {
       "id": "xai",
-      "sha256": "1cc227ee2ca930e248067d5fd7bc8769c36d22d0913a31c9e57ad24487cba0fa",
-      "url": "xai.1cc227ee2ca930e2.json"
+      "sha256": "e7bf0e58aaf71e6b5f2c7b3f5312248df89a57b462b3e46317874be7b9f8db61",
+      "url": "xai.e7bf0e58aaf71e6b.json"
     },
     {
       "id": "google",
-      "sha256": "abd7ef459b5bbe4955393cdcb53ebb2543ff227595fbe77dbcf449365ed07cf7",
-      "url": "google.abd7ef459b5bbe49.json"
+      "sha256": "746c8f33ec30ff876ab867d2d490779393e1eb9efd5331b73f2657918de76df1",
+      "url": "google.746c8f33ec30ff87.json"
     },
     {
       "id": "cloud-ollama",
-      "sha256": "93e819ead29153547ed70f99c576f844c42bfd5cc594d036cc046273764affa7",
-      "url": "cloud-ollama.93e819ead2915354.json"
+      "sha256": "2e27a04c56318fa25429701c52df5bb8f1ff12219f083b25a35292ba16d39572",
+      "url": "cloud-ollama.2e27a04c56318fa2.json"
     },
     {
       "id": "zai",
-      "sha256": "585c869dd7c068452fab8525da8bcfa9320ccaa36d74361a54dcd363c46d93d6",
-      "url": "zai.585c869dd7c06845.json"
+      "sha256": "0e39841545fe7fe2145b87dac28da0908f9e87bf54a2ef922a9f60b3a7f67845",
+      "url": "zai.0e39841545fe7fe2.json"
     },
     {
       "id": "moonshot",
-      "sha256": "844b0b89df5cd288a3da7f31b1585c5e56fbd19c111084f80deb9fce78d8974a",
-      "url": "moonshot.844b0b89df5cd288.json"
+      "sha256": "e9178fce009ab77df9d4034bf23d591b64c8621484dde12cdb2dcc19a1516b1f",
+      "url": "moonshot.e9178fce009ab77d.json"
     },
     {
       "id": "kimi",
-      "sha256": "4ba4d7cc0c256b6e5e30f1305522cad997f88ec59116a1afc71759c6f54292d2",
-      "url": "kimi.4ba4d7cc0c256b6e.json"
+      "sha256": "3a3be0dd38d6628313ecc08917b9687153184d5dc2f30b987f89bb5ed14dde3d",
+      "url": "kimi.3a3be0dd38d66283.json"
     },
     {
       "id": "fal",
@@ -93,108 +93,108 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "3746f4dc43e5b5d3f0cd10db836a23500c9244d408e28e9372114cd819bc7cd5",
-      "url": "venice.3746f4dc43e5b5d3.json"
+      "sha256": "ede36e12e547a20718bbc979d952d15b5dc23fb679b9a3303e5ce790023691da",
+      "url": "venice.ede36e12e547a207.json"
     },
     {
       "id": "xiaomi",
-      "sha256": "8418a41a0db77b120e224daed3dc8f8b73987b16bede945b21cb46cc0bed2920",
-      "url": "xiaomi.8418a41a0db77b12.json"
+      "sha256": "4145f6d0a5d96dafeda013b36139ed9e06295b9a0cfcdb2fca415b34381537b9",
+      "url": "xiaomi.4145f6d0a5d96daf.json"
     },
     {
       "id": "xiaomi-token-plan",
-      "sha256": "eeb88e35c461f9777e87998e9cb4d4f08c0bd9d531e554f0947606af921ac4e4",
-      "url": "xiaomi-token-plan.eeb88e35c461f977.json"
+      "sha256": "5d33f41850e38c66a3941c05e0ad92f7f03c3ba0ac8ff0fab6c83bc419323d88",
+      "url": "xiaomi-token-plan.5d33f41850e38c66.json"
     },
     {
       "id": "together",
-      "sha256": "1a7ec5c1866fcecfe92a3be0992295da8cc8c939892a3d7c21b2d1a56a5b071d",
-      "url": "together.1a7ec5c1866fcecf.json"
+      "sha256": "7135031ae58bea89a1d2fabad67e880d323dd513065b46387432e94804df37a3",
+      "url": "together.7135031ae58bea89.json"
     },
     {
       "id": "chutes",
-      "sha256": "040bab5ab70c2587038550a1b9fa5643c12a47e6230900328ac6f31c45adaab5",
-      "url": "chutes.040bab5ab70c2587.json"
+      "sha256": "6753a80891c6c0ee21d0362ddb3be3bceb168d8cbbe9e4b537ade9b24a2f88d6",
+      "url": "chutes.6753a80891c6c0ee.json"
     },
     {
       "id": "mistral",
-      "sha256": "0a1cdb3d4a4a3278a9aca4145bd0a6cf0bc2a70ef086a9d96304dc494f3a498f",
-      "url": "mistral.0a1cdb3d4a4a3278.json"
+      "sha256": "bffaafb61665106e4cbc58e0c6c3237f4afbf7ff340b4b523407ee13aa5a7034",
+      "url": "mistral.bffaafb61665106e.json"
     },
     {
       "id": "deepseek",
-      "sha256": "152dcf38ca6ca2bc21a465196281401ad93140bcdc917aa8c5ef1467f10e8eeb",
-      "url": "deepseek.152dcf38ca6ca2bc.json"
+      "sha256": "e9ec44b69752f0ce1302a8d415a4209cc71baf99aa98331c08cceb456b291da9",
+      "url": "deepseek.e9ec44b69752f0ce.json"
     },
     {
       "id": "modelstudio",
-      "sha256": "9cc139be2d5a327a89839f6e1094eaf2fe4149bc3787ec66756ca7fc22602544",
-      "url": "modelstudio.9cc139be2d5a327a.json"
+      "sha256": "c00522bc1ec427022d1ffe1658a2698d4687aed81d79bbcd082b9a04d7b9158b",
+      "url": "modelstudio.c00522bc1ec42702.json"
     },
     {
       "id": "modelstudio-api",
-      "sha256": "3e67c3e44f01c5f04786e8f5eb0dbc9616f404894fa844704a417acb7e126732",
-      "url": "modelstudio-api.3e67c3e44f01c5f0.json"
+      "sha256": "fb451f596f895251ac5d9bbded1cc57892b3e7849693ee6f46b079d46328c8a5",
+      "url": "modelstudio-api.fb451f596f895251.json"
     },
     {
       "id": "nvidia",
-      "sha256": "3c380582f39cdf1af8e74db170367e2869d1bd777d4a5e50b8db79652c0a71a0",
-      "url": "nvidia.3c380582f39cdf1a.json"
+      "sha256": "f709441b63350c3a847b5f8caf5564e8414bc2dde73d51ec0bb0c74fb7b04f86",
+      "url": "nvidia.f709441b63350c3a.json"
     },
     {
       "id": "openrouter",
-      "sha256": "34fb44ec0ce015489b18672a9a26a67fba32a12bda39b1a68bcc4d7cc74e7512",
-      "url": "openrouter.34fb44ec0ce01548.json"
+      "sha256": "0a9621738d1d27cdbee547749a6b2cd37cf73cf043fc9b854ea6c833af8059d6",
+      "url": "openrouter.0a9621738d1d27cd.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "f963b742031561ca230c4253c336952205a5448d851016446fd8574849f4d32d",
-      "url": "anthropic-vertex.f963b742031561ca.json"
+      "sha256": "c03adbe9dd3899b8e9ac6ec784e686e1b7c4328348a6c5fd24c3527c605bde55",
+      "url": "anthropic-vertex.c03adbe9dd3899b8.json"
     },
     {
       "id": "volcengine-plan",
-      "sha256": "0daf89dd53bc4285a29c80be2b96610b2fe7459b93f258ad7a40baec92e6c716",
-      "url": "volcengine-plan.0daf89dd53bc4285.json"
+      "sha256": "123576f973093cde85f10306a3ce1694fec32a88a7c80692375903f5932bd1e0",
+      "url": "volcengine-plan.123576f973093cde.json"
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "49e834776377d311eb1a2f6a7a913e0e2a0e872969ab4c4d6e3cea7fc53da8c5",
-      "url": "vercel-ai-gateway.49e834776377d311.json"
+      "sha256": "0a82cbc14f81d6d7c42f320e6250d8ea5da4f048ee77f067e4ee3f0f22f30295",
+      "url": "vercel-ai-gateway.0a82cbc14f81d6d7.json"
     },
     {
       "id": "minimax",
-      "sha256": "f599f3ce0993bba3b85b8c5b7ea6e2303a4ab67d341a087d47a9bc501155dd6d",
-      "url": "minimax.f599f3ce0993bba3.json"
+      "sha256": "b4b812cfb126ad8493602dc91e51ec8bf30e92eec63b5380797eeb06a6d43b22",
+      "url": "minimax.b4b812cfb126ad84.json"
     },
     {
       "id": "minimax-portal",
-      "sha256": "9939ed731fb4433db143884bdd30fc1a0d508f17549a53c05b650e722ff93cf8",
-      "url": "minimax-portal.9939ed731fb4433d.json"
+      "sha256": "ccfc42eaf6c4434fdecb0823713eab8cfa2eef8c30367be9931269862100784f",
+      "url": "minimax-portal.ccfc42eaf6c4434f.json"
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "7ec0981faddd99bde1e04aa9aee6baddb22dce9b632d6c8fe225e70aab5945c4",
-      "url": "qianfan-token-plan.7ec0981faddd99bd.json"
+      "sha256": "f34147968b6780d55d4efb79bc0a584edd27b9a8242aa2d9d30c6a45af1c9222",
+      "url": "qianfan-token-plan.f34147968b6780d5.json"
     },
     {
       "id": "opencode",
-      "sha256": "cab1dfd3502ac977afe292e0d41bc7e451d0a6ca53d176b0f29ca56c948dd32c",
-      "url": "opencode.cab1dfd3502ac977.json"
+      "sha256": "a8358f71f9c1d97645be9ce93660a6a76af98f732ef8291b3bcf5f178367e0d8",
+      "url": "opencode.a8358f71f9c1d976.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "56732ae9b2bed3ebe82e4554e083961cac51c15d1843194b81e72ee7526192da",
-      "url": "opencode-go.56732ae9b2bed3eb.json"
+      "sha256": "a7052388b56dda64e07f5d8c2785bf4215db4be926b786bc7dccd29bb24a3279",
+      "url": "opencode-go.a7052388b56dda64.json"
     },
     {
       "id": "huggingface",
-      "sha256": "c0258e9a1ccfdc81a5794ed386d6550065c6219fe3669595065e365312d9e3c4",
-      "url": "huggingface.c0258e9a1ccfdc81.json"
+      "sha256": "5a7526a7f03387e762ca53a8835e5249c08d0cba37c5f033e5ad4c5060fd1149",
+      "url": "huggingface.5a7526a7f03387e7.json"
     },
     {
       "id": "github-copilot",
-      "sha256": "fdb6ffa4bd4ca53440534bbfba8e3635441139f209fd50828db2b88ff0f10f3a",
-      "url": "github-copilot.fdb6ffa4bd4ca534.json"
+      "sha256": "065e9ae792d0af5f675dfc935207ea13aeebd91b0aa512c45bb57839a8aa8be7",
+      "url": "github-copilot.065e9ae792d0af5f.json"
     },
     {
       "id": "elevenlabs",
@@ -252,6 +252,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 8
       },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 8
+      },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -306,6 +311,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 50,
         "cacheRead": 0.25,
         "cacheWrite": 20
+      },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "cost": 9
       },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
@@ -367,6 +377,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 4
       },
+      "grades": {
+        "power": 6,
+        "speed": 5,
+        "powerOff": 4,
+        "cost": 7
+      },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -425,6 +441,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 5,
         "cacheRead": 0.1,
         "cacheWrite": 2
+      },
+      "grades": {
+        "power": 3,
+        "speed": 5,
+        "powerOff": 3,
+        "cost": 6
       },
       "tokenizerFamily": "anthropic-pre-4.7",
       "capabilities": {
@@ -502,6 +524,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.3,
         "cacheWrite": 6
       },
+      "grades": {
+        "power": 5,
+        "speed": 4,
+        "powerOff": 4,
+        "cost": 8
+      },
       "tokenizerFamily": "anthropic-pre-4.7",
       "capabilities": {
         "agentic": "native",
@@ -556,6 +584,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 1,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "cost": 10
+      },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -602,6 +635,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 10,
         "cacheRead": 0.2,
         "cacheWrite": 2.5
+      },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "powerOff": 5,
+        "cost": 7
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -655,6 +694,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.5,
         "cacheRead": 0.01,
         "cacheWrite": 0.125
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "powerOff": 3,
+        "cost": 3
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -744,6 +789,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 6,
+        "speed": 1,
+        "cost": 0
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -1024,6 +1074,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "cost": 0
+      },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -1069,6 +1124,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "cost": 0
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -1117,6 +1177,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "cost": 0
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -1227,6 +1292,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.5,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 4,
+        "cost": 7
+      },
       "tokenizerFamily": "xai",
       "capabilities": {
         "agentic": "native",
@@ -1265,6 +1335,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 2,
+        "cost": 6
+      },
       "tokenizerFamily": "xai",
       "capabilities": {
         "agentic": "native",
@@ -1301,6 +1376,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 3,
+        "speed": 6,
+        "cost": 6
+      },
       "tokenizerFamily": "xai",
       "capabilities": {
         "agentic": "limited",
@@ -1336,6 +1416,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 2,
         "cacheRead": 0.2,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 0,
+        "cost": 6
       },
       "tokenizerFamily": "xai",
       "capabilities": {
@@ -1974,6 +2059,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.15,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "cost": 7
+      },
       "tokenizerFamily": "google",
       "capabilities": {
         "agentic": "native",
@@ -2015,6 +2105,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.25,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 2,
+        "cost": 8
+      },
       "tokenizerFamily": "google",
       "capabilities": {
         "agentic": "native"
@@ -2054,6 +2149,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 2.5,
         "cacheRead": 0.03,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 4,
+        "speed": 8,
+        "cost": 5
       },
       "tokenizerFamily": "google",
       "capabilities": {
@@ -2097,6 +2197,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 15,
         "cacheRead": 0.25,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 2,
+        "cost": 8
       },
       "tokenizerFamily": "google",
       "capabilities": {
@@ -2147,6 +2252,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.05,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 7,
+        "cost": 5
+      },
       "tokenizerFamily": "google",
       "capabilities": {
         "agentic": "limited",
@@ -2189,6 +2299,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 1.5,
         "cacheRead": 0.025,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 3,
+        "speed": 8,
+        "cost": 4
       },
       "tokenizerFamily": "google",
       "capabilities": {
@@ -2461,6 +2576,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "powerOff": 4,
+        "cost": 0
+      },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
         "agentic": "native",
@@ -2499,6 +2620,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 7,
+        "powerOff": 4,
+        "cost": 0
+      },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
         "agentic": "native"
@@ -2533,6 +2660,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 6,
+        "cost": 0
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2574,6 +2706,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 0
+      },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
         "agentic": "native",
@@ -2609,6 +2746,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 3,
+        "speed": 5,
+        "powerOff": 3,
+        "cost": 0
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2646,6 +2789,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 2,
+        "speed": 5,
+        "cost": 0
+      },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
         "agentic": "limited",
@@ -2679,6 +2827,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 4,
+        "speed": 5,
+        "cost": 0
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2714,6 +2867,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 2,
+        "speed": 6,
+        "cost": 0
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2751,6 +2909,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 3,
+        "speed": 4,
+        "powerOff": 3,
+        "cost": 0
+      },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
         "agentic": "limited",
@@ -2785,6 +2949,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "cost": 0
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2823,6 +2992,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 3,
+        "cost": 0
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2878,6 +3052,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.26,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 6
+      },
       "tokenizerFamily": "zai",
       "capabilities": {
         "agentic": "native",
@@ -2919,6 +3098,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.5,
         "cacheRead": 0.03,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 3
       },
       "tokenizerFamily": "zai",
       "capabilities": {
@@ -2981,6 +3165,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.3,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 8
+      },
       "tokenizerFamily": "moonshot",
       "capabilities": {
         "agentic": "native",
@@ -3021,6 +3210,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.19,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 6
+      },
       "tokenizerFamily": "moonshot",
       "capabilities": {
         "agentic": "native",
@@ -3056,6 +3250,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 8,
         "cacheRead": 0.38,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 3,
+        "cost": 7
       },
       "tokenizerFamily": "moonshot",
       "capabilities": {
@@ -3101,6 +3300,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   kimi: `{
   "provider": "kimi",
   "account": {
+    "termsNote": "Kimi Code is a plan for coding, used in coding agents such as Claude Code; changing the client's identity breaks its terms and can suspend the membership.",
+    "unattended": false,
     "billingNote": "Usage draws on your Kimi Code plan's quota, which refreshes on a rolling window across all your keys and devices. Extra Usage, if you turn it on, is billed per use.",
     "plan": "always"
   },
@@ -3126,6 +3327,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 0
       },
       "tokenizerFamily": "kimi",
       "capabilities": {
@@ -3162,6 +3368,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 0,
+        "cost": 0
       },
       "tokenizerFamily": "kimi",
       "capabilities": {
@@ -3200,6 +3411,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 0,
+        "cost": 0
+      },
       "tokenizerFamily": "kimi",
       "capabilities": {
         "agentic": "native",
@@ -3236,6 +3452,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 3,
+        "cost": 0
       },
       "tokenizerFamily": "kimi",
       "capabilities": {
@@ -3361,6 +3582,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.375,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 0,
+        "cost": 8
+      },
       "tokenizerFamily": "venice-moonshot",
       "capabilities": {
         "agentic": "native",
@@ -3396,6 +3622,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 24,
         "cacheRead": 0.24,
         "cacheWrite": 6
+      },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 8
       },
       "tokenizerFamily": "venice-anthropic-4.7+",
       "capabilities": {
@@ -3435,6 +3666,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.3,
         "cacheWrite": 3.75
       },
+      "grades": {
+        "power": 6,
+        "speed": 5,
+        "cost": 8
+      },
       "tokenizerFamily": "venice-anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -3473,6 +3709,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.25,
         "cacheWrite": 3.125
       },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "cost": 8
+      },
       "tokenizerFamily": "venice-openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -3509,6 +3750,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.625,
         "cacheRead": 0.0125,
         "cacheWrite": 0.15625
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "cost": 3
       },
       "tokenizerFamily": "venice-openai-o200k",
       "capabilities": {
@@ -3547,6 +3793,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.03,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 3
+      },
       "tokenizerFamily": "venice-zai",
       "capabilities": {
         "agentic": "native",
@@ -3584,6 +3835,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.0075,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 7,
+        "cost": 5
+      },
       "tokenizerFamily": "venice-deepseek-v4.1",
       "capabilities": {
         "agentic": "native"
@@ -3617,6 +3873,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 4.95,
         "cacheRead": 0.165,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "cost": 7
       },
       "tokenizerFamily": "venice-deepseek-v4",
       "capabilities": {
@@ -3656,6 +3917,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.16,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 6
+      },
       "tokenizerFamily": "venice-moonshot",
       "capabilities": {
         "agentic": "native",
@@ -3692,6 +3958,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.9,
         "cacheRead": 0.2,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 1,
+        "speed": 5,
+        "cost": 5
       },
       "tokenizerFamily": "venice-uncensored",
       "capabilities": {
@@ -3757,6 +4028,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.0036,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 4,
+        "cost": 4
+      },
       "tokenizerFamily": "xiaomi",
       "capabilities": {
         "agentic": "native",
@@ -3795,6 +4071,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.0028,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 4,
+        "speed": 4,
+        "cost": 3
+      },
       "tokenizerFamily": "xiaomi",
       "capabilities": {
         "agentic": "native"
@@ -3832,6 +4113,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.036,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "cost": 7
+      },
       "tokenizerFamily": "xiaomi",
       "capabilities": {
         "agentic": "native"
@@ -3868,7 +4154,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "provider": "xiaomi-token-plan",
   "account": {
     "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance.",
-    "plan": "always"
+    "plan": "always",
+    "unattended": false
   },
   "models": [
     {
@@ -3888,6 +4175,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 4,
+        "cost": 0
       },
       "tokenizerFamily": "xiaomi",
       "capabilities": {
@@ -3926,6 +4218,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 4,
+        "speed": 4,
+        "cost": 0
       },
       "tokenizerFamily": "xiaomi",
       "capabilities": {
@@ -3977,6 +4274,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.3,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "cost": 8
+      },
       "tokenizerFamily": "together-moonshot",
       "capabilities": {
         "agentic": "native",
@@ -4012,6 +4314,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 4.4,
         "cacheRead": 0.26,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "cost": 6
       },
       "tokenizerFamily": "together-zai",
       "capabilities": {
@@ -4050,6 +4357,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.03,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 2,
+        "cost": 3
+      },
       "tokenizerFamily": "together-zai",
       "capabilities": {
         "agentic": "native",
@@ -4085,6 +4397,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 3.96,
         "cacheRead": 0.13,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "powerOff": 4,
+        "cost": 6
       },
       "tokenizerFamily": "together-deepseek-v4",
       "capabilities": {
@@ -4124,6 +4442,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.25,
         "cacheRead": 0.17,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 2,
+        "speed": 6,
+        "powerOff": 2,
+        "cost": 4
       },
       "tokenizerFamily": "together-qwen3.5",
       "capabilities": {
@@ -4182,6 +4506,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.125,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 6,
+        "speed": 1,
+        "cost": 6
+      },
       "tokenizerFamily": "chutes-zai",
       "capabilities": {
         "agentic": "native",
@@ -4218,6 +4547,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.3,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 8
+      },
       "tokenizerFamily": "chutes-moonshot",
       "capabilities": {
         "agentic": "native",
@@ -4252,6 +4586,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 1.32,
         "cacheRead": 0.044,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 4,
+        "cost": 5
       },
       "tokenizerFamily": "chutes-deepseek-v4",
       "capabilities": {
@@ -4288,6 +4627,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.05,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 0,
+        "cost": 5
+      },
       "tokenizerFamily": "chutes-moonshot",
       "capabilities": {
         "agentic": "native",
@@ -4323,6 +4667,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.045,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 3,
+        "speed": 1,
+        "cost": 5
+      },
       "tokenizerFamily": "chutes-qwen3.5",
       "capabilities": {
         "agentic": "native"
@@ -4356,6 +4705,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 2.2,
         "cacheRead": 0.024,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 0,
+        "cost": 5
       },
       "tokenizerFamily": "chutes-qwen3.8",
       "capabilities": {
@@ -4394,6 +4748,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.012,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 3,
+        "speed": 0,
+        "cost": 3
+      },
       "tokenizerFamily": "chutes-gemma4",
       "capabilities": {
         "agentic": "limited",
@@ -4429,6 +4788,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 3.08,
         "cacheRead": 0.098,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 0,
+        "cost": 6
       },
       "tokenizerFamily": "chutes-zai",
       "capabilities": {
@@ -4485,6 +4849,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.15,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 3,
+        "speed": 6,
+        "cost": 7
+      },
       "tokenizerFamily": "mistral-tekken-2603",
       "capabilities": {
         "agentic": "native",
@@ -4523,6 +4892,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.05,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 2,
+        "speed": 5,
+        "cost": 5
+      },
       "tokenizerFamily": "mistral-tekken-large-3",
       "capabilities": {
         "agentic": "limited",
@@ -4559,6 +4933,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.6,
         "cacheRead": 0.015,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 2,
+        "speed": 7,
+        "cost": 3
       },
       "tokenizerFamily": "mistral-tekken-2603",
       "capabilities": {
@@ -4598,6 +4977,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.02,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 1,
+        "speed": 5,
+        "cost": 3
+      },
       "tokenizerFamily": "mistral-tekken-ministral-3",
       "capabilities": {
         "agentic": "limited",
@@ -4634,6 +5018,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.15,
         "cacheRead": 0.015,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 1,
+        "speed": 6,
+        "cost": 2
       },
       "tokenizerFamily": "mistral-tekken-ministral-3",
       "capabilities": {
@@ -4672,6 +5061,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.01,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 1,
+        "speed": 7,
+        "cost": 2
+      },
       "tokenizerFamily": "mistral-tekken-ministral-3",
       "capabilities": {
         "agentic": "limited",
@@ -4707,6 +5101,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.9,
         "cacheRead": 0.03,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 1,
+        "speed": 5,
+        "cost": 4
       },
       "tokenizerFamily": "mistral-codestral-2508",
       "capabilities": {
@@ -4846,6 +5245,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.006,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 7,
+        "powerOff": 4,
+        "cost": 4
+      },
       "tokenizerFamily": "deepseek",
       "capabilities": {
         "agentic": "native",
@@ -4883,7 +5288,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "provider": "modelstudio",
   "account": {
     "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked.",
-    "plan": "always"
+    "plan": "always",
+    "unattended": false
   },
   "models": [
     {
@@ -4903,6 +5309,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "cost": 0
       },
       "tokenizerFamily": "qwen3.7",
       "capabilities": {
@@ -4942,6 +5353,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 4,
+        "speed": 1,
+        "cost": 0
+      },
       "tokenizerFamily": "kimi-k2.5",
       "capabilities": {
         "agentic": "native",
@@ -4975,6 +5391,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 0,
+        "cost": 0
       },
       "tokenizerFamily": "glm-5",
       "capabilities": {
@@ -5010,6 +5431,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 4,
+        "speed": 2,
+        "cost": 0
       },
       "tokenizerFamily": "minimax",
       "capabilities": {
@@ -5066,6 +5492,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.25,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 3,
+        "cost": 7
+      },
       "tokenizerFamily": "qwen",
       "capabilities": {
         "agentic": "native",
@@ -5104,6 +5535,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.016,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "cost": 3
+      },
       "tokenizerFamily": "qwen",
       "capabilities": {
         "agentic": "limited"
@@ -5140,6 +5576,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 1.6,
         "cacheRead": 0.08,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "cost": 5
       },
       "tokenizerFamily": "qwen3.7",
       "capabilities": {
@@ -5179,6 +5620,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.02,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "cost": 3
+      },
       "tokenizerFamily": "qwen3.7",
       "capabilities": {
         "agentic": "limited"
@@ -5210,7 +5656,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   nvidia: `{
   "provider": "nvidia",
   "account": {
-    "billingNote": "NVIDIA's hosted API is a free trial: for evaluation and prototyping only, not production use, and rate-limited (about 40 requests a minute)."
+    "billingNote": "NVIDIA's hosted API is a free trial: for evaluation and prototyping only, not production use, and rate-limited (about 40 requests a minute).",
+    "unattended": false
   },
   "models": [
     {
@@ -5229,6 +5676,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 4,
+        "speed": 2,
+        "cost": 0
       },
       "tokenizerFamily": "nvidia/nemotron-3-ultra-550b-a55b",
       "capabilities": {
@@ -5266,6 +5718,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 2,
+        "speed": 3,
+        "cost": 0
+      },
       "tokenizerFamily": "nvidia/nemotron-3-super-120b-a12b",
       "capabilities": {
         "agentic": "limited",
@@ -5302,6 +5759,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 2,
+        "speed": 8,
+        "cost": 0
+      },
       "tokenizerFamily": "nvidia/nemotron-3.5-lightning-30b-a3b",
       "capabilities": {
         "agentic": "limited",
@@ -5336,6 +5798,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 2,
+        "speed": 5,
+        "cost": 0
       },
       "tokenizerFamily": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "capabilities": {
@@ -5373,6 +5840,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
       "tokenizerFamily": "moonshotai/kimi-k3",
       "capabilities": {
         "agentic": "native",
@@ -5409,6 +5881,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "cost": 0
+      },
       "tokenizerFamily": "deepseek-ai/deepseek-v4.1-flash",
       "capabilities": {
         "agentic": "native",
@@ -5443,6 +5920,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 0
       },
       "tokenizerFamily": "z-ai/glm-5.3",
       "capabilities": {
@@ -5480,6 +5962,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
       "tokenizerFamily": "z-ai/glm-5.3-flash",
       "capabilities": {
         "agentic": "limited",
@@ -5514,6 +6001,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 3,
+        "speed": 4,
+        "cost": 0
       },
       "tokenizerFamily": "google/gemma-4-31b-it",
       "capabilities": {
@@ -5563,6 +6055,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 5
       },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 8
+      },
       "tokenizerFamily": "openrouter-anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -5602,6 +6099,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 2.5
       },
+      "grades": {
+        "power": 6,
+        "speed": 5,
+        "cost": 7
+      },
       "tokenizerFamily": "openrouter-anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -5639,6 +6141,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 10,
         "cacheRead": 0.2,
         "cacheWrite": 2.5
+      },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "powerOff": 5,
+        "cost": 7
       },
       "tokenizerFamily": "openrouter-openai-o200k",
       "capabilities": {
@@ -5678,6 +6186,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.01,
         "cacheWrite": 0.125
       },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "powerOff": 3,
+        "cost": 3
+      },
       "tokenizerFamily": "openrouter-openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -5715,6 +6229,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 7.5,
         "cacheRead": 0.15,
         "cacheWrite": 0.083333
+      },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "cost": 7
       },
       "tokenizerFamily": "openrouter-google",
       "capabilities": {
@@ -5754,6 +6273,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.4,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 4,
+        "cost": 7
+      },
       "tokenizerFamily": "openrouter-xai",
       "capabilities": {
         "agentic": "native",
@@ -5791,6 +6315,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 15,
         "cacheRead": 0.3,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 0,
+        "cost": 8
       },
       "tokenizerFamily": "openrouter-moonshot",
       "capabilities": {
@@ -5833,6 +6362,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 4.4,
         "cacheRead": 0.26,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 1,
+        "cost": 6
       },
       "tokenizerFamily": "openrouter-zai",
       "capabilities": {
@@ -5879,6 +6413,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.03,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 3
+      },
       "tokenizerFamily": "openrouter-zai",
       "capabilities": {
         "agentic": "native",
@@ -5922,6 +6461,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.006,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 7,
+        "cost": 4
+      },
       "tokenizerFamily": "openrouter-deepseek-v4.1",
       "capabilities": {
         "agentic": "native"
@@ -5962,6 +6506,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 3.96,
         "cacheRead": 0.044,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "cost": 6
       },
       "tokenizerFamily": "openrouter-deepseek-v4",
       "capabilities": {
@@ -6174,6 +6723,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 8
       },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 8
+      },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -6228,6 +6782,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.25,
         "cacheWrite": 20
       },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "cost": 9
+      },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -6281,6 +6840,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 10,
         "cacheRead": 0.2,
         "cacheWrite": 4
+      },
+      "grades": {
+        "power": 6,
+        "speed": 5,
+        "powerOff": 4,
+        "cost": 7
       },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
@@ -6338,6 +6903,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 5,
         "cacheRead": 0.1,
         "cacheWrite": 2
+      },
+      "grades": {
+        "power": 3,
+        "speed": 5,
+        "powerOff": 3,
+        "cost": 6
       },
       "tokenizerFamily": "anthropic-pre-4.7",
       "capabilities": {
@@ -6401,7 +6972,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "provider": "volcengine-plan",
   "account": {
     "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned.",
-    "plan": "always"
+    "plan": "always",
+    "unattended": false
   },
   "models": [
     {
@@ -6421,6 +6993,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "cost": 0
       },
       "tokenizerFamily": "doubao-seed-2.1-pro",
       "capabilities": {
@@ -6458,6 +7035,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 4,
+        "speed": 5,
+        "cost": 0
+      },
       "tokenizerFamily": "doubao-seed-evolving",
       "capabilities": {
         "agentic": "native",
@@ -6494,6 +7076,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 3,
+        "speed": 6,
+        "cost": 0
+      },
       "tokenizerFamily": "doubao-seed-2.1-lite",
       "capabilities": {
         "agentic": "limited"
@@ -6529,6 +7116,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 2,
+        "speed": 7,
+        "cost": 0
+      },
       "tokenizerFamily": "doubao-seed-2.0-mini",
       "capabilities": {
         "agentic": "limited"
@@ -6563,6 +7155,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 3,
+        "cost": 0
       },
       "tokenizerFamily": "minimax-m3",
       "capabilities": {
@@ -6601,6 +7198,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 0
+      },
       "tokenizerFamily": "glm-5.3",
       "capabilities": {
         "agentic": "native",
@@ -6637,6 +7239,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
       "tokenizerFamily": "glm-5.3-flash",
       "capabilities": {
         "agentic": "limited"
@@ -6670,6 +7277,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 7,
+        "powerOff": 4,
+        "cost": 0
       },
       "tokenizerFamily": "deepseek-v4.1-flash",
       "capabilities": {
@@ -6705,6 +7318,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 7,
+        "powerOff": 3,
+        "cost": 0
+      },
       "tokenizerFamily": "deepseek-v4-flash",
       "capabilities": {
         "agentic": "limited",
@@ -6739,6 +7358,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 5,
+        "powerOff": 4,
+        "cost": 0
       },
       "tokenizerFamily": "deepseek-v4-pro",
       "capabilities": {
@@ -6777,6 +7402,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 0
+      },
       "tokenizerFamily": "kimi-k2.7-code",
       "capabilities": {
         "agentic": "native",
@@ -6812,6 +7442,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 0
+      },
       "tokenizerFamily": "kimi-k2.8-preview",
       "capabilities": {
         "agentic": "native"
@@ -6845,6 +7480,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
       },
       "tokenizerFamily": "kimi-k3",
       "capabilities": {
@@ -6898,6 +7538,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 5
       },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 8
+      },
       "tokenizerFamily": "vercel-anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -6944,6 +7589,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.25,
         "cacheWrite": 12.5
       },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "cost": 9
+      },
       "tokenizerFamily": "vercel-anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -6988,6 +7638,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 10,
         "cacheRead": 0.2,
         "cacheWrite": 2.5
+      },
+      "grades": {
+        "power": 6,
+        "speed": 5,
+        "powerOff": 4,
+        "cost": 7
       },
       "tokenizerFamily": "vercel-anthropic-4.7+",
       "capabilities": {
@@ -7035,6 +7691,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 2.5
       },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "cost": 7
+      },
       "tokenizerFamily": "vercel-openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -7071,6 +7732,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.5,
         "cacheRead": 0.01,
         "cacheWrite": 0.125
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "cost": 3
       },
       "tokenizerFamily": "vercel-openai-o200k",
       "capabilities": {
@@ -7109,6 +7775,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 1,
         "cacheWrite": 12.5
       },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "cost": 10
+      },
       "tokenizerFamily": "vercel-openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -7146,6 +7817,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.15,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "cost": 7
+      },
       "tokenizerFamily": "vercel-google",
       "capabilities": {
         "agentic": "native",
@@ -7182,6 +7858,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 15,
         "cacheRead": 0.3,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 0,
+        "cost": 8
       },
       "tokenizerFamily": "vercel-moonshot",
       "capabilities": {
@@ -7226,6 +7907,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 4.4,
         "cacheRead": 0.26,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 1,
+        "cost": 6
       },
       "tokenizerFamily": "vercel-zai",
       "capabilities": {
@@ -7273,6 +7959,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.5,
         "cacheRead": 0.03,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 3
       },
       "tokenizerFamily": "vercel-zai",
       "capabilities": {
@@ -7355,6 +8046,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.06,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 6,
+        "cost": 4
+      },
       "tokenizerFamily": "minimax",
       "capabilities": {
         "agentic": "native",
@@ -7392,6 +8088,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.06,
         "cacheWrite": 0.375
       },
+      "grades": {
+        "power": 4,
+        "speed": 1,
+        "cost": 4
+      },
       "tokenizerFamily": "minimax",
       "capabilities": {
         "agentic": "native",
@@ -7427,6 +8128,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 2.4,
         "cacheRead": 0.06,
         "cacheWrite": 0.375
+      },
+      "grades": {
+        "power": 4,
+        "speed": 2,
+        "cost": 5
       },
       "tokenizerFamily": "minimax",
       "capabilities": {
@@ -7488,6 +8194,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 6,
+        "cost": 0
+      },
       "tokenizerFamily": "minimax",
       "capabilities": {
         "agentic": "native",
@@ -7524,6 +8235,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 4,
+        "speed": 1,
+        "cost": 0
       },
       "tokenizerFamily": "minimax",
       "capabilities": {
@@ -7563,7 +8279,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
     "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance.",
-    "plan": "always"
+    "plan": "always",
+    "unattended": false
   },
   "models": [
     {
@@ -7582,6 +8299,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 0
       },
       "tokenizerFamily": "qianfan-deepseek-v4-pro-0813",
       "capabilities": {
@@ -7618,6 +8340,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 4,
+        "cost": 0
+      },
       "tokenizerFamily": "qianfan-deepseek-v4-flash-0731",
       "capabilities": {
         "agentic": "limited",
@@ -7651,6 +8378,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 0
       },
       "tokenizerFamily": "qianfan-glm-5.3",
       "capabilities": {
@@ -7687,6 +8419,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
       },
       "tokenizerFamily": "qianfan-glm-5.3-flash",
       "capabilities": {
@@ -7740,6 +8477,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 5
       },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 8
+      },
       "tokenizerFamily": "opencode-anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -7786,6 +8528,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 50,
         "cacheRead": 0.25,
         "cacheWrite": 12.5
+      },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "cost": 9
       },
       "tokenizerFamily": "opencode-anthropic-4.7+",
       "capabilities": {
@@ -7834,6 +8581,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 2.5
       },
+      "grades": {
+        "power": 6,
+        "speed": 5,
+        "powerOff": 4,
+        "cost": 7
+      },
       "tokenizerFamily": "opencode-anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -7881,6 +8634,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.2,
         "cacheWrite": 2.5
       },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "powerOff": 5,
+        "cost": 7
+      },
       "tokenizerFamily": "opencode-openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -7920,6 +8679,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.01,
         "cacheWrite": 0.125
       },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "powerOff": 3,
+        "cost": 3
+      },
       "tokenizerFamily": "opencode-openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -7958,6 +8723,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 50,
         "cacheRead": 1,
         "cacheWrite": 12.5
+      },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "cost": 10
       },
       "tokenizerFamily": "opencode-openai-o200k",
       "capabilities": {
@@ -7999,6 +8769,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.15,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "cost": 7
+      },
       "tokenizerFamily": "opencode-google",
       "capabilities": {
         "agentic": "native",
@@ -8036,6 +8811,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.3,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 8
+      },
       "tokenizerFamily": "opencode-moonshot",
       "capabilities": {
         "agentic": "native",
@@ -8069,6 +8849,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 4.4,
         "cacheRead": 0.26,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 6
       },
       "tokenizerFamily": "opencode-zai",
       "capabilities": {
@@ -8108,6 +8893,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.5,
         "cacheRead": 0.03,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 3
       },
       "tokenizerFamily": "opencode-zai",
       "capabilities": {
@@ -8165,7 +8955,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "termsNote": "OpenCode Go is designed for OpenCode and other coding agents that send similar requests, and OpenCode monitors its traffic for abuse.",
     "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price.",
-    "plan": "always"
+    "plan": "always",
+    "unattended": false
   },
   "models": [
     {
@@ -8185,6 +8976,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 0
       },
       "tokenizerFamily": "opencode-go-moonshot",
       "capabilities": {
@@ -8222,6 +9018,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
       "tokenizerFamily": "opencode-go-moonshot",
       "capabilities": {
         "agentic": "native",
@@ -8255,6 +9056,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 0
       },
       "tokenizerFamily": "opencode-go-zai",
       "capabilities": {
@@ -8295,6 +9101,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
       "tokenizerFamily": "opencode-go-zai",
       "capabilities": {
         "agentic": "native",
@@ -8332,6 +9143,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
       "tokenizerFamily": "opencode-go-xiaomi",
       "capabilities": {
         "agentic": "native",
@@ -8368,6 +9184,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 4,
+        "speed": 0,
+        "cost": 0
+      },
       "tokenizerFamily": "opencode-go-xiaomi",
       "capabilities": {
         "agentic": "native"
@@ -8402,6 +9223,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
       },
       "tokenizerFamily": "opencode-go-qwen",
       "capabilities": {
@@ -8439,6 +9265,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 1,
+        "cost": 0
+      },
       "tokenizerFamily": "opencode-go-qwen",
       "capabilities": {
         "agentic": "limited"
@@ -8473,6 +9304,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "powerOff": 3,
+        "cost": 0
       },
       "tokenizerFamily": "opencode-go-openai-o200k",
       "capabilities": {
@@ -8535,6 +9372,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.3,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 7,
+        "speed": 3,
+        "cost": 5
+      },
       "tokenizerFamily": "huggingface-deepseek",
       "capabilities": {
         "agentic": "native",
@@ -8570,6 +9412,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 15,
         "cacheRead": 3,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 9
       },
       "tokenizerFamily": "huggingface-moonshot",
       "capabilities": {
@@ -8607,6 +9454,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0.95,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 7
+      },
       "tokenizerFamily": "huggingface-moonshot",
       "capabilities": {
         "agentic": "native",
@@ -8641,6 +9493,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 4.4,
         "cacheRead": 1.4,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 2,
+        "cost": 7
       },
       "tokenizerFamily": "huggingface-zai",
       "capabilities": {
@@ -8679,6 +9536,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0.5,
         "cacheRead": 0.15,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 4
       },
       "tokenizerFamily": "huggingface-zai",
       "capabilities": {
@@ -8739,6 +9601,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 6,
+        "speed": 5,
+        "powerOff": 4,
+        "cost": 0
+      },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -8786,6 +9654,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 0
+      },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -8832,6 +9705,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 9,
+        "speed": 2,
+        "cost": 0
+      },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -8870,6 +9748,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 6,
+        "speed": 1,
+        "cost": 0
+      },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -8904,6 +9787,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "cost": 0
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -8941,6 +9829,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "cost": 0
+      },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -8977,6 +9870,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "cost": 0
+      },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
         "agentic": "native",
@@ -9012,6 +9910,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "cost": 0
       },
       "tokenizerFamily": "google",
       "capabilities": {
@@ -9050,6 +9953,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheRead": 0,
         "cacheWrite": 0
       },
+      "grades": {
+        "power": 8,
+        "speed": 4,
+        "cost": 0
+      },
       "tokenizerFamily": "xai",
       "capabilities": {
         "agentic": "native",
@@ -9086,6 +9994,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "output": 0,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
       },
       "tokenizerFamily": "moonshot",
       "capabilities": {

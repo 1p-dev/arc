@@ -41,6 +41,9 @@
       "contextWindow": 1048576,
       "maxTokens": 393216,
       "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.3, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 3 at
+      // its own default, 15.56 s for 500 tokens on Novita (AA's max timing).
+      "grades": { "power": 7, "speed": 3 },
       "tokenizerFamily": "huggingface-deepseek",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -67,6 +70,9 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 3, "output": 15, "cacheRead": 3, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 1 at its own
+      // default, 36.28 s for 500 tokens on Together AI (AA's max timing).
+      "grades": { "power": 8, "speed": 1 },
       "tokenizerFamily": "huggingface-moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -93,6 +99,10 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0.95, "output": 4, "cacheRead": 0.95, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
+      // index 25.8; speed 1 at its own default, 45.26 s for 500 tokens on Novita (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "huggingface-moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -118,6 +128,9 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 1.4, "output": 4.4, "cacheRead": 1.4, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 2 at its own
+      // default, 29.48 s for 500 tokens on Novita (AA's max timing).
+      "grades": { "power": 8, "speed": 2 },
       "tokenizerFamily": "huggingface-zai",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -143,6 +156,9 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.15, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at its
+      // own default, 57.96 s for 500 tokens on Novita (AA's max timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "huggingface-zai",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

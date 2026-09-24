@@ -57,6 +57,9 @@
       "contextWindow": 872000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, GPT-6 Astra high index 50.9; speed 4 at low,
+      // 14.21 s for 500 tokens on OpenAI.
+      "grades": { "power": 9, "speed": 4 },
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
       // Mirrors the API ladder: low through max with no "off", since reasoning cannot be disabled on this model.
@@ -89,6 +92,9 @@
       "contextWindow": 872000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GPT-6 Sol high index 42.8; speed 5 at low,
+      // 7.22 s for 500 tokens on OpenAI.
+      "grades": { "power": 8, "speed": 5 },
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -113,6 +119,9 @@
       "contextWindow": 872000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
+      // 6.18 s for 500 tokens on OpenAI.
+      "grades": { "power": 6, "speed": 6 },
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

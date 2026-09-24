@@ -22,6 +22,8 @@
   "account": {
     "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service until the plan renews; it never charges your account balance.",
     "plan": "always",
+    // Xiaomi's Token Plan page: the quota is "only available for use in programming tools" and API use in "obvious non-coding scenarios such as automated scripts and custom application backends" is prohibited ({L9}'s research, 2026-09-24), so no pick by need may send it background work.
+    "unattended": false,
   },
   "models": [
     {
@@ -34,6 +36,10 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, MiMo V2.6 Pro reasoning (no effort label)
+      // index 46.3; speed 4 at off, 14.15 s for 500 tokens on Xiaomi (first token + 500 tokens at AA's speed,
+      // thinking off).
+      "grades": { "power": 8, "speed": 4 },
       "tokenizerFamily": "xiaomi",
       "capabilities": { "agentic": "native", "coding": "native" },
       "forcedToolChoice": false,
@@ -59,6 +65,10 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, MiMo V2.6 Flash reasoning (no effort label)
+      // index 22.4 (a sibling); speed 4 at off, 14.15 s for 500 tokens on Xiaomi (first token + 500 tokens at AA's
+      // speed, thinking off).
+      "grades": { "power": 4, "speed": 4 },
       "tokenizerFamily": "xiaomi",
       "capabilities": { "agentic": "native" },
       "forcedToolChoice": false,

@@ -35,6 +35,9 @@
         "cacheRead": 0.2,
         "cacheWrite": 8,
       },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 10, Claude Opus 5.5 high (adaptive) index 53.6;
+      // speed 4 at low, 12.05 s for 500 tokens on Anthropic.
+      "grades": { "power": 10, "speed": 4 },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -81,6 +84,9 @@
         "cacheRead": 0.25,
         "cacheWrite": 20,
       },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, Claude Fable 5.1 high (adaptive) index 51.2;
+      // speed 3 at low, 15.05 s for 500 tokens on Anthropic.
+      "grades": { "power": 9, "speed": 3 },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -127,6 +133,10 @@
         "cacheRead": 0.2,
         "cacheWrite": 4,
       },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
+      // speed 5 at minimal, 9.21 s for 500 tokens on Anthropic (AA's non-reasoning timing); powerOff 4, the
+      // non-reasoning index.
+      "grades": { "power": 6, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -173,6 +183,10 @@
         "cacheRead": 0.1,
         "cacheWrite": 2,
       },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Claude Haiku 4.5 reasoning (no effort label)
+      // index 16.9; speed 5 at minimal, 6.5 s for 500 tokens on Google (Vertex) (AA's non-reasoning timing); powerOff
+      // 3, the non-reasoning index.
+      "grades": { "power": 3, "speed": 5, "powerOff": 3 },
       "tokenizerFamily": "anthropic-pre-4.7",
       "capabilities": {
         "agentic": "limited",

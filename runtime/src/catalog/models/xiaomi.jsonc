@@ -50,6 +50,10 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0.435, "output": 0.87, "cacheRead": 0.0036, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, MiMo V2.6 Pro reasoning (no effort label)
+      // index 46.3; speed 4 at off, 14.15 s for 500 tokens on Xiaomi (first token + 500 tokens at AA's speed,
+      // thinking off).
+      "grades": { "power": 8, "speed": 4 },
       "tokenizerFamily": "xiaomi",
       // Xiaomi's own card scores it 71.9 on DeepSWE v1.1, 76.9 on Toolathlon-Verified and 82.0 on OSWorld-Verified
       // (https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL). No live probe on this box yet (no key).
@@ -81,6 +85,10 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0.14, "output": 0.28, "cacheRead": 0.0028, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, MiMo V2.6 Flash reasoning (no effort label)
+      // index 22.4 (a sibling); speed 4 at off, 14.15 s for 500 tokens on Xiaomi (first token + 500 tokens at AA's
+      // speed, thinking off).
+      "grades": { "power": 4, "speed": 4 },
       "tokenizerFamily": "xiaomi",
       // Xiaomi's card puts it close to Pro on agent work: 73.6 on Toolathlon-Verified and 80.8 on OSWorld-Verified
       // (https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-RL). Left out of the coding route, where Pro leads.
@@ -114,6 +122,12 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 4.35, "output": 8.7, "cacheRead": 0.036, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, MiMo V2.6 Pro UltraSpeed reasoning (no effort
+      // label) index 46.3 (a sibling); speed 5 at off, 14.15 s for 500 tokens on Xiaomi (first token + 500 tokens at
+      // AA's speed, thinking off); speed computed with thinking off: Xiaomi claims up to 20x the Pro's output speed
+      // (mimo.mi.com, no figure); OpenRouter's launch-day measurement is about 125 tok/s; AA's first token on MiMo
+      // V2.6 Pro (3.14 s) + 500 at 125 tok/s = 7.14 s.
+      "grades": { "power": 8, "speed": 5 },
       "tokenizerFamily": "xiaomi",
       "capabilities": { "agentic": "native" },
       "forcedToolChoice": false,

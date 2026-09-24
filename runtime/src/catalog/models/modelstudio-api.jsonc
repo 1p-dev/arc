@@ -57,6 +57,10 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 2, "output": 6, "cacheRead": 0.25, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Qwen3.8 Max reasoning (no effort label) index
+      // 45.4; speed 3 at off, 15.91 s for 500 tokens on Alibaba Cloud (first token + 500 tokens at AA's speed,
+      // thinking off).
+      "grades": { "power": 8, "speed": 3 },
       "tokenizerFamily": "qwen",
       // A 2.4T-parameter MoE flagship, positioned by Alibaba for coding and agent work
       // (https://www.alibabacloud.com/blog/qwen3-8-max-a-new-bar-for-coding-and-cowork_603421). No live probe on this
@@ -86,6 +90,10 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, Qwen3.8 Flash reasoning (no effort label)
+      // index 39.8 (a sibling); speed 4 at off, 12.6 s for 500 tokens on Alibaba Cloud (first token + 500 tokens at
+      // AA's speed, thinking off).
+      "grades": { "power": 7, "speed": 4 },
       "tokenizerFamily": "qwen",
       // The cost-efficient tier; no first-party agentic evidence was read, so it is held to the strict bar.
       "capabilities": { "agentic": "limited" },
@@ -115,6 +123,10 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0.4, "output": 1.6, "cacheRead": 0.08, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Qwen3.7 Plus reasoning (no effort label) index
+      // 25.2; speed 5 at off, 9.74 s for 500 tokens on Alibaba Cloud (first token + 500 tokens at AA's speed,
+      // thinking off).
+      "grades": { "power": 5, "speed": 5 },
       "tokenizerFamily": "qwen3.7",
       // Alibaba's recommended model for its Coding Plan (the coding-tools subscription), so graded for the coding route.
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -144,6 +156,10 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0.1, "output": 0.4, "cacheRead": 0.02, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Qwen3.7 Flash reasoning (no effort label)
+      // index 25.2 (a sibling); speed 5 at off, 9.74 s for 500 tokens on Alibaba Cloud (first token + 500 tokens at
+      // AA's speed, thinking off).
+      "grades": { "power": 5, "speed": 5 },
       "tokenizerFamily": "qwen3.7",
       // The cheapest tier; high-volume work rather than an agentic driver.
       "capabilities": { "agentic": "limited" },

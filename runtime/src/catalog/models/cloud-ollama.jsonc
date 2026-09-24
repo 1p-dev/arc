@@ -32,6 +32,9 @@
       "contextWindow": 1048576,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 5 at
+      // off, 8.18 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
+      "grades": { "power": 5, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -59,6 +62,9 @@
       "contextWindow": 1048576,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 7 at
+      // off, 3.12 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
+      "grades": { "power": 7, "speed": 7, "powerOff": 4 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native" },
       "effort": {
@@ -80,6 +86,10 @@
       "contextWindow": 524288,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, MiniMax M3 reasoning (no effort label) index
+      // 29.2; speed 6 at off, 4.78 s for 500 tokens on MiniMax (first token + 500 tokens at AA's speed, thinking
+      // off).
+      "grades": { "power": 5, "speed": 6 },
       "tokenizerFamily": "cloud-ollama",
       // Coding-focused agentic model (full thinking mode -- info, not warning).
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -108,6 +118,10 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
+      // index 25.8; speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "cloud-ollama",
       // Coding-focused agentic driver (full thinking mode -- info, not warning).
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -133,6 +147,10 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Qwen3.5 397B A17B reasoning (no effort label)
+      // index 18.4; speed 5 at off, 8.25 s for 500 tokens on Alibaba Cloud (AA's non-reasoning timing); powerOff 3,
+      // the non-reasoning index.
+      "grades": { "power": 3, "speed": 5, "powerOff": 3 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native" },
       "effort": {
@@ -157,6 +175,9 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Mistral Large 3 non-reasoning index 9.3; speed
+      // 5 at its own default, 7.64 s for 500 tokens on Mistral (AA's non-reasoning timing).
+      "grades": { "power": 2, "speed": 5 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "limited", "reasoning": "limited", "chat": "native" },
       "effort": {
@@ -178,6 +199,10 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, Nemotron 3 Ultra 550B reasoning (no effort
+      // label) index 22.9; speed 5 at off, 6.57 s for 500 tokens on AA median across providers (8 hosts) (first token
+      // + 500 tokens at AA's speed, thinking off).
+      "grades": { "power": 4, "speed": 5 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": {
@@ -200,6 +225,10 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Nemotron 3 Super 120B reasoning (no effort
+      // label) index 12.8; speed 6 at off, 4.63 s for 500 tokens on AA median across providers (3 hosts) (first token
+      // + 500 tokens at AA's speed, thinking off).
+      "grades": { "power": 2, "speed": 6 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": {
@@ -222,6 +251,10 @@
       "contextWindow": 262144,
       "maxTokens": 16384,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Gemma 4 31B reasoning (no effort label) index
+      // 19.0; speed 4 at off, 11.36 s for 500 tokens on AA median across providers (9 hosts) (AA's non-reasoning
+      // timing); powerOff 3, the non-reasoning index.
+      "grades": { "power": 3, "speed": 4, "powerOff": 3 },
       "tokenizerFamily": "cloud-ollama",
       // Small generalist + vision: capable, but not a frontier agentic driver.
       "capabilities": { "agentic": "limited", "vision": "native" },
@@ -245,6 +278,9 @@
       "contextWindow": 1048576,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 5 at off, 9.79 s
+      // for 500 tokens on Zai (first token + 500 tokens at AA's speed, thinking off).
+      "grades": { "power": 8, "speed": 5 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -266,6 +302,9 @@
       "contextWindow": 1048576,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 3 at off,
+      // 15.35 s for 500 tokens on Zai (first token + 500 tokens at AA's speed, thinking off).
+      "grades": { "power": 8, "speed": 3 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

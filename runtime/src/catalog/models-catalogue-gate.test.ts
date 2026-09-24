@@ -182,6 +182,22 @@ describe("the models-publish gate (check.mjs)", () => {
     expect(lockOutput).toContain(message);
   });
 
+  it("refuses a row that dispatches and chats but carries no grades", () => {
+    const dir = copySources();
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    const provider = index.providers[0];
+    const file = path.join(dir, `${provider}.jsonc`);
+    const doc = readJsonc(file) as GateDoc;
+    const row = doc.models.find((candidate) => candidate.api !== undefined && candidate.grades !== undefined);
+    expect(row, "the first provider has a graded row").toBeDefined();
+    delete row?.grades;
+    fs.writeFileSync(file, JSON.stringify(doc));
+    fs.writeFileSync(path.join(dir, "index.jsonc"), JSON.stringify({ ...index, revision: 100_000 }));
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(`(${String(row?.id)}) dispatches but carries no grades`);
+  });
+
   it("refuses a file the strict schema refuses", () => {
     const dir = copySources();
     const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };

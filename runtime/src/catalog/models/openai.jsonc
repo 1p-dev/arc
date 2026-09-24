@@ -39,6 +39,9 @@
       // shape holds one rate, so the durable standard rate is what the row carries. No cache-write fee is published
       // for this model, hence 0 rather than the 5.6 line's 1.25x.
       "cost": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, GPT-6 Astra high index 50.9; speed 4 at low,
+      // 14.21 s for 500 tokens on OpenAI.
+      "grades": { "power": 9, "speed": 4 },
       // TOKENIZER UNVERIFIED. This row is on o200k because the repo's position is that OpenAI ships one tokenizer,
       // but GPT-6 is a new generation and neither the model page nor the pricing page names an encoding. Nothing free
       // settles it: a model list cannot, and only a token count of identical text on this model and gpt-5.6 can. Left
@@ -80,6 +83,9 @@
       "maxTokens": 128000,
       // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GPT-6 Sol high index 42.8; speed 5 at low,
+      // 7.22 s for 500 tokens on OpenAI; powerOff 5, the non-reasoning index.
+      "grades": { "power": 8, "speed": 5, "powerOff": 5 },
       // Unverified, exactly as GPT-6 Astra's note says.
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -111,6 +117,9 @@
       "maxTokens": 128000,
       // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
       "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
+      // 6.18 s for 500 tokens on OpenAI; powerOff 3, the non-reasoning index.
+      "grades": { "power": 6, "speed": 6, "powerOff": 3 },
       // Unverified, exactly as GPT-6 Astra's note says.
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -198,6 +207,10 @@
       "reasoning": true,
       "input": ["text", "image"],
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-5.3 xhigh index 32.5 (a sibling); speed 1
+      // at minimal, 54.61 s for 500 tokens on OpenAI; +1 speed: AA times GPT-5.3 Codex only at xhigh (54.61 s); the
+      // pick runs it at its lowest rung.
+      "grades": { "power": 6, "speed": 1 },
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "native" },
       "effort": {

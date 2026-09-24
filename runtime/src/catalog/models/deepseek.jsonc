@@ -39,6 +39,9 @@
       "contextWindow": 1048576,
       "maxTokens": 393216,
       "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 7 at
+      // low, 3.12 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
+      "grades": { "power": 7, "speed": 7, "powerOff": 4 },
       "tokenizerFamily": "deepseek",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

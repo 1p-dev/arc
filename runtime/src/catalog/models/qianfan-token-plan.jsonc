@@ -34,6 +34,8 @@
     "termsNote": "Qianfan's Token Plan terms allow it only for interactive use in compatible AI coding and agent tools, not automated scripts or app backends. Breaking them can get the subscription suspended or the key banned.",
     "billingNote": "Usage draws on your Token Plan's monthly quota. When it runs out, Qianfan waits for the next period to refill it; it never charges your other packages or account balance.",
     "plan": "always",
+    // Its termsNote: the Token Plan is for interactive coding and agent tools, not automated scripts, so no pick by need may send it background work.
+    "unattended": false,
   },
   "models": [
     // rmh4stp0j: "DeepSeek-V4-Pro-0813 | deepseek-v4-pro-0813 | 1M | 1M | [1,393216]". Dmrabu8b6: "DeepSeek-V4-Pro 的正式
@@ -49,6 +51,9 @@
       "contextWindow": 1000000,
       "maxTokens": 393216,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 1 at
+      // its own default, 36.48 s for 500 tokens on DeepSeek (AA's high timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "qianfan-deepseek-v4-pro-0813",
       "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
       "effort": {
@@ -74,6 +79,9 @@
       "contextWindow": 1000000,
       "maxTokens": 393216,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 4 at
+      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing).
+      "grades": { "power": 5, "speed": 4 },
       "tokenizerFamily": "qianfan-deepseek-v4-flash-0731",
       "capabilities": { "agentic": "limited", "vision": "unsupported" },
       "effort": {
@@ -98,6 +106,9 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 1 at its own
+      // default, 45.22 s for 500 tokens on Zai (AA's max timing).
+      "grades": { "power": 8, "speed": 1 },
       "tokenizerFamily": "qianfan-glm-5.3",
       "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
       "effort": {
@@ -122,6 +133,9 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at its
+      // own default, 62.12 s for 500 tokens on Zai (AA's max timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "qianfan-glm-5.3-flash",
       "capabilities": { "agentic": "limited" },
       "effort": {

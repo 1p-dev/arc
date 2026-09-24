@@ -42,6 +42,8 @@
   "account": {
     "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned.",
     "plan": "always",
+    // Its termsNote: the Coding Plan quota works only inside AI coding tools, so no pick by need may send it background work.
+    "unattended": false,
   },
   "models": [
     // 1925114: "Doubao-Seed-2.1-pro | 新一代旗舰级模型，综合能力全面提升。1024k 上下文窗口，256k 输出" (the new flagship,
@@ -57,6 +59,11 @@
       "contextWindow": 256000,
       "maxTokens": 256000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades (2026-09-24), an estimate, not a measurement: power 5, speed 5 at off. No measurement of any Doubao
+      // Seed 2.x model exists (AA measures only the older Doubao Seed Code, index 16.9, with no speed); ByteDance
+      // compares Seed 2.1 Pro with Gemini 3.1 Pro, GPT-5.5 and Claude Opus 4.7 (vendor-reported), and Gemini 3.1
+      // Pro's AA index is 29.7, so power 5; speed set for a mid-size model run with thinking off.
+      "grades": { "power": 5, "speed": 5 },
       "tokenizerFamily": "doubao-seed-2.1-pro",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -81,6 +88,11 @@
       "contextWindow": 1024000,
       "maxTokens": 256000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades (2026-09-24), an estimate, not a measurement: power 4, speed 5 at off. No measurement of any Doubao
+      // Seed 2.x model exists (AA measures only the older Doubao Seed Code, index 16.9, with no speed); Volcengine
+      // maps doubao-seed-code to it, so it is Seed Code's successor (index 16.9, power 3), one point up for the newer
+      // generation.
+      "grades": { "power": 4, "speed": 5 },
       "tokenizerFamily": "doubao-seed-evolving",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -105,6 +117,10 @@
       "contextWindow": 256000,
       "maxTokens": 256000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades (2026-09-24), an estimate, not a measurement: power 3, speed 6 at off. No measurement of any Doubao
+      // Seed 2.x model exists (AA measures only the older Doubao Seed Code, index 16.9, with no speed); the lighter
+      // tier of Seed 2.1, below Pro.
+      "grades": { "power": 3, "speed": 6 },
       "tokenizerFamily": "doubao-seed-2.1-lite",
       "capabilities": { "agentic": "limited" },
       "effort": {
@@ -129,6 +145,10 @@
       "contextWindow": 256000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades (2026-09-24), an estimate, not a measurement: power 2, speed 7 at off. No measurement of any Doubao
+      // Seed 2.x model exists (AA measures only the older Doubao Seed Code, index 16.9, with no speed); the smallest,
+      // previous-generation tier.
+      "grades": { "power": 2, "speed": 7 },
       "tokenizerFamily": "doubao-seed-2.0-mini",
       "capabilities": { "agentic": "limited" },
       "effort": {
@@ -154,6 +174,10 @@
       "contextWindow": 256000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, MiniMax M3 reasoning (no effort label) index
+      // 29.2; speed 3 at its own default, 18.61 s for 500 tokens on MiniMax (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 5, "speed": 3 },
       "tokenizerFamily": "minimax-m3",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -179,6 +203,9 @@
       "contextWindow": 1024000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 1 at its own
+      // default, 45.22 s for 500 tokens on Zai (AA's max timing).
+      "grades": { "power": 8, "speed": 1 },
       "tokenizerFamily": "glm-5.3",
       "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
       "effort": {
@@ -203,6 +230,9 @@
       "contextWindow": 1024000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at its
+      // own default, 62.12 s for 500 tokens on Zai (AA's max timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "glm-5.3-flash",
       "capabilities": { "agentic": "limited" },
       "effort": {
@@ -227,6 +257,9 @@
       "contextWindow": 1024000,
       "maxTokens": 384000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 7 at
+      // off, 3.12 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
+      "grades": { "power": 7, "speed": 7, "powerOff": 4 },
       "tokenizerFamily": "deepseek-v4.1-flash",
       "capabilities": { "agentic": "limited" },
       "effort": {
@@ -251,6 +284,10 @@
       "contextWindow": 1024000,
       "maxTokens": 384000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 7 at
+      // off, 3.3 s for 500 tokens on DeepSeek (first token + 500 tokens at AA's speed, thinking off); powerOff 3, the
+      // non-reasoning index.
+      "grades": { "power": 5, "speed": 7, "powerOff": 3 },
       "tokenizerFamily": "deepseek-v4-flash",
       "capabilities": { "agentic": "limited", "vision": "unsupported" },
       "effort": {
@@ -275,6 +312,9 @@
       "contextWindow": 1024000,
       "maxTokens": 384000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 5 at
+      // off, 8.18 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
+      "grades": { "power": 5, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "deepseek-v4-pro",
       "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
       "effort": {
@@ -299,6 +339,10 @@
       "contextWindow": 256000,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
+      // index 25.8; speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "kimi-k2.7-code",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -323,6 +367,10 @@
       "contextWindow": 1024000,
       "maxTokens": 1024000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.8 Preview reasoning (no effort label)
+      // index 25.8 (a sibling); speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort
+      // label) timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "kimi-k2.8-preview",
       "capabilities": { "agentic": "native" },
       "effort": {
@@ -348,6 +396,9 @@
       "contextWindow": 1024000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 0 at its own
+      // default, 74.58 s for 500 tokens on Kimi (AA's max timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "kimi-k3",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

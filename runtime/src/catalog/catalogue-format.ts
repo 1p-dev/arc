@@ -1478,10 +1478,20 @@ function checkGrades(row: Record<string, unknown>, label: string, errors: string
 /**
  * The rules only a provider file AS AUTHORED must meet, beyond the schema that
  * both forms share: its rows never write `grades.cost`, which the published
- * form computes from the price. The publish gate and the build's check run it
- * on the JSONC; a published or cached file is never held to it.
+ * form computes from the price, and, with `requireGrades` (the catalogue the
+ * runtime ships), every row that dispatches and can chat, current or
+ * disabled, carries its power and speed, so a pick by need can rank every
+ * model it may take. A specialist that never chats (a web-search model) needs
+ * none: no pick takes it. The publish gate,
+ * the lock and the build's check run it on the JSONC; a published or cached
+ * file is never held to it, and neither is a test fixture, whose rows carry
+ * grades only where a test needs them.
  */
-export function checkSourceProviderFile(provider: string, raw: unknown): string[] {
+export function checkSourceProviderFile(
+  provider: string,
+  raw: unknown,
+  options: { requireGrades?: boolean } = {},
+): string[] {
   if (!isObject(raw)) {
     return [];
   }
@@ -1492,11 +1502,20 @@ export function checkSourceProviderFile(provider: string, raw: unknown): string[
       continue;
     }
     rows.forEach((row, i) => {
-      if (isObject(row) && isObject(row.grades) && row.grades.cost !== undefined) {
-        const label =
-          typeof row.id === "string" ? `${provider}.${field}[${i}] (${row.id})` : `${provider}.${field}[${i}]`;
+      if (!isObject(row)) {
+        return;
+      }
+      const label =
+        typeof row.id === "string" ? `${provider}.${field}[${i}] (${row.id})` : `${provider}.${field}[${i}]`;
+      if (isObject(row.grades) && row.grades.cost !== undefined) {
         errors.push(
           `${label}.grades.cost is computed from the row's cost when the catalogue is published; leave it out`,
+        );
+      }
+      const chats = !(isObject(row.capabilities) && row.capabilities.chat === "unsupported");
+      if (options.requireGrades && row.api !== undefined && chats && row.grades === undefined) {
+        errors.push(
+          `${label} dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Grades")`,
         );
       }
     });
@@ -2967,9 +2986,13 @@ export function cataloguePublicKeySourcePath(sourceDir: string): string {
 /**
  * Reads a catalogue source directory: its index and the parsed provider files
  * it names, each held to the rules of an authored file
- * (`checkSourceProviderFile`).
+ * (`checkSourceProviderFile`; `requireGrades` for the catalogue the runtime
+ * ships).
  */
-export function readCatalogueSourceDir(dir: string): FormatResult<{ index: IndexSource; files: Map<string, unknown> }> {
+export function readCatalogueSourceDir(
+  dir: string,
+  options: { requireGrades?: boolean } = {},
+): FormatResult<{ index: IndexSource; files: Map<string, unknown> }> {
   const index = readIndexSource(parseJsonc(readFileSync(join(dir, "index.jsonc"), "utf8")));
   if (!index.ok) {
     return { ok: false, errors: index.errors.map((error) => `${dir}: ${error}`) };
@@ -2978,7 +3001,7 @@ export function readCatalogueSourceDir(dir: string): FormatResult<{ index: Index
   const errors: string[] = [];
   for (const provider of index.value.providers) {
     const raw = parseJsonc(readFileSync(join(dir, `${provider}.jsonc`), "utf8"));
-    errors.push(...checkSourceProviderFile(provider, raw).map((error) => `${dir}: ${error}`));
+    errors.push(...checkSourceProviderFile(provider, raw, options).map((error) => `${dir}: ${error}`));
     files.set(provider, raw);
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { index: index.value, files } };
@@ -3026,7 +3049,8 @@ export function bundledCatalogueModuleText(published: PublishedCatalogue, public
 
 /** The generated module's text for a source directory: what `lock.mjs --write` writes. */
 export function generateBundledCatalogueModule(sourceDir: string): FormatResult<string> {
-  const sources = readCatalogueSourceDir(sourceDir);
+  // Only the shipped catalogue is bundled, so it is held to every authored rule.
+  const sources = readCatalogueSourceDir(sourceDir, { requireGrades: true });
   if (!sources.ok) {
     return sources;
   }
