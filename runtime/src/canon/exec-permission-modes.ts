@@ -7,8 +7,12 @@
  * presets and what each means for the exec gate, the everyday programs Most
  * things allows without asking, the one command Everything still asks about,
  * the approval window, and how a program is named and drawn in the question
- * "Can Nova use Python?". The UI's copy (labels, icons, the everyday count)
- * cannot import across the wire and is pinned by a parity test when it lands.
+ * "Can Nova use Python?". The UI cannot import across the wire, so its copy in
+ * `ui/src/lib/permissionModes.ts` (the modes, their words, the everyday list
+ * and the program names and icons) is pinned by
+ * `exec-permission-modes.ui-parity.test.ts`, which also checks that the
+ * Permissions tab reads an agent's mode as `resolveExecPermissionMode` does;
+ * the card's question is pinned by `infra/exec-approval-question.ui-parity.test.ts`.
  *
  * A mode is stored in `exec-approvals.json` (`defaults.mode` for the site,
  * `agents.<id>.mode` for an agent's own). No stored mode means the instance has

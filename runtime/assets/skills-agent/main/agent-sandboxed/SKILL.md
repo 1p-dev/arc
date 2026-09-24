@@ -255,7 +255,7 @@ into `KNOWLEDGE/`.
 
 If the agent needs access to data that lives in one of your named
 workspaces -- a catalogue, a reference dataset, generated reports --
-share it read-only:
+ask the operator to share it read-only:
 
 ```
 sandbox_workspace_share({
@@ -263,6 +263,12 @@ sandbox_workspace_share({
   workspaceId: "<workspace-id-from-workspace_list>"
 })
 ```
+
+A share gives the agent the operator's files, so the call asks rather than
+shares: the operator sees "Nova asks to let Support Acme read the catalogue
+workspace" on a card in your chat, and the share is made when they approve.
+You are told the answer as a turn of your own; do not ask them again while the
+card waits.
 
 A share is a pure **access grant** (a DB row) — nothing is mounted or
 copied into the jail. The agent lists and reads the workspace's files
@@ -272,7 +278,7 @@ always hit the live files, so there is no staleness; revoking the grant
 cuts access instantly. Its own-workspace tools (`read`,
 `sandbox_search`) never see shared workspaces — that is by design.
 
-Reverse with `sandbox_workspace_unshare`.
+Reverse with `sandbox_workspace_unshare`, which takes effect at once.
 
 ## 4b. Memory systems (the real knowledge base)
 
@@ -469,12 +475,14 @@ Everything you do post-creation goes through the owner path:
   can't load a global skill or write into its own skills dir. Synthesise a
   sandbox pack's skills with `synthesise-peks`; edit via `agent.skills.set` /
   `sandbox_agent_edit`.
-- Tools (group / overrides) -- edit via the Tools tab on the agent
-  detail page, or via the `agent.tools.set` RPC
+- Tools -- fixed by the jail: the support set plus the dynamic `sandbox_`
+  tools you author for it (`agent-tools-sandboxed`)
 - Prompt (ROLE.md, AGENTS.md, KNOWLEDGE/) -- edit via
   `workspace_write_file` directly on the agent's workspace
-- Shared workspaces -- `sandbox_workspace_share` /
+- Shared workspaces -- `sandbox_workspace_share` (asks the operator) /
   `sandbox_workspace_unshare`
+- Admin rights over other sandboxes -- `permission_request` with
+  `kind: "sandbox-admin"`, which the operator approves on a card
 - Dynamic tools -- `tool_create` / `tool_update` / `tool_retire`
 
 The sandboxed agent itself never initiates any of these. If it tries,
@@ -506,7 +514,7 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 | Task | Tool |
 |------|------|
 | Create | `agent_create(sandbox: true, ...)` |
-| Share a workspace | `sandbox_workspace_share` |
+| Share a workspace | `sandbox_workspace_share` (the operator approves on a card) |
 | Unshare | `sandbox_workspace_unshare` |
 | List shares | `sandbox_workspace_list` |
 | Grant a memory system (KB) | Memories UI, or `memory_system_update_access` |
@@ -516,7 +524,8 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 | Retire a tool | `tool_retire` |
 | Preview / test a tool | `tool_test` |
 | Edit knowledge / role | `workspace_write_file` into the agent's workspace |
-| Edit allowed tools (group / overrides) | UI Tools tab, or `agent.tools.set` RPC |
+| Give it an external action | author a `sandbox_` tool (`agent-tools-sandboxed`) |
+| Admin rights over other sandboxes | `permission_request` (`kind: "sandbox-admin"`) |
 
 # Related skills
 

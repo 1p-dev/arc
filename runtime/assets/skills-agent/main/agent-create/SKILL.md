@@ -244,8 +244,13 @@ any force-loaded additions beyond `sandbox-agent-core`, not hints.
 - **Collecting secrets before you're ready to use them** -- vault
   TTL is 1h for sandboxed callers, 24h for owner agents, and a
   runtime restart wipes everything in memory regardless.
-- **Creating a sandboxed agent with admin rights** (`admin: true`) just
-  because the operator asked for "full access" -- that grants sudoers
-  to run `sandbox-agent` itself. Reserved for the main agent. For
-  anyone else, default no.
+- **Reaching for admin rights or wider tools at creation** -- `agent_create`
+  takes no `admin`, and a sandboxed template stays sandboxed in
+  `agent_forge`: the operator gives access, agents do not. Create the
+  agent as its template makes it, then ask with `permission_request`
+  (`kind: "sandbox-admin"` or `"workspaces"` for a sandboxed agent you
+  own, `"mode"` or `"tools"` for one that runs here) and one sentence of
+  reason; the operator answers on a card in this chat. Admin rights let
+  a sandbox run `sandbox-agent` itself, so ask for them only when it
+  manages other sandboxes, never because someone asked for "full access".
 

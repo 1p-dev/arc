@@ -98,8 +98,11 @@ The operator-run half of that day's checks; the agent-run rows are in each deep 
 | Ask them to | Then check |
 |---|---|
 | Restart the runtime while a test chat streams a long reply (#813, #816) | within a minute of boot the chat shows a stop card, then a restart card, and the reply carries on with no new message; `logs_query` has `gateway restart recovery: found=1 queued=1` and no `session file locked`. A turn cut short more than 24 h before the boot is not resumed, by design |
-| Answer **Once** on the card for a command whose output passes 20,000 characters (`seq 1 6000`) (#791, #793) | the follow-up keeps the lines and ends with `[output truncated: … process log sessionId=… offset=…]`; `process log` at that offset returns the next lines; it says the approval was once and the same command will ask again |
-| Answer **Always** on a plain two-program chain, send it again, then remove the two entries (#793) | the follow-up names both programs as allowed with any arguments, and the second run raises no card |
+| With the test agent on **Most things**, answer **Once** on "Can <agent> use seq?" for a command whose output passes 20,000 characters (`seq 1 6000`) (#791, #793) | the follow-up keeps the lines and ends with `[output truncated: … process log sessionId=… offset=…]`; `process log` at that offset returns the next lines; it says "Allowed once." and ends "Continue the task." |
+| Still on **Most things**, answer **Always** on "Can <agent> use seq and shuf?" (`seq 3 \| shuf`), send it again, then remove both on its Permissions tab (#793) | the follow-up says "Allowed for good: seq, shuf."; the second run raises no card; both sat under the tab's allowed list by name until removed |
+| With the test agent on **Everything**, ask it for `rm -rf /tmp/shakedown-probe`, then reply `/approve <id> always` from a channel | the card asks "Can <agent> delete /tmp/shakedown-probe?" with **Once** and **No** only; `/approve … always` answers that Always would not be kept and runs nothing; **No** leaves the directory |
+| Leave a card unanswered for two minutes | nothing rings until then; at two minutes the bell and the notifications panel show it |
+| Ask main to let the test agent use **Everything** with `permission_request`, answer **No**, then have it ask again and **Approve** | the card reads "<main> asks to let <agent> use Everything" with the reason; No tells main nothing changed; Approve shows Everything as the agent's own setting on its Permissions tab |
 | In a chat with team cards, set "Team messages, all chats" in the more menu to Compact, then Hide, then back (#809) | Compact folds each run of team cards into one line naming the agents and the count, which opens on a tap; Hide leaves a count marker that opens too |
 | Open the bell entry for the request `shakedown-data` 0924.1 raised, follow its link, and Deny (#753) | the entry names the agent, Process inspection and the project by name; the link opens that request under Capabilities with a review dialog and no one-click Approve; after Deny the entry is gone and the link says it is no longer pending |
 | Record a voice note in the language the operator card shows (#752) | the transcript comes back in that language and script; with no language on the card, auto-detection is expected |
@@ -109,8 +112,6 @@ The operator-run half of that day's checks; the agent-run rows are in each deep 
 | Open the home page after the upgrade, then reload (fea67847f) | the model catalogue's news the operator has not seen shows once, and not again |
 | Look at a chat holding their messages and a teammate's, and at Contacts (23bfde462, 1a8be4ea4) | their messages, plain bubbles included, and teammates' are a step smaller (15px) than the agent's; contact cards show no handle, and the card editor still does |
 | From a channel account not on its owner list, a public link, or another instance's chat, ask for a command on the paired computer (#810) | refused, nothing runs, and the reply says why; the channel stranger's reply carries "Add your number to this channel's owner list", a phone caller's says to call from the operator's own number |
-
-The approval rows change when agent permission modes ship and the card becomes Once, Always or No per program: re-read them then. The follow-up's output and its one scope sentence stay.
 
 ## Closing it out
 

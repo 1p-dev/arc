@@ -1,7 +1,7 @@
 ---
 name: ui-agents
-description: "The Agents gallery (/agents) and All agents page (/agents/all): the default and forged team, organising agents by tag, building a new one through Forge, and the site-wide ALL-AGENTS.md instruction file. Load when the operator asks which agents they have, wants a new agent, or where an agent's settings are."
-tags: [agents, gallery, team, tags, tag, forge, forged, new-agent, build, all-agents, all-projects, project-scoped, instructions, detail-page, editing, tools-tab, roster, chatting]
+description: "The Agents gallery (/agents) and All agents page (/agents/all): the default and forged team, organising agents by tag, building a new one through Forge, the site-wide ALL-AGENTS.md instruction file, and an agent's Permissions tab (its mode, the site default, allowed and blocked programs). Load when the operator asks which agents they have, wants a new agent, where an agent's settings are, or what an agent may run."
+tags: [agents, gallery, team, tags, tag, forge, forged, new-agent, build, all-agents, all-projects, project-scoped, instructions, detail-page, editing, tools-tab, permissions, permission-mode, site-default, blocked-programs, roster, chatting]
 parent: ui-assistant
 metadata:
   easy:
@@ -26,11 +26,25 @@ Reached from **All agents** in the **...** overflow; that page links back the sa
 
 ## What lives elsewhere
 
-- **Editing one agent** -- its profile, skills, tools, workspace, voice -- is on that agent's **detail page** (tabs: Info, Skills, Workspace, Task, Advanced). Info shows the agent's Role and AGENTS.md files; what agents know about the operator is the notes on the operator's contact card, which Info links to (the `ui-contacts` skill). This skill has no dedicated panel there, so you cannot ride alongside it: either make the change through Forge, or point the operator to the tab they need. Under **Advanced -> Tools**, **Allow** adds tools on top of the agent's template (one the template already carries is greyed as redundant) and **Remove tools** offers every tool the agent can actually call, the core tools its profile grants included, badged **in profile**; a tool that cannot be ticked carries the reason, so nothing is silently untickable. **Advanced -> Voice** picks the agent's ElevenLabs voice and holds the **Fast voice (OpenAI Realtime)** switch (Beta, off by default): calls with the agent then run wholly on OpenAI Realtime, faster but not the agent's usual model and without its tools, with the call's words still saved in the chat. It can be turned on only while OpenAI is connected for voice.
+- **Editing one agent** -- its profile, skills, permissions, tools, workspace, voice -- is on that agent's **detail page** (tabs: Info, Skills, Workspace, Task, Advanced). Info shows the agent's Role and AGENTS.md files; what agents know about the operator is the notes on the operator's contact card, which Info links to (the `ui-contacts` skill). This skill has no dedicated panel there, so you cannot ride alongside it: either make the change through Forge, or point the operator to the tab they need. Under **Advanced -> Tools**, **Allow** adds tools on top of the agent's template (one the template already carries is greyed as redundant) and **Remove tools** offers every tool the agent can actually call, the core tools its profile grants included, badged **in profile**; a tool that cannot be ticked carries the reason, so nothing is silently untickable. **Advanced -> Voice** picks the agent's ElevenLabs voice and holds the **Fast voice (OpenAI Realtime)** switch (Beta, off by default): calls with the agent then run wholly on OpenAI Realtime, faster but not the agent's usual model and without its tools, with the call's words still saved in the chat. It can be turned on only while OpenAI is connected for voice.
 - **Chatting with one agent** happens on the main chat surface: opening an agent (its card, or its detail page) scopes the sidebar and the New-chat target to that agent, and an `/agents/<id>/chat` link lands the operator in a chat with them. To start one, point at `/chat/<agentId>` (the `web-ui-pages` skill has the link rules).
 - **Watching agents that are working now** is on [Active agents](/manage/active-agents/by-project). It groups genuinely live conversations by project and links each card to the exact chat. The `ui-active-agents` skill carries that page.
 - **An agent shared from another installation** carries a **Shared with you** badge on its card, in the agent picker and beside its name on every reply it sends in chat, and its detail page shows Info alone: Skills, Workspace, Task and Advanced are hidden, because its model, effort, tools, files and memory are set where it runs. A notice there says so, with **Refresh card** to ask that installation for its name, description and picture again. Publishing an agent, approving a request and ending that sharing are on Admin > Agent Sharing.
 - **Organising by tag** is done in the grid (the operator drags the tag tabs). Treat tags as their filing system; reference a tag by name when you point them at a group.
+
+## Permissions
+
+**Advanced -> Permissions** (`/agents/<id>/advanced/permissions`, the tab Advanced opens on) sets what the agent may run on this computer, as one of three modes:
+
+| Mode | Icon and colour | What it means |
+|---|---|---|
+| **Conservative** | shield with a tick, green | asks before every program it has not been allowed; inline code (`python3 -c`), heredocs and disguised commands ask even for an allowed program |
+| **Most things** | half shield, blue | the everyday tools (a collapsed list of 69: `ls`, `git`, `python3`, `curl`, `ffmpeg` and the like) run without asking; anything new asks once |
+| **Everything** | lightning bolt, orange | runs anything without asking |
+
+**Custom (from Most things)**, violet sliders, appears as a fourth choice once a program is blocked or a tool changed on the Tools tab; choosing a preset from there asks first, then clears those changes. Every mode still asks before a recursive forced delete. An agent follows the **site default** ("Uses the site default", greyed) until **Own setting** is switched on or a mode is chosen. The site default is changed on this tab, after a warning that it reaches every agent without its own setting, and from the notifications panel's **Site default** row, whose **Manage** opens main's Permissions tab. Below the control is the list of programs answered **Always** on a card, and of **Blocked** ones, each with a remove; a program is blocked for good from its row or by name, and a blocked one never runs, even under Everything. A card's **No** only means "not this time". A sandboxed agent's tab says its commands run in its jail, a shared one's that its permissions are set where it runs, a passthrough's that it has no tools.
+
+Agents cannot change any of this, their own or another agent's; they ask with `permission_request`, and the operator answers on a card in that chat.
 
 ## Memory
 

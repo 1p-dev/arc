@@ -1,6 +1,6 @@
 ---
 name: agent-manage-sandboxed
-description: "Everything you do to a SANDBOXED (customer-facing / jailed) agent after it exists -- change its role, knowledge, skills, tools, channels or workspace shares, review its suggestions, put it into diagnostic/testing mode safely, and retire it. Every change goes through you as owner; the agent can never change itself. Load alongside agent-create-sandboxed when building one, and on its own for any later change."
+description: "Everything you do to a SANDBOXED (customer-facing / jailed) agent after it exists -- change its role, knowledge, skills, channels, ask the operator for workspace shares or admin rights, review its suggestions, put it into diagnostic/testing mode safely, and retire it. Every change goes through you as owner, and access goes through the operator; the agent can never change itself. Load alongside agent-create-sandboxed when building one, and on its own for any later change."
 metadata:
   easy:
     emoji: "\U0001F6E0"
@@ -23,14 +23,18 @@ mechanics; this is what to reach for, when.
 | External actions, credentials, `sandbox_` tools | `agent-tools-sandboxed` |
 | Skills | install into `<workspace>/skills/`; it sees only its own |
 | Channels: connect or disconnect | see below |
-| Shared workspaces | `sandbox_workspace_share` / `_unshare` |
+| Shared workspaces | `sandbox_workspace_share` asks the operator, who approves on a card; `_unshare` takes one away at once |
+| Admin rights over other sandboxes | `permission_request` with `kind: "sandbox-admin"` |
 | Memory | seeded at creation only (`agent-memory-setup`); afterwards corrections go in `KNOWLEDGE/` |
 | Its suggestions to you | review below |
 | Retire it | `agent-delete` |
 
 Never widen the jail to make a change easier: no vault, no shell, no tool-policy
-loosening, no kernel edits. If a request needs one of those, name it as the
-platform change it is and let the operator decide.
+loosening, no kernel edits. Its tools are fixed by the jail, and anything that
+gives it access (a workspace share, admin rights) is the operator's to approve:
+you ask, as its owner, and the operator answers on a card in your chat, and you
+are told the answer. If a request needs more than that, name it as the platform
+change it is and let the operator decide.
 
 ## Channels: how customers actually reach it
 

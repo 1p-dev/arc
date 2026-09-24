@@ -1,6 +1,6 @@
 ---
 name: config-tools
-description: "Writing global `tools.*` configuration -- allowlists, exec policy, web search/fetch, media understanding, links, subagents, sandbox, agent-to-agent, elevated, loop detection, filesystem, sessions visibility and message cross-context. Also explains the operator-managed boundary for per-agent policy. Read before changing what any agent can or cannot do."
+description: "Writing global `tools.*` configuration -- allowlists, exec policy, web search/fetch, media understanding, links, subagents, sandbox, agent-to-agent, elevated, loop detection, filesystem, sessions visibility and message cross-context. Also the permission modes (Conservative, Most things, Everything) that decide what an agent may run, and `permission_request`, the only way an agent gets more access. Read before changing what any agent can or cannot do, or when a command keeps asking."
 parent: config-safety
 metadata:
   easy:
@@ -62,6 +62,12 @@ tools.exec.approvalRunningNoticeMs
 **`tools.exec.nodeHost`** governs the node host on its own, apart from `tools.exec.host`. An explicit `host: "node"` runs on the user's paired Easy Rider computer whatever the default host is, because that computer is the user's own opt-in and its access mode is the gate; `deny` refuses it unless node is also the configured default host. Set the default host to `node` only when you want every command there.
 
 **`tools.exec.strictInlineEval: true`** is a sensible hardening default. It downgrades blanket allowlists to ask-each-time for inline-eval forms.
+
+## Permission modes -- what an agent may run here
+
+Commands an agent runs on this computer, whichever host it names, follow its permission mode rather than `tools.exec.security` and `tools.exec.ask`: **Conservative** asks before every program not yet allowed, and asks for inline code, heredocs and disguised commands even for an allowed one; **Most things** runs the everyday tools (`ls`, `git`, `python3`, `curl` and the like) and asks once for anything new; **Everything** runs anything. Every mode asks before a recursive forced delete, with Once or No only. A program answered Always runs from then on with any arguments, and one blocked on the Permissions tab never runs. The paired computer (`host: "node"`) keeps its own access mode, and a sandboxed agent's commands run in its jail. The modes live in the approvals file (the site default and each agent's own), and the operator sets them on the agent's **Advanced > Permissions** tab or the notifications panel's **Site default** row.
+
+No agent changes permissions, its own or another agent's: a file tool or shell command that would write the approvals file, the config, the tool settings (`plugin-state.json`), an agent's record or the tool-group database is refused. To get more access, for itself or another agent, an agent calls `permission_request` (a mode, tools, or for a sandboxed agent it owns, workspace shares or admin rights) with one sentence of reason; the operator answers on a card in that chat, and the answer comes back as a turn. Ask for what the task needs, and do not ask the operator about it again while the card is waiting.
 
 ## `tools.web` -- search and fetch
 
