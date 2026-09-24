@@ -7,6 +7,7 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isSpeakBackModeActive } from "../../voice/conversation-modes.js";
 import { hasActiveVoiceCall } from "../../voice/sessions.js";
 import { resolveAgentConfig } from "../agent-scope.js";
+import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 import { withholdsOperatorFacts } from "./operator-section.js";
 
 /**
@@ -16,8 +17,13 @@ import { withholdsOperatorFacts } from "./operator-section.js";
  *
  * 1. The lines are transcript entries, written only when they change for the
  *    chat (`infra/rider-session-lines.ts` compares; the runner writes).
- * 2. Only a chat whose tools can reach a computer gets them: `exec` on a node or
- *    the nodes tool for a computer's line, the browser tool for a browser's.
+ * 2. Only a chat that can reach a computer gets them: the operator-device
+ *    decider must allow the turn (`tools/policy/operator-devices.ts`, the rule
+ *    exec, the nodes tool and the browser tool obey), and its tools must include
+ *    one: `exec` on a node or the nodes tool for a computer's line, the browser
+ *    tool for a browser's. A turn the decider denies does not even read the
+ *    lines its chat already holds (`riderEntriesHiddenFrom`, applied by the
+ *    runner).
  * 3. They are operator facts, so a turn that gets the operator's name only
  *    (`withholdsOperatorFacts`: a sandboxed agent's, a chat somebody on another
  *    instance started) gets none.
@@ -65,22 +71,73 @@ export function isRiderVoiceTurn(params: {
 }
 
 /**
- * Is this chat, on this turn, never to be told about Rider computers? The
- * operator-facts rule and the voice condition, shared by the prompt build and
- * by the announcements that land in the chats that were driving a computer
- * (`gateway/rider-mode-entry.ts`).
+ * One turn, in the facts the Rider rules read. The runner hands the prompt
+ * build the same facts it gives the device tools (`pi-tools.ts`), so the lines
+ * and the tools answer "who may reach the operator's computers" alike.
  */
-export function riderLinesWithheld(params: {
-  agentId?: string | undefined;
+export type RiderTurn = {
   sessionKey: string;
+  agentId?: string | undefined;
+  /** The parent chat of a helper, when the run knows it. */
+  spawnedBy?: string | undefined;
+  /** The run's owner verdict; the decider reads it for a channel's turn. */
+  senderIsOwner?: boolean | undefined;
   messageProvider?: string | undefined;
+  /** The channel the turn arrived on (the message channel, else the provider). */
   channelId?: string | undefined;
-}): boolean {
-  const agentId = params.agentId?.trim() || resolveAgentIdFromSessionKey(params.sessionKey) || "";
+};
+
+function deviceDenied(turn: RiderTurn, agentId: string): boolean {
   return (
-    withholdsOperatorFacts({ agentId, sessionKey: params.sessionKey }) ||
-    isRiderVoiceTurn({ ...params, agentId, sessionKey: params.sessionKey })
+    resolveOperatorDeviceDenial({
+      sessionKey: turn.sessionKey,
+      agentId,
+      spawnedBy: turn.spawnedBy,
+      senderIsOwner: turn.senderIsOwner,
+      messageChannel: turn.channelId ?? turn.messageProvider,
+    }) !== undefined
   );
+}
+
+/**
+ * Is this chat, on this turn, never to be told about Rider computers?
+ *
+ * - The operator-device decider (`agents/tools/policy/operator-devices.ts`)
+ *   denies it: a hosted chat or a helper of one, an agent with no access here,
+ *   a channel sender who is not the owner. The one answer to "can this chat
+ *   reach the operator's computers", the same the device tools obey.
+ * - It gets the operator's name only (`withholdsOperatorFacts`).
+ * - Someone is listening rather than reading (the voice condition).
+ *
+ * Shared by the prompt build and by the announcements that land in the chats
+ * that were driving a computer (`gateway/rider-mode-entry.ts`), which know the
+ * chat and nothing about the sender.
+ */
+export function riderLinesWithheld(turn: RiderTurn): boolean {
+  const agentId = turn.agentId?.trim() || resolveAgentIdFromSessionKey(turn.sessionKey) || "";
+  return (
+    deviceDenied(turn, agentId) ||
+    withholdsOperatorFacts({ agentId, sessionKey: turn.sessionKey }) ||
+    isRiderVoiceTurn({ ...turn, agentId, sessionKey: turn.sessionKey })
+  );
+}
+
+/**
+ * Does this turn's model skip the device entries its chat already holds?
+ *
+ * Every turn the decider denies, and every turn that gets the operator's name
+ * only: an owner's turn in a Telegram group wrote the lines there, and the next
+ * stranger in that group must not read them. And a voice turn whose sender is
+ * not the owner: a phone line bound to the operator's chat reaches the runtime
+ * as `webchat`, which the decider's channel rule does not name, so a stranger
+ * calling it is caught here. The operator's own voice turns still read them.
+ */
+export function riderEntriesHiddenFrom(turn: RiderTurn): boolean {
+  const agentId = turn.agentId?.trim() || resolveAgentIdFromSessionKey(turn.sessionKey) || "";
+  if (deviceDenied(turn, agentId) || withholdsOperatorFacts({ agentId, sessionKey: turn.sessionKey })) {
+    return true;
+  }
+  return turn.senderIsOwner !== true && isRiderVoiceTurn({ ...turn, agentId, sessionKey: turn.sessionKey });
 }
 
 /** What this chat's tools can reach: a paired computer, a paired browser, both or neither. */
@@ -120,14 +177,12 @@ export function resolveRiderReach(params: { toolNames: ReadonlySet<string>; exec
  * Without it there is no telling what the chat was already told, and writing
  * blind would restate every line on every turn, so nothing is written.
  */
-export function resolveRiderLineEntries(params: {
-  transcriptMessages: readonly unknown[] | undefined;
-  agentId: string;
-  sessionKey: string;
-  messageProvider?: string | undefined;
-  channelId?: string | undefined;
-  reach: RiderReach;
-}): RiderLineEntry[] {
+export function resolveRiderLineEntries(
+  params: RiderTurn & {
+    transcriptMessages: readonly unknown[] | undefined;
+    reach: RiderReach;
+  },
+): RiderLineEntry[] {
   if (!params.transcriptMessages || !params.sessionKey) {
     return [];
   }

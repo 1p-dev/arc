@@ -244,6 +244,7 @@ vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOrigin
 vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
   isAgentJailed: (agentId: string) => state.sandboxed.has(agentId),
+  resolveAgentLocalResourcePrincipal: (agentId: string) => (state.sandboxed.has(agentId) ? "sandboxed" : "local"),
 }));
 vi.mock("../../runtime/src/config/agent-files.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/config/agent-files.js")>()),
@@ -2107,6 +2108,27 @@ describe("the Easy Rider standing line", () => {
     state.speakBack = false;
     const typed = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
     expect(entryTexts(typed)).toEqual([MAC_LINE, PC_LINE]);
+  });
+
+  it("writes nothing for a turn the operator-device decider denies: a channel sender who is not the owner", async () => {
+    // The decider (`agents/tools/policy/operator-devices.ts`) is what refuses
+    // exec, the nodes tool and the browser tool on the operator's devices; a
+    // turn it denies is not told about them either. The runner hands the prompt
+    // build the facts it reads: the owner verdict and the parent chat.
+    reachingFixture();
+    const GROUP = "agent:assistant:telegram:acct:group:-100123";
+
+    const stranger = await installHandler().handler(
+      TOLD_NOTHING,
+      ctxFor("assistant", GROUP, { channelId: "telegram", messageProvider: "telegram", senderIsOwner: false }),
+    );
+    expect(stranger.transcriptSystemEntries).toBeUndefined();
+
+    const owner = await installHandler().handler(
+      TOLD_NOTHING,
+      ctxFor("assistant", GROUP, { channelId: "telegram", messageProvider: "telegram", senderIsOwner: true }),
+    );
+    expect(entryTexts(owner)).toEqual([MAC_LINE, PC_LINE]);
   });
 
   it("stays out of a turn that gets only the operator's name: a sandboxed agent's, and a chat somebody on another instance started", async () => {

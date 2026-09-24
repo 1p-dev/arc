@@ -1454,6 +1454,13 @@ export type PluginHookAgentContext = {
   trigger?: string;
   /** Channel identifier (e.g. "telegram", "discord", "whatsapp"). */
   channelId?: string;
+  /**
+   * The run's owner verdict and a helper's parent chat, as the device tools
+   * receive them: the prompt build asks the operator-device decider
+   * (`agents/tools/policy/operator-devices.ts`) the same question they do.
+   */
+  senderIsOwner?: boolean;
+  spawnedBy?: string;
 };
 
 // before_model_resolve hook

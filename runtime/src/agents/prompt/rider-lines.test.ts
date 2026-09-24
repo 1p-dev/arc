@@ -12,6 +12,7 @@ import {
   isRiderVoiceTurn,
   resolveRiderLineEntries,
   resolveRiderReach,
+  riderEntriesHiddenFrom,
   riderLinesWithheld,
 } from "./rider-lines.js";
 
@@ -29,9 +30,14 @@ vi.mock("../../voice/conversation-modes.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../voice/conversation-modes.js")>()),
   isSpeakBackModeActive: (_agentId: string, sessionKey: string) => state.speakBack.has(sessionKey),
 }));
+vi.mock("../../sessions/root-session-key.js", () => ({
+  resolveRootSessionKey: (sessionKey: string | null | undefined) => sessionKey ?? undefined,
+}));
 vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../policy/local-resource-principal.js")>()),
   isAgentJailed: (agentId: string | null | undefined) => Boolean(agentId && state.jailed.has(agentId)),
+  resolveAgentLocalResourcePrincipal: (agentId: string | null | undefined) =>
+    agentId && state.jailed.has(agentId) ? "sandboxed" : agentId === "remote-helper" ? "none" : "local",
 }));
 vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../a2a/conversation/hosted-turn.js")>()),
@@ -167,6 +173,83 @@ describe("resolveRiderLineEntries", () => {
         reach: BOTH,
       }),
     ).toEqual([]);
+  });
+});
+
+describe("the operator-device decider decides who is told (#810 follow-up)", () => {
+  // `agents/tools/policy/operator-devices.ts` answers "can this chat reach the
+  // operator's computers" for exec, the nodes tool and the browser tool. A turn
+  // it denies is not told about them either, whatever its tool list says.
+  const GROUP = "agent:main:telegram:acct:group:-100123";
+
+  it("writes nothing for a channel sender who is not the owner, and writes for the owner in the same chat", () => {
+    const stranger = resolveRiderLineEntries({
+      transcriptMessages: [],
+      agentId: "main",
+      sessionKey: GROUP,
+      channelId: "telegram",
+      messageProvider: "telegram",
+      senderIsOwner: false,
+      reach: BOTH,
+    });
+    expect(stranger).toEqual([]);
+
+    const owner = resolveRiderLineEntries({
+      transcriptMessages: [],
+      agentId: "main",
+      sessionKey: GROUP,
+      channelId: "telegram",
+      messageProvider: "telegram",
+      senderIsOwner: true,
+      reach: BOTH,
+    });
+    expect(texts(owner).toSorted()).toEqual([BRAVE_LINE, PC_LINE].toSorted());
+  });
+
+  it("writes nothing for a helper started from a hosted chat, or for an agent with no access here", () => {
+    expect(
+      resolveRiderLineEntries({
+        transcriptMessages: [],
+        agentId: "general",
+        sessionKey: "agent:general:subagent:helper-1",
+        spawnedBy: "agent:main:a2a:9ea5b8",
+        reach: BOTH,
+      }),
+    ).toEqual([]);
+    expect(
+      resolveRiderLineEntries({
+        transcriptMessages: [],
+        agentId: "remote-helper",
+        sessionKey: "agent:remote-helper:aa:r1",
+        reach: BOTH,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("riderEntriesHiddenFrom: whose model does not read the entries a chat already holds", () => {
+  const GROUP = "agent:main:telegram:acct:group:-100123";
+
+  it("hides them from every turn the decider denies", () => {
+    expect(riderEntriesHiddenFrom({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: false })).toBe(true);
+    expect(riderEntriesHiddenFrom({ sessionKey: "agent:main:a2a:9ea5b8", senderIsOwner: true })).toBe(true);
+    expect(
+      riderEntriesHiddenFrom({ sessionKey: "agent:general:subagent:h1", spawnedBy: "agent:main:a2a:9ea5b8" }),
+    ).toBe(true);
+    expect(riderEntriesHiddenFrom({ sessionKey: "agent:jailbot:aa:j1" })).toBe(true);
+  });
+
+  it("hides them from a phone caller who is not the owner, whose turns reach the runtime as webchat", () => {
+    // A phone line bound to the operator's chat: the owner's turns wrote the
+    // lines there, and a stranger calling the same line must not hear them.
+    state.voiceCalls.add(CHAT);
+    expect(riderEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: false })).toBe(true);
+    expect(riderEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true })).toBe(false);
+  });
+
+  it("shows them to the owner's own turns", () => {
+    expect(riderEntriesHiddenFrom({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true })).toBe(false);
+    expect(riderEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat" })).toBe(false);
   });
 });
 

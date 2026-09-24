@@ -7,7 +7,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { listRiderLineNodes, setRiderPromptNodeSource, type RiderLineNode } from "./rider-node-prompt.js";
-import { planRiderLineEntries, readLastRiderStates, riderModeRollupKey } from "./rider-session-lines.js";
+import {
+  planRiderLineEntries,
+  readLastRiderStates,
+  riderModeRollupKey,
+  withoutOperatorDeviceEntries,
+} from "./rider-session-lines.js";
 
 afterEach(() => {
   setRiderPromptNodeSource(null);
@@ -214,5 +219,34 @@ describe("listRiderLineNodes", () => {
     });
 
     expect(listRiderLineNodes()).toEqual([MAC, PC]);
+  });
+});
+
+describe("withoutOperatorDeviceEntries", () => {
+  it("takes out every entry that describes the operator's paired devices, and nothing else", () => {
+    const line = riderEntry("n-pc", { computer: "Frank's PC", line: PC.line }, PC.line);
+    const windowAttached = buildSystemEntryMessage({
+      type: "system-notice",
+      text: "Surface attached: rider-desktop (native chat window on Frank's PC) [Easy Rider desktop 0.2.0 on Windows]",
+      data: { source: "surface", surface: "rider-desktop", event: "attached", instanceId: "w1" },
+    });
+    const otherSurface = buildSystemEntryMessage({
+      type: "system-notice",
+      text: "Surface attached: voice",
+      data: { source: "surface", surface: "voice", event: "attached", instanceId: "v1" },
+    });
+    const restart = buildSystemEntryMessage({ type: "gateway-restart", text: "restarted" });
+
+    expect(withoutOperatorDeviceEntries([USER, line, windowAttached, otherSurface, restart, ASSISTANT])).toEqual([
+      USER,
+      otherSurface,
+      restart,
+      ASSISTANT,
+    ]);
+  });
+
+  it("returns the same array when there is nothing to take out, so the payload is untouched", () => {
+    const messages = [USER, ASSISTANT];
+    expect(withoutOperatorDeviceEntries(messages)).toBe(messages);
   });
 });

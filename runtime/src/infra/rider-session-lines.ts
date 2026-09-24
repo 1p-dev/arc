@@ -162,3 +162,44 @@ export function planRiderLineEntries(params: {
 
   return entries;
 }
+
+/**
+ * Does this message describe the operator's paired devices? A Rider line or
+ * announcement, or a Rider window's attach or detach entry, which carries the
+ * computer's own line (`sessions/surface-presence.ts`). Typed metadata only.
+ */
+export function isOperatorDeviceEntry(message: unknown): boolean {
+  if (!message || typeof message !== "object") {
+    return false;
+  }
+  const meta = normalizeSystemEntryMeta((message as { openclawSystem?: unknown }).openclawSystem);
+  if (!meta) {
+    return false;
+  }
+  if (meta.type === RIDER_ENTRY_TYPE) {
+    return true;
+  }
+  const data = meta.data ?? {};
+  return data.source === "surface" && typeof data.surface === "string" && data.surface.startsWith("rider");
+}
+
+/**
+ * The history without the entries that describe the operator's paired devices,
+ * for a turn that may not reach them (`agents/prompt/rider-lines.ts`,
+ * `riderEntriesHiddenFrom`): the lines an owner's turn wrote into a channel
+ * group or a phone chat are not the next stranger's to read. The same array
+ * when there is nothing to take out, so an ordinary payload is untouched.
+ *
+ * The one per-turn model-side omission besides the voice-interruption duplicate
+ * (engram/concepts/projects/system-transcript-entries.md). It depends on who is
+ * asking, not on history, so it is stable for a given sender; a chat that mixes
+ * the owner's turns and a stranger's pays a cache miss from the first such entry
+ * on each switch, which is the price of not handing one person's computers to
+ * another.
+ */
+export function withoutOperatorDeviceEntries<T>(messages: T[]): T[] {
+  if (!messages.some(isOperatorDeviceEntry)) {
+    return messages;
+  }
+  return messages.filter((message) => !isOperatorDeviceEntry(message));
+}

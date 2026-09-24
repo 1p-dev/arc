@@ -371,15 +371,20 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
 
     // The Easy Rider lines this chat has not been told yet: written into its
-    // transcript ahead of the turn by the runner, only for a chat whose tools
-    // can reach a computer (every tool it may load counts), never on a voice
-    // turn or where the operator's facts are withheld. Usually none (#810).
+    // transcript ahead of the turn by the runner, only for a chat the
+    // operator-device decider lets reach the operator's computers and whose
+    // tools include one that does (every tool it may load counts), never on a
+    // voice turn or where the operator's facts are withheld. Usually none (#810).
     turnEntries.transcriptSystemEntries = resolveRiderLineEntries({
       transcriptMessages: event.transcriptMessages,
       agentId,
       sessionKey,
       messageProvider: typeof ctx.messageProvider === "string" ? ctx.messageProvider : undefined,
       channelId: typeof ctx.channelId === "string" ? ctx.channelId : undefined,
+      // The operator-device decider's facts: without an owner verdict a
+      // channel's turn is judged a stranger's, so this fails closed.
+      senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
+      spawnedBy: typeof ctx.spawnedBy === "string" ? ctx.spawnedBy : undefined,
       reach: resolveRiderReach({
         toolNames: new Set(
           [...toolsVisibility.forceLoaded, ...toolsVisibility.hinted, ...toolsVisibility.discoverable].map(

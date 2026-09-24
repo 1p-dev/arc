@@ -7,6 +7,7 @@ import {
   installAttemptReplyTimeContext,
   persistAttemptTranscriptSystemEntries,
   resolveAttemptContextEngine,
+  resolveAttemptHistoryForTurn,
   resolveAttemptSystemPrompt,
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
@@ -302,5 +303,27 @@ describe("the transcript entries a prompt build asks for (the Easy Rider lines, 
     for (const live of [resumed, engram]) {
       expect(live.sessionManager.buildSessionContext().messages).toHaveLength(1);
     }
+  });
+});
+
+describe("the history a turn's model reads, when that turn may not reach the operator's devices (#810 follow-up)", () => {
+  const riderLine = {
+    role: "user",
+    content: "[system] [Easy Rider on Frank's PC: Full access]",
+    openclawSystem: { type: "rider-mode-changed", severity: "info", forwardToModel: true, data: { nodeId: "n-pc" } },
+  };
+  const ownerMessage = { role: "user", content: "run the build on my PC" };
+  const reply = { role: "assistant", content: [{ type: "text", text: "done" }] };
+
+  it("takes the Rider entries an owner's turn wrote out of a stranger's turn, before they become model text", () => {
+    // After the sanitiser they are plain `[System message]` text with no type
+    // left to recognise, so this has to happen on the transcript's own copy.
+    const history = [ownerMessage, riderLine, reply];
+
+    expect(resolveAttemptHistoryForTurn({ messages: history, riderEntriesHidden: true })).toEqual([
+      ownerMessage,
+      reply,
+    ]);
+    expect(resolveAttemptHistoryForTurn({ messages: history, riderEntriesHidden: false })).toBe(history);
   });
 });

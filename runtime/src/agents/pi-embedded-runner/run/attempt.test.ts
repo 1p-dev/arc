@@ -1019,6 +1019,41 @@ describe("progressive tool response wrapper ordering", () => {
 });
 
 describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
+  it("keeps the operator's device entries out of a call the device decider denied (#810 follow-up)", async () => {
+    // An entry written into the history by the live session mid-run, or
+    // re-seeded raw after an interrupted turn, reaches the per-call pass with
+    // its typed metadata still on it; a turn that may not reach the operator's
+    // computers must not read it there either.
+    const riderEntry = {
+      role: "user",
+      content: "[system] [Easy Rider on Frank's PC: Full access]",
+      openclawSystem: {
+        type: "rider-mode-changed",
+        severity: "info",
+        forwardToModel: true,
+        rollupKey: "rider-mode:n-pc",
+        data: { nodeId: "n-pc", line: "[Easy Rider on Frank's PC: Full access]" },
+      },
+    };
+    const question = { role: "user", content: [{ type: "text", text: "what can you do?" }] };
+    const baseFn = vi.fn((_model, _context) =>
+      createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
+    );
+
+    const denied = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]), undefined, {
+      dropOperatorDeviceEntries: true,
+    });
+    await Promise.resolve(denied({} as never, { messages: [riderEntry, question] } as never, {} as never));
+    const deniedMessages = (baseFn.mock.calls[0]?.[1] as { messages: Array<{ content: unknown }> }).messages;
+    expect(JSON.stringify(deniedMessages)).not.toContain("Easy Rider");
+    expect(deniedMessages.at(-1)?.content).toEqual(question.content);
+
+    const allowed = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]));
+    await Promise.resolve(allowed({} as never, { messages: [riderEntry, question] } as never, {} as never));
+    const allowedMessages = (baseFn.mock.calls[1]?.[1] as { messages: unknown[] }).messages;
+    expect(JSON.stringify(allowedMessages)).toContain("Easy Rider on Frank's PC");
+  });
+
   it("drops malformed assistant tool calls from outbound context before provider replay", async () => {
     const messages = [
       {

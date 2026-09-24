@@ -2,6 +2,7 @@ import type { PromptOptions } from "@earendil-works/pi-coding-agent/core/agent-s
 import type { EngramPromptBuildResolution } from "../../../engram/prompt-boundary.js";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
 import { appendSystemEntryToSessionManager } from "../../../gateway/system-entry.js";
+import { withoutOperatorDeviceEntries } from "../../../infra/rider-session-lines.js";
 import type { PluginHookTranscriptSystemEntry } from "../../../plugins/types.js";
 import { inputProvenanceAllowsCommands, type InputProvenance } from "../../../sessions/input-provenance.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
@@ -120,6 +121,17 @@ export function dispatchAttemptPluginObservation(params: AttemptPluginObservatio
   }
   void params.invoke().catch(params.onError);
   return true;
+}
+
+/**
+ * The history this turn's model starts from. For a turn that may not reach the
+ * operator's paired devices (`riderEntriesHiddenFrom`, #810), without the
+ * entries about them, taken out here, on the transcript's own copy, because the
+ * sanitiser next turns them into plain `[System message]` text with no type
+ * left to recognise. Otherwise the same array.
+ */
+export function resolveAttemptHistoryForTurn<T>(params: { messages: T[]; riderEntriesHidden: boolean }): T[] {
+  return params.riderEntriesHidden ? withoutOperatorDeviceEntries(params.messages) : params.messages;
 }
 
 type TranscriptEntryWriterParams = Parameters<typeof appendSystemEntryToSessionManager>[0];
