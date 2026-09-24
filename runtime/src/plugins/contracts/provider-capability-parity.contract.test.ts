@@ -134,13 +134,13 @@ describe("isModernModelRef coverage ledger", () => {
   // so a hook that answers false OVERRULES the catalogue and quietly drops
   // current models out of live coverage. anthropic lost its hook on 2026-09-24
   // for exactly that reason: its 4.x prefixes answered false for every current
-  // Claude row, and the catalogue now answers for it.
+  // Claude row, and the catalogue now answers for it. google and
+  // google-gemini-cli lost theirs the same day: a "gemini-3" prefix is an id
+  // rule the catalogue answers without.
   //
   // Pinning the set makes a change a visible edit. openai and openai-codex are
   // absent on purpose: the agency-agent plugin owns their hook.
   const PROVIDERS_WITH_MODERN_HOOK = [
-    "google",
-    "google-gemini-cli",
     "minimax",
     "minimax-portal",
     "opencode",
