@@ -1,10 +1,11 @@
 // Z.AI (GLM family; dispatch via the bundled zai provider extension). The bundled provider extension
 // (runtime/extensions/zai) owns DISPATCH: endpoint selection (Global / CN / Coding-Plan), API-key auth (zai:default),
-// tool-stream wrapping, and the glm-5 forward-compat resolver. These curated rows are the DISPLAY + grading layer:
+// and tool-stream wrapping. These curated rows are the DISPLAY + grading layer:
 // they give the picker Z.AI's CURATED model list and register the ids for registry.find() resolution -- gated on a
 // real zai credential (see register-curated-providers.ts / resolveCuratedProviderGates). easy-models' zai SUPPRESS
 // hook prunes any non-curated id down to exactly this set, the same way xai/google are pruned to their curated
-// subset. New onboarding also derives its seeded rows from this list.
+// subset. Onboarding writes the connection only and copies no row into config; endpoint detection probes the
+// recommended row, then the others in file order.
 //
 // IMPORTANT -- two distinct ways to connect Z.AI, by design: the BUILT-IN zai provider (this curated path) shows THIS
 // curated list; a REGULAR OpenAI-compatible custom provider pointed at a z.ai base URL (providers.connect /
@@ -71,6 +72,20 @@
     "glm-5": "glm-5.3-flash",
     "glm-5-turbo": "glm-5.3-flash",
     "glm-4.7": "glm-5.3-flash",
+    // Still served (https://docs.z.ai/guides/overview/pricing, read 2026-09-24): GLM-4.6 and GLM-4.5 at $0.60/$2.20,
+    // GLM-4.5-Air at $0.20/$1.10, all above GLM-5.3 Flash's $0.15/$0.50. Z.AI says "GLM-5.3-Flash clearly outperforms
+    // GLM-5.2 at every effort level" and "GLM-5.3-Flash-Base outperforms GLM-4.5-Base overall"
+    // (https://docs.z.ai/guides/vlm/glm-5.3-flash, read 2026-09-24), so these older text tiers move there too.
+    "glm-4.6": "glm-5.3-flash",
+    "glm-4.5": "glm-5.3-flash",
+    "glm-4.5-air": "glm-5.3-flash",
+    // Still served (same pricing page): GLM-4.6V at $0.30/$0.90 and GLM-4.5V at $0.60/$1.80. GLM-5.3 Flash is cheaper,
+    // natively multimodal (text and image in) and beats GLM-5.2, so they move there too. Z.AI publishes no vision
+    // benchmark comparing it with either ({f3e} ruling, 2026-09-24).
+    "glm-4.6v": "glm-5.3-flash",
+    "glm-4.5v": "glm-5.3-flash",
+    // Not superseded, and why: GLM-4.7-Flash and GLM-4.5-Flash are free and GLM-4.7-FlashX is $0.07/$0.40, all cheaper
+    // than GLM-5.3 Flash.
   },
   "removed": [],
   "disabled": [],

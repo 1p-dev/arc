@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 122,
+  "revision": 123,
   "news": null,
   "newsHistory": [
     {
@@ -41,8 +41,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "4aee15db53192ca9bd52d02d3395fdc81e676bd9cfd1ee0648f009177dd5c023",
-      "url": "xai.4aee15db53192ca9.json"
+      "sha256": "6362a7f3417728a8889a17315cd13a94b3e980cd9e562166ed8de82f9841643f",
+      "url": "xai.6362a7f3417728a8.json"
     },
     {
       "id": "google",
@@ -56,8 +56,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "zai",
-      "sha256": "1bae09ea619bb9fe48522774910b671fea8b786553f669bf58867fffdb04a024",
-      "url": "zai.1bae09ea619bb9fe.json"
+      "sha256": "354d44307e8ecd8cec3152bc83dcf2bf45fb442761833b0ad61e9d540d7db295",
+      "url": "zai.354d44307e8ecd8c.json"
     },
     {
       "id": "moonshot",
@@ -1154,14 +1154,18 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "grok-4.20-experimental-beta-0304-reasoning": "grok-4.20-0309-reasoning",
     "grok-4.20-non-reasoning": "grok-4.20-0309-non-reasoning",
     "grok-4.20-beta-latest-non-reasoning": "grok-4.20-0309-non-reasoning",
-    "grok-4.20-experimental-beta-0304-non-reasoning": "grok-4.20-0309-non-reasoning"
+    "grok-4.20-experimental-beta-0304-non-reasoning": "grok-4.20-0309-non-reasoning",
+    "grok-code-fast-1": "grok-build-0.1",
+    "grok-3": "grok-4.20-0309-non-reasoning",
+    "grok-4-0709": "grok-4.20-0309-reasoning",
+    "grok-4-fast-reasoning": "grok-4.20-0309-reasoning",
+    "grok-4-fast-non-reasoning": "grok-4.20-0309-non-reasoning",
+    "grok-4-1-fast-reasoning": "grok-4.20-0309-reasoning",
+    "grok-4-1-fast-non-reasoning": "grok-4.20-0309-non-reasoning",
+    "grok-4-fast": "grok-4.20-0309-reasoning",
+    "grok-4-1-fast": "grok-4.20-0309-reasoning"
   },
-  "removed": [
-    {
-      "idPattern": "grok-4-fast-reasoning|grok-4-fast-non-reasoning|grok-4-1-fast-reasoning|grok-4-1-fast-non-reasoning",
-      "flags": "i"
-    }
-  ],
+  "removed": [],
   "disabled": []
 }
 `,
@@ -2088,7 +2092,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "glm-5.1": "glm-5.3",
     "glm-5": "glm-5.3-flash",
     "glm-5-turbo": "glm-5.3-flash",
-    "glm-4.7": "glm-5.3-flash"
+    "glm-4.7": "glm-5.3-flash",
+    "glm-4.6": "glm-5.3-flash",
+    "glm-4.5": "glm-5.3-flash",
+    "glm-4.5-air": "glm-5.3-flash",
+    "glm-4.6v": "glm-5.3-flash",
+    "glm-4.5v": "glm-5.3-flash"
   },
   "removed": [],
   "disabled": []
