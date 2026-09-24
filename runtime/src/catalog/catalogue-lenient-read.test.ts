@@ -105,6 +105,41 @@ describe("the lenient read of a provider file", () => {
     expect(strict(api, API).ok).toBe(false);
   });
 
+  it("drops a link it does not know, and a models endpoint whose auth it does not know, keeping the provider's rows", () => {
+    const links = fixtureModel("links-default");
+    const file = fixtureFile(links.provider);
+    const known = structuredClone(file.links) as Json;
+    Object.assign(file.links as Json, { billing: "https://console.easy-fixture-l9.example/billing" });
+    Object.assign((file.links as Json).modelsEndpoint as Json, { auth: "workload-identity", pageSize: 100 });
+
+    const read = lenient(file, links.provider);
+    expect(read.ok && read.ignored).toEqual([
+      `${links.provider}: unknown field links.billing`,
+      `${links.provider}: unknown field links.modelsEndpoint.pageSize`,
+      `${links.provider}: links.modelsEndpoint dropped, because auth "workload-identity" is not a value this runtime knows`,
+    ]);
+    const { modelsEndpoint: _endpoint, ...pages } = known;
+    expect(read.ok && read.value.links).toEqual(pages);
+    expect(read.ok && read.value.models.map((kept) => kept.id)).toEqual([links.id]);
+    expect(strict(file, links.provider).ok).toBe(false);
+  });
+
+  it("leaves out a links or account block that held only what it does not know, instead of refusing it as empty", () => {
+    const links = fixtureModel("links-default").provider;
+    const withLinks = fixtureFile(links);
+    Object.assign(withLinks, { links: { futureLink: "https://easy-fixture-l9.example/future" } });
+    const readLinks = lenient(withLinks, links);
+    expect(readLinks.ok && readLinks.ignored).toEqual([`${links}: unknown field links.futureLink`]);
+    expect(readLinks.ok && "links" in readLinks.value).toBe(false);
+
+    const plan = fixtureModel("plan-default").provider;
+    const withAccount = fixtureFile(plan);
+    Object.assign(withAccount, { account: { futureNote: "Later." } });
+    const readAccount = lenient(withAccount, plan);
+    expect(readAccount.ok && readAccount.ignored).toEqual([`${plan}: unknown field account.futureNote`]);
+    expect(readAccount.ok && "account" in readAccount.value).toBe(false);
+  });
+
   it("drops a part of an image geometry it does not know, and the block when nothing is left", () => {
     const file = fixtureFile(API);
     const target = row(file, flagship.id);

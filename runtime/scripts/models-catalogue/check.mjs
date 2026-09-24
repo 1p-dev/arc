@@ -1,7 +1,7 @@
 // The publish gate for the model catalogue. The models-publish workflow runs it
 // before signing, and it runs locally the same way:
 //
-//   node scripts/models-catalogue/check.mjs src/catalog/models [previous]
+//   node scripts/models-catalogue/check.mjs [--as-of YYYY-MM-DD] src/catalog/models [previous]
 //
 // It reads the catalogue's source directory (index.jsonc plus one <provider>.jsonc
 // per provider) through the runtime's own validator, src/catalog/catalogue-format.ts,
@@ -24,6 +24,12 @@
 // bundled module (bundled-catalogue.generated.ts, the catalogue the runtime
 // ships); that module must be what the files generate. Exits non-zero with one
 // line per problem.
+//
+// `--as-of` turns on the retirement rule: a current row whose `retiresOn` is on
+// or before that date is refused, and one retiring within 30 days is named as a
+// notice. The models-publish workflow passes today's UTC date. Without it there
+// is no date check, because the unit tests and the build run this gate too, and
+// they must not turn red on a calendar day with no change.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -32,6 +38,7 @@ import {
   checkBundledCatalogueModule,
   checkCatalogueRules,
   checkNewsHistoryKept,
+  checkRetirements,
   checkRevisionLock,
   compileRemovedPattern,
   MODEL_KINDS,
@@ -44,9 +51,24 @@ import {
   sha256Hex,
 } from "../../src/catalog/catalogue-format.ts";
 
-const [sourceDir, previousPath] = process.argv.slice(2);
-if (!sourceDir) {
-  console.error("usage: check.mjs <catalogue source dir> [previous: a published models/ dir, or models.json]");
+const USAGE =
+  "usage: check.mjs [--as-of YYYY-MM-DD] <catalogue source dir> [previous: a published models/ dir, or models.json]";
+const args = process.argv.slice(2);
+const positional = [];
+let asOf;
+for (let i = 0; i < args.length; i += 1) {
+  if (args[i] === "--as-of") {
+    asOf = args[i + 1] ?? "";
+    i += 1;
+  } else if (args[i].startsWith("--as-of=")) {
+    asOf = args[i].slice("--as-of=".length);
+  } else {
+    positional.push(args[i]);
+  }
+}
+const [sourceDir, previousPath] = positional;
+if (!sourceDir || (asOf !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(asOf))) {
+  console.error(USAGE);
   process.exit(2);
 }
 
@@ -90,6 +112,21 @@ for (const provider of index.providers) {
 if (indexRead.ok && files.size === index.providers.length) {
   for (const problem of checkCatalogueRules([...files.values()])) {
     fail(problem);
+  }
+}
+
+// The retirement rule, only on the date the caller names (see the header).
+if (asOf !== undefined) {
+  try {
+    const { problems: retired, notices } = checkRetirements(files.values(), asOf);
+    for (const problem of retired) {
+      fail(problem);
+    }
+    for (const notice of notices) {
+      console.log(`::notice::${notice}`);
+    }
+  } catch (err) {
+    fail(err.message);
   }
 }
 
