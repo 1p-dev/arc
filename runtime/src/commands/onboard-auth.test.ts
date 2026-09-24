@@ -362,29 +362,27 @@ describe("applyMinimaxApiConfig", () => {
     });
   });
 
-  it("keeps reasoning enabled for MiniMax-M2.7", () => {
-    const cfg = applyMinimaxApiConfig({}, "MiniMax-M2.7");
-    expect(cfg.models?.providers?.minimax?.models[0]?.reasoning).toBe(true);
+  it("writes the connection only: the catalogue is MiniMax's model source", () => {
+    const cfg = applyMinimaxApiConfig({});
+    expect(cfg.models?.providers?.minimax?.models).toEqual([]);
   });
 
-  it("preserves existing model params when adding alias", () => {
-    const cfg = applyMinimaxApiConfig(
-      {
-        agents: {
-          defaults: {
-            models: {
-              "minimax/MiniMax-M2.7": {
-                alias: "MiniMax",
-                params: { custom: "value" },
-              },
+  it("preserves existing model params and alias on the default row", () => {
+    const defaultRef = realCatalogue.recommended("minimax").ref;
+    const cfg = applyMinimaxApiConfig({
+      agents: {
+        defaults: {
+          models: {
+            [defaultRef]: {
+              alias: "MiniMax",
+              params: { custom: "value" },
             },
           },
         },
       },
-      "MiniMax-M2.7",
-    );
-    expect(cfg.agents?.defaults?.models?.["minimax/MiniMax-M2.7"]).toMatchObject({
-      alias: "Minimax",
+    });
+    expect(cfg.agents?.defaults?.models?.[defaultRef]).toMatchObject({
+      alias: "MiniMax",
       params: { custom: "value" },
     });
   });
@@ -400,7 +398,7 @@ describe("applyMinimaxApiConfig", () => {
     expect(cfg.models?.providers?.minimax?.api).toBe("anthropic-messages");
     expect(cfg.models?.providers?.minimax?.authHeader).toBe(true);
     expect(cfg.models?.providers?.minimax?.apiKey).toBe("old-key");
-    expect(cfg.models?.providers?.minimax?.models.map((m) => m.id)).toEqual(["old-model", "MiniMax-M2.7"]);
+    expect(cfg.models?.providers?.minimax?.models.map((m) => m.id)).toEqual(["old-model"]);
   });
 
   it("preserves other providers when adding minimax", () => {
@@ -506,8 +504,8 @@ describe("primary model defaults", () => {
   it("sets correct primary model", () => {
     const configCases = [
       {
-        getConfig: () => applyMinimaxApiConfig({}, "MiniMax-M2.5-highspeed"),
-        primaryModel: "minimax/MiniMax-M2.5-highspeed",
+        getConfig: () => applyMinimaxApiConfig({}),
+        primaryModel: realCatalogue.recommended("minimax").ref,
       },
       {
         getConfig: () => applyZaiConfig({}, { modelId: "glm-5" }),
@@ -607,8 +605,8 @@ describe("provider alias defaults", () => {
   it("adds expected alias for provider defaults", () => {
     const aliasCases = [
       {
-        applyConfig: () => applyMinimaxApiConfig({}, "MiniMax-M2.7"),
-        modelRef: "minimax/MiniMax-M2.7",
+        applyConfig: () => applyMinimaxApiConfig({}),
+        modelRef: realCatalogue.recommended("minimax").ref,
         alias: "Minimax",
       },
       {

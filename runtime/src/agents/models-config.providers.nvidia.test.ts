@@ -11,6 +11,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { curatedProviderAccount, curatedRowsForProvider } from "../catalog/curated-models.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { resolveApiKeyForProvider } from "./model-auth.js";
@@ -108,7 +109,9 @@ describe("MiniMax implicit provider (#15275)", () => {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
       expect(providers?.["minimax-portal"]).toBeDefined();
       expect(providers?.["minimax-portal"]?.authHeader).toBe(true);
-      expect(providers?.["minimax-portal"]?.models?.some((m) => m.id === "MiniMax-VL-01")).toBe(true);
+      expect(providers?.["minimax-portal"]?.models?.map((m) => m.id)).toContain(
+        realCatalogue.recommended("minimax-portal").id,
+      );
     });
   });
 });

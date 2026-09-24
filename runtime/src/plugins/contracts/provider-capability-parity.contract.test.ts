@@ -141,8 +141,6 @@ describe("isModernModelRef coverage ledger", () => {
   // Pinning the set makes a change a visible edit. openai and openai-codex are
   // absent on purpose: the agency-agent plugin owns their hook.
   const PROVIDERS_WITH_MODERN_HOOK = [
-    "minimax",
-    "minimax-portal",
     "opencode",
     "opencode-go",
     "xai",

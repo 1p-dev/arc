@@ -24,7 +24,6 @@ import {
 import { createCatalogueFastModeWrapper } from "./catalogue-fast-mode.js";
 import { createGoogleThinkingPayloadWrapper } from "./google-stream-wrappers.js";
 import { log } from "./logger.js";
-import { createMinimaxFastModeWrapper } from "./minimax-stream-wrappers.js";
 import {
   createMoonshotThinkingWrapper,
   resolveMoonshotThinkingType,
@@ -354,17 +353,14 @@ export function applyExtraParamsToAgent(
   agent.streamFn = createZaiEffortWrapper(agent.streamFn, thinkingLevel);
 
   // Fast mode: the curated row declares the mechanism (CuratedModel.fast) and
-  // the one catalogue wrapper applies it. MiniMax is not curated, so it keeps
-  // its own highspeed-id wrapper.
+  // the one catalogue wrapper applies it. MiniMax's faster tier is a row of its
+  // own, priced as such, so it declares none.
   const fastMode = normalizeFastMode(
     (effectiveExtraParams?.fastMode ?? effectiveExtraParams?.fast_mode) as string | boolean | null | undefined,
   );
   if (fastMode) {
     log.debug(`applying catalogue fast mode for ${provider}/${modelId}`);
     agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true);
-  }
-  if (typeof fastMode === "boolean") {
-    agent.streamFn = createMinimaxFastModeWrapper(agent.streamFn, fastMode);
   }
 
   const openAIServiceTier = resolveOpenAIServiceTier(effectiveExtraParams);

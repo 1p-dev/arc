@@ -450,10 +450,7 @@ describe("provider discovery contract", () => {
         api: "anthropic-messages",
         authHeader: true,
         apiKey: "minimax-key",
-        models: expect.arrayContaining([
-          expect.objectContaining({ id: "MiniMax-M2.7" }),
-          expect.objectContaining({ id: "MiniMax-VL-01" }),
-        ]),
+        models: curatedRowsForProvider("minimax").map((row) => expect.objectContaining({ id: row.id })),
       },
     });
   });
@@ -492,7 +489,7 @@ describe("provider discovery contract", () => {
         api: "anthropic-messages",
         authHeader: true,
         apiKey: "minimax-oauth",
-        models: expect.arrayContaining([expect.objectContaining({ id: "MiniMax-M2.7" })]),
+        models: curatedRowsForProvider("minimax-portal").map((row) => expect.objectContaining({ id: row.id })),
       },
     });
   });

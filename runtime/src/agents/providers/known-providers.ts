@@ -224,6 +224,63 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       ],
     },
   },
+  // MiniMax, pay as you go on the global platform: a pay-as-you-go API key on
+  // the recommended Anthropic-compatible endpoint, billed per token. The Token
+  // Plan below takes a different key ("cannot" be used here). The China
+  // platform prices in CNY, so it waits for the catalogue's currency field.
+  // Key help: https://platform.minimax.io/docs/api-reference/text-chat-anthropic
+  // ("View it in Account Management > API Keys").
+  minimax: {
+    id: "minimax",
+    displayName: "MiniMax API",
+    type: "anthropic_compat",
+    api: "anthropic-messages",
+    baseUrl: "https://api.minimax.io/anthropic",
+    curated: true,
+    envVars: ["MINIMAX_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed per token by MiniMax",
+      keyPlaceholder: "MiniMax API key",
+      keyHelp: {
+        url: "https://platform.minimax.io/user-center/basic-information/interface-key",
+        linkText: "Open your MiniMax API keys",
+        hint: "Token Plan Subscription Keys (sk-cp-...) will not work here. A Token Plan key connected here before should be reconnected under MiniMax Token Plan.",
+      },
+      docsUrl: "https://platform.minimax.io/docs/guides/pricing-paygo",
+    },
+  },
+  // MiniMax Token Plan: a Subscription Key (`sk-cp-`) on the same hosts,
+  // billed from the plan and, past its quota, from purchased Credits (the
+  // catalogue's billing note). MiniMax's browser sign-in reaches the same
+  // provider through the plugin's own flow. Key help:
+  // https://platform.minimax.io/docs/token-plan/quickstart ("Visit Billing >
+  // Token Plan to view your Subscription Key"); hosts:
+  // https://platform.minimax.io/docs/token-plan/claude-code.
+  "minimax-portal": {
+    id: "minimax-portal",
+    displayName: "MiniMax Token Plan",
+    type: "anthropic_compat",
+    api: "anthropic-messages",
+    baseUrl: "https://api.minimax.io/anthropic",
+    curated: true,
+    envVars: ["MINIMAX_CODE_PLAN_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Subscription, uses your MiniMax Token Plan quota",
+      keyPlaceholder: "sk-cp-...",
+      keyHelp: {
+        url: "https://platform.minimax.io/user-center/payment/token-plan",
+        linkText: "Open your Token Plan",
+        hint: "Use the Subscription Key shown there. Pay-as-you-go API keys will not work here.",
+      },
+      docsUrl: "https://platform.minimax.io/docs/guides/pricing-token-plan",
+      endpoints: [
+        { label: "Global", baseUrl: "https://api.minimax.io/anthropic" },
+        { label: "China", baseUrl: "https://api.minimax.cn/anthropic" },
+      ],
+    },
+  },
   // Mistral (La Plateforme), per-token. curated:true: its models are the
   // catalogue's mistral rows (catalog/models/mistral.jsonc), registered by the
   // generic curated gate, so no /models scan runs.

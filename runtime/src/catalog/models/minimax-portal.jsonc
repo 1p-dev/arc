@@ -1,0 +1,86 @@
+// MiniMax Token Plan (subscription). The same MiniMax models as the `minimax` pay-as-you-go provider, billed from a
+// monthly Token Plan, so every row costs 0. The plan connects with a Subscription Key (`sk-cp-...`) or MiniMax's
+// browser sign-in. The key "Is used for Token Plan subscriptions and purchased Credits" and pay-as-you-go keys "cannot"
+// stand in for it (https://platform.minimax.io/docs/token-plan/faq). The sign-in is filed under the Token Plan
+// (https://platform.minimax.io/docs/token-plan/openclaw); that it draws the plan's quota is implied there, not stated.
+//
+// Hosts: the plan uses the same Anthropic-compatible base URLs as pay as you go, global https://api.minimax.io/anthropic
+// and China https://api.minimax.cn/anthropic (https://platform.minimax.io/docs/token-plan/claude-code).
+//
+// Plan (https://platform.minimax.io/docs/guides/pricing-token-plan): Plus $22, Max $55 and Ultra $132 a month (China
+// ¥49 / ¥119 / ¥469), each with a 5-hour and a weekly window. It covers "the full MiniMax lineup (M3 / M2.7 / image /
+// speech)"; whether it covers the highspeed variants is not stated, so they are not rows here. Past the quota:
+// "Credits cover the same resources as Token Plan. When both Token Plan quota and Credits can cover usage, Token Plan
+// quota is used first; Credits cover eligible overflow", and "Usage paid with Credits deducts the equivalent Credits
+// amount at the resource's pay-as-you-go list price" (the same page). So the rows cost 0 only while quota remains,
+// which the account note says (operator ruling 2, 2026-09-24).
+//
+// Row facts (windows, input, tokeniser, thinking) are the same models' facts, with their evidence in minimax.jsonc.
+{
+  "provider": "minimax-portal",
+  "account": {
+    "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price.",
+  },
+  "models": [
+    {
+      "id": "MiniMax-M3",
+      "name": "MiniMax M3 (Token Plan)",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "minimax",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "adaptive"],
+        "binary": true,
+        "native": "off",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinking is on or off; MiniMax has no effort levels.",
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "MiniMax's multimodal flagship on your Token Plan",
+      "description": "MiniMax M3 on the MiniMax Token Plan: MiniMax's frontier multimodal coding model with a 1M-token context, billed from the plan's quota, and past it from purchased Credits at the list price.",
+    },
+    {
+      "id": "MiniMax-M2.7",
+      "name": "MiniMax M2.7 (Token Plan)",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 204800,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "minimax",
+      "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off.",
+      },
+      "releasedAt": "2026-03-18",
+      "tokenUsage": "average",
+      "tagline": "MiniMax's text-only coding model on your Token Plan",
+      "description": "MiniMax M2.7 on the MiniMax Token Plan: MiniMax's text-only agentic model with a 204.8K-token context and always-on thinking, billed from the plan's quota.",
+    },
+  ],
+  "superseded": {
+    // The legacy ids move as on the pay-as-you-go provider (minimax.jsonc, {f3e} ruling X3). The plan's price is level,
+    // so the legacy highspeed ids, which are not rows here, move to M2.7 at the plan's speed. MiniMax-M2.7-highspeed
+    // needs no entry: it already resolves to the M2.7 row by prefix, the same model.
+    "MiniMax-M2.5": "MiniMax-M3",
+    "MiniMax-M2.1": "MiniMax-M3",
+    "MiniMax-M2": "MiniMax-M3",
+    "MiniMax-M2.5-highspeed": "MiniMax-M2.7",
+    "MiniMax-M2.1-highspeed": "MiniMax-M2.7",
+  },
+  "removed": [],
+  "disabled": [],
+}

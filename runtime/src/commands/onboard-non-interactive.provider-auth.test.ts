@@ -7,7 +7,6 @@ import type { EasyConfig } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import {
   MINIMAX_API_BASE_URL,
-  MINIMAX_CN_API_BASE_URL,
   ZAI_CODING_CN_BASE_URL,
   ZAI_CODING_GLOBAL_BASE_URL,
   ZAI_GLOBAL_BASE_URL,
@@ -297,7 +296,7 @@ describe("onboard (non-interactive): provider auth", () => {
       expect(cfg.auth?.profiles?.["minimax:global"]?.provider).toBe("minimax");
       expect(cfg.auth?.profiles?.["minimax:global"]?.mode).toBe("api_key");
       expect(cfg.models?.providers?.minimax?.baseUrl).toBe(MINIMAX_API_BASE_URL);
-      expect(cfg.agents?.defaults?.model?.primary).toBe("minimax/MiniMax-M2.7");
+      expect(cfg.agents?.defaults?.model?.primary).toBe(realCatalogue.recommended("minimax").ref);
       await expectApiKeyProfile({
         profileId: "minimax:global",
         provider: "minimax",
@@ -306,21 +305,22 @@ describe("onboard (non-interactive): provider auth", () => {
     });
   });
 
-  it("supports MiniMax CN API endpoint auth choice", async () => {
-    await withOnboardEnv("easy-onboard-minimax-cn-", async (env) => {
+  // The CN pay-as-you-go endpoint waits for CNY prices; a China account connects the Token Plan instead.
+  it("stores a MiniMax Token Plan key under the Token Plan provider", async () => {
+    await withOnboardEnv("easy-onboard-minimax-token-plan-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
-        authChoice: "minimax-cn-api",
-        minimaxApiKey: "sk-minimax-test", // pragma: allowlist secret
+        authChoice: "minimax-token-plan-key",
+        minimaxTokenPlanKey: "sk-cp-minimax-test", // pragma: allowlist secret
       });
 
-      expect(cfg.auth?.profiles?.["minimax:cn"]?.provider).toBe("minimax");
-      expect(cfg.auth?.profiles?.["minimax:cn"]?.mode).toBe("api_key");
-      expect(cfg.models?.providers?.minimax?.baseUrl).toBe(MINIMAX_CN_API_BASE_URL);
-      expect(cfg.agents?.defaults?.model?.primary).toBe("minimax/MiniMax-M2.7");
+      expect(cfg.auth?.profiles?.["minimax-portal:default"]?.provider).toBe("minimax-portal");
+      expect(cfg.auth?.profiles?.["minimax-portal:default"]?.mode).toBe("api_key");
+      expect(cfg.models?.providers?.["minimax-portal"]?.baseUrl).toBe(MINIMAX_API_BASE_URL);
+      expect(cfg.agents?.defaults?.model?.primary).toBe(realCatalogue.recommended("minimax-portal").ref);
       await expectApiKeyProfile({
-        profileId: "minimax:cn",
-        provider: "minimax",
-        key: "sk-minimax-test",
+        profileId: "minimax-portal:default",
+        provider: "minimax-portal",
+        key: "sk-cp-minimax-test",
       });
     });
   });

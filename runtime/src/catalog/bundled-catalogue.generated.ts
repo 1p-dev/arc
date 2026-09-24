@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 118,
+  "revision": 119,
   "news": null,
   "newsHistory": [
     {
@@ -148,6 +148,16 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "vercel-ai-gateway",
       "sha256": "49e834776377d311eb1a2f6a7a913e0e2a0e872969ab4c4d6e3cea7fc53da8c5",
       "url": "vercel-ai-gateway.49e834776377d311.json"
+    },
+    {
+      "id": "minimax",
+      "sha256": "fb6787518b269d2b13bd5cafc1f8b3aeef0d02f1ee10fd5fd1ea755307087ff0",
+      "url": "minimax.fb6787518b269d2b.json"
+    },
+    {
+      "id": "minimax-portal",
+      "sha256": "dd510e7b139a174260574d3dbfe7dac0dbf7e1df5ecc306ed12ac8593fd5a14f",
+      "url": "minimax-portal.dd510e7b139a1742.json"
     }
   ]
 }
@@ -6315,6 +6325,224 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "google/gemini-3.7-flash": "google/gemini-3.8-flash",
     "google/gemini-3.6-flash": "google/gemini-3.8-flash",
     "google/gemini-3.5-flash": "google/gemini-3.8-flash"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  minimax: `{
+  "provider": "minimax",
+  "models": [
+    {
+      "id": "MiniMax-M3",
+      "name": "MiniMax M3",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.06,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "minimax",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "adaptive"
+        ],
+        "binary": true,
+        "native": "off",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinking is on or off; MiniMax has no effort levels."
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "MiniMax's multimodal coding flagship, 1M context",
+      "description": "MiniMax M3 (1 Jun 2026): MiniMax's frontier multimodal coding model, with a 1M-token context and text, image and video input, built for agent reasoning, tool use and long-context work. Thinking is off by default and switched on per request. $0.30 in and $1.20 out per 1M tokens up to 512K input, and twice that beyond."
+    },
+    {
+      "id": "MiniMax-M2.7",
+      "name": "MiniMax M2.7",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 204800,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.06,
+        "cacheWrite": 0.375
+      },
+      "tokenizerFamily": "minimax",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
+      },
+      "releasedAt": "2026-03-18",
+      "tokenUsage": "average",
+      "tagline": "MiniMax's text-only agentic coding model",
+      "description": "MiniMax M2.7 (18 Mar 2026): MiniMax's text-only agentic model for real-world engineering and office work, with a 204.8K-token context and always-on thinking."
+    },
+    {
+      "id": "MiniMax-M2.7-highspeed",
+      "name": "MiniMax M2.7 Highspeed",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 204800,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.6,
+        "output": 2.4,
+        "cacheRead": 0.06,
+        "cacheWrite": 0.375
+      },
+      "tokenizerFamily": "minimax",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
+      },
+      "releasedAt": "2026-03-18",
+      "tokenUsage": "high",
+      "tagline": "M2.7 served faster, at twice the price",
+      "description": "MiniMax M2.7 Highspeed (18 Mar 2026): the same M2.7 model on a faster serving tier, about 100 tokens a second against 60, at twice the per-token price. Pick it when latency matters more than cost."
+    }
+  ],
+  "superseded": {
+    "MiniMax-M2.5": "MiniMax-M3",
+    "MiniMax-M2.1": "MiniMax-M3",
+    "MiniMax-M2": "MiniMax-M3",
+    "MiniMax-M2.5-highspeed": "MiniMax-M2.7-highspeed",
+    "MiniMax-M2.1-highspeed": "MiniMax-M2.7-highspeed"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "minimax-portal": `{
+  "provider": "minimax-portal",
+  "account": {
+    "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price."
+  },
+  "models": [
+    {
+      "id": "MiniMax-M3",
+      "name": "MiniMax M3 (Token Plan)",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "minimax",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "adaptive"
+        ],
+        "binary": true,
+        "native": "off",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinking is on or off; MiniMax has no effort levels."
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "MiniMax's multimodal flagship on your Token Plan",
+      "description": "MiniMax M3 on the MiniMax Token Plan: MiniMax's frontier multimodal coding model with a 1M-token context, billed from the plan's quota, and past it from purchased Credits at the list price."
+    },
+    {
+      "id": "MiniMax-M2.7",
+      "name": "MiniMax M2.7 (Token Plan)",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 204800,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "minimax",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
+      },
+      "releasedAt": "2026-03-18",
+      "tokenUsage": "average",
+      "tagline": "MiniMax's text-only coding model on your Token Plan",
+      "description": "MiniMax M2.7 on the MiniMax Token Plan: MiniMax's text-only agentic model with a 204.8K-token context and always-on thinking, billed from the plan's quota."
+    }
+  ],
+  "superseded": {
+    "MiniMax-M2.5": "MiniMax-M3",
+    "MiniMax-M2.1": "MiniMax-M3",
+    "MiniMax-M2": "MiniMax-M3",
+    "MiniMax-M2.5-highspeed": "MiniMax-M2.7",
+    "MiniMax-M2.1-highspeed": "MiniMax-M2.7"
   },
   "removed": [],
   "disabled": []

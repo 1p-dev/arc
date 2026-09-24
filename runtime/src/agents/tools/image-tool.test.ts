@@ -529,7 +529,8 @@ describe("image tool implicit imageModel config", () => {
         },
       };
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation("minimax/MiniMax-VL-01", ["anthropic", "openai"]),
+        // MiniMax is itself a curated image provider now, so its own image row joins the chain.
+        createDefaultImageFallbackExpectation("minimax/MiniMax-VL-01", ["anthropic", "openai", "minimax"]),
       );
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
@@ -563,7 +564,12 @@ describe("image tool implicit imageModel config", () => {
         },
       };
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation("minimax-portal/MiniMax-VL-01", ["anthropic", "openai"]),
+        // The Token Plan is itself a curated image provider now, so its own image row joins the chain.
+        createDefaultImageFallbackExpectation("minimax-portal/MiniMax-VL-01", [
+          "anthropic",
+          "openai",
+          "minimax-portal",
+        ]),
       );
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });

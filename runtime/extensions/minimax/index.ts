@@ -11,33 +11,33 @@ import {
   listProfilesForProvider,
 } from "easy/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "easy/plugin-sdk/provider-auth";
-import { isMiniMaxModernModelId, MINIMAX_DEFAULT_MODEL_ID } from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
 import { fetchMinimaxUsage } from "easy/plugin-sdk/provider-usage";
 import {
   minimaxMediaUnderstandingProvider,
   minimaxPortalMediaUnderstandingProvider,
 } from "./media-understanding-provider.js";
 import type { MiniMaxRegion } from "./oauth.js";
-import { applyMinimaxApiConfig, applyMinimaxApiConfigCn } from "./onboard.js";
-import { buildMinimaxPortalProvider, buildMinimaxProvider } from "./provider-catalog.js";
+import { applyMinimaxApiConfig, applyMinimaxTokenPlanConfig } from "./onboard.js";
+import {
+  applyMinimaxThinkingCompat,
+  buildMinimaxPortalProvider,
+  buildMinimaxProvider,
+  createMinimaxThinkingPayloadWrapper,
+  MINIMAX_BASE_URL,
+  MINIMAX_PORTAL_PROVIDER_ID,
+  MINIMAX_PROVIDER_ID,
+} from "./provider-catalog.js";
 
-const API_PROVIDER_ID = "minimax";
-const PORTAL_PROVIDER_ID = "minimax-portal";
+const API_PROVIDER_ID = MINIMAX_PROVIDER_ID;
+const PORTAL_PROVIDER_ID = MINIMAX_PORTAL_PROVIDER_ID;
 const PROVIDER_LABEL = "MiniMax";
-const DEFAULT_MODEL = MINIMAX_DEFAULT_MODEL_ID;
+// The OAuth sign-in's China host; a sign-in's own resource URL wins over it.
 const DEFAULT_BASE_URL_CN = "https://api.minimaxi.com/anthropic";
-const DEFAULT_BASE_URL_GLOBAL = "https://api.minimax.io/anthropic";
+const DEFAULT_BASE_URL_GLOBAL = MINIMAX_BASE_URL;
 
 function getDefaultBaseUrl(region: MiniMaxRegion): string {
   return region === "cn" ? DEFAULT_BASE_URL_CN : DEFAULT_BASE_URL_GLOBAL;
-}
-
-function apiModelRef(modelId: string): string {
-  return `${API_PROVIDER_ID}/${modelId}`;
-}
-
-function portalModelRef(modelId: string): string {
-  return `${PORTAL_PROVIDER_ID}/${modelId}`;
 }
 
 function buildPortalProviderCatalog(params: { baseUrl: string; apiKey: string }) {
@@ -107,40 +107,21 @@ function createOAuthHandler(region: MiniMaxRegion) {
 
       const baseUrl = result.resourceUrl || defaultBaseUrl;
 
+      const defaultModel = curatedDefaultModelRef(PORTAL_PROVIDER_ID);
       return buildOauthProviderAuthResult({
         providerId: PORTAL_PROVIDER_ID,
-        defaultModel: portalModelRef(DEFAULT_MODEL),
+        ...(defaultModel ? { defaultModel } : {}),
         access: result.access,
         refresh: result.refresh,
         expires: result.expires,
+        // The connection only: the Token Plan's models are the curated
+        // catalogue's minimax-portal rows.
         configPatch: {
           models: {
             providers: {
               [PORTAL_PROVIDER_ID]: {
                 baseUrl,
                 models: [],
-              },
-            },
-          },
-          agents: {
-            defaults: {
-              models: {
-                [portalModelRef("MiniMax-M2")]: { alias: "minimax-m2" },
-                [portalModelRef("MiniMax-M2.1")]: { alias: "minimax-m2.1" },
-                [portalModelRef("MiniMax-M2.1-highspeed")]: {
-                  alias: "minimax-m2.1-highspeed",
-                },
-                [portalModelRef("MiniMax-M2.7")]: { alias: "minimax-m2.7" },
-                [portalModelRef("MiniMax-M2.7-highspeed")]: {
-                  alias: "minimax-m2.7-highspeed",
-                },
-                [portalModelRef("MiniMax-M2.5")]: { alias: "minimax-m2.5" },
-                [portalModelRef("MiniMax-M2.5-highspeed")]: {
-                  alias: "minimax-m2.5-highspeed",
-                },
-                [portalModelRef("MiniMax-M2.5-Lightning")]: {
-                  alias: "minimax-m2.5-lightning",
-                },
               },
             },
           },
@@ -166,11 +147,13 @@ function createOAuthHandler(region: MiniMaxRegion) {
 export default definePluginEntry({
   id: API_PROVIDER_ID,
   name: "MiniMax",
-  description: "Bundled MiniMax API-key and OAuth provider plugin",
+  description: "Bundled MiniMax provider plugin: pay as you go, and the Token Plan (Subscription Key or sign-in)",
   register(api) {
+    // Pay as you go on MiniMax's global platform, billed per token. The China
+    // platform prices in CNY, so it waits for the catalogue's currency field.
     api.registerProvider({
       id: API_PROVIDER_ID,
-      label: PROVIDER_LABEL,
+      label: "MiniMax API",
       docsPath: "/providers/minimax",
       envVars: ["MINIMAX_API_KEY"],
       auth: [
@@ -178,48 +161,24 @@ export default definePluginEntry({
           providerId: API_PROVIDER_ID,
           methodId: "api-global",
           label: "MiniMax API key (Global)",
-          hint: "Global endpoint - api.minimax.io",
+          hint: "Pay as you go - api.minimax.io",
           optionKey: "minimaxApiKey",
           flagName: "--minimax-api-key",
           envVar: "MINIMAX_API_KEY",
           promptMessage:
-            "Enter MiniMax API key (sk-api- or sk-cp-)\nhttps://platform.minimax.io/user-center/basic-information/interface-key",
+            "Enter MiniMax API key (pay as you go)\nhttps://platform.minimax.io/user-center/basic-information/interface-key",
           profileId: "minimax:global",
           allowProfile: false,
-          defaultModel: apiModelRef(DEFAULT_MODEL),
+          defaultModel: () => curatedDefaultModelRef(API_PROVIDER_ID),
           expectedProviders: ["minimax"],
           applyConfig: (cfg) => applyMinimaxApiConfig(cfg),
           wizard: {
             choiceId: "minimax-global-api",
             choiceLabel: "MiniMax API key (Global)",
-            choiceHint: "Global endpoint - api.minimax.io",
+            choiceHint: "Pay as you go - api.minimax.io",
             groupId: "minimax",
             groupLabel: "MiniMax",
-            groupHint: "M2.7 (recommended)",
-          },
-        }),
-        createProviderApiKeyAuthMethod({
-          providerId: API_PROVIDER_ID,
-          methodId: "api-cn",
-          label: "MiniMax API key (CN)",
-          hint: "CN endpoint - api.minimaxi.com",
-          optionKey: "minimaxApiKey",
-          flagName: "--minimax-api-key",
-          envVar: "MINIMAX_API_KEY",
-          promptMessage:
-            "Enter MiniMax CN API key (sk-api- or sk-cp-)\nhttps://platform.minimaxi.com/user-center/basic-information/interface-key",
-          profileId: "minimax:cn",
-          allowProfile: false,
-          defaultModel: apiModelRef(DEFAULT_MODEL),
-          expectedProviders: ["minimax", "minimax-cn"],
-          applyConfig: (cfg) => applyMinimaxApiConfigCn(cfg),
-          wizard: {
-            choiceId: "minimax-cn-api",
-            choiceLabel: "MiniMax API key (CN)",
-            choiceHint: "CN endpoint - api.minimaxi.com",
-            groupId: "minimax",
-            groupLabel: "MiniMax",
-            groupHint: "M2.7 (recommended)",
+            groupHint: "Pay as you go or Token Plan",
           },
         }),
       ],
@@ -227,25 +186,50 @@ export default definePluginEntry({
         order: "simple",
         run: async (ctx) => resolveApiCatalog(ctx),
       },
+      normalizeResolvedModel: ({ model }) => applyMinimaxThinkingCompat(model),
+      wrapStreamFn: (ctx) => (ctx.streamFn ? createMinimaxThinkingPayloadWrapper(ctx.streamFn) : undefined),
       resolveUsageAuth: async (ctx) => {
         const apiKey = ctx.resolveApiKeyFromConfigAndStore({
           envDirect: [ctx.env.MINIMAX_CODE_PLAN_KEY, ctx.env.MINIMAX_API_KEY],
         });
         return apiKey ? { token: apiKey } : null;
       },
-      isModernModelRef: ({ modelId }) => isMiniMaxModernModelId(modelId),
       fetchUsageSnapshot: async (ctx) => await fetchMinimaxUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
     });
 
+    // The Token Plan: a Subscription Key (sk-cp-...) or MiniMax's browser
+    // sign-in, billed from the plan's quota.
     api.registerProvider({
       id: PORTAL_PROVIDER_ID,
-      label: PROVIDER_LABEL,
+      label: "MiniMax Token Plan",
       docsPath: "/providers/minimax",
-      envVars: ["MINIMAX_OAUTH_TOKEN", "MINIMAX_API_KEY"],
+      envVars: ["MINIMAX_OAUTH_TOKEN", "MINIMAX_CODE_PLAN_KEY"],
       catalog: {
         run: async (ctx) => resolvePortalCatalog(ctx),
       },
       auth: [
+        createProviderApiKeyAuthMethod({
+          providerId: PORTAL_PROVIDER_ID,
+          methodId: "token-plan-key",
+          label: "MiniMax Token Plan key (Global)",
+          hint: "Subscription Key (sk-cp-...) - api.minimax.io",
+          optionKey: "minimaxTokenPlanKey",
+          flagName: "--minimax-token-plan-key",
+          envVar: "MINIMAX_CODE_PLAN_KEY",
+          promptMessage: "Enter MiniMax Token Plan Subscription Key (sk-cp-...)",
+          defaultModel: () => curatedDefaultModelRef(PORTAL_PROVIDER_ID),
+          expectedProviders: [PORTAL_PROVIDER_ID],
+          applyConfig: (cfg) => applyMinimaxTokenPlanConfig(cfg, "global"),
+          wizard: {
+            choiceId: "minimax-token-plan-key",
+            choiceLabel: "MiniMax Token Plan key (Global)",
+            choiceHint: "Subscription Key (sk-cp-...) - api.minimax.io",
+            methodId: "token-plan-key",
+            groupId: "minimax",
+            groupLabel: "MiniMax",
+            groupHint: "Pay as you go or Token Plan",
+          },
+        }),
         {
           id: "oauth",
           label: "MiniMax OAuth (Global)",
@@ -257,7 +241,7 @@ export default definePluginEntry({
             choiceHint: "Global endpoint - api.minimax.io",
             groupId: "minimax",
             groupLabel: "MiniMax",
-            groupHint: "M2.7 (recommended)",
+            groupHint: "Pay as you go or Token Plan",
           },
           run: createOAuthHandler("global"),
         },
@@ -272,12 +256,13 @@ export default definePluginEntry({
             choiceHint: "CN endpoint - api.minimaxi.com",
             groupId: "minimax",
             groupLabel: "MiniMax",
-            groupHint: "M2.7 (recommended)",
+            groupHint: "Pay as you go or Token Plan",
           },
           run: createOAuthHandler("cn"),
         },
       ],
-      isModernModelRef: ({ modelId }) => isMiniMaxModernModelId(modelId),
+      normalizeResolvedModel: ({ model }) => applyMinimaxThinkingCompat(model),
+      wrapStreamFn: (ctx) => (ctx.streamFn ? createMinimaxThinkingPayloadWrapper(ctx.streamFn) : undefined),
     });
     api.registerMediaUnderstandingProvider(minimaxMediaUnderstandingProvider);
     api.registerMediaUnderstandingProvider(minimaxPortalMediaUnderstandingProvider);

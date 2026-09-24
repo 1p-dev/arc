@@ -30,11 +30,7 @@ import { resolveAgentDir } from "../agents/agent-scope.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SecretRef } from "../config/types.secrets.js";
-import {
-  MINIMAX_CN_API_BASE_URL,
-  ZAI_CODING_CN_BASE_URL,
-  ZAI_CODING_GLOBAL_BASE_URL,
-} from "../plugins/provider-model-definitions.js";
+import { ZAI_CODING_CN_BASE_URL, ZAI_CODING_GLOBAL_BASE_URL } from "../plugins/provider-model-definitions.js";
 import type { ProviderPlugin } from "../plugins/types.js";
 import { resolveSecretRefString } from "../secrets/resolve.js";
 import { registerProviderPlugins } from "../test-utils/plugin-registration.js";
@@ -393,7 +389,7 @@ describe("applyAuthChoice", () => {
 
   it("prompts and writes provider API key for common providers", async () => {
     const scenarios: Array<{
-      authChoice: "minimax-global-api" | "minimax-cn-api" | "synthetic-api-key" | "huggingface-api-key";
+      authChoice: "minimax-global-api" | "minimax-token-plan-key" | "synthetic-api-key" | "huggingface-api-key";
       promptContains: string;
       profileId: string;
       provider: string;
@@ -409,12 +405,11 @@ describe("applyAuthChoice", () => {
         token: "sk-minimax-test",
       },
       {
-        authChoice: "minimax-cn-api" as const,
-        promptContains: "Enter MiniMax CN API key",
-        profileId: "minimax:cn",
-        provider: "minimax",
-        token: "sk-minimax-test",
-        expectedBaseUrl: MINIMAX_CN_API_BASE_URL,
+        authChoice: "minimax-token-plan-key" as const,
+        promptContains: "Enter MiniMax Token Plan Subscription Key",
+        profileId: "minimax-portal:default",
+        provider: "minimax-portal",
+        token: "sk-cp-minimax-test",
       },
       {
         authChoice: "synthetic-api-key" as const,

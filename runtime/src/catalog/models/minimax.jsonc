@@ -1,0 +1,131 @@
+// MiniMax (pay as you go). MiniMax's global API platform on its recommended Anthropic-compatible endpoint,
+// https://api.minimax.io/anthropic, with a pay-as-you-go API key, at the USD list price. The Token Plan subscription
+// is a separate provider (`minimax-portal`, minimax-portal.jsonc): its Subscription Key "cannot" be used as a
+// pay-as-you-go key, and the other way round (https://platform.minimax.io/docs/token-plan/faq). The China platform
+// (api.minimax.cn) prices in CNY, so it is not an endpoint of this provider until the catalogue can carry CNY prices.
+//
+// Protocol: "`base_url` (Anthropic-compatible, recommended) | `https://api.minimax.io/anthropic`"
+// (https://platform.minimax.io/docs/guides/text-generation). The extension sends thinking in the endpoint's own
+// enum: "Set `thinking: {"type": "adaptive"}` to explicitly enable thinking. For MiniMax-M3, `adaptive` is equivalent
+// to thinking on", and "Thinking cannot be disabled for M2.x models"
+// (https://platform.minimax.io/docs/api-reference/text-anthropic-api). Thinking blocks are passed back unchanged on
+// tool rounds, as that page requires.
+//
+// Pricing, per 1M tokens (https://platform.minimax.io/docs/guides/pricing-paygo, read 2026-09-24). M3's rows carry the
+// badge "Permanent 50% off", with $0.60 / $2.40 / $0.12 struck through, so the permanent price is the durable rate
+// ({f3e} ruling X1, 2026-09-24). The same page read "7-day 50% off" in the Wayback copy of 2026-06-01 and "Permanent
+// 50% off" from 2026-06-10.
+//
+// Output caps: MiniMax says "For MiniMax-M3 the recommended value is 131072 (128K) and the maximum is 524288 (512K); for
+// other models the recommended value is 65536 (64K) and the maximum is 204800 (200K)"
+// (https://platform.minimax.io/docs/api-reference/text-chat-anthropic). The runtime sends a row's cap on every request,
+// so each row carries 131,072: M3's recommended value, and within both of MiniMax's figures for M2.x (its maximum,
+// and the 128k its legacy M2 row gives) ({f3e} ruling X2).
+//
+// Tokeniser: MiniMax's M3 and M2.x tokenizer.json files differ only in special tokens; the BPE vocabulary (200,000)
+// and merges (199,744) are byte-equal, and M2.7, M2.5, M2.1 and M2 share one identical file
+// (https://huggingface.co/MiniMaxAI, read 2026-09-24). Plain text tokenises the same, so every row is "minimax".
+{
+  "provider": "minimax",
+  "models": [
+    // https://platform.minimax.io/docs/api-reference/text-anthropic-api: "MiniMax-M3 | 1,000,000"; "`MiniMax-M3` supports
+    // text, image, video, tool use, tool result, and thinking blocks"; "Thinking is off by default for MiniMax-M3 and can
+    // be enabled with `adaptive`". Released 2026-06-01 (https://platform.minimax.io/docs/release-notes/models).
+    // Price, <=512k input: $0.30 input, $1.20 output, $0.06 cache read; above 512k input $0.60 / $2.40 / $0.12. Cache
+    // writes cost nothing: passive caching has "No additional charge for cache writes", and explicit cache_control
+    // covers only the M2.x series (https://platform.minimax.io/docs/api-reference/text-prompt-caching).
+    {
+      "id": "MiniMax-M3",
+      "name": "MiniMax M3",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 131072,
+      "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.06, "cacheWrite": 0 },
+      "tokenizerFamily": "minimax",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "adaptive"],
+        "binary": true,
+        "native": "off",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinking is on or off; MiniMax has no effort levels.",
+      },
+      "releasedAt": "2026-06-01",
+      "tokenUsage": "average",
+      "tagline": "MiniMax's multimodal coding flagship, 1M context",
+      "description": "MiniMax M3 (1 Jun 2026): MiniMax's frontier multimodal coding model, with a 1M-token context and text, image and video input, built for agent reasoning, tool use and long-context work. Thinking is off by default and switched on per request. $0.30 in and $1.20 out per 1M tokens up to 512K input, and twice that beyond.",
+    },
+    // https://platform.minimax.io/docs/api-reference/text-anthropic-api: "MiniMax-M2.7 | 204,800", "(output speed
+    // approximately 60 tps)"; the M2.x series takes "text and tool-call content blocks only". Released 2026-03-18
+    // (release notes). Price: $0.3 input, $1.2 output, $0.06 cache read, $0.375 cache write (pricing-paygo).
+    {
+      "id": "MiniMax-M2.7",
+      "name": "MiniMax M2.7",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 204800,
+      "maxTokens": 131072,
+      "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.06, "cacheWrite": 0.375 },
+      "tokenizerFamily": "minimax",
+      "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off.",
+      },
+      "releasedAt": "2026-03-18",
+      "tokenUsage": "average",
+      "tagline": "MiniMax's text-only agentic coding model",
+      "description": "MiniMax M2.7 (18 Mar 2026): MiniMax's text-only agentic model for real-world engineering and office work, with a 204.8K-token context and always-on thinking.",
+    },
+    // https://platform.minimax.io/docs/guides/models-intro: "Same performance as M2.7 • Significantly faster inference";
+    // text-anthropic-api: "(output speed approximately 100 tps)". Price: $0.6 input, $2.4 output, $0.06 cache read, $0.375
+    // cache write (pricing-paygo). Its own row rather than a fast mode on M2.7: a model-id swap would bill it at M2.7's
+    // rate, half its price. Same model as M2.7, so it stays out of the coding route.
+    {
+      "id": "MiniMax-M2.7-highspeed",
+      "name": "MiniMax M2.7 Highspeed",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 204800,
+      "maxTokens": 131072,
+      "cost": { "input": 0.6, "output": 2.4, "cacheRead": 0.06, "cacheWrite": 0.375 },
+      "tokenizerFamily": "minimax",
+      "capabilities": { "agentic": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; MiniMax M2.x cannot turn thinking off.",
+      },
+      "releasedAt": "2026-03-18",
+      "tokenUsage": "high",
+      "tagline": "M2.7 served faster, at twice the price",
+      "description": "MiniMax M2.7 Highspeed (18 Mar 2026): the same M2.7 model on a faster serving tier, about 100 tokens a second against 60, at twice the per-token price. Pick it when latency matters more than cost.",
+    },
+  ],
+  "superseded": {
+    // MiniMax files M2.5, M2.1 and M2 under "Legacy Models" (pricing-paygo), still served, with no deprecation date. They
+    // cost $0.3 input and $1.2 output, the same as M3, but their cache read is $0.03 against M3's $0.06. M3 beats them
+    // on everything else: a 1M context against 204,800, and image and video input. So they move to M3, with that
+    // cache-read step ({f3e} ruling X3, 2026-09-24).
+    "MiniMax-M2.5": "MiniMax-M3",
+    "MiniMax-M2.1": "MiniMax-M3",
+    "MiniMax-M2": "MiniMax-M3",
+    // Their highspeed variants ($0.6 / $2.4 / $0.03 cache read) move to M2.7 Highspeed ($0.6 / $2.4 / $0.06), the
+    // current same-tier model: same input and output price, and the same "Significantly faster inference".
+    "MiniMax-M2.5-highspeed": "MiniMax-M2.7-highspeed",
+    "MiniMax-M2.1-highspeed": "MiniMax-M2.7-highspeed",
+  },
+  "removed": [],
+  "disabled": [],
+}

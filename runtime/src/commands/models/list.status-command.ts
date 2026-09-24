@@ -151,6 +151,8 @@ export async function modelsStatusCommand(
     "modelstudio",
     "modelstudio-api",
     "volcengine-plan",
+    "minimax",
+    "minimax-portal",
   ];
   for (const provider of envProbeProviders) {
     if (resolveEnvApiKey(provider)) {

@@ -38,7 +38,7 @@ export type BuiltInAuthChoice =
   | "minimax-global-oauth"
   | "minimax-global-api"
   | "minimax-cn-oauth"
-  | "minimax-cn-api"
+  | "minimax-token-plan-key"
   | "opencode-zen"
   | "opencode-go"
   | "github-copilot"
@@ -137,6 +137,7 @@ export type OnboardOptions = {
   zaiApiKey?: string;
   xiaomiApiKey?: string;
   minimaxApiKey?: string;
+  minimaxTokenPlanKey?: string;
   syntheticApiKey?: string;
   veniceApiKey?: string;
   togetherApiKey?: string;

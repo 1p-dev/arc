@@ -10,6 +10,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { validateConfigObject } from "../config/validation.js";
@@ -352,7 +353,7 @@ describe("models-config", () => {
         }>();
         expect(parsed.providers.minimax?.apiKey).toBe("MINIMAX_API_KEY"); // pragma: allowlist secret
         const ids = parsed.providers.minimax?.models?.map((model) => model.id);
-        expect(ids).toContain("MiniMax-VL-01");
+        expect(ids).toContain(realCatalogue.recommended("minimax").id);
       });
     });
   });

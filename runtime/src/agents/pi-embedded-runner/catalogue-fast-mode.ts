@@ -5,8 +5,7 @@
 // declaration into a request, so adding fast mode to a model is a catalogue
 // edit and nothing else. A row with no declaration is sent unchanged, and the
 // effort menu hides the toggle for it, so the switch never shows where it
-// cannot work. Providers the catalogue does not curate keep their own
-// wrappers (MiniMax's highspeed ids live in minimax-stream-wrappers.ts).
+// cannot work.
 
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { curatedFastMode } from "../../catalog/curated-models.js";

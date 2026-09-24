@@ -12,6 +12,8 @@
 //     catalogue cost zero; pay as you go is modelstudio-api);
 //   - volcengine-plan is Volcengine's Ark Coding Plan (plan quota, catalogue
 //     cost zero);
+//   - minimax-portal is the MiniMax Token Plan (plan quota, catalogue cost
+//     zero; usage past the quota draws purchased Credits);
 //   - anthropic / xai are subscriptions when connected via OAuth (Claude
 //     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
 //   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
@@ -38,6 +40,7 @@ const ALWAYS_SUBSCRIPTION = new Set([
   "xiaomi-token-plan",
   "modelstudio",
   "volcengine-plan",
+  "minimax-portal",
 ]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 

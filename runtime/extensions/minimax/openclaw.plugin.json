@@ -3,7 +3,7 @@
   "providers": ["minimax", "minimax-portal"],
   "providerAuthEnvVars": {
     "minimax": ["MINIMAX_API_KEY"],
-    "minimax-portal": ["MINIMAX_OAUTH_TOKEN", "MINIMAX_API_KEY"]
+    "minimax-portal": ["MINIMAX_OAUTH_TOKEN", "MINIMAX_CODE_PLAN_KEY"]
   },
   "providerAuthChoices": [
     {
@@ -14,21 +14,35 @@
       "choiceHint": "Global endpoint - api.minimax.io",
       "groupId": "minimax",
       "groupLabel": "MiniMax",
-      "groupHint": "M2.7 (recommended)"
+      "groupHint": "Pay as you go or Token Plan"
     },
     {
       "provider": "minimax",
       "method": "api-global",
       "choiceId": "minimax-global-api",
       "choiceLabel": "MiniMax API key (Global)",
-      "choiceHint": "Global endpoint - api.minimax.io",
+      "choiceHint": "Pay as you go - api.minimax.io",
       "groupId": "minimax",
       "groupLabel": "MiniMax",
-      "groupHint": "M2.7 (recommended)",
+      "groupHint": "Pay as you go or Token Plan",
       "optionKey": "minimaxApiKey",
       "cliFlag": "--minimax-api-key",
       "cliOption": "--minimax-api-key <key>",
-      "cliDescription": "MiniMax API key"
+      "cliDescription": "MiniMax pay-as-you-go API key"
+    },
+    {
+      "provider": "minimax-portal",
+      "method": "token-plan-key",
+      "choiceId": "minimax-token-plan-key",
+      "choiceLabel": "MiniMax Token Plan key (Global)",
+      "choiceHint": "Subscription Key (sk-cp-...) - api.minimax.io",
+      "groupId": "minimax",
+      "groupLabel": "MiniMax",
+      "groupHint": "Pay as you go or Token Plan",
+      "optionKey": "minimaxTokenPlanKey",
+      "cliFlag": "--minimax-token-plan-key",
+      "cliOption": "--minimax-token-plan-key <key>",
+      "cliDescription": "MiniMax Token Plan Subscription Key"
     },
     {
       "provider": "minimax-portal",
@@ -38,21 +52,7 @@
       "choiceHint": "CN endpoint - api.minimaxi.com",
       "groupId": "minimax",
       "groupLabel": "MiniMax",
-      "groupHint": "M2.7 (recommended)"
-    },
-    {
-      "provider": "minimax",
-      "method": "api-cn",
-      "choiceId": "minimax-cn-api",
-      "choiceLabel": "MiniMax API key (CN)",
-      "choiceHint": "CN endpoint - api.minimaxi.com",
-      "groupId": "minimax",
-      "groupLabel": "MiniMax",
-      "groupHint": "M2.7 (recommended)",
-      "optionKey": "minimaxApiKey",
-      "cliFlag": "--minimax-api-key",
-      "cliOption": "--minimax-api-key <key>",
-      "cliDescription": "MiniMax API key"
+      "groupHint": "Pay as you go or Token Plan"
     }
   ],
   "configSchema": {

@@ -11,10 +11,11 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
 describe("minimax provider catalog", () => {
-  it("does not advertise the removed lightning model for api-key or oauth providers", async () => {
+  it("advertises exactly the catalogue's rows for the api-key and oauth providers", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     await writeFile(
       join(agentDir, "auth-profiles.json"),
@@ -43,25 +44,13 @@ describe("minimax provider catalog", () => {
     );
 
     const providers = await resolveImplicitProvidersForTest({ agentDir });
-    expect(providers?.minimax?.models?.map((model) => model.id)).toEqual([
-      "MiniMax-VL-01",
-      "MiniMax-M2",
-      "MiniMax-M2.1",
-      "MiniMax-M2.1-highspeed",
-      "MiniMax-M2.7",
-      "MiniMax-M2.7-highspeed",
-      "MiniMax-M2.5",
-      "MiniMax-M2.5-highspeed",
-    ]);
-    expect(providers?.["minimax-portal"]?.models?.map((model) => model.id)).toEqual([
-      "MiniMax-VL-01",
-      "MiniMax-M2",
-      "MiniMax-M2.1",
-      "MiniMax-M2.1-highspeed",
-      "MiniMax-M2.7",
-      "MiniMax-M2.7-highspeed",
-      "MiniMax-M2.5",
-      "MiniMax-M2.5-highspeed",
-    ]);
+    // Each surface's models are its catalogue rows, so a model the catalogue
+    // retired (the old Lightning id, the VL-01 routing label) is never listed.
+    expect(providers?.minimax?.models?.map((model) => model.id)).toEqual(
+      curatedRowsForProvider("minimax").map((row) => row.id),
+    );
+    expect(providers?.["minimax-portal"]?.models?.map((model) => model.id)).toEqual(
+      curatedRowsForProvider("minimax-portal").map((row) => row.id),
+    );
   });
 });

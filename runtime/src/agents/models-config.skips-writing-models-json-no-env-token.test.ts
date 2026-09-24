@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import { resolveEasyCodingAgentDir } from "./agent-paths.js";
 import {
   CUSTOM_PROXY_MODELS_CONFIG,
@@ -111,7 +112,7 @@ describe("models-config", () => {
         providerKey: "minimax",
         expectedBaseUrl: "https://api.minimax.io/anthropic",
         expectedApiKeyRef: "MINIMAX_API_KEY", // pragma: allowlist secret
-        expectedModelIds: ["MiniMax-M2.7", "MiniMax-VL-01"],
+        expectedModelIds: curatedRowsForProvider("minimax").map((row) => row.id),
       });
     });
   });

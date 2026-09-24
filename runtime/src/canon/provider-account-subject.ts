@@ -48,6 +48,7 @@ export const PROVIDER_CONSUMER_LABELS: Record<string, string> = {
   groq: "Groq",
   kimi: "Kimi Code",
   minimax: "MiniMax",
+  "minimax-portal": "MiniMax Token Plan",
   modelstudio: "Model Studio Coding Plan",
   "modelstudio-api": "Model Studio API",
   mistral: "Mistral",

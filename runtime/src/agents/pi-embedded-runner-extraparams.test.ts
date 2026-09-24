@@ -1932,52 +1932,23 @@ describe("applyExtraParamsToAgent", () => {
     expect(payload.service_tier).toBe("default");
   });
 
-  it("maps MiniMax /fast to the matching highspeed model", () => {
+  // MiniMax's faster tier is its own catalogue row, priced as such, so /fast
+  // never swaps the id of a MiniMax model.
+  it("leaves a MiniMax model's id alone for fast mode", () => {
+    const flagship = recommendedModelForProvider("minimax")!;
     const resolvedModelId = runResolvedModelIdCase({
       applyProvider: "minimax",
-      applyModelId: "MiniMax-M2.7",
+      applyModelId: flagship,
       extraParamsOverride: { fastMode: true },
       model: {
         api: "anthropic-messages",
         provider: "minimax",
-        id: "MiniMax-M2.7",
+        id: flagship,
         baseUrl: "https://api.minimax.io/anthropic",
       } as Model<"anthropic-messages">,
     });
 
-    expect(resolvedModelId).toBe("MiniMax-M2.7-highspeed");
-  });
-
-  it("maps MiniMax M2.1 /fast to the matching highspeed model", () => {
-    const resolvedModelId = runResolvedModelIdCase({
-      applyProvider: "minimax",
-      applyModelId: "MiniMax-M2.1",
-      extraParamsOverride: { fastMode: true },
-      model: {
-        api: "anthropic-messages",
-        provider: "minimax",
-        id: "MiniMax-M2.1",
-        baseUrl: "https://api.minimax.io/anthropic",
-      } as Model<"anthropic-messages">,
-    });
-
-    expect(resolvedModelId).toBe("MiniMax-M2.1-highspeed");
-  });
-
-  it("keeps explicit MiniMax highspeed models unchanged when /fast is off", () => {
-    const resolvedModelId = runResolvedModelIdCase({
-      applyProvider: "minimax-portal",
-      applyModelId: "MiniMax-M2.7-highspeed",
-      extraParamsOverride: { fastMode: false },
-      model: {
-        api: "anthropic-messages",
-        provider: "minimax-portal",
-        id: "MiniMax-M2.7-highspeed",
-        baseUrl: "https://api.minimax.io/anthropic",
-      } as unknown as Model<"anthropic-messages">,
-    });
-
-    expect(resolvedModelId).toBe("MiniMax-M2.7-highspeed");
+    expect(resolvedModelId).toBe(flagship);
   });
 
   // xAI publishes no fast variant or speed tier for any current Grok.
