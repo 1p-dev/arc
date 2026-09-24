@@ -1581,6 +1581,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // the hint the operator's voice notes are transcribed with. Null on every
   // other contact, and read only from the card.
   migrateAddColumn(db, "contacts", "language", "TEXT");
+  // The operator card's team message display (`infra/team-chat-display.ts`):
+  // how the operator's chats draw messages between agents. Null on every other
+  // contact and on a card nobody has set, which reads as the default, `show`.
+  migrateAddColumn(db, "contacts", "teamChatDisplay", "TEXT");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

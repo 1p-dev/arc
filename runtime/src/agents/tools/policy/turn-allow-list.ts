@@ -114,9 +114,18 @@ export const OPEN_TURN_WITHHELD_TOOLS: readonly string[] = [
  * to the other side of that chat. Absent from its own chats, where there is no
  * other side, and from a public link, where its reply is what crosses and a
  * send would be recorded and never read. Named for the pin that keeps the
- * three lists here equal to `SANDBOX_BUILTINS`.
+ * lists here equal to `SANDBOX_BUILTINS`.
  */
 export const CONNECTION_CHAT_ONLY_TOOLS: readonly string[] = ["remote_send"];
+
+/**
+ * On the floor, and never on a public link, whatever the publication's switch
+ * says: the operator's own settings. A visitor is never the operator, so there
+ * is nothing to restore. Owner-only as well (`tools/policy/owner-only.ts`),
+ * which keeps them off every other turn a stranger drives. Named for the pin
+ * that keeps the lists here equal to `SANDBOX_BUILTINS`.
+ */
+export const OPERATOR_ONLY_FLOOR_TOOLS: readonly string[] = ["team_chat_display"];
 
 /**
  * The allow list of an open turn whose agent has LEFT THE JAIL: one name that

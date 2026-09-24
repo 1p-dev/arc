@@ -25,6 +25,7 @@
  */
 
 import type { OperatorCardFacts } from "../../infra/operator-card-facts.js";
+import { DEFAULT_TEAM_CHAT_DISPLAY, type TeamChatDisplayMode } from "../../infra/team-chat-display.js";
 import {
   createContact,
   getPrimaryContact,
@@ -149,4 +150,24 @@ export function readOperatorCardFactsFromStore(): OperatorCardFacts | undefined 
     ...(card.timezone ? { timezone: card.timezone } : {}),
     ...(card.language ? { language: card.language } : {}),
   };
+}
+
+/**
+ * How the operator's chats draw messages between agents: the card's value, or
+ * the default (`show`) when nobody has set one.
+ */
+export function readOperatorTeamChatDisplay(): TeamChatDisplayMode {
+  return ensureOperatorCard().teamChatDisplay ?? DEFAULT_TEAM_CHAT_DISPLAY;
+}
+
+/**
+ * Set how the operator's chats draw messages between agents. Written through
+ * `updateContact`, which checks the mode (`OperatorCardFieldRefusal`) and
+ * emits `contacts.changed` for the card, which is how an open chat hears of
+ * it: the UI re-reads the card on that event. Answers the mode now in force.
+ */
+export function setOperatorTeamChatDisplay(mode: string): TeamChatDisplayMode {
+  const card = ensureOperatorCard();
+  const updated = updateContact(card.id, { teamChatDisplay: mode });
+  return updated?.teamChatDisplay ?? DEFAULT_TEAM_CHAT_DISPLAY;
 }

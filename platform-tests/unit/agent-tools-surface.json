@@ -144,6 +144,13 @@
       "topic"
     ]
   ],
+  "team_chat_display": [
+    "Team message display",
+    "46d473d75531f1ed",
+    [
+      "mode"
+    ]
+  ],
   "todo": [
     "Conversation TODOs",
     "fe299b6681887927",

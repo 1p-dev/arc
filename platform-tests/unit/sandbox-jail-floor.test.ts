@@ -43,6 +43,12 @@ describe("the sandbox jail floor", () => {
       "sandbox_skills_load",
       "suggestion_record",
       "summarise_file",
+      // Added 2026-09-24: how the operator's chats draw messages between
+      // agents. Jail-safe because it writes one of three words (show, compact,
+      // hide) to the operator's own card and reads back only that word; it is
+      // owner-only, so a stranger's turn never sees it, and it is never on a
+      // public link. Here because the operator can ask any agent.
+      "team_chat_display",
       "timer",
       "todo",
       "user_prompt",

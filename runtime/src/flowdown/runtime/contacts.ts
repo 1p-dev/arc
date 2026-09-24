@@ -27,6 +27,7 @@ import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
 import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../../easy-db/orchestration-store.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
+import { checkTeamChatDisplayMode, isTeamChatDisplayMode } from "../../infra/team-chat-display.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -183,14 +184,16 @@ export type OperatorCardFieldRefusalCode =
   | "invalid_params"
   | "invalid_timezone"
   | "invalid_language"
+  | "invalid_display_mode"
   | "notes_too_long"
   | "revision_conflict";
 
 /**
- * Refused: a write of the card's notes for agents, its time zone or its
- * language. Thrown before anything is stored, so a refusal changes nothing.
- * `details` rides the refusal to the caller (`expected` and `suggestions` for
- * a time zone or a language, the limit for notes, the current revision for a
+ * Refused: a write of the card's notes for agents, its time zone, its
+ * language or its team message display. Thrown before anything is stored, so
+ * a refusal changes nothing. `details` rides the refusal to the caller
+ * (`expected` and `suggestions` for a time zone or a language, `expected` for
+ * a display mode, the limit for notes, the current revision for a
  * conflict).
  */
 export class OperatorCardFieldRefusal extends Error {
@@ -250,7 +253,12 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     ...(description ? { description } : {}),
     isPrimary,
     ...(operatorCard
-      ? { operatorCard: true as const, ...operatorCardTimeZone(row), ...operatorCardLanguage(row) }
+      ? {
+          operatorCard: true as const,
+          ...operatorCardTimeZone(row),
+          ...operatorCardLanguage(row),
+          ...operatorCardTeamChatDisplay(row),
+        }
       : {}),
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
     tags,
@@ -279,6 +287,15 @@ function operatorCardTimeZone(row: Row): Pick<Contact, "timezone"> {
 function operatorCardLanguage(row: Row): Pick<Contact, "language"> {
   const check = typeof row.language === "string" ? checkSpeechLanguage(row.language) : undefined;
   return check?.ok ? { language: check.language } : {};
+}
+
+/**
+ * How the operator's chats draw messages between agents, read from the card's
+ * row. Absent when never set or no longer a known mode: both read as the
+ * default (`infra/team-chat-display.ts`).
+ */
+function operatorCardTeamChatDisplay(row: Row): Pick<Contact, "teamChatDisplay"> {
+  return isTeamChatDisplayMode(row.teamChatDisplay) ? { teamChatDisplay: row.teamChatDisplay } : {};
 }
 
 /** The operator card's notes for agents and their revision. */
@@ -460,10 +477,21 @@ export interface UpdateContactInput {
    * or empty clears it. The operator card only.
    */
   language?: string | null;
+  /**
+   * How the operator's chats draw messages between agents
+   * (`infra/team-chat-display.ts`); null or empty clears it back to the
+   * default. The operator card only.
+   */
+  teamChatDisplay?: string | null;
 }
 
 /** The card's own columns an update writes; a column left out is not touched. */
-type OperatorCardFieldWrite = { agentNotes?: string | null; timezone?: string | null; language?: string | null };
+type OperatorCardFieldWrite = {
+  agentNotes?: string | null;
+  timezone?: string | null;
+  language?: string | null;
+  teamChatDisplay?: string | null;
+};
 
 /**
  * Check a write of the card's own fields before anything is stored, and
@@ -474,6 +502,7 @@ function resolveOperatorCardFieldWrite(current: Contact, patch: UpdateContactInp
     patch.agentNotes !== undefined ||
     patch.timezone !== undefined ||
     patch.language !== undefined ||
+    patch.teamChatDisplay !== undefined ||
     patch.agentNotesRevision !== undefined;
   if (!touches) {
     return {};
@@ -481,7 +510,7 @@ function resolveOperatorCardFieldWrite(current: Contact, patch: UpdateContactInp
   if (!current.operatorCard) {
     throw new OperatorCardFieldRefusal(
       "invalid_params",
-      "Notes for agents, a time zone and a language belong to the operator's own card only; this contact is not it.",
+      "Notes for agents, a time zone, a language and the team message display belong to the operator's own card only; this contact is not it.",
     );
   }
   const write: OperatorCardFieldWrite = {};
@@ -511,6 +540,17 @@ function resolveOperatorCardFieldWrite(current: Contact, patch: UpdateContactInp
         });
       }
       write.language = check.language;
+    }
+  }
+  if (patch.teamChatDisplay !== undefined) {
+    if (patch.teamChatDisplay === null || patch.teamChatDisplay === "") {
+      write.teamChatDisplay = null;
+    } else {
+      const check = checkTeamChatDisplayMode(patch.teamChatDisplay);
+      if (!check.ok) {
+        throw new OperatorCardFieldRefusal(check.code, check.message, { expected: check.expected });
+      }
+      write.teamChatDisplay = check.mode;
     }
   }
   if (patch.agentNotes !== undefined) {
@@ -569,6 +609,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
     ...(cardWrite.agentNotes !== undefined ? [["agentNotes", cardWrite.agentNotes] as const] : []),
     ...(cardWrite.timezone !== undefined ? [["timezone", cardWrite.timezone] as const] : []),
     ...(cardWrite.language !== undefined ? [["language", cardWrite.language] as const] : []),
+    ...(cardWrite.teamChatDisplay !== undefined ? [["teamChatDisplay", cardWrite.teamChatDisplay] as const] : []),
   ];
   getDb()
     .prepare(

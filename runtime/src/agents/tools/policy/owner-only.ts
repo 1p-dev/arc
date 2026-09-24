@@ -46,6 +46,9 @@ export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<strin
   "channel_pairing",
   "channel_inbound",
   "webhook",
+  // The operator's own display setting, on every agent including sandboxed
+  // ones: only a turn the operator is driving may read or change it.
+  "team_chat_display",
 ]);
 
 const learnedOwnerOnlyToolNames = resolveGlobalSingleton(

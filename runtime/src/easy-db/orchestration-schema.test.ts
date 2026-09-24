@@ -139,7 +139,7 @@ describe("orchestration schema: a fresh store", () => {
     expect(schemaObjects(reopen())).toEqual(before);
   });
 
-  it("gives contacts every column added after the first schema, the picture, who filed it, the description line, the merge pointer, the operator card's notes and time zone, when the contact was last heard from, and the operator card's language last", () => {
+  it("gives contacts every column added after the first schema, the picture, who filed it, the description line, the merge pointer, the operator card's notes and time zone, when the contact was last heard from, the operator card's language, and its team message display last", () => {
     expect(columns(getOrchestrationDb(), "contacts")).toEqual([
       "id",
       "listId",
@@ -161,6 +161,7 @@ describe("orchestration schema: a fresh store", () => {
       "timezone",
       "lastSeenAt",
       "language",
+      "teamChatDisplay",
     ]);
     // Merges re-point by the pointer and a deletion takes its tombstones by it.
     expect(hasIndex(getOrchestrationDb(), "idx_contacts_merged_into")).toBe(true);

@@ -242,6 +242,7 @@ export const SUPPORT_TOOLS = [
   "operator_notify", // escalate to the operator without revealing internals
   "onboarding_complete",
   "serve_file",
+  "team_chat_display", // the operator's own display setting; owner-only, so no customer turn sees it
   "suggestion_record",
   // save_memory is available to every agent except passthrough. Per-system
   // access checks (memory_systems.access_json) still gate WHICH memory
@@ -331,6 +332,12 @@ export const SANDBOX_BUILTINS = [
   // (operator, 2026-09-23). The turn's tool list offers it only in that chat,
   // and never on a public link (`CONNECTION_CHAT_ONLY_TOOLS`).
   "remote_send",
+  // Writes one of three words (show, compact, hide) to the operator's own
+  // card: how their chats draw messages between agents. No path, no content,
+  // nothing read back but that word. Owner-only, so a turn a stranger drives
+  // never sees it, and never on a public link (`OPERATOR_ONLY_FLOOR_TOOLS`).
+  // Here because the operator can ask any agent, a sandboxed one included.
+  "team_chat_display",
 ] as const;
 
 /**

@@ -116,6 +116,7 @@ import { createServeFileTool } from "../../agents/tools/serve-file.js";
 import { createSessionDigestTool } from "../../agents/tools/sessions/session-digest.js";
 import { createSiteAdminTool } from "../../agents/tools/site-admin.js";
 import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record.js";
+import { createTeamChatDisplayTool } from "../../agents/tools/team-chat-display.js";
 import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUserPromptTool } from "../../agents/tools/user-prompt.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
@@ -290,6 +291,10 @@ export function installCoreAgentTools(): void {
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
   // chat another instance started.
   api.registerTool((ctx: any) => createOperatorNotesTool({ agentId: ctx?.agentId, sessionKey: ctx?.sessionKey }));
+  // How the operator's chats draw messages between agents, on their card:
+  // every agent's, sandboxed ones included, and owner-only, so only a turn the
+  // operator is driving sees it.
+  api.registerTool((_ctx: any) => createTeamChatDisplayTool());
   api.registerTool((_ctx: any) => createJobCloseTool());
   api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake, sessionInputForWake));
   api.registerTool((_ctx: any) => createJobDeleteTool());
