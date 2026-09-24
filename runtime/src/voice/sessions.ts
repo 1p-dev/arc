@@ -14,6 +14,12 @@ import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
+  pinRemoteLiveVoiceSkill,
+  REMOTE_LIVE_VOICE_SKILL,
+  remoteLiveVoiceOf,
+  remoteVoiceModelName,
+} from "./remote-live-voice.js";
+import {
   buildTelephonyCallEntryData,
   buildTelephonyCallInstructions,
   describeTelephonyCall,
@@ -61,6 +67,8 @@ export type VoiceSessionRecord = {
    * reconnect, so the voice-bot reads it from here rather than the browser.
    */
   realtimeMode?: boolean;
+  /** The provider a fast-voice call runs on, e.g. "openai": the remote voice model is named after it. */
+  realtimeProvider?: string;
   /**
    * The model catalogue's speech-to-speech model: the one a fast-voice call
    * runs on, and on any other call the one it could. Never the mode itself.
@@ -90,6 +98,7 @@ export type VoiceSessionStartInput = {
   ttsSpeed?: number;
   ttsCredentialId?: string;
   realtimeMode?: boolean;
+  realtimeProvider?: string;
   realtimeModel?: string;
   realtimeVoice?: string;
   realtimeInstructions?: string;
@@ -248,6 +257,24 @@ export function hasActiveVoiceCall(sessionKey: string): boolean {
   return sessionsBySessionKey.has(sessionKey);
 }
 
+/** Is a remote live voice call live on this session: one the agent is not on? */
+export function hasActiveRemoteLiveVoiceCall(sessionKey: string): boolean {
+  const session = sessionKey ? sessionsBySessionKey.get(sessionKey) : undefined;
+  return !!session && remoteLiveVoiceOf(session) !== undefined;
+}
+
+/**
+ * Pin the skills a call marker says it activates (`data.loadedSkills`) into the
+ * session's `loadedSkills`. The remote live voice markers carry the channel
+ * skill; every other call's carry none, so this does nothing for them.
+ */
+function activateEntrySkills(session: VoiceSessionRecord, data: Record<string, unknown>): void {
+  const names = Array.isArray(data.loadedSkills) ? data.loadedSkills : [];
+  if (names.includes(REMOTE_LIVE_VOICE_SKILL)) {
+    pinRemoteLiveVoiceSkill(session.agentId, session.sessionKey);
+  }
+}
+
 function cleanString(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
@@ -338,15 +365,20 @@ function buildRecord(
 function realtimeFields(
   input: VoiceSessionStartInput,
   existing: VoiceSessionRecord | undefined,
-): Pick<VoiceSessionRecord, "realtimeMode" | "realtimeModel" | "realtimeVoice" | "realtimeInstructions"> {
+): Pick<
+  VoiceSessionRecord,
+  "realtimeMode" | "realtimeProvider" | "realtimeModel" | "realtimeVoice" | "realtimeInstructions"
+> {
   // Each kept on its own: a Realtime model on the session says the call COULD
   // run speech to speech; only `realtimeMode`, from the agent's switch, says it does.
   const realtimeMode = input.realtimeMode === true ? true : existing?.realtimeMode;
+  const realtimeProvider = cleanString(input.realtimeProvider) ?? existing?.realtimeProvider;
   const realtimeModel = cleanString(input.realtimeModel) ?? existing?.realtimeModel;
   const realtimeVoice = cleanString(input.realtimeVoice) ?? existing?.realtimeVoice;
   const realtimeInstructions = cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions;
   return {
     ...(realtimeMode === undefined ? {} : { realtimeMode }),
+    ...(realtimeProvider === undefined ? {} : { realtimeProvider }),
     ...(realtimeModel === undefined ? {} : { realtimeModel }),
     ...(realtimeVoice === undefined ? {} : { realtimeVoice }),
     ...(realtimeInstructions === undefined ? {} : { realtimeInstructions }),
@@ -641,6 +673,31 @@ const BROWSER_CALL_INSTRUCTIONS =
  * (see buildTelephonyCallInstructions for why it differs).
  */
 export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCallSystemEntry {
+  const remote = remoteLiveVoiceOf(session);
+  if (remote) {
+    // One line: the channel skill it activates says the rest, on every turn
+    // after, where the agent reads the call it was not on.
+    return {
+      type: "mode-change",
+      severity: "info",
+      text: `Remote live voice call started: ${remoteVoiceModelName(remote.provider)}${remote.model ? ` (${remote.model})` : ""} is talking with the operator, not the agent.`,
+      rollupKey: "voice:call-state",
+      modelContextLimit: 1,
+      data: {
+        source: "conversation-mode",
+        surface: "voice",
+        instanceId: session.instanceId,
+        mode: "live-voice",
+        enabled: true,
+        event: "call-started",
+        callId: session.callId,
+        transport: session.transport,
+        remoteLiveVoice: remote,
+        loadedSkills: [REMOTE_LIVE_VOICE_SKILL],
+      },
+      idempotencyKey: `voice-start:${session.instanceId}`,
+    };
+  }
   const telephony = buildTelephonyCallEntryData(session);
   return {
     type: "mode-change",
@@ -684,6 +741,8 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
     sessionKey: session.sessionKey,
     instanceId: session.instanceId,
   });
+  const startedEntry = buildVoiceCallStartedEntry(session);
+  activateEntrySkills(session, startedEntry.data);
   try {
     return await runVoicePrime({
       sessionKey: session.sessionKey,
@@ -691,7 +750,7 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
       deliver: false,
       idempotencyKey: `voice-prime:${session.instanceId}`,
       routing: { surface: "voice", voiceMode: true },
-      inputSystemEntry: buildVoiceCallStartedEntry(session),
+      inputSystemEntry: startedEntry,
       suppressAssistantDisplay: true,
     });
   } catch (error) {
@@ -742,27 +801,36 @@ export function recordVoiceCallEnded(
   }
   // No skill to unpin: ending the call removes it from the registry
   // (endVoiceSession), so hasActiveVoiceCall goes false and the prompt builder
-  // simply stops force-loading channel-voice on the next turn.
+  // simply stops force-loading channel-voice on the next turn. A remote live
+  // voice call's skill is the other way round: it stays, because the call's
+  // lines stay in the chat, and the ended marker pins it again in case the
+  // start's pin never landed.
+  const remote = remoteLiveVoiceOf(session);
+  const endedData: Record<string, unknown> = {
+    source: "conversation-mode",
+    surface: "voice",
+    instanceId: session.instanceId,
+    mode: "live-voice",
+    enabled: false,
+    event: "call-ended",
+    callId: session.callId,
+    transport: session.transport,
+    ...(options?.outcome ? { outcome: options.outcome } : {}),
+    ...(options?.providerReason ? { reason: options.providerReason } : {}),
+    ...(remote ? { remoteLiveVoice: remote, loadedSkills: [REMOTE_LIVE_VOICE_SKILL] } : {}),
+  };
+  activateEntrySkills(session, endedData);
   const appendEndedMarker = () =>
     appendSystemEntryInSessionLane({
       sessionKey: session.sessionKey,
-      text: `${callNounForTransport(session.transport)} ended: replies are written text again. The channel-voice speech rules no longer apply.`,
+      text: remote
+        ? `Remote live voice call ended: what ${remoteVoiceModelName(remote.provider)} and the operator said is saved above, for the agent to act on.`
+        : `${callNounForTransport(session.transport)} ended: replies are written text again. The channel-voice speech rules no longer apply.`,
       type: "mode-change",
       severity: "info",
       rollupKey: "voice:call-state",
       modelContextLimit: 1,
-      data: {
-        source: "conversation-mode",
-        surface: "voice",
-        instanceId: session.instanceId,
-        mode: "live-voice",
-        enabled: false,
-        event: "call-ended",
-        callId: session.callId,
-        transport: session.transport,
-        ...(options?.outcome ? { outcome: options.outcome } : {}),
-        ...(options?.providerReason ? { reason: options.providerReason } : {}),
-      },
+      data: endedData,
       idempotencyKey: `voice-end:${session.instanceId}`,
     });
 

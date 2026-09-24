@@ -140,6 +140,10 @@ export function appendAssistantTranscriptMessage(params: {
   idempotencyKey?: string;
   abortMeta?: GatewayInjectedAbortMeta;
   system?: Record<string, unknown>;
+  /** A remote live voice line's record (see voice/remote-live-voice.ts). */
+  remoteLiveVoice?: Record<string, unknown>;
+  /** The row's time, when it is not now (a remote live voice line is dated from when it began). */
+  timestamp?: number;
   /** The canonical session key, so the live push does not have to find it. */
   broadcastSessionKey?: string;
 }): TranscriptAppendResult {
@@ -181,7 +185,9 @@ export function appendAssistantTranscriptMessage(params: {
     idempotencyKey: params.idempotencyKey,
     abortMeta: params.abortMeta,
     system: params.system,
+    remoteLiveVoice: params.remoteLiveVoice,
     broadcastSessionKey: params.broadcastSessionKey,
+    ...(params.timestamp === undefined ? {} : { now: params.timestamp }),
   });
 }
 
@@ -206,6 +212,8 @@ export function appendUserTranscriptMessage(params: {
   provenance?: InputProvenance;
   timestamp: number;
   createIfMissing?: boolean;
+  /** A remote live voice line's record (see voice/remote-live-voice.ts). */
+  remoteLiveVoice?: Record<string, unknown>;
 }): TranscriptAppendResult {
   const transcriptPath = resolveTranscriptPath({
     sessionId: params.sessionId,
@@ -247,5 +255,6 @@ export function appendUserTranscriptMessage(params: {
     provenance: params.provenance,
     mediaFields: resolveChatSendTranscriptMediaFields(params.savedImages),
     now: params.timestamp,
+    remoteLiveVoice: params.remoteLiveVoice,
   });
 }

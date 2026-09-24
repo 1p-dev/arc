@@ -445,6 +445,7 @@ export class VoiceTunnelClient {
         role: body?.role,
         text: body?.text,
         seq: body?.seq,
+        at: body?.at,
       });
       if (result.status === "refused") {
         this.sendResponse(correlationId, result.reason === "write_failed" ? 500 : 409, {

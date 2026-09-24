@@ -26,7 +26,7 @@
 import { a2aHostedTurnForceLoadedSkills, resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import { a2aOpenTurnForceLoadedSkills, resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "../../voice/conversation-modes.js";
-import { hasActiveVoiceCall, VOICE_SKILL } from "../../voice/sessions.js";
+import { hasActiveRemoteLiveVoiceCall, hasActiveVoiceCall, VOICE_SKILL } from "../../voice/sessions.js";
 import type { PromptConfig } from "../prompt-config/config.js";
 import { getEffectiveSkillsConfig } from "../prompt-config/config.js";
 // These were reached through the plugin's `skills-sync.ts`, which only
@@ -65,8 +65,11 @@ export async function resolveSkillVisibility(
   // A live voice call force-loads the speech skill, derived from the live call
   // registry (the single source of truth for "in voice mode") -- re-checked
   // every turn, so it can never get stuck on or off the way a persisted pin
-  // could. The voice-bot drives the registry on connect/disconnect.
-  const voiceForced = hasActiveVoiceCall(sessionKey) ? [VOICE_SKILL] : [];
+  // could. The voice-bot drives the registry on connect/disconnect. Not on a
+  // remote live voice call (Fast voice): a provider's voice model does the
+  // talking and nothing the agent writes is spoken; that call's own skill,
+  // channel-remote-live-voice, is pinned in the session's loadedSkills.
+  const voiceForced = hasActiveVoiceCall(sessionKey) && !hasActiveRemoteLiveVoiceCall(sessionKey) ? [VOICE_SKILL] : [];
   const modeForced = shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_SKILL] : [];
   // A chat somebody on another instance started: every reply in it is sent to
   // them, so the rules for that are in the prompt by the fact, the way the

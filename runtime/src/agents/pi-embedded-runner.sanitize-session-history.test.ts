@@ -286,6 +286,46 @@ describe("sanitizeSessionHistory", () => {
     expect(JSON.stringify(result)).toContain("Current voice end");
   });
 
+  it("heads a remote live voice call's lines for the model, and gives it the voice model's as context", async () => {
+    setNonGoogleModelApi();
+    const messages = castAgentMessages([
+      {
+        role: "user",
+        content: "What do you know about me?",
+        timestamp: nextTimestamp(),
+        remoteLiveVoice: {
+          speaker: "operator",
+          provider: "openai",
+          model: "gpt-realtime",
+          spokenAt: "9:17:50pm 24/Sep/2026 Europe/Malta",
+        },
+      },
+      {
+        ...makeAssistantMessage([{ type: "text", text: "I know your name is Frank." }]),
+        provider: "openclaw",
+        model: "gateway-injected",
+        remoteLiveVoice: {
+          speaker: "voice-model",
+          provider: "openai",
+          model: "gpt-realtime",
+          spokenAt: "9:17:52pm 24/Sep/2026 Europe/Malta",
+        },
+      },
+    ]);
+
+    const result = await sanitizeAnthropicHistory({ messages });
+
+    expect(result.map((message) => message.role)).toEqual(["user", "user"]);
+    expect(JSON.stringify(result[0])).toContain(
+      "[Remote live voice · the operator · 9:17:50pm 24/Sep/2026 Europe/Malta]\\nWhat do you know about me?",
+    );
+    expect(JSON.stringify(result[1])).toContain(
+      "[Remote live voice · the OpenAI voice model, not you · 9:17:52pm 24/Sep/2026 Europe/Malta]\\nI know your name is Frank.",
+    );
+    expect(JSON.stringify(result)).not.toContain("remoteLiveVoice");
+    expect(JSON.stringify(result)).not.toContain("gateway-injected");
+  });
+
   it("passes simple user-only history through for openai-responses", async () => {
     setNonGoogleModelApi();
 

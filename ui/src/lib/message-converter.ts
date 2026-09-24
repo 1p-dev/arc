@@ -129,6 +129,14 @@ export type RawChatMessage = {
   model?: string;
   /** Provider used for this assistant message (e.g. "anthropic", "openai-codex"). */
   provider?: string;
+  /**
+   * A line of a remote live voice call (Fast voice): a provider's voice model
+   * talked with the operator, not the agent. The runtime stores who spoke and
+   * the provider and model that served the call on every such row
+   * (`runtime/src/voice/remote-live-voice.ts`), so the voice model's lines are
+   * drawn as that provider after a reload as much as live.
+   */
+  remoteLiveVoice?: UiRemoteLiveVoice;
   /** Token usage for this assistant message. */
   usage?: AssistantUsageBuckets;
   /** Version-gated cumulative usage emitted only for supported new sessions. */
@@ -331,6 +339,24 @@ function readSystemEntryMeta(value: unknown): UiSystemEntryMeta | undefined {
         ? (r.data as Record<string, unknown>)
         : undefined,
   };
+}
+
+export type UiRemoteLiveVoice = {
+  speaker: "operator" | "voice-model";
+  /** The provider that served the call, e.g. "openai". */
+  provider: string;
+  model?: string;
+};
+
+export function readRemoteLiveVoice(value: unknown): UiRemoteLiveVoice | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const speaker =
+    record.speaker === "operator" || record.speaker === "voice-model" ? record.speaker : undefined;
+  const provider = typeof record.provider === "string" ? record.provider.trim() : "";
+  if (!speaker || !provider) return undefined;
+  const model = typeof record.model === "string" && record.model.trim() ? record.model.trim() : undefined;
+  return { speaker, provider, ...(model ? { model } : {}) };
 }
 
 function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
@@ -921,6 +947,9 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     const teamChat = readTeamChatRecord((msg as Record<string, unknown>).teamChat);
     if (teamChat) entry.teamChat = teamChat;
+
+    const remoteLiveVoice = readRemoteLiveVoice((msg as Record<string, unknown>).remoteLiveVoice);
+    if (remoteLiveVoice) entry.remoteLiveVoice = remoteLiveVoice;
 
     // CLI-provider transcripts persist the model-facing marker block as the
     // user message text (see parseTeamChatModelText) with no structured record
@@ -1814,6 +1843,7 @@ function convertMessage(
   if (msg.failedAttempt) custom.failedAttempt = msg.failedAttempt;
   if (msg.liveTail) custom.liveTail = true;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
+  if (msg.remoteLiveVoice) custom.remoteLiveVoice = msg.remoteLiveVoice;
   addTranscriptMetadata(custom, msg);
   if (convertedTimeline?.length) custom.timelineAfter = convertedTimeline;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
@@ -2677,6 +2707,14 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     // Neither direction: a fragment must not absorb the answer that replaced
     // it, and must not be absorbed by it.
     if (isRenderedFailedAttempt(msg) || isRenderedFailedAttempt(prev)) {
+      result.push(msg);
+      continue;
+    }
+
+    // A remote live voice line is another speaker's, and each is its own
+    // utterance with its own time: never folded into the agent's reply, nor
+    // into the line before it.
+    if (msg.remoteLiveVoice || prev.remoteLiveVoice) {
       result.push(msg);
       continue;
     }

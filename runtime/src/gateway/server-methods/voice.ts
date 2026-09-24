@@ -507,6 +507,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         ...(realtime
           ? {
               realtimeMode: true,
+              // The remote voice model is named after the provider it runs on.
+              realtimeProvider: resolvedSttProvider,
               realtimeVoice: realtime.voice,
               realtimeInstructions: realtime.instructions,
             }
