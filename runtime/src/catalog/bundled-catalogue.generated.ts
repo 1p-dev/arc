@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 134,
-  "news": "## More providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue:\\n\\n- MiniMax, pay as you go and the Token Plan\\n- OpenCode Zen and OpenCode Go\\n- Hugging Face, each model pinned to one serving provider\\n- GitHub Copilot, on your Copilot plan\\n- Vercel AI Gateway\\n- The Volcengine Coding Plan and the Qianfan Token Plan\\n- Anthropic on Vertex\\n\\nModels a provider has retired now move to their successor, so a saved choice keeps working.\\n\\nConnect them under Settings, Providers, More providers.",
+  "revision": 135,
+  "news": null,
   "newsHistory": [
+    {
+      "revision": 131,
+      "text": "## More providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue:\\n\\n- MiniMax, pay as you go and the Token Plan\\n- OpenCode Zen and OpenCode Go\\n- Hugging Face, each model pinned to one serving provider\\n- GitHub Copilot, on your Copilot plan\\n- Vercel AI Gateway\\n- The Volcengine Coding Plan and the Qianfan Token Plan\\n- Anthropic on Vertex\\n\\nModels a provider has retired now move to their successor, so a saved choice keeps working.\\n\\nConnect them under Settings, Providers, More providers."
+    },
     {
       "revision": 113,
       "text": "## Nine more providers in the model catalogue\\n\\nThese providers now take their models from Easy's catalogue, with their prices and limits kept up to date:\\n\\n- Venice, billed per token\\n- Xiaomi MiMo, pay as you go and the Token Plan\\n- Together AI\\n- Chutes\\n- Mistral\\n- DeepSeek\\n- Alibaba Model Studio, the Coding Plan and pay as you go\\n- NVIDIA, a free trial API for evaluation only\\n- OpenRouter\\n\\nConnect them under Settings, Providers, More providers."
