@@ -50,10 +50,10 @@ import { PermissionModeIcon } from "@/components/permissions/PermissionModeBadge
 import { useAgentPermissions } from "@/components/permissions/useAgentPermissions";
 import {
   ADVANCED_SUB_TABS,
-  advancedSubTabFromPath,
   advancedSubTabPath,
   type AdvancedSubTab,
 } from "./agents/agent-advanced-tabs";
+import { useAgentPageTabs } from "./agents/use-agent-page-tabs";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 
 // -- File tabs we show in the Info view ----------------------------------------
@@ -267,13 +267,14 @@ function AgentDetailContent({
   const urlTab = pathSegments[0] ?? searchParams.get("tab") ?? null;
   const urlSubTab = pathSegments[1] ?? searchParams.get("subtab") ?? null;
 
-  const [topTab, setTopTabState] = useState<AgentTab>(() => {
-    if (isEngram) return "Advanced";
-    if (urlTab) {
-      const match = agentTabs.find((t) => t.toLowerCase() === urlTab.toLowerCase());
-      if (match) return match;
-    }
-    return "Info";
+  // The URL's tab and Advanced sub-tab win once the tabs are known: a deep link
+  // opened before the roster describes the agent sees only Info at first.
+  const { topTab, setTopTabState, advancedSubTab, setAdvancedSubTabState } = useAgentPageTabs<AgentTab>({
+    urlTab,
+    urlSubTab,
+    tabs: agentTabs,
+    fallback: "Info",
+    reserved: isEngram ? { tab: "Advanced" } : null,
   });
   const displayTopTab: AgentTab = isEngram ? "Advanced" : topTab;
   // The Chat tab is gone: old /agents/<id>/chat links (and the older
@@ -309,9 +310,6 @@ function AgentDetailContent({
   }, [agentId, isEngram, navigate, projectsEnabled, projectsTabAvailable, topTab]);
   // Permissions is the first sub-tab and the default at the bare /advanced
   // path; Engram has Models only (agents/agent-advanced-tabs.ts).
-  const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() =>
-    advancedSubTabFromPath(urlSubTab, isEngram),
-  );
   const displayAdvancedSubTab: AdvancedSubTab = isEngram ? "models" : advancedSubTab;
   const setAdvancedSubTab = useCallback((tab: AdvancedSubTab) => {
     if (isEngram && tab !== "models") return;
