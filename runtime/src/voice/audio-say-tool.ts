@@ -56,6 +56,15 @@ const HOUSE_VOICES: Record<SupportedProvider, string> = {
  */
 const MAX_TEXT_CHARS = 4000;
 
+/**
+ * How long one render may take. A spoken reply is short and latency is the
+ * point, so it gives up at 30 s. A narration render (the narration route, or
+ * any eleven_v3 render, which is how an approved take is repeated) can be a
+ * long script on a slower model, so it gets 120 s (operator ruling, #802).
+ */
+const REPLY_TIMEOUT_MS = 30_000;
+const NARRATION_TIMEOUT_MS = 120_000;
+
 /** The ElevenLabs voice settings a call may set, with the ranges ElevenLabs documents. */
 const VOICE_SETTING_RANGES = {
   stability: { min: 0, max: 1 },
@@ -207,11 +216,12 @@ async function synthesizeElevenLabs(input: {
   apiKey: string;
   baseUrl?: string;
   voiceSettings?: Record<string, number>;
+  timeoutMs: number;
 }): Promise<Buffer> {
   const base = (input.baseUrl ?? "https://api.elevenlabs.io").replace(/\/+$/, "");
   const url = `${base}/v1/text-to-speech/${encodeURIComponent(input.voiceId)}?output_format=mp3_44100_128`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), input.timeoutMs);
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -236,9 +246,18 @@ async function synthesizeElevenLabs(input: {
     }
     const arrayBuffer = await response.arrayBuffer();
     return Buffer.from(arrayBuffer);
+  } catch (error) {
+    throw timedOutOr(error, "ElevenLabs", input.timeoutMs);
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/** An aborted request is a timeout: say so, with the budget it ran out of. */
+function timedOutOr(error: unknown, provider: string, timeoutMs: number): unknown {
+  return error instanceof Error && error.name === "AbortError"
+    ? new Error(`${provider} TTS timed out after ${timeoutMs / 1000} s.`, { cause: error })
+    : error;
 }
 
 async function synthesizeOpenAI(input: {
@@ -247,11 +266,12 @@ async function synthesizeOpenAI(input: {
   model: string;
   apiKey: string;
   baseUrl?: string;
+  timeoutMs: number;
 }): Promise<Buffer> {
   const base = (input.baseUrl ?? "https://api.openai.com").replace(/\/+$/, "");
   const url = `${base}/v1/audio/speech`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), input.timeoutMs);
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -280,6 +300,8 @@ async function synthesizeOpenAI(input: {
     }
     const arrayBuffer = await response.arrayBuffer();
     return Buffer.from(arrayBuffer);
+  } catch (error) {
+    throw timedOutOr(error, "OpenAI", input.timeoutMs);
   } finally {
     clearTimeout(timeout);
   }
@@ -421,14 +443,24 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         }
       }
       const wireVoiceSettings = voiceSettings ? elevenLabsVoiceSettings(voiceSettings) : undefined;
+      const timeoutMs =
+        narrationRoute || model === VOICE_SPEECH_MODELS.elevenlabs.narration ? NARRATION_TIMEOUT_MS : REPLY_TIMEOUT_MS;
 
       // Synthesize.
       let mp3: Buffer;
       try {
         mp3 =
           provider === "elevenlabs"
-            ? await synthesizeElevenLabs({ text, voiceId, model, apiKey, baseUrl, voiceSettings: wireVoiceSettings })
-            : await synthesizeOpenAI({ text, voiceId, model, apiKey, baseUrl });
+            ? await synthesizeElevenLabs({
+                text,
+                voiceId,
+                model,
+                apiKey,
+                baseUrl,
+                voiceSettings: wireVoiceSettings,
+                timeoutMs,
+              })
+            : await synthesizeOpenAI({ text, voiceId, model, apiKey, baseUrl, timeoutMs });
       } catch (error) {
         const kind = error instanceof ElevenLabsSpeechError ? classifyElevenLabsFailure(error.failure) : "other";
         const said = error instanceof ElevenLabsSpeechError ? (error.failure.message ?? "") : "";

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * The coverage the `audio_say` move owes: the tool had none.
  *
@@ -391,6 +391,61 @@ describe("a refusal from the plan is not a key fault", () => {
       status: 403,
     });
     expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ error: "tts_failed" });
+  });
+});
+
+describe("how long a render may take (#802)", () => {
+  // A reply gives up at 30 s; a narration render (the narration route, or any
+  // eleven_v3 render, which is how an approved take is repeated) gets 120 s.
+  function hangingFetch() {
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(Object.assign(new Error("This operation was aborted"), { name: "AbortError" })),
+          );
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  async function settledAfter(params: Record<string, unknown>, ms: number) {
+    let settled: Record<string, unknown> | undefined;
+    const pending = run(params).then((result) => {
+      settled = result;
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(ms);
+    return { pending, settled: () => settled };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("gives a reply 30 seconds", async () => {
+    hangingFetch();
+    const { pending } = await settledAfter({ text: "hi", provider: "elevenlabs" }, 30_001);
+    expect(await pending).toMatchObject({ error: "tts_failed", message: "ElevenLabs TTS timed out after 30 s." });
+  });
+
+  it.each([
+    ["the narration route", { model: "narration" }],
+    ["an explicit eleven_v3 render", { model: VOICE_SPEECH_MODELS.elevenlabs.narration }],
+  ])("gives %s 120 seconds", async (_label, extra) => {
+    hangingFetch();
+    const run30 = await settledAfter({ text: "A long script.", provider: "elevenlabs", ...extra }, 30_001);
+    expect(run30.settled()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(await run30.pending).toMatchObject({
+      error: "tts_failed",
+      message: "ElevenLabs TTS timed out after 120 s.",
+    });
   });
 });
 
