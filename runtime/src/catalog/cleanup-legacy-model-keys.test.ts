@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fixtureModel } from "../../test/helpers/models.js";
 import { mutateConfigFile } from "../config/mutate.js";
 import { cleanupLegacyModelKeys } from "./cleanup-legacy-model-keys.js";
 
@@ -57,11 +58,14 @@ function writeConfig(body: Record<string, unknown>): void {
   fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
 }
 
+// Any model ref does: the cleanup removes the legacy keys whatever they name.
+const LEGACY_MODEL = fixtureModel("api-flagship").ref;
+
 const WITH_LEGACY_KEYS = {
   agents: {
-    defaults: { model: "anthropic/claude-opus-4-8" },
+    defaults: { model: LEGACY_MODEL },
     list: [
-      { id: "main", model: "anthropic/claude-opus-4-8" },
+      { id: "main", model: LEGACY_MODEL },
       { id: "worker", name: "Worker" },
     ],
   },

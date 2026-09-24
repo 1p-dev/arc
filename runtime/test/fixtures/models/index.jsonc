@@ -1,0 +1,18 @@
+// The test fixture catalogue: fake providers and models, in the catalogue's own schema
+// (src/catalog/catalogue-format.ts), for behavioural tests. Read it through test/helpers/models.ts, never by path.
+//
+// Every provider and model id here is fake and must stay fake: a behavioural test that runs on these rows cannot
+// break when a real model is added, superseded or retired. The ids follow the dev fake provider's convention
+// (src/dev-fake/catalog.ts): an `easy-` provider prefix, and plain descriptive model ids. None names a real model
+// family, so the model-id guard never mistakes one for a real id.
+//
+// Between them the rows cover what behavioural tests need: a recommended per-token chat default, a cheap low tier, an
+// always-thinking model that refuses a forced tool choice, a second tokenizer family, a plan-billed provider with an
+// account-plan switch and a binary effort control, image-generation and judgment specialists, and one each of a
+// superseded id, a removed id and a disabled row.
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "news": null,
+  "providers": ["easy-fixture-api", "easy-fixture-plan", "easy-fixture-media"],
+}

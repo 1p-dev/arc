@@ -2,17 +2,63 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-// Curated id lists now live on the runtime-owned catalogue, read through the
-// plugin-SDK subpath (aliased to ../runtime/dist/plugin-sdk in vitest.config).
-import { curatedSuccessor, recommendedModelForProvider } from "./curated-models.js";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { listSupersededModels } from "./curated-models.js";
 import { checkAndFixModelRouting } from "./model-routing-check.js";
 
-// Flagships are each provider's `recommended: true` row (NOT array[0], which is
-// presentation-ordered) -- the exact value model-routing-check rewrites stale
-// pins to.
-const ANTHROPIC_FLAGSHIP = recommendedModelForProvider("anthropic");
-const OPENAI_FLAGSHIP = recommendedModelForProvider("openai");
-const CODEX_FLAGSHIP = recommendedModelForProvider("codex");
+// The scanner rewrites pins on the providers it knows (model-routing-check.ts),
+// so these cases run on the shipped catalogue, naming rows by role through the
+// test helper, never by id. Flagships are each provider's `recommended: true`
+// row (NOT array[0], which is presentation-ordered) -- the exact value a stale
+// pin is rewritten to.
+const ANTHROPIC_FLAGSHIP = realCatalogue.recommended("anthropic").id;
+const OPENAI_FLAGSHIP = realCatalogue.recommended("openai").id;
+const CODEX_FLAGSHIP = realCatalogue.recommended("openai-codex").id;
+const SCANNED = new Set(["anthropic", "openai", "openai-codex"]);
+
+// An id no catalogue row has ever carried: stale on any curated provider, and
+// with no named successor, so the scanner falls back to the flagship.
+const STALE = "retired-model";
+
+/** A superseded id on a scanned provider whose successor is NOT that provider's flagship (a same-tier move). */
+function sameTierSuperseded() {
+  const entry = listSupersededModels().find(
+    (candidate) =>
+      SCANNED.has(candidate.provider) && candidate.successor !== realCatalogue.recommended(candidate.provider).id,
+  );
+  if (!entry) {
+    throw new Error("no superseded id on a scanned provider moves to a same-tier row");
+  }
+  return entry;
+}
+
+/** Two superseded ids on one scanned provider that move to the same successor. */
+function supersededPair() {
+  for (const a of listSupersededModels()) {
+    const b = listSupersededModels().find(
+      (candidate) =>
+        SCANNED.has(a.provider) &&
+        candidate.provider === a.provider &&
+        candidate.successor === a.successor &&
+        candidate.id !== a.id,
+    );
+    if (b) {
+      return [a, b] as const;
+    }
+  }
+  throw new Error("no two superseded ids share a successor on a scanned provider");
+}
+
+/** Two superseded ids on scanned providers with different successors. */
+function supersededWithDifferentSuccessors() {
+  const scanned = listSupersededModels().filter((entry) => SCANNED.has(entry.provider));
+  const a = scanned[0];
+  const b = scanned.find((entry) => `${entry.provider}/${entry.successor}` !== `${a?.provider}/${a?.successor}`);
+  if (!a || !b) {
+    throw new Error("no two superseded ids on scanned providers have different successors");
+  }
+  return [a, b] as const;
+}
 
 interface CapturedLogger {
   info: (msg: string) => void;
@@ -107,7 +153,7 @@ describe("checkAndFixModelRouting", () => {
   describe("scalar replacement", () => {
     it("replaces a stale anthropic primary with the flagship", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
+        agents: { defaults: { model: { primary: `anthropic/${STALE}` } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
@@ -115,7 +161,7 @@ describe("checkAndFixModelRouting", () => {
       expect(result.edits).toHaveLength(1);
       expect(result.edits[0]).toMatchObject({
         path: "agents.defaults.model.primary",
-        before: "anthropic/claude-opus-4-5",
+        before: `anthropic/${STALE}`,
         after: `anthropic/${ANTHROPIC_FLAGSHIP}`,
         action: "replace",
       });
@@ -124,7 +170,7 @@ describe("checkAndFixModelRouting", () => {
 
     it("replaces a stale openai pin with the openai flagship", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "openai/gpt-5" } } },
+        agents: { defaults: { model: { primary: `openai/${STALE}` } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
@@ -134,7 +180,7 @@ describe("checkAndFixModelRouting", () => {
 
     it("replaces a stale codex pin with the codex flagship", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "openai-codex/gpt-5.3-codex-spark" } } },
+        agents: { defaults: { model: { primary: `openai-codex/${STALE}` } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
@@ -146,7 +192,7 @@ describe("checkAndFixModelRouting", () => {
         agents: {
           list: [
             { id: "main", model: { primary: `anthropic/${ANTHROPIC_FLAGSHIP}` } },
-            { id: "writer", model: { primary: "anthropic/claude-opus-4-5" } },
+            { id: "writer", model: { primary: `anthropic/${STALE}` } },
           ],
         },
       });
@@ -163,7 +209,7 @@ describe("checkAndFixModelRouting", () => {
       writeConfig({
         channels: {
           modelByChannel: {
-            telegram: { primary: "openai/gpt-5" },
+            telegram: { primary: `openai/${STALE}` },
             slack: { primary: `anthropic/${ANTHROPIC_FLAGSHIP}` },
           },
         },
@@ -179,8 +225,8 @@ describe("checkAndFixModelRouting", () => {
       writeConfig({
         agents: {
           defaults: {
-            compaction: { model: "anthropic/claude-opus-4-5" },
-            heartbeat: { model: "openai/gpt-5" },
+            compaction: { model: `anthropic/${STALE}` },
+            heartbeat: { model: `openai/${STALE}` },
           },
         },
       });
@@ -188,7 +234,7 @@ describe("checkAndFixModelRouting", () => {
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
       expect(result.edits).toHaveLength(1);
       const cfg = readConfig();
-      expect(cfg.agents.defaults.compaction.model).toBe("anthropic/claude-opus-4-5");
+      expect(cfg.agents.defaults.compaction.model).toBe(`anthropic/${STALE}`);
       expect(cfg.agents.defaults.heartbeat.model).toBe(`openai/${OPENAI_FLAGSHIP}`);
     });
   });
@@ -200,7 +246,7 @@ describe("checkAndFixModelRouting", () => {
           defaults: {
             model: {
               primary: `anthropic/${ANTHROPIC_FLAGSHIP}`,
-              fallbacks: [`anthropic/${ANTHROPIC_FLAGSHIP}`, "anthropic/claude-opus-4-5", "openai/gpt-5"],
+              fallbacks: [`anthropic/${ANTHROPIC_FLAGSHIP}`, `anthropic/${STALE}`, `openai/${STALE}`],
             },
           },
         },
@@ -214,30 +260,29 @@ describe("checkAndFixModelRouting", () => {
     });
 
     it("moves a superseded pin to its same-tier successor, not the flagship", async () => {
-      const luna = curatedSuccessor("openai", "gpt-5.4-mini");
-      expect(luna).toBeDefined();
-      expect(luna).not.toBe(OPENAI_FLAGSHIP);
-      writeConfig({ agents: { defaults: { model: { primary: "openai/gpt-5.4-mini" } } } });
+      const superseded = sameTierSuperseded();
+      const ref = `${superseded.provider}/${superseded.id}`;
+      writeConfig({ agents: { defaults: { model: { primary: ref } } } });
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
       expect(result.edits).toEqual([
         {
           path: "agents.defaults.model.primary",
-          before: "openai/gpt-5.4-mini",
-          after: `openai/${luna}`,
+          before: ref,
+          after: `${superseded.provider}/${superseded.successor}`,
           action: "replace",
         },
       ]);
-      expect(readConfig().agents.defaults.model.primary).toBe(`openai/${luna}`);
+      expect(readConfig().agents.defaults.model.primary).toBe(`${superseded.provider}/${superseded.successor}`);
     });
 
     it("replaces a superseded fallback in place, keeping its position", async () => {
-      const successor = curatedSuccessor("openai", "gpt-5.4-mini");
+      const [first, second] = supersededWithDifferentSuccessors();
       writeConfig({
         agents: {
           defaults: {
             model: {
               primary: `anthropic/${ANTHROPIC_FLAGSHIP}`,
-              fallbacks: ["openai/gpt-5.4-mini", "anthropic/claude-sonnet-4-6"],
+              fallbacks: [`${first.provider}/${first.id}`, `${second.provider}/${second.id}`],
             },
           },
         },
@@ -245,20 +290,21 @@ describe("checkAndFixModelRouting", () => {
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
       expect(result.edits.every((e) => e.action === "replace")).toBe(true);
       expect(readConfig().agents.defaults.model.fallbacks).toEqual([
-        `openai/${successor}`,
-        `anthropic/${curatedSuccessor("anthropic", "claude-sonnet-4-6")}`,
+        `${first.provider}/${first.successor}`,
+        `${second.provider}/${second.successor}`,
       ]);
     });
 
     it("moves a per-model setting keyed by a superseded model to its successor's key", async () => {
-      const opus = curatedSuccessor("anthropic", "claude-opus-5")!;
+      const [a, b] = supersededPair();
+      const successorKey = `${a.provider}/${a.successor}`;
       writeConfig({
         agents: {
           defaults: {
             models: {
-              "anthropic/claude-opus-5": { alias: "opus" },
-              "anthropic/claude-opus-4-8": { params: { cacheRetention: "long" } },
-              "anthropic/claude-gone-9": { alias: "gone" },
+              [`${a.provider}/${a.id}`]: { alias: "old" },
+              [`${b.provider}/${b.id}`]: { params: { cacheRetention: "long" } },
+              [`${a.provider}/${STALE}`]: { alias: "gone" },
               "custom-proxy/some-model": { alias: "mine" },
             },
           },
@@ -268,35 +314,36 @@ describe("checkAndFixModelRouting", () => {
       expect(result.written).toBe(true);
       const models = readConfig().agents.defaults.models;
       // Both old keys land on the one successor key, settings merged.
-      expect(models[`anthropic/${opus}`]).toEqual({ alias: "opus", params: { cacheRetention: "long" } });
-      expect(models["anthropic/claude-opus-5"]).toBeUndefined();
-      expect(models["anthropic/claude-opus-4-8"]).toBeUndefined();
+      expect(models[successorKey]).toEqual({ alias: "old", params: { cacheRetention: "long" } });
+      expect(models[`${a.provider}/${a.id}`]).toBeUndefined();
+      expect(models[`${b.provider}/${b.id}`]).toBeUndefined();
       // A dropped curated row with no successor goes; an uncurated provider's key stays.
-      expect(models["anthropic/claude-gone-9"]).toBeUndefined();
+      expect(models[`${a.provider}/${STALE}`]).toBeUndefined();
       expect(models["custom-proxy/some-model"]).toEqual({ alias: "mine" });
     });
 
     it("keeps the successor's own settings when both keys exist", async () => {
-      const opus = curatedSuccessor("anthropic", "claude-opus-5")!;
+      const [a] = supersededPair();
+      const successorKey = `${a.provider}/${a.successor}`;
       writeConfig({
         agents: {
           defaults: {
             models: {
-              [`anthropic/${opus}`]: { alias: "current" },
-              "anthropic/claude-opus-5": { alias: "old", params: { fastMode: true } },
+              [successorKey]: { alias: "current" },
+              [`${a.provider}/${a.id}`]: { alias: "old", params: { fastMode: true } },
             },
           },
         },
       });
       await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
       expect(readConfig().agents.defaults.models).toEqual({
-        [`anthropic/${opus}`]: { alias: "current", params: { fastMode: true } },
+        [successorKey]: { alias: "current", params: { fastMode: true } },
       });
     });
 
     it("logs a per-edit warning showing before/after", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
+        agents: { defaults: { model: { primary: `anthropic/${STALE}` } } },
       });
       const logger = makeLogger();
       await checkAndFixModelRouting({ stateDir: tmpDir, logger });
@@ -304,7 +351,7 @@ describe("checkAndFixModelRouting", () => {
         logger.warns.some(
           (m) =>
             m.includes("agents.defaults.model.primary") &&
-            m.includes("anthropic/claude-opus-4-5") &&
+            m.includes(`anthropic/${STALE}`) &&
             m.includes(`anthropic/${ANTHROPIC_FLAGSHIP}`),
         ),
       ).toBe(true);
@@ -314,12 +361,12 @@ describe("checkAndFixModelRouting", () => {
   describe("scope and non-interference", () => {
     it("leaves bare ids alone (no provider prefix)", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "claude-opus-4-6" } } },
+        agents: { defaults: { model: { primary: STALE } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
       expect(result.edits).toEqual([]);
-      expect(readConfig().agents.defaults.model.primary).toBe("claude-opus-4-6");
+      expect(readConfig().agents.defaults.model.primary).toBe(STALE);
     });
 
     it("leaves non-curated providers alone (openrouter, custom)", async () => {
@@ -327,8 +374,8 @@ describe("checkAndFixModelRouting", () => {
         agents: {
           defaults: {
             model: {
-              primary: "openrouter/anthropic/claude-opus-4-5",
-              fallbacks: ["my-vllm/qwen-72b", "groq/llama-3"],
+              primary: `openrouter/anthropic/${STALE}`,
+              fallbacks: ["my-vllm/some-model", "groq/some-other-model"],
             },
           },
         },
@@ -367,7 +414,7 @@ describe("checkAndFixModelRouting", () => {
   describe("apply flag and idempotence", () => {
     it("dry-run reports edits but does not write", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
+        agents: { defaults: { model: { primary: `anthropic/${STALE}` } } },
       });
       const before = nodeFs.readFileSync(configPath, "utf-8");
       const logger = makeLogger();
@@ -385,7 +432,7 @@ describe("checkAndFixModelRouting", () => {
 
     it("is idempotent: second run on already-clean config makes no edits", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
+        agents: { defaults: { model: { primary: `anthropic/${STALE}` } } },
       });
       // First run: fixes it.
       const first = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
@@ -404,24 +451,24 @@ describe("checkAndFixModelRouting", () => {
         agents: {
           defaults: {
             model: {
-              primary: "anthropic/claude-opus-4-5",
-              fallbacks: ["anthropic/claude-opus-4-5", `anthropic/${ANTHROPIC_FLAGSHIP}`],
+              primary: `anthropic/${STALE}`,
+              fallbacks: [`anthropic/${STALE}`, `anthropic/${ANTHROPIC_FLAGSHIP}`],
             },
-            compaction: { model: "openai/gpt-4o" },
+            compaction: { model: `openai/${STALE}` },
             heartbeat: { model: `openai/${OPENAI_FLAGSHIP}` },
           },
           list: [
             { id: "main", model: { primary: `anthropic/${ANTHROPIC_FLAGSHIP}` } },
-            { id: "writer", model: { primary: "anthropic/claude-opus-4-5" } },
+            { id: "writer", model: { primary: `anthropic/${STALE}` } },
             {
               id: "coder",
-              model: { primary: "openai-codex/gpt-5.3-codex-spark" },
+              model: { primary: `openai-codex/${STALE}` },
             },
           ],
         },
         channels: {
           modelByChannel: {
-            telegram: { primary: "openai/gpt-5" },
+            telegram: { primary: `openai/${STALE}` },
             slack: { primary: `anthropic/${ANTHROPIC_FLAGSHIP}` },
           },
         },
@@ -438,7 +485,7 @@ describe("checkAndFixModelRouting", () => {
       const cfg = readConfig();
       expect(cfg.agents.defaults.model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
       expect(cfg.agents.defaults.model.fallbacks).toEqual([`anthropic/${ANTHROPIC_FLAGSHIP}`]);
-      expect(cfg.agents.defaults.compaction.model).toBe("openai/gpt-4o");
+      expect(cfg.agents.defaults.compaction.model).toBe(`openai/${STALE}`);
       expect(cfg.agents.defaults.heartbeat.model).toBe(`openai/${OPENAI_FLAGSHIP}`);
       expect(cfg.agents.list[0].model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
       expect(cfg.agents.list[1].model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
@@ -451,9 +498,13 @@ describe("checkAndFixModelRouting", () => {
   });
 
   describe("remove list (withdrawn models)", () => {
+    // Withdrawn ids are read off the shipped remove list by the helper, never named here.
+    const withdrawnOnScanned = () => realCatalogue.removed({ provider: "openai-codex" });
+
     it("drops a withdrawn scalar pin instead of replacing it", async () => {
+      const withdrawn = withdrawnOnScanned();
       writeConfig({
-        agents: { defaults: { model: { primary: "openai-codex/gpt-5.3-codex" } } },
+        agents: { defaults: { model: { primary: withdrawn.ref } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
@@ -461,13 +512,13 @@ describe("checkAndFixModelRouting", () => {
       expect(result.edits).toHaveLength(1);
       expect(result.edits[0]).toMatchObject({
         path: "agents.defaults.model.primary",
-        before: "openai-codex/gpt-5.3-codex",
+        before: withdrawn.ref,
         after: null,
         action: "drop",
         reason: "removed",
       });
       // Slot deleted -- resolver falls back to the system default. NOT replaced
-      // with the codex flagship.
+      // with the provider's flagship.
       expect(readConfig().agents.defaults.model.primary).toBeUndefined();
       expect(logger.warns.some((m) => m.includes("withdrawn model"))).toBe(true);
     });
@@ -478,7 +529,7 @@ describe("checkAndFixModelRouting", () => {
           defaults: {
             model: {
               primary: `anthropic/${ANTHROPIC_FLAGSHIP}`,
-              fallbacks: [`anthropic/${ANTHROPIC_FLAGSHIP}`, "openai-codex/gpt-5.3-codex"],
+              fallbacks: [`anthropic/${ANTHROPIC_FLAGSHIP}`, withdrawnOnScanned().ref],
             },
           },
         },
@@ -491,36 +542,39 @@ describe("checkAndFixModelRouting", () => {
     });
 
     it("leaves a withdrawn id in deprecated compaction.model unchanged", async () => {
+      const bare = realCatalogue.removed({ anyProvider: true }).id;
       writeConfig({
-        agents: { defaults: { compaction: { model: "gpt-5.3-codex" } } },
+        agents: { defaults: { compaction: { model: bare } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
       expect(result.edits).toEqual([]);
       expect(result.written).toBe(false);
-      expect(readConfig().agents.defaults.compaction.model).toBe("gpt-5.3-codex");
+      expect(readConfig().agents.defaults.compaction.model).toBe(bare);
     });
 
-    it("leaves the still-curated gpt-5.3-codex-spark to staleness (replaced, not dropped)", async () => {
+    it("leaves a suffixed variant of a withdrawn id to staleness (replaced, not dropped)", async () => {
+      const withdrawn = withdrawnOnScanned();
       writeConfig({
-        agents: { defaults: { model: { primary: "openai-codex/gpt-5.3-codex-spark" } } },
+        agents: { defaults: { model: { primary: `${withdrawn.ref}-spark` } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
-      // -spark is not on the remove list ($-anchored), so it falls through to
-      // ordinary staleness handling: replaced with the codex flagship.
+      // The suffixed id is not on the remove list ($-anchored), so it falls
+      // through to ordinary staleness handling: replaced with the flagship.
       expect(result.edits[0]).toMatchObject({ action: "replace" });
-      expect(result.edits[0].after).toBe(`openai-codex/${CODEX_FLAGSHIP}`);
+      expect(result.edits[0].after).toBe(`${withdrawn.provider}/${realCatalogue.recommended(withdrawn.provider).id}`);
     });
 
-    it("drops retired Google image and Ollama Cloud pins without touching local Ollama ids", async () => {
+    it("drops a provider-scoped withdrawn pin without touching the same id elsewhere", async () => {
+      const withdrawn = realCatalogue.removed({ anyProvider: false });
       writeConfig({
         agents: {
           defaults: {
-            imageGenerationModel: { primary: "google/gemini-3.1-flash-image-preview" },
+            imageGenerationModel: { primary: withdrawn.ref },
             model: {
-              primary: "cloud-ollama/qwen3-coder:480b",
-              fallbacks: ["ollama/qwen3-coder:480b", "qwen3-coder:480b"],
+              primary: withdrawn.ref,
+              fallbacks: [`ollama/${withdrawn.id}`, withdrawn.id],
             },
           },
         },
@@ -528,25 +582,15 @@ describe("checkAndFixModelRouting", () => {
 
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
       expect(result.edits).toHaveLength(2);
-      expect(result.edits).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            before: "google/gemini-3.1-flash-image-preview",
-            action: "drop",
-            reason: "removed",
-          }),
-          expect.objectContaining({
-            before: "cloud-ollama/qwen3-coder:480b",
-            action: "drop",
-            reason: "removed",
-          }),
-        ]),
-      );
+      for (const edit of result.edits) {
+        expect(edit).toMatchObject({ before: withdrawn.ref, action: "drop", reason: "removed" });
+      }
 
       const cfg = readConfig();
       expect(cfg.agents.defaults.imageGenerationModel.primary).toBeUndefined();
       expect(cfg.agents.defaults.model.primary).toBeUndefined();
-      expect(cfg.agents.defaults.model.fallbacks).toEqual(["ollama/qwen3-coder:480b", "qwen3-coder:480b"]);
+      // The same id on a local Ollama server, or bare, is a different model.
+      expect(cfg.agents.defaults.model.fallbacks).toEqual([`ollama/${withdrawn.id}`, withdrawn.id]);
     });
   });
 });

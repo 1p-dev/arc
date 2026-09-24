@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import {
   CURATED,
   capabilitiesDeclareNoToolUse,
@@ -130,31 +131,40 @@ describe("the shipped catalogue", () => {
 });
 
 describe("curatedSupportsForcedToolChoice", () => {
+  const all = Object.values(CURATED).flat();
+
   it("denies only an explicit false, so silence never downgrades a caller", () => {
     // Opt-OUT, like supportsTools. An ungraded or uncurated model must keep the
     // caller's forced tool_choice: a wrong false silently weakens every
     // provider, while a wrong true is one visible 400.
-    expect(curatedSupportsForcedToolChoice("anthropic", "claude-opus-4-8")).toBe(true);
-    expect(curatedSupportsForcedToolChoice("anthropic", "not-a-real-model")).toBe(true);
+    const accepts = realCatalogue.where(
+      "a row that says nothing about forcing",
+      (row) => row.forcedToolChoice === undefined,
+    );
+    expect(curatedSupportsForcedToolChoice(accepts.provider, accepts.id)).toBe(true);
+    expect(curatedSupportsForcedToolChoice(accepts.provider, "not-a-real-model")).toBe(true);
     expect(curatedSupportsForcedToolChoice("no-such-provider", "whatever")).toBe(true);
   });
 
-  it("denies Fable 5.1 and Opus 5.5, which 400 on a forced tool choice", () => {
+  it("denies every row that says false, which the provider documents as a 400", () => {
     // The documented refusals: tool_choice {"type":"any"} and
     // {"type":"tool",...} both return 400 invalid_request_error.
-    expect(curatedSupportsForcedToolChoice("anthropic", "claude-fable-5-1")).toBe(false);
-    expect(curatedSupportsForcedToolChoice("anthropic", "claude-opus-5-5")).toBe(false);
+    const refusing = all.filter((model) => model.forcedToolChoice === false);
+    expect(refusing.length).toBeGreaterThan(0);
+    for (const model of refusing) {
+      expect(curatedSupportsForcedToolChoice(model.provider, model.id), `${model.provider}/${model.id}`).toBe(false);
+    }
   });
 
   it("refuses forcing without stranding the row out of tool-using routes", () => {
     // The trap this field exists to avoid. Grading the refusal as
     // tool-use: "unsupported" would project compat.supportsTools:false, and a
     // tool-using fallback chain would then refuse the model outright -- worse
-    // than the 400 it was meant to fix. Fable 5.1 uses tools well; it only
-    // refuses being FORCED to call one.
-    const fable = CURATED.anthropic.find((model) => model.id === "claude-fable-5-1");
-    expect(fable?.forcedToolChoice).toBe(false);
-    expect(fable?.capabilities?.["tool-use"]).not.toBe("unsupported");
-    expect(toModelDefinition(fable!).compat?.supportsTools).toBeUndefined();
+    // than the 400 it was meant to fix. A row that refuses a FORCED tool call
+    // still uses tools.
+    for (const model of all.filter((row) => row.forcedToolChoice === false)) {
+      expect(model.capabilities?.["tool-use"], `${model.provider}/${model.id}`).not.toBe("unsupported");
+      expect(toModelDefinition(model).compat?.supportsTools, `${model.provider}/${model.id}`).toBeUndefined();
+    }
   });
 });

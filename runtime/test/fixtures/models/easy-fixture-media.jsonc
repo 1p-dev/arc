@@ -1,0 +1,45 @@
+// A specialist-only provider: image generation and judgment, display-only (no chat api), never chat-dispatched.
+{
+  "provider": "easy-fixture-media",
+  "models": [
+    {
+      "id": "media-image",
+      "name": "Fixture Media Image",
+      "reasoning": false,
+      "input": ["text"],
+      "tokenizerFamily": "easy-fixture-media",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tokenUsage": "average",
+      "tagline": "Fixture image generation",
+    },
+    {
+      "id": "media-judge",
+      "name": "Fixture Media Judge",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 64000,
+      "cost": { "input": 0.05, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "easy-fixture-media",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "judgement": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tokenUsage": "low",
+      "tagline": "Fixture judgment model",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { getKnownProvider, knownProvidersWithoutPlugin } from "../agents/providers/known-providers.js";
 import { isKnownRole, type ModelRole as RoutingRole } from "../agents/routing/roles.js";
 import {
@@ -59,8 +60,14 @@ describe("judgment models in the curated catalogue", () => {
   });
 
   it("lists a provider's judgment ids from the catalogue, so an adapter never keeps its own copy", () => {
-    expect(curatedJudgementModelIdsForProvider("typesafe")).toEqual(["jev-1.13.0"]);
-    expect(curatedJudgementModelIdsForProvider("anthropic")).toEqual([]);
+    for (const provider of new Set(judgementRows.map((row) => row.provider))) {
+      expect(curatedJudgementModelIdsForProvider(provider)).toEqual(
+        judgementRows.filter((row) => row.provider === provider).map((row) => row.id),
+      );
+    }
+    const withoutJudgement = realCatalogue.providers().find((id) => !judgementRows.some((row) => row.provider === id));
+    expect(withoutJudgement).toBeDefined();
+    expect(curatedJudgementModelIdsForProvider(withoutJudgement ?? "")).toEqual([]);
   });
 
   it("lists a plugin-less judgment provider for the agent providers tool, once", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import {
   ANTHROPIC_TOKENIZER_4_7_PLUS,
   ANTHROPIC_TOKENIZER_PRE_4_7,
@@ -7,85 +8,90 @@ import {
   sharesTokenizerFamily,
 } from "./curated-models.js";
 
-const allRows = Object.values(CURATED).flat();
-const anthropicRows = allRows.filter((row) => row.provider === "anthropic");
-
 describe("tokenizer family catalogue invariants", () => {
-  it("every Anthropic row declares its family explicitly", () => {
-    // Anthropic is the one provider we KNOW ships two tokenizers, so an absent
-    // value here is a bug rather than a safe default: a new row would silently
-    // land in the bare "anthropic" family and stop transferring measurements
-    // to and from every sibling.
+  const allRows = Object.values(CURATED).flat();
+
+  it("every row names its family, and the lookup answers it", () => {
+    for (const row of allRows) {
+      expect(row.tokenizerFamily, `${row.provider}/${row.id}`).toBeTruthy();
+      expect(curatedTokenizerFamily(row.provider, row.id), `${row.provider}/${row.id}`).toBe(row.tokenizerFamily);
+    }
+  });
+
+  it("every Anthropic row is on one side of the Opus 4.7 split", () => {
+    // Anthropic is the one provider we KNOW ships two tokenizers, so a row on a
+    // third family would silently stop transferring measurements to and from
+    // every sibling. See dev-skills/models-runbook.
+    const anthropicRows = allRows.filter((row) => row.provider === "anthropic");
     expect(anthropicRows.length).toBeGreaterThan(0);
     for (const row of anthropicRows) {
-      expect(
-        row.tokenizerFamily,
-        `${row.provider}/${row.id} is missing tokenizerFamily -- see dev-skills/models-runbook`,
-      ).toBeDefined();
       expect([ANTHROPIC_TOKENIZER_PRE_4_7, ANTHROPIC_TOKENIZER_4_7_PLUS]).toContain(row.tokenizerFamily);
     }
   });
 
-  it("splits the Anthropic catalogue at Opus 4.7", () => {
-    const familyOf = (id: string) => curatedTokenizerFamily("anthropic", id);
-    expect(familyOf("claude-opus-5-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
-    expect(familyOf("claude-fable-5-1")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
-    expect(familyOf("claude-sonnet-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
-    expect(familyOf("claude-haiku-4-5-20251001")).toBe(ANTHROPIC_TOKENIZER_PRE_4_7);
+  it("shares a family between two rows exactly when they name the same one", () => {
+    // Pairwise over the shipped rows: a measurement transfers within a family
+    // and never across (the live incident: a Sonnet 5 measurement was reused
+    // for Haiku 4.5 and refused a switch that would have fit).
+    for (const a of allRows) {
+      for (const b of allRows) {
+        expect(sharesTokenizerFamily(a, b), `${a.provider}/${a.id} ~ ${b.provider}/${b.id}`).toBe(
+          a.tokenizerFamily === b.tokenizerFamily,
+        );
+      }
+    }
   });
+});
 
-  it("does not transfer a measurement across the 4.7 boundary", () => {
-    // The live incident: a Sonnet 5 measurement was reused as the thread size
-    // for Haiku 4.5 and refused a switch that would have fit.
-    const sonnet5 = { provider: "anthropic", id: "claude-sonnet-5" };
-    const haiku45 = { provider: "anthropic", id: "claude-haiku-4-5-20251001" };
-    const opus5 = { provider: "anthropic", id: "claude-opus-5-5" };
+describe("tokenizer family lookups", () => {
+  useFixtureCatalogue();
 
-    expect(sharesTokenizerFamily(sonnet5, haiku45)).toBe(false);
-    expect(sharesTokenizerFamily(opus5, haiku45)).toBe(false);
-    expect(sharesTokenizerFamily(sonnet5, opus5)).toBe(true);
+  it("does not transfer a measurement across families on one provider", () => {
+    const flagship = fixtureModel("api-flagship");
+    const thinker = fixtureModel("api-thinker");
+    const mini = fixtureModel("api-mini");
+    expect(flagship.provider).toBe(thinker.provider);
+    expect(sharesTokenizerFamily(flagship, thinker)).toBe(false);
+    expect(sharesTokenizerFamily(flagship, mini)).toBe(true);
   });
 
   it("falls back to the provider id, so unknown rows share with nothing foreign", () => {
     // Uncurated or undeclared rows must not borrow a sibling's ratio. Falling
     // back to the provider id keeps a measurement transferable within that
     // provider's default family and nowhere else.
-    expect(curatedTokenizerFamily("openai", "gpt-nonexistent-model")).toBe("openai");
+    const flagship = fixtureModel("api-flagship");
+    expect(curatedTokenizerFamily(flagship.provider, "not-a-real-model")).toBe(flagship.provider);
     expect(
       sharesTokenizerFamily(
-        { provider: "openai", id: "gpt-nonexistent-model" },
-        { provider: "groq", id: "some-other-model" },
+        { provider: flagship.provider, id: "not-a-real-model" },
+        { provider: "another-provider", id: "some-other-model" },
       ),
     ).toBe(false);
     expect(
-      sharesTokenizerFamily(
-        { provider: "anthropic", id: "claude-sonnet-5" },
-        { provider: "openai", id: "gpt-nonexistent-model" },
-      ),
+      sharesTokenizerFamily(fixtureModel("api-thinker"), { provider: flagship.provider, id: "not-a-real-model" }),
     ).toBe(false);
   });
 
   it("resolves a dated snapshot id onto its base row's family", () => {
-    // findCuratedRowFuzzy widens a LONGER requested id onto a shorter row id,
-    // so a future dated pin inherits the family rather than dropping to the
+    // The lookup widens a LONGER requested id onto a shorter row id, so a
+    // future dated pin inherits the family rather than dropping to the
     // provider default.
-    expect(curatedTokenizerFamily("anthropic", "claude-sonnet-5-20260601")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
+    const thinker = fixtureModel("api-thinker");
+    expect(curatedTokenizerFamily(thinker.provider, `${thinker.id}-20991231`)).toBe(thinker.row.tokenizerFamily);
   });
 
   it("leaves an undated alias of a dated row in the safe provider default", () => {
-    // The widening is deliberately one-directional: the Haiku row IS the dated
-    // id, so the undated alias does not resolve to it. That is the correct
-    // outcome here -- it lands in the bare "anthropic" family and therefore
-    // shares a family with NO explicitly declared row, so no measurement is
-    // wrongly transferred. Pinning this so the safety is intentional rather
-    // than incidental; do not "fix" it by widening findCuratedRowFuzzy, which
-    // is shared with params, effort and system-role resolution.
-    expect(curatedTokenizerFamily("anthropic", "claude-haiku-4-5")).toBe("anthropic");
-    expect(
-      sharesTokenizerFamily(
-        { provider: "anthropic", id: "claude-haiku-4-5" },
-        { provider: "anthropic", id: "claude-haiku-4-5-20251001" },
-      ),
-    ).toBe(false);
+    // The widening is deliberately one-directional: when the row IS the dated
+    // id, the undated alias does not resolve to it. That is the correct
+    // outcome -- it lands in the bare provider family and therefore shares a
+    // family with NO explicitly declared row, so no measurement is wrongly
+    // transferred. Pinned so the safety is intentional rather than incidental;
+    // do not "fix" it by widening the lookup, which is shared with params,
+    // effort and system-role resolution.
+    const dated = fixtureModel("api-snapshot-20260115");
+    const alias = dated.id.replace(/-\d{8}$/, "");
+    expect(alias).not.toBe(dated.id);
+    expect(curatedTokenizerFamily(dated.provider, alias)).toBe(dated.provider);
+    expect(sharesTokenizerFamily({ provider: dated.provider, id: alias }, dated)).toBe(false);
   });
 });

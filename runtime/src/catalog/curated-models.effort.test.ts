@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import {
   listThinkingLevelLabels,
   listThinkingLevels,
@@ -71,18 +72,6 @@ describe("EffortSpec catalogue invariants", () => {
     }
   });
 
-  it("ships the spec on the wire via the display projection", () => {
-    const opus = CURATED.anthropic.find((m) => m.id === "claude-opus-5-5");
-    expect(opus).toBeDefined();
-    const entry = toModelEntry(opus!);
-    expect(entry.effort?.levels).toEqual(["low", "medium", "high", "xhigh", "max", "adaptive"]);
-    expect(entry.effort?.native).toBe("adaptive");
-    // No declared fast mechanism, so no toggle on the wire (catalogue-fast-mode.test.ts owns the rule).
-    expect(entry.effort?.toggles?.fast).toBeUndefined();
-    const codexSol = CURATED.codex.find((m) => m.recommended);
-    expect(toModelEntry(codexSol!).effort?.toggles).toEqual({ verbosity: true, fast: true });
-  });
-
   // STRUCTURAL, deliberately not a value. Which level a family starts at is a
   // product decision that changes with taste and cost (GPT was high on
   // 2026-07-20, medium on the 21st, high again on 08-21), and pinning the chosen
@@ -141,114 +130,13 @@ describe("EffortSpec catalogue invariants", () => {
   });
 });
 
-describe("effortSpecForModel lookup", () => {
-  it("resolves dated snapshot ids to their catalogue row", () => {
-    const spec = effortSpecForModel({ provider: "anthropic", id: "claude-sonnet-5-20260630" });
-    expect(spec.levels).toContain("max");
-    expect(spec.levels).toContain("xhigh");
-  });
-
-  it("resolves a dated suffix against the full variant id", () => {
-    const base = effortSpecForModel({ provider: "openai", id: "gpt-6-sol" });
-    expect(base.toggles?.verbosity).toBe(true);
-    const dated = effortSpecForModel({ provider: "openai", id: "gpt-6-sol-2026-09-22" });
-    expect(dated).toEqual(base);
-  });
-
-  it("derives a generic surface for uncurated models from the reasoning flag", () => {
-    const reasoning = effortSpecForModel({ provider: "custom", id: "some-model", reasoning: true });
-    expect(reasoning.levels).toEqual(["off", "minimal", "low", "medium", "high", "adaptive"]);
-    expect(reasoning.default).toBe("medium");
-    const plain = effortSpecForModel({ provider: "custom", id: "other-model", reasoning: false });
-    expect(plain.levels).toEqual(["off"]);
-  });
-});
-
-describe("clampEffortLevel", () => {
-  it("keeps supported levels", () => {
-    const spec = curatedEffortSpec("anthropic", "claude-opus-5-5")!;
-    expect(clampEffortLevel("max", spec)).toBe("max");
-  });
-
-  it("snaps to the nearest ordinal without silently crossing into off", () => {
-    // Inline off/low/medium/high spec (de-pinned from grok-4.3, now removed) --
-    // clamp behaviour, not a specific model, is what this checks.
-    const grok: EffortSpec = {
-      levels: ["off", "low", "medium", "high"],
-      native: "low",
-      default: "medium",
-    };
-    expect(clampEffortLevel("xhigh", grok)).toBe("high");
-    expect(clampEffortLevel("max", grok)).toBe("high");
-    expect(clampEffortLevel("minimal", grok)).toBe("low"); // never off for a non-off request
-    const deepseek = curatedEffortSpec("cloud-ollama", "deepseek-v4-pro")!; // off, high, max
-    expect(clampEffortLevel("medium", deepseek)).toBe("high");
-    expect(clampEffortLevel("minimal", deepseek)).toBe("high");
-  });
-
-  it("maps unsupported off/adaptive on constrained models", () => {
-    const fable = curatedEffortSpec("anthropic", "claude-fable-5-1")!;
-    expect(clampEffortLevel("off", fable)).toBe("low"); // always-on: off is impossible
-    const opus55 = curatedEffortSpec("anthropic", "claude-opus-5-5")!;
-    expect(clampEffortLevel("off", opus55)).toBe("low"); // always-on, like Fable 5.1
-    // Inline no-adaptive spec (de-pinned from gpt-5.4-mini, now removed) --
-    // what this checks is the clamp, not a specific model.
-    const noAdaptive: EffortSpec = {
-      levels: ["off", "low", "medium", "high", "xhigh"],
-      native: "off",
-      default: "medium",
-    };
-    expect(clampEffortLevel("adaptive", noAdaptive)).toBe(noAdaptive.default);
-    const fixed = curatedEffortSpec("xai", "grok-build-0.1")!;
-    expect(clampEffortLevel("off", fixed)).toBe("adaptive"); // single fixed level
-  });
-});
-
-describe("thinking surface reads the catalogue", () => {
-  it("normalizes legacy ultra free text to max", () => {
-    expect(normalizeThinkLevel("max")).toBe("max");
-    expect(normalizeThinkLevel("MAXIMUM")).toBe("max");
-    expect(normalizeThinkLevel("ultra")).toBe("max");
-    expect(normalizeThinkLevel("ultrathink")).toBe("max");
-  });
-
-  it("lists per-model levels from the spec", () => {
-    expect(listThinkingLevels("anthropic", "claude-opus-5-5")).toEqual([
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-      "adaptive",
-    ]);
-    expect(listThinkingLevels("openai-codex", "gpt-6-sol")).toContain("xhigh");
-    expect(listThinkingLevels("openai", "gpt-6-sol")).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
-    expect(listThinkingLevels("openai-codex", "gpt-5.6-sol")).not.toContain("ultra");
-    expect(listThinkingLevels("xai", "grok-4.7")).toEqual(["low", "medium", "high", "xhigh"]);
-    expect(curatedEffortSpec("xai", "grok-4.7")?.native).toBe("high");
-    expect(listThinkingLevels("xai", "grok-build-0.1")).toEqual(["adaptive"]);
-  });
-
-  it("reads Kimi API and Kimi Code effort surfaces (verified 2026-08-12)", () => {
-    // Kimi API / Open Platform K3: reasoning_effort low/high/max, default max.
-    expect(listThinkingLevels("moonshot", "kimi-k3")).toEqual(["low", "high", "max"]);
-    expect(curatedEffortSpec("moonshot", "kimi-k3")?.default).toBe("max");
-    // K2.7 Code (open platform) is thinking-on only.
-    expect(listThinkingLevels("moonshot", "kimi-k2.7-code")).toEqual(["adaptive"]);
-    // Kimi Code K3 / k3-256k: low/high/max, but the subscription default is HIGH.
-    expect(listThinkingLevels("kimi", "k3")).toEqual(["low", "high", "max"]);
-    expect(curatedEffortSpec("kimi", "k3")?.default).toBe("high");
-    expect(curatedEffortSpec("kimi", "k3-256k")?.default).toBe("high");
-    // Kimi Code K2.7 Code (kimi-for-coding + HighSpeed): thinking-on only.
-    expect(listThinkingLevels("kimi", "kimi-for-coding")).toEqual(["adaptive"]);
-    expect(listThinkingLevels("kimi", "kimi-for-coding-highspeed")).toEqual(["adaptive"]);
-  });
-
-  it("treats zai as binary per model, not per provider", () => {
-    // GLM-5.3 always thinks, so its curated tiers carry no off.
-    expect(listThinkingLevelLabels("zai", "glm-5.3")).toEqual(["low", "high", "max"]);
-    // Uncurated zai ids keep the provider-level binary fallback.
-    expect(listThinkingLevelLabels("zai", "glm-9-hypothetical")).toEqual(["off", "on"]);
+describe("the thinking surface reads the shipped catalogue", () => {
+  it("lists every chat model's levels from its spec", () => {
+    for (const row of chatRows) {
+      expect(listThinkingLevels(row.provider, row.id), `${row.provider}/${row.id}`).toEqual(
+        effortSpecForModel({ provider: row.provider, id: row.id }).levels,
+      );
+    }
   });
 
   it("resolves every curated row's default FROM the catalogue", () => {
@@ -270,6 +158,16 @@ describe("thinking surface reads the catalogue", () => {
     }
   });
 
+  it("treats zai as binary per model, not per provider", () => {
+    // A curated zai row answers with its own levels...
+    const zai = realCatalogue.recommended("zai");
+    expect(listThinkingLevelLabels(zai.provider, zai.id)).toEqual(
+      effortSpecForModel({ provider: zai.provider, id: zai.id }).levels,
+    );
+    // ...and an uncurated zai id keeps the provider-level binary fallback.
+    expect(listThinkingLevelLabels("zai", "uncurated-model")).toEqual(["off", "on"]);
+  });
+
   it("gives an uncurated reasoning model a valid derived default", () => {
     // Uncurated FAMILY fallbacks. These moved out of auto-reply and into this
     // module on 2026-08-16, so that every effort default -- by row or by family
@@ -277,6 +175,9 @@ describe("thinking surface reads the catalogue", () => {
     // purpose: a direct anthropic id starts with the model name, a Bedrock one
     // carries a region and vendor prefix. Each derived default must be a level
     // its own derived spec can express, the same invariant the curated rows hold.
+    // The ids below name model FAMILIES, which the family rules in
+    // curated-models.ts match by id text; that logic, and these ids with it,
+    // belongs to the no-ids-in-code stage ({L3}).
     const derived = [
       { provider: "amazon-bedrock", model: "claude-opus-4-6-v1" },
       { provider: "amazon-bedrock", model: "us.anthropic.claude-sonnet-4-6-v1:0" },
@@ -301,28 +202,60 @@ describe("thinking surface reads the catalogue", () => {
     );
     // A curated row still wins over its own family: the family answer and the
     // row answer are different mechanisms and the row is the more specific one.
-    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5-5" })).toBe(
-      curatedEffortSpec("anthropic", "claude-opus-5-5")?.default,
+    const anthropic = realCatalogue.recommended("anthropic");
+    expect(resolveThinkingDefaultForModel({ provider: anthropic.provider, model: anthropic.id })).toBe(
+      curatedEffortSpec(anthropic.provider, anthropic.id)?.default,
     );
-    expect(
-      resolveThinkingDefaultForModel({
-        provider: "anthropic",
-        model: "claude-opus-4-6-selfhosted",
-      }),
-    ).not.toBe(curatedEffortSpec("anthropic", "claude-opus-5-5")?.default);
+  });
+});
+
+describe("effort lookups", () => {
+  useFixtureCatalogue();
+
+  it("ships the spec on the wire via the display projection, with the fast toggle only where a mechanism is declared", () => {
+    const thinker = fixtureModel("api-thinker");
+    const entry = toModelEntry(thinker.row);
+    expect(entry.effort?.levels).toEqual(thinker.row.effort?.levels);
+    expect(entry.effort?.native).toBe(thinker.row.effort?.native);
+    // No declared fast mechanism, so no toggle on the wire (catalogue-fast-mode.test.ts owns the rule).
+    expect(entry.effort?.toggles?.fast).toBeUndefined();
+    const flagship = fixtureModel("api-flagship");
+    expect(flagship.row.fast).toBeDefined();
+    expect(toModelEntry(flagship.row).effort?.toggles).toEqual({ ...flagship.row.effort?.toggles, fast: true });
   });
 
-  it("reconciles session levels onto the model surface", () => {
-    expect(reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-5-5" })).toMatchObject({
+  it("resolves dated snapshot ids to their catalogue row", () => {
+    const flagship = fixtureModel("api-flagship");
+    const base = effortSpecForModel({ provider: flagship.provider, id: flagship.id });
+    expect(base.toggles?.verbosity).toBe(true);
+    expect(effortSpecForModel({ provider: flagship.provider, id: `${flagship.id}-20260630` })).toEqual(base);
+    expect(effortSpecForModel({ provider: flagship.provider, id: `${flagship.id}-2026-09-22` })).toEqual(base);
+  });
+
+  it("derives a generic surface for uncurated models from the reasoning flag", () => {
+    const reasoning = effortSpecForModel({ provider: "custom", id: "some-model", reasoning: true });
+    expect(reasoning.levels).toEqual(["off", "minimal", "low", "medium", "high", "adaptive"]);
+    expect(reasoning.default).toBe("medium");
+    const plain = effortSpecForModel({ provider: "custom", id: "other-model", reasoning: false });
+    expect(plain.levels).toEqual(["off"]);
+  });
+
+  it("lists a model's levels, and reconciles a session level onto them", () => {
+    const thinker = fixtureModel("api-thinker");
+    expect(listThinkingLevels(thinker.provider, thinker.id)).toEqual(thinker.row.effort?.levels);
+    expect(reconcileThinkLevel({ level: "max", provider: thinker.provider, model: thinker.id })).toMatchObject({
       level: "max",
       changed: false,
     });
-    expect(reconcileThinkLevel({ level: "xhigh", provider: "xai", model: "grok-4.3" })).toMatchObject({
-      level: "high",
+    // Always thinks: off is impossible, so it clamps to the lowest rung.
+    expect(reconcileThinkLevel({ level: "off", provider: thinker.provider, model: thinker.id })).toMatchObject({
+      level: "low",
       changed: true,
     });
-    expect(reconcileThinkLevel({ level: "off", provider: "anthropic", model: "claude-fable-5-1" })).toMatchObject({
-      level: "low",
+    // A ladder that tops out at high takes xhigh as high.
+    const mini = fixtureModel("api-mini");
+    expect(reconcileThinkLevel({ level: "xhigh", provider: mini.provider, model: mini.id })).toMatchObject({
+      level: "high",
       changed: true,
     });
     // Uncurated models clamp against the base list (xhigh -> high).
@@ -330,5 +263,51 @@ describe("thinking surface reads the catalogue", () => {
       level: "high",
       changed: true,
     });
+  });
+});
+
+describe("clampEffortLevel", () => {
+  it("keeps supported levels", () => {
+    expect(clampEffortLevel("max", { levels: ["low", "high", "max"], native: "high", default: "high" })).toBe("max");
+  });
+
+  it("snaps to the nearest ordinal without silently crossing into off", () => {
+    const ladder: EffortSpec = {
+      levels: ["off", "low", "medium", "high"],
+      native: "low",
+      default: "medium",
+    };
+    expect(clampEffortLevel("xhigh", ladder)).toBe("high");
+    expect(clampEffortLevel("max", ladder)).toBe("high");
+    expect(clampEffortLevel("minimal", ladder)).toBe("low"); // never off for a non-off request
+    // Off, thinking and max thinking, with nothing between: a middle request goes up.
+    const threeModes: EffortSpec = { levels: ["off", "high", "max"], native: "high", default: "high" };
+    expect(clampEffortLevel("medium", threeModes)).toBe("high");
+    expect(clampEffortLevel("minimal", threeModes)).toBe("high");
+  });
+
+  it("maps unsupported off/adaptive on constrained models", () => {
+    const alwaysOn: EffortSpec = {
+      levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "adaptive",
+      default: "high",
+      adaptive: true,
+    };
+    expect(clampEffortLevel("off", alwaysOn)).toBe("low"); // always-on: off is impossible
+    const noAdaptive: EffortSpec = {
+      levels: ["off", "low", "medium", "high", "xhigh"],
+      native: "off",
+      default: "medium",
+    };
+    expect(clampEffortLevel("adaptive", noAdaptive)).toBe(noAdaptive.default);
+    const fixed: EffortSpec = { levels: ["adaptive"], native: "adaptive", default: "adaptive", adaptive: true };
+    expect(clampEffortLevel("off", fixed)).toBe("adaptive"); // single fixed level
+  });
+
+  it("normalizes legacy ultra free text to max", () => {
+    expect(normalizeThinkLevel("max")).toBe("max");
+    expect(normalizeThinkLevel("MAXIMUM")).toBe("max");
+    expect(normalizeThinkLevel("ultra")).toBe("max");
+    expect(normalizeThinkLevel("ultrathink")).toBe("max");
   });
 });

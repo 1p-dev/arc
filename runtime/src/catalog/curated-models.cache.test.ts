@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED, curatedModelParams } from "./curated-models.js";
 
 describe("curated model cache params", () => {
@@ -14,12 +15,11 @@ describe("curated model cache params", () => {
   });
 
   it("leaves uncurated Anthropic models on the provider default", () => {
-    expect(curatedModelParams("anthropic", "claude-unknown")).toBeUndefined();
+    expect(curatedModelParams("anthropic", "not-a-curated-model")).toBeUndefined();
   });
 
   it("resolves params for dated snapshots from the canonical row", () => {
-    expect(curatedModelParams("anthropic", "claude-opus-5-5-20260922")).toEqual({
-      cache_control: { type: "ephemeral", ttl: "1h" },
-    });
+    const row = realCatalogue.where("a row with provider params", (candidate) => candidate.params !== undefined);
+    expect(curatedModelParams(row.provider, `${row.id}-20991231`)).toEqual(row.row.params);
   });
 });

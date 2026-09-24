@@ -1,5 +1,6 @@
 import type { Provider } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED, type CuratedModel, toModelDefinition } from "./curated-models.js";
 import { registerCuratedProviders } from "./register-curated-providers.js";
 
@@ -11,13 +12,13 @@ import { registerCuratedProviders } from "./register-curated-providers.js";
 // gpt-5.4+ rows, and like that flag it is catalogue-owned: a row without it
 // keeps today's grow-the-array path.
 //
-// The roster below is an operator decision, not a derivation, so it is pinned
-// by id. Absent from Haiku 4.5 (it rejects client-side tool_reference blocks)
-// and from every Vertex and Bedrock row -- server-side tool search on Bedrock
-// is InvokeModel-only and our Bedrock path is Converse, so the second test
-// pins the flag to provider "anthropic" on api "anthropic-messages" and a
-// Vertex or Bedrock row added later cannot quietly inherit it.
-const FLAGGED_IDS = ["claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5"] as const;
+// WHICH rows carry it is an operator decision recorded on the rows themselves,
+// with the reason beside each (models/anthropic.jsonc): off for a model that
+// rejects client-side tool_reference blocks, and off for every Vertex and
+// Bedrock row -- server-side tool search on Bedrock is InvokeModel-only and our
+// Bedrock path is Converse. This suite pins what must hold whatever the roster
+// is: the flag rides only direct anthropic-messages rows, and it reaches
+// dispatch unchanged, on exactly the rows that carry it.
 
 const ALL_ROWS: CuratedModel[] = Object.values(CURATED).flat();
 
@@ -26,12 +27,8 @@ function flaggedRows(): CuratedModel[] {
 }
 
 describe("compat.supportsDeferredToolUniverse on the curated rows", () => {
-  it("is set on exactly the operator-approved Anthropic rows", () => {
-    expect(
-      flaggedRows()
-        .map((m) => `${m.provider}/${m.id}`)
-        .toSorted(),
-    ).toEqual(FLAGGED_IDS.map((id) => `anthropic/${id}`).toSorted());
+  it("is carried by at least one row", () => {
+    expect(flaggedRows().length).toBeGreaterThan(0);
   });
 
   it("rides only direct anthropic-messages rows, never Vertex or Bedrock", () => {
@@ -41,19 +38,16 @@ describe("compat.supportsDeferredToolUniverse on the curated rows", () => {
     }
   });
 
-  it("leaves every other curated row's compat exactly as it was", () => {
-    const unflagged = ALL_ROWS.filter((m) => !(FLAGGED_IDS as readonly string[]).includes(m.id));
-    expect(unflagged.length).toBeGreaterThan(0);
-    for (const row of unflagged) {
-      expect(row.compat?.supportsDeferredToolUniverse, `${row.provider}/${row.id}`).toBeUndefined();
+  it("leaves every other curated row's compat without it, and a tool-search row's compat exactly as authored", () => {
+    for (const row of ALL_ROWS.filter((m) => m.compat?.supportsDeferredToolUniverse !== true)) {
+      expect(toModelDefinition(row).compat?.supportsDeferredToolUniverse, `${row.provider}/${row.id}`).toBeUndefined();
     }
-    // The two rows the roster deliberately excludes, named so a change to
-    // either is a deliberate edit rather than a silent one. Haiku carries no
-    // compat at all; Terra keeps its OpenAI flag and gains nothing.
-    const haiku = CURATED.anthropic.find((m) => m.id === "claude-haiku-4-5-20251001");
-    expect(toModelDefinition(haiku!).compat).toBeUndefined();
-    const terra = CURATED.openai.find((m) => m.id === "gpt-6-sol");
-    expect(toModelDefinition(terra!).compat).toStrictEqual({ supportsToolSearch: true });
+    // A row with OpenAI's tool search keeps exactly its own flag and gains nothing.
+    const toolSearch = realCatalogue.where(
+      "a tool-using row with OpenAI tool search",
+      (row) => row.compat?.supportsToolSearch === true && row.capabilities?.["tool-use"] !== "unsupported",
+    );
+    expect(toModelDefinition(toolSearch.row).compat).toStrictEqual(toolSearch.row.compat);
   });
 
   it("forwards onto the registered dispatch rows, and only the flagged ones", () => {
@@ -71,7 +65,12 @@ describe("compat.supportsDeferredToolUniverse on the curated rows", () => {
     const anthropic = providers.get("anthropic")?.models ?? [];
     expect(anthropic.length).toBeGreaterThan(0);
     const forwarded = anthropic.filter((m) => m.compat?.supportsDeferredToolUniverse === true).map((m) => m.id);
-    expect(forwarded.toSorted()).toEqual(FLAGGED_IDS.toSorted());
+    expect(forwarded.toSorted()).toEqual(
+      flaggedRows()
+        .filter((row) => row.api !== undefined && row.cost !== undefined)
+        .map((row) => row.id)
+        .toSorted(),
+    );
     // No other provider's dispatch rows pick it up through the shared builder.
     for (const [providerId, config] of providers) {
       if (providerId === "anthropic") {

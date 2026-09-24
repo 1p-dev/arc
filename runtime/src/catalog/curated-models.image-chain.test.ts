@@ -31,27 +31,29 @@ describe("curatedImageGenerationChain", () => {
     }
   });
 
-  it("includes the ChatGPT-subscription image model so a connected plan can generate", () => {
-    expect(curatedImageGenerationChain()).toContain("openai-codex/gpt-image-2");
+  // A provider with an image row must reach the Images selector and the
+  // automatic chain once connected: the codex image row makes a connected
+  // ChatGPT plan image-capable, and without its rows a connected xAI account
+  // was only reached through the registered-adapter fallback.
+  it("leads with every provider that offers an image model, each with its first image row", () => {
+    const imageRows = Object.values(CURATED)
+      .flat()
+      .filter((row) => row.capabilities?.image === "native");
+    const firstPerProvider = new Map<string, string>();
+    for (const row of imageRows.toSorted((a, b) => Number(b.recommended === true) - Number(a.recommended === true))) {
+      if (!firstPerProvider.has(row.provider)) {
+        firstPerProvider.set(row.provider, `${row.provider}/${row.id}`);
+      }
+    }
+    expect(curatedImageGenerationChain().toSorted()).toEqual([...firstPerProvider.values()].toSorted());
   });
 
-  // The xai image adapter has been a registered built-in since 2026-06-24, but
-  // the Images selector and the automatic chain only see catalogue rows tagged
-  // image: "native". Without a row a connected xAI account never appeared in
-  // the picker and was only reached through the registered-adapter fallback.
-  it("includes xAI so a connected Grok account shows in the Images selector", () => {
-    const chain = curatedImageGenerationChain();
-    expect(chain).toContain("xai/grok-imagine-image-2.0");
-    const xaiRows = CURATED.xai.filter((row) => row.capabilities?.image === "native");
-    expect(xaiRows.map((row) => row.id)).toEqual([
-      "grok-imagine-image-2.0",
-      "grok-imagine-image-quality",
-      "grok-imagine-image",
-    ]);
-    for (const row of xaiRows) {
-      expect(row.capabilities?.chat).toBe("unsupported");
-      expect(row.api).toBeUndefined();
-      expect(row.cost).toBeUndefined();
+  it("keeps every image-generation row display-only: never chat-dispatched, never chat-selected", () => {
+    for (const row of Object.values(CURATED)
+      .flat()
+      .filter((candidate) => candidate.capabilities?.image === "native")) {
+      expect(row.capabilities?.chat, `${row.provider}/${row.id}`).toBe("unsupported");
+      expect(row.api, `${row.provider}/${row.id}`).toBeUndefined();
     }
   });
 
@@ -60,7 +62,7 @@ describe("curatedImageGenerationChain", () => {
   it("keeps the xai image adapter's model list equal to the catalogue's xai image rows", () => {
     const adapter = buildXaiImageGenerationProvider();
     const catalogueIds = curatedImageModelIdsForProvider("xai");
-    expect(catalogueIds).toEqual(["grok-imagine-image-2.0", "grok-imagine-image-quality", "grok-imagine-image"]);
+    expect(catalogueIds.length).toBeGreaterThan(0);
     expect(adapter.models).toEqual(catalogueIds);
     expect(adapter.defaultModel).toBe(catalogueIds[0]);
   });
