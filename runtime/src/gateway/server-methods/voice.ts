@@ -3,6 +3,7 @@ import {
   curatedCatalogueRevision,
   curatedDefaultFor,
   curatedKindDispatchId,
+  curatedKindModel,
   curatedKindModels,
   curatedKindProviders,
   curatedKindSuccessor,
@@ -215,6 +216,27 @@ function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | unde
 }
 
 /**
+ * The transcription model a live call listens with. A live call streams, so
+ * `model` is kept (as the catalogue's current id) only when it is one of the
+ * provider's realtime rows. Anything else goes to the provider's live
+ * transcription default: a file-only model, a superseded id whose successor
+ * is file-only, or an id the catalogue does not know would open the socket
+ * and never transcribe. Undefined when the provider has no live default.
+ */
+function liveTranscriptionModel(provider: string, model: string | undefined): string | undefined {
+  const id = modelToSend("transcription", provider, model);
+  const row = id ? curatedKindModel("transcription", provider, id) : undefined;
+  if (row?.realtime) {
+    return row.id;
+  }
+  const fallback = defaultVoiceModel(provider, "stt");
+  if (id && fallback) {
+    logVoice.warn(`voice.session.start: ${provider} model ${id} cannot stream; listening with ${fallback}`);
+  }
+  return fallback;
+}
+
+/**
  * Connect to the shared voice-bot if VOICE_BOT_URL + a runtime token are
  * configured, and register every `voice.*` runtime method:
  *   - session lifecycle: voice.session.start / .get / .end
@@ -380,11 +402,11 @@ export const voiceHandlers: GatewayRequestHandlers = {
 
       // The models: the request's, else the agent's stored one on the same
       // provider, else the catalogue's default, each sent as the catalogue's
-      // current id. A fast-voice call takes OpenAI's defaults: the request's
-      // and the agent's models may name the agent's usual provider. A call
-      // never starts without both, so the voice-bot never has to pick one.
-      const sttModel = modelToSend(
-        "transcription",
+      // current id, and the transcription model only if it streams. A
+      // fast-voice call takes OpenAI's defaults: the request's and the
+      // agent's models may name the agent's usual provider. A call never
+      // starts without both, so the voice-bot never has to pick one.
+      const sttModel = liveTranscriptionModel(
         resolvedSttProvider,
         realtime
           ? defaultVoiceModel(resolvedSttProvider, "stt")
@@ -405,10 +427,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
                 defaultVoiceModel(resolvedTtsProvider, "tts"),
             ),
       );
-      if (!sttModel || !ttsModel) {
-        const missing = !sttModel ? `${resolvedSttProvider} live transcription` : `${resolvedTtsProvider} speech`;
+      if (!sttModel) {
         throw new Error(
-          `The model catalogue has no ${missing} model. Set one for this agent with voice_setup, then try again.`,
+          `The model catalogue has no ${resolvedSttProvider} live transcription model. Choose another speech-to-text provider for this agent with voice_setup, then try again.`,
+        );
+      }
+      if (!ttsModel) {
+        throw new Error(
+          `The model catalogue has no ${resolvedTtsProvider} speech model. Set one for this agent with voice_setup, then try again.`,
         );
       }
       // The speech-to-speech model: the one a fast-voice call runs on, and on

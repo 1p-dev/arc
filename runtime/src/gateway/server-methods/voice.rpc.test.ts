@@ -353,6 +353,50 @@ describe("voice.* as core handlers", () => {
     }
   });
 
+  it("listens only with a model that streams: a file-only, superseded-to-file-only or unknown id takes the default", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    const api = makeApi();
+    const liveDefault = (provider: string) =>
+      realCatalogue.kindDefault("transcription", provider, "realtime-transcription").id;
+
+    // An ElevenLabs file-only model, stored on the agent.
+    const fileOnly = realCatalogue.kindRows("transcription", "elevenlabs").find((row) => !row.row.realtime);
+    expect(fileOnly).toBeDefined();
+    getAgentVoiceConfig.mockReturnValue({ sttProvider: "elevenlabs", sttModel: fileOnly?.id });
+    await expect(api.callStart()).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sttModel: liveDefault("elevenlabs") }),
+    );
+
+    // A superseded ElevenLabs id whose successor is file-only.
+    const transcription = bundledCatalogue().providers.find((entry) => entry.id === "elevenlabs")?.kinds?.transcription;
+    const [dropped] =
+      Object.entries(transcription?.superseded ?? {}).find(([, successor]) => successor === fileOnly?.id) ?? [];
+    expect(dropped).toBeDefined();
+    getAgentVoiceConfig.mockReturnValue({ sttProvider: "elevenlabs", sttModel: dropped });
+    await expect(api.callStart()).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sttModel: liveDefault("elevenlabs") }),
+    );
+
+    // An id the OpenAI rows do not know, from the request.
+    getAgentVoiceConfig.mockReturnValue(undefined);
+    await expect(
+      api.callStart({ sttProvider: "openai", ttsProvider: "openai", sttModel: "not-a-transcription-model" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ sttModel: liveDefault("openai") }));
+
+    // A streaming OpenAI model that is not the default is kept.
+    const otherLive = realCatalogue
+      .kindRows("transcription", "openai")
+      .find((row) => row.row.realtime && row.id !== liveDefault("openai"));
+    expect(otherLive).toBeDefined();
+    await expect(
+      api.callStart({ sttProvider: "openai", ttsProvider: "openai", sttModel: otherLive?.id }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ sttModel: otherLive?.id }));
+  });
+
   it("refuses to start when the catalogue names no model for the call", async () => {
     getVoiceSession.mockReturnValue(undefined);
     // The fixture catalogue has no ElevenLabs rows at all.
