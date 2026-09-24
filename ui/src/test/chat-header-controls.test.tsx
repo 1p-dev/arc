@@ -564,6 +564,26 @@ describe("ChatHeaderControls", () => {
     });
   });
 
+  // #754: Save on the title the dialog opened with is not a rename. Writing it
+  // back stamped a generated title as the operator's own, for good.
+  it("closes without writing when Save is pressed on the unchanged title (#754)", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+
+    const input = screen.getByRole("textbox", { name: "Chat title" });
+    expect(input).toHaveValue("Roadmap review");
+    fireEvent.change(input, { target: { value: " Roadmap review  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Rename chat" })).not.toBeInTheDocument();
+    });
+    expect(state.renameSession).not.toHaveBeenCalled();
+    expect(state.gateway.request).not.toHaveBeenCalledWith("sessions.title.set", expect.anything());
+  });
+
   it("forks, continues and navigates to the new chat", async () => {
     renderControls({ withLocation: true });
     await waitForSessionMeta();
