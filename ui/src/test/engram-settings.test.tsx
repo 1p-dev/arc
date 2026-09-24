@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import type { EngramCoordinatorSnapshot } from "@/gateway/engramCoordinatorApi";
 
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ request: vi.fn() }) }));
+const gateway = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
 
 import { EngramSettings } from "@/components/engram/EngramSettings";
 import { engramTabForPath } from "@/lib/engram-route";
@@ -143,6 +144,82 @@ describe("Engram settings", () => {
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(true);
+  });
+
+  it("lists each paused Memory Space with why and until when, and resumes one on confirmation (#775)", async () => {
+    gateway.request.mockReset().mockResolvedValue({ ok: true, payload: {} });
+    const refresh = vi.fn();
+    const until = Date.now() + 2 * 86_400_000;
+    const base = snapshot.memorySpaces.items[0];
+    const paused: EngramCoordinatorSnapshot = {
+      ...snapshot,
+      memorySpaces: {
+        ...snapshot.memorySpaces,
+        items: [
+          base,
+          {
+            ...base,
+            slug: "legal-memory",
+            title: "Legal memory",
+            sleepEnabled: true,
+            faultScope: "memory_space",
+            faultPermanence: "transient",
+            cooldownUntil: until,
+            parkSignature: "target_access/library_deposit_route_rejected",
+            parkedAt: Date.now(),
+            consecutiveParks: 3,
+          },
+          {
+            ...base,
+            slug: "lapsed-memory",
+            title: "Lapsed memory",
+            sleepEnabled: true,
+            // Its pause has passed; the runtime sends no event when it does.
+            cooldownUntil: Date.now() - 1_000,
+            parkSignature: "completion/completion_unverified",
+            consecutiveParks: 1,
+          },
+        ],
+        total: 3,
+      },
+    };
+    render(
+      <MemoryRouter>
+        <EngramSettings snapshot={paused} refresh={refresh} />
+      </MemoryRouter>,
+    );
+
+    const list = screen.getByRole("list", { name: "Paused Memory Spaces" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByRole("link", { name: "Legal memory" })).toBeInTheDocument();
+    expect(
+      within(list).getByText(
+        /Failed with target_access\/library_deposit_route_rejected\. 3 failures in a row, so it waits longer each time\./,
+      ),
+    ).toBeInTheDocument();
+    expect(within(list).queryByText("Lapsed memory")).not.toBeInTheDocument();
+    // The global clear stays, and still clears everything.
+    expect(screen.getByRole("button", { name: "Clear cooldown" })).toBeInTheDocument();
+
+    fireEvent.click(within(list).getByRole("button", { name: "Resume Legal memory now" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Engram's safety cooldown still applies until it is cleared.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Resume now" }));
+
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(gateway.request).toHaveBeenCalledTimes(1);
+    expect(gateway.request).toHaveBeenCalledWith("engram.memory.cooldown.clear", { slug: "legal-memory" });
+  });
+
+  it("says when no Memory Space is paused on its own", () => {
+    render(
+      <MemoryRouter>
+        <EngramSettings snapshot={snapshot} refresh={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("No Memory Space is paused on its own.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Paused Memory Spaces" })).not.toBeInTheDocument();
   });
 
   it("marks invalid ranges and focuses the first invalid field when save is attempted", () => {

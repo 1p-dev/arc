@@ -7,6 +7,7 @@ import {
   listEngramQueue,
   listEngramRuns,
   reenableEngram,
+  resumeEngramMemorySpace,
   triggerEngram,
   updateEngramCoordinatorSettings,
   updateEngramMemorySettings,
@@ -77,6 +78,7 @@ describe("Engram coordinator runtime API", () => {
 
     await updateEngramCoordinatorSettings(gateway, { maxConcurrent: 2, minStartIntervalMinutes: 60 });
     await clearEngramCooldown(gateway);
+    await resumeEngramMemorySpace(gateway, "legal-memory");
     await reenableEngram(gateway);
     await updateEngramMemorySettings(gateway, "travel-memory", { sleepEnabled: true, thresholdFiles: 10 });
     await cancelEngramQueueItem(gateway, "queue-1");
@@ -85,6 +87,7 @@ describe("Engram coordinator runtime API", () => {
     expect(request.mock.calls).toEqual([
       ["engram.coordinator.settings.update", { patch: { maxConcurrent: 2, minStartIntervalMinutes: 60 } }],
       ["engram.coordinator.cooldown.clear", {}],
+      ["engram.memory.cooldown.clear", { slug: "legal-memory" }],
       ["engram.coordinator.reenable", {}],
       ["engram.memory.settings.update", { slug: "travel-memory", patch: { sleepEnabled: true, thresholdFiles: 10 } }],
       ["engram.queue.cancel", { id: "queue-1" }],

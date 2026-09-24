@@ -50,6 +50,15 @@ export type EngramMemorySpaceSnapshot = {
   faultPermanence: EngramFailurePermanence | null;
   faultCategory: string | null;
   faultCode: string | null;
+  /**
+   * This Space's own pause after a failure confined to it (#710, #775):
+   * until when, the failure's `category/code`, when it was paused and how
+   * many times in a row. Optional because an older runtime omits them.
+   */
+  cooldownUntil?: number | null;
+  parkSignature?: string | null;
+  parkedAt?: number | null;
+  consecutiveParks?: number;
   successfulRunsSinceCleanup: number;
   lastCleanupAttemptAt: string | null;
   lastCleanupCompletedAt: string | null;
@@ -225,6 +234,11 @@ export function updateEngramCoordinatorSettings(
 
 export function clearEngramCooldown(gateway: GatewayClient): Promise<void> {
   return mutate(gateway, "engram.coordinator.cooldown.clear", {});
+}
+
+/** Lifts one paused Memory Space early; the global cooldown clear lifts them all. */
+export function resumeEngramMemorySpace(gateway: GatewayClient, slug: string): Promise<void> {
+  return mutate(gateway, "engram.memory.cooldown.clear", { slug });
 }
 
 export function reenableEngram(gateway: GatewayClient): Promise<void> {

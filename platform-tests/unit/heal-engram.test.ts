@@ -16,7 +16,9 @@ describe("heal-engram routing and authority", () => {
     expect(child).toContain("Start with `engram_status`");
     expect(child).toContain("`memory_system_rescan`");
     expect(child).toContain("`memory_system_attach_fold`");
-    expect(child).toContain("Only the operator may clear a cooldown or re-enable the global circuit");
+    expect(child).toContain(
+      "Only the operator may clear a cooldown, resume a paused Memory Space or re-enable the global circuit",
+    );
     expect(child).toContain("No agent tool may perform either action");
     expect(child).toContain("Do not bypass the runtime with raw database or unscoped filesystem edits");
   });

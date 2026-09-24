@@ -156,6 +156,7 @@ const ADVERTISED = [
   "engram.coordinator.reenable",
   "engram.coordinator.settings.update",
   "engram.coordinator.status",
+  "engram.memory.cooldown.clear",
   "engram.memory.settings.update",
   "engram.queue.cancel",
   "engram.queue.list",

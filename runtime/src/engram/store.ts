@@ -182,6 +182,13 @@ export const ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
  */
 export const ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT = 4;
 /**
+ * The budget net under that rule: this many distinct Memory Spaces parked
+ * inside the window, whatever their signatures, also pause sleep everywhere.
+ * A model can describe one shared fault with a different code on every run,
+ * and then no single signature ever reaches the limit above.
+ */
+export const ENGRAM_SYSTEMIC_ANY_FAILURE_SPACE_LIMIT = 6;
+/**
  * How far back a park still counts. Two days, not one: that is the default
  * sleep interval (`ENGRAM_DEFAULT_THRESHOLD_MINUTES`), so every Space with
  * work gets its turn inside one window. A shorter window lets a shared fault
@@ -2572,6 +2579,9 @@ function applyGlobalFailureInTransaction(
   return { cancelledRunIds, ...transition };
 }
 
+/** A parked Memory Space as the systemic counter sees it. */
+export type EngramParkedSpace = { slug: string; signature: string };
+
 export type EngramMemorySpaceParkResult = {
   /** False when the trigger was no longer active (another settlement won); nothing was written. */
   applied: boolean;
@@ -2582,8 +2592,14 @@ export type EngramMemorySpaceParkResult = {
   signature: string | null;
   /** Distinct Spaces parked with this signature inside the window, this one included. */
   sameFailureSlugs: string[];
-  /** Set when this park reached the systemic limit and paused sleep for every Space. */
+  /** Every Space parked inside the window, whatever its signature, this one included. */
+  parkedSpaces: EngramParkedSpace[];
+  /** Set when this park reached a systemic limit and paused sleep for every Space. */
   systemic: {
+    /** Four failing the same way, or the six-of-anything net. */
+    basis: "same_failure" | "mixed_failures";
+    /** The Spaces that tripped it, with their signatures. */
+    spaces: EngramParkedSpace[];
     reason: string;
     cancelledRunIds: string[];
     settings: EngramCoordinatorSettings;
@@ -2643,6 +2659,7 @@ export function recordEngramMemorySpaceCooldown(
         consecutiveParks: 0,
         signature: null,
         sameFailureSlugs: [],
+        parkedSpaces: [],
         systemic: null,
       };
       db.exec("COMMIT");
@@ -2677,22 +2694,42 @@ export function recordEngramMemorySpaceCooldown(
     if (Number(parked.changes) !== 1) {
       throw new Error("engram_memory_space_not_found");
     }
-    const sameFailureSlugs = (
+    const parkedSpaces = (
       db
         .prepare(
-          `SELECT slug FROM engram_memory_settings
-            WHERE park_signature = ? AND parked_at > ?
+          `SELECT slug, park_signature AS signature FROM engram_memory_settings
+            WHERE park_signature IS NOT NULL AND parked_at > ?
             ORDER BY parked_at, slug`,
         )
-        .all(signature, now - ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS) as Array<{ slug: string }>
-    ).map((row) => row.slug);
+        .all(now - ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS) as EngramParkedSpace[]
+    ).map((row) => ({ slug: row.slug, signature: row.signature }));
+    const sameFailure = parkedSpaces.filter((space) => space.signature === signature);
+    const sameFailureSlugs = sameFailure.map((space) => space.slug);
+    const hours = Math.round(ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS / (60 * 60 * 1000));
     let systemic: EngramMemorySpaceParkResult["systemic"] = null;
-    if (sameFailureSlugs.length >= ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT) {
-      const hours = Math.round(ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS / (60 * 60 * 1000));
+    // The same signature is the main rule and wins when both hold; the
+    // six-of-anything net only catches what differing codes would hide.
+    if (sameFailure.length >= ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT) {
       const systemicReason =
-        `${sameFailureSlugs.length} Memory Spaces failed the same way (${signature}) within ${hours} hours: ` +
+        `${sameFailure.length} Memory Spaces failed the same way (${signature}) within ${hours} hours: ` +
         `${sameFailureSlugs.map((slug) => JSON.stringify(slug)).join(", ")}. Latest: ${failure.reason}`;
-      systemic = { reason: systemicReason, ...applyGlobalFailureInTransaction({ reason: systemicReason, now }, db) };
+      systemic = {
+        basis: "same_failure",
+        spaces: sameFailure,
+        reason: systemicReason,
+        ...applyGlobalFailureInTransaction({ reason: systemicReason, now }, db),
+      };
+    } else if (parkedSpaces.length >= ENGRAM_SYSTEMIC_ANY_FAILURE_SPACE_LIMIT) {
+      const systemicReason =
+        `${parkedSpaces.length} Memory Spaces failed within ${hours} hours in different ways, so the cause may be shared: ` +
+        `${parkedSpaces.map((space) => `${JSON.stringify(space.slug)} (${space.signature})`).join(", ")}. ` +
+        `Latest: ${failure.reason}`;
+      systemic = {
+        basis: "mixed_failures",
+        spaces: parkedSpaces,
+        reason: systemicReason,
+        ...applyGlobalFailureInTransaction({ reason: systemicReason, now }, db),
+      };
     }
     result = {
       applied: true,
@@ -2701,6 +2738,7 @@ export function recordEngramMemorySpaceCooldown(
       consecutiveParks,
       signature,
       sameFailureSlugs,
+      parkedSpaces,
       systemic,
     };
     db.exec("COMMIT");
@@ -2708,6 +2746,44 @@ export function recordEngramMemorySpaceCooldown(
     rollback(db, error);
   }
   return result;
+}
+
+/**
+ * The operator lifts ONE parked Memory Space early (#775). Its cooldown, its
+ * entry in the systemic counter and its backoff all go, just as the global
+ * clear does for every Space: lifting it is the operator saying this Space's
+ * cause is dealt with. The coordinator row, including a global cooldown, is
+ * untouched, and so is the Space's fault history.
+ */
+export function clearEngramMemorySpaceCooldown(
+  slug: string,
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramMemorySettings {
+  const normalized = requireNonEmpty(slug, "slug");
+  const updatedAt = new Date(requireTimestamp(now, "now")).toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const cleared = db
+      .prepare(
+        `UPDATE engram_memory_settings
+            SET cooldown_until = NULL, park_signature = NULL, parked_at = NULL, consecutive_parks = 0,
+                updated_at = ?
+          WHERE slug = ?`,
+      )
+      .run(updatedAt, normalized);
+    if (Number(cleared.changes) !== 1) {
+      throw new Error("engram_memory_space_not_found");
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  const memory = getEngramMemorySettings(normalized, db);
+  if (!memory) {
+    throw new Error("engram_memory_space_not_found");
+  }
+  return memory;
 }
 
 export function recordEngramFailureEpisode(

@@ -25,10 +25,19 @@ import {
 import { useGateway } from "@/gateway/hooks";
 import {
   formatEngramMemoryFaultGuidance,
+  formatEngramPauseDetail,
   formatEngramRelative,
   formatEngramTime,
+  isEngramMemorySpacePaused,
+  nextEngramPauseDeadline,
 } from "@/lib/engram-format";
-import { EngramPauseBanner, EngramSection, EngramStateBadge } from "./EngramPrimitives";
+import { useRerenderAt } from "@/hooks/useRerenderAt";
+import {
+  EngramPausedBadge,
+  EngramPauseBanner,
+  EngramSection,
+  EngramStateBadge,
+} from "./EngramPrimitives";
 
 function message(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
@@ -183,6 +192,7 @@ export function EngramOverview({
 
   const circuitDisabled = snapshot.settings.circuitDisabledAt !== null;
   const canQueue = snapshot.settings.enabled && !circuitDisabled;
+  useRerenderAt(nextEngramPauseDeadline(snapshot.memorySpaces.items));
   const canOverrideLowCapacity =
     snapshot.pause.code === "low_capacity" && snapshot.settings.pauseOnLowCapacity;
 
@@ -384,6 +394,9 @@ export function EngramOverview({
                       {space.title || space.slug}
                     </Link>
                     {space.queueStatus ? <EngramStateBadge status={space.queueStatus} /> : null}
+                    {isEngramMemorySpacePaused(space) ? (
+                      <EngramPausedBadge until={space.cooldownUntil!} />
+                    ) : null}
                     {!space.sleepEnabled ? (
                       <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
                         Sleep off
@@ -394,6 +407,12 @@ export function EngramOverview({
                     Runs at {space.thresholdFiles} files or after {space.thresholdMinutes} minutes.
                     Last completed {formatEngramRelative(space.lastSleepAt)}.
                   </p>
+                  {isEngramMemorySpacePaused(space) ? (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                      {formatEngramPauseDetail(space, { withDeadline: false })} Resume it early on
+                      Settings.
+                    </p>
+                  ) : null}
                   {space.faultAt ? (
                     <p className="mt-1 line-clamp-2 text-xs text-amber-700 dark:text-amber-300">
                       Last run failed: {space.faultReason ?? "No reason was recorded."}{" "}
@@ -413,6 +432,7 @@ export function EngramOverview({
                   disabled={
                     !canQueue ||
                     !space.sleepEnabled ||
+                    isEngramMemorySpacePaused(space) ||
                     space.queueStatus !== null ||
                     busy === space.slug
                   }

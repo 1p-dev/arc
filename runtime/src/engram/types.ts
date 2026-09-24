@@ -445,21 +445,28 @@ export type EngramOperatorFaultNotice =
       sameFailureSpaces: number;
       /** How many distinct Spaces failing the same way pause sleep everywhere. */
       systemicLimit: number;
-      /** How far back a park still counts towards that limit. */
+      /** Distinct Spaces parked for any reason inside the window, this one included. */
+      parkedSpaces: number;
+      /** How many distinct Spaces parked for any reason pause sleep everywhere. */
+      anyFailureLimit: number;
+      /** How far back a park still counts towards those limits. */
       windowMs: number;
     }
   | {
       /**
-       * Enough distinct Memory Spaces were parked with the same failure
-       * signature inside the window that the fault is treated as systemic,
-       * and sleep is paused for every Space (#775).
+       * Enough distinct Memory Spaces were parked inside the window that the
+       * fault is treated as shared, and sleep is paused for every Space
+       * (#775): four with the same signature, or six whatever their
+       * signatures.
        */
       kind: "systemic_fault";
+      basis: "same_failure" | "mixed_failures";
       /** The Space whose failure reached the limit. */
       slug: string;
       reason: string;
-      signature: string;
-      slugs: string[];
+      /** The shared signature; null when the Spaces failed in different ways. */
+      signature: string | null;
+      spaces: Array<{ slug: string; signature: string }>;
       windowMs: number;
       cooldownUntil: number | null;
       consecutiveFailures: number;

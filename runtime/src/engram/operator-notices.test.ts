@@ -37,6 +37,8 @@ describe("Engram operator fault notices", () => {
       consecutiveParks: 1,
       sameFailureSpaces: 1,
       systemicLimit: 4,
+      parkedSpaces: 1,
+      anyFailureLimit: 6,
       windowMs: 48 * 60 * 60_000,
     });
 
@@ -46,7 +48,7 @@ describe("Engram operator fault notices", () => {
       "Only this Memory Space is paused, until 2026-09-08T12:00:00.000Z; other Memory Spaces keep running.",
     );
     expect(notice).toContain(
-      "1 of 4 Memory Spaces have failed this way within 48 hours; at 4, Engram pauses sleep for every Memory Space.",
+      "Within 48 hours, 1 Memory Space has failed this way and 1 has been paused for any reason. Engram pauses every Memory Space at 4 failing the same way or 6 in all.",
     );
     expect(notice).not.toContain("in a row");
     expect(notice).not.toContain("[ENGRAM_COOLDOWN]");
@@ -69,11 +71,15 @@ describe("Engram operator fault notices", () => {
       consecutiveParks: 3,
       sameFailureSpaces: 2,
       systemicLimit: 4,
+      parkedSpaces: 5,
+      anyFailureLimit: 6,
       windowMs: 48 * 60 * 60_000,
     });
 
     expect(notice).toContain("This is its 3rd pause in a row without a successful run, so it waits longer each time.");
-    expect(notice).toContain("2 of 4 Memory Spaces have failed this way within 48 hours");
+    expect(notice).toContain(
+      "Within 48 hours, 2 Memory Spaces have failed this way and 5 have been paused for any reason.",
+    );
   });
 
   it("names the shared signature and every Space when sleep pauses everywhere (#775)", () => {
@@ -87,10 +93,11 @@ describe("Engram operator fault notices", () => {
     };
     const notice = formatEngramOperatorFaultNotice({
       kind: "systemic_fault",
+      basis: "same_failure",
       slug: "d",
       reason: "4 Memory Spaces failed the same way.",
       signature: "target_access/library_deposit_route_rejected",
-      slugs: ["a", "b", "c", "d"],
+      spaces: ["a", "b", "c", "d"].map((slug) => ({ slug, signature: "target_access/library_deposit_route_rejected" })),
       windowMs: 48 * 60 * 60_000,
       cooldownUntil: Date.parse("2026-09-25T12:00:00.000Z"),
       consecutiveFailures: 1,
@@ -107,10 +114,11 @@ describe("Engram operator fault notices", () => {
 
     const locked = formatEngramOperatorFaultNotice({
       kind: "systemic_fault",
+      basis: "same_failure",
       slug: "d",
       reason: "4 Memory Spaces failed the same way.",
       signature: "target_access/library_deposit_route_rejected",
-      slugs: ["a", "b", "c", "d"],
+      spaces: ["a", "b", "c", "d"].map((slug) => ({ slug, signature: "target_access/library_deposit_route_rejected" })),
       windowMs: 48 * 60 * 60_000,
       cooldownUntil: Date.parse("2026-09-25T12:00:00.000Z"),
       consecutiveFailures: 7,
@@ -121,6 +129,36 @@ describe("Engram operator fault notices", () => {
       "The circuit is disabled after 7 consecutive failures and requires operator re-enablement.",
     );
     expect(locked).not.toContain("New runs are paused until");
+  });
+
+  it("says Spaces that failed in different ways may share a cause, and names each with its signature (#775)", () => {
+    const notice = formatEngramOperatorFaultNotice({
+      kind: "systemic_fault",
+      basis: "mixed_failures",
+      slug: "f",
+      reason: "6 Memory Spaces failed within 48 hours in different ways.",
+      signature: null,
+      spaces: ["a", "b", "c", "d", "e", "f"].map((slug) => ({ slug, signature: `target_access/rejected_${slug}` })),
+      windowMs: 48 * 60 * 60_000,
+      cooldownUntil: Date.parse("2026-09-25T12:00:00.000Z"),
+      consecutiveFailures: 1,
+      globallyDisabled: false,
+      failure: {
+        scope: "memory_space",
+        permanence: "unknown",
+        category: "target_access",
+        code: "rejected_f",
+        reason: "The workspace guard rejected the write.",
+        remediation: "Check the zone policy.",
+      },
+    });
+
+    expect(notice).toContain(
+      "[ENGRAM_SYSTEMIC_PAUSE] Engram paused sleep for every Memory Space: 6 Memory Spaces failed within 48 hours in different ways, so the cause may be shared.",
+    );
+    expect(notice).toContain('"a" (target_access/rejected_a), "b" (target_access/rejected_b)');
+    expect(notice).toContain('"f" (target_access/rejected_f).');
+    expect(notice).not.toContain("failed the same way");
   });
 
   it.each([

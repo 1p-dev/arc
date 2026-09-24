@@ -746,6 +746,8 @@ describe("Engram coordinator safety loop", () => {
         consecutiveParks: 1,
         sameFailureSpaces: 1,
         systemicLimit: 4,
+        parkedSpaces: 1,
+        anyFailureLimit: 6,
         windowMs: 2 * DAY,
       });
 
@@ -859,12 +861,16 @@ describe("Engram coordinator safety loop", () => {
     ).toEqual([1, 2, 3]);
     expect(notices[3]).toEqual({
       kind: "systemic_fault",
+      basis: "same_failure",
       slug: "d",
       reason: expect.stringContaining(
         "4 Memory Spaces failed the same way (target_access/library_deposit_route_rejected)",
       ),
       signature: "target_access/library_deposit_route_rejected",
-      slugs: ["a", "b", "c", "d"],
+      spaces: ["a", "b", "c", "d"].map((slug) => ({
+        slug,
+        signature: "target_access/library_deposit_route_rejected",
+      })),
       windowMs: 2 * DAY,
       cooldownUntil: BASE_TIME + DAY,
       consecutiveFailures: 1,
@@ -880,6 +886,96 @@ describe("Engram coordinator safety loop", () => {
       consecutiveFailures: 1,
       cooldownUntil: BASE_TIME + DAY,
     });
+  });
+
+  it("pauses every Space when six fail in different ways, naming each with its code (#775)", async () => {
+    const db = createDb();
+    const slugs = ["a", "b", "c", "d", "e", "f"];
+    seedSpaces(db, slugs);
+    const notices: EngramOperatorFaultNotice[] = [];
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () =>
+        createAdapter((space) => ({
+          hasWork: true,
+          inboxFiles: 1,
+          pendingKeys: [`inbox:${space}.md`],
+          hasZoneWork: false,
+        })),
+      abortAllEngramSessions: vi.fn(),
+      notifyOperator: (notice) => {
+        notices.push(notice);
+      },
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    for (const slug of slugs) {
+      const run = startStoredRun({ coordinator, db, slug }).run;
+      await reportAcceptedFault(
+        coordinator,
+        run,
+        { ...PARKABLE_FAULT, code: `deposit_rejected_${slug}` },
+        `complete-${slug}`,
+      );
+    }
+
+    expect(notices.map((notice) => notice.kind)).toEqual([
+      ...Array.from({ length: 5 }, () => "memory_cooldown"),
+      "systemic_fault",
+    ]);
+    expect(
+      notices.slice(0, 5).map((notice) => (notice.kind === "memory_cooldown" ? notice.parkedSpaces : null)),
+    ).toEqual([1, 2, 3, 4, 5]);
+    expect(notices[5]).toMatchObject({
+      kind: "systemic_fault",
+      basis: "mixed_failures",
+      slug: "f",
+      signature: null,
+      spaces: slugs.map((slug) => ({ slug, signature: `target_access/deposit_rejected_${slug}` })),
+    });
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 1,
+      cooldownUntil: BASE_TIME + DAY,
+    });
+  });
+
+  it("reports a parked Space's pause and lifts it early at the operator's request (#775)", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () =>
+        createAdapter(() => ({
+          hasWork: true,
+          inboxFiles: 1,
+          pendingKeys: ["inbox:legal-memory.md"],
+          hasZoneWork: false,
+        })),
+      abortAllEngramSessions: vi.fn(),
+      notifyOperator: vi.fn(),
+    });
+    const kick = vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const run = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
+    await reportAcceptedFault(coordinator, run, PARKABLE_FAULT, "complete-legal");
+
+    const snapshot = await coordinator.snapshot();
+    expect(snapshot.memorySpaces.items[0]).toMatchObject({
+      slug: "legal-memory",
+      cooldownUntil: BASE_TIME + DAY,
+      parkSignature: "target_access/library_deposit_route_rejected",
+      parkedAt: BASE_TIME,
+      consecutiveParks: 1,
+    });
+    kick.mockClear();
+
+    expect(coordinator.resumeMemorySpace("legal-memory")).toMatchObject({
+      cooldownUntil: null,
+      parkSignature: null,
+      consecutiveParks: 0,
+    });
+    expect(kick).toHaveBeenCalledTimes(1);
+    expect(
+      enqueueEngram({ slug: "legal-memory", triggerKind: "manual", reason: "manual", priority: 100 }, db),
+    ).toMatchObject({ slug: "legal-memory" });
   });
 
   it("fails closed when a successful completion result was not durably persisted", async () => {

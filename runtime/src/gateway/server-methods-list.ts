@@ -177,6 +177,7 @@ const BASE_METHODS = [
   "engram.coordinator.settings.update",
   "engram.coordinator.cooldown.clear",
   "engram.coordinator.reenable",
+  "engram.memory.cooldown.clear",
   "engram.memory.settings.update",
   "engram.queue.list",
   "engram.queue.cancel",

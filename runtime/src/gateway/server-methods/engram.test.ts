@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
     snapshot: vi.fn(),
     updateSettings: vi.fn(),
     clearCooldown: vi.fn(),
+    resumeMemorySpace: vi.fn(),
     reenable: vi.fn(),
     updateMemorySettings: vi.fn(),
     listQueue: vi.fn(),
@@ -97,6 +98,20 @@ describe("Engram coordinator RPC", () => {
     expect((await invoke("engram.coordinator.reenable")).ok).toBe(true);
     expect(mocks.coordinator.clearCooldown).toHaveBeenCalledTimes(1);
     expect(mocks.coordinator.reenable).toHaveBeenCalledTimes(1);
+  });
+
+  it("lifts one parked Memory Space by slug and refuses a request without one (#775)", async () => {
+    mocks.coordinator.resumeMemorySpace.mockReturnValue({ slug: "legal-memory", cooldownUntil: null });
+
+    const missing = await invoke("engram.memory.cooldown.clear", {});
+    expect(missing).toMatchObject({ ok: false, error: { message: "slug_required" } });
+    expect(mocks.coordinator.resumeMemorySpace).not.toHaveBeenCalled();
+
+    const lifted = await invoke("engram.memory.cooldown.clear", { slug: " legal-memory " });
+    expect(lifted).toMatchObject({ ok: true, payload: { settings: { slug: "legal-memory", cooldownUntil: null } } });
+    expect(mocks.coordinator.resumeMemorySpace).toHaveBeenCalledWith("legal-memory");
+    // The global clear is a separate action and was not touched.
+    expect(mocks.coordinator.clearCooldown).not.toHaveBeenCalled();
   });
 
   it("allows cancellation only by an existing queued item id", async () => {

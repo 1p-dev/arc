@@ -41,6 +41,7 @@ import {
 } from "./policy.js";
 import {
   ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES,
+  ENGRAM_SYSTEMIC_ANY_FAILURE_SPACE_LIMIT,
   ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT,
   ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS,
   adoptEngramContinuationRun,
@@ -48,6 +49,7 @@ import {
   cancelQueuedEngramById,
   claimNextEngram,
   clearEngramCircuitCooldown,
+  clearEngramMemorySpaceCooldown,
   countActiveEngrams,
   deleteEngramMemory,
   disableEngramMemoryAfterScanFailure,
@@ -1884,7 +1886,7 @@ export class EngramCoordinator {
       return;
     }
     if (parked.systemic) {
-      await this.finishSystemicPause(trigger.slug, failure, parked.signature, parked.sameFailureSlugs, parked.systemic);
+      await this.finishSystemicPause(trigger.slug, failure, parked.signature, parked.systemic);
       return;
     }
     if (trigger.sessionKey) {
@@ -1909,6 +1911,8 @@ export class EngramCoordinator {
         consecutiveParks: parked.consecutiveParks,
         sameFailureSpaces: parked.sameFailureSlugs.length,
         systemicLimit: ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT,
+        parkedSpaces: parked.parkedSpaces.length,
+        anyFailureLimit: ENGRAM_SYSTEMIC_ANY_FAILURE_SPACE_LIMIT,
         windowMs: ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS,
       });
     } catch (error) {
@@ -1928,7 +1932,6 @@ export class EngramCoordinator {
     slug: string,
     failure: EngramFailureClassification,
     signature: string,
-    slugs: readonly string[],
     systemic: NonNullable<EngramMemorySpaceParkResult["systemic"]>,
   ): Promise<void> {
     this.invalidateActiveLaunches(systemic.reason);
@@ -1941,10 +1944,11 @@ export class EngramCoordinator {
       try {
         await this.notifyOperator({
           kind: "systemic_fault",
+          basis: systemic.basis,
           slug,
           reason: systemic.reason,
-          signature,
-          slugs: [...slugs],
+          signature: systemic.basis === "same_failure" ? signature : null,
+          spaces: systemic.spaces.map((space) => ({ ...space })),
           windowMs: ENGRAM_SYSTEMIC_FAILURE_WINDOW_MS,
           cooldownUntil: systemic.settings.cooldownUntil,
           consecutiveFailures: systemic.settings.consecutiveFailures,
@@ -2864,6 +2868,19 @@ export class EngramCoordinator {
 
   clearCooldown(): EngramCoordinatorSettings {
     const settings = clearEngramCircuitCooldown(this.now(), this.db);
+    this.emitUpdate();
+    this.kick();
+    return settings;
+  }
+
+  /**
+   * The operator lifts one parked Memory Space early (#775). Its own pause,
+   * counter entry and backoff go; a global cooldown still applies until it
+   * is cleared too.
+   */
+  resumeMemorySpace(slug: string): EngramMemorySettings {
+    const settings = clearEngramMemorySpaceCooldown(slug, this.now(), this.db);
+    this.nextScanAt = this.now();
     this.emitUpdate();
     this.kick();
     return settings;
