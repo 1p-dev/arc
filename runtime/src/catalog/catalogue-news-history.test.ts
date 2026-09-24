@@ -178,9 +178,16 @@ describe("the news since the revision an operator last saw", () => {
     expect(curatedCatalogueNewsSince(30).items).toEqual([]);
   });
 
-  it(`caps the answer at the ${NEWS_SINCE_CAP} newest items`, () => {
+  it("shows an instance that has seen nothing every item since the catalogue's start", () => {
     inHand(30, item(30).text, [item(28), item(25), item(21), item(12)]);
-    expect(curatedCatalogueNewsSince(0).items).toEqual([item(30), item(28), item(25)].slice(0, NEWS_SINCE_CAP));
+    expect(curatedCatalogueNewsSince(0).items).toEqual([item(30), item(28), item(25), item(21), item(12)]);
+  });
+
+  it(`caps the answer at ${NEWS_SINCE_CAP} items: a full history and the current revision's`, () => {
+    expect(NEWS_SINCE_CAP).toBe(NEWS_HISTORY_CAP + 1);
+    const full = Array.from({ length: NEWS_HISTORY_CAP }, (_, i) => item(40 - i));
+    inHand(41, item(41).text, full);
+    expect(curatedCatalogueNewsSince(0).items).toEqual([item(41), ...full]);
   });
 
   it("is nothing for a catalogue with no news and no history", () => {

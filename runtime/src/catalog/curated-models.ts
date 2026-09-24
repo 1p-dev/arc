@@ -123,6 +123,7 @@ import {
   kindOfPurpose,
   type ModelKind,
   type ModelRole,
+  NEWS_HISTORY_CAP,
   type NewsItem,
   type OpenAiPayloadNormalization,
   type ProviderAccount,
@@ -519,8 +520,13 @@ export function curatedCatalogueNews(): { revision: number; news: string | null 
   return { revision: catalogue.revision, news: catalogue.news };
 }
 
-/** The most news items one answer carries: the newest, when an instance has missed more. */
-export const NEWS_SINCE_CAP = 3;
+/**
+ * The most news items one answer carries: the whole history plus the current
+ * revision's item, so an instance that has seen none (a new release, a new
+ * install) is shown every item since the catalogue's start. The news modal
+ * scrolls, so the answer is not trimmed further.
+ */
+export const NEWS_SINCE_CAP = NEWS_HISTORY_CAP + 1;
 
 /**
  * The news items published after `lastSeenRevision`, newest first, at most
