@@ -89,140 +89,10 @@ function resolveLiveModelCases(raw?: string): LiveModelCase[] {
 }
 
 describe("buildOpenAIProvider", () => {
-  it("resolves gpt-5.5 from GPT-5.4 and GPT-5.2 templates", () => {
-    const provider = buildOpenAIProvider();
-    const registry = {
-      find(providerId: string, id: string) {
-        if (providerId !== "openai") {
-          return null;
-        }
-        if (id === "gpt-5.4") {
-          return {
-            id,
-            name: "gpt-5.4",
-            provider: "openai",
-            api: "openai-responses",
-            baseUrl: "https://api.openai.com/v1",
-            reasoning: true,
-            input: ["text", "image"],
-            cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 1_050_000,
-            maxTokens: 128_000,
-          };
-        }
-        if (id === "gpt-5.2-pro") {
-          return {
-            id,
-            name: "GPT-5.2 Pro",
-            provider: "openai",
-            api: "openai-responses",
-            baseUrl: "https://api.openai.com/v1",
-            reasoning: true,
-            input: ["text", "image"],
-            cost: { input: 15, output: 60, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 400_000,
-            maxTokens: 128_000,
-          };
-        }
-        return null;
-      },
-    };
-
-    const standard = provider.resolveDynamicModel?.({
-      provider: "openai",
-      modelId: "gpt-5.5",
-      modelRegistry: registry as never,
-    });
-    const pro = provider.resolveDynamicModel?.({
-      provider: "openai",
-      modelId: "gpt-5.5-pro",
-      modelRegistry: registry as never,
-    });
-
-    expect(standard).toMatchObject({
-      provider: "openai",
-      id: "gpt-5.5",
-      api: "openai-responses",
-      baseUrl: "https://api.openai.com/v1",
-      contextWindow: 1_050_000,
-      maxTokens: 128_000,
-    });
-    expect(pro).toMatchObject({
-      provider: "openai",
-      id: "gpt-5.5-pro",
-      api: "openai-responses",
-      baseUrl: "https://api.openai.com/v1",
-      contextWindow: 1_050_000,
-      maxTokens: 128_000,
-    });
-  });
-
-  it("resolves gpt-5.4 mini and nano from GPT-5 small-model templates", () => {
-    const provider = buildOpenAIProvider();
-    const registry = {
-      find(providerId: string, id: string) {
-        if (providerId !== "openai") {
-          return null;
-        }
-        if (id === "gpt-5-mini") {
-          return {
-            id,
-            name: "GPT-5 mini",
-            provider: "openai",
-            api: "openai-responses",
-            baseUrl: "https://api.openai.com/v1",
-            reasoning: true,
-            input: ["text", "image"],
-            cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 400_000,
-            maxTokens: 128_000,
-          };
-        }
-        if (id === "gpt-5-nano") {
-          return {
-            id,
-            name: "GPT-5 nano",
-            provider: "openai",
-            api: "openai-responses",
-            baseUrl: "https://api.openai.com/v1",
-            reasoning: true,
-            input: ["text", "image"],
-            cost: { input: 0.5, output: 1, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 200_000,
-            maxTokens: 64_000,
-          };
-        }
-        return null;
-      },
-    };
-
-    const mini = provider.resolveDynamicModel?.({
-      provider: "openai",
-      modelId: "gpt-5.4-mini",
-      modelRegistry: registry as never,
-    });
-    const nano = provider.resolveDynamicModel?.({
-      provider: "openai",
-      modelId: "gpt-5.4-nano",
-      modelRegistry: registry as never,
-    });
-
-    expect(mini).toMatchObject({
-      provider: "openai",
-      id: "gpt-5.4-mini",
-      api: "openai-responses",
-      baseUrl: "https://api.openai.com/v1",
-      contextWindow: 400_000,
-      maxTokens: 128_000,
-    });
-    expect(nano).toMatchObject({
-      provider: "openai",
-      id: "gpt-5.4-nano",
-      api: "openai-responses",
-      baseUrl: "https://api.openai.com/v1",
-      contextWindow: 200_000,
-      maxTokens: 64_000,
-    });
+  // The curated catalogue is openai's only model source: no forward-compat shim
+  // clones a template for an id the catalogue does not list (2026-09-24).
+  it("resolves no dynamic model: the catalogue is its only model source", () => {
+    expect(buildOpenAIProvider().resolveDynamicModel).toBeUndefined();
   });
 
   it("surfaces forward-compatible GPT-5 models in xhigh and augmented catalog metadata", () => {
@@ -245,9 +115,8 @@ describe("buildOpenAIProvider", () => {
 
     // augmentModelCatalog was deliberately dropped, not moved: the easy-models
     // plugin records that it "no longer AUGMENTS the catalogue"
-    // (plugin/extensions/easy-models/index.ts). Forward-compat ids are resolved
-    // on demand by resolveDynamicModel above rather than injected into the
-    // listing, so the bundled provider exposes no catalogue hook at all.
+    // (plugin/extensions/easy-models/index.ts), and the catalogue is the only
+    // model source, so the bundled provider exposes no catalogue hook at all.
     expect(provider.augmentModelCatalog).toBeUndefined();
   });
 

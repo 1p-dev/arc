@@ -1,8 +1,4 @@
-import type {
-  ProviderAuthContext,
-  ProviderResolveDynamicModelContext,
-  ProviderRuntimeModel,
-} from "easy/plugin-sdk/plugin-entry";
+import type { ProviderAuthContext, ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
 import {
   CODEX_CLI_PROFILE_ID,
   ensureAuthProfileStore,
@@ -12,34 +8,19 @@ import {
 } from "easy/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "easy/plugin-sdk/provider-auth";
 import { loginOpenAICodexOAuth } from "easy/plugin-sdk/provider-auth-login";
-import {
-  DEFAULT_CONTEXT_TOKENS,
-  normalizeModelCompat,
-  normalizeProviderId,
-  openaiCodexDefaultModelRef,
-  type ProviderPlugin,
-} from "easy/plugin-sdk/provider-models";
+import { normalizeProviderId, openaiCodexDefaultModelRef, type ProviderPlugin } from "easy/plugin-sdk/provider-models";
 import { createOpenAIAttributionHeadersWrapper } from "easy/plugin-sdk/provider-stream";
 import { fetchCodexUsage } from "easy/plugin-sdk/provider-usage";
 import { buildOpenAICodexProvider } from "./openai-codex-catalog.js";
-import { cloneFirstTemplateModel, isOpenAIApiBaseUrl } from "./shared.js";
+import { isOpenAIApiBaseUrl } from "./shared.js";
 
 const PROVIDER_ID = "openai-codex";
 const OPENAI_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
-const OPENAI_CODEX_GPT_55_MODEL_ID = "gpt-5.5";
-const OPENAI_CODEX_GPT_55_TEMPLATE_MODEL_IDS = ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex"] as const;
-const OPENAI_CODEX_GPT_54_MODEL_ID = "gpt-5.4";
-// ChatGPT Codex backend caps the OAuth path at ~400K tokens (~258K usable after
-// system prompt + tool defs + reply reservation), even though the same model is
-// 1M via the direct OpenAI API. See openai/codex#19409 and openclaw/openclaw#8506.
-// Keep this at 240_000 so Pi auto-compaction triggers before Codex rejects.
-const OPENAI_CODEX_GPT_54_CONTEXT_TOKENS = 240_000;
-const OPENAI_CODEX_GPT_54_MAX_TOKENS = 128_000;
-const OPENAI_CODEX_GPT_54_TEMPLATE_MODEL_IDS = ["gpt-5.3-codex", "gpt-5.2-codex"] as const;
-
-// The gateway-owned curated catalogue supplies current model rows. This file
-// keeps runtime-only behavior: OAuth login and refresh, transport
-// normalization, legacy forward-compat shims, usage, and attribution headers.
+// The gateway-owned curated catalogue is the only source of this provider's
+// models (its superseded ids move to their successors), so nothing here clones a
+// template for an id the catalogue does not list. This file keeps runtime-only
+// behavior: OAuth login and refresh, transport normalization, usage, and
+// attribution headers.
 
 function isOpenAICodexBaseUrl(baseUrl?: string): boolean {
   const trimmed = baseUrl?.trim();
@@ -64,56 +45,6 @@ function normalizeCodexTransport(model: ProviderRuntimeModel): ProviderRuntimeMo
     api,
     baseUrl,
   };
-}
-
-function resolveCodexForwardCompatModel(ctx: ProviderResolveDynamicModelContext): ProviderRuntimeModel | undefined {
-  const trimmedModelId = ctx.modelId.trim();
-  const lower = trimmedModelId.toLowerCase();
-
-  let templateIds: readonly string[];
-  let patch: Partial<ProviderRuntimeModel> | undefined;
-  if (lower === OPENAI_CODEX_GPT_55_MODEL_ID) {
-    templateIds = OPENAI_CODEX_GPT_55_TEMPLATE_MODEL_IDS;
-    patch = {
-      contextWindow: OPENAI_CODEX_GPT_54_CONTEXT_TOKENS,
-      maxTokens: OPENAI_CODEX_GPT_54_MAX_TOKENS,
-    };
-  } else if (lower === OPENAI_CODEX_GPT_54_MODEL_ID) {
-    templateIds = OPENAI_CODEX_GPT_54_TEMPLATE_MODEL_IDS;
-    patch = {
-      contextWindow: OPENAI_CODEX_GPT_54_CONTEXT_TOKENS,
-      maxTokens: OPENAI_CODEX_GPT_54_MAX_TOKENS,
-    };
-  } else {
-    // No shim for anything else. The gpt-5.3-codex(-spark) branches were
-    // removed when OpenAI withdrew those ids for ChatGPT-subscription
-    // accounts (see the agency-agent plugin's removed-models.ts) -- a stale
-    // pin must fail as model_not_found and fall down its routing chain, not
-    // silently dispatch a model that 404s.
-    return undefined;
-  }
-
-  return (
-    cloneFirstTemplateModel({
-      providerId: PROVIDER_ID,
-      modelId: trimmedModelId,
-      templateIds,
-      ctx,
-      patch,
-    }) ??
-    normalizeModelCompat({
-      id: trimmedModelId,
-      name: trimmedModelId,
-      api: "openai-codex-responses",
-      provider: PROVIDER_ID,
-      baseUrl: OPENAI_CODEX_BASE_URL,
-      reasoning: true,
-      input: ["text", "image"],
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: patch?.contextWindow ?? DEFAULT_CONTEXT_TOKENS,
-      maxTokens: patch?.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
-    } as ProviderRuntimeModel)
-  );
 }
 
 async function refreshOpenAICodexOAuthCredential(cred: ResolvedOAuthCredential) {
@@ -195,7 +126,6 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
         };
       },
     },
-    resolveDynamicModel: (ctx) => resolveCodexForwardCompatModel(ctx),
     capabilities: {
       providerFamily: "openai",
     },

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
 import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
@@ -18,18 +19,29 @@ import { openaiCodexDefaultModelRef } from "easy/plugin-sdk/provider-models";
 //
 // Transport: the ChatGPT backend's Responses surface with the hosted
 // `image_generation` tool -- the same call the Codex CLI's native image_gen tool
-// makes. The backend always serves it with gpt-image-2 regardless of which chat
+// makes. The backend always serves it with its own image model regardless of which chat
 // model hosts the turn. This is an internal, undocumented endpoint: OpenAI can
 // change it, and the failure mode is a 4xx here rather than anywhere else in the
 // gateway. Everything below was verified live against a Pro plan on 2026-08-13.
 const CODEX_RESPONSES_BASE_URL = "https://chatgpt.com/backend-api/codex";
-const CODEX_IMAGE_MODEL_ID = "gpt-image-2";
+/**
+ * The image model the backend serves this tool with: the catalogue's
+ * openai-codex image row, read when asked (the catalogue can change while the
+ * gateway runs).
+ */
+function codexImageModelId(): string {
+  const id = curatedImageModelIdsForProvider("openai-codex")[0];
+  if (!id) {
+    throw new Error("The model catalogue has no OpenAI Codex image model");
+  }
+  return id;
+}
 const DEFAULT_OUTPUT_MIME = "image/png";
 
 /**
  * The `model` field names the chat model that HOSTS the tool call, not the image
- * model -- the backend picks gpt-image-2 itself. Track the codex default rather
- * than pinning an id that OpenAI can withdraw (gpt-5.3-codex already was).
+ * model -- the backend picks the image model itself. Track the codex default rather
+ * than pinning an id that OpenAI can withdraw (an earlier Codex model already was).
  */
 function resolveHostModel(): string {
   const ref = openaiCodexDefaultModelRef();
@@ -142,8 +154,12 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
     id: "openai-codex",
     aliases: ["chatgpt"],
     label: "ChatGPT (subscription)",
-    defaultModel: CODEX_IMAGE_MODEL_ID,
-    models: [CODEX_IMAGE_MODEL_ID],
+    get defaultModel() {
+      return codexImageModelId();
+    },
+    get models() {
+      return [codexImageModelId()];
+    },
     // Verified live, 2026-08-13. The hosted tool accepts `size` and `quality` in
     // its spec but IGNORES them -- two probes requesting 1024x1536/high both came
     // back 1254x1254/low -- so declaring geometry support here would advertise
@@ -247,7 +263,7 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
 
       return {
         images,
-        model: CODEX_IMAGE_MODEL_ID,
+        model: codexImageModelId(),
       };
     },
   };

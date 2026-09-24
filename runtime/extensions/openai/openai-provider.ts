@@ -1,9 +1,7 @@
-import { type ProviderResolveDynamicModelContext, type ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
+import type { ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
 import {
   applyOpenAIConfig,
-  DEFAULT_CONTEXT_TOKENS,
-  normalizeModelCompat,
   normalizeProviderId,
   openaiCodexDefaultModelRef,
   openaiDefaultModelRef,
@@ -13,27 +11,14 @@ import {
   createOpenAIAttributionHeadersWrapper,
   createOpenAIDefaultTransportWrapper,
 } from "easy/plugin-sdk/provider-stream";
-import { cloneFirstTemplateModel, isOpenAIApiBaseUrl } from "./shared.js";
+import { isOpenAIApiBaseUrl } from "./shared.js";
 
 const PROVIDER_ID = "openai";
-const OPENAI_GPT_55_MODEL_ID = "gpt-5.5";
-const OPENAI_GPT_55_PRO_MODEL_ID = "gpt-5.5-pro";
-const OPENAI_GPT_54_MODEL_ID = "gpt-5.4";
-const OPENAI_GPT_54_PRO_MODEL_ID = "gpt-5.4-pro";
-const OPENAI_GPT_54_MINI_MODEL_ID = "gpt-5.4-mini";
-const OPENAI_GPT_54_NANO_MODEL_ID = "gpt-5.4-nano";
-const OPENAI_GPT_54_CONTEXT_TOKENS = 1_050_000;
-const OPENAI_GPT_54_MAX_TOKENS = 128_000;
-const OPENAI_GPT_55_TEMPLATE_MODEL_IDS = ["gpt-5.4", "gpt-5.2"] as const;
-const OPENAI_GPT_55_PRO_TEMPLATE_MODEL_IDS = ["gpt-5.4-pro", "gpt-5.2-pro", "gpt-5.2"] as const;
-const OPENAI_GPT_54_TEMPLATE_MODEL_IDS = ["gpt-5.2"] as const;
-const OPENAI_GPT_54_PRO_TEMPLATE_MODEL_IDS = ["gpt-5.2-pro", "gpt-5.2"] as const;
-const OPENAI_GPT_54_MINI_TEMPLATE_MODEL_IDS = ["gpt-5-mini"] as const;
-const OPENAI_GPT_54_NANO_TEMPLATE_MODEL_IDS = ["gpt-5-nano", "gpt-5-mini"] as const;
-
-// The gateway-owned curated catalogue supplies current model rows. This file
-// keeps runtime-only behavior: auth, transport normalization, legacy
-// forward-compat shims, attribution headers, and provider capabilities.
+// The gateway-owned curated catalogue is the only source of this provider's
+// models (its superseded ids move to their successors), so nothing here clones a
+// template for an id the catalogue does not list. This file keeps runtime-only
+// behavior: auth, transport normalization, attribution headers, and provider
+// capabilities.
 
 function normalizeOpenAITransport(model: ProviderRuntimeModel): ProviderRuntimeModel {
   const useResponsesTransport =
@@ -47,96 +32,6 @@ function normalizeOpenAITransport(model: ProviderRuntimeModel): ProviderRuntimeM
     ...model,
     api: "openai-responses",
   };
-}
-
-function resolveOpenAIForwardCompatModel(ctx: ProviderResolveDynamicModelContext): ProviderRuntimeModel | undefined {
-  const trimmedModelId = ctx.modelId.trim();
-  const lower = trimmedModelId.toLowerCase();
-  let templateIds: readonly string[];
-  let patch: Partial<ProviderRuntimeModel>;
-  if (lower === OPENAI_GPT_55_MODEL_ID) {
-    templateIds = OPENAI_GPT_55_TEMPLATE_MODEL_IDS;
-    patch = {
-      api: "openai-responses",
-      provider: PROVIDER_ID,
-      baseUrl: "https://api.openai.com/v1",
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: OPENAI_GPT_54_CONTEXT_TOKENS,
-      maxTokens: OPENAI_GPT_54_MAX_TOKENS,
-    };
-  } else if (lower === OPENAI_GPT_55_PRO_MODEL_ID) {
-    templateIds = OPENAI_GPT_55_PRO_TEMPLATE_MODEL_IDS;
-    patch = {
-      api: "openai-responses",
-      provider: PROVIDER_ID,
-      baseUrl: "https://api.openai.com/v1",
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: OPENAI_GPT_54_CONTEXT_TOKENS,
-      maxTokens: OPENAI_GPT_54_MAX_TOKENS,
-    };
-  } else if (lower === OPENAI_GPT_54_MODEL_ID) {
-    templateIds = OPENAI_GPT_54_TEMPLATE_MODEL_IDS;
-    patch = {
-      api: "openai-responses",
-      provider: PROVIDER_ID,
-      baseUrl: "https://api.openai.com/v1",
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: OPENAI_GPT_54_CONTEXT_TOKENS,
-      maxTokens: OPENAI_GPT_54_MAX_TOKENS,
-    };
-  } else if (lower === OPENAI_GPT_54_PRO_MODEL_ID) {
-    templateIds = OPENAI_GPT_54_PRO_TEMPLATE_MODEL_IDS;
-    patch = {
-      api: "openai-responses",
-      provider: PROVIDER_ID,
-      baseUrl: "https://api.openai.com/v1",
-      reasoning: true,
-      input: ["text", "image"],
-      contextWindow: OPENAI_GPT_54_CONTEXT_TOKENS,
-      maxTokens: OPENAI_GPT_54_MAX_TOKENS,
-    };
-  } else if (lower === OPENAI_GPT_54_MINI_MODEL_ID) {
-    templateIds = OPENAI_GPT_54_MINI_TEMPLATE_MODEL_IDS;
-    patch = {
-      api: "openai-responses",
-      provider: PROVIDER_ID,
-      baseUrl: "https://api.openai.com/v1",
-      reasoning: true,
-      input: ["text", "image"],
-    };
-  } else if (lower === OPENAI_GPT_54_NANO_MODEL_ID) {
-    templateIds = OPENAI_GPT_54_NANO_TEMPLATE_MODEL_IDS;
-    patch = {
-      api: "openai-responses",
-      provider: PROVIDER_ID,
-      baseUrl: "https://api.openai.com/v1",
-      reasoning: true,
-      input: ["text", "image"],
-    };
-  } else {
-    return undefined;
-  }
-
-  return (
-    cloneFirstTemplateModel({
-      providerId: PROVIDER_ID,
-      modelId: trimmedModelId,
-      templateIds,
-      ctx,
-      patch,
-    }) ??
-    normalizeModelCompat({
-      id: trimmedModelId,
-      name: trimmedModelId,
-      ...patch,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: patch.contextWindow ?? DEFAULT_CONTEXT_TOKENS,
-      maxTokens: patch.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
-    } as ProviderRuntimeModel)
-  );
 }
 
 export function buildOpenAIProvider(): ProviderPlugin {
@@ -167,7 +62,6 @@ export function buildOpenAIProvider(): ProviderPlugin {
         },
       }),
     ],
-    resolveDynamicModel: (ctx) => resolveOpenAIForwardCompatModel(ctx),
     normalizeResolvedModel: (ctx) => {
       if (normalizeProviderId(ctx.provider) !== PROVIDER_ID) {
         return undefined;
