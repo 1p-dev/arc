@@ -14,7 +14,7 @@ import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { buildNodeShellCommand } from "../infra/node-shell.js";
 import { parsePreparedSystemRunPayload } from "../infra/system-run-approval-context.js";
 import { logInfo } from "../logger.js";
-import { renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
+import { type ExecApprovalGrant, renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
   buildExecApprovalTurnSourceContext,
@@ -392,6 +392,10 @@ export async function executeNodeHostCommand(
         );
         return;
       }
+      // The operator's answer, for the follow-up to say (#793). The computer
+      // keeps any Always allow itself, so there is no list to report here.
+      const grant: ExecApprovalGrant | undefined =
+        decision === "allow-once" || decision === "allow-always" ? { decision } : undefined;
 
       try {
         const raw = await callGatewayTool<{
@@ -431,17 +435,20 @@ export async function executeNodeHostCommand(
                 output: output || undefined,
                 exitCode,
                 timedOut: payload.timedOut,
+                grant,
               }
             : {
                 status: "completed",
                 output: output || undefined,
                 exitCode,
+                grant,
               },
         );
       } catch {
         await execHostShared.sendExecApprovalFollowupResult(followupTarget, {
           status: "failed",
           reason: "invoke-failed",
+          grant,
         });
       }
     })();

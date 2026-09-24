@@ -620,7 +620,7 @@ describe("exec approvals", () => {
     const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as
       | { input?: { text?: string; data?: Record<string, unknown> } }
       | undefined;
-    return { request: requests[0] ?? {}, followup: delivered?.input ?? {} };
+    return { request: requests[0] ?? {}, pending: getResultText(result), followup: delivered?.input ?? {} };
   }
 
   async function readAllowlistPatterns() {
@@ -648,6 +648,44 @@ describe("exec approvals", () => {
       expect(request.alwaysAllowPersists).toBe(true);
       const kept = (await readAllowlistPatterns()).map((pattern) => path.basename(pattern)).toSorted();
       expect(kept).toEqual(["echo", "ls"]);
+    },
+  );
+
+  /**
+   * #793. On mai every answer was Always allow, and all the model was ever told
+   * was "Command approved" and "An approved command has finished". It asked the
+   * operator which button they had pressed, three times, and told them Always
+   * allow "lets this exact command run without asking", which it does not. The
+   * follow-up now says what the answer covers from here on.
+   */
+  it("tells the agent an approval was once, and that the same command asks again", async () => {
+    const { followup } = await raiseAllowlistApproval("ls -d / && echo done", "allow-once");
+
+    expect(followup.text).toContain("The operator approved it once. The same command will ask again next time.");
+  });
+
+  it.skipIf(process.platform === "win32")("tells the agent which programs an Always allow now covers", async () => {
+    const { pending, followup } = await raiseAllowlistApproval("ls -d / && echo done", "allow-always");
+
+    expect(pending).toContain(
+      "Always allow would let this agent run ls and echo without asking from now on, with any arguments.",
+    );
+    expect(followup.text).toContain(
+      "The operator chose Always allow: this agent now runs ls and echo without asking, with any arguments.",
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "tells the agent when an Always allow could not be kept, why, and that the same command will ask again",
+    async () => {
+      const { pending, followup } = await raiseAllowlistApproval('echo "BOOT: $(true)"; echo done', "allow-always");
+
+      expect(pending).toContain(
+        "Always allow cannot be kept for this command: Easy cannot break it into programs, because it uses shell syntax such as $(...) or a redirect. The same command would ask again.",
+      );
+      expect(followup.text).toContain(
+        "The operator chose Always allow, but it could not be kept for this command: Easy cannot break it into programs, because it uses shell syntax such as $(...) or a redirect. It ran once, and the same command will ask again.",
+      );
     },
   );
 

@@ -21,7 +21,11 @@ import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { logInfo } from "../logger.js";
 import { checkAgentExecProcessInspection, findVaultReferenceOccurrences } from "../vault/agent-exec-use.js";
 import { markBackgrounded, resolveSessionRetainMs } from "./bash-process-registry.js";
-import { renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
+import {
+  type ExecApprovalGrant,
+  describeAllowAlwaysOffer,
+  renderApprovedRunOutput,
+} from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
   buildExecApprovalTurnSourceContext,
@@ -914,9 +918,18 @@ export async function processGatewayAllowlist(
         deniedReason = deniedReason ?? "allowlist-miss";
       }
 
-      return deniedReason
-        ? ({ status: "denied", reason: deniedReason, timedOut: baseDecision.timedOut } as const)
-        : ({ status: "approved" } as const);
+      if (deniedReason) {
+        return { status: "denied", reason: deniedReason, timedOut: baseDecision.timedOut } as const;
+      }
+      // What the operator's answer covers, for the follow-up to say (#793). A
+      // run the fallback policy let through had no answer to describe.
+      const grant: ExecApprovalGrant | undefined =
+        decision === "allow-once"
+          ? { decision }
+          : decision === "allow-always"
+            ? { decision, allowAlways: { keep: allowAlwaysPlan.keep, shortfall: allowAlwaysPlan.shortfall } }
+            : undefined;
+      return { status: "approved", grant } as const;
     };
 
     if (params.waitForApproval) {
@@ -956,6 +969,7 @@ export async function processGatewayAllowlist(
       }
 
       recordMatchedAllowlistUse(resolvedPath ?? undefined);
+      const { grant } = outcome;
 
       let run: Awaited<ReturnType<typeof runExecProcess>> | null = null;
       let prepared: { execCommand: string; env: Record<string, string> } | undefined;
@@ -967,6 +981,7 @@ export async function processGatewayAllowlist(
         await sendExecApprovalFollowupResult(followupTarget, {
           status: "failed",
           reason: "secure-preparation-failed",
+          grant,
         });
         return;
       }
@@ -996,6 +1011,7 @@ export async function processGatewayAllowlist(
         await sendExecApprovalFollowupResult(followupTarget, {
           status: "failed",
           reason: "spawn-failed",
+          grant,
         });
         return;
       }
@@ -1021,11 +1037,13 @@ export async function processGatewayAllowlist(
               output: output || undefined,
               exitCode,
               timedOut: processOutcome.timedOut,
+              grant,
             }
           : {
               status: "completed",
               output: output || undefined,
               exitCode,
+              grant,
             },
       );
     })();
@@ -1036,6 +1054,7 @@ export async function processGatewayAllowlist(
         command: params.command,
         cwd: params.workdir,
         warningText,
+        alwaysAllowText: describeAllowAlwaysOffer(allowAlwaysPlan),
         approvalId,
         approvalSlug,
         expiresAtMs,

@@ -433,7 +433,15 @@ export function createExecApprovalHandlers(
         queueSystemEntry(context, {
           sessionKey,
           type: "exec-approval",
-          text: approved ? `Command approved: ${command}` : `Command denied: ${command}`,
+          // Which answer it was, in the words the model reads: `data.decision`
+          // reaches only the card, and "Command approved" left an agent on mai
+          // asking the operator which button they had pressed (#793).
+          text:
+            decision === "allow-always"
+              ? `Command approved with Always allow: ${command}`
+              : approved
+                ? `Command approved once: ${command}`
+                : `Command denied: ${command}`,
           severity: approved ? "info" : "warn",
           rollupKey: `exec-approval:${approvalId}`,
           modelContextLimit: 1,

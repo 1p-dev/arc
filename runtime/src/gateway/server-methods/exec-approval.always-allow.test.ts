@@ -95,3 +95,31 @@ describe("the card's Always allow offer (#792)", () => {
     expect(requestedData(entries).alwaysAllowPersists).toBe(false);
   });
 });
+
+/**
+ * #793. The resolved entry is the first thing the model reads after the
+ * operator answers, and "Command approved" did not say which answer it was.
+ */
+describe("the resolved entry says which answer it was (#793)", () => {
+  function resolvedText(entries: Entry[]) {
+    return entries.find((entry) => entry.data?.event === "resolved")?.text ?? "";
+  }
+
+  it("says an approval was once", async () => {
+    const entries = await driveApproval({ security: "allowlist" }, "allow-once");
+
+    expect(resolvedText(entries)).toMatch(/^Command approved once: /);
+  });
+
+  it("says an approval was Always allow", async () => {
+    const entries = await driveApproval({ security: "allowlist" }, "allow-always");
+
+    expect(resolvedText(entries)).toMatch(/^Command approved with Always allow: /);
+  });
+
+  it("keeps a deny as it was", async () => {
+    const entries = await driveApproval({ security: "allowlist" }, "deny");
+
+    expect(resolvedText(entries)).toMatch(/^Command denied: /);
+  });
+});
