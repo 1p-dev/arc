@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 135,
-  "news": null,
+  "revision": 136,
+  "news": "## Voice and memory models come from the catalogue\\n\\nSpoken replies, transcription, live calls and memory search now take their models from Easy's catalogue:\\n\\n- Spoken replies on ElevenLabs use Flash v2.5, at half the price of Multilingual v2. Narration stays on Eleven v3.\\n- Voice calls transcribe with gpt-4o-mini-transcribe. Deepgram (Nova-3) and Groq (Whisper Large v3 Turbo) join for transcription.\\n- Full Realtime calls on OpenAI run on gpt-realtime. It stays off until you switch it on for an agent.\\n- Memory search lists embedding models for OpenAI, Google, Mistral and Voyage. Existing memory indexes are untouched.",
   "newsHistory": [
     {
       "revision": 131,
