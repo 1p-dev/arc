@@ -28,7 +28,9 @@ import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools
  */
 
 // The runtime's own declarations (easy-tools.owner-authorization.test.ts
-// pins the constructors) plus the WhatsApp extension's login tool.
+// pins the constructors) plus the WhatsApp extension's login tool, and the
+// operator's own team message display (`team_chat_display`, declared
+// owner-only at construction and on every agent, sandboxed ones included).
 const SEED = [
   "whatsapp_login",
   "cron",
@@ -38,6 +40,7 @@ const SEED = [
   "channel_pairing",
   "channel_inbound",
   "webhook",
+  "team_chat_display",
 ];
 
 // Two managed agents with no policy (a null allowlist), so the owner-only
