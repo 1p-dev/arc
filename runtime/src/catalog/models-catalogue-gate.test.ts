@@ -51,6 +51,33 @@ function raiseRevision(dir: string): void {
   execFileSync(process.execPath, [LOCK, dir, "--write"], { stdio: "pipe" });
 }
 
+/**
+ * Clears the index's news into its history and raises the revision, as the
+ * recipe says a revision that clears news does. `revision` is the revision the
+ * news was published at (the index's own, unless it has moved on since).
+ */
+function clearNewsIntoHistory(dir: string, revision?: number): void {
+  const file = path.join(dir, "index.jsonc");
+  const index = readJsonc(file) as {
+    revision: number;
+    news: string | null;
+    newsHistory?: Array<{ revision: number; text: string }>;
+  };
+  const kept = index.newsHistory ?? [];
+  const history =
+    index.news === null
+      ? kept
+      : [
+          { revision: revision ?? index.revision, text: index.news },
+          ...kept.filter((item) => item.revision !== (revision ?? index.revision)),
+        ];
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...index, news: null, ...(history.length > 0 ? { newsHistory: history } : {}) }),
+  );
+  raiseRevision(dir);
+}
+
 /** The single-file shape revision 1 was published in, built from a source directory. */
 function legacyPublished(dir: string, revision: number): string {
   const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
@@ -304,12 +331,11 @@ describe("the gate against a published per-provider catalogue", () => {
     expect(same.status).toBe(1);
     expect(same.output).toContain("must be higher than the published");
 
-    // The next revision clears the published news, as a provider commit does:
-    // news carried over is the stale-news rule's case, tested below.
+    // The next revision clears the published news, as a provider commit does,
+    // and moves it into the history: news carried over is the stale-news
+    // rule's case, and an item dropped is the history rule's, both tested below.
     const bumped = copySources();
-    const bumpedIndex = path.join(bumped, "index.jsonc");
-    fs.writeFileSync(bumpedIndex, JSON.stringify({ ...readJsonc(bumpedIndex), news: null }));
-    raiseRevision(bumped);
+    clearNewsIntoHistory(bumped);
     expect(runCheck(bumped, previous).status).toBe(0);
   });
 
@@ -322,6 +348,7 @@ describe("the gate against a published per-provider catalogue", () => {
     };
     writeNews(withNews, "## Published news\n\nThis item is live.");
     raiseRevision(withNews);
+    const publishedRevision = (readJsonc(indexFile) as { revision: number }).revision;
     const keys = generateKeyPairSync("ed25519");
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "models-gate-news-"));
     temps.push(work);
@@ -344,8 +371,17 @@ describe("the gate against a published per-provider catalogue", () => {
     expect(stale.output).toContain("the news is the published revision's news; set it to null or write a new item");
     expect(readJsonc(indexFile).news).toBe("## Published news\n\nThis item is live.");
 
+    // Cleared without moving the published item into the history: refused,
+    // or an instance that skipped that revision never sees it.
     writeNews(withNews, null);
     raiseRevision(withNews);
+    const dropped = runCheck(withNews, previous);
+    expect(dropped.status).toBe(1);
+    expect(dropped.output).toMatch(/newsHistory drops the published news item of revision \d+; keep it/);
+
+    // Moved into the history: passes, with no news or with a new item.
+    writeNews(withNews, "## Published news\n\nThis item is live.");
+    clearNewsIntoHistory(withNews, publishedRevision);
     expect(runCheck(withNews, previous).status).toBe(0);
     writeNews(withNews, "## Newer news\n\nA new item.");
     raiseRevision(withNews);

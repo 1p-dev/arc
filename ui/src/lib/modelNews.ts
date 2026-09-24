@@ -22,7 +22,16 @@ import { getCachedUiPrefs, loadUiPrefs, patchCachedUiPrefs } from "@/gateway/uiP
 /** The ui.prefs key holding the newest revision whose news the operator has seen. */
 const SEEN_REVISION_KEY = "modelNews.seenRevision";
 
-export type ModelNews = { revision: number; news: string };
+/** One news item: a revision's Markdown, as the catalogue published it. */
+export type ModelNewsItem = { revision: number; text: string };
+
+/**
+ * What to show: every item published since the operator's mark, newest first
+ * (the gateway caps how many), and the catalogue's CURRENT revision, which is
+ * what dismissing records. An instance that jumped several revisions in one
+ * update shows every item it skipped, not only the current revision's.
+ */
+export type ModelNews = { revision: number; items: ModelNewsItem[] };
 
 function seenRevisionIn(prefs: unknown): number | null {
   if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) return null;
@@ -30,21 +39,31 @@ function seenRevisionIn(prefs: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** This revision's news when it has any and the operator has not seen it; otherwise null. */
+/** The well-formed items in an answer: a revision number and non-empty text. Anything else is set aside. */
+function newsItemsIn(value: unknown): ModelNewsItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): ModelNewsItem[] => {
+    if (!item || typeof item !== "object") return [];
+    const { revision, text } = item as { revision?: unknown; text?: unknown };
+    return typeof revision === "number" && Number.isFinite(revision) && typeof text === "string" && text.trim()
+      ? [{ revision, text }]
+      : [];
+  });
+}
+
+/** The news published since the operator's mark, when there is any; otherwise null. */
 async function readUnseenModelNews(gateway: GatewayClient): Promise<ModelNews | null> {
-  const [response, prefs] = await Promise.all([
-    gateway.request("models.news", {}),
-    // Forced: another device may have recorded the revision since the last read.
-    loadUiPrefs(gateway, { force: true }),
-  ]);
+  // Forced: another device may have recorded a revision since the last read.
+  const seen = seenRevisionIn(await loadUiPrefs(gateway, { force: true })) ?? 0;
+  const response = await gateway.request("models.news", { since: seen });
   if (!response.ok) return null;
-  const payload = response.payload as { revision?: unknown; news?: unknown } | undefined;
+  const payload = response.payload as { revision?: unknown; items?: unknown } | undefined;
   const revision = payload?.revision;
-  const news = payload?.news;
-  if (typeof revision !== "number" || !Number.isFinite(revision)) return null;
-  if (typeof news !== "string" || !news.trim()) return null;
-  if ((seenRevisionIn(prefs) ?? -Infinity) >= revision) return null;
-  return { revision, news };
+  if (typeof revision !== "number" || !Number.isFinite(revision) || seen >= revision) return null;
+  const items = newsItemsIn(payload?.items)
+    .filter((item) => item.revision > seen)
+    .sort((a, b) => b.revision - a.revision);
+  return items.length > 0 ? { revision, items } : null;
 }
 
 /** Records the revision as seen. Never lowers the mark another device may have raised. */

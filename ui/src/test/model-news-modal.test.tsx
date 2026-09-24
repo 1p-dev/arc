@@ -12,7 +12,9 @@ import type { GatewayClient } from "@/gateway/client";
  * The model news modal, against the operator's rulings: the catalogue's news
  * shows once per revision, once per OPERATOR rather than per browser (the
  * operator uses several devices), and its footer says "click here" beside the
- * standard Update routing button.
+ * standard Update routing button. Since news history, every item published
+ * after the operator's mark shows, newest first, so an instance that jumped
+ * several revisions misses none, and one "Got it" marks the current revision.
  *
  * The gateway is faked as one server-side ui.prefs store shared by any number
  * of clients, so a second tab and a reload are real: a reload is a fresh
@@ -54,7 +56,21 @@ import ModelNewsModal from "@/components/ModelNewsModal";
 const TabGateway = (gatewayHooks as unknown as { TabGateway: Context<unknown> }).TabGateway;
 
 type Listener = (payload: unknown) => void;
-type Catalogue = { revision: number; news: string | null };
+type NewsItem = { revision: number; text: string };
+type Catalogue = { revision: number; news: string | null; newsHistory?: NewsItem[] };
+
+/** What the runtime's curatedCatalogueNewsSince answers, so the fake gateway answers the same. */
+function itemsSince(catalogue: Catalogue, since: number): NewsItem[] {
+  const history = catalogue.newsHistory ?? [];
+  const items =
+    catalogue.news !== null && !history.some((item) => item.revision === catalogue.revision)
+      ? [{ revision: catalogue.revision, text: catalogue.news }, ...history]
+      : history;
+  return items
+    .filter((item) => item.revision > since)
+    .sort((a, b) => b.revision - a.revision)
+    .slice(0, 3);
+}
 
 /**
  * One gateway's server side: the catalogue's news and the ui.prefs store. The
@@ -72,8 +88,11 @@ function fakeServer(catalogue: Catalogue, seen?: number) {
     clients.push(listeners);
     const gateway = {
       status: "connected",
-      request: vi.fn(async (method: string, params?: { prefs?: Record<string, unknown> }) => {
-        if (method === "models.news") return { ok: true, payload: { ...catalogue } };
+      request: vi.fn(async (method: string, params?: { prefs?: Record<string, unknown>; since?: number }) => {
+        if (method === "models.news") {
+          const { revision, news } = catalogue;
+          return { ok: true, payload: { revision, news, items: itemsSince(catalogue, params?.since ?? 0) } };
+        }
         if (method === "ui.prefs.get") return { ok: true, payload: { prefs: { ...prefs } } };
         if (method === "ui.prefs.set") {
           const patch = params?.prefs ?? {};
@@ -120,6 +139,7 @@ function renderTab(gateway: Tab) {
  */
 async function settle(tab: Tab) {
   await waitFor(() => expect(tab.request).toHaveBeenCalledWith("ui.prefs.get", {}));
+  await waitFor(() => expect(tab.request).toHaveBeenCalledWith("models.news", expect.anything()));
   await act(async () => {
     await Promise.all(tab.request.mock.results.map((result) => result.value));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -202,6 +222,55 @@ describe("the four cases the operator asked to see", () => {
     expect(screen.getByText("Revision 103.")).toBeInTheDocument();
     // The old mark stands until this one is dismissed.
     expect(server.prefs[SEEN_KEY]).toBe(102);
+  });
+});
+
+describe("news history: every item since the operator's mark", () => {
+  const item = (revision: number): NewsItem => ({ revision, text: `**Revision ${revision}.** Its news.` });
+
+  it("asks for the items after the operator's mark, and shows them newest first in one modal", async () => {
+    const server = fakeServer({ revision: 106, news: null, newsHistory: [item(104), item(103), item(101)] }, 102);
+    const tab = server.client();
+    renderTab(tab);
+
+    await screen.findByRole("dialog", { name: "Model updates" });
+    expect(tab.request).toHaveBeenCalledWith("models.news", { since: 102 });
+    const shown = [...document.querySelectorAll<HTMLElement>("[data-model-news-item]")].map(
+      (section) => section.dataset.modelNewsItem,
+    );
+    expect(shown).toEqual(["104", "103"]);
+    expect(screen.getByText("Revision 104.")).toBeInTheDocument();
+    expect(screen.queryByText("Revision 101.")).not.toBeInTheDocument();
+  });
+
+  it("marks the CURRENT revision seen with its one Got it, not the newest item's", async () => {
+    const server = fakeServer({ revision: 106, news: null, newsHistory: [item(104), item(103)] }, 102);
+    renderTab(server.client());
+
+    fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(server.writes).toEqual([{ [SEEN_KEY]: 106 }]));
+  });
+
+  it("counts the current revision's news with the history, and asks from nothing for an operator never shown any", async () => {
+    const server = fakeServer({ revision: 106, news: item(106).text, newsHistory: [item(104)] });
+    const tab = server.client();
+    renderTab(tab);
+
+    await screen.findByRole("dialog", { name: "Model updates" });
+    expect(tab.request).toHaveBeenCalledWith("models.news", { since: 0 });
+    const shown = [...document.querySelectorAll<HTMLElement>("[data-model-news-item]")].map(
+      (section) => section.dataset.modelNewsItem,
+    );
+    expect(shown).toEqual(["106", "104"]);
+  });
+
+  it("shows nothing when every item is at or below the mark", async () => {
+    const server = fakeServer({ revision: 106, news: null, newsHistory: [item(104), item(103)] }, 104);
+    const tab = server.client();
+    renderTab(tab);
+
+    await settle(tab);
+    expect(dialog()).not.toBeInTheDocument();
   });
 });
 

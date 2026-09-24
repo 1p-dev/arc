@@ -119,6 +119,7 @@ import {
   type EffortSpec,
   type HarnessNameKey,
   type ModelRole,
+  type NewsItem,
   type OpenAiPayloadNormalization,
   type ProviderAccount,
 } from "./catalogue-format.js";
@@ -137,6 +138,7 @@ export type {
   EffortSpec,
   HarnessNameKey,
   ModelRole,
+  NewsItem,
   ProviderAccount,
   TokenUsageTier,
 } from "./catalogue-format.js";
@@ -512,6 +514,34 @@ export function curatedCatalogueRevision(): number {
 export function curatedCatalogueNews(): { revision: number; news: string | null } {
   const catalogue = currentCatalogue();
   return { revision: catalogue.revision, news: catalogue.news };
+}
+
+/** The most news items one answer carries: the newest, when an instance has missed more. */
+export const NEWS_SINCE_CAP = 3;
+
+/**
+ * The news items published after `lastSeenRevision`, newest first, at most
+ * NEWS_SINCE_CAP: what an operator last shown that revision's news has not yet
+ * seen. An instance that jumps several revisions in one update gets every item
+ * in between, not only the current revision's. The current revision's `news`
+ * counts as its item when the history does not carry it. Read at call time,
+ * like curatedCatalogueNews.
+ */
+export function curatedCatalogueNewsSince(lastSeenRevision: number): { revision: number; items: NewsItem[] } {
+  const catalogue = currentCatalogue();
+  const history = catalogue.index.newsHistory ?? [];
+  const items =
+    catalogue.news !== null && !history.some((item) => item.revision === catalogue.revision)
+      ? [{ revision: catalogue.revision, text: catalogue.news }, ...history]
+      : [...history];
+  return {
+    revision: catalogue.revision,
+    items: items
+      .filter((item) => item.revision > lastSeenRevision)
+      .toSorted((a, b) => b.revision - a.revision)
+      .slice(0, NEWS_SINCE_CAP)
+      .map(({ revision, text }) => ({ revision, text })),
+  };
 }
 
 /**

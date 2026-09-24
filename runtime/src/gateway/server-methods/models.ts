@@ -6,7 +6,7 @@ import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
-import { curatedCatalogueNews } from "../../catalog/curated-models.js";
+import { curatedCatalogueNews, curatedCatalogueNewsSince } from "../../catalog/curated-models.js";
 import { type EasyConfig, loadConfig } from "../../config/config.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateModelsListParams } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -115,10 +115,15 @@ export const modelsHandlers: GatewayRequestHandlers = {
   },
 
   // The model catalogue's revision and its news (Markdown, or null), so the
-  // home page can show a revision's news once. Tiny and uncached: it reads the
-  // catalogue in hand, so a refresh that changed only the news shows at once.
-  "models.news": ({ respond }) => {
-    respond(true, curatedCatalogueNews(), undefined);
+  // home page can show news once per revision. `since` is the revision whose
+  // news the operator last saw: `items` is every news item published after it,
+  // newest first and capped, so an instance that jumped several revisions still
+  // shows what it skipped. Tiny and uncached: it reads the catalogue in hand,
+  // so a refresh that changed only the news shows at once.
+  "models.news": ({ params, respond }) => {
+    const since = (params as { since?: unknown } | undefined)?.since;
+    const lastSeen = typeof since === "number" && Number.isFinite(since) ? since : 0;
+    respond(true, { ...curatedCatalogueNews(), items: curatedCatalogueNewsSince(lastSeen).items }, undefined);
   },
 
   // Single-model lookup: returns one catalogue entry's display metadata for a

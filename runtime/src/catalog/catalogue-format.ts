@@ -431,11 +431,30 @@ export interface ProviderFile {
   disabled: CatalogueRow[];
 }
 
+/**
+ * One published news item, kept in the index after its revision so a runtime
+ * that jumps several revisions in one update still shows what it skipped.
+ */
+export interface NewsItem {
+  revision: number;
+  /** Markdown, as `news` is. */
+  text: string;
+}
+
+/** The most news items an index keeps; older ones are trimmed off the end. */
+export const NEWS_HISTORY_CAP = 10;
+
 /** The source index (`models/index.jsonc`). */
 export interface IndexSource {
   schemaVersion: number;
   revision: number;
   news: string | null;
+  /**
+   * The news items published so far, newest first, at most NEWS_HISTORY_CAP.
+   * Optional: an index without it has no history, and a runtime older than
+   * this field sets it aside (the lenient read) instead of refusing the index.
+   */
+  newsHistory?: NewsItem[];
   /** Provider ids in catalogue order. The order decides every "first provider wins" chain. */
   providers: string[];
 }
@@ -454,6 +473,7 @@ export interface PublishedIndex {
   schemaVersion: number;
   revision: number;
   news: string | null;
+  newsHistory?: NewsItem[];
   providers: PublishedIndexEntry[];
 }
 
@@ -670,7 +690,9 @@ const FAST_SERVICE_TIERS = ["priority"] as const;
 const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan"] as const;
 const REMOVED_FIELDS = ["idPattern", "flags", "anyProvider"] as const;
 const PROVIDER_FILE_FIELDS = ["provider", "account", "models", "superseded", "removed", "disabled"] as const;
-const INDEX_FIELDS = ["schemaVersion", "revision", "news", "providers"] as const;
+const INDEX_FIELDS = ["schemaVersion", "revision", "news", "newsHistory", "providers"] as const;
+const INDEX_REQUIRED_FIELDS = ["schemaVersion", "revision", "news", "providers"] as const;
+const NEWS_ITEM_FIELDS = ["revision", "text"] as const;
 const INDEX_ENTRY_FIELDS = ["id", "sha256", "url"] as const;
 /** An alias is typed bare, so it is one lowercase word: no provider slash, no effort brackets. */
 const ALIAS_SHAPE = /^[a-z0-9][a-z0-9.-]*$/;
@@ -1245,6 +1267,54 @@ function checkIndexHead(raw: Record<string, unknown>, errors: string[]): void {
   if (raw.news !== null && !isNonEmptyString(raw.news)) {
     errors.push("index: news must be null or a non-empty Markdown string");
   }
+  checkNewsHistory(raw, errors);
+}
+
+/**
+ * `newsHistory`, when present: at most NEWS_HISTORY_CAP items, newest first
+ * with each revision once, none above the index's own revision, every text
+ * non-empty Markdown. An item for the index's own revision is its news, so the
+ * two may not differ.
+ */
+function checkNewsHistory(raw: Record<string, unknown>, errors: string[]): void {
+  const history = raw.newsHistory;
+  if (history === undefined) {
+    return;
+  }
+  if (!Array.isArray(history)) {
+    errors.push("index: newsHistory must be an array of { revision, text } items");
+    return;
+  }
+  if (history.length > NEWS_HISTORY_CAP) {
+    errors.push(`index: newsHistory holds at most ${NEWS_HISTORY_CAP} items, not ${history.length}`);
+  }
+  let newer: number | undefined;
+  history.forEach((item, i) => {
+    const at = `index.newsHistory[${i}]`;
+    if (!isObject(item)) {
+      errors.push(`${at} is not an object`);
+      return;
+    }
+    checkKeys(item, NEWS_ITEM_FIELDS, NEWS_ITEM_FIELDS, at, errors);
+    if (!isPositiveInteger(item.revision)) {
+      errors.push(`${at}.revision must be a whole number of at least 1, not ${JSON.stringify(item.revision)}`);
+    } else {
+      if (isPositiveInteger(raw.revision) && item.revision > raw.revision) {
+        errors.push(`${at}.revision ${item.revision} is above the index's revision ${raw.revision}`);
+      }
+      if (newer !== undefined && item.revision >= newer) {
+        errors.push(
+          `${at}.revision ${item.revision} follows ${newer}: newsHistory is newest first, each revision once`,
+        );
+      }
+      newer = item.revision;
+    }
+    if (!isNonEmptyString(item.text)) {
+      errors.push(`${at}.text must be a non-empty Markdown string`);
+    } else if (item.revision === raw.revision && item.text !== raw.news) {
+      errors.push(`${at} is this revision's item, so its text must be this revision's news`);
+    }
+  });
 }
 
 function checkProviderIds(ids: unknown[], errors: string[]): void {
@@ -1272,8 +1342,7 @@ export function readIndexSource(raw: unknown): FormatResult<IndexSource> {
   if (!isObject(raw)) {
     return { ok: false, errors: ["index: not an object"] };
   }
-  const fields = ["schemaVersion", "revision", "news", "providers"];
-  checkKeys(raw, fields, fields, "index", errors);
+  checkKeys(raw, INDEX_FIELDS, INDEX_REQUIRED_FIELDS, "index", errors);
   checkIndexHead(raw, errors);
   if (!Array.isArray(raw.providers)) {
     errors.push("index: providers must be an array of provider ids");
@@ -1295,7 +1364,7 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
   }
   const ignored: string[] = [];
   const raw = options.lenient ? relaxPublishedIndex(input, ignored) : input;
-  checkKeys(raw, INDEX_FIELDS, INDEX_FIELDS, "index", errors);
+  checkKeys(raw, INDEX_FIELDS, INDEX_REQUIRED_FIELDS, "index", errors);
   checkIndexHead(raw, errors);
   if (!Array.isArray(raw.providers)) {
     errors.push("index: providers must be an array");
@@ -1544,6 +1613,13 @@ function relaxProviderFile(
 function relaxPublishedIndex(input: Json, ignored: string[]): Json {
   const raw = structuredClone(input);
   dropUnknownFields(raw, INDEX_FIELDS, "index", "", ignored);
+  if (Array.isArray(raw.newsHistory)) {
+    raw.newsHistory.forEach((item, i) => {
+      if (isObject(item)) {
+        dropUnknownFields(item, NEWS_ITEM_FIELDS, `index.newsHistory[${i}]`, "", ignored);
+      }
+    });
+  }
   if (Array.isArray(raw.providers)) {
     raw.providers.forEach((entry, i) => {
       if (isObject(entry)) {
@@ -1583,9 +1659,50 @@ export function buildPublishedCatalogue(index: IndexSource, files: ReadonlyMap<s
     schemaVersion: index.schemaVersion,
     revision: index.revision,
     news: index.news,
+    // Only when present, so an index without history publishes the bytes it always did.
+    ...(index.newsHistory !== undefined
+      ? { newsHistory: index.newsHistory.map(({ revision, text }) => ({ revision, text })) }
+      : {}),
     providers: providers.map(({ id, sha256, url }) => ({ id, sha256, url })),
   };
   return { index: published, indexBytes: canonicalJson(published), providers };
+}
+
+// ── News history across publishes ───────────────────────────────────────────
+
+/**
+ * The publish gate's news history rule, given what is published now. Every
+ * item published so far (the published history, and the published revision's
+ * own news when that history does not carry it) stays in the new history with
+ * its text unchanged, so an instance that skips revisions still shows it. The
+ * one exception is the cap: once the new history is full, an item older than
+ * every item it holds may be trimmed off the end.
+ */
+export function checkNewsHistoryKept(
+  previous: { revision: number; news: string | null; newsHistory?: readonly NewsItem[] },
+  next: { newsHistory?: readonly NewsItem[] },
+): string[] {
+  const published = [...(previous.newsHistory ?? [])];
+  if (typeof previous.news === "string" && !published.some((item) => item.revision === previous.revision)) {
+    published.push({ revision: previous.revision, text: previous.news });
+  }
+  const kept = next.newsHistory ?? [];
+  const full = kept.length >= NEWS_HISTORY_CAP;
+  const oldestKept = Math.min(...kept.map((item) => item.revision));
+  const errors: string[] = [];
+  for (const item of published) {
+    const now = kept.find((candidate) => candidate.revision === item.revision);
+    if (now === undefined) {
+      if (!(full && item.revision < oldestKept)) {
+        errors.push(`newsHistory drops the published news item of revision ${item.revision}; keep it`);
+      }
+    } else if (now.text !== item.text) {
+      errors.push(
+        `newsHistory changes the published news item of revision ${item.revision}; it must stay as published`,
+      );
+    }
+  }
+  return errors;
 }
 
 // ── The revision lock ───────────────────────────────────────────────────────

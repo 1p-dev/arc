@@ -3,9 +3,10 @@
 // dev-skills/models-runbook has the rules and the publish recipe.
 //
 // This file holds what is not per provider: the schema version, the catalogue revision (a whole number that must go
-// up whenever any file here changes), the optional Markdown news shown once per revision, and the ORDER of the
-// provider files. The order is a decision, not presentation: it is the CURATED group order, which decides the media,
-// image-generation, judgement and capability-role chains (the first connected provider in this list leads).
+// up whenever any file here changes), the optional Markdown news shown once per revision, the news history (the items
+// published so far), and the ORDER of the provider files. The order is a decision, not presentation: it is the
+// CURATED group order, which decides the media, image-generation, judgement and capability-role chains (the first
+// connected provider in this list leads).
 //
 // Each provider file carries: `models`, the current rows, every field explicit (no defaults are filled in by code);
 // `superseded`, dropped ids and the current row that replaces each one (one step, same provider); `removed`, id
@@ -21,8 +22,15 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 116,
+  "revision": 117,
   "news": null,
+  // The news items published so far, newest first, at most 10, so an instance that jumps several revisions in one
+  // update still shows every item it skipped. A revision that clears news moves the published item here, unchanged;
+  // the publish gate refuses one that drops or edits a published item.
+  "newsHistory": [
+    { "revision": 113, "text": "## Nine more providers in the model catalogue\n\nThese providers now take their models from Easy's catalogue, with their prices and limits kept up to date:\n\n- Venice, billed per token\n- Xiaomi MiMo, pay as you go and the Token Plan\n- Together AI\n- Chutes\n- Mistral\n- DeepSeek\n- Alibaba Model Studio, the Coding Plan and pay as you go\n- NVIDIA, a free trial API for evaluation only\n- OpenRouter\n\nConnect them under Settings, Providers, More providers." },
+    { "revision": 105, "text": "## Venice is now a curated provider\n\nVenice joins the model catalogue with ten models, billed per token by Venice:\n\n- Kimi K3 (recommended)\n- Claude Opus 5.5 and Claude Sonnet 5\n- GPT-6 Sol and GPT-6 Luna\n- GLM 5.3 Flash\n- DeepSeek V4.1 Flash and DeepSeek V4 Pro\n- Kimi K2.7 Code\n- Venice Uncensored 1.2\n\nConnect it under Settings, Providers, More providers." },
+  ],
   "providers": [
     "anthropic",
     "openai",

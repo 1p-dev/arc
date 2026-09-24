@@ -2,11 +2,13 @@
 //
 // The words are the operator's, written into the catalogue's index with the
 // revision they belong to, and rendered as Markdown by the renderer the chat
-// uses for operator-authored text (raw HTML shown literally). The footer
-// points at the one thing news about models usually asks for: "click here"
-// beside the standard Update routing button. Whether this revision's news has
-// been seen is useUnseenModelNews's business, kept per operator on the
-// gateway, so it shows once across every device.
+// uses for operator-authored text (raw HTML shown literally). Every item
+// published since the operator last dismissed the news is shown, newest
+// first, so an instance that jumped several revisions misses none; one "Got
+// it" marks the current revision seen. The footer points at the one thing
+// news about models usually asks for: "click here" beside the standard Update
+// routing button. What has been seen is useUnseenModelNews's business, kept
+// per operator on the gateway, so it shows once across every device.
 
 import { useState } from "react";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
@@ -55,7 +57,16 @@ export default function ModelNewsModal() {
             if (event.target instanceof Element && event.target.closest("a")) markSeen();
           }}
         >
-          <MarkdownText text={news.news} allowHtml={false} />
+          {/* Newest first, one section per revision's item. */}
+          {news.items.map((item, index) => (
+            <section
+              key={item.revision}
+              data-model-news-item={item.revision}
+              className={index > 0 ? "mt-4 border-t border-border pt-4" : undefined}
+            >
+              <MarkdownText text={item.text} allowHtml={false} />
+            </section>
+          ))}
         </div>
         <DialogFooter className="gap-3 sm:items-center sm:justify-between sm:space-x-0">
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">

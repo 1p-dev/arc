@@ -7,7 +7,8 @@ import { curatedCatalogueNews } from "./curated-models.js";
 // answers the catalogue in hand: its revision and its Markdown news, or null.
 // The UI shows a revision's news once, so the answer must follow a refresh
 // straight away, including one that changed only the news (which fires no
-// catalogue-changed event, so nothing else would tell the gateway).
+// catalogue-changed event, so nothing else would tell the gateway). The items
+// since a revision (news history) are held in catalogue-news-history.test.ts.
 
 async function modelsNews(): Promise<unknown> {
   const respond = vi.fn();
@@ -33,7 +34,7 @@ describe("models.news", () => {
 
   it("answers the bundled catalogue's revision and news", async () => {
     const bundled = bundledCatalogue();
-    expect(await modelsNews()).toEqual({ revision: bundled.revision, news: bundled.news });
+    expect(await modelsNews()).toMatchObject({ revision: bundled.revision, news: bundled.news });
     expect(curatedCatalogueNews()).toEqual({ revision: bundled.revision, news: bundled.news });
   });
 
@@ -41,12 +42,12 @@ describe("models.news", () => {
     const bundled = bundledCatalogue();
     const news = "## Revision news\n\nNothing moved; this revision only carries news.";
     replaceCatalogue({ ...bundled, revision: bundled.revision + 1, news });
-    expect(await modelsNews()).toEqual({ revision: bundled.revision + 1, news });
+    expect(await modelsNews()).toMatchObject({ revision: bundled.revision + 1, news });
   });
 
   it("answers null news for a revision that carries none", async () => {
     const bundled = bundledCatalogue();
     replaceCatalogue({ ...bundled, revision: bundled.revision + 2, news: null });
-    expect(await modelsNews()).toEqual({ revision: bundled.revision + 2, news: null });
+    expect(await modelsNews()).toMatchObject({ revision: bundled.revision + 2, news: null });
   });
 });
