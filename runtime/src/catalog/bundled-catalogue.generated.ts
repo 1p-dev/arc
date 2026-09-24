@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 128,
+  "revision": 129,
   "news": null,
   "newsHistory": [
     {
