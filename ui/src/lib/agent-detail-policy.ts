@@ -123,6 +123,26 @@ export function composerAgentChip<T extends { id: string }>(params: {
   return { shown, currentId: shown?.id };
 }
 
+/**
+ * The agent a blank chat opened on `/chat/<agent-id>` belongs to when the
+ * project-scoped list does not hold it.
+ *
+ * The chat page resolves its agent inside the project scope, so an agent linked
+ * only to another project (agent-test-1 lives in the Default project) was not
+ * found there, the selection fell back to a list position, and the chat or call
+ * started with that agent instead, usually main. The URL names the agent
+ * explicitly, so it wins: this finds it in the chat-capable roster. Undefined
+ * when there is no route agent or the scoped selection already is it.
+ */
+export function routeAgentOutsideScope<T extends { id: string }>(params: {
+  routeAgentId: string | null;
+  scopedSelected: T | undefined;
+  roster: readonly T[];
+}): T | undefined {
+  if (!params.routeAgentId || params.scopedSelected?.id === params.routeAgentId) return undefined;
+  return params.roster.find((agent) => agent.id === params.routeAgentId);
+}
+
 /** Reserved agents may expose existing transcripts without accepting new chats. */
 export function canBrowseAgentSessions(agentId: string | null | undefined): agentId is string {
   return Boolean(agentId);

@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { canChatWithAgent, composerAgentChip, composerControlsForAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent, resolveChatAgent } from "@/lib/agent-detail-policy";
+import { canChatWithAgent, composerAgentChip, composerControlsForAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent, resolveChatAgent, routeAgentOutsideScope } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { composerPlaceholder } from "@/lib/composer-placeholder";
@@ -887,7 +887,19 @@ export default function Dashboard() {
     }
     return Math.min(selectedIndex, agents.length - 1);
   })();
-  const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;
+  const scopedSelected = safeIndex >= 0 ? agents[safeIndex] : undefined;
+  // /chat/<agent-id> names its agent: a blank chat there is that agent's even
+  // when the project scope does not list it, rather than whatever list position
+  // the fallback above lands on (usually main).
+  const routeAgent = routeAgentOutsideScope({
+    routeAgentId: newChatAgentId,
+    scopedSelected,
+    roster: filterChatCapableAgents(allAgents),
+  });
+  const selected = routeAgent ?? scopedSelected;
+  // The pickers list the scoped agents by position; none of them is current
+  // while the route's agent is outside that list.
+  const pickerIndex = routeAgent ? -1 : safeIndex;
   const name = selected ? agentDisplayName(selected) : "Agent";
   // Passthrough's greeting asks nothing of an agent's character: it names the
   // model and invites you to talk to it. Only the WORDING is decided here --
@@ -1312,7 +1324,7 @@ export default function Dashboard() {
                       {isPassthrough ? "Talk to" : "How can"}{" "}
                       <AgentNamePicker
                         agents={agents}
-                        selectedIndex={safeIndex}
+                        selectedIndex={pickerIndex}
                         onSelect={handleAgentSelect}
                         usage={usage}
                         name={name}
@@ -1431,7 +1443,7 @@ export default function Dashboard() {
             acpChatSession && renderSessionKey ? (
               <AcpHarnessBadge sessionKey={renderSessionKey} />
             ) : (
-              <AgentSelector agents={agents} selectedIndex={safeIndex} chatAgent={chatAgent} onSelect={handleAgentSelect} usage={usage} />
+              <AgentSelector agents={agents} selectedIndex={pickerIndex} chatAgent={chatAgent} onSelect={handleAgentSelect} usage={usage} />
             )
           }
           placeholder={composerPlaceholder({
