@@ -508,6 +508,14 @@ export function curatedCatalogueRevision(): number {
 }
 
 /**
+ * Every provider the catalogue in hand has a file for, in the index's order
+ * (the order the media, image and capability chains lead with), chat or not.
+ */
+export function curatedProviderIds(): string[] {
+  return currentCatalogue().providers.map((entry) => entry.id);
+}
+
+/**
  * The catalogue in hand's revision and its news: optional Markdown the
  * catalogue's author wrote for this revision (the models added and retired),
  * or null. Read at call time, so a revision that changes only the news is seen
