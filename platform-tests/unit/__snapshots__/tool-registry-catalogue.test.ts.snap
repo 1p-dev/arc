@@ -141,6 +141,12 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
+    "description": "Ask the operator for more access for yourself or another agent (a permission mode, tools, or a sandboxed agent's workspaces or admin rights); they answer on a card",
+    "label": null,
+    "name": "permission_request",
+    "parameters": null,
+  },
+  {
     "description": "Give this agent a telephone number: register a phone line (a key plus a webhook for a telephony provider such as Vapi), list, test, update and remove lines, prepare a chat for an outbound call, and control the live call (say, add-message, end).",
     "label": null,
     "name": "phone_line",
