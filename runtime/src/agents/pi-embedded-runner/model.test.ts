@@ -628,12 +628,12 @@ describe("resolveModel", () => {
 
   it("prefers exact provider config over normalized alias match when both keys exist", () => {
     mockDiscoveredModel({
-      provider: "qwen",
-      modelId: "qwen3-coder-plus",
+      provider: "bedrock",
+      modelId: "demo-model",
       templateModel: {
-        id: "qwen3-coder-plus",
-        name: "Qwen3 Coder Plus",
-        provider: "qwen",
+        id: "demo-model",
+        name: "Demo Model",
+        provider: "bedrock",
         api: "openai-completions",
         baseUrl: "https://default-provider.example.com/v1",
         reasoning: false,
@@ -647,19 +647,19 @@ describe("resolveModel", () => {
     const cfg = {
       models: {
         providers: {
-          "qwen-portal": {
+          "amazon-bedrock": {
             baseUrl: "https://canonical-provider.example.com/v1",
             api: "openai-completions",
             headers: { "X-Provider": "canonical" },
-            models: [{ ...makeModel("qwen3-coder-plus"), reasoning: false }],
+            models: [{ ...makeModel("demo-model"), reasoning: false }],
           },
-          qwen: {
+          bedrock: {
             baseUrl: "https://alias-provider.example.com/v1",
             api: "anthropic-messages",
             headers: { "X-Provider": "alias" },
             models: [
               {
-                ...makeModel("qwen3-coder-plus"),
+                ...makeModel("demo-model"),
                 api: "anthropic-messages",
                 reasoning: true,
                 contextWindow: 262144,
@@ -671,12 +671,12 @@ describe("resolveModel", () => {
       },
     } as EasyConfig;
 
-    const result = resolveModelForTest("qwen", "qwen3-coder-plus", "/tmp/agent", cfg);
+    const result = resolveModelForTest("bedrock", "demo-model", "/tmp/agent", cfg);
 
     expect(result.error).toBeUndefined();
     expect(result.model).toMatchObject({
-      provider: "qwen",
-      id: "qwen3-coder-plus",
+      provider: "bedrock",
+      id: "demo-model",
       api: "anthropic-messages",
       baseUrl: "https://alias-provider.example.com",
       reasoning: true,

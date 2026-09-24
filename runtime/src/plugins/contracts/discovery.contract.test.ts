@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { QWEN_OAUTH_MARKER } from "../../agents/model-auth-markers.js";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { registerProviders, requireProvider } from "./testkit.js";
@@ -13,7 +12,6 @@ const ensureAuthProfileStoreMock = vi.hoisted(() => vi.fn());
 const listProfilesForProviderMock = vi.hoisted(() => vi.fn());
 
 let runProviderCatalog: typeof import("../provider-discovery.js").runProviderCatalog;
-let qwenPortalProvider: Awaited<ReturnType<typeof requireProvider>>;
 let githubCopilotProvider: Awaited<ReturnType<typeof requireProvider>>;
 let ollamaProvider: Awaited<ReturnType<typeof requireProvider>>;
 let vllmProvider: Awaited<ReturnType<typeof requireProvider>>;
@@ -53,13 +51,13 @@ function setRuntimeAuthStore(store?: AuthProfileStore) {
   );
 }
 
-function setQwenPortalOauthSnapshot() {
+function setMinimaxPortalOauthSnapshot() {
   setRuntimeAuthStore({
     version: 1,
     profiles: {
-      "qwen-portal:default": {
+      "minimax-portal:default": {
         type: "oauth",
-        provider: "qwen-portal",
+        provider: "minimax-portal",
         access: "access-token",
         refresh: "refresh-token",
         expires: Date.now() + 60_000,
@@ -167,7 +165,6 @@ describe("provider discovery contract", () => {
 
     ({ runProviderCatalog } = await import("../provider-discovery.js"));
     const [
-      { default: qwenPortalPlugin },
       { default: githubCopilotPlugin },
       { default: ollamaPlugin },
       { default: vllmPlugin },
@@ -176,7 +173,6 @@ describe("provider discovery contract", () => {
       { default: modelStudioPlugin },
       { default: cloudflareAiGatewayPlugin },
     ] = await Promise.all([
-      import("../../../extensions/qwen-portal-auth/index.js"),
       import("../../../extensions/github-copilot/index.js"),
       import("../../../extensions/ollama/index.js"),
       import("../../../extensions/vllm/index.js"),
@@ -185,7 +181,6 @@ describe("provider discovery contract", () => {
       import("../../../extensions/modelstudio/index.js"),
       import("../../../extensions/cloudflare-ai-gateway/index.js"),
     ]);
-    qwenPortalProvider = requireProvider(registerProviders(qwenPortalPlugin), "qwen-portal");
     githubCopilotProvider = requireProvider(registerProviders(githubCopilotPlugin), "github-copilot");
     ollamaProvider = requireProvider(registerProviders(ollamaPlugin), "ollama");
     vllmProvider = requireProvider(registerProviders(vllmPlugin), "vllm");
@@ -208,42 +203,6 @@ describe("provider discovery contract", () => {
     buildSglangProviderMock.mockReset();
     ensureAuthProfileStoreMock.mockReset();
     listProfilesForProviderMock.mockReset();
-  });
-
-  it("keeps qwen portal oauth marker fallback provider-owned", async () => {
-    setQwenPortalOauthSnapshot();
-
-    await expect(
-      runCatalog({
-        provider: qwenPortalProvider,
-      }),
-    ).resolves.toEqual({
-      provider: {
-        baseUrl: "https://portal.qwen.ai/v1",
-        apiKey: QWEN_OAUTH_MARKER,
-        api: "openai-completions",
-        models: [
-          expect.objectContaining({ id: "coder-model", name: "Qwen Coder" }),
-          expect.objectContaining({ id: "vision-model", name: "Qwen Vision" }),
-        ],
-      },
-    });
-  });
-
-  it("keeps qwen portal env api keys higher priority than oauth markers", async () => {
-    setQwenPortalOauthSnapshot();
-
-    await expect(
-      runCatalog({
-        provider: qwenPortalProvider,
-        env: { QWEN_PORTAL_API_KEY: "env-key" } as NodeJS.ProcessEnv,
-        resolveProviderApiKey: () => ({ apiKey: "env-key" }),
-      }),
-    ).resolves.toMatchObject({
-      provider: {
-        apiKey: "env-key",
-      },
-    });
   });
 
   it("keeps GitHub Copilot catalog disabled without env tokens or profiles", async () => {
@@ -456,18 +415,7 @@ describe("provider discovery contract", () => {
   });
 
   it("keeps MiniMax portal oauth marker fallback provider-owned", async () => {
-    setRuntimeAuthStore({
-      version: 1,
-      profiles: {
-        "minimax-portal:default": {
-          type: "oauth",
-          provider: "minimax-portal",
-          access: "access-token",
-          refresh: "refresh-token",
-          expires: Date.now() + 60_000,
-        },
-      },
-    });
+    setMinimaxPortalOauthSnapshot();
 
     await expect(
       runProviderCatalog({
@@ -490,6 +438,22 @@ describe("provider discovery contract", () => {
         authHeader: true,
         apiKey: "minimax-oauth",
         models: curatedRowsForProvider("minimax-portal").map((row) => expect.objectContaining({ id: row.id })),
+      },
+    });
+  });
+
+  it("keeps MiniMax portal env keys higher priority than oauth markers", async () => {
+    setMinimaxPortalOauthSnapshot();
+
+    await expect(
+      runCatalog({
+        provider: minimaxPortalProvider,
+        env: { MINIMAX_CODE_PLAN_KEY: "env-key" } as NodeJS.ProcessEnv,
+        resolveProviderApiKey: () => ({ apiKey: "env-key" }),
+      }),
+    ).resolves.toMatchObject({
+      provider: {
+        apiKey: "env-key",
       },
     });
   });

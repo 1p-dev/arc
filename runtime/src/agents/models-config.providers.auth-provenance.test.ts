@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { captureEnv } from "../test-utils/env.js";
-import { MINIMAX_OAUTH_MARKER, NON_ENV_SECRETREF_MARKER, QWEN_OAUTH_MARKER } from "./model-auth-markers.js";
+import { MINIMAX_OAUTH_MARKER, NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
 describe("models-config provider auth provenance", () => {
@@ -89,7 +89,7 @@ describe("models-config provider auth provenance", () => {
     expect(providers?.together?.apiKey).toBe(NON_ENV_SECRETREF_MARKER);
   });
 
-  it("keeps oauth compatibility markers for minimax-portal and qwen-portal", async () => {
+  it("keeps the oauth compatibility marker for minimax-portal", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     await writeFile(
       join(agentDir, "auth-profiles.json"),
@@ -104,13 +104,6 @@ describe("models-config provider auth provenance", () => {
               refresh: "refresh-token",
               expires: Date.now() + 60_000,
             },
-            "qwen-portal:default": {
-              type: "oauth",
-              provider: "qwen-portal",
-              access: "access-token",
-              refresh: "refresh-token",
-              expires: Date.now() + 60_000,
-            },
           },
         },
         null,
@@ -121,6 +114,5 @@ describe("models-config provider auth provenance", () => {
 
     const providers = await resolveImplicitProvidersForTest({ agentDir, env: {} });
     expect(providers?.["minimax-portal"]?.apiKey).toBe(MINIMAX_OAUTH_MARKER);
-    expect(providers?.["qwen-portal"]?.apiKey).toBe(QWEN_OAUTH_MARKER);
   });
 });

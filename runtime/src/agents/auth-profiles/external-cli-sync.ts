@@ -1,15 +1,11 @@
-import {
-  readCodexCliCredentialsCached,
-  readQwenCliCredentialsCached,
-  readMiniMaxCliCredentialsCached,
-} from "../cli-credentials.js";
+import { readCodexCliCredentialsCached, readMiniMaxCliCredentialsCached } from "../cli-credentials.js";
 import {
   credentialAccountIdentity,
   provenDifferentAccount,
   sameKnownAccount,
   storedAccountIdentityForProfile,
 } from "./accounts.js";
-import { EXTERNAL_CLI_SYNC_TTL_MS, QWEN_CLI_PROFILE_ID, MINIMAX_CLI_PROFILE_ID, log } from "./constants.js";
+import { EXTERNAL_CLI_SYNC_TTL_MS, MINIMAX_CLI_PROFILE_ID, log } from "./constants.js";
 import type { AuthProfileStore, OAuthCredential } from "./types.js";
 
 const OPENAI_CODEX_DEFAULT_PROFILE_ID = "openai-codex:default";
@@ -19,7 +15,6 @@ type ExternalCliSyncOptions = {
   /** Injection seam for tests; each defaults to the real cached CLI reader. */
   readers?: {
     codex?: () => OAuthCredential | null;
-    qwen?: () => OAuthCredential | null;
     minimax?: () => OAuthCredential | null;
   };
 };
@@ -118,7 +113,7 @@ function syncExternalCliCredentialsForProvider(
 }
 
 /**
- * Sync OAuth credentials from external CLI tools (Qwen Code CLI, MiniMax CLI, Codex CLI)
+ * Sync OAuth credentials from external CLI tools (MiniMax CLI, Codex CLI)
  * into the store.
  *
  * Returns true if any credentials were updated.
@@ -126,17 +121,6 @@ function syncExternalCliCredentialsForProvider(
 export function syncExternalCliCredentials(store: AuthProfileStore, options: ExternalCliSyncOptions = {}): boolean {
   let mutated = false;
 
-  if (
-    syncExternalCliCredentialsForProvider(
-      store,
-      QWEN_CLI_PROFILE_ID,
-      "qwen-portal",
-      options.readers?.qwen ?? (() => readQwenCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
-      options,
-    )
-  ) {
-    mutated = true;
-  }
   if (
     syncExternalCliCredentialsForProvider(
       store,

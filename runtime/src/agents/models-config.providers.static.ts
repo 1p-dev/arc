@@ -12,7 +12,6 @@ export {
   buildOpenAICodexProvider,
   buildOpenrouterProvider,
   buildQianfanProvider,
-  buildQwenPortalProvider,
   buildSyntheticProvider,
   buildTogetherProvider,
   buildDoubaoCodingProvider,

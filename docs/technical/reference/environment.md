@@ -577,7 +577,6 @@ Setting a provider key in the environment is the fallback path. The supported pa
 | `openrouter` | `OPENROUTER_API_KEY` |
 | `perplexity` | `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY` |
 | `qianfan` | `QIANFAN_API_KEY` |
-| `qwen-portal` | `QWEN_OAUTH_TOKEN`, `QWEN_PORTAL_API_KEY` |
 | `sglang` | `SGLANG_API_KEY` |
 | `synthetic` | `SYNTHETIC_API_KEY` |
 | `tavily` | `TAVILY_API_KEY` |

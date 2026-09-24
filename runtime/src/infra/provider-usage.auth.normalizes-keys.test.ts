@@ -25,7 +25,6 @@ vi.mock("../plugins/provider-runtime.js", () => ({
 vi.mock("../agents/cli-credentials.js", () => ({
   readCodexCliCredentialsCached: () => null,
   readMiniMaxCliCredentialsCached: () => null,
-  readQwenCliCredentialsCached: () => null,
 }));
 
 let resolveProviderAuths: typeof import("./provider-usage.auth.js").resolveProviderAuths;

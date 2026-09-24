@@ -24,7 +24,6 @@ Auth methods are declared by provider plugins, not by a fixed list: `ProviderAut
 | `kimi` | `api_key` |
 | `openrouter` | `api_key` |
 | `github-copilot` | `device_code` |
-| `qwen-portal-auth` | `device_code` |
 | `ollama` | `custom` |
 | `fal` | `api_key` |
 | `amazon-bedrock` | none |

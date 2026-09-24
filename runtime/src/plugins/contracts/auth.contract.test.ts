@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { createNonExitingRuntime } from "../../runtime.js";
@@ -12,14 +13,14 @@ import type {
 import type { EasyPluginApi, ProviderPlugin } from "../types.js";
 
 type LoginOpenAICodexOAuth = (typeof import("easy/plugin-sdk/provider-auth-login"))["loginOpenAICodexOAuth"];
-type LoginQwenPortalOAuth = (typeof import("../../../extensions/qwen-portal-auth/oauth.js"))["loginQwenPortalOAuth"];
+type LoginMiniMaxPortalOAuth = (typeof import("../../../extensions/minimax/oauth.js"))["loginMiniMaxPortalOAuth"];
 type GithubCopilotLoginCommand = (typeof import("easy/plugin-sdk/provider-auth-login"))["githubCopilotLoginCommand"];
 type CreateVpsAwareHandlers = (typeof import("../provider-oauth-flow.js"))["createVpsAwareOAuthHandlers"];
 type EnsureAuthProfileStore = typeof import("easy/plugin-sdk/agent-runtime").ensureAuthProfileStore;
 type ListProfilesForProvider = typeof import("easy/plugin-sdk/agent-runtime").listProfilesForProvider;
 
 const loginOpenAICodexOAuthMock = vi.hoisted(() => vi.fn<LoginOpenAICodexOAuth>());
-const loginQwenPortalOAuthMock = vi.hoisted(() => vi.fn<LoginQwenPortalOAuth>());
+const loginMiniMaxPortalOAuthMock = vi.hoisted(() => vi.fn<LoginMiniMaxPortalOAuth>());
 const githubCopilotLoginCommandMock = vi.hoisted(() => vi.fn<GithubCopilotLoginCommand>());
 const ensureAuthProfileStoreMock = vi.hoisted(() => vi.fn<EnsureAuthProfileStore>());
 const listProfilesForProviderMock = vi.hoisted(() => vi.fn<ListProfilesForProvider>());
@@ -42,13 +43,14 @@ vi.mock("easy/plugin-sdk/agent-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../extensions/qwen-portal-auth/oauth.js", () => ({
-  loginQwenPortalOAuth: loginQwenPortalOAuthMock,
+vi.mock("../../../extensions/minimax/oauth.js", () => ({
+  loginMiniMaxPortalOAuth: loginMiniMaxPortalOAuthMock,
 }));
 
 import githubCopilotPlugin from "../../../extensions/github-copilot/index.js";
+import minimaxPlugin from "../../../extensions/minimax/index.js";
+import { MINIMAX_BASE_URL } from "../../../extensions/minimax/provider-catalog.js";
 import openAIPlugin from "../../../extensions/openai/index.js";
-import qwenPortalPlugin from "../../../extensions/qwen-portal-auth/index.js";
 
 function registerProviders(...plugins: Array<{ register(api: EasyPluginApi): void }>) {
   const captured = createCapturedPluginRegistration();
@@ -119,7 +121,7 @@ describe("provider auth contract", () => {
 
   afterEach(() => {
     loginOpenAICodexOAuthMock.mockReset();
-    loginQwenPortalOAuthMock.mockReset();
+    loginMiniMaxPortalOAuthMock.mockReset();
     githubCopilotLoginCommandMock.mockReset();
     ensureAuthProfileStoreMock.mockReset();
     listProfilesForProviderMock.mockReset();
@@ -174,36 +176,36 @@ describe("provider auth contract", () => {
     });
   });
 
-  it("keeps Qwen portal OAuth auth results provider-owned", async () => {
-    const provider = requireProvider(registerProviders(qwenPortalPlugin), "qwen-portal");
-    loginQwenPortalOAuthMock.mockResolvedValueOnce({
+  it("keeps MiniMax Token Plan OAuth auth results provider-owned", async () => {
+    const provider = requireProvider(registerProviders(minimaxPlugin), "minimax-portal");
+    const method = provider.auth.find((entry) => entry.id === "oauth");
+    loginMiniMaxPortalOAuthMock.mockResolvedValueOnce({
       access: "access-token",
       refresh: "refresh-token",
       expires: 1_700_000_000_000,
-      resourceUrl: "portal.qwen.ai",
     });
 
-    const result = await provider.auth[0]?.run(buildAuthContext() as never);
+    const result = await method?.run(buildAuthContext() as never);
 
     expect(result).toMatchObject({
       profiles: [
         {
-          profileId: "qwen-portal:default",
+          profileId: "minimax-portal:default",
           credential: {
             type: "oauth",
-            provider: "qwen-portal",
+            provider: "minimax-portal",
             access: "access-token",
             refresh: "refresh-token",
             expires: 1_700_000_000_000,
           },
         },
       ],
-      defaultModel: "qwen-portal/coder-model",
+      defaultModel: realCatalogue.recommended("minimax-portal").ref,
       configPatch: {
         models: {
           providers: {
-            "qwen-portal": {
-              baseUrl: "https://portal.qwen.ai/v1",
+            "minimax-portal": {
+              baseUrl: MINIMAX_BASE_URL,
               models: [],
             },
           },
@@ -211,7 +213,10 @@ describe("provider auth contract", () => {
       },
     });
     expect(result?.notes).toEqual(
-      expect.arrayContaining([expect.stringContaining("auto-refresh"), expect.stringContaining("Base URL defaults")]),
+      expect.arrayContaining([
+        expect.stringContaining("Reconnect MiniMax OAuth"),
+        expect.stringContaining("Base URL defaults"),
+      ]),
     );
   });
 

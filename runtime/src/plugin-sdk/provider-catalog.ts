@@ -22,7 +22,6 @@ export { buildNvidiaProvider } from "../../extensions/nvidia/provider-catalog.js
 export { buildOpenAICodexProvider } from "../../extensions/openai/openai-codex-catalog.js";
 export { buildOpenrouterProvider } from "../../extensions/openrouter/provider-catalog.js";
 export { QIANFAN_BASE_URL, buildQianfanProvider } from "../../extensions/qianfan/provider-catalog.js";
-export { buildQwenPortalProvider } from "../../extensions/qwen-portal-auth/provider-catalog.js";
 export { buildSyntheticProvider } from "../../extensions/synthetic/provider-catalog.js";
 export { buildTogetherProvider } from "../../extensions/together/provider-catalog.js";
 export { buildVeniceProvider } from "../../extensions/venice/provider-catalog.js";

@@ -21,7 +21,7 @@ function codexCliCredential(overrides: Partial<OAuthCredential> = {}): OAuthCred
 function sync(store: AuthProfileStore, creds: OAuthCredential | null) {
   return syncExternalCliCredentials(store, {
     log: false,
-    readers: { codex: () => creds, qwen: () => null, minimax: () => null },
+    readers: { codex: () => creds, minimax: () => null },
   });
 }
 
