@@ -129,7 +129,7 @@ function Loading() {
  * greyed out where the provider is not connected, plus the rows of a connected
  * provider the catalogue does not curate (a custom or discovered endpoint, whose
  * models carry no capabilities), all shown and marked imported so the operator
- * can pick the one that draws.
+ * can pick the one that creates images.
  */
 function ImageGenerationList() {
   const gw = useGateway();
@@ -207,7 +207,7 @@ function ImageGenerationList() {
   return (
     <section className="space-y-4" aria-labelledby="image-generation-heading">
       <ListHeader id="image-generation-heading" title="Image generation">
-        The default model the image generation tool draws with. Image generation is billed per image and
+        The model that creates new images, the default the image generation tool uses. Image generation is billed per image and
         always uses a connected provider's credentials.
       </ListHeader>
       {modelsLoading || loadingConfig ? (

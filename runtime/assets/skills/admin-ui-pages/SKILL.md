@@ -44,7 +44,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/models/effort` | Agent Models: Effort | Installation-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
 | `/admin/models/routing` | Agent Models: Advanced Routing | First-match rules sending particular work to particular models. Rules auto-save; a non-agentic chain gets a warning. |
 | `/admin/models/simulate` | Agent Models: Simulate | Try a request without sending it and see which rule catches it and which model would answer. |
-| `/admin/images` | Image Models | The model that draws images, and the model that describes images agents are sent, separate from the agent chain. |
+| `/admin/images` | Image Models | Image generation (the model that creates new images) and image understanding (the model that describes images agents are sent), separate from the agent chain. |
 | `/admin/voice` | Voice | Voice health and the default voice assignments. A specific agent's voice lives on that agent's page. |
 | `/admin/endpoints` | LLM Endpoints | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. The keys they authenticate with are on **API keys**, under Security. |
 

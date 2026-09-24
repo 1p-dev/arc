@@ -1,6 +1,6 @@
 ---
 name: ui-images
-description: "The Admin Image Models page (/admin/images): choose the default model the image-generation tool draws with, and the model that describes images an agent is sent. Load when the operator asks which model makes or reads images or wants to change it; generating is the image_generate tool and the image-generation skill."
+description: "The Admin Image Models page (/admin/images): choose the image generation model (the one that creates new images) and the image understanding model (the one that describes images an agent is sent). Load when the operator asks which model makes or reads images or wants to change it; generating is the image_generate tool and the image-generation skill."
 tags: [images, image-models, image-generation, image-understanding, image-description, vision, describe, default-model, picture, generate, catalogue, models, per-provider, image-capable, tab]
 parent: ui-admin
 metadata:
@@ -11,9 +11,9 @@ disable-model-invocation: true
 
 # Admin → Images (the "Image Models" tab)
 
-The page is **Image Models**; its route is `/admin/images`. It has two lists, each with an **Automatic** option, a group per provider, the catalogue's **Default** marked in each group, and a check on the current choice. A provider the operator has not connected is greyed out with "Not connected" and a link to Providers, and cannot be picked. Talk to the operator about "which model draws your images" and "which model reads the images your agents are sent", not config keys.
+The page is **Image Models**; its route is `/admin/images`. It has two lists, each with an **Automatic** option, a group per provider, the catalogue's **Default** marked in each group, and a check on the current choice. A provider the operator has not connected is greyed out with "Not connected" and a link to Providers, and cannot be picked. Talk to the operator about "which model creates your images" and "which model describes the images your agents are sent", not config keys.
 
-- **Image generation**: the default model the image-generation tool draws with when it is not told which one to use. It lists the catalogue's image-generation models, plus every model of a connected non-curated or custom provider, marked "imported": pick one of those only if it actually generates images. Image generation is billed per image and always runs on a connected provider's credentials.
+- **Image generation**: the model that creates new images, the default the image-generation tool uses when it is not told which one to use. It lists the catalogue's image-generation models, plus every model of a connected non-curated or custom provider, marked "imported": pick one of those only if it actually generates images. Image generation is billed per image and always runs on a connected provider's credentials.
 - **Image understanding**: the model that describes an image an agent is sent when the agent's chat model cannot see images (a chat model that sees images reads them itself), and the model the `image` tool uses. It lists the chat models that take images, from providers Easy can describe images with. Automatic uses the chat model's own provider when it can describe images, else the first connected provider that can. When the installation's config lists its own image models (a hand-made list), the page says so: those describe images sent in chat first, and the choice here still sets the image tool's model. A saved model the provider no longer offers is named, with a prompt to pick another.
 
 ## Acting on this tab

@@ -173,7 +173,7 @@ const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Runtime: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
-  Images: "Explain image models: which model draws images, which one describes the images my agents are sent, how they differ from the models my agents chat with, and when to change them.",
+  Images: "Explain image models: which model creates new images, which one describes the images my agents are sent, how they differ from the models my agents chat with, and when to change them.",
   Voice: "Explain voice: what the default voice is used for, how an agent gets its own, and what to check when voice is not working.",
   Search: "Explain the chat index: what it makes searchable, and when I would rebuild it.",
 };
@@ -202,7 +202,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Images: {
     icon: ImageIcon,
     title: "Image Models",
-    description: "The models that draw images and describe the images your agents are sent, separate from the agent model chain.",
+    description: "Image generation, the model that creates new images, and image understanding, the model that describes the images your agents are sent. Both are separate from the agent model chain.",
   },
   Voice: {
     icon: Mic,

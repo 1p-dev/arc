@@ -141,7 +141,7 @@ export const ADMIN_NAV: NavNode[] = [
     children: [
       { key: "admin-providers", to: "/admin/providers", label: "Providers", description: "Connected AI services, signed-in accounts and provider order", icon: Plug },
       { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot },
-      { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "The models that draw images and describe images agents are sent, separate from the agent chain", icon: ImageIcon },
+      { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Image generation, the model that creates new images, and image understanding, the model that describes images agents are sent", icon: ImageIcon },
       { key: "admin-voice", to: "/admin/voice", label: "Voice", description: "Voice health and per-agent voice defaults", icon: Mic },
       { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "OpenAI-compatible endpoint giving external apps raw access to your models", icon: PlugZap },
     ],
