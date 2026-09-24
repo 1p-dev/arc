@@ -249,7 +249,11 @@ describe("the card's notes for agents and time zone", () => {
     expect(row).not.toHaveProperty("agentNotes");
     expect(getContact(card.id)).not.toHaveProperty("agentNotes");
     const manage = createContactsManageTool("default", "main");
-    const shown = (await manage.execute("call", { action: "contact.get", id: card.id })) as { contact: object };
+    const shown = await manage.execute("call", { action: "contact.get", id: card.id });
+    if (shown.status !== "ok") {
+      throw new Error(`contact.get was refused: ${shown.message}`);
+    }
+    expect(shown.contact).toMatchObject({ id: card.id });
     expect(shown.contact).not.toHaveProperty("agentNotes");
     expect(shown.contact).not.toHaveProperty("agentNotesRevision");
   });
