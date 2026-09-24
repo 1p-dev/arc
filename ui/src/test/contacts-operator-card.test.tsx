@@ -205,11 +205,12 @@ describe("the operator card's timezone and notes for agents", () => {
   const CARD_WITH_NOTES = {
     ...CARD,
     timezone: "Europe/Malta",
+    language: "mt",
     agentNotes: "# About Ada\n- she/her\n",
     agentNotesRevision: "rev-1",
   };
 
-  function cardGateway(update: (params: Record<string, unknown>) => unknown) {
+  function cardGateway(update: (params: Record<string, unknown>) => unknown, card: Record<string, unknown> = CARD_WITH_NOTES) {
     return vi.fn((method: string, params?: Record<string, unknown>) => {
       if (method === "contacts.lists.list") {
         return Promise.resolve({
@@ -222,7 +223,7 @@ describe("the operator card's timezone and notes for agents", () => {
       if (method === "contacts.operator.get") {
         return Promise.resolve({
           ok: true,
-          payload: { contact: CARD_WITH_NOTES, timezoneHint: "Europe/Malta", agentNotesMaxBytes: 32 * 1024 },
+          payload: { contact: card, timezoneHint: "Europe/Malta", agentNotesMaxBytes: 32 * 1024 },
         });
       }
       if (method === "contacts.update") return Promise.resolve(update(params ?? {}));
@@ -296,6 +297,25 @@ describe("the operator card's timezone and notes for agents", () => {
     const params = request.mock.calls.find(([method]) => method === "contacts.update")![1]!;
     expect(params).not.toHaveProperty("timezone");
     expect(params).not.toHaveProperty("agentNotes");
+    expect(params).not.toHaveProperty("language");
+  });
+
+  it("shows the language agents set, read-only, and says when none is set yet", async () => {
+    render(<Tree request={cardGateway(() => ({ ok: true, payload: {} }))} />);
+    const editor = await openCard();
+    const line = editor.querySelector('[data-operator-language="true"]') as HTMLElement;
+    expect(line).toHaveTextContent("Maltese (mt)");
+    expect(line).toHaveTextContent("Your voice notes are transcribed in this language.");
+    expect(within(line).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(line).queryByRole("button")).not.toBeInTheDocument();
+    cleanup();
+
+    const { language: _language, ...unset } = CARD_WITH_NOTES;
+    render(<Tree request={cardGateway(() => ({ ok: true, payload: {} }), unset)} />);
+    const bare = await openCard();
+    const empty = bare.querySelector('[data-operator-language="true"]') as HTMLElement;
+    expect(empty).toHaveTextContent("Not set yet");
+    expect(empty).toHaveTextContent("the language of each voice note is detected");
   });
 
   it("shows a refused timezone beside the field, keeps the editor open, and offers the suggestions", async () => {

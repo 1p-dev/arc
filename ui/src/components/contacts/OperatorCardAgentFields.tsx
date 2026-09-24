@@ -12,17 +12,30 @@ export type OperatorCardFieldRefusal = {
   suggestions?: string[];
 };
 
+/** A language code as a person reads it: `mt` is "Maltese (mt)". */
+function languageLabel(code: string): string {
+  try {
+    const name = new Intl.DisplayNames(["en-GB"], { type: "language" }).of(code);
+    return name && name !== code ? `${name} (${code})` : code;
+  } catch {
+    return code;
+  }
+}
+
 /**
  * The operator card's fields for agents, which no other contact has: the
- * timezone agents give times in, and the notes every agent reads about the
- * operator (these replaced each agent's USER.md; operator, 2026-09-23). The
- * editor owns the drafts and the save; this draws them and their refusals.
+ * timezone agents give times in, the language the operator's voice notes are
+ * transcribed in (read-only: agents set it from the language they speak with
+ * the operator), and the notes every agent reads about the operator (these
+ * replaced each agent's USER.md; operator, 2026-09-23). The editor owns the
+ * drafts and the save; this draws them and their refusals.
  */
 export function OperatorCardAgentFields({
   timezone,
   onTimezoneChange,
   timezoneHint,
   timezoneRefusal,
+  language,
   agentNotes,
   onAgentNotesChange,
   agentNotesMaxBytes,
@@ -34,6 +47,8 @@ export function OperatorCardAgentFields({
   /** The browser's zone as the gateway last heard it: what agents use while the card has none. */
   timezoneHint?: string;
   timezoneRefusal: OperatorCardFieldRefusal | null;
+  /** The card's language (ISO 639-1), set by agents; absent while none is set. */
+  language?: string;
   agentNotes: string;
   onAgentNotesChange: (text: string) => void;
   /** The most the notes may hold, from the runtime; no limit is shown without it. */
@@ -100,6 +115,15 @@ export function OperatorCardAgentFields({
           </div>
         ) : null}
         </div>
+      </div>
+      <div className="grid gap-1.5" data-operator-language="true">
+        <span className="text-sm font-medium leading-none">Language</span>
+        <p className="text-sm text-foreground">{language ? languageLabel(language) : "Not set yet"}</p>
+        <p className="text-xs text-muted-foreground">
+          {language
+            ? "Your voice notes are transcribed in this language. Your agents set it from the language you speak with them."
+            : "Your agents set it from the language you speak with them. Until then, the language of each voice note is detected."}
+        </p>
       </div>
       <div className="grid gap-1.5">
         <div className="flex items-baseline justify-between gap-2">

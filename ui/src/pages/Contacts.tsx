@@ -124,6 +124,11 @@ type Contact = {
    */
   timezone?: string | null;
   /**
+   * The operator card only: the language their voice notes are transcribed in
+   * (an ISO 639-1 code such as `mt`), set by agents; absent while none is set.
+   */
+  language?: string | null;
+  /**
    * The operator card only, and only on its own reads (`contacts.operator.get`,
    * `contacts.get`, `contacts.update`), never in a list: the notes for agents,
    * which replaced each agent's USER.md, and the revision a write must name.
@@ -1356,6 +1361,7 @@ function ContactEditor({
             }}
             timezoneHint={operatorCardContext.timezoneHint}
             timezoneRefusal={timezoneRefusal}
+            language={contact.language ?? undefined}
             agentNotes={agentNotes}
             onAgentNotesChange={setAgentNotes}
             agentNotesMaxBytes={notesMaxBytes}
