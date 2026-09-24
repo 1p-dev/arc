@@ -1,7 +1,7 @@
 /** Fetches and paginates the sidebar's chat list for the current scope. */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Folder } from "lucide-react";
-import { sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
+import { isSidebarAgentVisible, sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
@@ -143,6 +143,11 @@ export function useSidebarSessions(
         (folder) => cachedBeforeFetch.folderPages[folderResultKey(folder)] === undefined,
       )
     );
+    // Pinned is every chat the operator pinned in this scope, whatever its
+    // key looks like: no key-shape hiding. The chat list lifts that hiding
+    // under a kind filter (the default "Chats" is one), so it shows chats with
+    // `:cron:` or `:subagent:` keys; hidden from Pinned, such a chat vanished
+    // from the sidebar the moment it was pinned (#766). Hidden agents stay out.
     const fetchPinned = async () => {
       const sessions: SessionIndexListRow[] = [];
       let offset = 0;
@@ -159,8 +164,6 @@ export function useSidebarSessions(
           micro: true,
           includeTotal: false,
           excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
-          excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
-          allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
         });
         if (!response.ok || !response.payload) return response;
         const page = (response.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [];
@@ -218,7 +221,9 @@ export function useSidebarSessions(
         const visible = (rows: SessionIndexListRow[]) =>
           rows.filter((r) => rowVisible(r.sessionKey, r.agentId));
         const refreshedHead = visible(recentRows).map(rowToSidebarSession);
-        const nextPinned = visible(pinnedRows).map(rowToSidebarSession);
+        const nextPinned = pinnedRows
+          .filter((r) => isSidebarAgentVisible(r.sessionKey, r.agentId))
+          .map(rowToSidebarSession);
         const membershipChanged = membershipChangedBeforeFetch;
         fetchedMembershipRevisionRef.current = folderMembershipRevision;
         const cachedScope = SIDEBAR_SCOPE_CACHE.get(scopeKey);
