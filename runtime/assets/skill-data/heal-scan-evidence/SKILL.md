@@ -94,7 +94,7 @@ Source of truth for content (transcripts, config, auth, snapshots). Use when an 
 
 ```
 $EASY_STATE_DIR/agents/<agentId>/sessions/<sessionId>.jsonl
-                                              <sessionId>.jsonl.reset.<ISO>     -- archived after /reset
+                                              <sessionId>.jsonl.reset.<ISO>     -- archived after a reset
                                               <sessionId>.jsonl.deleted.<ts>   -- archived after delete
 ```
 

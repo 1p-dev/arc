@@ -16,7 +16,7 @@ A conversation is not one object. It is a routing record, an append-only file, s
 
 `sessionKey` is the stable identity, shaped `agent:<agentId>:<rest>`, for example `agent:main:main` for an agent's main thread. URLs, RPC parameters and every index use it, and the chat route is the same string with colons replaced by slashes: `agent:main:abcd1234` opens at `/chat/agent/main/abcd1234`.
 
-`sessionId` is not stable. It names one transcript generation, and a reset, a `/new` or a channel rotation mints a new one under the same key. Treating the two as interchangeable is the usual cause of a sidebar row that opens an empty chat.
+`sessionId` is not stable. It names one transcript generation, and a reset or a channel rotation mints a new one under the same key. Treating the two as interchangeable is the usual cause of a sidebar row that opens an empty chat.
 
 The record lives in `sessions.db` under the state directory: SQLite in WAL mode, one shared file, the runtime process as the single writer, primary key `(agent_id, session_key)`. Beside that sit an indexed `updated_at`, the title-authority columns (`title`, `titleSource`, `titleUpdatedAt`) and the rest of the `SessionEntry` as a `data_json` blob, so a write serialises one small entry rather than the whole store. Access goes through the fail-open `SessionStore` facade in `runtime/src/config/sessions/session-store.ts`. Titles carry provenance (`user`, `auto`, `derived`, `system`, or null for legacy rows), and a machine writer may replace only an absent, `derived` or `system` title.
 

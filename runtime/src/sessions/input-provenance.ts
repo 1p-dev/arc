@@ -1,14 +1,16 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   buildFlowModelMarker,
+  buildHttpApiModelMarker,
   FLOW_SOURCE_CHANNEL,
   type FlowInputSource,
   type HostedChatLocalAuthor,
-  HTTP_API_MODEL_MARKER,
+  type HttpApiApp,
   type HttpApiSourceChannel,
   isHttpApiSourceChannel,
   normalizeFlowInputSource,
   normalizeHostedChatLocalAuthor,
+  normalizeHttpApiApp,
   normalizeTeamChatRemoteAuthor,
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
@@ -77,6 +79,14 @@ export type InputProvenance = {
    * and its tag. Attribution, never authority.
    */
   flow?: FlowInputSource;
+  /**
+   * The name an app on the API gives itself, as it says. Only ever set for
+   * `external_user` from one of the two HTTP surfaces; `sessions/remote-author.ts`
+   * owns what it means and how it is cleaned. Display only: never authority,
+   * never a contact, never trusted. Not on the wire schema: only the /v1
+   * handlers write it, in-process.
+   */
+  app?: HttpApiApp;
 };
 
 function normalizeOptionalString(value: unknown): string | undefined {
@@ -113,6 +123,11 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     localAuthor: record.kind === "external_user" ? normalizeHostedChatLocalAuthor(record.localAuthor) : undefined,
     // A flow is platform input, so its block rides only the platform's kind.
     flow: record.kind === "internal_system" ? normalizeFlowInputSource(record.flow) : undefined,
+    // An app's own name rides only an app's turn on the API, re-cleaned on every read.
+    app:
+      record.kind === "external_user" && isHttpApiSourceChannel(record.sourceChannel)
+        ? normalizeHttpApiApp(record.app)
+        : undefined,
   };
 }
 
@@ -155,23 +170,30 @@ export function isRemotePeerInputProvenance(value: unknown): boolean {
 /**
  * May this turn's text act as a command? The one rule (#773).
  *
- * A reset (`/new`, `/reset`), an inline `/model` and the agent library's own
- * slash layer (a `/skill:` or a prompt template) each read a turn's text as an
- * instruction to the runtime rather than as words to the model. That is the
- * operator's to do. A `remote_peer` turn is somebody else speaking: a paired
- * instance, a public link's visitor, a file transfer's notice, or a coding
- * harness over MCP. Their text reaches the model exactly as they sent it, so
- * `/model x hello` from a peer is three words and switches nothing.
+ * An inline `/model` and the agent library's own slash layer (a `/skill:` or a
+ * prompt template) each read a turn's text as an instruction to the runtime
+ * rather than as words to the model. That is the operator's to do. (`/new` and
+ * `/reset` are no command for anybody: operator ruling, 2026-09-24.)
+ *
+ * Two kinds of turn are somebody else speaking, and their text reaches the model
+ * exactly as they sent it, so `/model x hello` from either is three words and
+ * switches nothing:
+ * - a `remote_peer` turn: a paired instance, a public link's visitor, a file
+ *   transfer's notice, or a coding harness over MCP;
+ * - an app's turn on the OpenAI-compatible endpoints (`/v1/chat/completions`,
+ *   `/v1/responses`), which is an app's words like any other app's (ruling of
+ *   2026-09-24). The operator's live voice call through those endpoints carries
+ *   no provenance, so it stays the operator's (`gateway/http-api-provenance.ts`).
  *
  * DECIDED BY WHO SPOKE, never by wording or by the connection's scope. And the
  * declaration is enough, with no door to prove it, because this only ever takes
  * something away: a turn that says it is somebody else's is taken at its word
  * for what it may not do. The owner writing privately in a chat another instance
- * opened is `external_user` (`A2A_HOSTED_OWNER_PROVENANCE`), so their commands
- * stand.
+ * opened is `external_user` (`A2A_HOSTED_OWNER_PROVENANCE`) from no HTTP
+ * surface, so their commands stand, as the operator's own chat's do.
  */
 export function inputProvenanceAllowsCommands(value: unknown): boolean {
-  return !isRemotePeerInputProvenance(value);
+  return !isRemotePeerInputProvenance(value) && !readHttpApiSourceChannel(value);
 }
 
 /** The author of a remote peer's message, for a reader that renders it. */
@@ -194,6 +216,12 @@ export function readHttpApiSourceChannel(value: unknown): HttpApiSourceChannel |
     : undefined;
 }
 
+/** The name an app on the API gave itself, or undefined. Display only. */
+export function readHttpApiApp(value: unknown): HttpApiApp | undefined {
+  const provenance = normalizeInputProvenance(value);
+  return provenance && readHttpApiSourceChannel(provenance) ? provenance.app : undefined;
+}
+
 /**
  * The flow that wrote this turn, or undefined (#770): `internal_system` from
  * the flow channel with the flow named, which is what
@@ -213,7 +241,7 @@ export function readFlowInputSource(value: unknown): FlowInputSource | undefined
  */
 export function localSourceModelMarker(value: unknown): string | undefined {
   if (readHttpApiSourceChannel(value)) {
-    return HTTP_API_MODEL_MARKER;
+    return buildHttpApiModelMarker(readHttpApiApp(value));
   }
   const flow = readFlowInputSource(value);
   return flow ? buildFlowModelMarker(flow) : undefined;

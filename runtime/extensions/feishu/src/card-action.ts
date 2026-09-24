@@ -219,7 +219,6 @@ export async function handleFeishuCardAction(params: {
             sessionKey: envelope.c?.s,
             expiresAt: Date.now() + FEISHU_APPROVAL_CARD_TTL_MS,
             chatType: envelope.c?.t ?? (event.context.chat_id ? "group" : "p2p"),
-            confirmLabel: command === "/reset" ? "Reset" : "Confirm",
           }),
           accountId,
         });

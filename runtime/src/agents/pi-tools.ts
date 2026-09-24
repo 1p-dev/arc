@@ -196,7 +196,7 @@ export function createEasyCodingTools(options?: {
   messageThreadId?: string | number;
   sandbox?: SandboxContext | null;
   sessionKey?: string;
-  /** Ephemeral session UUID — regenerated on /new and /reset. */
+  /** Ephemeral session UUID, regenerated when the chat is reset. */
   sessionId?: string;
   /** Stable run identifier for this agent invocation. */
   runId?: string;

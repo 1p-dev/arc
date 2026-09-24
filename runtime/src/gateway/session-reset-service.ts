@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { clearBootstrapSnapshot } from "../agents/bootstrap-cache.js";
@@ -318,6 +319,63 @@ export async function cleanupSessionBeforeMutation(params: {
   });
 }
 
+/**
+ * The plugin `before_reset` hook, for the one reset left: this service.
+ *
+ * It used to fire from the typed `/new` and `/reset` commands, which are gone
+ * (operator ruling, 2026-09-24): a chat is reset only through `sessions.reset`,
+ * so this is where a plugin learns a chat is about to lose its history. The
+ * transcript is READ before the reset archives it, and only when a plugin
+ * listens; the hook itself is fire-and-forget, as it always was.
+ */
+export async function fireBeforeResetHook(params: {
+  entry: SessionEntry | undefined;
+  sessionKey: string;
+  agentId: string;
+  storePath: string;
+  reason: "new" | "reset";
+}): Promise<void> {
+  const hookRunner = getGlobalHookRunner();
+  if (!hookRunner?.hasHooks("before_reset")) {
+    return;
+  }
+  const messages: unknown[] = [];
+  let sessionFile: string | undefined;
+  try {
+    if (params.entry?.sessionId) {
+      sessionFile = resolveSessionFilePath(
+        params.entry.sessionId,
+        params.entry,
+        resolveSessionFilePathOptions({ agentId: params.agentId, storePath: params.storePath }),
+      );
+      const content = await fs.readFile(sessionFile, "utf-8");
+      for (const line of content.split("\n")) {
+        if (!line.trim()) {
+          continue;
+        }
+        try {
+          const row = JSON.parse(line) as { type?: unknown; message?: unknown };
+          if (row.type === "message" && row.message) {
+            messages.push(row.message);
+          }
+        } catch {
+          // skip malformed lines
+        }
+      }
+    }
+  } catch (err) {
+    logVerbose(`before_reset: transcript unreadable for ${params.sessionKey}: ${String(err)}`);
+  }
+  void hookRunner
+    .runBeforeReset(
+      { sessionFile, messages, reason: params.reason },
+      { agentId: params.agentId, sessionKey: params.sessionKey, sessionId: params.entry?.sessionId },
+    )
+    .catch((err: unknown) => {
+      logVerbose(`before_reset hook failed: ${String(err)}`);
+    });
+}
+
 export async function performGatewaySessionReset(params: {
   key: string;
   reason: "new" | "reset";
@@ -370,6 +428,13 @@ export async function performGatewaySessionReset(params: {
     cfg,
   });
   await triggerInternalHook(hookEvent);
+  await fireBeforeResetHook({
+    entry,
+    sessionKey: target.canonicalKey ?? params.key,
+    agentId: target.agentId,
+    storePath,
+    reason: params.reason,
+  });
   const mutationCleanupError = await cleanupSessionBeforeMutation({
     cfg,
     key: params.key,

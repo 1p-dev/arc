@@ -587,22 +587,6 @@ function buildChatCommands(): ChatCommandDefinition[] {
       argsMenu: "auto",
     }),
     defineChatCommand({
-      key: "reset",
-      nativeName: "reset",
-      description: "Reset the current session.",
-      textAlias: "/reset",
-      acceptsArgs: true,
-      category: "session",
-    }),
-    defineChatCommand({
-      key: "new",
-      nativeName: "new",
-      description: "Start a new session.",
-      textAlias: "/new",
-      acceptsArgs: true,
-      category: "session",
-    }),
-    defineChatCommand({
       key: "compact",
       nativeName: "compact",
       description: "Compact the session context.",

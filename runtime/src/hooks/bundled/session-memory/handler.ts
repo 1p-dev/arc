@@ -1,7 +1,8 @@
 /**
  * Session memory hook handler
  *
- * Saves session context to memory when /new or /reset command is triggered
+ * Saves session context to memory when a chat is reset (`sessions.reset`, which
+ * emits the `command:new` / `command:reset` hook event; the typed commands are gone)
  * Creates a new dated memory file with LLM-generated slug
  */
 
@@ -41,10 +42,10 @@ function resolveDisplaySessionKey(params: { cfg?: EasyConfig; workspaceDir?: str
 }
 
 /**
- * Save session context to memory when /new or /reset command is triggered
+ * Save session context to memory when a chat is reset
  */
 const saveSessionToMemory: HookHandler = async (event) => {
-  // Only trigger on reset/new commands
+  // Only trigger on the reset events (`command:new`, `command:reset`)
   const isResetCommand = event.action === "new" || event.action === "reset";
   if (event.type !== "command" || !isResetCommand) {
     return;
@@ -76,7 +77,7 @@ const saveSessionToMemory: HookHandler = async (event) => {
     const dateStr = now.toISOString().split("T")[0]; // YYYY-MM-DD
 
     // Generate descriptive slug from session using LLM
-    // Prefer previousSessionEntry (old session before /new) over current (which may be empty)
+    // Prefer previousSessionEntry (old session before the reset) over current (which may be empty)
     const sessionEntry = (context.previousSessionEntry || context.sessionEntry || {}) as Record<string, unknown>;
     const currentSessionId = sessionEntry.sessionId as string;
     let currentSessionFile = (sessionEntry.sessionFile as string) || undefined;

@@ -1273,6 +1273,38 @@ describe("useChatSync", () => {
     expect(mocks.toastError).toHaveBeenCalledWith("Invalid response. Message kept in queue.");
   });
 
+  // The transcript-corrupt card's "Start a new chat" resets the chat through
+  // `sessions.reset` (there is no typed `/reset`). No run starts, so the reset's
+  // own `sessions.changed` is what brings the fresh transcript in.
+  it("reloads the chat when its session is reset, and not on an ordinary patch", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:reset-reload";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const historyCallsSince = (from: number) =>
+      gateway.request.mock.calls
+        .slice(from)
+        .filter(([method]) => method === "sessions.messages.open" || method === "chat.history.page").length;
+
+    const beforePatch = gateway.request.mock.calls.length;
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "patch" });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(historyCallsSince(beforePatch)).toBe(0);
+
+    const beforeReset = gateway.request.mock.calls.length;
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    await waitFor(() => expect(historyCallsSince(beforeReset)).toBeGreaterThanOrEqual(1));
+  });
+
   it("keeps a failed Queue Send now message in the queue and shows a toast", async () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;

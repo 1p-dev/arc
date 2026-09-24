@@ -109,7 +109,7 @@ describe("classifyLLMError — transcript corruption", () => {
   });
 
   it("classifies the runtime's already-rewritten corruption copies", () => {
-    expect(classifyLLMError("Session history looks corrupted (tool call input missing). Use /new.")?.type)
+    expect(classifyLLMError("Session history looks corrupted (tool call input missing). Start a new chat to carry on.")?.type)
       .toBe("transcript_corrupt");
     expect(classifyLLMError("Message ordering conflict - please try again.")?.type)
       .toBe("transcript_corrupt");

@@ -588,14 +588,17 @@ describe("a remote peer's text is words, never a command (#773)", () => {
       expect(dispatchedRun().message).toBe("/model other/model hello");
     });
 
-    it("resets on the operator's own `/reset`", async () => {
+    it("runs the operator's own `/reset` as words too: no text resets a chat", async () => {
+      // There is no typed `/new` or `/reset` for anybody (operator ruling,
+      // 2026-09-24); a chat is reset through `sessions.reset`.
       await invokeAgent(
         { sessionKey: "agent:general:main", message: "/reset" },
         { connect: { role: "operator", scopes: ["operator.admin"] } },
       );
 
-      expect(resetSpy).toHaveBeenCalledWith(expect.objectContaining({ key: "agent:general:main", reason: "reset" }));
-      expect(dispatchedRun().message).not.toBe("/reset");
+      expect(resetSpy).not.toHaveBeenCalled();
+      expect(dispatchedRun().message).toBe("/reset");
+      expect(dispatchedRun().parseInlineDirectives).toBeUndefined();
     });
   });
 });

@@ -70,10 +70,6 @@ vi.mock("./queue/settings.js", () => ({
   resolveQueueSettings: vi.fn().mockReturnValue({ mode: "followup" }),
 }));
 
-vi.mock("./route-reply.runtime.js", () => ({
-  routeReply: vi.fn(),
-}));
-
 vi.mock("./session-updates.runtime.js", () => ({
   ensureSkillSnapshot: vi.fn().mockImplementation(async ({ sessionEntry, systemSent }) => ({
     sessionEntry,
@@ -91,7 +87,6 @@ vi.mock("./typing-mode.js", () => ({
 }));
 
 import { runReplyAgent } from "./agent-runner.runtime.js";
-import { routeReply } from "./route-reply.runtime.js";
 import { drainFormattedSystemEvents } from "./session-system-events.js";
 import { resolveTypingMode } from "./typing-mode.js";
 
@@ -155,11 +150,9 @@ function baseParams(
       onReplyStart: vi.fn().mockResolvedValue(undefined),
       cleanup: vi.fn(),
     } as never,
-    defaultProvider: "anthropic",
     defaultModel: "claude-opus-4-1",
     timeoutMs: 30_000,
     isNewSession: true,
-    resetTriggered: false,
     systemSent: true,
     sessionKey: "session-key",
     workspaceDir: "/tmp/workspace",
@@ -235,49 +228,6 @@ describe("runPreparedReply media-only handling", () => {
       text: "I didn't receive any text in your message. Please resend or add a caption.",
     });
     expect(vi.mocked(runReplyAgent)).not.toHaveBeenCalled();
-  });
-
-  it("omits auth key labels from /new and /reset confirmation messages", async () => {
-    await runPreparedReply(
-      baseParams({
-        resetTriggered: true,
-      }),
-    );
-
-    const resetNoticeCall = vi.mocked(routeReply).mock.calls[0]?.[0] as { payload?: { text?: string } } | undefined;
-    expect(resetNoticeCall?.payload?.text).toContain("✅ New session started · model:");
-    expect(resetNoticeCall?.payload?.text).not.toContain("🔑");
-    expect(resetNoticeCall?.payload?.text).not.toContain("api-key");
-    expect(resetNoticeCall?.payload?.text).not.toContain("env:");
-  });
-
-  it("skips reset notice when only webchat fallback routing is available", async () => {
-    await runPreparedReply(
-      baseParams({
-        resetTriggered: true,
-        ctx: {
-          Body: "",
-          RawBody: "",
-          CommandBody: "",
-          ThreadHistoryBody: "Earlier message in this thread",
-          OriginatingChannel: undefined,
-          OriginatingTo: undefined,
-          ChatType: "group",
-        },
-        command: {
-          isAuthorizedSender: true,
-          commandBodyNormalized: "",
-          abortKey: "session-key",
-          ownerList: [],
-          senderIsOwner: false,
-          channel: "webchat",
-          from: undefined,
-          to: undefined,
-        } as never,
-      }),
-    );
-
-    expect(vi.mocked(routeReply)).not.toHaveBeenCalled();
   });
 
   it("uses inbound origin channel for run messageProvider", async () => {

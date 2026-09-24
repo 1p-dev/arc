@@ -7,10 +7,6 @@ import type { EasyConfig } from "../../config/config.js";
 import { loadSessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { formatZonedTimestamp } from "../../infra/format-time/format-datetime.ts";
-import {
-  __testing as sessionBindingTesting,
-  registerSessionBindingAdapter,
-} from "../../infra/outbound/session-binding-service.js";
 import { enqueueSystemEvent, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { buildAgentPeerSessionKey } from "../../routing/session-key.js";
 import { drainFormattedSystemEvents } from "./session-updates.js";
@@ -419,7 +415,7 @@ describe("initSessionState thread forking", () => {
 });
 
 describe("initSessionState RawBody", () => {
-  it("uses RawBody for command extraction and reset triggers when Body contains wrapped context", async () => {
+  it("uses RawBody for command extraction when Body contains wrapped context", async () => {
     const root = await makeCaseDir("easy-rawbody-");
     const storePath = path.join(root, "sessions.json");
     const cfg = { session: { store: storePath } } as EasyConfig;
@@ -435,398 +431,6 @@ describe("initSessionState RawBody", () => {
       commandAuthorized: true,
     });
     expect(statusResult.triggerBodyNormalized).toBe("/status");
-
-    const resetResult = await initSessionState({
-      ctx: {
-        Body: `[Context]\nJake: /new\n[from: Jake]`,
-        RawBody: "/new",
-        ChatType: "group",
-        SessionKey: "agent:main:whatsapp:group:g1",
-      },
-      cfg,
-      commandAuthorized: true,
-    });
-    expect(resetResult.isNewSession).toBe(true);
-    expect(resetResult.bodyStripped).toBe("");
-  });
-
-  it("preserves argument casing while still matching reset triggers case-insensitively", async () => {
-    const root = await makeCaseDir("easy-rawbody-reset-case-");
-    const storePath = path.join(root, "sessions.json");
-
-    const cfg = {
-      session: {
-        store: storePath,
-        resetTriggers: ["/new"],
-      },
-    } as EasyConfig;
-
-    const ctx = {
-      RawBody: "/NEW KeepThisCase",
-      ChatType: "direct",
-      SessionKey: "agent:main:whatsapp:dm:s1",
-    };
-
-    const result = await initSessionState({
-      ctx,
-      cfg,
-      commandAuthorized: true,
-    });
-
-    expect(result.isNewSession).toBe(true);
-    expect(result.bodyStripped).toBe("KeepThisCase");
-    expect(result.triggerBodyNormalized).toBe("/NEW KeepThisCase");
-  });
-
-  it("does not rotate local session state for /new on bound ACP sessions", async () => {
-    const root = await makeCaseDir("easy-rawbody-acp-reset-");
-    const storePath = path.join(root, "sessions.json");
-    const sessionKey = "agent:codex:acp:binding:discord:default:feedface";
-    const existingSessionId = "session-existing";
-    const now = Date.now();
-
-    await writeSessionStoreFast(storePath, {
-      [sessionKey]: {
-        sessionId: existingSessionId,
-        updatedAt: now,
-        systemSent: true,
-      },
-    });
-
-    const cfg = {
-      session: { store: storePath },
-      bindings: [
-        {
-          type: "acp",
-          agentId: "codex",
-          match: {
-            channel: "discord",
-            accountId: "default",
-            peer: { kind: "channel", id: "1478836151241412759" },
-          },
-          acp: { mode: "persistent" },
-        },
-      ],
-      channels: {
-        discord: {
-          allowFrom: ["*"],
-        },
-      },
-    } as EasyConfig;
-
-    const result = await initSessionState({
-      ctx: {
-        RawBody: "/new",
-        CommandBody: "/new",
-        Provider: "discord",
-        Surface: "discord",
-        SenderId: "12345",
-        From: "discord:12345",
-        To: "1478836151241412759",
-        SessionKey: sessionKey,
-      },
-      cfg,
-      commandAuthorized: true,
-    });
-
-    expect(result.resetTriggered).toBe(false);
-    expect(result.sessionId).toBe(existingSessionId);
-    expect(result.isNewSession).toBe(false);
-  });
-
-  it("does not rotate local session state for ACP /new when conversation IDs are unavailable", async () => {
-    const root = await makeCaseDir("easy-rawbody-acp-reset-no-conversation-");
-    const storePath = path.join(root, "sessions.json");
-    const sessionKey = "agent:codex:acp:binding:discord:default:feedface";
-    const existingSessionId = "session-existing";
-    const now = Date.now();
-
-    await writeSessionStoreFast(storePath, {
-      [sessionKey]: {
-        sessionId: existingSessionId,
-        updatedAt: now,
-        systemSent: true,
-      },
-    });
-
-    const cfg = {
-      session: { store: storePath },
-      channels: {
-        discord: {
-          allowFrom: ["*"],
-        },
-      },
-    } as EasyConfig;
-
-    const result = await initSessionState({
-      ctx: {
-        RawBody: "/new",
-        CommandBody: "/new",
-        Provider: "discord",
-        Surface: "discord",
-        SenderId: "12345",
-        From: "discord:12345",
-        To: "user:12345",
-        OriginatingTo: "user:12345",
-        SessionKey: sessionKey,
-      },
-      cfg,
-      commandAuthorized: true,
-    });
-
-    expect(result.resetTriggered).toBe(false);
-    expect(result.sessionId).toBe(existingSessionId);
-    expect(result.isNewSession).toBe(false);
-  });
-
-  it("keeps custom reset triggers working on bound ACP sessions", async () => {
-    const root = await makeCaseDir("easy-rawbody-acp-custom-reset-");
-    const storePath = path.join(root, "sessions.json");
-    const sessionKey = "agent:codex:acp:binding:discord:default:feedface";
-    const existingSessionId = "session-existing";
-    const now = Date.now();
-
-    await writeSessionStoreFast(storePath, {
-      [sessionKey]: {
-        sessionId: existingSessionId,
-        updatedAt: now,
-        systemSent: true,
-      },
-    });
-
-    const cfg = {
-      session: {
-        store: storePath,
-        resetTriggers: ["/fresh"],
-      },
-      bindings: [
-        {
-          type: "acp",
-          agentId: "codex",
-          match: {
-            channel: "discord",
-            accountId: "default",
-            peer: { kind: "channel", id: "1478836151241412759" },
-          },
-          acp: { mode: "persistent" },
-        },
-      ],
-      channels: {
-        discord: {
-          allowFrom: ["*"],
-        },
-      },
-    } as EasyConfig;
-
-    const result = await initSessionState({
-      ctx: {
-        RawBody: "/fresh",
-        CommandBody: "/fresh",
-        Provider: "discord",
-        Surface: "discord",
-        SenderId: "12345",
-        From: "discord:12345",
-        To: "1478836151241412759",
-        SessionKey: sessionKey,
-      },
-      cfg,
-      commandAuthorized: true,
-    });
-
-    expect(result.resetTriggered).toBe(true);
-    expect(result.isNewSession).toBe(true);
-    expect(result.sessionId).not.toBe(existingSessionId);
-  });
-
-  it("keeps normal /new behavior for unbound ACP-shaped session keys", async () => {
-    const root = await makeCaseDir("easy-rawbody-acp-unbound-reset-");
-    const storePath = path.join(root, "sessions.json");
-    const sessionKey = "agent:codex:acp:binding:discord:default:feedface";
-    const existingSessionId = "session-existing";
-    const now = Date.now();
-
-    await writeSessionStoreFast(storePath, {
-      [sessionKey]: {
-        sessionId: existingSessionId,
-        updatedAt: now,
-        systemSent: true,
-      },
-    });
-
-    const cfg = {
-      session: { store: storePath },
-      channels: {
-        discord: {
-          allowFrom: ["*"],
-        },
-      },
-    } as EasyConfig;
-
-    const result = await initSessionState({
-      ctx: {
-        RawBody: "/new",
-        CommandBody: "/new",
-        Provider: "discord",
-        Surface: "discord",
-        SenderId: "12345",
-        From: "discord:12345",
-        To: "1478836151241412759",
-        SessionKey: sessionKey,
-      },
-      cfg,
-      commandAuthorized: true,
-    });
-
-    expect(result.resetTriggered).toBe(true);
-    expect(result.isNewSession).toBe(true);
-    expect(result.sessionId).not.toBe(existingSessionId);
-  });
-
-  it("does not suppress /new when active conversation binding points to a non-ACP session", async () => {
-    const root = await makeCaseDir("easy-rawbody-acp-nonacp-binding-");
-    const storePath = path.join(root, "sessions.json");
-    const sessionKey = "agent:codex:acp:binding:discord:default:feedface";
-    const existingSessionId = "session-existing";
-    const now = Date.now();
-    const channelId = "1478836151241412759";
-    const nonAcpFocusSessionKey = "agent:main:discord:channel:focus-target";
-
-    await writeSessionStoreFast(storePath, {
-      [sessionKey]: {
-        sessionId: existingSessionId,
-        updatedAt: now,
-        systemSent: true,
-      },
-    });
-
-    const cfg = {
-      session: { store: storePath },
-      bindings: [
-        {
-          type: "acp",
-          agentId: "codex",
-          match: {
-            channel: "discord",
-            accountId: "default",
-            peer: { kind: "channel", id: channelId },
-          },
-          acp: { mode: "persistent" },
-        },
-      ],
-      channels: {
-        discord: {
-          allowFrom: ["*"],
-        },
-      },
-    } as EasyConfig;
-
-    sessionBindingTesting.resetSessionBindingAdaptersForTests();
-    registerSessionBindingAdapter({
-      channel: "discord",
-      accountId: "default",
-      capabilities: {
-        bindSupported: false,
-        unbindSupported: false,
-        placements: ["current"],
-      },
-      listBySession: () => [],
-      resolveByConversation: (ref) => {
-        if (ref.conversationId !== channelId) {
-          return null;
-        }
-        return {
-          bindingId: "focus-binding",
-          targetSessionKey: nonAcpFocusSessionKey,
-          targetKind: "session",
-          conversation: {
-            channel: "discord",
-            accountId: "default",
-            conversationId: channelId,
-          },
-          status: "active",
-          boundAt: now,
-        };
-      },
-    });
-    try {
-      const result = await initSessionState({
-        ctx: {
-          RawBody: "/new",
-          CommandBody: "/new",
-          Provider: "discord",
-          Surface: "discord",
-          SenderId: "12345",
-          From: "discord:12345",
-          To: channelId,
-          SessionKey: sessionKey,
-        },
-        cfg,
-        commandAuthorized: true,
-      });
-
-      expect(result.resetTriggered).toBe(true);
-      expect(result.isNewSession).toBe(true);
-      expect(result.sessionId).not.toBe(existingSessionId);
-    } finally {
-      sessionBindingTesting.resetSessionBindingAdaptersForTests();
-    }
-  });
-
-  it("does not suppress /new when active target session key is non-ACP even with configured ACP binding", async () => {
-    const root = await makeCaseDir("easy-rawbody-acp-configured-fallback-target-");
-    const storePath = path.join(root, "sessions.json");
-    const channelId = "1478836151241412759";
-    const fallbackSessionKey = "agent:main:discord:channel:focus-target";
-    const existingSessionId = "session-existing";
-    const now = Date.now();
-
-    await writeSessionStoreFast(storePath, {
-      [fallbackSessionKey]: {
-        sessionId: existingSessionId,
-        updatedAt: now,
-        systemSent: true,
-      },
-    });
-
-    const cfg = {
-      session: { store: storePath },
-      bindings: [
-        {
-          type: "acp",
-          agentId: "codex",
-          match: {
-            channel: "discord",
-            accountId: "default",
-            peer: { kind: "channel", id: channelId },
-          },
-          acp: { mode: "persistent" },
-        },
-      ],
-      channels: {
-        discord: {
-          allowFrom: ["*"],
-        },
-      },
-    } as EasyConfig;
-
-    const result = await initSessionState({
-      ctx: {
-        RawBody: "/new",
-        CommandBody: "/new",
-        Provider: "discord",
-        Surface: "discord",
-        SenderId: "12345",
-        From: "discord:12345",
-        To: channelId,
-        SessionKey: fallbackSessionKey,
-      },
-      cfg,
-      commandAuthorized: true,
-    });
-
-    expect(result.resetTriggered).toBe(true);
-    expect(result.isNewSession).toBe(true);
-    expect(result.sessionId).not.toBe(existingSessionId);
   });
 
   it("uses the default per-agent sessions store when config store is unset", async () => {
@@ -918,8 +522,8 @@ describe("initSessionState reset policy", () => {
 
   it("defaults to NO automatic reset (stale session persists, no rotation)", async () => {
     // [patch] Default reset mode is now idle/0 -> sessions are never rotated on
-    // staleness; persistent webchat/UI chats survive across days. Only explicit
-    // /new, /reset, /clear (or a configured reset policy) rotate a session.
+    // staleness; persistent webchat/UI chats survive across days. Only an
+    // explicit sessions.reset (or a configured reset policy) rotates a session.
     vi.setSystemTime(new Date(2026, 0, 18, 5, 0, 0));
     const root = await makeCaseDir("easy-reset-default-none-");
     const storePath = path.join(root, "sessions.json");
@@ -972,8 +576,8 @@ describe("initSessionState reset policy", () => {
   });
 
   it("does NOT rotate a stale session that has content, even with daily reset configured", async () => {
-    // [patch] A content-bearing chat is only rotated on an explicit /new, /reset
-    // or /clear. Staleness (even with reset.mode=daily configured) must never
+    // [patch] A content-bearing chat is only rotated by an explicit
+    // sessions.reset. Staleness (even with reset.mode=daily configured) must never
     // silently wipe a real conversation.
     vi.setSystemTime(new Date(2026, 0, 18, 5, 0, 0));
     const root = await makeCaseDir("easy-reset-content-keep-");
@@ -1207,122 +811,110 @@ describe("initSessionState channel reset overrides", () => {
   });
 });
 
-describe("initSessionState reset triggers in WhatsApp groups", () => {
-  async function seedSessionStore(params: { storePath: string; sessionKey: string; sessionId: string }): Promise<void> {
+// There is no typed `/new` or `/reset` (operator ruling, 2026-09-24): no message
+// text rotates a chat on any channel, so the words reach the model as sent. A
+// chat is reset only through `sessions.reset`.
+describe("initSessionState: no message text resets a chat", () => {
+  async function seedSession(params: {
+    storePath: string;
+    sessionKey: string;
+    sessionId: string;
+    overrides?: Record<string, unknown>;
+  }): Promise<string> {
     await writeSessionStoreFast(params.storePath, {
       [params.sessionKey]: {
         sessionId: params.sessionId,
         updatedAt: Date.now(),
+        ...params.overrides,
       },
     });
+    const transcriptPath = path.join(path.dirname(params.storePath), `${params.sessionId}.jsonl`);
+    await fs.writeFile(transcriptPath, '{"type":"message"}\n', "utf8");
+    return transcriptPath;
   }
 
-  function makeCfg(params: { storePath: string; allowFrom: string[] }): EasyConfig {
-    return {
-      session: { store: params.storePath, idleMinutes: 999 },
-      channels: {
-        whatsapp: {
-          allowFrom: params.allowFrom,
-          groupPolicy: "open",
-        },
-      },
-    } as EasyConfig;
-  }
-
-  it("applies WhatsApp group reset authorization across sender variants", async () => {
-    const sessionKey = "agent:main:whatsapp:group:120363406150318674@g.us";
-    const existingSessionId = "existing-session-123";
-    const cases = [
-      {
-        name: "authorized sender",
-        allowFrom: ["+41796666864"],
-        body: `[Chat messages since your last reply - for context]\\n[WhatsApp 120363406150318674@g.us 2026-01-13T07:45Z] Someone: hello\\n\\n[Current message - respond to this]\\n[WhatsApp 120363406150318674@g.us 2026-01-13T07:45Z] Peschiño: /new\\n[from: Peschiño (+41796666864)]`,
-        senderName: "Peschiño",
-        senderE164: "+41796666864",
-        senderId: "41796666864:0@s.whatsapp.net",
-        expectedIsNewSession: true,
-      },
-      {
-        name: "LID sender with unauthorized E164",
-        allowFrom: ["+41796666864"],
-        body: `[WhatsApp 120363406150318674@g.us 2026-01-13T07:45Z] Other: /new\n[from: Other (+1555123456)]`,
-        senderName: "Other",
-        senderE164: "+1555123456",
-        senderId: "123@lid",
-        expectedIsNewSession: false,
-      },
-    ] as const;
-
-    for (const testCase of cases) {
-      // Fresh store path per case. The legacy sessions.json -> SQLite import
-      // runs once per store path (gated by a migration marker, then renames
-      // sessions.json to .premigration.bak), so reusing one path would silently
-      // ignore the second case's reseed and read the first case's mutated row.
-      const storePath = await createStorePath("easy-group-reset");
-      await seedSessionStore({
+  it.each(["/new", "/reset", "/NEW keep going", "/reset take notes"])(
+    "keeps the chat and its transcript for %j on a direct channel",
+    async (text) => {
+      const storePath = await createStorePath("easy-no-typed-reset-");
+      const sessionKey = "agent:main:telegram:dm:user-typed";
+      const existingSessionId = "existing-session-typed";
+      const transcriptPath = await seedSession({
         storePath,
         sessionKey,
         sessionId: existingSessionId,
-      });
-      const cfg = makeCfg({
-        storePath,
-        allowFrom: [...testCase.allowFrom],
+        overrides: { verboseLevel: "on", modelOverride: "gpt-4o", providerOverride: "openai" },
       });
 
       const result = await initSessionState({
         ctx: {
-          Body: testCase.body,
-          RawBody: "/new",
-          CommandBody: "/new",
-          From: "120363406150318674@g.us",
-          To: "+41779241027",
-          ChatType: "group",
+          Body: text,
+          RawBody: text,
+          CommandBody: text,
+          From: "user-typed",
+          To: "bot",
+          ChatType: "direct",
           SessionKey: sessionKey,
-          Provider: "whatsapp",
-          Surface: "whatsapp",
-          SenderName: testCase.senderName,
-          SenderE164: testCase.senderE164,
-          SenderId: testCase.senderId,
+          Provider: "telegram",
+          Surface: "telegram",
         },
-        cfg,
+        cfg: { session: { store: storePath, idleMinutes: 999 } } as EasyConfig,
         commandAuthorized: true,
       });
 
-      expect(result.triggerBodyNormalized, testCase.name).toBe("/new");
-      expect(result.isNewSession, testCase.name).toBe(testCase.expectedIsNewSession);
-      if (testCase.expectedIsNewSession) {
-        expect(result.sessionId, testCase.name).not.toBe(existingSessionId);
-        expect(result.bodyStripped, testCase.name).toBe("");
-      } else {
-        expect(result.sessionId, testCase.name).toBe(existingSessionId);
-      }
-    }
-  });
-});
+      expect(result.isNewSession).toBe(false);
+      expect(result.sessionId).toBe(existingSessionId);
+      expect(result.previousSessionEntry).toBeUndefined();
+      expect(result.sessionEntry).toMatchObject({ verboseLevel: "on", modelOverride: "gpt-4o" });
+      // The whole text, command word and all, is what the model will read.
+      expect(result.sessionCtx.BodyStripped).toBe(text);
+      expect(await fs.stat(transcriptPath).catch(() => null)).not.toBeNull();
+      const archived = (await fs.readdir(path.dirname(storePath))).filter((entry) =>
+        entry.startsWith(`${existingSessionId}.jsonl.reset.`),
+      );
+      expect(archived).toHaveLength(0);
+    },
+  );
 
-describe("initSessionState reset triggers in Slack channels", () => {
-  async function seedSessionStore(params: { storePath: string; sessionKey: string; sessionId: string }): Promise<void> {
-    await writeSessionStoreFast(params.storePath, {
-      [params.sessionKey]: {
-        sessionId: params.sessionId,
-        updatedAt: Date.now(),
+  it("keeps the chat for an authorized sender's /new in a WhatsApp group", async () => {
+    const sessionKey = "agent:main:whatsapp:group:120363406150318674@g.us";
+    const existingSessionId = "existing-session-123";
+    const storePath = await createStorePath("easy-group-no-reset-");
+    await seedSession({ storePath, sessionKey, sessionId: existingSessionId });
+
+    const result = await initSessionState({
+      ctx: {
+        Body: `[Chat messages since your last reply - for context]\\n[WhatsApp 120363406150318674@g.us 2026-01-13T07:45Z] Someone: hello\\n\\n[Current message - respond to this]\\n[WhatsApp 120363406150318674@g.us 2026-01-13T07:45Z] Peschiño: /new\\n[from: Peschiño (+41796666864)]`,
+        RawBody: "/new",
+        CommandBody: "/new",
+        From: "120363406150318674@g.us",
+        To: "+41779241027",
+        ChatType: "group",
+        SessionKey: sessionKey,
+        Provider: "whatsapp",
+        Surface: "whatsapp",
+        SenderName: "Peschiño",
+        SenderE164: "+41796666864",
+        SenderId: "41796666864:0@s.whatsapp.net",
       },
+      cfg: {
+        session: { store: storePath, idleMinutes: 999 },
+        channels: { whatsapp: { allowFrom: ["+41796666864"], groupPolicy: "open" } },
+      } as EasyConfig,
+      commandAuthorized: true,
     });
-  }
 
-  it("supports mention-prefixed Slack reset commands and preserves args", async () => {
+    expect(result.triggerBodyNormalized).toBe("/new");
+    expect(result.isNewSession).toBe(false);
+    expect(result.sessionId).toBe(existingSessionId);
+  });
+
+  it("keeps the chat for a mention-prefixed /new in a Slack channel", async () => {
     const existingSessionId = "existing-session-123";
     const sessionKey = "agent:main:slack:channel:c2";
     const body = "<@U123> /new take notes";
-    const storePath = await createStorePath("easy-slack-channel-new-");
-    await seedSessionStore({
-      storePath,
-      sessionKey,
-      sessionId: existingSessionId,
-    });
-    const cfg = {
-      session: { store: storePath, idleMinutes: 999 },
-    } as EasyConfig;
+    const storePath = await createStorePath("easy-slack-channel-no-reset-");
+    await seedSession({ storePath, sessionKey, sessionId: existingSessionId });
 
     const result = await initSessionState({
       ctx: {
@@ -1338,192 +930,45 @@ describe("initSessionState reset triggers in Slack channels", () => {
         SenderId: "U123",
         SenderName: "Owner",
       },
-      cfg,
+      cfg: { session: { store: storePath, idleMinutes: 999 } } as EasyConfig,
       commandAuthorized: true,
     });
 
-    expect(result.isNewSession).toBe(true);
-    expect(result.resetTriggered).toBe(true);
-    expect(result.sessionId).not.toBe(existingSessionId);
-    expect(result.bodyStripped).toBe("take notes");
-  });
-});
-
-describe("initSessionState preserves behavior overrides across /new and /reset", () => {
-  async function seedSessionStoreWithOverrides(params: {
-    storePath: string;
-    sessionKey: string;
-    sessionId: string;
-    overrides: Record<string, unknown>;
-  }): Promise<void> {
-    await writeSessionStoreFast(params.storePath, {
-      [params.sessionKey]: {
-        sessionId: params.sessionId,
-        updatedAt: Date.now(),
-        ...params.overrides,
-      },
-    });
-  }
-
-  it("preserves behavior overrides across /new and /reset", async () => {
-    const storePath = await createStorePath("easy-reset-overrides-");
-    const sessionKey = "agent:main:telegram:dm:user-overrides";
-    const existingSessionId = "existing-session-overrides";
-    const overrides = {
-      verboseLevel: "on",
-      thinkingLevel: "high",
-      reasoningLevel: "low",
-      label: "telegram-priority",
-    } as const;
-    const cases = [
-      {
-        name: "new preserves behavior overrides",
-        body: "/new",
-      },
-      {
-        name: "reset preserves behavior overrides",
-        body: "/reset",
-      },
-    ] as const;
-
-    for (const testCase of cases) {
-      await seedSessionStoreWithOverrides({
-        storePath,
-        sessionKey,
-        sessionId: existingSessionId,
-        overrides: { ...overrides },
-      });
-
-      const cfg = {
-        session: { store: storePath, idleMinutes: 999 },
-      } as EasyConfig;
-
-      const result = await initSessionState({
-        ctx: {
-          Body: testCase.body,
-          RawBody: testCase.body,
-          CommandBody: testCase.body,
-          From: "user-overrides",
-          To: "bot",
-          ChatType: "direct",
-          SessionKey: sessionKey,
-          Provider: "telegram",
-          Surface: "telegram",
-        },
-        cfg,
-        commandAuthorized: true,
-      });
-
-      expect(result.isNewSession, testCase.name).toBe(true);
-      expect(result.resetTriggered, testCase.name).toBe(true);
-      expect(result.sessionId, testCase.name).not.toBe(existingSessionId);
-      expect(result.sessionEntry, testCase.name).toMatchObject(overrides);
-    }
+    expect(result.isNewSession).toBe(false);
+    expect(result.sessionId).toBe(existingSessionId);
+    expect(result.sessionCtx.BodyStripped).toBe(body);
   });
 
-  it("preserves selected auth profile overrides across /new and /reset", async () => {
-    const storePath = await createStorePath("easy-reset-model-auth-");
-    const sessionKey = "agent:main:telegram:dm:user-model-auth";
-    const existingSessionId = "existing-session-model-auth";
-    const overrides = {
-      providerOverride: "openai",
-      modelOverride: "gpt-4o",
-      authProfileOverride: "20251001",
-      authProfileOverrideSource: "user",
-      authProfileOverrideCompactionCount: 2,
-    } as const;
-    const cases = [
-      {
-        name: "new preserves selected auth profile overrides",
-        body: "/new",
-      },
-      {
-        name: "reset preserves selected auth profile overrides",
-        body: "/reset",
-      },
-    ] as const;
-
-    for (const testCase of cases) {
-      await seedSessionStoreWithOverrides({
-        storePath,
-        sessionKey,
-        sessionId: existingSessionId,
-        overrides: { ...overrides },
-      });
-
-      const cfg = {
-        session: { store: storePath, idleMinutes: 999 },
-      } as EasyConfig;
-
-      const result = await initSessionState({
-        ctx: {
-          Body: testCase.body,
-          RawBody: testCase.body,
-          CommandBody: testCase.body,
-          From: "user-model-auth",
-          To: "bot",
-          ChatType: "direct",
-          SessionKey: sessionKey,
-          Provider: "telegram",
-          Surface: "telegram",
-        },
-        cfg,
-        commandAuthorized: true,
-      });
-
-      expect(result.isNewSession, testCase.name).toBe(true);
-      expect(result.resetTriggered, testCase.name).toBe(true);
-      expect(result.sessionId, testCase.name).not.toBe(existingSessionId);
-      expect(result.sessionEntry, testCase.name).toMatchObject(overrides);
-    }
-  });
-
-  it("archives the old session store entry on /new", async () => {
-    const storePath = await createStorePath("easy-archive-old-");
-    const sessionKey = "agent:main:telegram:dm:user-archive";
-    const existingSessionId = "existing-session-archive";
-    const transcriptPath = path.join(path.dirname(storePath), `${existingSessionId}.jsonl`);
-    await seedSessionStoreWithOverrides({
-      storePath,
-      sessionKey,
-      sessionId: existingSessionId,
-      overrides: { verboseLevel: "on" },
-    });
-    await fs.writeFile(transcriptPath, '{"type":"message"}\n', "utf8");
-
-    const cfg = {
-      session: { store: storePath, idleMinutes: 999 },
-    } as EasyConfig;
+  it("ignores a configured session.resetTriggers, which is deprecated", async () => {
+    const storePath = await createStorePath("easy-custom-trigger-ignored-");
+    const sessionKey = "agent:main:telegram:dm:user-custom";
+    const existingSessionId = "existing-session-custom";
+    await seedSession({ storePath, sessionKey, sessionId: existingSessionId });
 
     const result = await initSessionState({
       ctx: {
-        Body: "/new",
-        RawBody: "/new",
-        CommandBody: "/new",
-        From: "user-archive",
-        To: "bot",
+        Body: "/fresh",
+        RawBody: "/fresh",
+        CommandBody: "/fresh",
         ChatType: "direct",
         SessionKey: sessionKey,
         Provider: "telegram",
         Surface: "telegram",
       },
-      cfg,
+      cfg: { session: { store: storePath, idleMinutes: 999, resetTriggers: ["/fresh"] } } as EasyConfig,
       commandAuthorized: true,
     });
 
-    expect(result.isNewSession).toBe(true);
-    expect(result.resetTriggered).toBe(true);
-    expect(await fs.stat(transcriptPath).catch(() => null)).toBeNull();
-    const archived = (await fs.readdir(path.dirname(storePath))).filter((entry) =>
-      entry.startsWith(`${existingSessionId}.jsonl.reset.`),
-    );
-    expect(archived).toHaveLength(1);
+    expect(result.isNewSession).toBe(false);
+    expect(result.sessionId).toBe(existingSessionId);
   });
+});
 
+describe("initSessionState staleness rotation", () => {
   it("archives the old session transcript on daily/scheduled reset (stale session)", async () => {
-    // Daily resets occur when the session becomes stale (not via /new or /reset command).
-    // Previously, previousSessionEntry was only set when resetTriggered=true, leaving
-    // old transcript files orphaned on disk. Refs #35481.
+    // Daily resets occur when the session becomes stale. Previously,
+    // previousSessionEntry was only set on an explicit reset, leaving old
+    // transcript files orphaned on disk. Refs #35481.
     vi.useFakeTimers();
     try {
       // Simulate: it is 5am, session was last active at 3am (before 4am daily boundary)
@@ -1561,7 +1006,6 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
       });
 
       expect(result.isNewSession).toBe(true);
-      expect(result.resetTriggered).toBe(false);
       expect(result.sessionId).not.toBe(existingSessionId);
       expect(await fs.stat(transcriptPath).catch(() => null)).toBeNull();
       const archived = (await fs.readdir(path.dirname(storePath))).filter((entry) =>
@@ -1598,7 +1042,6 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
     });
 
     expect(result.isNewSession).toBe(true);
-    expect(result.resetTriggered).toBe(false);
     expect(result.sessionEntry.verboseLevel).toBeUndefined();
     expect(result.sessionEntry.thinkingLevel).toBeUndefined();
   });

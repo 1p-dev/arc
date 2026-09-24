@@ -47,9 +47,9 @@ describe("feishu card interaction decoder", () => {
       buildFeishuCardActionTextFallback({
         operator: { open_id: "u123" },
         context: { chat_id: "chat1" },
-        action: { value: { command: "/new" } },
+        action: { value: { command: "/compact" } },
       }),
-    ).toBe("/new");
+    ).toBe("/compact");
   });
 
   it("rejects malformed structured payloads", () => {

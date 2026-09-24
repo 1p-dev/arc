@@ -203,7 +203,7 @@ describe("session-memory hook", () => {
     await expect(fs.access(memoryDir)).rejects.toThrow();
   });
 
-  it("creates memory file with session content on /new command", async () => {
+  it("creates memory file with session content on a command:new event", async () => {
     // Create a mock session file with user/assistant messages
     const sessionContent = createMockSessionContent([
       { role: "user", content: "Hello there" },
@@ -221,7 +221,7 @@ describe("session-memory hook", () => {
     expect(memoryContent).toContain("assistant: 2+2 equals 4");
   });
 
-  it("creates memory file with session content on /reset command", async () => {
+  it("creates memory file with session content on a command:reset event", async () => {
     const sessionContent = createMockSessionContent([
       { role: "user", content: "Please reset and keep notes" },
       { role: "assistant", content: "Captured before reset" },

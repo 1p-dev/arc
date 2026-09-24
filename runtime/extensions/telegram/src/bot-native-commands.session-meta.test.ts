@@ -360,7 +360,7 @@ function createConfiguredBindingRoute(
   };
 }
 
-function expectUnauthorizedNewCommandBlocked(sendMessage: ReturnType<typeof vi.fn>) {
+function expectUnauthorizedCommandBlocked(sendMessage: ReturnType<typeof vi.fn>) {
   expect(replyMocks.dispatchReplyWithBufferedBlockDispatcher).not.toHaveBeenCalled();
   expect(persistentBindingMocks.resolveConfiguredBindingRoute).not.toHaveBeenCalled();
   expect(persistentBindingMocks.ensureConfiguredBindingRouteReady).not.toHaveBeenCalled();
@@ -642,7 +642,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     );
   });
 
-  it("keeps /new blocked in ACP-bound Telegram topics when sender is unauthorized", async () => {
+  it("keeps /compact blocked in ACP-bound Telegram topics when sender is unauthorized", async () => {
     const boundSessionKey = "agent:codex:acp:binding:telegram:default:feedface";
     persistentBindingMocks.resolveConfiguredBindingRoute.mockImplementation(({ route }) =>
       createConfiguredBindingRoute(
@@ -658,7 +658,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     persistentBindingMocks.ensureConfiguredBindingRouteReady.mockResolvedValue({ ok: true });
 
     const { handler, sendMessage } = registerAndResolveCommandHandler({
-      commandName: "new",
+      commandName: "compact",
       cfg: {},
       allowFrom: [],
       groupAllowFrom: [],
@@ -666,16 +666,16 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     });
     await handler(createTelegramTopicCommandContext());
 
-    expectUnauthorizedNewCommandBlocked(sendMessage);
+    expectUnauthorizedCommandBlocked(sendMessage);
   });
 
-  it("keeps /new blocked for unbound Telegram topics when sender is unauthorized", async () => {
+  it("keeps /compact blocked for unbound Telegram topics when sender is unauthorized", async () => {
     persistentBindingMocks.resolveConfiguredBindingRoute.mockImplementation(({ route }) =>
       createConfiguredBindingRoute(route, null),
     );
 
     const { handler, sendMessage } = registerAndResolveCommandHandler({
-      commandName: "new",
+      commandName: "compact",
       cfg: {},
       allowFrom: [],
       groupAllowFrom: [],
@@ -683,6 +683,6 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     });
     await handler(createTelegramTopicCommandContext());
 
-    expectUnauthorizedNewCommandBlocked(sendMessage);
+    expectUnauthorizedCommandBlocked(sendMessage);
   });
 });

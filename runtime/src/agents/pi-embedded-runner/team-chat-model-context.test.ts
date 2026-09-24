@@ -600,6 +600,20 @@ describe("an app's message on the API", () => {
     expect(firstText(annotateIncomingTeamChatMessagesForModel(annotated)[0])).toBe(`${API_MARKER}\n\ndeploy finished`);
   });
 
+  it("carries the app's own name, quoted and marked as its own word, and never twice", () => {
+    const named = {
+      role: "user",
+      content: [{ type: "text", text: "deploy finished" }],
+      provenance: { kind: "external_user", sourceChannel: "openai-http", app: { name: "Raycast" } },
+    } as unknown as AgentMessage;
+    const namedMarker = '[an app via the API ("Raycast", as it says), not typed by the operator]';
+
+    const annotated = annotateIncomingTeamChatMessagesForModel([named]);
+
+    expect(firstText(annotated[0])).toBe(`${namedMarker}\n\ndeploy finished`);
+    expect(firstText(annotateIncomingTeamChatMessagesForModel(annotated)[0])).toBe(`${namedMarker}\n\ndeploy finished`);
+  });
+
   it("is decided by the provenance's kind and channel together, never the text", () => {
     // A system entry naming the channel is not an app's message, and text that
     // merely looks like the tag decides nothing.

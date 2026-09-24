@@ -6,7 +6,6 @@ import {
   clearAutoContinuationPending,
   markAutoContinuationPending,
 } from "../../agents/announce-suppression/auto-bump.js";
-import { BARE_SESSION_RESET_PROMPT } from "../../auto-reply/reply/session-reset-prompt.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { agentHandlers } from "./agent.js";
@@ -249,14 +248,6 @@ function resetTimeConfig() {
   vi.useRealTimers();
 }
 
-async function expectResetCall(expectedMessage: string) {
-  await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-  expect(mocks.performGatewaySessionReset).toHaveBeenCalledTimes(1);
-  const call = readLastAgentCommandCall();
-  expect(call?.message).toBe(expectedMessage);
-  return call;
-}
-
 function primeMainAgentRun(params?: { sessionId?: string; cfg?: Record<string, unknown> }) {
   mockMainSessionEntry({ sessionId: params?.sessionId ?? "existing-session-id" }, params?.cfg ?? {});
   mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
@@ -278,32 +269,6 @@ async function runMainAgent(message: string, idempotencyKey: string) {
     { respond, reqId: idempotencyKey },
   );
   return respond;
-}
-
-function readLastAgentCommandCall():
-  | {
-      message?: string;
-      sessionId?: string;
-    }
-  | undefined {
-  return mocks.agentCommand.mock.calls.at(-1)?.[0] as { message?: string; sessionId?: string } | undefined;
-}
-
-function mockSessionResetSuccess(params: { reason: "new" | "reset"; key?: string; sessionId?: string }) {
-  const key = params.key ?? "agent:main:main";
-  const sessionId = params.sessionId ?? "reset-session-id";
-  mocks.performGatewaySessionReset.mockImplementation(
-    async (opts: { key: string; reason: string; commandSource: string }) => {
-      expect(opts.key).toBe(key);
-      expect(opts.reason).toBe(params.reason);
-      expect(opts.commandSource).toBe("gateway:agent");
-      return {
-        ok: true,
-        key,
-        entry: { sessionId },
-      };
-    },
-  );
 }
 
 async function invokeAgent(
@@ -2300,58 +2265,42 @@ describe("gateway agent handler", () => {
     expect(capturedStore?.["agent:main:MAIN"]).toBeUndefined();
   });
 
-  it("handles bare /new by resetting the same session and sending reset greeting prompt", async () => {
-    mockSessionResetSuccess({ reason: "new" });
+  // There is no typed `/new` or `/reset` (operator ruling, 2026-09-24): the
+  // operator's own text reaches the model as sent, in the chat it was sent to.
+  it.each([
+    ["an admin", ["operator.admin"]],
+    ["a write-scoped caller", ["operator.write"]],
+  ])("passes %s's /new and /reset to the model as words, with no reset", async (_who, scopes) => {
+    for (const text of ["/new", "/reset", "/reset check status", "/NEW"]) {
+      primeMainAgentRun({ sessionId: "existing-session-id" });
+      mocks.performGatewaySessionReset.mockClear();
+      mocks.agentCommand.mockClear();
 
-    primeMainAgentRun({ sessionId: "reset-session-id" });
+      const respond = await invokeAgent(
+        {
+          message: text,
+          sessionKey: "agent:main:main",
+          idempotencyKey: `test-idem-words-${scopes[0]}-${text}`,
+        },
+        {
+          reqId: "4",
+          client: { connect: { scopes } } as AgentHandlerArgs["client"],
+        },
+      );
 
-    await invokeAgent(
-      {
-        message: "/new",
-        sessionKey: "agent:main:main",
-        idempotencyKey: "test-idem-new",
-      },
-      {
-        reqId: "4",
-        client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"],
-      },
-    );
-
-    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-    expect(mocks.performGatewaySessionReset).toHaveBeenCalledTimes(1);
-    const call = readLastAgentCommandCall();
-    // Message is now dynamically built with current date — check key substrings
-    expect(call?.message).toContain("Run your Session Startup sequence");
-    expect(call?.message).toContain("Current time:");
-    expect(call?.message).not.toBe(BARE_SESSION_RESET_PROMPT);
-    expect(call?.sessionId).toBe("reset-session-id");
-  });
-
-  it("uses /reset suffix as the post-reset message (no timestamp injection)", async () => {
-    setupNewYorkTimeConfig("2026-01-29T01:30:00.000Z");
-    mockSessionResetSuccess({ reason: "reset" });
-    mocks.performGatewaySessionReset.mockClear();
-    primeMainAgentRun({
-      sessionId: "reset-session-id",
-      cfg: mocks.loadConfigReturn,
-    });
-
-    await invokeAgent(
-      {
-        message: "/reset check status",
-        sessionKey: "agent:main:main",
-        idempotencyKey: "test-idem-reset-suffix",
-      },
-      {
-        reqId: "4b",
-        client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"],
-      },
-    );
-
-    const call = await expectResetCall("check status");
-    expect(call?.sessionId).toBe("reset-session-id");
-
-    resetTimeConfig();
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(mocks.performGatewaySessionReset, text).not.toHaveBeenCalled();
+      expect(respond, text).not.toHaveBeenCalledWith(false, undefined, expect.anything());
+      const call = mocks.agentCommand.mock.calls.at(-1)?.[0] as
+        | { message?: string; sessionId?: string; parseInlineDirectives?: boolean }
+        | undefined;
+      // The timestamp stamp may lead; the operator's words end the message intact.
+      expect(call?.message?.endsWith(text), text).toBe(true);
+      expect(call?.message, text).not.toContain("Session Startup");
+      expect(call?.sessionId, text).toBe("existing-session-id");
+      // The operator's other directives are untouched: only the reset is gone.
+      expect(call?.parseInlineDirectives, text).toBeUndefined();
+    }
   });
 
   it("rejects malformed agent session keys early in agent handler", async () => {
@@ -2371,34 +2320,6 @@ describe("gateway agent handler", () => {
       undefined,
       expect.objectContaining({
         message: expect.stringContaining("malformed session key"),
-      }),
-    );
-  });
-
-  it("rejects /reset for write-scoped gateway callers", async () => {
-    mockMainSessionEntry({ sessionId: "existing-session-id" });
-    mocks.performGatewaySessionReset.mockClear();
-    mocks.agentCommand.mockClear();
-
-    const respond = await invokeAgent(
-      {
-        message: "/reset",
-        sessionKey: "agent:main:main",
-        idempotencyKey: "test-reset-write-scope",
-      },
-      {
-        reqId: "4c",
-        client: { connect: { scopes: ["operator.write"] } } as AgentHandlerArgs["client"],
-      },
-    );
-
-    expect(mocks.performGatewaySessionReset).not.toHaveBeenCalled();
-    expect(mocks.agentCommand).not.toHaveBeenCalled();
-    expect(respond).toHaveBeenCalledWith(
-      false,
-      undefined,
-      expect.objectContaining({
-        message: "missing scope: operator.admin",
       }),
     );
   });

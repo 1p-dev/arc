@@ -40,7 +40,7 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import { peekAutoContinuationPending } from "./auto-continuation.js";
 import { recordClientUsage } from "./client-usage-store.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
-import { resolveSharedTokenHttpInputProvenance } from "./http-api-provenance.js";
+import { resolveHttpApiAppName, resolveSharedTokenHttpInputProvenance } from "./http-api-provenance.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import {
@@ -503,7 +503,11 @@ export function resolveOpenAiRequestExecutionContext(params: {
     useMessageChannelHeader: true,
   });
   const sessionKey = proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey;
-  const inputProvenance = resolveSharedTokenHttpInputProvenance({ sessionKey, surface: OPENAI_HTTP_SOURCE_CHANNEL });
+  const inputProvenance = resolveSharedTokenHttpInputProvenance({
+    sessionKey,
+    surface: OPENAI_HTTP_SOURCE_CHANNEL,
+    appName: resolveHttpApiAppName({ req: params.req, user: params.user }),
+  });
   return {
     model,
     proxyMode,

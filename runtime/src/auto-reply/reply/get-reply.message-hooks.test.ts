@@ -32,9 +32,6 @@ vi.mock("../../media-understanding/apply.js", () => ({
 vi.mock("../../media-understanding/apply.runtime.js", () => ({
   applyMediaUnderstanding: mocks.applyMediaUnderstanding,
 }));
-vi.mock("./commands-core.js", () => ({
-  emitResetCommandHooks: vi.fn(async () => undefined),
-}));
 vi.mock("./get-reply-directives.js", () => ({
   resolveReplyDirectives: mocks.resolveReplyDirectives,
 }));
@@ -107,7 +104,6 @@ describe("getReplyFromConfig message hooks", () => {
       sessionKey: "agent:main:telegram:-100123",
       sessionId: "session-1",
       isNewSession: false,
-      resetTriggered: false,
       systemSent: false,
       abortedLastRun: false,
       storePath: "/tmp/sessions.json",
@@ -115,7 +111,6 @@ describe("getReplyFromConfig message hooks", () => {
       groupResolution: undefined,
       isGroup: true,
       triggerBodyNormalized: "",
-      bodyStripped: "",
     });
   });
 

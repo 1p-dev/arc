@@ -165,11 +165,9 @@ function baseParams(
       onReplyStart: vi.fn().mockResolvedValue(undefined),
       cleanup: vi.fn(),
     } as never,
-    defaultProvider: "anthropic",
     defaultModel: "claude-opus-4-1",
     timeoutMs: 30_000,
     isNewSession: true,
-    resetTriggered: false,
     systemSent: true,
     sessionKey: "session-key",
     workspaceDir: "/tmp/workspace",
@@ -199,16 +197,16 @@ describe("an unauthorised command on the internal channel", () => {
     const result = await runPreparedReply(
       baseParams({
         ctx: {
-          Body: "/reset",
-          RawBody: "/reset",
-          CommandBody: "/reset",
+          Body: "/compact",
+          RawBody: "/compact",
+          CommandBody: "/compact",
           Provider: "webchat",
           ChatType: "direct",
         },
-        sessionCtx: { Body: "/reset", BodyStripped: "/reset", Provider: "webchat", ChatType: "direct" },
+        sessionCtx: { Body: "/compact", BodyStripped: "/compact", Provider: "webchat", ChatType: "direct" },
         command: {
           isAuthorizedSender: false,
-          commandBodyNormalized: "/reset",
+          commandBodyNormalized: "/compact",
           abortKey: "session-key",
           ownerList: [],
           senderIsOwner: false,
@@ -216,7 +214,7 @@ describe("an unauthorised command on the internal channel", () => {
       }),
     );
 
-    expect((result as { text: string }).text).toContain("/reset was not run");
+    expect((result as { text: string }).text).toContain("/compact was not run");
     expect((result as { text: string }).text).not.toContain("easy-dev-fake");
   });
 

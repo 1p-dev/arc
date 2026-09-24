@@ -761,7 +761,7 @@ async function runAgentTurnWithFallbackUnchecked(
         : isBilling
           ? BILLING_ERROR_USER_MESSAGE
           : isRoleOrderingError
-            ? "⚠️ Message ordering conflict - please try again. If this persists, use /new to start a fresh session."
+            ? "⚠️ Message ordering conflict - please try again. If this persists, start a new chat."
             : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: openclaw logs --follow`;
 
       releaseTerminalFailure(err);

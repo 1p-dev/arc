@@ -71,19 +71,21 @@ describe("session hook context wiring", () => {
     expect(context).toMatchObject({ sessionId: event?.sessionId });
   });
 
-  it("passes sessionKey to session_end hook context on reset", async () => {
+  it("passes sessionKey to session_end hook context on a rotation", async () => {
+    // A stale, empty session rotates under an idle policy. (No message text
+    // rotates a chat: there is no `/new` or `/reset`.)
     const sessionKey = "agent:main:telegram:direct:123";
     const storePath = await createStorePath("easy-session-hook-end");
     await writeStore(storePath, {
       [sessionKey]: {
         sessionId: "old-session",
-        updatedAt: Date.now(),
+        updatedAt: Date.now() - 10 * 60_000,
       },
     });
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath, reset: { mode: "idle", idleMinutes: 1 } } } as EasyConfig;
 
     await initSessionState({
-      ctx: { Body: "/new", SessionKey: sessionKey },
+      ctx: { Body: "hello", SessionKey: sessionKey },
       cfg,
       commandAuthorized: true,
     });

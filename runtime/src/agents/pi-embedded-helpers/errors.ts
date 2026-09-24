@@ -801,14 +801,14 @@ export function formatAssistantErrorText(
 
   // Catch role ordering errors - including JSON-wrapped and "400" prefix variants
   if (/incorrect role information|roles must alternate|400.*role|"message".*role.*information/i.test(raw)) {
-    return "Message ordering conflict - please try again. If this persists, use /new to start a fresh session.";
+    return "Message ordering conflict - please try again. If this persists, start a new chat.";
   }
 
   if (isMissingToolCallInputError(raw)) {
     return (
       "Session history looks corrupted (tool call input missing). " +
-      "Use /new to start a fresh session. " +
-      "If this keeps happening, reset the session or delete the corrupted session transcript."
+      "Start a new chat to carry on. " +
+      "If this keeps happening, delete the corrupted session transcript."
     );
   }
 
@@ -905,7 +905,7 @@ export function sanitizeUserFacingText(text: string, opts?: { errorContext?: boo
   // Otherwise we risk swallowing legitimate assistant text that merely *mentions* these errors.
   if (errorContext) {
     if (/incorrect role information|roles must alternate/i.test(trimmed)) {
-      return "Message ordering conflict - please try again. If this persists, use /new to start a fresh session.";
+      return "Message ordering conflict - please try again. If this persists, start a new chat.";
     }
 
     if (shouldRewriteContextOverflowText(trimmed)) {

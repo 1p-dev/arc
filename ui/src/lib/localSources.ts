@@ -12,8 +12,21 @@
 export const OPENAI_HTTP_SOURCE_CHANNEL = "openai-http";
 export const OPENRESPONSES_HTTP_SOURCE_CHANNEL = "openresponses-http";
 export const FLOW_SOURCE_CHANNEL = "flow";
+/**
+ * The longest name an app on the API may give itself. The runtime cleans the
+ * name before it stores it (printable only, whitespace collapsed); this copy
+ * only bounds what a stored row could still carry.
+ */
+export const HTTP_API_APP_NAME_MAX_CHARS = 40;
 
-export type UiLocalSource = { kind: "api" } | { kind: "flow"; name?: string };
+export type UiLocalSource = { kind: "api"; name?: string } | { kind: "flow"; name?: string };
+
+/** The app's own name on a stored /v1 row: self-declared, display only, never trusted. */
+function readAppName(app: unknown): string {
+  const raw = app && typeof app === "object" ? (app as { name?: unknown }).name : undefined;
+  if (typeof raw !== "string") return "";
+  return Array.from(raw.replace(/\s+/g, " ").trim()).slice(0, HTTP_API_APP_NAME_MAX_CHARS).join("").trim();
+}
 
 /** The local source a stored row's provenance names, or undefined. */
 export function readLocalSource(provenance: unknown): UiLocalSource | undefined {
@@ -23,7 +36,8 @@ export function readLocalSource(provenance: unknown): UiLocalSource | undefined 
     row.kind === "external_user" &&
     (row.sourceChannel === OPENAI_HTTP_SOURCE_CHANNEL || row.sourceChannel === OPENRESPONSES_HTTP_SOURCE_CHANNEL)
   ) {
-    return { kind: "api" };
+    const name = readAppName(row.app);
+    return name ? { kind: "api", name } : { kind: "api" };
   }
   if (row.kind === "internal_system" && row.sourceChannel === FLOW_SOURCE_CHANNEL) {
     const flow = row.flow as Record<string, unknown> | undefined;
@@ -38,7 +52,8 @@ export function readLocalSource(provenance: unknown): UiLocalSource | undefined 
 export function localSourceLabel(source: UiLocalSource): string {
   switch (source.kind) {
     case "api":
-      return "An app via the API";
+      // The app's own name, as it says: shown, never trusted.
+      return source.name ? `An app via the API (${source.name})` : "An app via the API";
     case "flow":
       return source.name ? `Flow: ${source.name}` : "A flow";
   }
@@ -46,5 +61,5 @@ export function localSourceLabel(source: UiLocalSource): string {
 
 /** A stable key for the converter's cache, so a row re-converts when its source arrives. */
 export function localSourceKey(source: UiLocalSource | undefined): string {
-  return source ? `local:${source.kind}:${source.kind === "flow" ? (source.name ?? "") : ""}:` : "";
+  return source ? `local:${source.kind}:${source.name ?? ""}:` : "";
 }

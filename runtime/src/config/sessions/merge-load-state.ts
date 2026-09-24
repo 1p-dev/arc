@@ -21,7 +21,7 @@ import type { SessionEntry } from "./types.js";
  *
  * Route every lifecycle write that persists a full snapshot through here so the
  * LIVE (DB) plugin state always wins. Intentional changes (`tools_load`, TODO edits,
- * the clears, `/reset`'s new-session creation) go through the
+ * the clears, a reset's new-session creation) go through the
  * partial-update / fresh-entry paths and are unaffected — they never spread a
  * stale full snapshot over the live row.
  *

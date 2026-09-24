@@ -149,12 +149,6 @@ export const DEFAULT_COMMAND_SPECS: MattermostCommandSpec[] = [
     autoCompleteHint: "[provider]",
   },
   {
-    trigger: "oc_new",
-    originalName: "new",
-    description: "Start a new conversation session",
-    autoComplete: true,
-  },
-  {
     trigger: "oc_help",
     originalName: "help",
     description: "Show available commands",

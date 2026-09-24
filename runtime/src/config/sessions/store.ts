@@ -1859,7 +1859,7 @@ function changedPluginSessionState(
     return { tools: [], skills: [], modesChanged: false, revived: [] };
   }
   // A drop is not the only way a stale snapshot loses an intentional change.
-  // The clears (a project change dropping loadedSkills, /new dropping todos)
+  // The clears (a project change dropping loadedSkills, a new session dropping todos)
   // leave the field ABSENT, and a snapshot captured before the clear then
   // carries a value the live row no longer has -- nothing looks dropped, so
   // without this the chokepoint never ran the merge and the write resurrected

@@ -40,7 +40,7 @@ import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
-import { resolveSharedTokenHttpInputProvenance } from "./http-api-provenance.js";
+import { resolveHttpApiAppName, resolveSharedTokenHttpInputProvenance } from "./http-api-provenance.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { resolveGatewayRequestContext, resolveQualifiedModelOverride, wireHeaderReader } from "./http-utils.js";
@@ -627,6 +627,7 @@ export async function handleOpenResponsesHttpRequest(
   const inputProvenance = resolveSharedTokenHttpInputProvenance({
     sessionKey,
     surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
+    appName: resolveHttpApiAppName({ req, user }),
   });
 
   // Build prompt from input

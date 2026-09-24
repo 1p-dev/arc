@@ -190,8 +190,8 @@ async function processGroupControlCommand(params: {
 }) {
   await __testing.processMessage({
     message: createGroupMessage({
-      content: params.content ?? "/new",
-      commandContent: params.commandContent ?? "/new",
+      content: params.content ?? "/status",
+      commandContent: params.commandContent ?? "/status",
       hasAnyMention: true,
       wasExplicitlyMentioned: true,
     }),
@@ -467,14 +467,14 @@ describe("zalouser monitor group mention gating", () => {
     const callArg = await dispatchGroupMessage({
       commandAuthorized: true,
       message: {
-        content: "@Bot /new",
-        commandContent: "/new",
+        content: "@Bot /status",
+        commandContent: "/status",
         hasAnyMention: true,
         wasExplicitlyMentioned: true,
       },
     });
-    expect(callArg?.ctx?.CommandBody).toBe("/new");
-    expect(callArg?.ctx?.BodyForCommands).toBe("/new");
+    expect(callArg?.ctx?.CommandBody).toBe("/status");
+    expect(callArg?.ctx?.BodyForCommands).toBe("/status");
   });
 
   it("allows group control commands when only allowFrom is configured", async () => {
@@ -608,7 +608,7 @@ describe("zalouser monitor group mention gating", () => {
     });
     const account = createAccount();
     await __testing.processMessage({
-      message: createDmMessage({ content: "/new", commandContent: "/new" }),
+      message: createDmMessage({ content: "/status", commandContent: "/status" }),
       account: {
         ...account,
         config: {

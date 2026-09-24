@@ -56,10 +56,11 @@ export function resolveAttemptUserPrompt(params: {
  * pi reads a prompt that STARTS with `/` as its own command before any model
  * sees it: an extension command, a `/skill:<name>` whose file it inlines from
  * the skill directories it discovers (`<workspace>/.agents/skills` and
- * `~/.agents/skills` among them), or a prompt template. A remote peer's text is
- * words (`inputProvenanceAllowsCommands`, #773), so for their turn that layer is
- * off and the model reads exactly what they sent. Undefined, as before, for
- * every other turn without images.
+ * `~/.agents/skills` among them), or a prompt template. A remote peer's text and
+ * an app's text on /v1 are words (`inputProvenanceAllowsCommands`, #773 and the
+ * ruling of 2026-09-24), so for their turn that layer is off and the model reads
+ * exactly what they sent. Undefined, as before, for every other turn without
+ * images, the operator's voice call on /v1 included.
  */
 export function resolveAttemptPromptOptions(params: {
   inputProvenance: InputProvenance | undefined;

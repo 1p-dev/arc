@@ -56,6 +56,8 @@ vi.mock("@/components/chat/SubagentInline", () => ({
 import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
 import {
   FLOW_SOURCE_CHANNEL,
+  HTTP_API_APP_NAME_MAX_CHARS,
+  localSourceLabel,
   OPENAI_HTTP_SOURCE_CHANNEL,
   OPENRESPONSES_HTTP_SOURCE_CHANNEL,
   readLocalSource,
@@ -69,6 +71,11 @@ describe("the runtime's names, copied", () => {
     const author = readFileSync("../runtime/src/sessions/remote-author.ts", "utf8");
     expect(author).toContain(`export const OPENAI_HTTP_SOURCE_CHANNEL = "${OPENAI_HTTP_SOURCE_CHANNEL}";`);
     expect(author).toContain(`export const OPENRESPONSES_HTTP_SOURCE_CHANNEL = "${OPENRESPONSES_HTTP_SOURCE_CHANNEL}";`);
+  });
+
+  it("bounds an app's own name as the runtime does", () => {
+    const author = readFileSync("../runtime/src/sessions/remote-author.ts", "utf8");
+    expect(author).toContain(`export const HTTP_API_APP_NAME_MAX_CHARS = ${HTTP_API_APP_NAME_MAX_CHARS};`);
   });
 
   it("names the flow channel the way the runtime writes it", () => {
@@ -124,6 +131,61 @@ describe("an app's message on the API", () => {
     expect(screen.getByText("An app via the API")).toBeInTheDocument();
     expect(screen.queryByText("Operator Olga")).toBeNull();
     expect(document.querySelector('[data-local-source="api"]')).not.toBeNull();
+  });
+});
+
+// The name an app gives itself (X-Title, the body's user, or the User-Agent's
+// product), as the runtime stored it: shown in brackets, never trusted.
+describe("an app's own name on the API", () => {
+  it("is shown after the source when the row carries one", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "deploy finished",
+        provenance: { kind: "external_user", sourceChannel: OPENAI_HTTP_SOURCE_CHANNEL, app: { name: "Raycast" } },
+        __openclaw: { seq: 10 },
+      },
+    ]);
+    expect(mapped[0].localSource).toEqual({ kind: "api", name: "Raycast" });
+    expect(localSourceLabel({ kind: "api", name: "Raycast" })).toBe("An app via the API (Raycast)");
+
+    testState.message = {
+      role: "user",
+      content: [{ type: "text", text: "deploy finished" }],
+      createdAt: new Date("2026-09-24T10:00:00.000Z"),
+      metadata: { custom: { localSource: { kind: "api", name: "Raycast" } } },
+    };
+    render(
+      <MemoryRouter initialEntries={["/chat"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("An app via the API (Raycast)")).toBeInTheDocument();
+    expect(screen.queryByText("Operator Olga")).toBeNull();
+  });
+
+  it("is left out when the row has none, or only whitespace", () => {
+    for (const app of [undefined, { name: "   " }, { name: 7 }, "Raycast"]) {
+      expect(readLocalSource({ kind: "external_user", sourceChannel: OPENRESPONSES_HTTP_SOURCE_CHANNEL, app })).toEqual({
+        kind: "api",
+      });
+    }
+    expect(localSourceLabel({ kind: "api" })).toBe("An app via the API");
+  });
+
+  it("is bounded even if a stored row carries more", () => {
+    const source = readLocalSource({
+      kind: "external_user",
+      sourceChannel: OPENAI_HTTP_SOURCE_CHANNEL,
+      app: { name: `  ${"x".repeat(60)}  ` },
+    });
+    expect(source).toEqual({ kind: "api", name: "x".repeat(HTTP_API_APP_NAME_MAX_CHARS) });
+  });
+
+  it("never names a row that is not an app's", () => {
+    expect(
+      readLocalSource({ kind: "external_user", sourceChannel: "webchat", app: { name: "Raycast" } }),
+    ).toBeUndefined();
   });
 });
 

@@ -250,13 +250,6 @@ export class GatewayChatClient {
     return await this.client.request<SessionsPatchResult>("sessions.patch", opts);
   }
 
-  async resetSession(key: string, reason?: "new" | "reset") {
-    return await this.client.request("sessions.reset", {
-      key,
-      ...(reason ? { reason } : {}),
-    });
-  }
-
   async getStatus() {
     return await this.client.request("status");
   }

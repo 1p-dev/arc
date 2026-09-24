@@ -177,7 +177,7 @@ describe("buildTelegramMessageContext ACP configured bindings", () => {
       message: {
         chat: { id: -1001234567890, type: "supergroup", title: "OpenClaw", is_forum: true },
         message_thread_id: 42,
-        text: "/new",
+        text: "/compact",
       },
       cfg: {
         channels: {

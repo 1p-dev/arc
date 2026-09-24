@@ -517,9 +517,12 @@ describe("Discord native plugin command dispatch", () => {
     });
     runtimeModuleMocks.matchPluginCommand.mockReturnValue(null);
     const dispatchSpy = createDispatchSpy();
+    // `/acp` is the one recovery command left (there is no `/new` or `/reset`);
+    // an action is given so it dispatches rather than offering its menu.
+    interaction.options.getString.mockImplementation((name: string) => (name === "action" ? "status" : null));
     const command = await createNativeCommand(cfg, {
-      name: "new",
-      description: "Start a new session.",
+      name: "acp",
+      description: "Manage the ACP binding.",
       acceptsArgs: true,
     });
 
