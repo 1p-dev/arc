@@ -6,7 +6,13 @@ import {
   realCatalogue,
   useFixtureCatalogue,
 } from "../../test/helpers/models.js";
-import { curatedSuccessor, isCuratedModel, isDisabledModel, listSupersededModels } from "./curated-models.js";
+import {
+  curatedSuccessor,
+  isCuratedModel,
+  isCurrentRowOrDatedSnapshot,
+  isDisabledModel,
+  listSupersededModels,
+} from "./curated-models.js";
 
 // The superseded map is catalogue-owned: routing chains, config pins and chat
 // pins all repoint through curatedSuccessor, so every entry must land on a row
@@ -69,6 +75,16 @@ describe("curatedSuccessor", () => {
       expect(curatedSuccessor(model.provider, model.id)).toBeUndefined();
       expect(curatedSuccessor(model.provider, `${model.id}-20260922`)).toBeUndefined();
     }
+  });
+
+  it("counts only a date suffix when asking whether an id still names a current row", () => {
+    const flagship = fixtureModel("api-flagship");
+    expect(isCurrentRowOrDatedSnapshot(flagship.provider, flagship.id)).toBe(true);
+    expect(isCurrentRowOrDatedSnapshot(flagship.provider, `${flagship.id}-20260630`)).toBe(true);
+    expect(isCurrentRowOrDatedSnapshot(flagship.provider, `${flagship.id}-2026-06-30`)).toBe(true);
+    expect(isCurrentRowOrDatedSnapshot(flagship.provider, `${flagship.id}-mini`)).toBe(false);
+    expect(isCurrentRowOrDatedSnapshot(flagship.provider, `${fixtureSuperseded().id}-20260630`)).toBe(false);
+    expect(isCurrentRowOrDatedSnapshot("another-provider", flagship.id)).toBe(false);
   });
 
   it("is scoped to the provider and ignores unknown ids", () => {

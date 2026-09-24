@@ -53,17 +53,22 @@
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
-import { curatedRowsForProvider, curatedSuccessor, isCuratedModel, isCuratedProvider } from "./curated-models.js";
+import {
+  curatedRowsForProvider,
+  curatedSuccessor,
+  isCuratedModel,
+  isCuratedProvider,
+  isCurrentRowOrDatedSnapshot,
+} from "./curated-models.js";
 import { isRemovedModel } from "./removed-models.js";
 
 // --- Provider flagship + curated lookup ------------------------------------
 
 interface ProviderInfo {
-  curated: ReadonlySet<string>;
   flagship: string | null;
 }
 
-// The provider's current row ids and its flagship: its `recommended: true` row,
+// A curated provider's flagship: its `recommended: true` row,
 // else its first row, as recommendedModelForProvider answers. Read when a scan
 // runs, never at import, so the boot scan sees the catalogue confirmed at
 // startup and the scan after a refresh sees the refreshed one.
@@ -72,10 +77,7 @@ function providerInfo(provider: string): ProviderInfo | undefined {
     return undefined;
   }
   const rows = curatedRowsForProvider(provider);
-  return {
-    curated: new Set(rows.map((row) => row.id)),
-    flagship: (rows.find((row) => row.recommended === true) ?? rows[0])?.id ?? null,
-  };
+  return { flagship: (rows.find((row) => row.recommended === true) ?? rows[0])?.id ?? null };
 }
 
 type ReplacementDecision =
@@ -96,7 +98,11 @@ function classify(modelRef: string): ReplacementDecision {
   if (!info) {
     return { kind: "not-curated" };
   }
-  if (info.curated.has(id)) {
+  // A dated snapshot of a current row still names that row: repointing it
+  // would silently move the pin to the flagship, a different (often dearer)
+  // tier the operator never chose. Only a date suffix counts, so a sibling
+  // tier that is not a row stays stale.
+  if (isCurrentRowOrDatedSnapshot(provider, id)) {
     return { kind: "fresh" };
   }
   const successor = curatedSuccessor(provider, id);

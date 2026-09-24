@@ -650,6 +650,62 @@ describe("checkAndFixModelRouting", () => {
     });
   });
 
+  describe("dated snapshots", () => {
+    /** A current, non-default chat row on `provider`, so its flagship is a different model. */
+    const nonDefaultRow = (provider: string) =>
+      realCatalogue.where(
+        `a non-default chat row on ${provider}`,
+        (row) => row.provider === provider && row.recommended !== true && row.capabilities?.chat !== "unsupported",
+      );
+
+    it("leaves a pin on a dated snapshot of a current row alone, on anthropic and on a newly covered provider", async () => {
+      for (const provider of ["anthropic", "google"]) {
+        const row = nonDefaultRow(provider);
+        writeConfig({
+          agents: {
+            defaults: {
+              model: { primary: `${row.ref}-20260630`, fallbacks: [`${row.ref}-2026-06-30`] },
+            },
+          },
+        });
+        const before = nodeFs.readFileSync(configPath, "utf-8");
+        const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+        expect(result.edits, provider).toEqual([]);
+        expect(nodeFs.readFileSync(configPath, "utf-8"), provider).toBe(before);
+      }
+    });
+
+    it("still treats a sibling tier that is not a row as stale", async () => {
+      const row = nonDefaultRow("anthropic");
+      const sibling = `${row.id}-mini`;
+      expect(curatedRowsForProvider(row.provider).some((candidate) => candidate.id === sibling)).toBe(false);
+      writeConfig({ agents: { defaults: { model: { primary: `${row.provider}/${sibling}` } } } });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits).toEqual([
+        {
+          path: "agents.defaults.model.primary",
+          before: `${row.provider}/${sibling}`,
+          after: `${row.provider}/${flagshipOf(row.provider)}`,
+          action: "replace",
+        },
+      ]);
+    });
+
+    it("moves a dated snapshot of a superseded id to its successor", async () => {
+      const superseded = realCatalogue.superseded("google");
+      writeConfig({ agents: { defaults: { model: { primary: `${superseded.ref}-20260101` } } } });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits).toEqual([
+        {
+          path: "agents.defaults.model.primary",
+          before: `${superseded.ref}-20260101`,
+          after: superseded.successor.ref,
+          action: "replace",
+        },
+      ]);
+    });
+  });
+
   describe("remove list (withdrawn models)", () => {
     // Withdrawn ids are read off the shipped remove list by the helper, never named here.
     const withdrawnOnScanned = () => realCatalogue.removed({ provider: "openai-codex" });

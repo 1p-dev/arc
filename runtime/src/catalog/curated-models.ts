@@ -949,6 +949,26 @@ export function curatedSuccessor(provider: string, id: string): string | undefin
   return undefined;
 }
 
+/**
+ * True when `id` is one of `provider`'s current rows, or a DATED snapshot of
+ * one (`<row>-20260630`, `<row>-2026-06-30`). Only a date suffix counts, by the
+ * same rule curatedSuccessor uses, so a sibling tier (`<row>-mini`) never
+ * passes for its base row. Stricter than isCuratedModel, which widens any
+ * `<row>-` suffix onto the row for lookups; this answers "does a pin on this
+ * id still name a current model", where a sibling tier must not.
+ */
+export function isCurrentRowOrDatedSnapshot(provider: string, id: string): boolean {
+  const m = id.trim();
+  const lower = m.toLowerCase();
+  return curatedRowsForProvider(provider).some((row) => {
+    if (row.id === m) {
+      return true;
+    }
+    const rowId = row.id.toLowerCase();
+    return lower.startsWith(rowId) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(rowId.length));
+  });
+}
+
 /** Every superseded `provider/id` with its successor id, in provider order, for invariant tests and audits. */
 export function listSupersededModels(): ReadonlyArray<{ provider: string; id: string; successor: string }> {
   return currentCatalogue().providers.flatMap((entry) =>
