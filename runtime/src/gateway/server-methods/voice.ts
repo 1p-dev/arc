@@ -43,8 +43,10 @@ import {
   resolveVoiceCredentials,
   type VoiceCredentialRecord,
 } from "../../voice/credentials.js";
+import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
 import {
   armVoiceSessionPreparationLease,
+  browserVoiceSession,
   endVoiceSession,
   getVoiceSession,
   primeVoiceCall,
@@ -222,6 +224,15 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const preexistingCall = requestedSessionKey ? getVoiceSession({ sessionKey: requestedSessionKey }) : undefined;
       const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
       const availableCredentials = listVoiceCredentials(stateDir); // secret-scan-ok: metadata only
+      // Fast voice: the agent's own switch, while OpenAI is connected for
+      // voice. The whole call then runs on OpenAI Realtime, so both speech
+      // directions are OpenAI whatever the agent's usual voice is.
+      const realtime = await resolveRealtimeVoiceSession({
+        agentId: requestAgentId,
+        sessionKey: requestedSessionKey,
+        agentVoice,
+        credentials: availableCredentials,
+      });
       // Helper: use request value, fall back to agent config, then undefined.
       const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
         requestVal || configVal || undefined;
@@ -232,19 +243,18 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const requestSttProvider = readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined;
       const requestTtsProvider = readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined;
       const inferredProvider = inferConfiguredVoiceProvider(agentVoice, availableCredentials);
-      const resolvedTtsProvider = (
-        requestTtsProvider ||
-        agentVoice?.ttsProvider ||
-        inferredProvider ||
-        ""
-      ).toLowerCase();
-      const resolvedSttProvider = (
-        requestSttProvider ||
-        agentVoice?.sttProvider ||
-        resolvedTtsProvider ||
-        inferredProvider ||
-        ""
-      ).toLowerCase();
+      const resolvedTtsProvider = realtime
+        ? "openai"
+        : (requestTtsProvider || agentVoice?.ttsProvider || inferredProvider || "").toLowerCase();
+      const resolvedSttProvider = realtime
+        ? "openai"
+        : (
+            requestSttProvider ||
+            agentVoice?.sttProvider ||
+            resolvedTtsProvider ||
+            inferredProvider ||
+            ""
+          ).toLowerCase();
       const storedSttProvider = (agentVoice?.sttProvider || "").toLowerCase();
       const storedTtsProvider = (agentVoice?.ttsProvider || "").toLowerCase();
       const sttProviderMatchesStored = !storedSttProvider || storedSttProvider === resolvedSttProvider;
@@ -269,8 +279,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
         stateDir,
         sttProvider: resolvedSttProvider,
         ttsProvider: resolvedTtsProvider,
-        sttCredentialId: requestedSttCredentialId,
-        ttsCredentialId: requestedTtsCredentialId,
+        // A fast-voice call uses the OpenAI voice key, whatever the request named.
+        sttCredentialId: realtime ? undefined : requestedSttCredentialId,
+        ttsCredentialId: realtime ? undefined : requestedTtsCredentialId,
       });
 
       const supportsPreparationAck = Boolean(
@@ -284,26 +295,36 @@ export const voiceHandlers: GatewayRequestHandlers = {
         sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
         transport: readVoiceParam(params, "transport") as string | undefined,
         sttProvider: resolvedSttProvider,
-        sttModel: withDefault(
-          readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
-          (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
-            defaultVoiceModel(resolvedSttProvider, "stt"),
-        ),
+        // A fast-voice call ignores the request's and the agent's speech
+        // models: they may name the agent's usual provider, not OpenAI.
+        sttModel: realtime
+          ? defaultVoiceModel("openai", "stt")
+          : withDefault(
+              readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+              (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
+                defaultVoiceModel(resolvedSttProvider, "stt"),
+            ),
         sttLanguage: withDefault(
           readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
           agentVoice?.sttLanguage,
         ),
         sttCredentialId: runtime.sttCredentialId,
         ttsProvider: resolvedTtsProvider,
-        ttsModel: withDefault(
-          readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
-          (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
-            defaultVoiceModel(resolvedTtsProvider, "tts"),
-        ),
-        ttsVoiceId: withDefault(
-          readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
-          ttsProviderMatchesStored ? agentVoice?.ttsVoiceId : undefined,
-        ),
+        ttsModel: realtime
+          ? defaultVoiceModel("openai", "tts")
+          : withDefault(
+              readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+              (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
+                defaultVoiceModel(resolvedTtsProvider, "tts"),
+            ),
+        // A fast-voice call's own cues ("connecting", "go ahead") speak in
+        // the Realtime voice, so the call sounds like one voice throughout.
+        ttsVoiceId: realtime
+          ? realtime.voice
+          : withDefault(
+              readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
+              ttsProviderMatchesStored ? agentVoice?.ttsVoiceId : undefined,
+            ),
         ttsInstructions: withDefault(
           readVoiceParam(params, "ttsInstructions", "tts_instructions") as string | undefined,
           ttsProviderMatchesStored ? agentVoice?.ttsInstructions : undefined,
@@ -316,12 +337,22 @@ export const voiceHandlers: GatewayRequestHandlers = {
           return ttsProviderMatchesStored ? (agentVoice?.ttsSpeed ?? undefined) : undefined;
         })(),
         ttsCredentialId: runtime.ttsCredentialId,
+        ...(realtime
+          ? {
+              realtimeMode: true,
+              realtimeModel: realtime.model,
+              realtimeVoice: realtime.voice,
+              realtimeInstructions: realtime.instructions,
+            }
+          : {}),
         metadata:
           params?.metadata && typeof params.metadata === "object" && !Array.isArray(params.metadata)
             ? (params.metadata as Record<string, unknown>)
             : undefined,
       });
-      logVoice.info(`voice.session.start ${session.sessionKey} agent=${session.agentId}`);
+      logVoice.info(
+        `voice.session.start ${session.sessionKey} agent=${session.agentId}${session.realtimeMode ? ` realtime=${session.realtimeModel}` : ""}`,
+      );
 
       // New UI clients defer the prime until their pending chat-model settings
       // have been applied to this newly-created session. Compatibility callers
@@ -359,7 +390,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
       }
 
       respond(true, {
-        session,
+        session: browserVoiceSession(session),
         sessionKey: session.sessionKey,
         callId: session.callId,
         instanceId: session.instanceId,

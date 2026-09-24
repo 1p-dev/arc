@@ -44,11 +44,14 @@ class SessionDescriptor(BaseModel):
     # Local TTS connection cues do not create agent turns or appear in the
     # transcript; this flag remains available for resumed-call behaviour.
     resumed: bool = False
-    # When True, skip the STT→LLM→TTS pipeline and route everything through
-    # OpenAI's Realtime API for ChatGPT-voice-style latency (~250ms).
+    # Fast voice: when True, skip the STT→LLM→TTS pipeline and run the call
+    # on OpenAI's Realtime API. The gateway decides it from the agent's own
+    # setting and sends it with the session it prepared, with the model, the
+    # voice and the session's instructions (#821).
     realtime_mode: bool = False
     realtime_model: str | None = None
     realtime_voice: str | None = None
+    realtime_instructions: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any] | None, config: AppConfig) -> "SessionDescriptor":
@@ -170,6 +173,11 @@ class SessionDescriptor(BaseModel):
                 if _pick(data, "realtime_voice", "realtimeVoice")
                 else None
             ),
+            realtime_instructions=(
+                str(_pick(data, "realtime_instructions", "realtimeInstructions")).strip()
+                if _pick(data, "realtime_instructions", "realtimeInstructions")
+                else None
+            ),
         )
 
     def public_dict(self) -> dict[str, Any]:
@@ -178,5 +186,7 @@ class SessionDescriptor(BaseModel):
             exclude={
                 "stt_api_key",
                 "tts_api_key",
+                # Carries the operator's notes; the gateway keeps it off the browser too.
+                "realtime_instructions",
             },
         )

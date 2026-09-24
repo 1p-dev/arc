@@ -53,6 +53,7 @@ vi.mock("../sessions/surface-presence.js", () => ({
 }));
 
 import {
+  browserVoiceSession,
   buildVoiceCallStartedEntry,
   buildVoiceSessionKey,
   callNounForTransport,
@@ -149,6 +150,44 @@ describe("voice session registration", () => {
       expect(again.ttsSpeed).toBe(1.25);
     } finally {
       endVoiceSession({ sessionKey });
+    }
+  });
+
+  it("keeps the gateway's fast-voice decision when the voice-bot's own start reconnects (#821)", () => {
+    const callId = uniqueCallId("realtime");
+    const sessionKey = `agent:main:voice:${callId}`;
+    const prepared = startVoiceSession({
+      sessionKey,
+      callId,
+      sttProvider: "openai",
+      ttsProvider: "openai",
+      realtimeMode: true,
+      realtimeModel: "gpt-realtime",
+      realtimeVoice: "marin",
+      realtimeInstructions: "You are Ada.",
+    });
+    try {
+      // The voice-bot's control.start carries none of the realtime fields.
+      const again = startVoiceSession({ sessionKey, callId, sttProvider: "openai", ttsProvider: "openai" });
+      expect(again).toMatchObject({
+        realtimeMode: true,
+        realtimeModel: "gpt-realtime",
+        realtimeVoice: "marin",
+        realtimeInstructions: "You are Ada.",
+      });
+      // The browser never sees the instructions, which carry the operator's notes.
+      expect(browserVoiceSession(again)).not.toHaveProperty("realtimeInstructions");
+      expect(browserVoiceSession(again)).toMatchObject({ realtimeMode: true, realtimeVoice: "marin" });
+      expect(prepared.instanceId).toBe(again.instanceId);
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
+    // An ordinary call carries no realtime fields at all.
+    const plain = startVoiceSession({ sessionKey: `agent:main:voice:${uniqueCallId("plain")}` });
+    try {
+      expect(plain).not.toHaveProperty("realtimeMode");
+    } finally {
+      endVoiceSession({ sessionKey: plain.sessionKey });
     }
   });
 

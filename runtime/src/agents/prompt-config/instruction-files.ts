@@ -158,6 +158,44 @@ export async function buildPersistentInstructionsSection(params: {
   // Resolve every scope first, then read them in one concurrent batch. The
   // three reads are independent, so serialising them would add two avoidable
   // round-trips to the hot prompt-build path.
+  const specs = resolveInstructionScopeSpecs(params);
+  const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
+  const rendered = specs.map((spec, index) => renderScope(spec, contents[index] ?? { exists: false, content: null }));
+
+  return {
+    // Same rule between files as the bootstrap and force-loaded blocks use, so
+    // an agent reads one boundary convention across the whole prompt.
+    text: joinPromptFileBlocks(rendered.map((entry) => entry.block)),
+    scopes: rendered.map((entry) => entry.render),
+  };
+}
+
+/**
+ * The instruction scopes that hold something, with their text, for a surface
+ * that is not this prompt: a fast-voice call's OpenAI Realtime session carries
+ * the same standing instructions without the file paths and write guidance,
+ * which only an agent with file tools can use.
+ */
+export async function readPresentInstructionScopes(params: {
+  sessionKey: string;
+  workspaceDir: string;
+  includeAgentScope: boolean;
+}): Promise<Array<{ fileName: string; heading: string; content: string }>> {
+  const specs = resolveInstructionScopeSpecs(params);
+  const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
+  return specs.flatMap((spec, index) => {
+    const content = contents[index]?.content;
+    return content
+      ? [{ fileName: spec.fileName, heading: spec.heading, content: truncateForPrompt(spec.fileName, content).content }]
+      : [];
+  });
+}
+
+function resolveInstructionScopeSpecs(params: {
+  sessionKey: string;
+  workspaceDir: string;
+  includeAgentScope: boolean;
+}): InstructionScopeRender[] {
   const specs: InstructionScopeRender[] = [];
 
   try {
@@ -203,13 +241,5 @@ export async function buildPersistentInstructionsSection(params: {
     });
   }
 
-  const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
-  const rendered = specs.map((spec, index) => renderScope(spec, contents[index] ?? { exists: false, content: null }));
-
-  return {
-    // Same rule between files as the bootstrap and force-loaded blocks use, so
-    // an agent reads one boundary convention across the whole prompt.
-    text: joinPromptFileBlocks(rendered.map((entry) => entry.block)),
-    scopes: rendered.map((entry) => entry.render),
-  };
+  return specs;
 }

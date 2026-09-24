@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
-import { isNarrationModelAlias, VOICE_SPEECH_MODELS } from "../canon/voice-speech-models.js";
+import { isNarrationModelAlias, OPENAI_REALTIME_VOICES, VOICE_SPEECH_MODELS } from "../canon/voice-speech-models.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
@@ -48,18 +48,7 @@ const PROVIDER_DEFAULTS: Record<"elevenlabs" | "openai", VoiceProviderDefaults> 
   },
 } as const;
 
-const OPENAI_VOICE_IDS = new Set([
-  "alloy",
-  "ash",
-  "ballad",
-  "coral",
-  "echo",
-  "sage",
-  "shimmer",
-  "verse",
-  "marin",
-  "cedar",
-]);
+const OPENAI_VOICE_IDS: ReadonlySet<string> = new Set(OPENAI_REALTIME_VOICES);
 
 const NativeVaultRefSchema = {
   type: "object",
