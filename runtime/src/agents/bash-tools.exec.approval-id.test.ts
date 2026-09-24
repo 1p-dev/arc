@@ -589,6 +589,69 @@ describe("exec approvals", () => {
   });
 
   /**
+   * #792. The card decides whether to offer Always allow from the request's
+   * `alwaysAllowPersists`, and the host is the one that knows. On mai the
+   * command carried `$(uptime -s)`, stored nothing, and was offered the button
+   * (and asked again) four times.
+   */
+  async function raiseAllowlistApproval(command: string, decision: "allow-once" | "allow-always") {
+    const requests: Array<Record<string, unknown>> = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+      if (method === "exec.approval.request") {
+        requests.push(params as Record<string, unknown>);
+        return acceptedApprovalResponse(params);
+      }
+      if (method === "exec.approval.waitDecision") {
+        return { decision };
+      }
+      return { ok: true };
+    });
+    const tool = createExecTool({
+      attended: true,
+      host: "gateway",
+      ask: "on-miss",
+      security: "allowlist",
+      approvalRunningNoticeMs: 0,
+      sessionKey: "agent:main:main",
+    });
+    const result = await tool.execute("call-allow-always", { command, workdir: process.cwd() });
+    expect(result.details.status).toBe("approval-pending");
+    await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 5_000, interval: 20 }).toBe(1);
+    const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as
+      | { input?: { text?: string; data?: Record<string, unknown> } }
+      | undefined;
+    return { request: requests[0] ?? {}, followup: delivered?.input ?? {} };
+  }
+
+  async function readAllowlistPatterns() {
+    const approvalsPath = path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json");
+    const raw = await fs.readFile(approvalsPath, "utf8").catch(() => "{}");
+    const file = JSON.parse(raw) as { agents?: Record<string, { allowlist?: Array<{ pattern: string }> }> };
+    return Object.values(file.agents ?? {}).flatMap((agent) => (agent.allowlist ?? []).map((entry) => entry.pattern));
+  }
+
+  it.skipIf(process.platform === "win32")(
+    "does not offer Always allow for a command it cannot keep, and stores nothing when it is chosen anyway",
+    async () => {
+      const { request } = await raiseAllowlistApproval('echo "BOOT: $(true)"; echo done', "allow-always");
+
+      expect(request.alwaysAllowPersists).toBe(false);
+      expect(await readAllowlistPatterns()).toEqual([]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "offers Always allow for a chain it can keep, and keeps every part of it",
+    async () => {
+      const { request } = await raiseAllowlistApproval("ls -d / && echo done", "allow-always");
+
+      expect(request.alwaysAllowPersists).toBe(true);
+      const kept = (await readAllowlistPatterns()).map((pattern) => path.basename(pattern)).toSorted();
+      expect(kept).toEqual(["echo", "ls"]);
+    },
+  );
+
+  /**
    * Finding 2 of the 0.3.206 integration probe. The card an operator came back
    * to read `Command not run` with its buttons gone -- byte-identical to a deny
    * they had made themselves -- because the runtime stamped a timeout as

@@ -9,6 +9,7 @@ import {
 } from "./exec-approvals-test-helpers.js";
 import {
   evaluateShellAllowlist,
+  planAllowAlways,
   requiresExecApproval,
   resolveAllowAlwaysPatterns,
   resolveSafeBins,
@@ -658,4 +659,123 @@ $0 \\"$1\\"" touch ${marker}`,
       persistedPattern: benign,
     });
   });
+});
+
+/**
+ * #792. On mai the operator answered four cards with Always allow and the same
+ * command asked again each time: it carried `$(uptime -s)`, which the allowlist
+ * cannot read, so there was nothing to store, and the card promised otherwise.
+ * `planAllowAlways` is the one answer to "what would Always allow keep, and
+ * would the identical command then run without asking", which both the card's
+ * offer and the write read.
+ */
+describe("planAllowAlways", () => {
+  function makeExecutable(dir: string, name: string): string {
+    const exe = path.join(dir, name);
+    fs.writeFileSync(exe, "");
+    fs.chmodSync(exe, 0o755);
+    return exe;
+  }
+
+  function plan(command: string, dir: string, overrides: Partial<Parameters<typeof planAllowAlways>[0]> = {}) {
+    return planAllowAlways({
+      command,
+      security: "allowlist",
+      ask: "on-miss",
+      allowlist: [],
+      safeBins: new Set(),
+      cwd: dir,
+      env: makePathEnv(dir),
+      platform: process.platform,
+      ...overrides,
+    });
+  }
+
+  it.skipIf(process.platform === "win32")(
+    "keeps nothing for a command substitution, and says the command still asks",
+    () => {
+      const dir = makeTempDir();
+      makeExecutable(dir, "echo");
+      makeExecutable(dir, "uptime");
+      makeExecutable(dir, "ps");
+      makeExecutable(dir, "head");
+
+      const result = plan('echo "BOOT: $(uptime -s)"; ps -eo pid | head -5', dir);
+
+      expect(result).toEqual({ keep: [], interpreters: [], shortfall: "unreadable" });
+    },
+  );
+
+  it.skipIf(process.platform === "win32")("keeps every part of a chain, not only the first", () => {
+    const dir = makeTempDir();
+    const git = makeExecutable(dir, "git");
+    const ls = makeExecutable(dir, "ls");
+
+    const result = plan("git status && ls -la", dir);
+
+    expect(new Set(result.keep)).toEqual(new Set([git, ls]));
+    expect(result.shortfall).toBeUndefined();
+    // And the promise holds: with what it keeps, the same chain needs no card.
+    const again = evaluateShellAllowlist({
+      command: "git status && ls -la",
+      allowlist: result.keep.map((pattern) => ({ pattern })),
+      safeBins: new Set(),
+      cwd: dir,
+      env: makePathEnv(dir),
+      platform: process.platform,
+    });
+    expect(again.allowlistSatisfied).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps the programs of a chain whose builtin no rule can name, and says it still asks",
+    () => {
+      const dir = makeTempDir();
+      const git = makeExecutable(dir, "git");
+
+      const result = plan("cd /tmp && git status", dir);
+
+      expect(result.keep).toEqual([git]);
+      expect(result.shortfall).toBe("unnamed-part");
+    },
+  );
+
+  it.skipIf(process.platform === "win32")("keeps no standing entry for an interpreter", () => {
+    const dir = makeTempDir();
+    const python = makeExecutable(dir, "python3");
+
+    const result = plan("python3 script.py", dir);
+
+    expect(result).toEqual({ keep: [], interpreters: [python], shortfall: "interpreter" });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "has nothing to keep outside allowlist security, or when every command asks",
+    () => {
+      const dir = makeTempDir();
+      makeExecutable(dir, "git");
+
+      expect(plan("git status", dir, { security: "full" }).shortfall).toBe("policy");
+      expect(plan("git status", dir, { ask: "always" }).shortfall).toBe("ask-always");
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps nothing for inline code, and names every other gate as still asking",
+    () => {
+      const dir = makeTempDir();
+      const git = makeExecutable(dir, "git");
+
+      expect(plan("git status", dir, { gate: "inline-eval" })).toEqual({
+        keep: [],
+        interpreters: [],
+        shortfall: "gate",
+      });
+      expect(plan("git status", dir, { gate: "heredoc" })).toEqual({
+        keep: [git],
+        interpreters: [],
+        shortfall: "gate",
+      });
+    },
+  );
 });

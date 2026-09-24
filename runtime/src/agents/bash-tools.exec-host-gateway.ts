@@ -8,16 +8,12 @@ import {
   type ExecSecurity,
   buildEnforcedShellCommand,
   evaluateShellAllowlist,
+  planAllowAlways,
   recordAllowlistUse,
   resolveApprovalAuditCandidatePath,
   requiresExecApproval,
-  resolveAllowAlwaysPatterns,
 } from "../infra/exec-approvals.js";
-import {
-  describeInterpreterInlineEval,
-  detectInterpreterInlineEvalArgv,
-  splitAllowAlwaysPatterns,
-} from "../infra/exec-inline-eval.js";
+import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { detectProcessInspection } from "../infra/exec-process-inspection-detect.js";
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
@@ -787,6 +783,29 @@ export async function processGatewayAllowlist(
   }
 
   if (requiresAsk) {
+    // Worked out once, when the card is raised (#792): whether the card offers
+    // Always allow, what the answer writes, and what the agent is told it got
+    // all read this, so the button can no longer promise a standing answer the
+    // write then declines to keep.
+    const allowAlwaysPlan = planAllowAlways({
+      command: params.command,
+      security: hostSecurity,
+      ask: hostAsk,
+      gate: requiresInlineEvalApproval
+        ? "inline-eval"
+        : requiresHeredocApproval
+          ? "heredoc"
+          : obfuscation.detected
+            ? "obfuscation"
+            : undefined,
+      allowlist: approvals.allowlist,
+      safeBins: params.safeBins,
+      safeBinProfiles: params.safeBinProfiles,
+      cwd: params.workdir,
+      env: params.env,
+      platform,
+      trustedSafeBinDirs: params.trustedSafeBinDirs,
+    });
     const requestArgs = buildDefaultExecApprovalRequestArgs({
       warnings: params.warnings,
       approvalRunningNoticeMs: params.approvalRunningNoticeMs,
@@ -808,6 +827,7 @@ export async function processGatewayAllowlist(
           sessionKey: params.sessionKey,
         }),
         resolvedPath: resolveApprovalAuditCandidatePath(allowlistEval.segments[0]?.resolution ?? null, params.workdir),
+        alwaysAllowPersists: allowAlwaysPlan.shortfall === undefined,
         ...buildExecApprovalTurnSourceContext(params),
       });
     const {
@@ -871,24 +891,22 @@ export async function processGatewayAllowlist(
         approvedByAsk = true;
       } else if (decision === "allow-always") {
         approvedByAsk = true;
-        if (hostSecurity === "allowlist" && !requiresInlineEvalApproval) {
-          const { persist, interpreters } = splitAllowAlwaysPatterns(
-            resolveAllowAlwaysPatterns({
-              segments: allowlistEval.segments,
-              cwd: params.workdir,
-              env: params.env,
-              platform: process.platform,
-            }),
+        // Every part of the command, from the complete parse: the verdict's
+        // segments stop at the first unsatisfied part of a chain (#792).
+        for (const pattern of allowAlwaysPlan.keep) {
+          addAllowlistEntry(approvals.file, params.agentId, pattern);
+        }
+        if (allowAlwaysPlan.interpreters.length > 0) {
+          const interpreters = allowAlwaysPlan.interpreters.join(", ");
+          logInfo(`exec: allow-always ran once, no standing entry for ${interpreters} (gateway)`);
+          params.warnings.push(
+            `${interpreters} runs whatever code it is given, so this approval covers this run alone.`,
           );
-          for (const pattern of persist) {
-            addAllowlistEntry(approvals.file, params.agentId, pattern);
-          }
-          if (interpreters.length > 0) {
-            logInfo(`exec: allow-always ran once, no standing entry for ${interpreters.join(", ")} (gateway)`);
-            params.warnings.push(
-              `${interpreters.join(", ")} runs whatever code it is given, so this approval covers this run alone.`,
-            );
-          }
+        }
+        if (allowAlwaysPlan.shortfall) {
+          logInfo(
+            `exec: allow-always kept no standing answer for this command (${allowAlwaysPlan.shortfall}, gateway)`,
+          );
         }
       }
 
