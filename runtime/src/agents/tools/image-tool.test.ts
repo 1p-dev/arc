@@ -6,6 +6,7 @@ import { realCatalogue } from "../../../test/helpers/models.js";
 import { CURATED, curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
+import { defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
 import type {
   ImageDescriptionRequest,
@@ -311,9 +312,18 @@ function createMinimaxImageConfig(): EasyConfig {
 }
 
 // Expected refs derive from the curated catalogue — never pin model ids in
-// tests; the catalogue is the only source of model truth.
+// tests; the catalogue is the only source of model truth. One per provider, in
+// catalogue order: the provider's image-description model, else its first
+// image row.
 function curatedImageChainFor(providers: string[]): string[] {
-  return curatedMediaFallbackChain("image").filter((ref) => providers.includes(ref.slice(0, ref.indexOf("/"))));
+  return curatedMediaFallbackChain("image").flatMap((ref) => {
+    const provider = ref.slice(0, ref.indexOf("/"));
+    if (!providers.includes(provider)) {
+      return [];
+    }
+    const described = defaultImageModelFor(provider);
+    return [described ? `${provider}/${described}` : ref];
+  });
 }
 
 function createDefaultImageFallbackExpectation(primary: string, authedProviders: string[]) {
@@ -531,6 +541,17 @@ describe("image tool implicit imageModel config", () => {
     imageProviderHarness.reset();
     __testing.setProviderDepsForTest();
     await removeCanonicalAuthProfiles();
+  });
+
+  it("leads a provider with its image-description model, the one Image Models marks as the default", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      vi.stubEnv("OPENAI_API_KEY", "openai-test");
+      const marked = realCatalogue.where("openai's image-description default", (row) =>
+        Boolean(row.provider === "openai" && row.defaultFor?.includes("image-description")),
+      );
+      const config = resolveImageModelConfigForTool({ cfg: {}, agentDir });
+      expect(config?.primary).toBe(marked.ref);
+    });
   });
 
   it("stays disabled without auth when no pairing is possible", async () => {

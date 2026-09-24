@@ -57,7 +57,7 @@ The per-modality model knobs are NOT routing and DO still live in config (they
 pick a helper model when the chosen chat model lacks that input type):
 
 ```
-agents.defaults.imageModel.primary / .fallbacks            -- when the chat model lacks image input
+agents.defaults.imageModel.primary / .fallbacks            -- when the chat model lacks image input; set, it goes before the chat provider's own describer (Admin > Image Models)
 agents.defaults.imageGenerationModel.primary / .fallbacks
 agents.defaults.pdfModel.primary / .fallbacks              -- defaults to imageModel, then session model
 ```
