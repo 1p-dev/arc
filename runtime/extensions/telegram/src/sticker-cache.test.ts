@@ -12,7 +12,8 @@ vi.mock("easy/plugin-sdk/agent-runtime", () => ({
 
 vi.mock("easy/plugin-sdk/media-runtime", () => ({
   AUTO_IMAGE_KEY_PROVIDERS: ["openai"],
-  DEFAULT_IMAGE_MODELS: { openai: "gpt-4.1-mini" },
+  // The image-description default is read when asked; none in these cases.
+  defaultImageModelFor: vi.fn(() => undefined),
   resolveAutoImageModel: vi.fn(async () => null),
 }));
 

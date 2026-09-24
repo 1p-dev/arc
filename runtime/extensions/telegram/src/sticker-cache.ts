@@ -5,7 +5,7 @@ import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "easy/
 import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { loadJsonFile, saveJsonFile } from "easy/plugin-sdk/json-store";
-import { AUTO_IMAGE_KEY_PROVIDERS, DEFAULT_IMAGE_MODELS } from "easy/plugin-sdk/media-runtime";
+import { AUTO_IMAGE_KEY_PROVIDERS, defaultImageModelFor } from "easy/plugin-sdk/media-runtime";
 import { resolveAutoImageModel } from "easy/plugin-sdk/media-runtime";
 import { describeImageFileWithModel } from "easy/plugin-sdk/media-understanding-runtime";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
@@ -183,7 +183,7 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
     if (entries.length === 0) {
       return undefined;
     }
-    const defaultId = DEFAULT_IMAGE_MODELS[provider];
+    const defaultId = defaultImageModelFor(provider);
     const preferred = entries.find((entry) => entry.id === defaultId);
     return preferred ?? entries[0];
   };

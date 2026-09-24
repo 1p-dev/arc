@@ -22,7 +22,7 @@ import {
   AUTO_AUDIO_KEY_PROVIDERS,
   AUTO_IMAGE_KEY_PROVIDERS,
   AUTO_VIDEO_KEY_PROVIDERS,
-  resolveDefaultImageModel,
+  defaultImageModelFor,
 } from "./defaults.js";
 import { isMediaUnderstandingSkipError } from "./errors.js";
 import { fileExists } from "./fs.js";
@@ -354,7 +354,7 @@ async function resolveKeyEntry(params: {
       }
     }
     for (const providerId of AUTO_IMAGE_KEY_PROVIDERS) {
-      const model = resolveDefaultImageModel(providerId);
+      const model = defaultImageModelFor(providerId);
       const entry = await checkProvider(providerId, model);
       if (entry) {
         return entry;
@@ -473,7 +473,7 @@ export async function resolveAutoImageModel(params: {
     if (!provider) {
       return null;
     }
-    const model = entry.model ?? resolveDefaultImageModel(provider);
+    const model = entry.model ?? defaultImageModelFor(provider);
     if (!model) {
       return null;
     }

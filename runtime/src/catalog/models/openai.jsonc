@@ -97,6 +97,9 @@
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      // The API's image-description model: the cheapest current tier that takes images. A short description needs
+      // no flagship. It replaces a hardcoded id the catalogue no longer carried.
+      "defaultFor": ["image-description"],
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],

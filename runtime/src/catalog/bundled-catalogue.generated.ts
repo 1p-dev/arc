@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 126,
+  "revision": 127,
   "news": null,
   "newsHistory": [
     {
@@ -31,8 +31,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "6f48ce69296eaf276f4dec39864fdfe6e3804e3d0213680264c964ec8a810ab1",
-      "url": "openai.6f48ce69296eaf27.json"
+      "sha256": "f4d6ad5685477d745f6262b50c275d622aae8505d8173c8d319ff18636b5e38b",
+      "url": "openai.f4d6ad5685477d74.json"
     },
     {
       "id": "openai-codex",
@@ -56,13 +56,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "zai",
-      "sha256": "354d44307e8ecd8cec3152bc83dcf2bf45fb442761833b0ad61e9d540d7db295",
-      "url": "zai.354d44307e8ecd8c.json"
+      "sha256": "585c869dd7c068452fab8525da8bcfa9320ccaa36d74361a54dcd363c46d93d6",
+      "url": "zai.585c869dd7c06845.json"
     },
     {
       "id": "moonshot",
-      "sha256": "e44a39374a9d5b07476372ac13938902a651d1f59c0129f5c1068845a9a1151d",
-      "url": "moonshot.e44a39374a9d5b07.json"
+      "sha256": "844b0b89df5cd288a3da7f31b1585c5e56fbd19c111084f80deb9fce78d8974a",
+      "url": "moonshot.844b0b89df5cd288.json"
     },
     {
       "id": "kimi",
@@ -594,6 +594,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "defaultFor": [
+        "image-description"
+      ],
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -2058,6 +2061,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "defaultFor": [
+        "image-description"
+      ],
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -2156,6 +2162,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2.7-code",
       "name": "Kimi K2.7 Code",
+      "defaultFor": [
+        "image-description"
+      ],
       "api": "openai-completions",
       "reasoning": true,
       "input": [

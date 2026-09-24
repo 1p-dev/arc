@@ -45,6 +45,10 @@
     {
       "id": "kimi-k2.7-code",
       "name": "Kimi K2.7 Code",
+      // Moonshot's image-description model: the cheapest current row that takes images. K3 always thinks at its
+      // highest effort, which a short description does not need. It replaces a hardcoded id the catalogue no
+      // longer carried.
+      "defaultFor": ["image-description"],
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

@@ -1,4 +1,4 @@
-import { curatedDefaultFor, recommendedModelForProvider } from "../catalog/curated-models.js";
+import { curatedDefaultFor, curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { MediaUnderstandingCapability } from "./types.js";
 
 const MB = 1024 * 1024;
@@ -50,26 +50,21 @@ export const AUTO_IMAGE_KEY_PROVIDERS = [
   "moonshot",
 ] as const;
 export const AUTO_VIDEO_KEY_PROVIDERS = ["google", "moonshot"] as const;
-export const DEFAULT_IMAGE_MODELS: Record<string, string> = {
-  openai: "gpt-5-mini",
-  // The curated flagships, so a catalogue promotion moves image description with it.
-  anthropic: recommendedModelForProvider("anthropic") ?? "claude-opus-5-5",
-  google: recommendedModelForProvider("google") ?? "gemini-3.8-flash",
-  zai: "glm-4.6v",
-  // Cheapest current curated Kimi vision tier (K3 always thinks at max effort
-  // -- wasteful for a short description task).
-  moonshot: "kimi-k2.6",
-};
-
 /**
- * The model that describes images for `provider` when the operator has named
- * none: the catalogue row marked `defaultFor: ["image-description"]`, read
- * when asked, else the table above. MiniMax's comes only from the catalogue.
+ * The model that describes an image for `provider`, read from the catalogue in
+ * hand when it is needed: the row the provider's file marks as its
+ * `image-description` default, else its recommended row when that takes
+ * images, so a catalogue promotion moves image description with it. Undefined
+ * for a provider the catalogue does not curate; its config names its own.
  */
-export function resolveDefaultImageModel(provider: string): string | undefined {
-  return curatedDefaultFor(provider, "image-description") ?? DEFAULT_IMAGE_MODELS[provider];
+export function defaultImageModelFor(provider: string): string | undefined {
+  const marked = curatedDefaultFor(provider, "image-description");
+  if (marked) {
+    return marked;
+  }
+  const recommended = curatedRowsForProvider(provider).find((row) => row.recommended === true);
+  return recommended?.input.includes("image") ? recommended.id : undefined;
 }
-
 export const CLI_OUTPUT_MAX_BUFFER = 5 * MB;
 export const DEFAULT_MEDIA_CONCURRENCY = 2;
 

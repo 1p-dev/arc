@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
-import { recommendedModelForProvider } from "../catalog/curated-models.js";
+import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import {
   AUTO_AUDIO_KEY_PROVIDERS,
   AUTO_IMAGE_KEY_PROVIDERS,
   AUTO_VIDEO_KEY_PROVIDERS,
   DEFAULT_AUDIO_MODELS,
-  DEFAULT_IMAGE_MODELS,
-  resolveDefaultImageModel,
+  defaultImageModelFor,
 } from "./defaults.js";
 
 describe("DEFAULT_AUDIO_MODELS", () => {
@@ -34,40 +32,45 @@ describe("AUTO_IMAGE_KEY_PROVIDERS", () => {
   });
 });
 
-describe("DEFAULT_IMAGE_MODELS", () => {
-  it("uses current Anthropic and Google multimodal defaults", () => {
-    expect(DEFAULT_IMAGE_MODELS.anthropic).toBe(recommendedModelForProvider("anthropic"));
-    expect(DEFAULT_IMAGE_MODELS.google).toBe(recommendedModelForProvider("google"));
+describe("defaultImageModelFor, on the real catalogue", () => {
+  it("answers the row a provider marks as its image-description default", () => {
+    const marked = realCatalogue.where(
+      "a row marked as its provider's image-description default",
+      (row) => row.defaultFor?.includes("image-description") === true,
+    );
+    expect(defaultImageModelFor(marked.provider)).toBe(marked.id);
+  });
+
+  it("falls back to a provider's recommended row when that takes images", () => {
+    const recommended = realCatalogue.where(
+      "a recommended row that takes images, on a provider with no image-description default",
+      (row) =>
+        row.recommended === true &&
+        row.input.includes("image") &&
+        !realCatalogue
+          .all()
+          .some((other) => other.provider === row.provider && other.row.defaultFor?.includes("image-description")),
+    );
+    expect(defaultImageModelFor(recommended.provider)).toBe(recommended.id);
+  });
+
+  it("names no model for a provider the catalogue does not curate", () => {
+    expect(defaultImageModelFor("not-a-curated-provider")).toBeUndefined();
   });
 });
 
-describe("resolveDefaultImageModel", () => {
-  function imageDefaultOf(provider: string) {
-    return realCatalogue.where(`${provider}'s image-description default`, (row) =>
-      Boolean(row.provider === provider && row.defaultFor?.includes("image-description")),
-    );
-  }
+describe("defaultImageModelFor, on the fixture", () => {
+  useFixtureCatalogue();
 
-  it("takes MiniMax's image model from the catalogue on both surfaces", () => {
-    for (const provider of ["minimax", "minimax-portal"]) {
-      const row = imageDefaultOf(provider);
-      expect(row.row.input, provider).toContain("image");
-      expect(resolveDefaultImageModel(provider)).toBe(row.id);
-      expect(DEFAULT_IMAGE_MODELS[provider], provider).toBeUndefined();
-    }
+  it("prefers the marked row over the recommended one", () => {
+    const describer = fixtureModel("l2-describer");
+    expect(fixtureModel("l2-flagship").row.recommended).toBe(true);
+    expect(defaultImageModelFor(describer.provider)).toBe(describer.id);
   });
 
-  it("reads the catalogue in hand when asked, not a copy taken at import", () => {
-    const restore = installFixtureCatalogue();
-    try {
-      expect(resolveDefaultImageModel("minimax")).toBeUndefined();
-    } finally {
-      restore();
-    }
-    expect(resolveDefaultImageModel("minimax")).toBe(imageDefaultOf("minimax").id);
-  });
-
-  it("falls back to the table for a provider whose rows name no image default", () => {
-    expect(resolveDefaultImageModel("zai")).toBe(DEFAULT_IMAGE_MODELS.zai);
+  it("reads the catalogue in hand, not one captured at import", () => {
+    // The fixture's api provider has no marked row: its recommended row takes images.
+    const flagship = fixtureModel("api-flagship");
+    expect(defaultImageModelFor(flagship.provider)).toBe(flagship.id);
   });
 });
