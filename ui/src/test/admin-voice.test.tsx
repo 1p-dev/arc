@@ -1,0 +1,351 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelPurposes, PurposeAnswer, PurposeProvider } from "@/gateway/modelPurposesApi";
+import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
+
+/**
+ * Admin > Voice, in the admin model pages' layout. The Models tab lists the
+ * voice models `models.purposes` offers, one pick per voice provider (files:
+ * one for the installation), and a pick writes the setting the runtime reads.
+ * The Health and agents tab shows each agent's own voice. Rows, providers and
+ * voices are the fixture's; a second voice provider is the fixture's own
+ * provider copied under a fixture id.
+ */
+
+const state = vi.hoisted(() => ({
+  gateway: {
+    status: "connected",
+    error: null,
+    request: vi.fn(),
+    on: vi.fn(() => () => {}),
+    onStatus: vi.fn(() => () => {}),
+  },
+  purposes: null as unknown,
+  agents: [] as Array<{ id: string; name?: string }>,
+  voiceConfigs: {} as Record<string, Record<string, unknown>>,
+  credentials: [] as Array<{ credentialId: string; provider: string }>,
+  providerVoices: {} as Record<string, Array<Record<string, unknown>>>,
+}));
+
+vi.mock("@/gateway/store", async () => {
+  const { createContext } = await import("react");
+  return { GatewayContext: createContext(state.gateway) };
+});
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => state.agents }));
+
+import { VoiceModelsSection } from "@/components/settings/VoiceModelsSection";
+import { VoiceAgentsSection } from "@/components/settings/VoiceAgentsSection";
+import { VOICE_SUB_TABS, voiceSubTabFromPath } from "@/components/settings/voice-tabs";
+import { advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
+
+const SECOND = "easy-fixture-voice-b";
+
+function purposes(): ModelPurposes {
+  return state.purposes as ModelPurposes;
+}
+
+function answer(purpose: keyof ModelPurposes["purposes"]): PurposeAnswer {
+  return purposes().purposes[purpose];
+}
+
+/** The fixture's one voice provider for a purpose. */
+function voiceProvider(purpose: keyof ModelPurposes["purposes"]): PurposeProvider {
+  return answer(purpose).providers[0];
+}
+
+function rowName(provider: PurposeProvider, id: string): string {
+  return provider.rows.find((row) => row.id === id)!.name;
+}
+
+function patches(): Array<Record<string, unknown>> {
+  return state.gateway.request.mock.calls
+    .filter(([method]) => method === "config.patch")
+    .map(([, params]) => JSON.parse((params as { raw: string }).raw) as Record<string, unknown>);
+}
+
+function cardFor(list: HTMLElement, provider: string, id: string): HTMLButtonElement {
+  return list.querySelector(`[data-choice="${provider}/${id}"]`) as HTMLButtonElement;
+}
+
+beforeEach(() => {
+  state.purposes = fixtureModelPurposes();
+  state.agents = [];
+  state.voiceConfigs = {};
+  state.credentials = [];
+  state.providerVoices = {};
+  state.gateway.request.mockReset().mockImplementation(async (method: string, params: Record<string, unknown>) => {
+    switch (method) {
+      case "models.purposes":
+        return { ok: true, payload: state.purposes };
+      case "config.get":
+        return { ok: true, payload: { hash: "hash-1", config: {} } };
+      case "config.patch":
+        return { ok: true, payload: { ok: true } };
+      case "voice.config.get":
+        return { ok: true, payload: { config: state.voiceConfigs[params.agentId as string] ?? {} } };
+      case "voice.credential.list":
+        return { ok: true, payload: { credentials: state.credentials } };
+      case "voice.provider.listVoices":
+        return { ok: true, payload: { voices: state.providerVoices[params.provider as string] ?? [] } };
+      default:
+        return { ok: false, error: { message: `unexpected ${method}` } };
+    }
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+function renderModels() {
+  return render(
+    <MemoryRouter>
+      <VoiceModelsSection />
+    </MemoryRouter>,
+  );
+}
+
+describe("Admin > Voice tabs", () => {
+  it("gives Models and Health and agents a route each", () => {
+    expect(VOICE_SUB_TABS.map(({ key, path }) => ({ key, path }))).toEqual([
+      { key: "models", path: "/admin/voice" },
+      { key: "health", path: "/admin/voice/health" },
+    ]);
+    expect(voiceSubTabFromPath("/admin/voice")).toBe("models");
+    expect(voiceSubTabFromPath("/admin/voice/health")).toBe("health");
+    expect(voiceSubTabFromPath("/admin/voice/unknown")).toBe("models");
+  });
+});
+
+describe("Admin > Voice > Models: one pick per voice provider", () => {
+  it("lists each voice provider's rows, the default marked and the saved pick in use", async () => {
+    const speech = voiceProvider("speech");
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
+    for (const row of speech.rows) {
+      expect(cardFor(list, speech.provider, row.id)).toBeTruthy();
+    }
+    expect(within(cardFor(list, speech.provider, speech.default!)).getByText("Default")).toBeTruthy();
+    // The fixture saves a speech pick that is not the default: that card is the one in use.
+    expect(speech.current?.row).not.toBe(speech.default);
+    expect(cardFor(list, speech.provider, speech.current!.row!).getAttribute("aria-pressed")).toBe("true");
+    expect(cardFor(list, speech.provider, speech.default!).getAttribute("aria-pressed")).toBe("false");
+    // No Automatic card: a voice job runs on the agent's own provider.
+    expect(within(list).queryByRole("button", { name: /^Automatic/ })).toBeNull();
+  });
+
+  it("writes the provider's pick to agents.defaults.voiceModels, and picking the default clears it", async () => {
+    const speech = voiceProvider("speech");
+    const other = speech.rows.find((row) => row.id !== speech.default && row.id !== speech.current?.row)!;
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
+
+    fireEvent.click(cardFor(list, speech.provider, other.id));
+    await waitFor(() =>
+      expect(patches()).toEqual([{ agents: { defaults: { voiceModels: { speech: { [speech.provider]: other.id } } } } }]),
+    );
+    expect(state.gateway.request).toHaveBeenCalledWith("config.patch", expect.objectContaining({ baseHash: "hash-1" }));
+
+    await waitFor(() => expect(cardFor(list, speech.provider, speech.default!).disabled).toBe(false));
+    fireEvent.click(cardFor(list, speech.provider, speech.default!));
+    await waitFor(() =>
+      expect(patches()[1]).toEqual({ agents: { defaults: { voiceModels: { speech: { [speech.provider]: null } } } } }),
+    );
+  });
+
+  it("says when a saved pick was replaced by its successor, and shows the successor in use", async () => {
+    const narration = voiceProvider("narration");
+    expect(narration.current?.status).toBe("replaced");
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Narration models" }));
+    expect(
+      screen.getByText(new RegExp(`the saved ${narration.current!.saved} was replaced by ${rowName(narration, narration.current!.row!)}`)),
+    ).toBeTruthy();
+    expect(cardFor(list, narration.provider, narration.current!.row!).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("gives a second voice provider its own pick, in use at its default", async () => {
+    const speech = voiceProvider("speech");
+    answer("speech").providers.push({ ...structuredClone(speech), provider: SECOND, current: undefined });
+    const other = speech.rows.find((row) => row.id !== speech.default)!;
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
+
+    // Each provider's own card is in use: the first's saved pick, the second's default.
+    expect(cardFor(list, speech.provider, speech.current!.row!).getAttribute("aria-pressed")).toBe("true");
+    expect(cardFor(list, SECOND, speech.default!).getAttribute("aria-pressed")).toBe("true");
+    expect(cardFor(list, SECOND, speech.current!.row!).getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(cardFor(list, SECOND, other.id));
+    await waitFor(() =>
+      expect(patches()).toEqual([{ agents: { defaults: { voiceModels: { speech: { [SECOND]: other.id } } } } }]),
+    );
+  });
+
+  it("greys out a provider with no voice key, says so, and cannot pick it", async () => {
+    const speech = voiceProvider("speech");
+    Object.assign(speech, { usable: false, reason: "no-key" });
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
+    const choice = cardFor(list, speech.provider, speech.default!);
+    expect(choice.disabled).toBe(true);
+    const group = choice.closest("section") as HTMLElement;
+    expect(within(group).getByText(/voice needs its own key: ask the assistant to set up voice\./)).toBeTruthy();
+    // The voice key is not a provider connection, so there is no Providers link to follow.
+    expect(within(group).queryByRole("link", { name: "Providers" })).toBeNull();
+    fireEvent.click(choice);
+    expect(patches()).toEqual([]);
+  });
+
+  it("offers live calls only the models that stream", async () => {
+    const live = voiceProvider("realtime-transcription");
+    const files = voiceProvider("transcription");
+    const fileOnly = files.rows.find((row) => row.realtime === false)!;
+    expect(live.rows.every((row) => row.realtime === true)).toBe(true);
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Live call transcription models" }));
+    for (const row of live.rows) expect(cardFor(list, live.provider, row.id)).toBeTruthy();
+    expect(cardFor(list, live.provider, fileOnly.id)).toBeNull();
+    fireEvent.click(cardFor(list, live.provider, live.default!));
+    // The default is already in use: nothing to write.
+    expect(patches()).toEqual([]);
+  });
+
+  it("says Full Realtime is each agent's own switch, and writes its model per provider", async () => {
+    const realtime = voiceProvider("realtime-voice");
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Full Realtime models" }));
+    expect(screen.getByText(/each agent's own switch, off by default/)).toBeTruthy();
+    expect(screen.getByText(/choosing a model here switches nothing on/)).toBeTruthy();
+    expect(cardFor(list, realtime.provider, realtime.default!).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("Admin > Voice > Models: files, one pick for the installation", () => {
+  it("writes tools.media.audio.models with the picked provider entry, and clears it for Automatic", async () => {
+    const files = voiceProvider("transcription");
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
+    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(cardFor(list, files.provider, files.default!));
+    await waitFor(() =>
+      expect(patches()).toEqual([
+        { tools: { media: { audio: { models: [{ provider: files.provider, model: files.default }] } } } },
+      ]),
+    );
+    await waitFor(() =>
+      expect((within(list).getByRole("button", { name: /^Automatic/ }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(within(list).getByRole("button", { name: /^Automatic/ }));
+    await waitFor(() => expect(patches()[1]).toEqual({ tools: { media: { audio: { models: null } } } }));
+  });
+
+  it("asks before replacing a hand-made audio list, and writes only on Replace", async () => {
+    const files = voiceProvider("transcription");
+    answer("transcription").custom = true;
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
+    expect(screen.getByText(/lists its own audio models in its config/)).toBeTruthy();
+
+    fireEvent.click(cardFor(list, files.provider, files.default!));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Replace the audio models in the config?")).toBeTruthy();
+    expect(patches()).toEqual([]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+    await waitFor(() =>
+      expect(patches()).toEqual([
+        { tools: { media: { audio: { models: [{ provider: files.provider, model: files.default }] } } } },
+      ]),
+    );
+  });
+});
+
+describe("Admin > Voice > Health and agents: each agent's voice", () => {
+  function renderAgents() {
+    return render(
+      <MemoryRouter>
+        <VoiceAgentsSection />
+      </MemoryRouter>,
+    );
+  }
+
+  it("lists each agent's voice, its own model pins and Full Realtime, linking to the agent's voice page", async () => {
+    const speech = voiceProvider("speech");
+    const voice = speech.rows.find((row) => row.voices?.length)!.voices![0];
+    state.agents = [
+      { id: "fixture-agent-a", name: "Fixture Agent A" },
+      { id: "fixture-agent-b", name: "Fixture Agent B" },
+    ];
+    state.voiceConfigs = {
+      "fixture-agent-a": {
+        ttsProvider: speech.provider,
+        ttsVoiceId: voice,
+        ttsVoiceName: "Fixture Voice",
+        ttsModel: speech.default,
+        realtimeMode: true,
+      },
+    };
+    renderAgents();
+    const table = await screen.findByRole("table", { name: "Agents' voices" });
+    await waitFor(() => expect(within(table).getByText("Fixture Voice")).toBeTruthy());
+    const [, first, second] = within(table).getAllByRole("row");
+
+    expect(within(first).getByRole("link", { name: "Fixture Agent A" }).getAttribute("href")).toBe(
+      advancedSubTabPath("fixture-agent-a", "voice"),
+    );
+    expect(within(first).getByText(speech.default!)).toBeTruthy();
+    expect(within(first).getByText("Follows the defaults")).toBeTruthy();
+    expect(within(first).getByText("On")).toBeTruthy();
+
+    expect(within(second).getByText("No voice set")).toBeTruthy();
+    expect(within(second).getAllByText("Follows the defaults")).toHaveLength(2);
+    expect(within(second).getByText("Off")).toBeTruthy();
+  });
+
+  it("shows the gender and accent the catalogue states for a fixed voice", async () => {
+    const speech = voiceProvider("speech");
+    const row = speech.rows.find((entry) => entry.voices?.length)!;
+    const voice = row.voices![0];
+    row.voiceDetails = { [voice]: { gender: "female", accent: "Fixture accent" } };
+    state.agents = [{ id: "fixture-agent-a", name: "Fixture Agent A" }];
+    state.voiceConfigs = { "fixture-agent-a": { ttsProvider: speech.provider, ttsVoiceId: voice } };
+    renderAgents();
+    const table = await screen.findByRole("table", { name: "Agents' voices" });
+    await waitFor(() => expect(within(table).getByText(/female · Fixture accent/)).toBeTruthy());
+  });
+
+  it("shows the account's own labels for a library voice, and nothing where none are stated", async () => {
+    const library = "easy-fixture-voice-library";
+    state.agents = [
+      { id: "fixture-agent-a", name: "Fixture Agent A" },
+      { id: "fixture-agent-b", name: "Fixture Agent B" },
+    ];
+    state.voiceConfigs = {
+      "fixture-agent-a": { ttsProvider: library, ttsVoiceId: "fixture-library-voice", ttsVoiceName: "Library Voice" },
+      "fixture-agent-b": { ttsProvider: library, ttsVoiceId: "fixture-plain-voice", ttsVoiceName: "Plain Voice" },
+    };
+    state.credentials = [{ credentialId: "fixture-credential", provider: library }];
+    state.providerVoices = {
+      [library]: [
+        { voiceId: "fixture-library-voice", name: "Library Voice", gender: "male", accent: "Fixture accent" },
+        { voiceId: "fixture-plain-voice", name: "Plain Voice" },
+      ],
+    };
+    renderAgents();
+    const table = await screen.findByRole("table", { name: "Agents' voices" });
+    await waitFor(() => expect(within(table).getByText(/male · Fixture accent/)).toBeTruthy());
+    expect(state.gateway.request).toHaveBeenCalledWith("voice.provider.listVoices", {
+      provider: library,
+      credentialId: "fixture-credential",
+    });
+    const plain = within(table).getByText("Plain Voice").closest("td") as HTMLElement;
+    expect(plain.textContent).not.toContain("·");
+  });
+});

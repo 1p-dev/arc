@@ -143,7 +143,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot },
       { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Image generation, the model that creates new images, and image understanding, the model that describes images agents are sent", icon: ImageIcon },
       { key: "admin-memory-models", to: "/admin/memory-models", label: "Memory Models", description: "The model your agents' memory search embeds with; changing it rebuilds every agent's memory index", icon: Brain },
-      { key: "admin-voice", to: "/admin/voice", label: "Voice", description: "Voice health and per-agent voice defaults", icon: Mic },
+      { key: "admin-voice", to: "/admin/voice", label: "Voice", description: "Voice models for speech, transcription and live calls; voice health and each agent's voice", icon: Mic },
       { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "OpenAI-compatible endpoint giving external apps raw access to your models", icon: PlugZap },
     ],
   },

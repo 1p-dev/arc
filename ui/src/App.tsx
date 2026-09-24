@@ -293,6 +293,7 @@ const App = () => (
                     <Route path="/admin/images" element={<AdminImages />} />
                     <Route path="/admin/memory-models" element={<AdminMemoryModels />} />
                     <Route path="/admin/voice" element={<AdminVoice />} />
+                    <Route path="/admin/voice/health" element={<AdminVoice />} />
                     <Route path="/admin/endpoints" element={<Endpoints />} />
                     <Route path="/admin/api-keys" element={<ApiKeys />} />
                     <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
