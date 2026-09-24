@@ -320,6 +320,31 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       docsUrl: "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
     },
   },
+  // Volcengine Ark Coding Plan: the account's ordinary Ark API key on the plan's
+  // own endpoint, billed from the plan's quota. Its terms note is the
+  // catalogue's. Per-token Ark (`volcengine`) has no rows until the catalogue
+  // carries CNY prices, so it has no card.
+  // Endpoint and key: https://www.volcengine.com/docs/82379/1928261.
+  "volcengine-plan": {
+    id: "volcengine-plan",
+    displayName: "Volcengine Coding Plan",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://ark.cn-beijing.volces.com/api/coding/v3",
+    curated: true,
+    envVars: ["VOLCANO_ENGINE_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Subscription, uses your Ark Coding Plan quota",
+      keyPlaceholder: "Ark API key",
+      keyHelp: {
+        url: "https://ark.volcengine.com/region:cn-beijing/apikey",
+        linkText: "Get your Ark API key",
+        hint: "Use the Ark API key of the account that holds the Coding Plan.",
+      },
+      docsUrl: "https://www.volcengine.com/docs/82379/1925114",
+    },
+  },
   // NVIDIA (build.nvidia.com), a free trial API. curated:true: its models are
   // the catalogue's nvidia rows (catalog/models/nvidia.jsonc), registered by the
   // generic curated gate; the trial caveat is the catalogue's billingNote. A key

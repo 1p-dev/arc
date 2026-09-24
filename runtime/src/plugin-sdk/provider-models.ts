@@ -80,13 +80,6 @@ export {
   BYTEPLUS_MODEL_CATALOG,
   buildBytePlusModelDefinition,
 } from "../agents/byteplus-models.js";
-export {
-  DOUBAO_BASE_URL,
-  DOUBAO_CODING_BASE_URL,
-  DOUBAO_CODING_MODEL_CATALOG,
-  DOUBAO_MODEL_CATALOG,
-  buildDoubaoModelDefinition,
-} from "../agents/doubao-models.js";
 export { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
 export { VLLM_DEFAULT_BASE_URL } from "../agents/vllm-defaults.js";
 export { SGLANG_DEFAULT_BASE_URL } from "../agents/sglang-defaults.js";

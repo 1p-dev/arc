@@ -150,6 +150,7 @@ export async function modelsStatusCommand(
     "xiaomi-token-plan",
     "modelstudio",
     "modelstudio-api",
+    "volcengine-plan",
   ];
   for (const provider of envProbeProviders) {
     if (resolveEnvApiKey(provider)) {

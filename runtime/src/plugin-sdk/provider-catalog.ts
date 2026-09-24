@@ -31,5 +31,5 @@ export { buildSyntheticProvider } from "../../extensions/synthetic/provider-cata
 export { buildTogetherProvider } from "../../extensions/together/provider-catalog.js";
 export { buildVeniceProvider } from "../../extensions/venice/provider-catalog.js";
 export { buildVercelAiGatewayProvider } from "../../extensions/vercel-ai-gateway/provider-catalog.js";
-export { buildDoubaoCodingProvider, buildDoubaoProvider } from "../../extensions/volcengine/provider-catalog.js";
+export { buildDoubaoCodingProvider } from "../../extensions/volcengine/provider-catalog.js";
 export { buildXiaomiProvider } from "../../extensions/xiaomi/provider-catalog.js";

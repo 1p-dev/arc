@@ -59,6 +59,7 @@ export const PROVIDER_CONSUMER_LABELS: Record<string, string> = {
   together: "Together",
   typesafe: "TypeSafe",
   xai: "xAI",
+  "volcengine-plan": "Volcengine Coding Plan",
   xiaomi: "Xiaomi",
   "xiaomi-token-plan": "Xiaomi MiMo Token Plan",
   zai: "z.ai",

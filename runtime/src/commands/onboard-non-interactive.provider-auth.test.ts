@@ -430,7 +430,7 @@ describe("onboard (non-interactive): provider auth", () => {
         volcengineApiKey: "volcengine-test-key", // pragma: allowlist secret
       });
 
-      expect(cfg.agents?.defaults?.model?.primary).toBe("volcengine-plan/ark-code-latest");
+      expect(cfg.agents?.defaults?.model?.primary).toBe(realCatalogue.recommended("volcengine-plan").ref);
     });
   });
 

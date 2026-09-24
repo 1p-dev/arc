@@ -7,16 +7,16 @@ import { upsertAuthProfile } from "./auth-profiles.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
 describe("Volcengine and BytePlus providers", () => {
-  it("includes volcengine and volcengine-plan when VOLCANO_ENGINE_API_KEY is configured", async () => {
+  it("includes volcengine-plan when VOLCANO_ENGINE_API_KEY is configured", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const envSnapshot = captureEnv(["VOLCANO_ENGINE_API_KEY"]);
     process.env.VOLCANO_ENGINE_API_KEY = "test-key"; // pragma: allowlist secret
 
     try {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
-      expect(providers?.volcengine).toBeDefined();
+      // Per-token Ark has no curated rows until the catalogue carries CNY prices, so only the Coding Plan is listed.
+      expect(providers?.volcengine).toBeUndefined();
       expect(providers?.["volcengine-plan"]).toBeDefined();
-      expect(providers?.volcengine?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
       expect(providers?.["volcengine-plan"]?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
     } finally {
       envSnapshot.restore();
@@ -66,7 +66,7 @@ describe("Volcengine and BytePlus providers", () => {
 
     try {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
-      expect(providers?.volcengine?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
+      expect(providers?.volcengine).toBeUndefined();
       expect(providers?.["volcengine-plan"]?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
       expect(providers?.byteplus?.apiKey).toBe("BYTEPLUS_API_KEY");
       expect(providers?.["byteplus-plan"]?.apiKey).toBe("BYTEPLUS_API_KEY");

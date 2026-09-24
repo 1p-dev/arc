@@ -21,7 +21,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 114,
+  "revision": 115,
   "news": null,
   "providers": [
     "anthropic",
@@ -47,5 +47,6 @@
     "nvidia",
     "openrouter",
     "anthropic-vertex",
+    "volcengine-plan",
   ],
 }

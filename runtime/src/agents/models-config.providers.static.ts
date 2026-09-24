@@ -18,6 +18,5 @@ export {
   buildSyntheticProvider,
   buildTogetherProvider,
   buildDoubaoCodingProvider,
-  buildDoubaoProvider,
   buildXiaomiProvider,
 } from "../plugin-sdk/provider-catalog.js";

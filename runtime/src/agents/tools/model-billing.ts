@@ -10,6 +10,8 @@
 //     catalogue cost zero);
 //   - modelstudio is Alibaba's Model Studio Coding Plan (request quota,
 //     catalogue cost zero; pay as you go is modelstudio-api);
+//   - volcengine-plan is Volcengine's Ark Coding Plan (plan quota, catalogue
+//     cost zero);
 //   - anthropic / xai are subscriptions when connected via OAuth (Claude
 //     Pro/Max, X Premium/SuperGrok) but per-token when via API key;
 //   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
@@ -35,6 +37,7 @@ const ALWAYS_SUBSCRIPTION = new Set([
   "kimi-coding",
   "xiaomi-token-plan",
   "modelstudio",
+  "volcengine-plan",
 ]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 

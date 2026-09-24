@@ -46,7 +46,8 @@ describe("models-config provider auth provenance", () => {
     );
     try {
       const providers = await resolveImplicitProvidersForTest({ agentDir, env: {} });
-      expect(providers?.volcengine?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
+      // Per-token Ark has no curated rows until the catalogue carries CNY prices, so only the Coding Plan is listed.
+      expect(providers?.volcengine).toBeUndefined();
       expect(providers?.["volcengine-plan"]?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
       expect(providers?.together?.apiKey).toBe("TOGETHER_API_KEY");
     } finally {

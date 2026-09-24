@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 114,
+  "revision": 115,
   "news": null,
   "providers": [
     {
@@ -128,6 +128,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "anthropic-vertex",
       "sha256": "f963b742031561ca230c4253c336952205a5448d851016446fd8574849f4d32d",
       "url": "anthropic-vertex.f963b742031561ca.json"
+    },
+    {
+      "id": "volcengine-plan",
+      "sha256": "8675318eb8b50eeabb5f2a1242f5dbde615f105972dd7d5ef050faa8a21093c9",
+      "url": "volcengine-plan.8675318eb8b50eea.json"
     }
   ]
 }
@@ -5354,6 +5359,485 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-sonnet-4-5@20250929": "claude-sonnet-5",
     "claude-sonnet-4@20250514": "claude-sonnet-5",
     "claude-3-5-haiku@20241022": "claude-haiku-4-5"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "volcengine-plan": `{
+  "provider": "volcengine-plan",
+  "account": {
+    "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned."
+  },
+  "models": [
+    {
+      "id": "doubao-seed-2.1-pro",
+      "name": "Doubao Seed 2.1 Pro (Coding Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 256000,
+      "maxTokens": 256000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "doubao-seed-2.1-pro",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default."
+      },
+      "tokenUsage": "average",
+      "tagline": "Volcengine's Doubao flagship on the Coding Plan",
+      "description": "Doubao Seed 2.1 Pro on Volcengine's Coding Plan: ByteDance's new flagship Doubao model for complex reasoning, deep analysis and long agent tasks, with image input, billed from the plan's quota. The plan's terms restrict it to AI coding tools."
+    },
+    {
+      "id": "doubao-seed-evolving",
+      "name": "Doubao Seed Evolving (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 256000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "doubao-seed-evolving",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default."
+      },
+      "tokenUsage": "average",
+      "tagline": "Doubao's weekly-upgraded coding and agent model",
+      "description": "Doubao Seed Evolving on Volcengine's Coding Plan: a Doubao model for coding and agent work that Volcengine upgrades weekly under one id, with a 1M-token context and image input, billed from the plan's quota."
+    },
+    {
+      "id": "doubao-seed-2.1-lite",
+      "name": "Doubao Seed 2.1 Lite (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 256000,
+      "maxTokens": 256000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "doubao-seed-2.1-lite",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default."
+      },
+      "tokenUsage": "low",
+      "tagline": "Doubao's light, fast model for everyday coding",
+      "description": "Doubao Seed 2.1 Lite on Volcengine's Coding Plan: a light, fast Doubao model for everyday coding and routine development, with image input, billed from the plan's quota."
+    },
+    {
+      "id": "doubao-seed-2.0-mini",
+      "name": "Doubao Seed 2.0 Mini (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 256000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "doubao-seed-2.0-mini",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default."
+      },
+      "tokenUsage": "low",
+      "tagline": "Doubao's quickest model, for simple coding tasks",
+      "description": "Doubao Seed 2.0 Mini on Volcengine's Coding Plan: Doubao's fastest model, for simple coding tasks and code completion, with a 256K-token context, billed from the plan's quota."
+    },
+    {
+      "id": "minimax-m3",
+      "name": "MiniMax M3 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 256000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "minimax-m3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off."
+      },
+      "tokenUsage": "average",
+      "tagline": "MiniMax's M3, served on Volcengine's Coding Plan",
+      "description": "MiniMax M3 as served on Volcengine's Coding Plan: MiniMax's agentic coding model with image input, billed from the plan's quota."
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3 (Coding Plan)",
+      "otherIds": [
+        "glm-latest"
+      ],
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "glm-5.3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off on this plan."
+      },
+      "tokenUsage": "high",
+      "tagline": "Z.AI's GLM-5.3 flagship on Volcengine's Coding Plan",
+      "description": "GLM-5.3 as served on Volcengine's Coding Plan: Zhipu's flagship coding model with a 1M-token context and always-on thinking. It draws the plan's quota faster than most rows, so Volcengine suggests it for hard problems."
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "glm-5.3-flash",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off."
+      },
+      "tokenUsage": "low",
+      "tagline": "Z.AI's low-cost multimodal GLM on the Coding Plan",
+      "description": "GLM-5.3 Flash as served on Volcengine's Coding Plan: Zhipu's first native multimodal model, low cost with image input and a 1M-token context, billed from the plan's quota."
+    },
+    {
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 384000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "deepseek-v4.1-flash",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default."
+      },
+      "tokenUsage": "low",
+      "tagline": "DeepSeek's light multimodal flagship on the Coding Plan",
+      "description": "DeepSeek V4.1 Flash as served on Volcengine's Coding Plan: a 552B-parameter MoE with image input, a 1M-token context and thinking on by default, billed from the plan's quota."
+    },
+    {
+      "id": "deepseek-v4-flash",
+      "name": "DeepSeek V4 Flash (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 384000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "deepseek-v4-flash",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default."
+      },
+      "tokenUsage": "low",
+      "tagline": "DeepSeek's fast, economical V4 on the Coding Plan",
+      "description": "DeepSeek V4 Flash as served on Volcengine's Coding Plan: DeepSeek's faster, more economical V4 model with a 1M-token context and thinking on by default, billed from the plan's quota."
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "name": "DeepSeek V4 Pro (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 384000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "deepseek-v4-pro",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "high"
+        ],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default."
+      },
+      "tokenUsage": "high",
+      "tagline": "DeepSeek's agentic V4 Pro on the Coding Plan",
+      "description": "DeepSeek V4 Pro as served on Volcengine's Coding Plan: DeepSeek's stronger agent model with broad world knowledge and a 1M-token context. It draws the plan's quota faster, so Volcengine suggests it for hard problems."
+    },
+    {
+      "id": "kimi-k2.7-code",
+      "name": "Kimi K2.7 Code (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 256000,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "kimi-k2.7-code",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off."
+      },
+      "tokenUsage": "average",
+      "tagline": "Moonshot's coding model, served on the Coding Plan",
+      "description": "Kimi K2.7 Code as served on Volcengine's Coding Plan: Moonshot AI's coding model, with image and video input and a 256K-token context. Its 32K output includes its reasoning."
+    },
+    {
+      "id": "kimi-k2.8-preview",
+      "name": "Kimi K2.8 Preview (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 1024000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "kimi-k2.8-preview",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off."
+      },
+      "tokenUsage": "average",
+      "tagline": "Kimi K2.8 preview, close to K3, on the Coding Plan",
+      "description": "Kimi K2.8 Preview as served on Volcengine's Coding Plan: a preview Moonshot AI model close to K3 in overall performance with more efficient thinking, image input and a 1M-token context."
+    },
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "tokenizerFamily": "kimi-k3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off on this plan."
+      },
+      "tokenUsage": "high",
+      "tagline": "Moonshot's K3 flagship, heavy on plan quota",
+      "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only."
+    }
+  ],
+  "superseded": {
+    "ark-code-latest": "doubao-seed-2.1-pro",
+    "doubao-seed-code": "doubao-seed-evolving",
+    "doubao-seed-code-preview-251028": "doubao-seed-evolving",
+    "glm-4.7": "glm-5.3",
+    "kimi-k2.5": "kimi-k2.7-code",
+    "kimi-k2-thinking": "kimi-k2.7-code"
   },
   "removed": [],
   "disabled": []

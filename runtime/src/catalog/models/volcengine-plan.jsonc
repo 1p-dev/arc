@@ -1,0 +1,382 @@
+// Volcengine Ark Coding Plan (subscription). Ark's plan endpoint, OpenAI-compatible at
+// https://ark.cn-beijing.volces.com/api/coding/v3, with the account's ordinary Ark API key. It is billed from the
+// plan's quota, so every row costs 0. The quick start warns: "请勿使用 https://ark.cn-beijing.volces.com/api/v3 ：该
+// Base URL 不会消耗您的 Coding Plan 额度，而是会产生额外费用" (do not use /api/v3: it does not draw on the plan's
+// quota and is billed separately) (https://www.volcengine.com/docs/82379/1928261, updated 2026-09-23). The per-token
+// `volcengine` surface has no rows until the catalogue can carry CNY prices (operator ruling, 2026-09-24).
+//
+// Plan: Lite 40元/月 (120元/季), Pro 200元/月 (600元/季) (https://www.volcengine.com/docs/82379/1928220). Quota refreshes
+// every 5 hours, weekly and monthly (https://www.volcengine.com/docs/82379/1925114, updated 2026-09-23). Models draw
+// on the quota at different rates ("抵扣系数"); the overview names Kimi-K3, GLM-5.3 and DeepSeek-V4-Pro as the heavy
+// ones, which is what `tokenUsage` records.
+//
+// Terms (1925114): "套餐额度仅在 AI 编程工具中生效，不可用于 API 调用。在非 AI 编程工具中使用方舟 Coding Plan 权益对应的
+// Base URL 和 API Key 有可能被识别为滥用/违规，会导致订阅停用或账号封禁。" (the quota works only inside AI coding tools, not
+// for API calls; using the plan's base URL and key elsewhere may be treated as abuse and lead to suspension or a ban).
+// The operator ruled to offer the plan anyway, with this note shown on connect and in the provider panel (PLAN.md,
+// billing caveats 1).
+//
+// Models: the quick start's "支持配置的 Model Name" list (1928261), 13 names. `ark-code-latest` is not a model: it is
+// whatever the operator picks in Ark's console ("Auto" by default), so no row can describe it; see `superseded`.
+//
+// Windows: the overview writes each model's limits as "1024k", "256k" and so on, never as a token count. They are
+// read as decimal thousands (1024k = 1,024,000), the lower of the two readings, so a turn cannot overflow the served
+// limit ({f3e} ruling V1, 2026-09-24). The overview's table gives Doubao-Seed-2.1-pro, Doubao-Seed-2.1-lite and
+// MiniMax-M3 a 1024k context, but its list of models that "支持 1M 上下文窗口" (support a 1M context window) omits all
+// three, so those rows carry 256k until a live probe shows the larger window is served.
+//
+// Output: the overview's "最大输出" per model. The extension sends it as `max_tokens` (Ark's per-model answer length),
+// because Ark documents `max_completion_tokens` only in the range [1, 65536]
+// (https://www.volcengine.com/docs/82379/1494384, updated 2026-09-24).
+//
+// Effort: Ark's Chat API switches thinking with `thinking.type` "enabled" or "disabled" (1494384; deep thinking, doc
+// 1449737). The extension sends that shape for the host. Where the overview says a model "默认开启深度思考，支持手动关闭"
+// (thinks by default, can be turned off), or Ark's deep-thinking page lists enabled and disabled for it, the row is a
+// binary off/high pair. Where it says "不支持关闭思考" (thinking cannot be turned off), or documents no switch, the row
+// always thinks and offers no off. Ark's reasoning_effort levels are not sent yet, so no depth is offered.
+//
+// Tokenisers: Volcengine publishes no tokenizer for its Doubao models, and nothing shows that its copies of other
+// vendors' models tokenise exactly like those vendors' own rows, so every row has its own family.
+{
+  "provider": "volcengine-plan",
+  "account": {
+    "termsNote": "Volcengine's Coding Plan quota works only inside AI coding tools, not for API calls. Using its base URL and key elsewhere may be treated as abuse and can get the subscription suspended or the account banned.",
+  },
+  "models": [
+    // 1925114: "Doubao-Seed-2.1-pro | 新一代旗舰级模型，综合能力全面提升。1024k 上下文窗口，256k 输出" (the new flagship,
+    // 1024k context, 256k output). It is not in the overview's 1M list, so 256k until a live probe shows 1M is served.
+    // Multimodal understanding (1330310). Thinking on by default, enabled or disabled (1449737).
+    {
+      "id": "doubao-seed-2.1-pro",
+      "name": "Doubao Seed 2.1 Pro (Coding Plan)",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 256000,
+      "maxTokens": 256000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "doubao-seed-2.1-pro",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default.",
+      },
+      "tokenUsage": "average",
+      "tagline": "Volcengine's Doubao flagship on the Coding Plan",
+      "description": "Doubao Seed 2.1 Pro on Volcengine's Coding Plan: ByteDance's new flagship Doubao model for complex reasoning, deep analysis and long agent tasks, with image input, billed from the plan's quota. The plan's terms restrict it to AI coding tools.",
+    },
+    // 1925114: "Doubao-Seed-Evolving | 面向 Coding 与 Agent 场景，持续周级升级" (for coding and agents, upgraded weekly),
+    // "上下文窗口：1024k", "最大输出：256k"; in the 1M list. Image, video and text input (2549861).
+    {
+      "id": "doubao-seed-evolving",
+      "name": "Doubao Seed Evolving (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1024000,
+      "maxTokens": 256000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "doubao-seed-evolving",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default.",
+      },
+      "tokenUsage": "average",
+      "tagline": "Doubao's weekly-upgraded coding and agent model",
+      "description": "Doubao Seed Evolving on Volcengine's Coding Plan: a Doubao model for coding and agent work that Volcengine upgrades weekly under one id, with a 1M-token context and image input, billed from the plan's quota.",
+    },
+    // 1925114: "Doubao-Seed-2.1-lite | 轻量高效，兼顾效果与速度。1024k 上下文窗口，256k 输出" (light and fast). It is not in
+    // the overview's 1M list, so 256k until a live probe shows 1M is served. Text, vision and audio input (1159178).
+    {
+      "id": "doubao-seed-2.1-lite",
+      "name": "Doubao Seed 2.1 Lite (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 256000,
+      "maxTokens": 256000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "doubao-seed-2.1-lite",
+      "capabilities": { "agentic": "limited" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default.",
+      },
+      "tokenUsage": "low",
+      "tagline": "Doubao's light, fast model for everyday coding",
+      "description": "Doubao Seed 2.1 Lite on Volcengine's Coding Plan: a light, fast Doubao model for everyday coding and routine development, with image input, billed from the plan's quota.",
+    },
+    // 1925114: "Doubao-Seed-2.0-mini | 极速响应，适合简单编码任务和代码补全场景。256k 上下文窗口，128k 输出" (fast answers,
+    // simple coding and completion).
+    {
+      "id": "doubao-seed-2.0-mini",
+      "name": "Doubao Seed 2.0 Mini (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 256000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "doubao-seed-2.0-mini",
+      "capabilities": { "agentic": "limited" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default.",
+      },
+      "tokenUsage": "low",
+      "tagline": "Doubao's quickest model, for simple coding tasks",
+      "description": "Doubao Seed 2.0 Mini on Volcengine's Coding Plan: Doubao's fastest model, for simple coding tasks and code completion, with a 256K-token context, billed from the plan's quota.",
+    },
+    // 1925114: "MiniMax-M3 | 支持多模态视觉理解 ... 上下文窗口：1024k ... 最大输出长度：128k". It is not in the overview's
+    // 1M list, so 256k until a live probe shows 1M is served.
+    // The plan documents no thinking switch for it.
+    {
+      "id": "minimax-m3",
+      "name": "MiniMax M3 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 256000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "minimax-m3",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off.",
+      },
+      "tokenUsage": "average",
+      "tagline": "MiniMax's M3, served on Volcengine's Coding Plan",
+      "description": "MiniMax M3 as served on Volcengine's Coding Plan: MiniMax's agentic coding model with image input, billed from the plan's quota.",
+    },
+    // 1925114: "GLM-5.3 | 智谱旗舰 GLM-5.3 ... 模型默认开启思考，不支持关闭思考 ... 上下文窗口：1024k ... 最大输出长度：128k"
+    // (Zhipu's flagship; thinking always on); in the 1M list; "抵扣系数较高" (draws quota faster).
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3 (Coding Plan)",
+      "otherIds": ["glm-latest"],
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "glm-5.3",
+      "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off on this plan.",
+      },
+      "tokenUsage": "high",
+      "tagline": "Z.AI's GLM-5.3 flagship on Volcengine's Coding Plan",
+      "description": "GLM-5.3 as served on Volcengine's Coding Plan: Zhipu's flagship coding model with a 1M-token context and always-on thinking. It draws the plan's quota faster than most rows, so Volcengine suggests it for hard problems.",
+    },
+    // 1925114: "GLM-5.3-Flash | 智谱首个原生多模态模型 ... 支持图片输入 ... 上下文窗口：1024k ... 最大输出长度：128k"; in the 1M
+    // list. Ark's per-token copy "始终启用思考，不再支持禁用思考" (always thinks) (1449737).
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "glm-5.3-flash",
+      "capabilities": { "agentic": "limited" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off.",
+      },
+      "tokenUsage": "low",
+      "tagline": "Z.AI's low-cost multimodal GLM on the Coding Plan",
+      "description": "GLM-5.3 Flash as served on Volcengine's Coding Plan: Zhipu's first native multimodal model, low cost with image input and a 1M-token context, billed from the plan's quota.",
+    },
+    // 1925114: "DeepSeek-V4.1-Flash | ... 以 552B 总参数 MoE 实现越级智能。原生具备多模态视觉理解能力。默认开启深度思考(thinking)，
+    // 支持手动关闭 ... 上下文窗口：1024k ... 最大输出长度：384k"; in the 1M list.
+    {
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1024000,
+      "maxTokens": 384000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "deepseek-v4.1-flash",
+      "capabilities": { "agentic": "limited" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default.",
+      },
+      "tokenUsage": "low",
+      "tagline": "DeepSeek's light multimodal flagship on the Coding Plan",
+      "description": "DeepSeek V4.1 Flash as served on Volcengine's Coding Plan: a 552B-parameter MoE with image input, a 1M-token context and thinking on by default, billed from the plan's quota.",
+    },
+    // 1925114: "DeepSeek-V4-Flash | ... 默认开启深度思考(thinking)，支持手动关闭 ... 上下文窗口：1024k ... 最大输出长度：384k";
+    // in the 1M list.
+    {
+      "id": "deepseek-v4-flash",
+      "name": "DeepSeek V4 Flash (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1024000,
+      "maxTokens": 384000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "deepseek-v4-flash",
+      "capabilities": { "agentic": "limited", "vision": "unsupported" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default.",
+      },
+      "tokenUsage": "low",
+      "tagline": "DeepSeek's fast, economical V4 on the Coding Plan",
+      "description": "DeepSeek V4 Flash as served on Volcengine's Coding Plan: DeepSeek's faster, more economical V4 model with a 1M-token context and thinking on by default, billed from the plan's quota.",
+    },
+    // 1925114: "DeepSeek-V4-Pro | ... Agent 能力显著增强 ... 默认开启深度思考(thinking)，支持手动关闭 ... 抵扣系数较高 ...
+    // 上下文窗口：1024k ... 最大输出长度：384k"; in the 1M list.
+    {
+      "id": "deepseek-v4-pro",
+      "name": "DeepSeek V4 Pro (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 1024000,
+      "maxTokens": 384000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "deepseek-v4-pro",
+      "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+        "note": "Thinking is on or off here; its depth is Volcengine's default.",
+      },
+      "tokenUsage": "high",
+      "tagline": "DeepSeek's agentic V4 Pro on the Coding Plan",
+      "description": "DeepSeek V4 Pro as served on Volcengine's Coding Plan: DeepSeek's stronger agent model with broad world knowledge and a 1M-token context. It draws the plan's quota faster, so Volcengine suggests it for hard problems.",
+    },
+    // 1925114: "Kimi-K2.7-Code | 支持多模态视觉理解 ... 同时支持文本、图片与视频输入，思考模式 ... 上下文窗口：256k ...
+    // 最大输出长度（包含思维链）：32k" (32k output including reasoning).
+    {
+      "id": "kimi-k2.7-code",
+      "name": "Kimi K2.7 Code (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 256000,
+      "maxTokens": 32000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "kimi-k2.7-code",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off.",
+      },
+      "tokenUsage": "average",
+      "tagline": "Moonshot's coding model, served on the Coding Plan",
+      "description": "Kimi K2.7 Code as served on Volcengine's Coding Plan: Moonshot AI's coding model, with image and video input and a 256K-token context. Its 32K output includes its reasoning.",
+    },
+    // 1925114: "Kimi-K2.8-Preview | 综合性能接近 K3，思考效率更高 ... 支持文本和图片输入 ... 上下文窗口：1024k ... 最大输出长度：
+    // 1024k" (close to K3, more efficient thinking); in the 1M list.
+    {
+      "id": "kimi-k2.8-preview",
+      "name": "Kimi K2.8 Preview (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1024000,
+      "maxTokens": 1024000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "kimi-k2.8-preview",
+      "capabilities": { "agentic": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks by default; the plan documents no way to turn it off.",
+      },
+      "tokenUsage": "average",
+      "tagline": "Kimi K2.8 preview, close to K3, on the Coding Plan",
+      "description": "Kimi K2.8 Preview as served on Volcengine's Coding Plan: a preview Moonshot AI model close to K3 in overall performance with more efficient thinking, image input and a 1M-token context.",
+    },
+    // 1925114: "Kimi-K3 | 原生支持视觉理解，并拥有 100 万 token 上下文窗口 ... 抵扣系数高，仅建议 Pro 套餐用户使用。Kimi-K3
+    // 默认开启思考，不支持关闭思考 ... 上下文窗口：1024k ... 最大输出长度：128k" (native vision, 1M context, heavy on quota,
+    // advised for Pro only, always thinks); in the 1M list.
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3 (Coding Plan)",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "kimi-k3",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off on this plan.",
+      },
+      "tokenUsage": "high",
+      "tagline": "Moonshot's K3 flagship, heavy on plan quota",
+      "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only.",
+    },
+  ],
+  "superseded": {
+    // Not a model: the model the operator chose in Ark's console ("Auto" by default, 1925114). It was Easy's old
+    // Volcengine default (volcengine-plan/ark-code-latest). A pin on it now runs the plan's recommended row, a fixed
+    // model, instead of the console's choice ({f3e} ruling V2, 2026-09-24).
+    "ark-code-latest": "doubao-seed-2.1-pro",
+    // The pre-catalogue coding list's other ids, no longer on the plan's model list (1928261). Doubao's coding line
+    // moved to doubao-seed-evolving: Ark migrates doubao-seed-code-preview-251028 and doubao-seed-2-0-code-preview-260215
+    // there (https://www.volcengine.com/docs/82379/1350667, updated 2026-09-23).
+    "doubao-seed-code": "doubao-seed-evolving",
+    "doubao-seed-code-preview-251028": "doubao-seed-evolving",
+    // GLM-4.7 left Ark on 2026-09-21 (1350667); GLM-5.3 is the plan's GLM model.
+    "glm-4.7": "glm-5.3",
+    // Kimi K2.5 and K2 Thinking are not on the plan; K2.7 Code is Moonshot's current K2-line coding model there.
+    "kimi-k2.5": "kimi-k2.7-code",
+    "kimi-k2-thinking": "kimi-k2.7-code",
+  },
+  "removed": [],
+  "disabled": [],
+}

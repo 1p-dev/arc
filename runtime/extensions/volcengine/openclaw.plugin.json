@@ -2,7 +2,8 @@
   "id": "volcengine",
   "providers": ["volcengine", "volcengine-plan"],
   "providerAuthEnvVars": {
-    "volcengine": ["VOLCANO_ENGINE_API_KEY"]
+    "volcengine": ["VOLCANO_ENGINE_API_KEY"],
+    "volcengine-plan": ["VOLCANO_ENGINE_API_KEY"]
   },
   "providerAuthChoices": [
     {
@@ -12,11 +13,11 @@
       "choiceLabel": "Volcano Engine API key",
       "groupId": "volcengine",
       "groupLabel": "Volcano Engine",
-      "groupHint": "API key",
+      "groupHint": "Ark Coding Plan",
       "optionKey": "volcengineApiKey",
       "cliFlag": "--volcengine-api-key",
       "cliOption": "--volcengine-api-key <key>",
-      "cliDescription": "Volcano Engine API key"
+      "cliDescription": "Volcano Engine Ark API key (Coding Plan)"
     }
   ],
   "configSchema": {

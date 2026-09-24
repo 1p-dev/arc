@@ -51,6 +51,7 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // quota) and pay as you go (`modelstudio-api`, per token) take separate keys.
   { id: "modelstudio", label: "Model Studio Coding Plan", providers: ["modelstudio"] },
   { id: "modelstudio-api", label: "Model Studio API", providers: ["modelstudio-api"] },
+  { id: "volcengine-plan", label: "Volcengine Coding Plan", providers: ["volcengine-plan"] },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -138,6 +139,8 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //     catalogue cost zero);
 //   - modelstudio is Alibaba's Model Studio Coding Plan (request quota,
 //     catalogue cost zero; pay as you go is modelstudio-api);
+//   - volcengine-plan is Volcengine's Ark Coding Plan (plan quota, catalogue
+//     cost zero);
 //   - anthropic / xai are subscriptions when connected via OAuth
 //     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
 // Routing should STRONGLY prefer subscription-served models -- the same model
@@ -150,6 +153,7 @@ const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set([
   "kimi-coding",
   "xiaomi-token-plan",
   "modelstudio",
+  "volcengine-plan",
 ]);
 const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 
