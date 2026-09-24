@@ -133,7 +133,7 @@ export type VoiceModelsConfig = {
   narration?: Record<string, string>;
   /** Live-call transcription: a model that streams. */
   realtimeTranscription?: Record<string, string>;
-  /** The speech-to-speech model a Full Realtime call runs on. */
+  /** The speech-to-speech model a Fast voice call runs on. */
   realtimeVoice?: Record<string, string>;
 };
 
@@ -150,6 +150,12 @@ export type AgentDefaultsConfig = {
    * these; with none, the model catalogue's default for the provider.
    */
   voiceModels?: VoiceModelsConfig;
+  /**
+   * The installation's judgement model (`provider/model`), used by the judge
+   * when a call pins none and its provider is usable; otherwise the model
+   * catalogue's leading judgement model. Admin > Large Judgement Models sets it.
+   */
+  judgementModel?: string;
   /** Optional PDF-capable model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
   pdfModel?: AgentModelConfig;
   /**

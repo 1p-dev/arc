@@ -57,15 +57,15 @@ describe("the judge tool", () => {
   });
 
   it("with no provider connected, tells the agent to reason for itself and not to pitch a vendor", async () => {
-    // A customer without a judgment provider must never hear about one from us
+    // A customer without a judgement provider must never hear about one from us
     // unprompted. The tool stays callable (#91) and the remedy carries the rule.
-    failWith(new JudgementError("not_connected", "no judgment provider is connected"));
+    failWith(new JudgementError("not_connected", "no judgement provider is connected"));
     const details = await run();
     expect(details.status).toBe("error");
     const context = details.errorContext as { kind: string; remedy: string };
     expect(context.kind).toBe("config");
     expect(context.remedy).toContain("your own reasoning");
-    expect(context.remedy).toContain("Do not suggest a judgment provider unless the user asked for one by name");
+    expect(context.remedy).toContain("Do not suggest a judgement provider unless the user asked for one by name");
     expect(context.remedy).toContain("private preview");
   });
 
@@ -79,7 +79,7 @@ describe("the judge tool", () => {
     expect(details.errorContext).toMatchObject({ kind: "unsupported" });
   });
 
-  it("lets an unexpected failure surface rather than dressing it as a judgment error", async () => {
+  it("lets an unexpected failure surface rather than dressing it as a judgement error", async () => {
     failWith(new Error("boom"));
     await expect(run()).rejects.toThrow("boom");
   });

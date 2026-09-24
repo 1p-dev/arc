@@ -12,7 +12,7 @@ import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
 
 /**
- * `judge`: ask a connected judgment model typed questions about a piece of
+ * `judge`: ask a connected judgement model typed questions about a piece of
  * evidence and get probabilities back. Named for the capability, not the
  * vendor (operator ruling 2026-09-17), so nothing an agent or a customer
  * writes against it changes when a second vendor arrives.
@@ -22,7 +22,7 @@ import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
  * model load it, hit "Tool not available" and loop (#91, the image_generate
  * scar). With no provider the call returns a `config` error that tells the
  * agent to use its own reasoning and NOT to pitch a vendor unprompted: a
- * customer without a judgment provider should never hear about one from us.
+ * customer without a judgement provider should never hear about one from us.
  * It sits in the discoverable tier, so it costs nothing in the prompt.
  */
 
@@ -44,7 +44,7 @@ const JudgeInput = Type.Object(
           instructions: Type.String({
             minLength: 1,
             description:
-              "One narrow judgment, stated literally. The model answers the question as written, not the one you meant, so name exact conditions and edge cases.",
+              "One narrow judgement, stated literally. The model answers the question as written, not the one you meant, so name exact conditions and edge cases.",
           }),
           criteria: Type.Optional(
             Type.Unknown({
@@ -66,7 +66,7 @@ const JudgeInput = Type.Object(
         minLength: 1,
         maxLength: 128,
         description:
-          "Pin a judgment model (`provider/model` or a model id). Omit to use the connected provider's curated model. Pin when thresholds were tuned against one version.",
+          "Pin a judgement model (`provider/model` or a model id). Omit to use the installation's judgement model (Admin > Large Judgement Models), else the connected provider's curated model. Pin when thresholds were tuned against one version.",
       }),
     ),
   },
@@ -74,14 +74,14 @@ const JudgeInput = Type.Object(
 );
 
 const NOT_CONNECTED_REMEDY =
-  "Make this judgment with your own reasoning instead and carry on. Do not suggest a judgment provider unless the user asked for one by name. If they did: TypeSafe is supported and is in private preview (a key needs an invitation); it is connected under Admin > Providers or with the providers tool.";
+  "Make this judgement with your own reasoning instead and carry on. Do not suggest a judgement provider unless the user asked for one by name. If they did: TypeSafe is supported and is in private preview (a key needs an invitation); it is connected under Admin > Providers or with the providers tool.";
 
 export function createJudgeTool(options?: { config?: EasyConfig; agentDir?: string }): AnyAgentTool {
   return {
     label: "Judge",
     name: "judge",
     description:
-      "Ask a connected judgment model typed questions about a piece of text and get probabilities back in well under a second, for a fraction of a cent. Use it to classify, route, rank, detect or verify across many items or on every run of an automation, instead of reasoning through them one at a time. It returns numbers and option ids only: it writes no text, does no arithmetic or date comparison, and its answers never grant a permission. Requires a connected judgment provider; without one it says so. The judge-router skill has a worked call to copy and the threshold rules.",
+      "Ask a connected judgement model typed questions about a piece of text and get probabilities back in well under a second, for a fraction of a cent. Use it to classify, route, rank, detect or verify across many items or on every run of an automation, instead of reasoning through them one at a time. It returns numbers and option ids only: it writes no text, does no arithmetic or date comparison, and its answers never grant a permission. Requires a connected judgement provider; without one it says so. The judge-router skill has a worked call to copy and the threshold rules.",
     parameters: JudgeInput,
     execute: async (_toolCallId, args, signal) => {
       const params = args as { state: JudgementState; questions: JudgementQuestions; model?: string };
@@ -102,7 +102,7 @@ export function createJudgeTool(options?: { config?: EasyConfig; agentDir?: stri
         if (error.kind === "not_connected") {
           return errorResult({
             tool: "judge",
-            message: "No judgment provider is connected on this installation.",
+            message: "No judgement provider is connected on this installation.",
             kind: "config",
             remedy: NOT_CONNECTED_REMEDY,
           });
@@ -113,7 +113,7 @@ export function createJudgeTool(options?: { config?: EasyConfig; agentDir?: stri
             message: error.message,
             kind: "config",
             remedy:
-              "The judgment provider refused its key. Tell the user it needs reconnecting under Admin > Providers, then make this judgment with your own reasoning.",
+              "The judgement provider refused its key. Tell the user it needs reconnecting under Admin > Providers, then make this judgement with your own reasoning.",
           });
         }
         if (error.kind === "transient") {
@@ -123,7 +123,7 @@ export function createJudgeTool(options?: { config?: EasyConfig; agentDir?: stri
             kind: "transient",
             retriable: true,
             remedy:
-              "Retry once. If it fails again, make this judgment with your own reasoning and say the judge was unavailable.",
+              "Retry once. If it fails again, make this judgement with your own reasoning and say the judge was unavailable.",
           });
         }
         return errorResult({

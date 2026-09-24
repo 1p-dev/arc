@@ -20,24 +20,54 @@ import type { Candidate, CandidateKind } from "./context-search-candidates.js";
 // Numbers
 // ---------------------------------------------------------------------------
 
-/** Decision 10: up to 15 candidates per source ... */
-export const RANKED_PER_SOURCE_CAP = 15;
-/** ... and 40 across all sources. */
-export const RANKED_TOTAL_BUDGET = 40;
+/**
+ * Rows each source may give a ranked search, by kind of source (coordinator
+ * ruling after the live searches, 2026-09-24, refining decision 10). Fold and
+ * full text carry the answers, so they reach furthest; the catalogues' tails
+ * were spending slots on templates that scored 0.03 to 0.07. A caller's
+ * `providers` value caps a source lower, never higher.
+ */
+export const RANKED_SOURCE_CAPS = {
+  fts5: 15,
+  fold: 15,
+  skills: 10,
+  tools: 10,
+  toolsets: 3,
+  flows: 5,
+  triggers: 5,
+  agents: 5,
+  forge_templates: 5,
+} as const;
+
+/** The cap for one source as the budget queues it (`fold:<slug>` is a Fold source). */
+export function rankedSourceCap(budgetSource: string): number {
+  if (budgetSource === "fold" || budgetSource.startsWith("fold:")) {
+    return RANKED_SOURCE_CAPS.fold;
+  }
+  return RANKED_SOURCE_CAPS[budgetSource as keyof typeof RANKED_SOURCE_CAPS] ?? RANKED_SOURCE_CAPS.fts5;
+}
+
+/** Candidates sent to either ranker, across all sources: inside the judge
+ *  contract's 100-question cap. It was 40, which cut a project's own concept
+ *  note on a live search while templates held five slots. */
+export const RANKED_TOTAL_BUDGET = 80;
 
 export type RankerKind = "judgement" | "chat";
 
 /**
- * Shown: everything at or above `upper`, plus at most MAX_BETWEEN_THRESHOLDS
- * between `lower` and `upper`. Per ranker, because a chat model's
- * probabilities order well but are not calibrated. Starting values from the
- * plan; set from the drop log once each route has run on real searches.
+ * Shown: everything at or above `upper`, then the band between `lower` and
+ * `upper` best first, up to MAX_SHOWN in all. Per ranker, because a chat
+ * model's probabilities order well but are not calibrated. Judgement's values
+ * held on the live set (2026-09-24); chat's wait for its own measurement.
  */
 export const RANKER_THRESHOLDS: Record<RankerKind, { upper: number; lower: number }> = {
   judgement: { upper: 0.7, lower: 0.5 },
   chat: { upper: 0.7, lower: 0.5 },
 };
-export const MAX_BETWEEN_THRESHOLDS = 3;
+/** However many clear the thresholds, at most this many rows are shown, best
+ *  first; the dropped count covers the rest (fourteen cleared 0.7 on one live
+ *  search, mai 2026-09-24). */
+export const MAX_SHOWN = 10;
 
 /** Each ranker's deadline, inside the call's 12-second budget. The judge
  *  service's own default is 20 seconds, far too long for a search. */
@@ -397,22 +427,23 @@ export function joinRankerScores(
   return { ranked: ranked.toSorted((a, b) => b.probability - a.probability), unanswered, invented };
 }
 
-/** Everything at or above the upper threshold, then at most three between the
- *  thresholds. Input is best first. */
+/**
+ * Everything at or above the upper threshold, then the band between the
+ * thresholds best first, never more than ten in all. Input is best first, so
+ * the rows above the upper threshold always come first. There is no separate
+ * limit on the band between: a 0.60 inventory note was hidden by one on a
+ * live search while the list had room.
+ */
 export function selectShown(
   ranked: readonly RankedCandidate[],
   thresholds: { upper: number; lower: number },
-  maxBetween: number = MAX_BETWEEN_THRESHOLDS,
+  maxShown: number = MAX_SHOWN,
 ): { shown: RankedCandidate[]; notShown: RankedCandidate[] } {
   const shown: RankedCandidate[] = [];
   const notShown: RankedCandidate[] = [];
-  let between = 0;
   for (const entry of ranked) {
-    if (entry.probability >= thresholds.upper) {
+    if (shown.length < maxShown && entry.probability >= thresholds.lower) {
       shown.push(entry);
-    } else if (entry.probability >= thresholds.lower && between < maxBetween) {
-      shown.push(entry);
-      between++;
     } else {
       notShown.push(entry);
     }
@@ -425,6 +456,9 @@ export function selectShown(
 // ---------------------------------------------------------------------------
 
 export const RAW_FALLBACK_LINE = "Unranked full list: the same call with raw: true.";
+
+/** Said once per result rather than once per row (see candidateLabel). */
+export const RANKED_LABELS_NOTE = "Labels are shortened; open an item for its full text.";
 
 export type RankedRow = {
   probability: number;
@@ -443,7 +477,9 @@ const ID_COLUMN = 28;
  *  list scans; a long identifier just takes two spaces. */
 export function formatRankedRow(row: RankedRow, kindWidth: number): string {
   const id = row.id.length < ID_COLUMN ? row.id.padEnd(ID_COLUMN) : row.id;
-  return `${row.probability.toFixed(2)}  ${row.kind.padEnd(kindWidth)}  ${id}  ${row.label}`.trimEnd();
+  // A label that only repeats the identifier (a commit memory's title) is left out.
+  const label = row.label === row.id ? "" : row.label;
+  return `${row.probability.toFixed(2)}  ${row.kind.padEnd(kindWidth)}  ${id}  ${label}`.trimEnd();
 }
 
 export function renderRankedResult(params: {
@@ -462,6 +498,7 @@ export function renderRankedResult(params: {
   if (rows.length > 0) {
     lines.push("Each number is the ranker's estimate that you need the item for your brief.");
     lines.push("Work down the list and stop when you have what you need.");
+    lines.push(RANKED_LABELS_NOTE);
     lines.push("");
     const kindWidth = Math.max(...rows.map((row) => row.kind.length));
     for (const row of rows) {

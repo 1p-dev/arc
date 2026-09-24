@@ -321,6 +321,19 @@ beforeEach(() => {
       },
       score: 1.8,
     },
+    {
+      // Under raw mode's floor (FORGE_TEMPLATES_MIN_SCORE): never a ranking slot.
+      template: {
+        id: "china-marketing-specialist",
+        name: "Mei",
+        title: "China Marketing Specialist",
+        category: "Marketing",
+        domain: "marketing",
+        description: "Runs marketing on Chinese platforms.",
+        skills: { forceLoaded: [], hinted: [] },
+      },
+      score: 0.31,
+    },
   ]);
   stubs.getAllAgentProfiles.mockReset().mockReturnValue([
     {
@@ -341,6 +354,17 @@ beforeEach(() => {
       strengths: "Plans trips.",
       antiPatterns: [],
       searchKeywords: ["telegram"],
+    },
+    {
+      // Matches only on a capability, under the provider's primary-field gate
+      // (shared by raw and ranked mode): never a candidate.
+      agentId: "ops-relay",
+      name: "Ops Relay",
+      domain: "operations",
+      role: "worker",
+      capabilities: ["telegram relay"],
+      strengths: "Keeps servers running.",
+      antiPatterns: [],
     },
   ]);
 });
@@ -479,32 +503,34 @@ describe("which kind of call it is", () => {
 });
 
 describe("the ranked fan-out", () => {
-  it("searches every source, agents and Forge templates included, up to 15 each", () => {
+  it("searches every source, agents and Forge templates included, each up to its own cap", () => {
     const profile = rankedFanOutProfile();
     expect(profile.limits).toEqual({
       fts5: 15,
-      skills: 15,
-      tools: 15,
-      flows: 15,
-      triggers: 15,
+      skills: 10,
+      tools: 10,
+      flows: 5,
+      triggers: 5,
       fold: 15,
-      forge_templates: 15,
-      agents: 15,
+      forge_templates: 5,
+      agents: 5,
     });
-    expect(profile.skillsCeiling).toBe(15);
+    expect(profile.skillsCeiling).toBe(10);
     expect(profile.foldCeilings).toEqual({ rawFetch: 15, hardCeiling: 15 });
     expect(profile.verbose).toBe(false);
     expect(profile.relaxed).toBe(false);
   });
 
-  it("takes providers as switches and caps, never above 15", () => {
-    expect(rankedFanOutProfile({ fold: 0, skills: 3, tools: 99, agents: Number.NaN, fts5: 2.7 }).limits).toMatchObject({
+  it("takes providers as switches and caps, never above a source's own cap", () => {
+    expect(
+      rankedFanOutProfile({ fold: 0, skills: 3, tools: 99, agents: Number.NaN, fts5: 2.7, forge_templates: 20 }).limits,
+    ).toMatchObject({
       fold: 0,
       skills: 3,
-      tools: 15,
-      agents: 15,
+      tools: 10,
+      agents: 5,
       fts5: 2,
-      forge_templates: 15,
+      forge_templates: 5,
     });
   });
 });
@@ -534,9 +560,10 @@ describe("a ranked search", () => {
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
     expect(out).toBe(
       [
-        "context_search: 13 candidates ranked by jev-1.13.0 in 0.6 s. 7 shown, 6 dropped.",
+        "context_search: 13 candidates ranked by jev-1.13.0 in 0.6 s. 8 shown, 5 dropped.",
         "Each number is the ranker's estimate that you need the item for your brief.",
         "Work down the list and stop when you have what you need.",
+        "Labels are shortened; open an item for its full text.",
         "",
         "0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
@@ -545,6 +572,7 @@ describe("a ranked search", () => {
         "0.66  file                    /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
         "0.60  tool                    transcribe                    Turn an audio file into text.",
         "0.55  job                     job:job-17                    Telegram onboarding [active]",
+        "0.52  skill                   voice-notes                   Transcribe inbound voice notes.",
         "",
         "Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)",
         "",
@@ -584,9 +612,11 @@ describe("a ranked search", () => {
     expect(recorded.keyed![12].candidate.sources).toEqual(["fts5", "fold:easy-docs"]);
 
     // Ranked caps reached the providers: 15 per source, Forge and agents on.
-    expect(stubs.searchSkills.mock.calls[0]?.[1]).toBe(15);
-    expect(stubs.searchTools.mock.calls[0]?.[1]).toBe(15);
-    expect(stubs.searchForgeTemplates.mock.calls[0]?.[1]).toBe(15);
+    expect(stubs.searchSkills.mock.calls[0]?.[1]).toBe(10);
+    expect(stubs.searchTools.mock.calls[0]?.[1]).toBe(10);
+    expect(stubs.searchForgeTemplates.mock.calls[0]?.[1]).toBe(5);
+    // Forge matching stays strict: raw mode's primary-field gate, never relaxed.
+    expect(stubs.searchForgeTemplates.mock.calls[0]?.[2]).toEqual({ relaxed: false });
     expect(stubs.querySearchIndex.mock.calls[0]?.[0]).toMatchObject({ limit: 60 });
 
     // The runtime got the turn's context for the ranker's model and the
@@ -639,7 +669,7 @@ describe("a ranked search", () => {
           },
           { kind: "tool", id: "transcribe", source: "tools", probability: 0.6, shown: true },
           { kind: "job", id: "job:job-17", source: "fts5", probability: 0.55, shown: true },
-          { kind: "skill", id: "voice-notes", source: "skills", probability: 0.52, shown: false },
+          { kind: "skill", id: "voice-notes", source: "skills", probability: 0.52, shown: true },
           { kind: "toolset", id: "channels", source: "tools", probability: 0.1, shown: false },
           { kind: "template", id: "support-desk", source: "forge_templates", probability: 0.1, shown: false },
           { kind: "agent", id: "support-bot", source: "agents", probability: 0.1, shown: false },

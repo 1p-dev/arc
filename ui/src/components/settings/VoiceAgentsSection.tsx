@@ -43,7 +43,7 @@ const HEALTH_ASSIST_DEF = defineAssist({
   summary:
     "Admin → Voice → Health and agents: the checks that trace the call path (tunnel configured, connected, " +
     "round-trip, stored voice credentials), and a table of each agent's voice, the models it pins, and whether " +
-    "Full Realtime is on.",
+    "Fast voice is on.",
   skills: ["ui-voice"],
   panel: {
     autoOpen: true,
@@ -165,7 +165,7 @@ export function VoiceAgentsSection() {
                 <th className="px-3 py-2 font-medium">Voice</th>
                 <th className="px-3 py-2 font-medium">Speech model</th>
                 <th className="px-3 py-2 font-medium">Live transcription</th>
-                <th className="px-3 py-2 font-medium">Full Realtime</th>
+                <th className="px-3 py-2 font-medium">Fast voice</th>
               </tr>
             </thead>
             <tbody>

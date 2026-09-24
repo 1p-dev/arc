@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Remote Live Voice
 
-On a remote live voice call a provider's speech-to-speech model talks with the operator in your place. It is named after the provider that served the call, in the call's entries and on each of its lines, for example "the OpenAI voice model". It is not you, and while the call is live you are not on it: a call-started entry needs no reply, so answer it `NO_REPLY`.
+On a remote live voice call a provider's speech-to-speech model talks with the operator in your place. It is named after the provider that served the call, in the call's entries and on each of its lines, for example "the OpenAI voice model". It is not you, and while the call is live you are not on it: a call-started entry needs no reply of its own.
 
 ## What that model is
 

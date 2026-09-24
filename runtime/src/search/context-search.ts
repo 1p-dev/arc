@@ -180,7 +180,7 @@ export function createContextSearchTool(
             agents: { type: "number" },
           },
           description:
-            "Per-source switches: 0 turns a source off. Ranked, a number caps that source (15 at most, the default). With raw: true it is that source's result limit (defaults: fold 5 per source, fts5 5, skills 3 and at most 5, tools 2, flows 2, triggers 2, agents 5, forge_templates 0).",
+            "Per-source switches: 0 turns a source off. Ranked, a number caps a source below its own cap (15 for Fold and full text, 10 for skills and tools, 5 for the rest). With raw: true it is that source's result limit (defaults: fold 5 per source, fts5 5, skills 3 and at most 5, tools 2, flows 2, triggers 2, agents 5, forge_templates 0).",
         },
         raw: {
           type: "boolean",

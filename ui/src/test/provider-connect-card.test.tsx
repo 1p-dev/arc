@@ -2,10 +2,14 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ProviderDetailModal } from "@/components/ProviderDetailModal";
+import { ProviderDetailModal, providerStatusUrl } from "@/components/ProviderDetailModal";
+import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
+import { invalidateProviderAccounts, loadProviderAccounts } from "@/gateway/providerAccounts";
+import type { GatewayClient } from "@/gateway/client";
 import { parseAccountNotes, parseConnectableProviders } from "@/lib/providerConnectCards";
-import { fixtureModel, fixtureProviderAccount } from "@/test/helpers/models";
+import { dataTermsLinks, parseProviderLinks } from "@/lib/provider-links";
+import { fixtureModel, fixtureProviderAccount, fixtureProviderLinks } from "@/test/helpers/models";
 
 /**
  * The generic connect card (C3): a provider with no hand-written card is
@@ -48,6 +52,9 @@ vi.mock("@/gateway/vaultApi", async (importOriginal) => ({
 const plan = fixtureModel("plan-default").provider;
 const notes = fixtureModel("notes-default").provider;
 const api = fixtureModel("api-flagship").provider;
+const linked = fixtureModel("links-default").provider;
+/** easy-fixture-l9's page links, as the gateway sends them (never the models endpoint). */
+const linkedPages = fixtureProviderLinks(linked) as Record<string, string>;
 const planAccount = fixtureProviderAccount(plan) as { termsNote: string; billingNote: string };
 const notesAccount = fixtureProviderAccount(notes) as { termsNote: string; billingNote: string };
 
@@ -96,6 +103,14 @@ function fixtureRows(): unknown[] {
       account: fixtureProviderAccount(notes),
     },
     { id: api, label: "Fixture API", authKinds: ["api_key"] },
+    {
+      id: linked,
+      label: "Fixture Links",
+      authKinds: ["api_key"],
+      // The card's own key link and docs link are the ones the catalogue's links replace.
+      card: card({ description: "The fixture's provider with page links", docsUrl: "https://links.fixture.invalid/docs" }),
+      links: linkedPages,
+    },
   ];
 }
 
@@ -256,6 +271,83 @@ describe("a hand-written card", () => {
     render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
     expect(await screen.findByText("Billed by the fixture.")).toBeInTheDocument();
   });
+
+  it("takes its key link and the data-terms links from its provider's catalogue links", async () => {
+    mocks.rows = [{ id: "zai", label: "Z.AI", links: linkedPages }];
+    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    expect(await screen.findByRole("link", { name: "Open your Z.AI API keys" })).toHaveAttribute(
+      "href",
+      linkedPages.keys,
+    );
+    expect(screen.getByRole("link", { name: "Read Z.AI (GLM)'s terms" })).toHaveAttribute("href", linkedPages.terms);
+  });
+
+  it("keeps its own key link where its provider's catalogue declares none", async () => {
+    mocks.rows = [{ id: "zai", label: "Z.AI" }];
+    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    expect(await screen.findByRole("link", { name: "Open your Z.AI API keys" })).toHaveAttribute("href", "https://z.ai");
+    expect(document.querySelector("[data-provider-data-terms-links]")).toBeNull();
+  });
+});
+
+describe("a card whose catalogue file links the provider's pages", () => {
+  it("links the catalogue's key page, pricing and API reference, not the card's own", async () => {
+    await openCard(/Fixture Links/);
+    expect(screen.getByRole("link", { name: "Create a fixture key" })).toHaveAttribute("href", linkedPages.keys);
+    expect(screen.getByRole("link", { name: /Fixture Links pricing/ })).toHaveAttribute("href", linkedPages.pricing);
+    expect(screen.getByRole("link", { name: /Fixture Links API reference/ })).toHaveAttribute("href", linkedPages.docs);
+    expect(screen.queryByRole("link", { name: /Fixture Links documentation/ })).not.toBeInTheDocument();
+  });
+
+  it("links the provider's API terms and data-use page from the data-terms box, opening each in a new tab", async () => {
+    await openCard(/Fixture Links/);
+    const terms = screen.getByRole("link", { name: "Read Fixture Links's terms" });
+    const dataUse = screen.getByRole("link", { name: "How Fixture Links uses your data" });
+    expect(terms).toHaveAttribute("href", linkedPages.terms);
+    expect(dataUse).toHaveAttribute("href", linkedPages.dataUse);
+    for (const link of [terms, dataUse]) {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
+  });
+
+  it("shows no link a row carries that is not an https URL", () => {
+    const [row] = parseConnectableProviders({
+      providers: [{ id: linked, label: "L", links: { ...linkedPages, terms: "javascript:alert(1)" } }],
+    });
+    expect(row.links).not.toHaveProperty("terms");
+    expect(row.links?.status).toBe(linkedPages.status);
+  });
+});
+
+describe("the data-terms box's links", () => {
+  const box = (kind: "api_key" | "subscription" | "custom_endpoint") =>
+    render(
+      <ProviderDataTermsConsent
+        providerName="Fixture Links"
+        kind={kind}
+        checked={false}
+        onChange={() => {}}
+        links={dataTermsLinks(parseProviderLinks(linkedPages), kind)}
+      />,
+    );
+
+  it("are the subscription's own pages for a sign-in", () => {
+    box("subscription");
+    expect(screen.getByRole("link", { name: "Read Fixture Links's terms" })).toHaveAttribute(
+      "href",
+      linkedPages.subscriptionTerms,
+    );
+    expect(screen.getByRole("link", { name: "How Fixture Links uses your data" })).toHaveAttribute(
+      "href",
+      linkedPages.subscriptionDataUse,
+    );
+  });
+
+  it("are none for a custom endpoint, which has no catalogue provider", () => {
+    box("custom_endpoint");
+    expect(document.querySelector("[data-provider-data-terms-links]")).toBeNull();
+  });
 });
 
 describe("the provider panel", () => {
@@ -291,5 +383,63 @@ describe("the provider panel", () => {
   it("shows nothing extra for a provider whose catalogue declares no notes", () => {
     panel({});
     expect(document.querySelector("[data-provider-account-notes]")).toBeNull();
+    expect(document.querySelector("[data-provider-links]")).toBeNull();
+  });
+
+  it("links the provider's own pages, and its status page from the catalogue", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId={linked}
+        title="Fixture Links"
+        catalogueLinks={parseProviderLinks(linkedPages)}
+      />,
+    );
+    const links = document.querySelector("[data-provider-links]") as HTMLElement;
+    expect(links).not.toBeNull();
+    for (const [label, key] of [
+      ["Models", "models"],
+      ["Pricing", "pricing"],
+      ["Model retirements", "deprecations"],
+      ["API keys", "keys"],
+      ["Terms", "terms"],
+      ["How your data is used", "dataUse"],
+      ["Subscription terms", "subscriptionTerms"],
+    ] as const) {
+      expect(screen.getByRole("link", { name: label }), label).toHaveAttribute("href", linkedPages[key]);
+    }
+    expect(screen.getByRole("link", { name: /Service status/ })).toHaveAttribute("href", linkedPages.status);
+  });
+});
+
+describe("a provider's status page", () => {
+  const onboardStatus = (providers: unknown[]) =>
+    ({
+      status: "connected",
+      request: async (method: string) =>
+        method === "onboard.status" ? { ok: true, payload: { providers } } : { ok: false },
+    }) as unknown as GatewayClient;
+
+  afterEach(() => invalidateProviderAccounts());
+
+  it("comes from the catalogue's links, as the shared provider-accounts cache holds them", async () => {
+    invalidateProviderAccounts();
+    await loadProviderAccounts(
+      onboardStatus([{ id: `${linked}:default`, provider: linked, source: "profile", catalogueLinks: linkedPages }]),
+      { force: true },
+    );
+    expect(providerStatusUrl(linked)).toBe(linkedPages.status);
+    expect(providerStatusUrl(` ${linked.toUpperCase()} `)).toBe(linkedPages.status);
+  });
+
+  it("is none for a provider whose catalogue links no status page: the UI keeps no table of its own", async () => {
+    invalidateProviderAccounts();
+    await loadProviderAccounts(onboardStatus([{ id: "zai:default", provider: "zai", source: "profile" }]), {
+      force: true,
+    });
+    for (const provider of ["zai", "anthropic", "openai", "google", "mistral"]) {
+      expect(providerStatusUrl(provider), provider).toBeUndefined();
+    }
   });
 });
