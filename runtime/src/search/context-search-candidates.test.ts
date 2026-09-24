@@ -5,16 +5,20 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  applyCatalogueGates,
   buildCandidates,
+  candidateLabel,
   cleanCandidateText,
   fillCandidateBudget,
   formatCandidateDate,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
+  prioritiseNameMatches,
   type Candidate,
   type CandidateRoots,
 } from "./context-search-candidates.js";
 import { buildFts5RankFacts } from "./context-search-providers.js";
+import { RANKED_TOTAL_BUDGET, rankedSourceCap } from "./context-search-rankers.js";
 import type { UnifiedResult } from "./context-search-shared.js";
 
 const ROOTS: CandidateRoots = {
@@ -90,6 +94,23 @@ describe("cleanCandidateText", () => {
   });
 });
 
+describe("labels", () => {
+  it("are one line cut at a word with a bare ellipsis, never a truncation sentence per row", () => {
+    const sentence = `Connect ${"a Telegram bot ".repeat(30)}now.`;
+    const c = one(hit({ provider: "skills", path: "long", rank: { name: "long", description: sentence } }));
+    expect(c.label.length).toBeLessThanOrEqual(100);
+    expect(c.label.endsWith("…")).toBe(true);
+    expect(c.label).not.toContain("truncated");
+    expect(c.label.slice(0, -1).endsWith(" ")).toBe(false);
+    expect(sentence.startsWith(c.label.slice(0, -1))).toBe(true);
+    expect(sentence.charAt(c.label.length - 1)).toBe(" ");
+  });
+
+  it("leaves a short one alone", () => {
+    expect(candidateLabel("Send a message.")).toBe("Send a message.");
+  });
+});
+
 describe("one builder per kind", () => {
   it("skill: name and full description, whitespace collapsed", () => {
     const c = one(
@@ -131,6 +152,28 @@ describe("one builder per kind", () => {
         `telegram_send: ${description.slice(0, 400)}… This description is truncated at 400 characters.`,
       ),
     ).toBe(true);
+  });
+
+  it("tool: context_search is never offered as a result of itself", () => {
+    const built = buildCandidates(
+      [
+        hit({
+          provider: "tools",
+          type: "plugin",
+          path: "context_search",
+          rank: { name: "context_search", description: "Default discovery search." },
+        }),
+        hit({
+          provider: "tools",
+          type: "plugin",
+          path: "telegram_send",
+          rank: { name: "telegram_send", description: "Send a message." },
+        }),
+      ],
+      ROOTS,
+    );
+    expect(built.candidates.map((c) => c.id)).toEqual(["telegram_send"]);
+    expect(built.unjudgeable).toEqual([]);
   });
 
   it("toolset: id, size and description, queued as its own source", () => {
@@ -303,6 +346,19 @@ describe("one builder per kind", () => {
     expect(c.text).toContain("… This summary is truncated at 400 characters. The original is 1000.");
   });
 
+  it("Fold note whose title is its id carries no label, so the row does not say it twice", () => {
+    const c = one(
+      hit({
+        provider: "fold:easy-docs",
+        path: "[98a44f0] runtime-v4: split the gateway",
+        rank: { title: "[98a44f0] runtime-v4: split the gateway", description: "Commit splitting the gateway." },
+      }),
+    );
+    expect(c.kind).toBe("note");
+    expect(c.id).toBe("[98a44f0] runtime-v4: split the gateway");
+    expect(c.label).toBe("");
+  });
+
   it("Fold hit without a file is a note; with neither title nor summary it is dropped", () => {
     expect(
       one(
@@ -362,10 +418,36 @@ describe("one builder per kind", () => {
     const c = one(fts("workspace_file", raw, "ws:ws-1 notes/telegram.md", "telegram.md"));
     expect(c).toMatchObject({
       kind: "file",
-      id: "ws:ws-1 notes/telegram.md",
+      // One read shape with Fold: the absolute path when the workspace root is known.
+      id: "/data/workspaces/docs/notes/telegram.md",
       text: "notes/telegram.md: Team space The bot answers voice notes within a minute.",
       fileKey: "/data/workspaces/docs/notes/telegram.md",
     });
+    // The label is the matched text alone: no path, which the id already is.
+    expect(c.label).toBe("Team space The bot answers voice notes within a minute.");
+  });
+
+  it("workspace file: keeps the workspace-relative id when the workspace root is unknown", () => {
+    const raw = {
+      workspace_id: "ws-9",
+      workspace_path: "a.md",
+      _formatted: { body: "a.md\nthe <mark>voice</mark> file" },
+    };
+    expect(one(fts("workspace_file", raw, "ws:ws-9 a.md", "a.md"))).toMatchObject({ id: "ws:ws-9 a.md" });
+  });
+
+  it("workspace file: the label starts shortly before the first match, not at the document's header", () => {
+    const raw = {
+      workspace_id: "ws-1",
+      workspace_path: "notes/mai.md",
+      _formatted: {
+        body: "notes/mai.md\nMain\nmain\nMai's primary workspace — notes, drafts, receipts and everything else the operator keeps here for later reading. The bot answers <mark>voice</mark> notes within a minute.",
+      },
+    };
+    const label = one(fts("workspace_file", raw, "ws:ws-1 notes/mai.md", "mai.md")).label;
+    expect(label.startsWith("…")).toBe(true);
+    expect(label).not.toContain("Mai's primary workspace");
+    expect(label).toContain("The bot answers voice notes");
   });
 
   it("workspace file: dropped when only its path matched, or nothing is highlighted", () => {
@@ -457,6 +539,7 @@ describe("chats", () => {
         source: "fts5",
         sources: ["fts5"],
         budgetSource: "fts5",
+        names: ["Telegram setup"],
       },
     ]);
   });
@@ -470,6 +553,30 @@ describe("chats", () => {
     expect(unjudgeable).toEqual([
       { kind: "chat", id: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10", source: "fts5" },
     ]);
+  });
+
+  it("strips an attachment manifest the index snippet cut open or cut short", () => {
+    const { candidates } = buildCandidates(
+      [
+        message(
+          "m-1",
+          "user",
+          'here is the <mark>image</mark> <chat-attachments>[{"path":"inbox/a.png","mimeType":"<mark>image</mark>/png"',
+        ),
+        message(
+          "m-2",
+          "assistant",
+          'png","size":2048}]</chat-attachments> I saved the <mark>image</mark> to your inbox',
+        ),
+      ],
+      ROOTS,
+    );
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].label).not.toContain("chat-attachments");
+    expect(candidates[0].label).not.toContain("{");
+    expect(candidates[0].text).toBe(
+      '"Telegram setup" (30 Aug 2024): user: here is the image / assistant: I saved the image to your inbox',
+    );
   });
 
   it("counts a matched compaction report as a summary line", () => {
@@ -642,5 +749,158 @@ describe("query buckets", () => {
       [job("2"), job("1"), fold("20-30")],
     ]);
     expect(merged.map((r) => r.path)).toEqual(["job:1", "job:2", "a.md:1-9"]);
+  });
+});
+
+describe("per-source caps by kind of source", () => {
+  it("take each source's own cap in the budget", () => {
+    const many = (source: string, n: number) =>
+      Array.from({ length: n }, (_, index) => candidate({ kind: "tool", id: `${source}-${index + 1}`, source }));
+    const { sent, overBudget } = fillCandidateBudget(
+      [...many("skills", 12), ...many("forge_templates", 8), ...many("fold:mai", 20)],
+      rankedSourceCap,
+      80,
+    );
+    const counts = sent.reduce<Record<string, number>>(
+      (acc, c) => ({ ...acc, [c.source]: (acc[c.source] ?? 0) + 1 }),
+      {},
+    );
+    expect(counts).toEqual({ skills: 10, forge_templates: 5, "fold:mai": 15 });
+    expect(overBudget).toHaveLength(10);
+  });
+});
+
+describe("raw mode's relevance gates in ranked mode", () => {
+  it("keeps no Forge template under raw mode's score floor", () => {
+    const template = (id: string, score?: number) =>
+      hit({
+        provider: "forge_templates",
+        type: "template",
+        path: id,
+        ...(score === undefined ? {} : { score }),
+        rank: { name: id },
+      });
+    const kept = applyCatalogueGates([
+      template("support-desk", 1.8),
+      template("china-marketing-specialist", 0.31),
+      template("translator-localizer", 0.59),
+      template("unscored"),
+      hit({ provider: "skills", path: "low", score: 0.01 }),
+    ]);
+    expect(kept.map((r) => r.path)).toEqual(["support-desk", "unscored", "low"]);
+  });
+});
+
+describe("name matches go first in their own source", () => {
+  const fold = (source: string, file: string, title = "") =>
+    candidate({ kind: "file", id: `/data/${file}`, source, label: title, names: [title, file] });
+
+  it("Local: the project's own concept note survives the budget however deep Fold returned it", () => {
+    const foldRows = Array.from({ length: 11 }, (_, index) =>
+      fold("fold:mai", `engram/events/2026/09/${index + 1}.md`, `Event ${index + 1}`),
+    );
+    const localOne = fold("fold:mai", "engram/concepts/projects/local-one.md", "Example Org project");
+    const filler = (source: string, n: number) =>
+      Array.from({ length: n }, (_, index) =>
+        candidate({ kind: "tool", id: `${source}-${index + 1}`, source, names: [`${source}-${index + 1}`] }),
+      );
+    const templates = [
+      "translator-localizer",
+      "china-marketing-specialist",
+      "localisation-lead",
+      "local-seo",
+      "a",
+      "b",
+    ].map((id) => candidate({ kind: "template", id, source: "forge_templates", names: [id] }));
+    const candidates = [
+      ...filler("fts5", 15),
+      ...filler("skills", 10),
+      ...filler("tools", 10),
+      ...Array.from({ length: 3 }, (_, index) =>
+        candidate({
+          kind: "toolset",
+          id: `set-${index}`,
+          source: "tools",
+          budgetSource: "toolsets",
+          names: [`set-${index}`],
+        }),
+      ),
+      ...templates,
+      ...filler("agents", 5),
+      ...filler("flows", 5),
+      ...filler("triggers", 5),
+      ...foldRows,
+      localOne,
+      ...filler("fold:x", 15),
+      ...filler("fold:y", 15),
+    ];
+
+    // Without the name rule the round-robin fills 80 slots before Fold's twelfth row.
+    expect(fillCandidateBudget(candidates, rankedSourceCap, RANKED_TOTAL_BUDGET).sent).not.toContain(localOne);
+
+    const ordered = prioritiseNameMatches(candidates, "Local");
+    const { sent } = fillCandidateBudget(ordered, rankedSourceCap, RANKED_TOTAL_BUDGET);
+    expect(sent).toContain(localOne);
+    // It moved to the front of its own source, and nothing moved between sources.
+    expect(ordered.filter((c) => c.source === "fold:mai")[0]).toBe(localOne);
+    expect(ordered.map((c) => c.budgetSource)).toEqual(candidates.map((c) => c.budgetSource));
+    // "localizer" and "localisation" are other words: those templates keep their places.
+    expect(ordered.filter((c) => c.source === "forge_templates").map((c) => c.id)).toEqual([
+      "local-seo",
+      "translator-localizer",
+      "china-marketing-specialist",
+      "localisation-lead",
+      "a",
+      "b",
+    ]);
+  });
+
+  it("Generation One: a row whose title carries every search word goes first", () => {
+    const rows = [
+      fold("fold:mai", "infra/servers.md", "Server inventory"),
+      fold("fold:mai", "infra/github.md", "Expo GitHub App — Acme-Org org"),
+      fold("fold:mai", "notes/one-generation.md", "One more generation of notes"),
+    ];
+    expect(prioritiseNameMatches(rows, "Generation One").map((c) => c.id)).toEqual([
+      "/data/infra/github.md",
+      "/data/notes/one-generation.md",
+      "/data/infra/servers.md",
+    ]);
+  });
+
+  it("needs every search word, ignores one-character words, and reads any script", () => {
+    const rows = [
+      candidate({ kind: "skill", id: "telegram-connect", source: "skills", names: ["telegram-connect"] }),
+      candidate({ kind: "skill", id: "telegram-voice", source: "skills", names: ["telegram-voice"] }),
+      candidate({ kind: "skill", id: "café-notizen", source: "skills", names: ["Café-Notizen"] }),
+    ];
+    expect(prioritiseNameMatches(rows, "telegram voice").map((c) => c.id)).toEqual([
+      "telegram-voice",
+      "telegram-connect",
+      "café-notizen",
+    ]);
+    expect(prioritiseNameMatches(rows, "a café").map((c) => c.id)).toEqual([
+      "café-notizen",
+      "telegram-connect",
+      "telegram-voice",
+    ]);
+    expect(prioritiseNameMatches(rows, "x")).toEqual(rows);
+    expect(prioritiseNameMatches(rows, "")).toEqual(rows);
+  });
+
+  it("builders give each kind its names: the title, the file and its folder, the id", () => {
+    const c = one(
+      hit({
+        provider: "fold:mai",
+        path: "engram/concepts/projects/local-one.md:1-40",
+        filePath: "engram/concepts/projects/local-one.md",
+        rank: { title: "Example Org", description: "The Local project." },
+      }),
+    );
+    expect(c.names).toEqual(["Example Org", "projects/local-one.md"]);
+    const tool = one(
+      hit({ provider: "tools", path: "telegram_send", rank: { name: "telegram_send", description: "Send." } }),
+    );
+    expect(tool.names).toEqual(["telegram_send"]);
   });
 });

@@ -13,11 +13,13 @@ import {
   buildRankedSearchLog,
   buildRankingPrompt,
   chooseRankerModel,
+  formatRankedRow,
   joinRankerScores,
   KIND_GUIDE,
   parseRankingScores,
-  RANKED_PER_SOURCE_CAP,
+  RANKED_SOURCE_CAPS,
   RANKED_TOTAL_BUDGET,
+  rankedSourceCap,
   RANKER_DEADLINE_MS,
   RANKER_THRESHOLDS,
   renderNothingFound,
@@ -48,8 +50,22 @@ const CHAT = candidate("chat", "chat:main/aa/u@e", '"can we setup telegram" (26 
 
 describe("the numbers live in one place", () => {
   it("holds the plan's starting values", () => {
-    expect(RANKED_PER_SOURCE_CAP).toBe(15);
-    expect(RANKED_TOTAL_BUDGET).toBe(40);
+    // 80 candidates for both rankers, inside the judge's 100-question cap.
+    expect(RANKED_TOTAL_BUDGET).toBe(80);
+    expect(RANKED_SOURCE_CAPS).toEqual({
+      fts5: 15,
+      fold: 15,
+      skills: 10,
+      tools: 10,
+      toolsets: 3,
+      flows: 5,
+      triggers: 5,
+      agents: 5,
+      forge_templates: 5,
+    });
+    expect(rankedSourceCap("fold:mai")).toBe(15);
+    expect(rankedSourceCap("toolsets")).toBe(3);
+    expect(rankedSourceCap("forge_templates")).toBe(5);
     expect(RANKER_THRESHOLDS).toEqual({ judgement: { upper: 0.7, lower: 0.5 }, chat: { upper: 0.7, lower: 0.5 } });
     expect(RANKER_DEADLINE_MS).toEqual({ judgement: 3000, chat: 6000 });
   });
@@ -215,13 +231,28 @@ describe("thresholds", () => {
   const ranked = (probabilities: number[]): RankedCandidate[] =>
     probabilities.map((probability, index) => ({ key: `c${index}`, candidate: SKILL, probability }));
 
-  it("shows everything at or above the upper threshold and at most three between", () => {
+  it("shows everything at or above the upper threshold, then fills from the band between, best first", () => {
     const { shown, notShown } = selectShown(
       ranked([0.95, 0.8, 0.7, 0.69, 0.6, 0.55, 0.5, 0.49, 0.1]),
       RANKER_THRESHOLDS.judgement,
     );
-    expect(shown.map((s) => s.probability)).toEqual([0.95, 0.8, 0.7, 0.69, 0.6, 0.55]);
-    expect(notShown.map((s) => s.probability)).toEqual([0.5, 0.49, 0.1]);
+    expect(shown.map((s) => s.probability)).toEqual([0.95, 0.8, 0.7, 0.69, 0.6, 0.55, 0.5]);
+    expect(notShown.map((s) => s.probability)).toEqual([0.49, 0.1]);
+  });
+
+  it("fills the band between only up to the total of ten", () => {
+    const { shown } = selectShown(ranked([0.9, 0.8, 0.69, 0.68, 0.67, 0.66, 0.65, 0.64, 0.63, 0.62, 0.61, 0.6]), {
+      upper: 0.7,
+      lower: 0.5,
+    });
+    expect(shown.map((s) => s.probability)).toEqual([0.9, 0.8, 0.69, 0.68, 0.67, 0.66, 0.65, 0.64, 0.63, 0.62]);
+  });
+
+  it("shows ten rows at most, best first, however many clear the upper threshold", () => {
+    const probabilities = [0.99, 0.98, 0.97, 0.96, 0.95, 0.94, 0.93, 0.92, 0.91, 0.9, 0.89, 0.88, 0.8, 0.75, 0.6];
+    const { shown, notShown } = selectShown(ranked(probabilities), RANKER_THRESHOLDS.judgement);
+    expect(shown.map((s) => s.probability)).toEqual(probabilities.slice(0, 10));
+    expect(notShown.map((s) => s.probability)).toEqual(probabilities.slice(10));
   });
 
   it("shows nothing below the lower threshold", () => {
@@ -253,6 +284,7 @@ describe("what the agent reads", () => {
         "context_search: 45 candidates ranked by jev-1.13.0 in 0.6 s. 3 shown, 42 dropped.",
         "Each number is the ranker's estimate that you need the item for your brief.",
         "Work down the list and stop when you have what you need.",
+        "Labels are shortened; open an item for its full text.",
         "",
         "0.94  skill                   telegram-connect              Connect a Telegram bot",
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
@@ -263,6 +295,16 @@ describe("what the agent reads", () => {
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
     );
+  });
+
+  it("prints no label that only repeats the identifier", () => {
+    expect(
+      formatRankedRow(
+        { probability: 0.8, kind: "note", id: "[98a44f0] runtime-v4: split", label: "[98a44f0] runtime-v4: split" },
+        4,
+      ),
+    ).toBe("0.80  note  [98a44f0] runtime-v4: split");
+    expect(formatRankedRow({ probability: 0.8, kind: "note", id: "n", label: "" }, 4)).toBe("0.80  note  n");
   });
 
   it("says so when nothing scored high enough", () => {
