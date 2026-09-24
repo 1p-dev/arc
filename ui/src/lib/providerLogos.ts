@@ -96,6 +96,10 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   groq: file("groq.svg"),
   vllm: file("vllm.svg"),
   sglang: file("sglang.png"),
+  // Voice and embedding providers: no chat rows, but they show on the Providers page.
+  deepgram: file("deepgram.svg"),
+  elevenlabs: file("elevenlabs.svg"),
+  voyage: file("voyage.svg"),
 };
 
 /**
@@ -118,4 +122,7 @@ export const MENU_LOGO_PLATES: Record<string, string> = {
   "vercel-ai-gateway": "bg-white",
   synthetic: "bg-white",
   sglang: "bg-white",
+  deepgram: "bg-white",
+  elevenlabs: "bg-white",
+  voyage: "bg-white",
 };
