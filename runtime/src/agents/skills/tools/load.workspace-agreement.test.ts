@@ -158,6 +158,24 @@ describe("a load miss", () => {
     expect(out).toContain("(child)");
   });
 
+  it("lists the closest skills for a slightly wrong name, from the search the catalogue uses", async () => {
+    for (const name of ["british-writing-style", "american-writing-style", "writing-style"]) {
+      place(join(workspace, "skills", name), name);
+    }
+    const out = await load("writing-style-british");
+    expect(out).toMatch(/^# No skill matched "writing-style-british"/);
+    expect(out).toContain("Closest matches — retry with one of these exact names:");
+    for (const name of ["british-writing-style", "american-writing-style", "writing-style"]) {
+      expect(out).toContain(`**${name}**`);
+    }
+  });
+
+  it("says there is no close match when nothing comes near", async () => {
+    place(join(workspace, "skills", "writing-style"), "writing-style");
+    const out = await load("qqqxv");
+    expect(out).toContain("No close matches.");
+  });
+
   it("does not offer the requested name back as a match to retry", async () => {
     // Search's memo still lists a skill deleted inside its 30 s window: the
     // one shape left in which search reports a name the load cannot read.

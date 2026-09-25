@@ -37,7 +37,7 @@
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
-import { getTool } from "../registry/catalog.js";
+import { getTool, searchTools } from "../registry/catalog.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { readAgentToolAllowlist } from "./allowlist.js";
 import { policyDeniedRemedy } from "./not-found.js";
@@ -145,6 +145,30 @@ export function buildOwnerOnlyLoadRefusalLog(params: {
 // ---------------------------------------------------------------------------
 
 const asStringArray = readToolsLoadNameList;
+
+/** How many registered names a miss suggests. */
+const CLOSEST_TOOLS = 3;
+
+/**
+ * For each requested name that is not a registered tool, the closest
+ * registered names by the catalogue's own search (`searchTools`, the scoring
+ * tools_search and context_search use), the name's words read as the query:
+ * a direct load never dead-ends (operator, 2026-09-25). With nothing close,
+ * the old advice to check the name with tools_search.
+ */
+function closestToolsNote(unknown: readonly string[]): string {
+  const close = unknown.map((name) => ({
+    name,
+    closest: searchTools(name.replace(/[^\p{L}\p{N}]+/gu, " "), CLOSEST_TOOLS).map((tool) => tool.name),
+  }));
+  if (close.every(({ closest }) => closest.length === 0)) {
+    return " Check the name with `tools_search` rather than retrying the same one.";
+  }
+  return close
+    .filter(({ closest }) => closest.length > 0)
+    .map(({ name, closest }) => ` Closest${unknown.length > 1 ? ` to ${name}` : ""}: ${closest.join(", ")}.`)
+    .join("");
+}
 
 // readAgentToolAllowlist is the runtime's reader, shared with the dispatch-time
 // not-found classifier, so load-time and dispatch-time verdicts about "is this
@@ -384,7 +408,7 @@ export function createToolsLoadTool(
         // explain it, so a name that does not exist got the "already attached"
         // sentence and no hint that it was wrong (#564).
         const unknownNote = unknownTools.length
-          ? ` NOTE: ${unknownTools.join(", ")} ${unknownTools.length === 1 ? "is not a registered tool" : "are not registered tools"} on this platform, so nothing was attached for ${unknownTools.length === 1 ? "it" : "them"}. Check the name with \`tools_search\` rather than retrying the same one.`
+          ? ` NOTE: ${unknownTools.join(", ")} ${unknownTools.length === 1 ? "is not a registered tool" : "are not registered tools"} on this platform, so nothing was attached for ${unknownTools.length === 1 ? "it" : "them"}.${closestToolsNote(unknownTools)}`
           : "";
         const unknownToolsetNote = unknownToolsets.length
           ? ` NOTE: ${unknownToolsets.join(", ")} ${unknownToolsets.length === 1 ? "is not a defined toolset" : "are not defined toolsets"}, so nothing was attached for ${unknownToolsets.length === 1 ? "it" : "them"}.`
