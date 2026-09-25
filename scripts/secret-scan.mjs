@@ -282,7 +282,8 @@ function scanRange(spec) {
       findings.push({ ...finding, commit: sha.slice(0, 12) });
     }
   }
-  console.log(`secret-scan: ${commits.length} commit(s) in ${spec}`);
+  // `--diff-filter` also drops a commit that only deletes files: nothing it adds can hold a secret.
+  console.log(`secret-scan: ${commits.length} commit(s) with added or changed files in ${spec}`);
   return findings;
 }
 
