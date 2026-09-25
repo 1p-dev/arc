@@ -6,10 +6,10 @@
     <title>Easy</title>
     <meta name="description" content="Easy - AI you get to keep." />
 
-    <!-- PWA. Points at the server's per-instance branded manifest (same-origin,
-         CSP-safe, small). The static /manifest.webmanifest remains in the build
-         as a default; sendIndexHtml rewrites this link to the same value on
-         deploys that serve index.html through the plugin. -->
+    <!-- PWA. Points at the runtime's per-instance branded manifest (same-origin,
+         CSP-safe, small), served by runtime/src/branding/http-handler.ts. The
+         static /manifest.webmanifest in public/ is left in the build but nothing
+         links to it. -->
     <link rel="manifest" href="/__branding__/manifest.webmanifest" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#151921" media="(prefers-color-scheme: dark)" />
@@ -152,9 +152,18 @@
       code runs under script-src 'self', so it is unaffected.
     -->
 
+    <!--
+      Registers public/sw.js, which caches nothing and exists so the app can be
+      installed. It is inline, so the CSP pins its hash: the runtime hashes the
+      served file and the UI image hashes it at build time, both through
+      computeInlineScriptHashes (runtime/src/gateway/control-ui-csp.ts). A
+      failed registration only costs installability, so it is logged, not thrown.
+    -->
     <script>
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("/sw.js");
+        navigator.serviceWorker.register("/sw.js").catch((error) => {
+          console.warn("[sw] registration failed", error);
+        });
       }
     </script>
   </body>
