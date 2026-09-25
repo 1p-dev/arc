@@ -99,6 +99,15 @@ export const RANKER_DEADLINE_MS: Record<RankerKind, number> = {
 };
 
 /**
+ * What the chat ranker keeps back of its deadline for a chain entry's
+ * successor: an entry with a next one is cut this long before the deadline, so
+ * a timeout still leaves the next time to answer, and the last entry gets
+ * whatever remains (#841: deepseek at high used all 10 s and minimax, which
+ * answers in 1.3 s, never ran).
+ */
+export const CHAT_RANKER_NEXT_ENTRY_RESERVE_MS = 3000;
+
+/**
  * The chat ranker lists only candidates at or above this probability; a key it
  * leaves out counts as below it. Asking for every key made it write about
  * eighty JSON entries, which is what ran past the deadline.
@@ -118,12 +127,6 @@ export const CHAT_RANKER_MAX_TOKENS = 4000;
 export function chatRankerMaxTokens(level: string | undefined): number {
   return level && level !== "off" && level !== "none" ? CHAT_RANKER_MAX_TOKENS * 2 : CHAT_RANKER_MAX_TOKENS;
 }
-
-/**
- * The chat ranker moves on to the routed chain's next entry after an entry
- * fails only while at least this much of its deadline is left.
- */
-export const CHAT_RANKER_NEXT_ENTRY_MIN_MS = 3000;
 
 // ---------------------------------------------------------------------------
 // Which model ranks

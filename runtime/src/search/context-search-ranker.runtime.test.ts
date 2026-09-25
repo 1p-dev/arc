@@ -229,31 +229,99 @@ describe("the chat ranker", () => {
       ]);
     });
 
-    it("tries the next entry only while three seconds of the deadline are left, and names the last one", async () => {
+    it("cuts an entry that hangs at the deadline less the next entry's reserve, and the next answers in what is left (#841)", async () => {
+      // The live failure: deepseek at high used all 10 s and minimax never ran.
+      vi.useFakeTimers({ now: 0 });
+      try {
+        const pair = {
+          kind: "chat" as const,
+          provider: "ollama",
+          model: "deepseek-v4.1-flash",
+          level: "high",
+          step: "rule" as const,
+          ruleId: "ranker",
+          next: [{ provider: "ollama", model: "minimax-m3", level: "off" }],
+        };
+        doubles.completeSimpleText
+          .mockImplementationOnce(() => new Promise(() => {}))
+          .mockImplementationOnce(async () => {
+            clock.now += 1300;
+            return '{"c01": 0.8}';
+          });
+        const running = createRankedSearchDeps({ ...ctx, now: () => Date.now() + clock.now }).runRanker(
+          pair,
+          "b",
+          KEYED,
+        );
+        await vi.advanceTimersByTimeAsync(7000);
+        // Cut at 7 s, the second entry is already asked, with the 3 s left.
+        expect(sent().map((params) => params.timeoutMs)).toEqual([7000, 3000]);
+        expect(await running).toMatchObject({
+          ok: true,
+          model: "minimax-m3",
+          latencyMs: 8300,
+          attempts: [
+            {
+              model: "deepseek-v4.1-flash",
+              level: "high",
+              reason: "the ranker did not answer within 7 s",
+            },
+          ],
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("gives a lone entry the whole deadline", async () => {
+      doubles.completeSimpleText.mockResolvedValue('{"c01": 0.8}');
+      await createRankedSearchDeps(ctx).runRanker(
+        { kind: "chat", provider: "ollama", model: "minimax-m3", level: "off", step: "fast" },
+        "b",
+        KEYED,
+      );
+      expect(sent().map((params) => params.timeoutMs)).toEqual([10000]);
+    });
+
+    it("gives each entry what is left of the one deadline less the reserve for the entry after it", async () => {
+      doubles.completeSimpleText
+        .mockImplementationOnce(async () => {
+          clock.now += 2000;
+          return null;
+        })
+        .mockImplementationOnce(async () => {
+          clock.now += 1000;
+          return null;
+        })
+        .mockImplementationOnce(async () => '{"c01": 0.8}');
+      expect(await createRankedSearchDeps(ctx).runRanker(chain, "b", KEYED)).toMatchObject({
+        ok: true,
+        model: "glm-5.3",
+      });
+      // 10 s less the 3 s reserve; then 8 s left less the reserve; the last
+      // entry takes all 7 s that remain.
+      expect(sent().map((params) => params.timeoutMs)).toEqual([7000, 5000, 7000]);
+    });
+
+    it("passes over an entry the reserve leaves no time for, and names the last one tried", async () => {
       doubles.completeSimpleText.mockImplementation(async () => {
         clock.now += 7500;
         return null;
       });
       expect(await createRankedSearchDeps(ctx).runRanker(chain, "b", KEYED)).toMatchObject({
         ok: false,
-        reason: "the ranker answered with nothing (ollama/minimax-m3[off])",
-        attempts: [{ model: "minimax-m3", reason: "the ranker answered with nothing" }],
+        reason: "the ranker answered with nothing (ollama/glm-5.3[low])",
+        attempts: [
+          { model: "minimax-m3", reason: "the ranker answered with nothing" },
+          { model: "glm-5.3", reason: "the ranker answered with nothing" },
+        ],
       });
-      expect(doubles.completeSimpleText).toHaveBeenCalledTimes(1);
-    });
-
-    it("gives the next entry what is left of the one deadline", async () => {
-      doubles.completeSimpleText
-        .mockImplementationOnce(async () => {
-          clock.now += 6500;
-          return null;
-        })
-        .mockImplementationOnce(async () => '{"c01": 0.8}');
-      expect(await createRankedSearchDeps(ctx).runRanker(chain, "b", KEYED)).toMatchObject({
-        ok: true,
-        model: "deepseek-v4.1-flash",
-      });
-      expect(sent().map((params) => params.timeoutMs)).toEqual([10000, 3500]);
+      // The first overran its 7 s; the middle entry had no time left beyond
+      // the last one's reserve, and the last took the 2.5 s that remained.
+      expect(sent().map((params) => [params.modelRef.model, params.timeoutMs])).toEqual([
+        ["minimax-m3", 7000],
+        ["glm-5.3", 2500],
+      ]);
     });
   });
 
