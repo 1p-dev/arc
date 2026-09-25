@@ -32,9 +32,17 @@ import {
 } from "./boot-profiler.js";
 
 const lines: string[] = [];
+/** Every call the profiler made, before a multi-line record is split into `lines`. */
+const records: string[] = [];
 const logger = {
-  info: (m: string) => lines.push(m),
-  warn: (m: string) => lines.push(`WARN ${m}`),
+  info: (m: string) => {
+    records.push(m);
+    lines.push(...m.split("\n"));
+  },
+  warn: (m: string) => {
+    records.push(`WARN ${m}`);
+    lines.push(`WARN ${m}`);
+  },
 };
 
 // Span names are recorded once per PROCESS, so every case needs its own.
@@ -276,6 +284,33 @@ describe("the summary tells overlapping spans from sequential ones", () => {
     expect(rowFor(second).every((l) => l.endsWith(" ~"))).toBe(true);
     expect(rowFor(alone).length).toBeGreaterThan(0);
     expect(rowFor(alone).some((l) => l.endsWith(" ~"))).toBe(false);
+  });
+
+  it("prints the whole summary as one log record, header and all three views", () => {
+    // One record, not one per row (#824): the summary is three sorted copies of
+    // every span, printed at ready and again on each settle, and a call per row
+    // paid the logger's per-line cost ~150 times in one synchronous loop.
+    const name = spanName("one-record");
+    bootRecord({ name, startOffsetMs: 11_000_000, wallMs: 100 });
+
+    records.length = 0;
+    lines.length = 0;
+    bootEmitNow("one-record-test");
+
+    const summaries = records.filter((r) => r.startsWith("[boot] ===== boot timing summary (reason=one-record-test)"));
+    expect(summaries).toHaveLength(1);
+    const summary = summaries[0] ?? "";
+    for (const view of [
+      "[boot] -- by wall time --",
+      "[boot] -- by RSS delta (memory) --",
+      "[boot] -- by CPU time --",
+    ]) {
+      expect(summary).toContain(`\n${view}\n`);
+    }
+    // Three views of the same table, so the span is in the one record three times.
+    expect(summary.split("\n").filter((row) => row.includes(` ${name} `))).toHaveLength(3);
+    // ...and nothing else from the summary went out as a record of its own.
+    expect(records.filter((r) => r.startsWith("[boot] -- ") || r.startsWith("  "))).toEqual([]);
   });
 
   it("says nothing when every span ran on its own", () => {
