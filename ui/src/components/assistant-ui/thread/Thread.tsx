@@ -89,6 +89,7 @@ const BounceAssistantMessage = withBounceIn(AssistantMessage);
 function UserMessageRow() {
   return (
     <>
+      <InlineSystemTimeline placement="before" />
       <TeamChatFold>
         <BounceUserMessage />
       </TeamChatFold>

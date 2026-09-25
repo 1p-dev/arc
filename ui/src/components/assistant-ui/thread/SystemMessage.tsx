@@ -183,11 +183,19 @@ export const SystemMessage = memo(function SystemMessage() {
 
 /** Render system markers folded onto the current stable user/assistant row.
  * Each entry retains its own key, timestamp and entrance animation while the
- * containing assistant-ui message never changes position in the runtime list. */
-export const InlineSystemTimeline = memo(function InlineSystemTimeline() {
+ * containing assistant-ui message never changes position in the runtime list.
+ * `before` draws the entries a chat's first message carries ahead of itself
+ * (the ones written for its own turn, which have no earlier row to join). */
+export const InlineSystemTimeline = memo(function InlineSystemTimeline({
+  placement = "after",
+}: {
+  placement?: "before" | "after";
+}) {
   const message = useMessage();
-  const timeline = (message.metadata?.custom as { timelineAfter?: UiSystemTimelineEntry[] } | undefined)
-    ?.timelineAfter;
+  const custom = message.metadata?.custom as
+    | { timelineBefore?: UiSystemTimelineEntry[]; timelineAfter?: UiSystemTimelineEntry[] }
+    | undefined;
+  const timeline = placement === "before" ? custom?.timelineBefore : custom?.timelineAfter;
   if (!timeline?.length) return null;
 
   return (

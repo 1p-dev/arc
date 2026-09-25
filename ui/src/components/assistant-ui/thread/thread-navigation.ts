@@ -377,8 +377,11 @@ function cardOwnsCompactionEntry(
   const custom = message.metadata?.custom;
   if (!custom || typeof custom !== "object" || Array.isArray(custom)) return false;
   if (customCompactionEntryId(custom) === entryId) return true;
-  const timeline = (custom as Record<string, unknown>).timelineAfter;
-  if (!Array.isArray(timeline)) return false;
+  const { timelineBefore, timelineAfter } = custom as Record<string, unknown>;
+  const timeline = [
+    ...(Array.isArray(timelineBefore) ? timelineBefore : []),
+    ...(Array.isArray(timelineAfter) ? timelineAfter : []),
+  ];
   return timeline.some((entry) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
     return customCompactionEntryId((entry as Record<string, unknown>).custom) === entryId;

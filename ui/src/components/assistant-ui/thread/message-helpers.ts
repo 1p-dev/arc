@@ -226,11 +226,15 @@ export function getEntryLocators(message: { metadata?: { custom?: unknown } }): 
   return readEntryLocators(custom?.entryLocators);
 }
 
-/** Exact entries represented by the card or by system dividers folded onto it. */
+/** Exact entries represented by the card or by system dividers folded onto it,
+ * ahead of it or after it. */
 export function getCardEntryLocators(message: { metadata?: { custom?: unknown } }): MessageEntryLocator[] {
   const direct = getEntryLocators(message);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
-  const timeline = Array.isArray(custom?.timelineAfter) ? custom.timelineAfter : [];
+  const timeline = [
+    ...(Array.isArray(custom?.timelineBefore) ? custom.timelineBefore : []),
+    ...(Array.isArray(custom?.timelineAfter) ? custom.timelineAfter : []),
+  ];
   const folded = timeline.flatMap((entry) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
     const nested = (entry as Record<string, unknown>).custom;

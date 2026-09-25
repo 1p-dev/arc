@@ -275,6 +275,34 @@ describe("InlineSystemTimeline", () => {
     expect(screen.queryByText("Compaction result")).not.toBeInTheDocument();
   });
 
+  it("draws the entries a message carries ahead of itself only in the leading slot", () => {
+    // A chat's first message carries its own turn's entries ahead of it
+    // (#837); the row draws them before the bubble and never twice.
+    assistantUi.message = {
+      metadata: {
+        custom: {
+          timelineBefore: [
+            {
+              id: "msg-seq-3",
+              content: "",
+              createdAt: new Date(0),
+              custom: {
+                modelChange: { provider: "anthropic", modelId: "claude-opus-4-8", thinkingLevel: "high" },
+              },
+            },
+          ],
+        },
+      },
+    };
+
+    const leading = render(<InlineSystemTimeline placement="before" />);
+    expect(screen.getByText("claude-opus-4-8")).toBeInTheDocument();
+    leading.unmount();
+
+    const { container } = render(<InlineSystemTimeline />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("renders nothing when the row has no folded timeline", () => {
     const { container } = render(<InlineSystemTimeline />);
     expect(container).toBeEmptyDOMElement();
