@@ -619,6 +619,11 @@ export async function stopEasyChrome(running: RunningChrome, timeoutMs = CHROME_
     cdpPort: running.cdpPort,
     userDataDir: running.userDataDir,
     timeoutMs,
+    // The profile's owner is only this handle's to close while it is this
+    // handle's browser. An out-of-date handle (a launch that handed the profile
+    // to another Chromium, a root that already died) otherwise sent
+    // Browser.close to whichever browser held the profile now (#847).
+    ...(running.pid > 0 ? { expectedPid: running.pid } : {}),
   });
 
   if (hasRunningChromeExited(running)) {
@@ -757,6 +762,11 @@ type OwnedChromeByCdpParams = {
   userDataDir: string;
   timeoutMs?: number;
   ssrfPolicy?: SsrFPolicy;
+  /**
+   * The browser pid the caller holds a handle for. When set, a browser that
+   * owns the profile under any other pid is not the caller's to touch.
+   */
+  expectedPid?: number;
 };
 
 async function useOwnedChromeByCdp(
@@ -765,7 +775,7 @@ async function useOwnedChromeByCdp(
 ): Promise<number[] | null> {
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
-  if (!owner) {
+  if (!owner || (params.expectedPid !== undefined && owner.pid !== params.expectedPid)) {
     return null;
   }
   const deadline = Date.now() + Math.max(1, timeoutMs);
