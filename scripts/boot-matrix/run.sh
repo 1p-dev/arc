@@ -19,11 +19,13 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HARNESS_DIR="$REPO_ROOT/scripts/boot-matrix"
 
 SHAPES_ARG="${BOOT_MATRIX_SHAPES:-all}"
-# A CPU ceiling for every boot container (`docker run --cpus`), so a boot can be
+# A CPU ceiling for every boot container (`docker run --cpus`), so a boot is
 # measured under a tenant's limit: a k8s tenant runs on 1 CPU, a hosted runner
-# offers 4, and a boot's event-loop blocks scale with the difference. Empty is
-# no ceiling, as before.
-CPUS="${BOOT_MATRIX_CPUS:-}"
+# offers 4, and a boot's event-loop blocks scale with the difference. ONE CPU BY
+# DEFAULT (operator decision, 2026-09-25, #857): a boot timed on four cores
+# hides exactly the regressions a tenant feels. `--cpus none` (or 0, or an
+# empty BOOT_MATRIX_CPUS) lifts the ceiling.
+CPUS="${BOOT_MATRIX_CPUS-1}"
 OUT_DIR=""
 IMAGE=""
 DO_BUILD=1
@@ -52,6 +54,7 @@ STAMP="$(date -u '+%Y%m%dT%H%M%SZ')"
 FIXTURES_ROOT="$OUT_DIR/fixtures"
 
 mkdir -p "$OUT_DIR"
+case "$CPUS" in none|unlimited|0) CPUS="" ;; esac
 echo "boot-matrix: sha=$SHA image=$IMAGE out=$OUT_DIR cpus=${CPUS:-unlimited}"
 
 log() { printf '%s [boot-matrix] %s\n' "$(date -u '+%H:%M:%SZ')" "$*"; }

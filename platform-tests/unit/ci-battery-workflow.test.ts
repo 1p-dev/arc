@@ -1155,6 +1155,25 @@ describe("the summary table cannot report a lane it never heard from", () => {
     expect(failed.out).toContain("**NO RESULT**");
   });
 
+  it("reads a boot matrix that skipped itself as NO RESULT, never clean (#857)", () => {
+    const lane = "tc-ui\t0\t=== tc-ui exit=0 clean ===\tRESULT: all lanes clean\tpass\n";
+    const reason = "harness base image unreachable: node:24-bookworm@sha256:3a09aa63";
+    // The row the job writes now, and the row it wrote from 2026-09-03 to
+    // 2026-09-25 (exit 0): both are NO RESULT, whatever exit they carry.
+    for (const rc of ["-", "0"]) {
+      const dir = rowsDir({
+        "tc-ui": lane,
+        "boot-matrix": `boot-matrix\t${rc}\t=== boot-matrix SKIPPED (${reason}) ===\tRESULT: NO RESULT\tskipped\n`,
+      });
+      const failed = shFails(summary, [dir, matrix("tc-ui"), "failure", "abc1234"]);
+      expect(failed.status, `exit ${rc}`).toBe(1);
+      expect(failed.out).toContain("**NO RESULT** -- this job SKIPPED itself and ran nothing");
+      expect(failed.out).toContain(reason);
+      expect(failed.out).toContain("**RESULT: NO RESULT -- boot-matrix did not run.**");
+      expect(failed.out).not.toContain("every lane clean");
+    }
+  });
+
   it("renders a harness fault as one, not as a failing test suite", () => {
     // The row run 33751029440 produced for every vitest lane. A table that
     // renders it like a red suite is telling the reader something it does not
@@ -1321,5 +1340,71 @@ describe("the verdict's exit code tells the truth on its own", () => {
     const r = shFails(TESTALL, ["--list"], ROOT, { TEST_ALL_FAKE_LANE_RC: `${LANE}=1` });
     expect(r.status).toBe(7);
     expect(r.out).toContain("TEST_ALL_ALLOW_FAKE=1 is not");
+  });
+});
+
+/**
+ * The shipped text of one step's `run: |` block in battery.yml, so the test
+ * runs what CI runs rather than a copy of it.
+ */
+function workflowStep(name: string): string {
+  const lines = readFileSync(WORKFLOW, "utf8").split("\n");
+  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
+  if (start < 0) throw new Error(`no step named ${name}`);
+  const run = lines.findIndex((line, i) => i > start && /^\s+run: \|$/.test(line));
+  if (run < 0) throw new Error(`step ${name} has no run block`);
+  const indent = lines[run].search(/\S/) + 2;
+  const body: string[] = [];
+  for (const line of lines.slice(run + 1)) {
+    if (line.trim() !== "" && line.search(/\S/) < indent) break;
+    body.push(line.slice(indent));
+  }
+  return body.join("\n");
+}
+
+describe("the boot matrix cannot skip itself green (#857)", () => {
+  const runStep = (name: string, env: Record<string, string>, pathPrefix?: string) => {
+    const dir = tempTree();
+    const script = join(dir, "step.sh");
+    writeFileSync(script, `set -eo pipefail\n${workflowStep(name)}\n`);
+    const output = join(dir, "github-output");
+    writeFileSync(output, "");
+    const r = shAny(script, [], ROOT, {
+      GITHUB_OUTPUT: output,
+      GITHUB_WORKSPACE: dir,
+      ...(pathPrefix ? { PATH: `${pathPrefix}:${process.env.PATH ?? ""}` } : {}),
+      ...env,
+    });
+    return { ...r, output: readFileSync(output, "utf8"), dir };
+  };
+
+  it("a skip writes a NO RESULT row and an rc that fails the job", () => {
+    const r = runStep("Run the boot matrix (all four shapes)", {
+      BOOT_MATRIX_SKIP: "1",
+      BOOT_MATRIX_REASON: "harness base image unreachable: node:24-bookworm@sha256:x",
+    });
+    expect(r.output).toContain("rc=skipped");
+    const row = readFileSync(join(r.dir, "battery-rows/boot-matrix.tsv"), "utf8").split("\t");
+    expect(row[1]).toBe("-");
+    expect(row[3]).toBe("RESULT: NO RESULT");
+    expect(row[4].trim()).toBe("skipped");
+    // The job's last step fires on any rc but "0", and says why for a skip.
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toContain("if: ${{ steps.matrix.outputs.rc != '0' }}");
+    expect(workflowStep("Fail the job when the boot matrix failed or did not run")).toContain("exit 1");
+  });
+
+  it("the force-skip input makes the preflight skip, so the red path can be proved on demand", () => {
+    const r = runStep("Preflight the image bases", { BOOT_MATRIX_INPUT: "force-skip" });
+    expect(r.status, r.out).toBe(0);
+    expect(r.output).toContain("skip=1");
+    expect(r.output).toContain("reason=forced by the boot_matrix=force-skip input");
+    expect(readFileSync(WORKFLOW, "utf8")).toContain("options: ['yes', 'no', 'force-skip']");
+  });
+
+  it("times boots under one CPU by default, a tenant's limit", () => {
+    const runSh = readFileSync(join(ROOT, "scripts/boot-matrix/run.sh"), "utf8");
+    expect(runSh).toContain('CPUS="${BOOT_MATRIX_CPUS-1}"');
+    expect(runSh).toContain('if [ -n "$CPUS" ]; then args+=(--cpus "$CPUS"); fi');
   });
 });

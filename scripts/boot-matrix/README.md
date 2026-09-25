@@ -17,7 +17,7 @@ To rehearse a specific commit, check it out (a worktree is fine) and run the
 command from that tree: the run directory and the image tag are both keyed to
 `git rev-parse --short HEAD`.
 
-Useful flags: `--shape tenant171|tenant-fresh|fresh|baremetal` (one shape, or a comma-separated list; also `BOOT_MATRIX_SHAPES`), `--cpus <n>` (a `docker run --cpus` ceiling on every boot, to measure a boot under a tenant's 1-CPU limit; also `BOOT_MATRIX_CPUS`), `--no-build` (reuse an image already tagged for this sha), `--keep` (leave the fixtures and containers in place for inspection), `--out <dir>`, `--image <tag>`.
+Useful flags: `--shape tenant171|tenant-fresh|fresh|baremetal` (one shape, or a comma-separated list; also `BOOT_MATRIX_SHAPES`), `--cpus <n>` (a `docker run --cpus` ceiling on every boot, so a boot is measured under a tenant's limit; also `BOOT_MATRIX_CPUS`; **1 by default**, `--cpus none` lifts it), `--no-build` (reuse an image already tagged for this sha), `--keep` (leave the fixtures and containers in place for inspection), `--out <dir>`, `--image <tag>`.
 
 Each `boot<n>.log` carries the gateway's `[event-loop] blocked for` lines. Boots over the same volumes share the boot CPU record, so a boot that blocked for 2 s or more arms the boot CPU profiler for the next one, and that boot's log names the frames (`[event-loop] boot cpu block #k: ...`). Under `--cpus 1` the second and third boots of a shape are usually profiled.
 
