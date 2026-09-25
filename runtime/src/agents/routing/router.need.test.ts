@@ -13,6 +13,7 @@ import {
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { resetModelPicksForTests } from "../model-picks.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { diagnoseRoutingTable, hasRoutingDiagnosticErrors } from "./diagnostics.js";
 import { _routerInternals, collectRoutedModelKeys, flushRouterCaches, resolveRoute } from "./router.js";
 import { setModelIgnored, setRoutingDbPathForTests, setSessionRoute, writeRoutingTable } from "./store.js";
 
@@ -255,6 +256,15 @@ describe("the { need } ref's schema", () => {
       }).success,
     ).toBe(true);
     expect(SessionRoutingOverrideSchema.safeParse({ need: "cheap" }).success).toBe(true);
+  });
+
+  it("reads as a configured route in the table's diagnostics, never an empty chain", () => {
+    const diagnostics = diagnoseRoutingTable({
+      rules: [{ id: "phone", when: [{ provider: "surface", value: "voice" }], use: { need: "fast" } }],
+      default: { need: "cheap" },
+    });
+    expect(hasRoutingDiagnosticErrors(diagnostics)).toBe(false);
+    expect(diagnostics.map((diagnostic) => diagnostic.code)).not.toContain("empty_model_chain");
   });
 
   it("refuses a need the catalogue does not rank, and a need beside models", () => {

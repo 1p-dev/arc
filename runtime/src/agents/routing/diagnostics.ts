@@ -79,7 +79,7 @@ function validateListRef(params: {
       {
         severity: "warning",
         code: "empty_model_chain",
-        message: `${params.label} has an empty inline model chain and cannot route requests until a model or role is added.`,
+        message: `${params.label} has an empty inline model chain and cannot route requests until a model, a role or a need is added.`,
         ...base,
       },
     ];
@@ -290,6 +290,12 @@ function hasConfiguredRoute(table: ModelRoutingConfig, use: RoutingListRef): boo
   }
   if ("list" in use) {
     return (table.lists?.[use.list]?.models.length ?? 0) > 0;
+  }
+  // A route by need names no model but always routes: the router answers it
+  // for each call from the connected providers (a need nothing connected can
+  // serve falls to the next tier, as an empty role does at compile time).
+  if ("need" in use) {
+    return true;
   }
   return isKnownRole(use.role);
 }
