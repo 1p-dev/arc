@@ -18,8 +18,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { bundleIntoDistChunk, installStandInPackage } from "../../../test/helpers/extensions/dist-chunk.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
@@ -39,39 +39,22 @@ afterEach(() => {
   delete (globalThis as Record<string, unknown>)[LOADS];
 });
 
-function installStandInSdk(nodeModulesDir: string): void {
-  const dir = path.join(nodeModulesDir, "@larksuiteoapi", "node-sdk");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(
-    path.join(dir, "package.json"),
-    JSON.stringify({ name: "@larksuiteoapi/node-sdk", main: "index.js" }),
-  );
-  fs.writeFileSync(
-    path.join(dir, "index.js"),
-    `globalThis.${LOADS} = (globalThis.${LOADS} ?? 0) + 1;\nexports.Client = function Client() {};\nexports.standIn = true;\n`,
-  );
-}
-
-async function bundleIntoDistChunk(): Promise<string> {
-  const distDir = path.join(root, "dist");
-  fs.mkdirSync(distDir, { recursive: true });
-  const outfile = path.join(distDir, "feishu-sdk-chunk.mjs");
-  await build({
-    entryPoints: [path.join(here, "sdk.ts")],
-    outfile,
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    packages: "external",
-    logLevel: "silent",
+function bundleSdk(): Promise<string> {
+  return bundleIntoDistChunk({
+    entry: path.join(here, "sdk.ts"),
+    distDir: path.join(root, "dist"),
+    name: "feishu-sdk",
   });
-  return outfile;
 }
 
 describe("the Feishu SDK shipped in a dist chunk", () => {
   it("requires synchronously, loads nothing until first use, then resolves the extension-local SDK once", async () => {
-    const chunk = await bundleIntoDistChunk();
-    installStandInSdk(path.join(root, "dist", "extensions", "feishu", "node_modules"));
+    const chunk = await bundleSdk();
+    installStandInPackage(
+      path.join(root, "dist", "extensions", "feishu", "node_modules"),
+      "@larksuiteoapi/node-sdk",
+      `globalThis.${LOADS} = (globalThis.${LOADS} ?? 0) + 1;\nexports.Client = function Client() {};\nexports.standIn = true;\n`,
+    );
 
     const mod = nodeRequire(chunk) as SdkModule;
     expect((globalThis as Record<string, unknown>)[LOADS]).toBeUndefined();
@@ -84,8 +67,7 @@ describe("the Feishu SDK shipped in a dist chunk", () => {
   });
 
   it("names the SDK when it is not installed", async () => {
-    const chunk = await bundleIntoDistChunk();
-    const mod = nodeRequire(chunk) as SdkModule;
+    const mod = nodeRequire(await bundleSdk()) as SdkModule;
 
     expect(() => mod.loadLarkSdk()).toThrow(/@larksuiteoapi\/node-sdk/);
   });

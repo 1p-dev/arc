@@ -7,6 +7,7 @@ export * from "../infra/diagnostic-events.js";
 export * from "../infra/diagnostic-flags.js";
 export * from "../infra/env.js";
 export * from "../infra/errors.js";
+export { requireExtensionDependency } from "../infra/extension-dependency.js";
 export * from "../infra/exec-approval-command-display.ts";
 export * from "../infra/exec-approval-reply.ts";
 export * from "../infra/exec-approval-session-target.ts";

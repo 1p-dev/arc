@@ -15,8 +15,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { bundleIntoDistChunk } from "../../test/helpers/extensions/dist-chunk.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
@@ -31,39 +31,20 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-async function bundleIntoDistChunk(): Promise<string> {
-  const distDir = path.join(root, "dist");
-  fs.mkdirSync(distDir, { recursive: true });
-  const outfile = path.join(distDir, "lancedb-runtime-chunk.mjs");
-  await build({
-    entryPoints: [path.join(here, "lancedb-runtime.ts")],
-    outfile,
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    packages: "external",
-    logLevel: "silent",
-    plugins: [
-      {
-        // The SDK barrel re-exports the whole plugin SDK; the module only
-        // needs resolveStateDir from it.
-        name: "stub-plugin-sdk-barrel",
-        setup(pluginBuild) {
-          pluginBuild.onResolve({ filter: /^\.\/api\.js$/ }, () => ({ path: "api", namespace: "stub" }));
-          pluginBuild.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
-            contents: `export const resolveStateDir = () => ${JSON.stringify(root)};`,
-            loader: "js",
-          }));
-        },
-      },
-    ],
+function bundleIntoDistRoot(): Promise<string> {
+  return bundleIntoDistChunk({
+    entry: path.join(here, "lancedb-runtime.ts"),
+    distDir: path.join(root, "dist"),
+    name: "lancedb-runtime-chunk",
+    // The SDK barrel re-exports the whole plugin SDK; the module only needs
+    // resolveStateDir from it.
+    stubs: { "./api.js": `export const resolveStateDir = () => ${JSON.stringify(root)};` },
   });
-  return outfile;
 }
 
 describe("lancedb-runtime shipped in a dist chunk", () => {
   it("loads, and keeps the @lancedb/lancedb spec from the extension's package.json", async () => {
-    const chunk = await bundleIntoDistChunk();
+    const chunk = await bundleIntoDistRoot();
     expect(fs.existsSync(path.join(path.dirname(chunk), "package.json"))).toBe(false);
 
     const mod = nodeRequire(chunk) as typeof import("./lancedb-runtime.js");
