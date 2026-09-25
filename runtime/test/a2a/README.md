@@ -19,6 +19,8 @@ There is no A2A production code here and no pairing or message assertion. Those 
 | [deterministic-peer.e2e.test.ts](deterministic-peer.e2e.test.ts) | The peer fixture on its own, with no gateway boot. |
 | [paired-conversation.ts](paired-conversation.ts) | `startPairedConversation`: two full-boot instances, paired, with a conversation open and a host that can answer. The state every section 02 scenario starts from. |
 | [recording-proxy.ts](recording-proxy.ts) | Records what crossed. It cannot sit in front of a PAIRING -- see below -- so it is off by default. |
+| [file-transfer-steps.ts](file-transfer-steps.ts) | What the two file journeys share: a chat's transfer entries, an instance's own transfer rows, attaching files as the browser does, and waiting without mistaking a busy instance for an answer. |
+| [file-transfer-restart.e2e.test.ts](file-transfer-restart.e2e.test.ts) | A set survives either instance killed with SIGKILL in the middle of it: the precondition read off the dead (or living) database, `recovered` said once, and no finished file fetched again, counted at a proxy in front of the importer. |
 | [conversation-round-trip.e2e.test.ts](conversation-round-trip.e2e.test.ts) | A person's message reaching an agent on the other instance, and the answer coming back. The file section 02's flip rests on. |
 | [conversation-continuity.e2e.test.ts](conversation-continuity.e2e.test.ts) | The same two chats after either instance restarts, and the truth reaching the person after a revocation. |
 
@@ -71,6 +73,8 @@ The markers to scrub are plural, and that is the trap. The child's environment i
 Measured both ways on 2026-09-20: with a recording proxy interposed -- the owner told the proxy's URL is its public URL, so the share link names it and the peer signs for it -- `a2a.pair.approve` answers `invalid_code`; with the proxy out of the path and nothing else changed, the same setup pairs. Which field of the spoken code's transcript the proxy disturbs is not established; what matters is that nothing should be weakened to make the instrument work.
 
 So assert the wire where it is legitimate: on the RECEIVING instance, which is where "what the peer actually received" lives anyway -- its hosted chat's transcript, built from the message that arrived, and its provider captures, which are what its model was handed.
+
+In front of the REQUESTER is a different placement, and the restart journey uses it (`requesterBehindProxy` in `paired-conversation.ts`) to count the owner's file requests: the requester is the side that pastes the link, so the share link is untouched, and the requester's own public address, which the owner fetches from and signs for, becomes the proxy's. Whether a pairing survives this placement is measured by that journey's setup, not assumed. The proxy survives either side being killed mid-stream.
 
 ## Paths come from the canon
 
