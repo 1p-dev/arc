@@ -164,6 +164,8 @@ describe("a wedged managed browser the runtime holds no handle for (#737)", () =
     const { profile, runtime } = profileOps();
     await profile.ensureBrowserAvailable();
     expect(runtime()?.running?.pid).toBe(555);
+    // That first launch looked for a stray owner of its own; this pass must not.
+    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockClear();
 
     httpUpWebsocketDown();
     vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValueOnce(false).mockResolvedValue(true);
@@ -178,5 +180,72 @@ describe("a wedged managed browser the runtime holds no handle for (#737)", () =
       pid: 555,
       reason: "cdp-ws-unreachable",
     });
+  });
+});
+
+// agency-agent#847: nothing answers on the port at all, yet a Chromium of ours
+// still holds the profile. Launching beside it hands the profile over, and every
+// launch failed with "Failed to start Chrome CDP" while it lived.
+describe("a silent managed browser that still holds the profile, with the port not answering (#847)", () => {
+  const owner = { pid: OWNER_PID, hostname: "tenant-pod", commandLineVerified: true };
+
+  function nothingAnswers(): void {
+    vi.mocked(chromeModule.isChromeReachable).mockReset().mockResolvedValue(false);
+    // The relaunched browser answers the post-launch readiness check.
+    vi.mocked(chromeModule.isChromeCdpReady).mockReset().mockResolvedValue(true);
+  }
+
+  it("stops the browser its own profile lock names before launching", async () => {
+    nothingAnswers();
+    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue(owner);
+    vi.mocked(chromeModule.stopDurableEasyChromeOwner).mockResolvedValue(true);
+    vi.mocked(chromeModule.launchEasyChrome).mockResolvedValue(runningChrome(778));
+    const { profile, runtime } = profileOps();
+
+    await expect(profile.ensureBrowserAvailable()).resolves.toBeUndefined();
+
+    const userDataDir = chromeModule.resolveEasyUserDataDir(PROFILE);
+    expect(chromeModule.stopDurableEasyChromeOwner).toHaveBeenCalledWith(
+      expect.objectContaining({ owner, userDataDir, cdpUrl: "http://127.0.0.1:18816" }),
+    );
+    const stoppedAt = vi.mocked(chromeModule.stopDurableEasyChromeOwner).mock.invocationCallOrder[0] ?? 0;
+    const launchedAt = vi.mocked(chromeModule.launchEasyChrome).mock.invocationCallOrder[0] ?? 0;
+    expect(stoppedAt).toBeGreaterThan(0);
+    expect(launchedAt).toBeGreaterThan(stoppedAt);
+    expect(runtime()?.running?.pid).toBe(778);
+    expect(runtime()?.lastReplacedRunning).toEqual({
+      atMs: expect.any(Number),
+      pid: OWNER_PID,
+      reason: "cdp-http-unreachable",
+    });
+  });
+
+  it("refuses to launch beside its own browser when that browser will not stop", async () => {
+    nothingAnswers();
+    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue(owner);
+    vi.mocked(chromeModule.stopDurableEasyChromeOwner).mockResolvedValue(false);
+    const { profile } = profileOps();
+
+    const refused = profile.ensureBrowserAvailable();
+
+    await expect(refused).rejects.toThrow(/managed-unhealthy/);
+    await expect(refused).rejects.toThrow(/CDP endpoint on port 18816 is unresponsive/);
+    expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
+  });
+
+  it("keeps its own browser when the bounded second look finds it answering", async () => {
+    nothingAnswers();
+    // The first two probes miss; the three-second second look answers.
+    vi.mocked(chromeModule.isChromeReachable)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue(owner);
+    const { profile } = profileOps();
+
+    await expect(profile.ensureBrowserAvailable()).resolves.toBeUndefined();
+
+    expect(chromeModule.stopDurableEasyChromeOwner).not.toHaveBeenCalled();
+    expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
   });
 });

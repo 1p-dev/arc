@@ -26,6 +26,7 @@ import {
   stopDurableEasyChromeOwner,
   stopEasyChrome,
   stopUntrackedEasyChrome,
+  type DurableEasyChromeOwner,
 } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
 import { BrowserProfileUnavailableError, describeManagedUnhealthyBrowser } from "./errors.js";
@@ -144,6 +145,46 @@ export function createProfileAvailability({
 
   const recordReplacedRunning = (previous: { pid: number }, reason: string) => {
     getProfileState().lastReplacedRunning = { atMs: Date.now(), pid: previous.pid, reason };
+  };
+
+  /**
+   * Stops the Chromium this profile's own lock and command line prove is ours
+   * when the runtime holds no live handle for it and its devtools have gone
+   * silent. Refuses, naming the pid, when it will not die.
+   */
+  const stopSilentDurableOwner = async (params: {
+    owner: DurableEasyChromeOwner;
+    userDataDir: string;
+    reason: "cdp-ws-unreachable" | "cdp-http-unreachable";
+  }): Promise<void> => {
+    const { owner, userDataDir, reason } = params;
+    const silent = reason === "cdp-ws-unreachable" ? "websocket" : "endpoint";
+    const note =
+      silent === "websocket"
+        ? "cdp websocket silent and no handle held; stopping the browser we own and relaunching"
+        : "devtools endpoint silent and no live handle held; stopping the browser we own before launching";
+    log.warn(
+      `evt=browser.unhealthy-owned profile="${profile.name}" pid=${owner.pid} ` +
+        `cmdlineVerified=${owner.commandLineVerified} reason=${reason} note=${note}`,
+    );
+    if (
+      !(await stopDurableEasyChromeOwner({
+        owner,
+        cdpUrl: profile.cdpUrl,
+        userDataDir,
+        ssrfPolicy: state().resolved.ssrfPolicy,
+      }))
+    ) {
+      throw new BrowserProfileUnavailableError(
+        describeManagedUnhealthyBrowser({
+          profileName: profile.name,
+          cdpPort: profile.cdpPort,
+          pid: owner.pid,
+          silent,
+        }),
+      );
+    }
+    recordReplacedRunning({ pid: owner.pid }, reason);
   };
 
   const attachRunning = (running: NonNullable<ProfileRuntimeState["running"]>) => {
@@ -330,9 +371,33 @@ export function createProfileAvailability({
       if (hasVisualBrowserBackend(profile.name)) {
         throw visibleBrowserUnreachableError();
       }
+      // A live Chromium of ours can still hold this profile with no live handle
+      // behind it: the handle went with a control-service restart, or it was a
+      // launch that lost the profile to this one. Launching beside it only hands
+      // the profile over, and every launch then failed with "Failed to start
+      // Chrome CDP" for as long as it lived (#847). Before stopping it, the same
+      // bounded second look a tracked browser gets (#625).
+      const userDataDir = resolveEasyUserDataDir(profile.name, profile.userDataDir);
+      const durableOwner = readDurableEasyChromeOwner({ cdpPort: profile.cdpPort, userDataDir });
+      if (durableOwner) {
+        if (
+          (await isHttpReachable(PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS)) &&
+          (await isReachable(PROFILE_ATTACH_RETRY_TIMEOUT_MS)) &&
+          (await isOwnedChromeByCdp({
+            cdpUrl: profile.cdpUrl,
+            cdpPort: profile.cdpPort,
+            userDataDir,
+            timeoutMs: PROFILE_ATTACH_RETRY_TIMEOUT_MS,
+            ssrfPolicy: current.resolved.ssrfPolicy,
+          }))
+        ) {
+          return;
+        }
+        await stopSilentDurableOwner({ owner: durableOwner, userDataDir, reason: "cdp-http-unreachable" });
+      }
       log.info(
         `evt=browser.launch profile="${profile.name}" reason=cdp-http-unreachable ` +
-          `replacedRunning=${Boolean(previousRunning)}`,
+          `replacedRunning=${Boolean(previousRunning) || Boolean(durableOwner)}`,
       );
       const launched = await launchEasyChrome(current.resolved, profile);
       attachRunning(launched);
@@ -411,28 +476,7 @@ export function createProfileAvailability({
       if (hasVisualBrowserBackend(profile.name)) {
         throw visibleBrowserUnreachableError();
       }
-      log.warn(
-        `evt=browser.unhealthy-owned profile="${profile.name}" pid=${durableOwner.pid} ` +
-          `cmdlineVerified=${durableOwner.commandLineVerified} ` +
-          "note=cdp websocket silent and no handle held; stopping the browser we own and relaunching",
-      );
-      if (
-        !(await stopDurableEasyChromeOwner({
-          owner: durableOwner,
-          cdpUrl: profile.cdpUrl,
-          userDataDir,
-          ssrfPolicy: current.resolved.ssrfPolicy,
-        }))
-      ) {
-        throw new BrowserProfileUnavailableError(
-          describeManagedUnhealthyBrowser({
-            profileName: profile.name,
-            cdpPort: profile.cdpPort,
-            pid: durableOwner.pid,
-          }),
-        );
-      }
-      recordReplacedRunning({ pid: durableOwner.pid }, "cdp-ws-unreachable");
+      await stopSilentDurableOwner({ owner: durableOwner, userDataDir, reason: "cdp-ws-unreachable" });
     }
 
     if (hasVisualBrowserBackend(profile.name)) {
