@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 154,
-  "news": "## Quicker small jobs, Kimi's new web search, and renamed model pages\\n\\n- **Small jobs on Ollama run at their pick's thinking setting.** Search ranking, titles and summaries on Ollama used to think at the model's full default, which made them slow and could leave the answer empty. They now run with thinking off or low, as their pick says, and so does the summary read before a long spoken reply.\\n- **Ollama Cloud's thinking settings.** DeepSeek V4.1 Flash and V4 Pro gain a low thinking setting, and GLM 5.3 and GLM 5.3 Flash no longer offer thinking off, which Ollama Cloud does not support for them. Quick jobs on Ollama Cloud now go to MiniMax M3 first, and low-cost ones to Gemma 4 31B.\\n- **Copilot's small jobs draw the fewest credits.** Copilot's models carry GitHub's published per-token rates, so quick and low-cost jobs on GitHub Copilot prefer the models that draw the fewest AI credits. Copilot turns are still recorded at $0.\\n- **Low-cost jobs skip the slowest models.** Titles, summaries and other low-cost jobs no longer go to a model that takes about a minute to answer, and speed grades now credit a model that thinks less at the setting Easy runs it at.\\n- **Cost grades replace the usage labels.** Models no longer carry a Low, Average or High usage label, and the model picker's usage filters are gone. A model's details show its cost grade instead, from 0 to 10: 0 costs nothing per token, and a higher grade costs more.\\n- **Kimi web search moves to Moonshot's search API** before Kimi's old search tool retires on 20 October. It costs less per search, with no chat tokens on top, and returns the most relevant passages from each page. It needs a Kimi Open Platform (Moonshot) key; a Kimi Code subscription key cannot search. Kimi no longer appears in the Web Search tab's list, as it runs no model, but you can still choose it in config or leave search on Automatic.\\n- **Model pages.** Image Models has two tabs, Generation for the model that creates images and Vision for the one that describes them. Voice is now Voice Models, and Large Judgement Models is now Judgement Models.",
+  "revision": 155,
+  "news": "## New chats share their agent's prompt cache on OpenAI\\n\\n- **New chats of an agent share its prompt cache on OpenAI and Codex.** Each new chat used to start with an empty cache and send the agent's whole base prompt at the full price, about 25,000 tokens on a typical agent. Every chat of one agent and model now shares one cache, so a new chat can read that base prompt from the cache.",
   "newsHistory": [
+    {
+      "revision": 154,
+      "text": "## Quicker small jobs, Kimi's new web search, and renamed model pages\\n\\n- **Small jobs on Ollama run at their pick's thinking setting.** Search ranking, titles and summaries on Ollama used to think at the model's full default, which made them slow and could leave the answer empty. They now run with thinking off or low, as their pick says, and so does the summary read before a long spoken reply.\\n- **Ollama Cloud's thinking settings.** DeepSeek V4.1 Flash and V4 Pro gain a low thinking setting, and GLM 5.3 and GLM 5.3 Flash no longer offer thinking off, which Ollama Cloud does not support for them. Quick jobs on Ollama Cloud now go to MiniMax M3 first, and low-cost ones to Gemma 4 31B.\\n- **Copilot's small jobs draw the fewest credits.** Copilot's models carry GitHub's published per-token rates, so quick and low-cost jobs on GitHub Copilot prefer the models that draw the fewest AI credits. Copilot turns are still recorded at $0.\\n- **Low-cost jobs skip the slowest models.** Titles, summaries and other low-cost jobs no longer go to a model that takes about a minute to answer, and speed grades now credit a model that thinks less at the setting Easy runs it at.\\n- **Cost grades replace the usage labels.** Models no longer carry a Low, Average or High usage label, and the model picker's usage filters are gone. A model's details show its cost grade instead, from 0 to 10: 0 costs nothing per token, and a higher grade costs more.\\n- **Kimi web search moves to Moonshot's search API** before Kimi's old search tool retires on 20 October. It costs less per search, with no chat tokens on top, and returns the most relevant passages from each page. It needs a Kimi Open Platform (Moonshot) key; a Kimi Code subscription key cannot search. Kimi no longer appears in the Web Search tab's list, as it runs no model, but you can still choose it in config or leave search on Automatic.\\n- **Model pages.** Image Models has two tabs, Generation for the model that creates images and Vision for the one that describes them. Voice is now Voice Models, and Large Judgement Models is now Judgement Models."
+    },
     {
       "revision": 148,
       "text": "## Kimi Code's two services, Ollama Cloud plans, and shutdown dates\\n\\n- **Kimi Code connects to Kimi's overseas service by default.** The connect card lets you choose Overseas or China, and the key link follows your choice, because a key works only on its own region's service. Existing connections keep the service they use.\\n- **Ollama Cloud asks whether your account is on a plan.** Every account stays on a plan, recorded at $0, unless you untick it when you connect. Ollama's models now carry its per-token prices, which apply only to an account you mark as not on a plan.\\n- **Agents see when a model is due to shut down.** When a provider has announced a shutdown date, an agent listing models sees it: xAI's Grok Imagine Image Quality on 2 November 2026, and OpenAI's GPT-4o mini Transcribe on 26 February 2027. Easy moves you to the replacement before then."
@@ -59,8 +63,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "56a419d9b0e14e33f1699f61a2d417548a76239ea5e11ffb2b1e021753ed6d7f",
-      "url": "openai.56a419d9b0e14e33.json"
+      "sha256": "faf16006ff9425d445f5ef9b694db2e4c58ef4fc918cfe7ec44667d3eabadebb",
+      "url": "openai.faf16006ff9425d4.json"
     },
     {
       "id": "openai-codex",
@@ -666,7 +670,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsExplicitPromptCacheMode": true
       },
       "releasedAt": "2026-09-03",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price",
@@ -724,7 +729,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsExplicitPromptCacheMode": true
       },
       "releasedAt": "2026-09-22",
       "tagline": "Workhorse GPT-6 for coding and everyday work",
@@ -784,7 +790,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsExplicitPromptCacheMode": true
       },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient model for high-volume work",

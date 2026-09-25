@@ -10,6 +10,7 @@
 
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { ResponseObject } from "./openai-ws-connection.js";
 import {
   __testing as openAIWsStreamTesting,
@@ -21,6 +22,13 @@ import {
   hasWsSession,
   releaseWsSession,
 } from "./openai-ws-stream.js";
+
+// The models these tests name: fixture rows (test/helpers/models.ts). The stream
+// reads one catalogue fact, the explicit prompt cache mode, which only the
+// "cached" row declares and only while the fixture catalogue is installed.
+const MODEL = fixtureModel("api-flagship");
+const OTHER_MODEL = fixtureModel("api-mini");
+const CACHED_MODEL = fixtureModel("easy-fixture-l16/responses-cached");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Mock OpenAIWebSocketManager
@@ -244,7 +252,7 @@ function assistantMsg(
     stopReason: toolCalls.length > 0 ? "toolUse" : "stop",
     api: "openai-responses",
     provider: "openai",
-    model: "gpt-5.2",
+    model: MODEL.id,
     usage: {},
     timestamp: 0,
   };
@@ -268,7 +276,7 @@ function makeFakeAssistantMessage(text: string) {
     stopReason: "stop" as const,
     api: "openai-responses",
     provider: "openai",
-    model: "gpt-5.2",
+    model: MODEL.id,
     usage: {
       input: 10,
       output: 5,
@@ -311,7 +319,7 @@ function makeResponseObject(
     object: "response",
     created_at: Date.now(),
     status: "completed",
-    model: "gpt-5.2",
+    model: MODEL.id,
     output,
     usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150 },
   };
@@ -427,7 +435,7 @@ describe("convertMessagesToInputItems", () => {
       stopReason: "stop",
       api: "openai-responses",
       provider: "openai",
-      model: "gpt-5.2",
+      model: MODEL.id,
       usage: {},
       timestamp: 0,
     };
@@ -524,7 +532,7 @@ describe("convertMessagesToInputItems", () => {
       stopReason: "stop",
       api: "openai-responses",
       provider: "openai",
-      model: "gpt-5.2",
+      model: MODEL.id,
       usage: {},
       timestamp: 0,
     };
@@ -551,7 +559,7 @@ describe("convertMessagesToInputItems", () => {
       stopReason: "stop",
       api: "openai-responses",
       provider: "openai",
-      model: "gpt-5.2",
+      model: MODEL.id,
       usage: {},
       timestamp: 0,
     };
@@ -567,7 +575,7 @@ describe("convertMessagesToInputItems", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("buildAssistantMessageFromResponse", () => {
-  const modelInfo = { api: "openai-responses", provider: "openai", id: "gpt-5.2" };
+  const modelInfo = { api: "openai-responses", provider: "openai", id: MODEL.id };
 
   it("extracts text content from a message output item", () => {
     const response = makeResponseObject("resp_1", "Hello from assistant");
@@ -647,7 +655,7 @@ describe("buildAssistantMessageFromResponse", () => {
     const msg = buildAssistantMessageFromResponse(response, modelInfo);
     expect(msg.api).toBe("openai-responses");
     expect(msg.provider).toBe("openai");
-    expect(msg.model).toBe("gpt-5.2");
+    expect(msg.model).toBe(MODEL.id);
   });
 
   it("handles empty output gracefully", () => {
@@ -674,13 +682,13 @@ describe("createOpenAIWebSocketStreamFn", () => {
   const modelStub = {
     api: "openai-responses",
     provider: "openai",
-    id: "gpt-5.2",
+    id: MODEL.id,
     contextWindow: 128000,
     maxTokens: 4096,
     reasoning: false,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    name: "GPT-5.2",
+    name: MODEL.row.name,
   };
 
   const contextStub = {
@@ -789,7 +797,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
     expect(manager.sentEvents).toHaveLength(1);
     const sent = manager.sentEvents[0] as { type: string; model: string; input: unknown[] };
     expect(sent.type).toBe("response.create");
-    expect(sent.model).toBe("gpt-5.2");
+    expect(sent.model).toBe(MODEL.id);
     expect(Array.isArray(sent.input)).toBe(true);
   });
 
@@ -800,7 +808,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
     expect(sent).not.toHaveProperty("prompt_cache_options");
   });
 
-  it("maps long retention to the legacy 24-hour field before GPT-5.6", async () => {
+  it("maps long retention to the legacy 24-hour field for a model without the explicit cache mode", async () => {
     const sent = await captureFirstPayload({
       sessionId: "sess-cache-long",
       options: { cacheRetention: "long" },
@@ -810,46 +818,63 @@ describe("createOpenAIWebSocketStreamFn", () => {
     expect(sent).not.toHaveProperty("prompt_cache_options");
   });
 
-  it("uses current cache options and a stable explicit breakpoint for GPT-5.6", async () => {
-    const sent = await captureFirstPayload({
-      sessionId: "sess-cache-current",
-      model: { ...modelStub, id: "gpt-5.6", name: "GPT-5.6" },
-    });
-    expect(sent.prompt_cache_key).toBe("sess-cache-current");
-    expect(sent.prompt_cache_options).toEqual({ mode: "implicit", ttl: "30m" });
-    expect(sent).not.toHaveProperty("prompt_cache_retention");
-    const input = sent.input as Array<{ content?: unknown }>;
-    expect(input[0]?.content).toEqual([
-      {
-        type: "input_text",
-        text: "Hello!",
-        prompt_cache_breakpoint: { mode: "explicit" },
-      },
-    ]);
-  });
+  // The catalogue decides (compat.supportsExplicitPromptCacheMode), so these
+  // run on the fixture catalogue, where only the "cached" row declares it.
+  describe("a model the catalogue marks for the explicit cache mode", () => {
+    useFixtureCatalogue();
+    const cachedModelStub = {
+      ...modelStub,
+      provider: CACHED_MODEL.provider,
+      id: CACHED_MODEL.id,
+      name: CACHED_MODEL.row.name,
+    };
 
-  it("preserves configured 24-hour retention with GPT-5.6 cache options", async () => {
-    const sent = await captureFirstPayload({
-      sessionId: "sess-cache-current-long",
-      model: { ...modelStub, id: "gpt-5.6", name: "GPT-5.6" },
-      options: { cacheRetention: "long" },
+    it("is the only row that declares it", () => {
+      expect(CACHED_MODEL.row.compat?.supportsExplicitPromptCacheMode).toBe(true);
+      expect(MODEL.row.compat?.supportsExplicitPromptCacheMode).toBeUndefined();
     });
-    expect(sent.prompt_cache_key).toBe("sess-cache-current-long");
-    expect(sent.prompt_cache_options).toEqual({ mode: "implicit", ttl: "30m" });
-    expect(sent.prompt_cache_retention).toBe("24h");
-  });
 
-  it("disables GPT-5.6 cache writes when cache retention is none", async () => {
-    const sent = await captureFirstPayload({
-      sessionId: "sess-cache-none",
-      model: { ...modelStub, id: "gpt-5.6", name: "GPT-5.6" },
-      options: { cacheRetention: "none" },
+    it("uses current cache options and a stable explicit breakpoint", async () => {
+      const sent = await captureFirstPayload({
+        sessionId: "sess-cache-current",
+        model: cachedModelStub,
+      });
+      expect(sent.prompt_cache_key).toBe("sess-cache-current");
+      expect(sent.prompt_cache_options).toEqual({ mode: "implicit", ttl: "30m" });
+      expect(sent).not.toHaveProperty("prompt_cache_retention");
+      const input = sent.input as Array<{ content?: unknown }>;
+      expect(input[0]?.content).toEqual([
+        {
+          type: "input_text",
+          text: "Hello!",
+          prompt_cache_breakpoint: { mode: "explicit" },
+        },
+      ]);
     });
-    expect(sent).not.toHaveProperty("prompt_cache_key");
-    expect(sent.prompt_cache_options).toEqual({ mode: "explicit" });
-    expect(sent).not.toHaveProperty("prompt_cache_retention");
-    const input = sent.input as Array<{ content?: unknown }>;
-    expect(input[0]?.content).toBe("Hello!");
+
+    it("preserves configured 24-hour retention with the current cache options", async () => {
+      const sent = await captureFirstPayload({
+        sessionId: "sess-cache-current-long",
+        model: cachedModelStub,
+        options: { cacheRetention: "long" },
+      });
+      expect(sent.prompt_cache_key).toBe("sess-cache-current-long");
+      expect(sent.prompt_cache_options).toEqual({ mode: "implicit", ttl: "30m" });
+      expect(sent.prompt_cache_retention).toBe("24h");
+    });
+
+    it("disables cache writes when cache retention is none", async () => {
+      const sent = await captureFirstPayload({
+        sessionId: "sess-cache-none",
+        model: cachedModelStub,
+        options: { cacheRetention: "none" },
+      });
+      expect(sent).not.toHaveProperty("prompt_cache_key");
+      expect(sent.prompt_cache_options).toEqual({ mode: "explicit" });
+      expect(sent).not.toHaveProperty("prompt_cache_retention");
+      const input = sent.input as Array<{ content?: unknown }>;
+      expect(input[0]?.content).toBe("Hello!");
+    });
   });
 
   it("includes store:false by default", async () => {
@@ -1394,13 +1419,13 @@ describe("releaseWsSession / hasWsSession", () => {
       {
         api: "openai-responses",
         provider: "openai",
-        id: "gpt-5.2",
+        id: MODEL.id,
         contextWindow: 128000,
         maxTokens: 4096,
         reasoning: false,
         input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        name: "GPT-5.2",
+        name: MODEL.row.name,
       } as Parameters<typeof streamFn>[0],
       {
         systemPrompt: "test",
@@ -1430,13 +1455,13 @@ describe("releaseWsSession / hasWsSession", () => {
       {
         api: "openai-responses",
         provider: "openai",
-        id: "gpt-5.2",
+        id: MODEL.id,
         contextWindow: 128000,
         maxTokens: 4096,
         reasoning: false,
         input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        name: "GPT-5.2",
+        name: MODEL.row.name,
       } as Parameters<typeof streamFn>[0],
       {
         systemPrompt: "test",
@@ -1501,13 +1526,13 @@ describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)"
   const modelStub = {
     api: "openai-responses",
     provider: "openai",
-    id: "gpt-5.6-luna",
+    id: OTHER_MODEL.id,
     contextWindow: 128000,
     maxTokens: 4096,
     reasoning: false,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    name: "GPT-5.6 Luna",
+    name: OTHER_MODEL.row.name,
   };
   const contextStub = {
     systemPrompt: "You are helpful.",
@@ -1662,7 +1687,7 @@ describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)"
             object: "response",
             created_at: 0,
             status: "failed",
-            model: "gpt-5.6-luna",
+            model: OTHER_MODEL.id,
             output: [],
             error: { type: "invalid_request_error", code: "model_not_found", message: "no access" },
           },

@@ -341,6 +341,15 @@ export interface CuratedModelCompat {
    * rewrites. pi ignores this field.
    */
   anthropicAdaptiveThinking?: boolean;
+  /**
+   * OpenAI's current prompt-cache request fields: `prompt_cache_options`
+   * (`mode`, `ttl`) and explicit `prompt_cache_breakpoint` markers, which
+   * OpenAI documents for its newer models only; older ones reject the options.
+   * pi-ai's own field (its Responses adapter sends `{mode: "explicit"}` for
+   * retention "none"), also read by our Responses WebSocket stream through
+   * curated-models.ts, in place of a model-id version check.
+   */
+  supportsExplicitPromptCacheMode?: boolean;
 }
 
 /**
@@ -1083,7 +1092,12 @@ const ROW_FIELDS = [
 const ROW_REQUIRED = ["id", "name", "reasoning", "input", "tokenizerFamily", "capabilities", "effort"] as const;
 const COST_FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 const EFFORT_FIELDS = ["levels", "native", "default", "adaptive", "binary", "toggles", "note"] as const;
-const COMPAT_FLAGS = ["supportsToolSearch", "supportsDeferredToolUniverse", "anthropicAdaptiveThinking"] as const;
+const COMPAT_FLAGS = [
+  "supportsToolSearch",
+  "supportsDeferredToolUniverse",
+  "anthropicAdaptiveThinking",
+  "supportsExplicitPromptCacheMode",
+] as const;
 const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
 const FAST_KINDS = ["service-tier", "model-id"] as const;

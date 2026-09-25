@@ -1743,6 +1743,16 @@ export function curatedAnthropicAdaptiveThinking(provider: string, id: string): 
 }
 
 /**
+ * True when the curated row takes OpenAI's current prompt-cache request
+ * fields, `prompt_cache_options` and explicit breakpoints
+ * (`compat.supportsExplicitPromptCacheMode`; dated snapshot ids resolve to
+ * their row). Uncurated ids are false.
+ */
+export function curatedSupportsExplicitPromptCacheMode(provider: string, id: string): boolean {
+  return findCuratedRowFuzzy(provider, id)?.compat?.supportsExplicitPromptCacheMode === true;
+}
+
+/**
  * True when the curated row accepts a FORCED tool choice (dated snapshot ids
  * resolve to their row). Uncurated and ungraded ids are TRUE: forcing works
  * nearly everywhere, so silence must never downgrade a caller's explicit

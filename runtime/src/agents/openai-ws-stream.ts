@@ -34,6 +34,7 @@ import type {
   ToolCall,
 } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { curatedSupportsExplicitPromptCacheMode } from "../catalog/curated-models.js";
 import {
   OpenAIWebSocketManager,
   type ContentPart,
@@ -610,16 +611,6 @@ function resolvePromptCacheRetention(options: Parameters<StreamFn>[2]): PromptCa
   return process.env.PI_CACHE_RETENTION === "long" ? "long" : "short";
 }
 
-function supportsCurrentPromptCacheApi(modelId: string): boolean {
-  const match = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/i.exec(modelId);
-  if (!match) {
-    return false;
-  }
-  const major = Number(match[1]);
-  const minor = Number(match[2] ?? 0);
-  return major > 5 || (major === 5 && minor >= 6);
-}
-
 function addStablePromptCacheBreakpoint(inputItems: InputItem[]): InputItem[] {
   for (let itemIndex = 0; itemIndex < inputItems.length; itemIndex++) {
     const item = inputItems[itemIndex];
@@ -663,13 +654,20 @@ function addStablePromptCacheBreakpoint(inputItems: InputItem[]): InputItem[] {
   return inputItems;
 }
 
+/**
+ * The request's prompt-cache fields. `explicitCacheMode` is the catalogue's
+ * `compat.supportsExplicitPromptCacheMode`: the model takes
+ * `prompt_cache_options` and explicit breakpoints, which OpenAI documents for
+ * its newer models only. An uncurated model keeps automatic caching and the
+ * legacy retention field.
+ */
 function applyPromptCachePolicy(params: {
   inputItems: InputItem[];
-  modelId: string;
+  explicitCacheMode: boolean;
   sessionId: string;
   retention: PromptCacheRetention;
 }): { inputItems: InputItem[]; payloadFields: Record<string, unknown> } {
-  if (supportsCurrentPromptCacheApi(params.modelId)) {
+  if (params.explicitCacheMode) {
     if (params.retention === "none") {
       return {
         inputItems: params.inputItems,
@@ -962,7 +960,7 @@ export function createOpenAIWebSocketStreamFn(
       const supportsStore = (model as { compat?: { supportsStore?: boolean } }).compat?.supportsStore;
       const promptCache = applyPromptCachePolicy({
         inputItems,
-        modelId: model.id,
+        explicitCacheMode: curatedSupportsExplicitPromptCacheMode(model.provider, model.id),
         sessionId,
         retention: resolvePromptCacheRetention(options),
       });
