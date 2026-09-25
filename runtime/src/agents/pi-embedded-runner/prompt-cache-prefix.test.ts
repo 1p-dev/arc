@@ -3,6 +3,7 @@ import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
+import { CODEX_SESSION_HEADER_PATCH, piAiPatchApplied } from "../pi-ai-patch-state.test-support.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { __testing as providerCapabilitiesTesting } from "../provider-capabilities.js";
 import { __testing as extraParamsTesting, applyExtraParamsToAgent } from "./extra-params.js";
@@ -402,12 +403,32 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
     }
   });
 
-  it("keeps the Codex connection headers per chat: pi-ai keys the WebSocket continuation on them", async () => {
+  it("names each Codex chat in x-client-request-id: pi-ai keys the connection and its continuation on the chat", async () => {
     const codex = SHAPES[0];
     const chatA = await capture({ shape: codex, sessionId: "chat-a", messages: firstTurn("Hello.") });
-    expect(chatA.headers["session-id"]).toBe("chat-a");
-    expect(chatA.payload.prompt_cache_key).not.toBe("chat-a");
+    const chatB = await capture({ shape: codex, sessionId: "chat-b", messages: firstTurn("Hello.") });
+    expect(chatA.headers["x-client-request-id"]).toBe("chat-a");
+    expect(chatB.headers["x-client-request-id"]).toBe("chat-b");
   });
+
+  // The Codex backend's cache follows the session-id header as well as the body
+  // key: with the key shared and the header per chat, mai's second new chat
+  // still read 0 (#849). The postinstall patch moves the header with the key,
+  // as the official Codex client does; it skips where this tree's pi-ai has not
+  // been re-installed with it (pi-ai-codex-session-header.test.ts says why).
+  it.skipIf(!piAiPatchApplied(CODEX_SESSION_HEADER_PATCH))(
+    "sends both Codex chats of the agent under one session-id header, the agent key, and names each in thread-id",
+    async () => {
+      const codex = SHAPES[0];
+      const key = agentPromptCacheKey({ agentId: "main", provider: codex.provider, modelId: MODEL_ID });
+      const chatA = await capture({ shape: codex, sessionId: "chat-a", messages: firstTurn("Hello.") });
+      const chatB = await capture({ shape: codex, sessionId: "chat-b", messages: firstTurn("Hello.") });
+      expect(chatA.headers["session-id"]).toBe(key);
+      expect(chatB.headers["session-id"]).toBe(key);
+      expect(chatA.headers["thread-id"]).toBe("chat-a");
+      expect(chatB.headers["thread-id"]).toBe("chat-b");
+    },
+  );
 
   it("sends no Codex key when retention is none", async () => {
     const codex = SHAPES[0];
