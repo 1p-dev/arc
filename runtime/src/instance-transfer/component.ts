@@ -1,13 +1,21 @@
 import type { DatabaseSync } from "node:sqlite";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { LIMITS, refuse, type TransferListQuery, type TransferPurpose, type TransferRefusal } from "./contract.js";
+import {
+  LIMITS,
+  refuse,
+  type TransferListQuery,
+  type TransferPurpose,
+  type TransferRefusal,
+  type TransferStatus,
+  type TransferSummary,
+} from "./contract.js";
 import { observe } from "./observation.js";
 import { offerFiles } from "./offer.js";
 import { Partials } from "./partials.js";
 import type { InstanceTransferOptions, InstanceTransferPorts } from "./ports.js";
 import { Receiver } from "./receiver.js";
 import { createRoute } from "./route.js";
-import { TransferStore, projectStatus, initialRow } from "./store.js";
+import { TransferStore, projectStatus, projectSummary, initialRow } from "./store.js";
 import { parseOffer } from "./validation.js";
 
 type Running = { controller: AbortController; done: Promise<void> };
@@ -41,6 +49,17 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
     const row = store.get(setId);
     return row ? projectStatus(row, store.files(setId)) : null;
   };
+  /** `summary: true` drops the per-file picture and reads no file document: one grouped count for all the sets. */
+  function list(q?: TransferListQuery & { summary?: false }): TransferStatus[];
+  function list(q: TransferListQuery & { summary: true }): TransferSummary[];
+  function list(q: TransferListQuery & { summary?: boolean } = {}): TransferStatus[] | TransferSummary[] {
+    const rows = store.query(q);
+    if (q.summary) {
+      const counts = store.counts(rows.map((row) => row.setId));
+      return rows.map((row) => projectSummary(row, counts.get(row.setId)));
+    }
+    return rows.map((row) => projectStatus(row, store.files(row.setId)));
+  }
 
   function start(setId: string): Promise<void> {
     const existing = running.get(setId);
@@ -253,6 +272,6 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
       }
     },
     status,
-    list: (q: TransferListQuery = {}) => store.query(q).map((row) => projectStatus(row, store.files(row.setId))),
+    list,
   };
 }

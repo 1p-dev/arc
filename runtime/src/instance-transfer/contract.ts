@@ -116,8 +116,12 @@ export type TransferStatus = {
   }>;
   receipt: "none" | "pending" | "confirmed" | "stopped";
   reason?: TransferRefusalToken;
+  /** An OUTBOUND set's own offer, so a consumer can send it again after a restart. Never on an inbound set. */
+  offer?: TransferOffer;
 };
-export type TransferEvent = Omit<TransferStatus, "files"> & {
+/** A set-level status without its per-file picture: what `list({ summary: true })` returns. */
+export type TransferSummary = Omit<TransferStatus, "files">;
+export type TransferEvent = Omit<TransferStatus, "files" | "offer"> & {
   files: Array<Omit<TransferStatus["files"][number], "publishedRef">>;
   type: "offered" | "fetching" | "arrived" | "failed" | "recovered" | "retrying";
 };

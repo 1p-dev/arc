@@ -10,6 +10,7 @@ import type {
   TransferRefusalToken,
   TransferState,
   TransferStatus,
+  TransferSummary,
 } from "./contract.js";
 import type { PinnedSource } from "./source.js";
 
@@ -43,6 +44,8 @@ export type SetRow = {
   failure?: TransferRefusalToken;
   servingRevoked?: boolean;
 };
+
+type SetCounts = Pick<TransferStatus, "filesDone" | "filesFailed" | "bytesDone">;
 
 const UPDATED = "json_extract(data, '$.updatedAt')";
 const EXPIRES = "json_extract(data, '$.expiresAt')";
@@ -145,6 +148,24 @@ export class TransferStore {
         throw error;
       }
     });
+  }
+  /**
+   * The counts a summary needs, for many sets in ONE grouped statement over the
+   * file table's state and byte columns. No file document is read or parsed.
+   */
+  counts(setIds: readonly string[]): Map<string, SetCounts> {
+    const counts = new Map<string, SetCounts>();
+    if (setIds.length === 0) {
+      return counts;
+    }
+    const rows = this.db
+      .prepare(`SELECT set_id, SUM(state='arrived') AS done, SUM(state='failed') AS failed, SUM(bytes_done) AS bytes
+      FROM instance_transfer_files WHERE set_id IN (SELECT value FROM json_each(?)) GROUP BY set_id`)
+      .all(JSON.stringify(setIds)) as Array<{ set_id: string; done: number; failed: number; bytes: number }>;
+    for (const row of rows) {
+      counts.set(row.set_id, { filesDone: row.done, filesFailed: row.failed, bytesDone: row.bytes });
+    }
+    return counts;
   }
   files(setId: string): FileRow[] {
     return (
@@ -305,7 +326,10 @@ export class TransferStore {
   }
 }
 
-export function projectStatus(row: SetRow, files: FileRow[]): TransferStatus {
+const NO_FILES: SetCounts = { filesDone: 0, filesFailed: 0, bytesDone: 0 };
+
+/** One set's status without its files, from the set row and its counts. */
+export function projectSummary(row: SetRow, counts: SetCounts = NO_FILES): TransferSummary {
   return {
     setId: row.setId,
     direction: row.direction,
@@ -319,13 +343,24 @@ export function projectStatus(row: SetRow, files: FileRow[]): TransferStatus {
           : row.state === "offered"
             ? row.nextAttemptAt
             : null,
-    filesDone: files.filter((f) => f.state === "arrived").length,
-    filesFailed: files.filter((f) => f.state === "failed").length,
+    filesDone: counts.filesDone,
+    filesFailed: counts.filesFailed,
     filesTotal: row.offer.fileCount,
-    bytesDone: files.reduce((n, f) => n + f.bytesDone, 0),
+    bytesDone: counts.bytesDone,
     bytesTotal: row.offer.totalBytes,
     receipt: row.receiptState,
     ...(row.failure ? { reason: row.failure } : {}),
+    ...(row.direction === "outbound" ? { offer: { ...row.offer } } : {}),
+  };
+}
+
+export function projectStatus(row: SetRow, files: FileRow[]): TransferStatus {
+  return {
+    ...projectSummary(row, {
+      filesDone: files.filter((f) => f.state === "arrived").length,
+      filesFailed: files.filter((f) => f.state === "failed").length,
+      bytesDone: files.reduce((n, f) => n + f.bytesDone, 0),
+    }),
     files: files.map((f) => ({
       index: f.index,
       state: f.state,
