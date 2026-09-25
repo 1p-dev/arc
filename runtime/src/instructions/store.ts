@@ -24,7 +24,12 @@ import { writeTextAtomic } from "../infra/json-files.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { resolveProjectContentRoot } from "../projects/skills-store.js";
 import { isPathInside } from "../security/scan-paths.js";
-import { INSTRUCTION_PROMPT_MAX_CHARS, instructionPromptWarning } from "./prompt-limit.js";
+import {
+  INSTRUCTION_FILE_TOO_LARGE,
+  INSTRUCTION_PROMPT_MAX_CHARS,
+  instructionFileSaveRefusal,
+  instructionPromptWarning,
+} from "./prompt-limit.js";
 
 export const ALL_AGENTS_FILENAME = "ALL-AGENTS.md";
 export const PROJECT_AGENTS_FILENAME = "PROJECT-AGENTS.md";
@@ -33,13 +38,14 @@ export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
 /**
  * Shared write ceiling for an always-loaded instruction file.
  *
- * This is a safety ceiling, not a writing target: every byte here is spent on
- * every turn of every agent in scope. It matches the per-file bootstrap cap
- * (`DEFAULT_BOOTSTRAP_MAX_CHARS`) and the prompt limit
- * (`INSTRUCTION_PROMPT_MAX_CHARS`), so a file that passes this guard is never
- * cut in a prompt.
+ * This is a safety ceiling, not a writing target: every character here is
+ * spent on every turn of every agent in scope. It is the prompt limit
+ * (`INSTRUCTION_PROMPT_MAX_CHARS`), and a save is measured in characters as
+ * the prompt measures it, so an editor never accepts less than a prompt takes
+ * and a file that passes this guard is never cut in a prompt. The name and the
+ * `maxBytes` field it feeds are kept for the wire; the unit is characters.
  */
-export const INSTRUCTION_FILE_MAX_BYTES = 20_000;
+export const INSTRUCTION_FILE_MAX_BYTES = INSTRUCTION_PROMPT_MAX_CHARS;
 
 export const INSTRUCTION_SCOPES = ["site", "project"] as const;
 export type InstructionScope = (typeof INSTRUCTION_SCOPES)[number];
@@ -233,11 +239,11 @@ export async function readInstructionFile(target: InstructionFileTarget): Promis
 
 export async function writeInstructionFile(input: WriteInstructionFileInput): Promise<InstructionFileContent> {
   const content = normalizeInstructionContent(input?.content);
-  const bytes = Buffer.byteLength(content, "utf8");
-  if (bytes > INSTRUCTION_FILE_MAX_BYTES) {
-    throw new Error(
-      `instruction_file_too_large: ${bytes} bytes exceeds the ${INSTRUCTION_FILE_MAX_BYTES} byte limit for an always-loaded instruction file`,
-    );
+  // Measured the way the prompt reads the file, in characters, so the editor
+  // never refuses what a prompt would carry whole, nor accepts what it would cut.
+  const refusal = instructionFileSaveRefusal(instructionFileName(assertInstructionScope(input?.scope)), content);
+  if (refusal) {
+    throw new Error(`${INSTRUCTION_FILE_TOO_LARGE}: ${refusal}`);
   }
   const filePath = resolveInstructionFilePath(input);
   return await writeQueue.enqueue(filePath, async () => {

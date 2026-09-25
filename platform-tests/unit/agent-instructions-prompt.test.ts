@@ -43,7 +43,6 @@ vi.mock("../../runtime/src/instructions/store.js", async (importOriginal) => ({
   ALL_AGENTS_FILENAME: "ALL-AGENTS.md",
   PROJECT_AGENTS_FILENAME: "PROJECT-AGENTS.md",
   AGENT_INSTRUCTIONS_FILENAME: "AGENTS.md",
-  INSTRUCTION_FILE_MAX_BYTES: 20_000,
   hasMeaningfulInstructionContent: (fileName: string, raw: string) => {
     const noComments = raw.replace(/<!--[\s\S]*?-->/g, "");
     const base = fileName.replace(/\.md$/i, "");
@@ -406,17 +405,17 @@ describe("instruction hierarchy ordering and headings", () => {
 
   it("truncates an oversized file with an explicit marker", async () => {
     state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
-    writeSiteFile("A".repeat(25_000));
+    writeSiteFile("A".repeat(30_000));
 
     const prompt = await buildFor("main", "agent:main:aa:1");
 
     // The cut is explicit and names the file: a line above the text says which
     // characters are missing, and a marker sits where they were (#859).
     expect(prompt).toContain(
-      "Shown cut: ALL-AGENTS.md is 25,000 characters, over the 20,000-character limit for always-on instructions, " +
-        "so characters 16,001 to 21,000 (5,000 characters) are left out of every prompt until it is shortened.",
+      "Shown cut: ALL-AGENTS.md is 30,000 characters, over the 25,000-character limit for always-on instructions, " +
+        "so characters 20,001 to 25,000 (5,000 characters) are left out of every prompt until it is shortened.",
     );
-    expect(prompt).toContain("…[5,000 characters of ALL-AGENTS.md left out here (characters 16,001 to 21,000)");
+    expect(prompt).toContain("…[5,000 characters of ALL-AGENTS.md left out here (characters 20,001 to 25,000)");
   });
 
   it("omits the agent scope when its bootstrap toggle is off", async () => {

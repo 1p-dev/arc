@@ -1886,13 +1886,12 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
     setSaveError(null);
     try {
       const contentBase64 = btoa(unescape(encodeURIComponent(draft)));
-      const saved = await api.uploadNamedWorkspaceFile(workspaceId, activeTab, contentBase64, true);
+      // A file over the always-on limit is refused with what to cut; the
+      // throw below keeps the editor open with the operator's text in it.
+      await api.uploadNamedWorkspaceFile(workspaceId, activeTab, contentBase64, true);
       setFileContents((prev) => ({ ...prev, [activeTab]: draft }));
-      setFileWarnings((prev) => ({ ...prev, [activeTab]: saved?.warning }));
-      if (saved?.warning) {
-        // Saved, but not whole in the prompt: say so at the moment of saving.
-        toast.warning("Saved, but this file is too long for the prompt.", { description: saved.warning });
-      }
+      // Saved within the limit, so nothing the prompt carries is cut any more.
+      setFileWarnings((prev) => ({ ...prev, [activeTab]: undefined }));
       setEditing(false);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err));

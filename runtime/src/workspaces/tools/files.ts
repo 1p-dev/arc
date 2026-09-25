@@ -4,7 +4,9 @@
  * consumer and no seam entry changed.
  */
 
+import { readFileSync } from "node:fs";
 import * as path from "path";
+import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
@@ -26,6 +28,7 @@ import {
 } from "../../agents/tools/registry/tool-schemas.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
+import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
 import { updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../orchestration/types.js";
 import { buildFileToolContent, isTextMime } from "../../plugin-sdk/tool-file-content.js";
@@ -390,6 +393,26 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           }
         }
 
+        // An always-on file at the workspace root (AGENTS.md, ROLE.md and the
+        // other startup files) over the instruction limit is refused before
+        // anything is written, with what to cut (operator decision of
+        // 2026-09-25). The content is read only for those names.
+        if (!effectiveBasePath) {
+          const tooLarge = workspaceFileSaveRefusal(relPath, () => {
+            if (content !== undefined) {
+              return content;
+            }
+            try {
+              return readFileSync(sourcePath ?? "", "utf8");
+            } catch {
+              return "";
+            }
+          });
+          if (tooLarge) {
+            return refuse(INSTRUCTION_FILE_TOO_LARGE, tooLarge);
+          }
+        }
+
         // Hold the per-file lock across the actual write so a blind overwrite
         // can't land between an in-flight workspace_edit_file's read and write
         // (which would silently clobber the edit). Same key as the edit tool,
@@ -626,6 +649,14 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           const updated = replaceAll ? current.split(oldString).join(newString) : current.replace(oldString, newString);
 
           const replacements = replaceAll ? count : 1;
+
+          // The same refusal as a whole-file write: an edit that leaves an
+          // always-on file over the limit is not saved (operator decision of
+          // 2026-09-25).
+          const tooLarge = effectiveBasePath ? null : workspaceFileSaveRefusal(relPath, () => updated);
+          if (tooLarge) {
+            return refuse(INSTRUCTION_FILE_TOO_LARGE, tooLarge);
+          }
 
           const result = await writeWorkspaceFileFromText(ref, relPath, updated, true, revalidateWorkspaceCommit);
 
