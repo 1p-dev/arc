@@ -484,7 +484,12 @@ describe("tts", () => {
       expect(result.outputLength).toBe(mockSummary.length);
       expect(result.latencyMs).toBeGreaterThanOrEqual(0);
       expect(completeSimpleForTest).toHaveBeenCalledTimes(1);
-      expect(resolveModelAsyncForTest).toHaveBeenCalledWith(routed.provider, routed.id, undefined, baseCfg);
+      // The summary is the cheap pick on the account the route names: the same
+      // provider as the routed model, not another account's.
+      const { cheapestFor } = await import("../agents/model-picks.js");
+      const cheap = cheapestFor({ provider: routed.provider }, { cfg: baseCfg, attended: true });
+      expect(cheap.ref?.provider).toBe(routed.provider);
+      expect(resolveModelAsyncForTest).toHaveBeenCalledWith(routed.provider, cheap.ref?.model, undefined, baseCfg);
     });
 
     it("does not summarise when nothing is routed", async () => {
@@ -555,9 +560,9 @@ describe("tts", () => {
         timeoutMs: 30_000,
       });
 
-      // Its own api for the provider, base URL and level (none here), not the shared `ollama` one.
+      // Its own api for the provider, base URL and level (the cheap pick's), not the shared `ollama` one.
       expect(ensureCustomApiRegisteredForTest).toHaveBeenCalledWith(
-        "openclaw-ollama-simple:ollama:http%3A%2F%2F127.0.0.1%3A11434:default",
+        expect.stringMatching(/^openclaw-ollama-simple:ollama:http%3A%2F%2F127\.0\.0\.1%3A11434:/),
         expect.any(Function),
       );
     });

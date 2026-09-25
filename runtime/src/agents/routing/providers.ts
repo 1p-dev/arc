@@ -46,6 +46,21 @@ export type RoutingContext = {
    * the need from the connected providers' graded rows (the need tier).
    */
   need?: RankedModelNeed;
+  /**
+   * The account a job by need runs on, and the session's own model on it: a
+   * pick by need ranks this provider's rows only, carries its auth profile,
+   * and falls back to `model` (at `thinking`) when the provider has nothing
+   * for the need (agents/model-picks.ts). Absent: the provider of the route
+   * the context gets without its need.
+   */
+  account?: { provider: string; profileId?: string; model?: string; thinking?: string };
+  /**
+   * A job inside a chat the operator is using (a title, search ranking), as
+   * opposed to one no person watches (Fold). An unattended job never falls
+   * onto an account whose terms rule out background use. Absent: the built-in
+   * table's answer for the job, else unattended.
+   */
+  attended?: boolean;
 };
 
 /**

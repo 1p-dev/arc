@@ -26,7 +26,7 @@
 
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { modelKey } from "../../agents/model-key.js";
-import type { ModelRef, ThinkLevel } from "../../agents/model-selection.js";
+import { jobAccount, type ModelRef, type ThinkLevel } from "../../agents/model-selection.js";
 import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { resolveRoute } from "../../agents/routing/router.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
@@ -42,7 +42,7 @@ import {
   isConversationTitleable,
   isTitleEligibleForAutoTitle,
 } from "./conversation.js";
-import { readAutoTitleSessionRow } from "./session-row.js";
+import { type AutoTitleSessionRow, readAutoTitleSessionRow } from "./session-row.js";
 import { readAutoTitleMessages } from "./transcript.js";
 
 /**
@@ -272,8 +272,8 @@ function parseModelKey(key: string): ModelRef | undefined {
   return { provider: key.slice(0, slash).trim(), model: key.slice(slash + 1).trim() };
 }
 
-/** One model a title may be written with, and the level its route entry carries (a pick by need has one). */
-type TitleModel = { ref: ModelRef; thinking?: ThinkLevel };
+/** One model a title may be written with, the level its route entry carries (a pick by need has one), and its credential. */
+type TitleModel = { ref: ModelRef; thinking?: ThinkLevel; profileId?: string };
 
 /**
  * The models the Model Router gives a title, in its order: the primary, then
@@ -286,9 +286,21 @@ type TitleModel = { ref: ModelRef; thinking?: ThinkLevel };
 function resolveTitleModels(
   cfg: ReturnType<typeof loadConfig>,
   agentId: string | undefined,
+  row?: Pick<AutoTitleSessionRow, "modelProvider" | "model" | "authProfileOverride">,
 ): (TitleModel | undefined)[] {
   try {
-    const route = resolveRoute({ cfg, context: { ...(agentId ? { agentId } : {}), scope: AUTO_TITLE_ROUTING_SCOPE } });
+    // A title stays on the account its chat uses (agents/model-picks.ts): the
+    // chat's own model and credential, and the chat is attended.
+    const job = jobAccount({ cfg, ...(agentId ? { agentId } : {}), ...(row ? { session: row } : {}) });
+    const route = resolveRoute({
+      cfg,
+      context: {
+        ...(agentId ? { agentId } : {}),
+        scope: AUTO_TITLE_ROUTING_SCOPE,
+        ...(job ? { account: job.account } : {}),
+        attended: true,
+      },
+    });
     const models: TitleModel[] = [];
     const seen = new Set<string>();
     for (const candidate of [route.primary, ...route.fallbacks.map(parseModelKey)]) {
@@ -301,7 +313,13 @@ function resolveTitleModels(
       }
       seen.add(key);
       const thinking = route.thinking?.[modelKey(candidate.provider, candidate.model)];
-      models.push({ ref: { provider: candidate.provider, model: candidate.model }, ...(thinking ? { thinking } : {}) });
+      const profileId =
+        route.authProfile && candidate.provider === route.primary?.provider ? route.authProfile : undefined;
+      models.push({
+        ref: { provider: candidate.provider, model: candidate.model },
+        ...(thinking ? { thinking } : {}),
+        ...(profileId ? { profileId } : {}),
+      });
       if (models.length >= MAX_MODELS_PER_ATTEMPT) {
         break;
       }
@@ -349,7 +367,7 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
   const agentDir = resolveAgentDir(cfg, agentId);
   const outcomes: string[] = [];
   let title: string | null = null;
-  for (const titleModel of resolveTitleModels(cfg, agentId)) {
+  for (const titleModel of resolveTitleModels(cfg, agentId, row)) {
     const modelRef = titleModel?.ref;
     const named = modelRef ? `${modelRef.provider}/${modelRef.model}` : "the agent's default model";
     try {
@@ -360,6 +378,7 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
         agentDir,
         ...(modelRef ? { modelRef } : {}),
         ...(titleModel?.thinking ? { thinking: titleModel.thinking } : {}),
+        ...(titleModel?.profileId ? { profileId: titleModel.profileId } : {}),
         maxTokens: MAX_TOKENS,
         timeoutMs: COMPLETION_TIMEOUT_MS,
         throwOnProviderError: true,

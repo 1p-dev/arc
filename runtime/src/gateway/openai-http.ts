@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { makeAbortReason } from "../agents/abort-reason.js";
 import type { ImageContent } from "../agents/command/types.js";
 import { describeFailoverError } from "../agents/failover-error.js";
+import { isBackgroundUseRefused } from "../agents/model-picks.js";
 import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
 import { ROUTING_SURFACE_HEADER, TRANSPORT_HEADER, readWireHeader } from "../canon/wire-headers.js";
@@ -132,6 +133,15 @@ export function classifyOpenAiHttpError(err: unknown): {
           code: refusal.code,
         },
       },
+    };
+  }
+  // A job no person watches (Fold), on an account whose terms rule out
+  // background use: a configuration answer the operator acts on, so 403 and
+  // never 5xx, which a client would retry.
+  if (isBackgroundUseRefused(err)) {
+    return {
+      status: 403,
+      body: { error: { message: err.message, type: openAiErrorTypeForStatus(403), code: err.code } },
     };
   }
   const described = describeFailoverError(err);

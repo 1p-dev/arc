@@ -6,7 +6,7 @@ import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } fro
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ModelInputType } from "../model-catalog.js";
-import { NEED_CHAIN_CAP, needChainEntries } from "../model-picks.js";
+import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
 import {
   bareModelRefError,
   buildModelAliasIndex,
@@ -21,7 +21,7 @@ import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { emitRouteEvent } from "./events.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
-import { builtInNeed } from "./needs.js";
+import { builtInJob } from "./needs.js";
 import {
   type CompiledPredicate,
   compilePredicate,
@@ -149,6 +149,15 @@ export type RoutedRoute = {
    * onto a flagged model from a clean one. See `appendLastResortQuarantined`.
    */
   restoredQuarantined?: string[];
+  /**
+   * A pick by need (`source: "need"`): the account it stays on, where its
+   * model came from, and why it fell back to the session's own model when it
+   * did (agents/model-picks.ts).
+   */
+  needPick?: { account: { provider: string; profileId?: string }; source: NeedPicked["source"]; fellBack?: string };
+  /** The auth profile a pick by need runs on, so the job uses the chat's own credential. */
+  authProfile?: string;
+  refused?: undefined;
 };
 
 /**
@@ -170,13 +179,27 @@ export type NoRoute = {
   dropped?: RouteDroppedModel[];
   thinking?: undefined;
   restoredQuarantined?: undefined;
+  needPick?: undefined;
+  authProfile?: undefined;
+  /**
+   * A job by need that must not run: one no person watches, on an account
+   * whose terms rule out background use (agents/model-picks.ts). The caller
+   * fails the job with `reason`; it never moves to another account.
+   */
+  refused?: {
+    need: RoutingNeed;
+    provider?: string;
+    reason: string;
+    /** The sentence the job fails with, naming it and how to give it a model. */
+    message: string;
+  };
 };
 
 export type ResolvedRoute = RoutedRoute | NoRoute;
 
 /** The route with no model, reporting any configured chain that collapsed on the way. */
-function noRoute(dropped: RouteDroppedModel[]): NoRoute {
-  return { fallbacks: [], source: "none", ...(dropped.length > 0 ? { dropped } : {}) };
+function noRoute(dropped: RouteDroppedModel[], refused?: NoRoute["refused"]): NoRoute {
+  return { fallbacks: [], source: "none", ...(dropped.length > 0 ? { dropped } : {}), ...(refused ? { refused } : {}) };
 }
 
 type CompiledChain = {
@@ -1069,18 +1092,32 @@ export function resolveProviderFlagships(cfg: EasyConfig): Record<string, string
 export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
   const compiled = compileRoutes(cfg);
   const keys = new Set<string>();
-  // A `{ need }` ref names no model: what it reaches is what it picks for the
-  // connected providers now, as the implicit default's flagships below are.
+  // A `{ need }` ref names no model: what it reaches is what it picks now on
+  // each connected account (a pick stays on the job's account), as the
+  // implicit default's flagships below are.
   let connections: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> } | undefined;
   const reachable = (chain: CompiledChain): string[] => {
-    if (!chain.need) {
+    const need = chain.need;
+    if (!need) {
       return chain.raw;
     }
     if (!connections) {
       const connectivity = resolveProviderConnectivity(cfg);
       connections = { ids: connectivity.ids, set: new Set(connectivity.ids), disabled: connectivity.disabled };
     }
-    return resolveNeedChain({ cfg, need: chain.need, compiled, connected: connections }).raw;
+    const connected = connections;
+    return connected.ids.flatMap(
+      (provider) =>
+        resolveNeedChain({
+          cfg,
+          need,
+          compiled,
+          connected,
+          account: { provider },
+          attended: true,
+          base: () => noRoute([]),
+        }).chain.raw,
+    );
   };
   for (const rule of compiled.rules) {
     for (const key of reachable(rule.chain)) {
@@ -1108,25 +1145,59 @@ export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
 // ── Resolution ──────────────────────────────────────────────────────────────
 
 /**
- * A need's chain for this instance: the operator's pick (when set) and the
- * catalogue's ranking of the connected providers' rows, compiled like any
- * configured chain (so each entry's level rides it, and a flagged or ignored
- * model drops out), kept to connected providers, and capped. Catalogue-derived,
- * so its drops are expected filtering and stay unreported, as a role ref's do.
+ * A need's chain for one job: `pickFor` on the job's account (the context's
+ * `account` when its caller names one, else the provider of the route the
+ * context gets without its need), compiled like any configured chain (so each
+ * entry's level rides it, and a flagged or ignored model drops out), kept to
+ * connected providers, and capped. Catalogue-derived, so its drops are
+ * expected filtering and stay unreported, as a role ref's do. The pick comes
+ * back too: it says which account, where the model came from, and, when the
+ * job must not run, why.
  */
 function resolveNeedChain(params: {
   cfg: EasyConfig;
   need: RoutingNeed;
   compiled: CompiledRoutes;
   connected: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
-}): CompiledChain {
-  const entries = needChainEntries({
+  account: RoutingContext["account"];
+  attended: boolean;
+  /** The route the context gets without its need: its primary is the job's account and own model. */
+  base: () => ResolvedRoute;
+}): { chain: CompiledChain; pick?: NeedPick } {
+  const empty: CompiledChain = { refs: [], raw: [], dropped: [] };
+  const named = params.account?.provider?.trim() ? params.account : undefined;
+  const base = named ? undefined : params.base();
+  const primary = base?.primary;
+  const provider = named?.provider ?? primary?.provider;
+  if (!provider) {
+    return { chain: empty };
+  }
+  const namedThinking = named?.thinking ? splitTrailingThinkingLevel(`m[${named.thinking}]`).thinking : undefined;
+  const sessionModel = named
+    ? named.model?.trim()
+      ? {
+          ref: { provider: named.provider, model: named.model.trim() },
+          ...(namedThinking ? { thinking: namedThinking } : {}),
+        }
+      : undefined
+    : primary
+      ? (() => {
+          const thinking = base?.thinking?.[modelKey(primary.provider, primary.model)];
+          return { ref: primary, ...(thinking ? { thinking } : {}) };
+        })()
+      : undefined;
+  const pick = pickFor(params.need, {
     cfg: params.cfg,
-    need: params.need,
-    orderedProviders: orderConnectedProviders(params.connected.ids, params.compiled.providerOrder),
+    account: { provider, ...(named?.profileId ? { profileId: named.profileId } : {}) },
+    ...(sessionModel ? { sessionModel } : {}),
+    attended: params.attended,
+    usable: (ref) => params.connected.set.size === 0 || params.connected.set.has(ref.provider),
   });
+  if (!pick.ref) {
+    return { chain: empty, pick };
+  }
   const compiled = compileChain({
-    models: entries,
+    models: pickChainEntries(pick),
     cacheKey: params.compiled.cacheKey,
     where: `need "${params.need}"`,
     aliasIndex: params.compiled.aliasIndex,
@@ -1142,10 +1213,13 @@ function resolveNeedChain(params: {
     report: false,
   });
   return {
-    refs: chain.refs.slice(0, NEED_CHAIN_CAP),
-    raw: chain.raw.slice(0, NEED_CHAIN_CAP),
-    dropped: [],
-    ...(chain.thinking ? { thinking: chain.thinking } : {}),
+    chain: {
+      refs: chain.refs.slice(0, NEED_CHAIN_CAP),
+      raw: chain.raw.slice(0, NEED_CHAIN_CAP),
+      dropped: [],
+      ...(chain.thinking ? { thinking: chain.thinking } : {}),
+    },
+    pick,
   };
 }
 
@@ -1157,6 +1231,9 @@ function toResolved(params: {
   matchedRuleId?: string;
   voiceSpecific?: boolean;
   sessionId?: string;
+  needPick?: NeedPicked;
+  /** Resolve without emitting route events: a job's base route, read only for its account. */
+  quiet?: boolean;
 }): RoutedRoute {
   // No cooldown filter here: a cooldown is a per-ACCOUNT fact, and the account
   // is chosen below the router during auth-profile rotation. A cooled account is
@@ -1173,7 +1250,22 @@ function toResolved(params: {
     ...(params.voiceSpecific ? { voiceSpecific: true } : {}),
     ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
     ...(chain.thinking && chain.thinking.size > 0 ? { thinking: Object.fromEntries(chain.thinking) } : {}),
+    ...(params.needPick
+      ? {
+          needPick: {
+            account: params.needPick.account,
+            source: params.needPick.source,
+            ...(params.needPick.fellBack ? { fellBack: params.needPick.fellBack } : {}),
+          },
+          ...(params.needPick.account.profileId && primary.provider === params.needPick.account.provider
+            ? { authProfile: params.needPick.account.profileId }
+            : {}),
+        }
+      : {}),
   };
+  if (params.quiet) {
+    return route;
+  }
   if (route.role) {
     const grade = assessModelForRole(getPrimedCapabilities(primary.provider, primary.model), route.role);
     if (grade === "limited" || grade === "unsupported") {
@@ -1343,10 +1435,30 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
     }
     return connections;
   };
+  // A pick by need stays on the job's account: the context's `account` when
+  // the caller names it, else the provider of the route this context gets
+  // without its need (the tiers below the need tier, resolved quietly and at
+  // most once). The built-in table says whether a job it names is attended.
+  const job = builtInJob(ctx);
+  const attended = ctx.attended ?? job?.attended ?? false;
+  let baseRoute: ResolvedRoute | undefined;
+  const base = (): ResolvedRoute =>
+    (baseRoute ??= resolveBelowNeedTiers({
+      cfg,
+      ctx,
+      compiled,
+      connected,
+      withBypassed: (chain) => chain,
+      bypassed: [],
+      liveNeedDefault: () => null,
+      quiet: true,
+    }));
+  const needChain = (need: RoutingNeed) =>
+    resolveNeedChain({ cfg, need, compiled, connected: connected(), account: ctx.account, attended, base });
   // A `{ need }` ref's chain, resolved for this call (it already keeps to the
   // connected providers); any other chain as it was compiled.
   const liveChain = (chain: CompiledChain | null): CompiledChain | null =>
-    chain?.need ? resolveNeedChain({ cfg, need: chain.need, compiled, connected: connected() }) : chain;
+    chain?.need ? needChain(chain.need).chain : chain;
 
   const activation = getRouteActivation(ctx.sessionId);
   if (activation) {
@@ -1432,20 +1544,77 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
   }
 
   // The need tier: a job that asked for `fast` or `cheap` and matched no
-  // operator rule gets the connected providers' best graded rows for it,
-  // each carrying its effort. Computed per call like the implicit chain (it
-  // depends on who is connected, which neither compile cache key tracks);
-  // the ranking itself is memoised in the catalogue module. A job whose
-  // caller cannot say its need (Fold, a chat title, a file summary) is read
-  // from the built-in table by its surface or scope (needs.ts).
-  const need = ctx.need ?? builtInNeed(ctx);
+  // operator rule gets its account's best graded rows for it, each carrying
+  // its effort (agents/model-picks.ts, `pickFor`). Computed per call like the
+  // implicit chain (it depends on who is connected, which neither compile
+  // cache key tracks); the ranking itself is memoised in the catalogue module.
+  // A job whose caller cannot say its need (Fold, a chat title, a file
+  // summary, search ranking) is read from the built-in table by its surface
+  // or scope (needs.ts). A job no person watches, on an account whose terms
+  // rule out background use, gets no route and the reason; it never moves to
+  // another account.
+  const need = ctx.need ?? job?.need;
   if (need === "fast" || need === "cheap") {
-    const chain = resolveNeedChain({ cfg, need, compiled, connected: connected() });
+    // Kept to the connected providers: pickFor's `usable` and
+    // restrictToConnectedProviders inside resolveNeedChain (#345).
+    const { chain, pick } = resolveNeedChain({
+      cfg,
+      need,
+      compiled,
+      connected: connected(),
+      account: ctx.account,
+      attended,
+      base,
+    });
+    if (pick?.source === "none") {
+      const label = job?.label ?? "this background job";
+      return noRoute(bypassed, {
+        need,
+        provider: pick.account?.provider,
+        reason: pick.refused,
+        message: `This account's terms don't allow background use, so ${label} has no model. Add a routing rule for ${label} to choose one.`,
+      });
+    }
     if (chain.refs.length > 0) {
-      return toResolved({ chain: withBypassed(chain), source: "need", sessionId: ctx.sessionId });
+      return toResolved({
+        chain: withBypassed(chain),
+        source: "need",
+        sessionId: ctx.sessionId,
+        ...(pick?.ref ? { needPick: pick } : {}),
+      });
     }
   }
 
+  return resolveBelowNeedTiers({
+    cfg,
+    ctx,
+    compiled,
+    connected,
+    withBypassed,
+    bypassed,
+    liveNeedDefault: (chain) => liveChain(chain),
+  });
+}
+
+/**
+ * The tiers below the need tier: the built-in capability fallback, the
+ * configured default chain, and the implicit default. The need tier reads the
+ * same answer quietly for a job's base route, whose primary is the account a
+ * pick by need stays on; a default chain written by need is then skipped
+ * (`liveNeedDefault` answers null), because a need cannot name its own account.
+ */
+function resolveBelowNeedTiers(params: {
+  cfg: EasyConfig;
+  ctx: RoutingContext;
+  compiled: CompiledRoutes;
+  connected: () => { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
+  withBypassed: (chain: CompiledChain) => CompiledChain;
+  bypassed: RouteDroppedModel[];
+  liveNeedDefault: (chain: CompiledChain) => CompiledChain | null;
+  quiet?: boolean;
+}): ResolvedRoute {
+  const { cfg, ctx, compiled, connected, withBypassed, bypassed } = params;
+  const quiet = params.quiet ? { quiet: true } : {};
   // Built-in capability fallback: a run scoped to a capability the catalogue
   // knows (e.g. routingScope "coding"/"reasoning") routes to that role's
   // graded, agentic-filtered models WITHOUT any seeded rule — model-agnostic,
@@ -1471,6 +1640,7 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
         source: "capability",
         role: ctx.scope,
         sessionId: ctx.sessionId,
+        ...quiet,
       });
     }
     if (chain) {
@@ -1479,7 +1649,7 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
   }
 
   const defaultChain = compiled.defaultChain?.need
-    ? liveChain(compiled.defaultChain)
+    ? params.liveNeedDefault(compiled.defaultChain)
     : compiled.defaultChain
       ? restrictToConnectedProviders({
           chain: compiled.defaultChain,
@@ -1493,6 +1663,7 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
       chain: withBypassed(defaultChain),
       source: "default",
       sessionId: ctx.sessionId,
+      ...quiet,
     });
   }
 
@@ -1514,6 +1685,7 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
     ),
     source: "platform",
     sessionId: ctx.sessionId,
+    ...quiet,
   });
 }
 

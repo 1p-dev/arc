@@ -90,6 +90,8 @@ describe("summarise_file", () => {
         agentId: "main",
         sessionKey: "agent:main:test",
         workspaceDir: root,
+        modelProvider: "anthropic",
+        modelId: "claude-turn",
       },
       { runtime, randomId: () => "fixed" },
     );
@@ -122,8 +124,9 @@ describe("summarise_file", () => {
       targetSessionKey: "agent:main:test",
       sourceTool: "summarise_file",
       agentId: "passthrough",
-      // Its own scope, which the router's need table gives the cheap model.
+      // Its own scope, which the router's need table gives the cheap model, on the calling chat's account.
       routingScope: "summarise-file",
+      routingAccount: { provider: "anthropic", model: "claude-turn" },
     });
   });
 

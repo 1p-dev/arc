@@ -656,6 +656,7 @@ function createGatewaySubagentRuntime(options?: {
           ...(params.groupChannel && { groupChannel: params.groupChannel }),
           ...(params.groupSpace && { groupSpace: params.groupSpace }),
           ...(routingScope && { routingScope }),
+          ...(params.routingAccount && { routingAccount: params.routingAccount }),
           ...(allowOverride && params.provider && { provider: params.provider }),
           ...(allowOverride && params.model && { model: params.model }),
           ...(params.sessionOverrides && { sessionOverrides: params.sessionOverrides }),

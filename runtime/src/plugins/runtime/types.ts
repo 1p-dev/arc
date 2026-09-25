@@ -74,6 +74,11 @@ export type SubagentRunParams = {
   };
   /** The run scope routing rules can target, declared directly; a `routeRole` derives one when this is absent. */
   routingScope?: string;
+  /**
+   * The account a job by need runs on: the calling chat's provider and model
+   * (agents/model-picks.ts). The need tier keeps its pick to that account.
+   */
+  routingAccount?: { provider: string; profileId?: string; model?: string };
   /** Run a typed system entry as the turn input instead of prompting with `message`. */
   inputSystemEntry?: InputSystemEntry;
   /** Append a prepared batch of typed entries, then continue the agent exactly once. */
@@ -250,6 +255,8 @@ export type PreparedAgentTaskParams = {
   routeRole?: string;
   /** The run scope the task declares (e.g. `summarise-file`), so its need and an operator rule can find it. Wins over the scope `routeRole` derives. */
   routingScope?: string;
+  /** The calling chat's account, so a task by need stays on it (agents/model-picks.ts). */
+  routingAccount?: { provider: string; profileId?: string; model?: string };
   prompt: string;
   attachments?: PreparedAgentTaskAttachment[];
   /** Run and clean up the prepared task without waking the target session. */

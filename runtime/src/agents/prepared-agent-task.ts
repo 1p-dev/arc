@@ -203,6 +203,7 @@ export function createPreparedAgentTaskRuntime(
         agentId,
         routeRole: params.routeRole ?? (agentId === "passthrough" ? "passthrough" : undefined),
         ...(params.routingScope ? { routingScope: params.routingScope } : {}),
+        ...(params.routingAccount ? { routingAccount: params.routingAccount } : {}),
         message: ".",
         inputSystemEntries,
         deliver: false,

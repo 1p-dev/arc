@@ -87,33 +87,71 @@ describe("the need tier", () => {
   beforeEach(setup);
   afterEach(teardown);
 
-  it("answers cheap from the connected providers' graded rows, each carrying its effort, capped at three", () => {
+  it("answers from the account's own graded rows, each carrying its effort, capped at three", () => {
     connect(API, PLAN, TRIAL);
+    // The job's account is the provider of the route it gets without its need: here the implicit default's.
+    expect(resolveRoute({ cfg: {}, context: {} }).primary?.provider).toBe(API);
     const route = resolveRoute({ cfg: {}, context: { need: "cheap" } });
     expect(route.source).toBe("need");
-    expect(route.primary).toEqual({ provider: PLAN, model: "plan-quick" });
-    expect(route.fallbacks).toEqual([`${PLAN}/plan-strong`, `${API}/l7-small`]);
-    expect(route.thinking).toMatchObject({ [`${PLAN}/plan-strong`]: "low" });
-    expect(route.thinking?.[`${PLAN}/plan-quick`]).toBeUndefined();
+    expect(chainOf(route)).toEqual([`${API}/l7-small`, `${API}/l7-mini`, `${API}/l7-flagship`]);
+    expect(route.thinking).toMatchObject({ [`${API}/l7-mini`]: "low", [`${API}/l7-flagship`]: "low" });
+    expect(route.needPick).toEqual({ account: { provider: API }, source: "catalogue" });
   });
 
-  it("answers fast from plan rows first, and never from a provider whose terms rule out unattended work", () => {
+  it("stays on the account the job names, and never moves to another provider", () => {
     connect(API, PLAN, TRIAL);
-    const route = resolveRoute({ cfg: {}, context: { need: "fast" } });
-    expect(route.source).toBe("need");
-    expect([route.primary && `${route.primary.provider}/${route.primary.model}`, ...route.fallbacks]).toEqual([
-      `${PLAN}/plan-quick`,
-      `${PLAN}/plan-strong`,
-      `${API}/l7-mini`,
-    ]);
-    expect(route.fallbacks.some((ref) => ref.startsWith(`${TRIAL}/`))).toBe(false);
+    const cheap = resolveRoute({ cfg: {}, context: { need: "cheap", account: { provider: PLAN } } });
+    expect(chainOf(cheap)).toEqual([`${PLAN}/plan-quick`, `${PLAN}/plan-strong`]);
+    expect(cheap.thinking).toMatchObject({ [`${PLAN}/plan-strong`]: "low" });
+    const fast = resolveRoute({ cfg: {}, context: { need: "fast", account: { provider: API } } });
+    // l7-small has no effort control and power 3: under fast's floor.
+    expect(chainOf(fast)).toEqual([`${API}/l7-mini`, `${API}/l7-flagship`]);
+    expect(chainOf(fast).some((ref) => !ref.startsWith(`${API}/`))).toBe(false);
   });
 
-  it("ranks only connected providers", () => {
+  it("carries the account's auth profile, so the job runs on the chat's own credential", () => {
     connect(API);
-    const route = resolveRoute({ cfg: {}, context: { need: "cheap" } });
-    expect(route.primary).toEqual({ provider: API, model: "l7-small" });
-    expect(route.fallbacks).toEqual([`${API}/l7-mini`, `${API}/l7-flagship`]);
+    const route = resolveRoute({
+      cfg: {},
+      context: { need: "cheap", account: { provider: API, profileId: "api:work" } },
+    });
+    expect(route.authProfile).toBe("api:work");
+    expect(route.needPick?.account).toEqual({ provider: API, profileId: "api:work" });
+  });
+
+  it("runs an attended job on its chat's own model when the account's terms rule out background use", () => {
+    connect(API, TRIAL);
+    const route = resolveRoute({
+      cfg: {},
+      context: { scope: "auto-title", account: { provider: TRIAL, model: "trial-free" } },
+    });
+    expect(route.source).toBe("need");
+    expect(chainOf(route)).toEqual([`${TRIAL}/trial-free`]);
+    expect(route.needPick?.source).toBe("session-model");
+    expect(route.needPick?.fellBack).toContain("terms don't allow background use");
+  });
+
+  it("gives an unattended job on such an account no model and the reason, never another account", () => {
+    connect(API, TRIAL);
+    const fold = resolveRoute({
+      cfg: {},
+      context: { agentId: "passthrough", surface: "fold", account: { provider: TRIAL, model: "trial-free" } },
+    });
+    expect(fold.primary).toBeUndefined();
+    expect(fold.refused?.message).toBe(
+      "This account's terms don't allow background use, so Fold has no model. Add a routing rule for Fold to choose one.",
+    );
+  });
+
+  it("reads an unattended job's account from its own route when it names none", () => {
+    connect(TRIAL);
+    const fold = resolveRoute({ cfg: {}, context: { surface: "fold" } });
+    expect(fold.refused?.provider).toBe(TRIAL);
+    expect(resolveRoute({ cfg: {}, context: { need: "fast", attended: false } }).refused).toBeDefined();
+    // An attended one runs on that route's own model.
+    const title = resolveRoute({ cfg: {}, context: { scope: "auto-title" } });
+    expect(title.primary).toEqual({ provider: TRIAL, model: "trial-free" });
+    expect(title.needPick?.source).toBe("session-model");
   });
 
   it("leaves a run with no need on the ordinary chain", () => {
@@ -135,22 +173,24 @@ describe("the need tier", () => {
     expect(route.primary).toEqual({ provider: API, model: "l7-flagship" });
   });
 
-  it("leads with the operator's own pick at its own level, and falls through when its provider is not connected", () => {
+  it("leads with the operator's own pick at its own level, from any account, and falls through when its provider is not connected", () => {
     connect(API, PLAN);
     const cfg = {
-      agents: { defaults: { modelPicks: { cheap: `${API}/l7-flagship[high]` } } },
+      agents: { defaults: { modelPicks: { cheap: `${PLAN}/plan-strong[high]` } } },
     } as unknown as EasyConfig;
     const route = resolveRoute({ cfg, context: { need: "cheap" } });
-    expect(route.primary).toEqual({ provider: API, model: "l7-flagship" });
-    expect(route.thinking?.[`${API}/l7-flagship`]).toBe("high");
-    expect(route.fallbacks[0]).toBe(`${PLAN}/plan-quick`);
+    expect(route.primary).toEqual({ provider: PLAN, model: "plan-strong" });
+    expect(route.thinking?.[`${PLAN}/plan-strong`]).toBe("high");
+    // Its fallbacks are the job's own account's ranking.
+    expect(route.fallbacks).toEqual([`${API}/l7-small`, `${API}/l7-mini`]);
+    expect(route.needPick?.source).toBe("modelPicks");
 
     const elsewhere = {
       agents: { defaults: { modelPicks: { cheap: "easy-fixture-not-connected/some-model" } } },
     } as unknown as EasyConfig;
     expect(resolveRoute({ cfg: elsewhere, context: { need: "cheap" } }).primary).toEqual({
-      provider: PLAN,
-      model: "plan-quick",
+      provider: API,
+      model: "l7-small",
     });
   });
 
@@ -160,24 +200,17 @@ describe("the need tier", () => {
     // never consult it, and the need tier is one of them.
     connect(API, PLAN);
     const cfg = { agents: { defaults: { models: { [FLAGSHIP.ref]: {} } } } } as unknown as EasyConfig;
-    expect(resolveRoute({ cfg, context: { need: "cheap" } }).primary).toEqual({ provider: PLAN, model: "plan-quick" });
+    expect(resolveRoute({ cfg, context: { need: "cheap" } }).primary).toEqual({ provider: API, model: "l7-small" });
   });
 
   it("skips a model the operator told routing to ignore", () => {
     connect(API, PLAN);
-    setModelIgnored(`${PLAN}/plan-quick`, true);
+    setModelIgnored(`${API}/l7-small`, true);
     flushRouterCaches();
     prime();
     const route = resolveRoute({ cfg: {}, context: { need: "cheap" } });
-    expect(route.primary).toEqual({ provider: PLAN, model: "plan-strong" });
+    expect(route.primary).toEqual({ provider: API, model: "l7-mini" });
     expect(route.dropped).toBeUndefined();
-  });
-
-  it("falls to the ordinary chain when nothing connected can serve the need", () => {
-    connect(TRIAL);
-    const route = resolveRoute({ cfg: {}, context: { need: "fast" } });
-    expect(route.source).toBe("platform");
-    expect(route.primary).toEqual({ provider: TRIAL, model: "trial-free" });
   });
 });
 
@@ -198,7 +231,7 @@ describe("a { need } routing ref", () => {
     expect(route.source).toBe("rule");
     expect(route.matchedRuleId).toBe("phone");
     expect(chainOf(route)).toEqual(chainOf(resolveRoute({ cfg: {}, context: { need: "cheap" } })));
-    expect(route.thinking).toMatchObject({ [`${PLAN}/plan-strong`]: "low" });
+    expect(route.thinking).toMatchObject({ [`${API}/l7-mini`]: "low" });
     expect(resolveRoute({ cfg: {}, context: {} }).source).toBe("platform");
   });
 
@@ -207,15 +240,20 @@ describe("a { need } routing ref", () => {
     table({ default: { need: "fast" } });
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(route.source).toBe("default");
-    expect(chainOf(route)).toEqual([`${PLAN}/plan-quick`, `${PLAN}/plan-strong`, `${API}/l7-mini`]);
+    // A default written by need picks on the account the implicit default names.
+    expect(chainOf(route)).toEqual([`${API}/l7-mini`, `${API}/l7-flagship`]);
   });
 
-  it("follows a provider connected after the table compiled, with no routing write", () => {
+  it("stays on its account when another provider connects after the table compiled", () => {
     connect(API);
     table({ default: { need: "cheap" } });
     expect(resolveRoute({ cfg: {}, context: {} }).primary).toEqual({ provider: API, model: "l7-small" });
     upsertProvider({ id: PLAN, type: PLAN, enabled: true, discovery: false }, "operator");
-    expect(resolveRoute({ cfg: {}, context: {} }).primary).toEqual({ provider: PLAN, model: "plan-quick" });
+    expect(resolveRoute({ cfg: {}, context: {} }).primary).toEqual({ provider: API, model: "l7-small" });
+    expect(resolveRoute({ cfg: {}, context: { account: { provider: PLAN } } }).primary).toEqual({
+      provider: PLAN,
+      model: "plan-quick",
+    });
   });
 
   it("serves a per-chat route", async () => {
@@ -223,7 +261,7 @@ describe("a { need } routing ref", () => {
     await setSessionRoute("agent:main:chat-need", { need: "cheap" });
     const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:chat-need" } });
     expect(route.source).toBe("session");
-    expect(route.primary).toEqual({ provider: PLAN, model: "plan-quick" });
+    expect(route.primary).toEqual({ provider: API, model: "l7-small" });
   });
 
   it("falls to the next tier when nothing connected can serve the need", () => {

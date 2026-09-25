@@ -23,7 +23,14 @@ import type { RankedModelNeed } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
-import { type ModelRef, resolveDefaultModelForAgent, resolveModelForJob, type ThinkLevel } from "./model-selection.js";
+import { BackgroundUseRefusedError } from "./model-picks.js";
+import {
+  type JobAccount,
+  type ModelRef,
+  resolveDefaultModelForAgent,
+  resolveModelForJob,
+  type ThinkLevel,
+} from "./model-selection.js";
 import { completeSimple } from "./pi-api-registry.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
@@ -45,6 +52,15 @@ export type SimpleCompletionParams = {
   need?: RankedModelNeed;
   /** The effort to run at; absent, the route entry's own level, else the provider's default. */
   thinking?: ThinkLevel;
+  /**
+   * The account a job by need runs on, and whether a person is using the chat
+   * it serves (`jobAccount`): the pick stays on that account and its auth
+   * profile. Absent: the account of the agent's own route.
+   */
+  account?: JobAccount["account"];
+  attended?: boolean;
+  /** The auth profile to run on, with `modelRef` (a caller that resolved its own chain). */
+  profileId?: string;
   maxTokens: number;
   /** Left out, none is sent: some models refuse the whole request over it. */
   temperature?: number;
@@ -83,14 +99,27 @@ function isTextContentBlock(block: { type: string }): block is TextContent {
  */
 export async function completeSimpleText(params: SimpleCompletionParams): Promise<string | null> {
   const { message, cfg, agentId, agentDir, maxTokens, temperature, timeoutMs, logLabel } = params;
-  const job: { ref: ModelRef; thinking?: ThinkLevel } | undefined = params.modelRef
-    ? { ref: params.modelRef }
-    : params.routingScope || params.need
-      ? resolveModelForJob({ cfg, agentId, scope: params.routingScope, need: params.need })
-      : (() => {
-          const ref = resolveDefaultModelForAgent({ cfg, agentId });
-          return ref ? { ref } : undefined;
-        })();
+  const job: { ref?: ModelRef; thinking?: ThinkLevel; profileId?: string; refused?: string } | undefined =
+    params.modelRef
+      ? { ref: params.modelRef, ...(params.profileId ? { profileId: params.profileId } : {}) }
+      : params.routingScope || params.need
+        ? resolveModelForJob({
+            cfg,
+            agentId,
+            scope: params.routingScope,
+            need: params.need,
+            ...(params.account ? { account: params.account } : {}),
+            ...(params.attended !== undefined ? { attended: params.attended } : {}),
+          })
+        : (() => {
+            const ref = resolveDefaultModelForAgent({ cfg, agentId });
+            return ref ? { ref } : undefined;
+          })();
+  if (job?.refused) {
+    // A job no person watches, on an account whose terms rule out background
+    // use: it must not run, and it never moves to another account.
+    throw new BackgroundUseRefusedError(job.refused);
+  }
   const modelRef = job?.ref;
   const thinking = params.thinking ?? job?.thinking;
   if (!modelRef) {
@@ -109,7 +138,16 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     ...(thinking ? { thinking } : {}),
   });
 
-  const apiKey = requireApiKey(await getApiKeyForModel({ model: completionModel, cfg, agentDir }), modelRef.provider);
+  const apiKey = requireApiKey(
+    await getApiKeyForModel({
+      model: completionModel,
+      cfg,
+      agentDir,
+      // The job's chat's own credential, when its account pins one.
+      ...(job?.profileId ? { profileId: job.profileId } : {}),
+    }),
+    modelRef.provider,
+  );
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);

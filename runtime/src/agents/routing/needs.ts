@@ -41,26 +41,64 @@ export type BuiltInNeed = {
   need: RankedModelNeed;
   surface?: string;
   scope?: string;
+  /**
+   * The job runs inside a chat the operator is using (a title, a file summary,
+   * search ranking), so it may fall back to that chat's own model; false for
+   * one no person watches (Fold), which never falls onto an account whose
+   * terms rule out background use.
+   */
+  attended: boolean;
   /** What the job is, for the reader and the tests. */
   job: string;
+  /** The job's short name in a sentence an operator reads ("so Fold has no model"). */
+  label: string;
 };
 
 export const BUILT_IN_NEEDS: readonly BuiltInNeed[] = [
-  { surface: "fold", need: "cheap", job: "Fold's file summaries (the OpenAI-compatible endpoint, as passthrough)" },
-  { scope: AUTO_TITLE_ROUTING_SCOPE, need: "cheap", job: "chat titles and the Telegram DM topic label" },
-  { scope: SUMMARISE_FILE_ROUTING_SCOPE, need: "cheap", job: "summarise_file's chunk summaries" },
-  { scope: SEARCH_RANKING_ROUTING_SCOPE, need: "fast", job: "context_search's result ranking" },
+  {
+    surface: "fold",
+    need: "cheap",
+    attended: false,
+    job: "Fold's file summaries (the OpenAI-compatible endpoint, as passthrough)",
+    label: "Fold",
+  },
+  {
+    scope: AUTO_TITLE_ROUTING_SCOPE,
+    need: "cheap",
+    attended: true,
+    job: "chat titles and the Telegram DM topic label",
+    label: "chat titles",
+  },
+  {
+    scope: SUMMARISE_FILE_ROUTING_SCOPE,
+    need: "cheap",
+    attended: true,
+    job: "summarise_file's chunk summaries",
+    label: "file summaries",
+  },
+  {
+    scope: SEARCH_RANKING_ROUTING_SCOPE,
+    need: "fast",
+    attended: true,
+    job: "context_search's result ranking",
+    label: "search ranking",
+  },
 ];
 
-/** The need a run asks for when its caller named none: the table's, by surface or scope, else none. */
-export function builtInNeed(ctx: Pick<RoutingContext, "surface" | "scope">): RankedModelNeed | undefined {
+/** The table's entry for a run, by its surface or scope, else none. */
+export function builtInJob(ctx: Pick<RoutingContext, "surface" | "scope">): BuiltInNeed | undefined {
   const surface = ctx.surface?.trim().toLowerCase();
   const scope = ctx.scope?.trim().toLowerCase();
   return BUILT_IN_NEEDS.find(
     (entry) =>
       (entry.surface !== undefined && entry.surface === surface) ||
       (entry.scope !== undefined && entry.scope === scope),
-  )?.need;
+  );
+}
+
+/** The need a run asks for when its caller named none: the table's, by surface or scope, else none. */
+export function builtInNeed(ctx: Pick<RoutingContext, "surface" | "scope">): RankedModelNeed | undefined {
+  return builtInJob(ctx)?.need;
 }
 
 /** One default rule as the routing page shows it: the table's entry, and the operator rule that covers it, if one does. */

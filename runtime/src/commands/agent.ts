@@ -71,6 +71,7 @@ import {
   shouldPromoteFallback,
   type ModelFallbackTransition,
 } from "../agents/model-fallback.js";
+import { BackgroundUseRefusedError } from "../agents/model-picks.js";
 import { ModelRefusedError } from "../agents/model-refused-error.js";
 import {
   buildAllowedModelSet,
@@ -1551,8 +1552,20 @@ async function agentCommandInternalAdmitted(
       jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
       flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
       scope: runContext.routing?.scope ?? derivedRouting.scope,
+      ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
     };
     const route = resolveRoute({ cfg, context: routingContext });
+    // A job no person watches (Fold), on an account whose terms rule out
+    // background use, has no model: it fails with the reason, and never moves
+    // to another account. A caller's own model still runs.
+    if (
+      route.refused &&
+      typeof opts.model !== "string" &&
+      typeof opts.provider !== "string" &&
+      !sessionEntry?.modelOverride
+    ) {
+      throw new BackgroundUseRefusedError(route.refused.message);
+    }
     // A telephone turn (scope "telephony", carried on its routing) takes the
     // model routing resolves, the voice route when the operator set one and
     // otherwise the chat's own, with no pick of its own (operator ruling,

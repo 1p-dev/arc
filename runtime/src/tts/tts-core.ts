@@ -431,8 +431,11 @@ type SummaryModelSelection = {
  */
 function resolveSummaryModelRef(cfg: EasyConfig, config: ResolvedTtsConfig): SummaryModelSelection | undefined {
   const cheap = (): SummaryModelSelection | undefined => {
-    const job = resolveModelForJob({ cfg, need: "cheap" });
-    return job ? { ref: job.ref, source: "default", ...(job.thinking ? { thinking: job.thinking } : {}) } : undefined;
+    // A reply being spoken: attended, as the chat it answers is.
+    const job = resolveModelForJob({ cfg, need: "cheap", attended: true });
+    return job?.ref
+      ? { ref: job.ref, source: "default", ...(job.thinking ? { thinking: job.thinking } : {}) }
+      : undefined;
   };
   const override = config.summaryModel?.trim();
   if (!override) {

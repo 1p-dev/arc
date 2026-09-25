@@ -4,7 +4,6 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
-import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
   CURATED,
@@ -25,7 +24,7 @@ import { modelKey } from "./model-key.js";
 // Re-exported so the seven existing importers keep their path; the derivation
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
-import { needChainEntries } from "./model-picks.js";
+import { pickFor, type NeedPick } from "./model-picks.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
   findNormalizedProviderKey,
@@ -428,39 +427,129 @@ export type JobModel = JobModelEntry & {
   /** The rest of the chain the model came from, in order, each with its
    *  level. Absent when the chain has one entry. */
   fallbacks?: JobModelEntry[];
+  /** The auth profile the job runs on: its chat's own credential, when the account pins one. */
+  profileId?: string;
+  /** A pick by need: where the model came from (agents/model-picks.ts). */
+  needSource?: "catalogue" | "modelPicks" | "session-model";
+  /** Why a pick by need fell back to the session's own model, when it did. */
+  fellBack?: string;
+  refused?: undefined;
+};
+
+/** A job by need that must not run: one no person watches, on an account whose terms rule out background use. */
+export type JobRefused = {
+  ref?: undefined;
+  refused: string;
+  thinking?: undefined;
+  ruleId?: undefined;
+  fallbacks?: undefined;
+  profileId?: undefined;
+  needSource?: undefined;
+  fellBack?: undefined;
 };
 
 /**
+ * The account a background job runs on, and the session's own model on it
+ * (agents/model-picks.ts): the routing context's `account`.
+ *
+ *   - A job inside a chat (a title, the topic label, a file summary, search
+ *     ranking) runs on the chat's account: the model its turn runs on right
+ *     now (`turn`), else the one its session last ran (`session`), with the
+ *     session's pinned auth profile. It is attended: the operator started it.
+ *   - A job with no session (Fold, a job an operator's tool call makes) runs
+ *     on its agent's default route, or the instance's with no agent. It is
+ *     unattended, so it never falls onto an account whose terms rule out
+ *     background use.
+ *
+ * Undefined when nothing names a model (no provider connected).
+ */
+export type JobAccount = {
+  account: { provider: string; profileId?: string; model?: string; thinking?: ThinkLevel };
+  attended: boolean;
+};
+
+export function jobAccount(params: {
+  cfg: EasyConfig;
+  agentId?: string;
+  turn?: { provider: string; model: string; thinking?: ThinkLevel; profileId?: string };
+  session?: { modelProvider?: string; model?: string; authProfileOverride?: string };
+}): JobAccount | undefined {
+  const turn = params.turn;
+  if (turn?.provider.trim() && turn.model.trim()) {
+    return {
+      account: {
+        provider: turn.provider.trim(),
+        model: turn.model.trim(),
+        ...(turn.thinking ? { thinking: turn.thinking } : {}),
+        ...(turn.profileId ? { profileId: turn.profileId } : {}),
+      },
+      attended: true,
+    };
+  }
+  const session = params.session;
+  const profileId = session?.authProfileOverride?.trim() || undefined;
+  if (session?.modelProvider?.trim() && session.model?.trim()) {
+    return {
+      account: {
+        provider: session.modelProvider.trim(),
+        model: session.model.trim(),
+        ...(profileId ? { profileId } : {}),
+      },
+      attended: true,
+    };
+  }
+  const route = resolveRoute({ cfg: params.cfg, context: params.agentId ? { agentId: params.agentId } : {} });
+  const primary = route.primary;
+  if (!primary) {
+    return undefined;
+  }
+  const thinking = route.thinking?.[modelKey(primary.provider, primary.model)];
+  return {
+    account: {
+      provider: primary.provider,
+      model: primary.model,
+      ...(thinking ? { thinking } : {}),
+      ...(profileId && session ? { profileId } : {}),
+    },
+    attended: session !== undefined,
+  };
+}
+
+/**
  * The model a background job runs on, with the level its route entry carries:
- * the router's answer for the job's own context (its routing scope and its
- * need), so a pick by need arrives with the effort it was graded at. A job
- * that is not the chat itself asks this rather than for the agent's default.
- * The answer names the Advanced Routing rule that chose the model (`ruleId`,
- * the route's `matchedRuleId`), when one did, and carries the rest of the
- * chain (`fallbacks`), each entry with its level.
+ * the router's answer for the job's own context (its routing scope, its need
+ * and its account), so a pick by need arrives with the effort it was graded
+ * at and stays on the job's account. A job that is not the chat itself asks
+ * this rather than for the agent's default. The answer names the Advanced
+ * Routing rule that chose the model (`ruleId`, the route's `matchedRuleId`),
+ * when one did, carries the rest of the chain (`fallbacks`), each entry with
+ * its level, and the auth profile the job runs on (`profileId`).
  *
- * `provider` narrows a pick by need to one provider: with a need, the answer
- * is the first entry of the need tier's own chain on that provider (the
- * operator's `modelPicks` entry leads when it names that provider), below any
- * rule, so it never carries a `ruleId`; a caller that honours the operator's
- * rules asks without `provider` first. When that provider has no entry for the
- * need, or is not connected, the answer is undefined, and the caller decides
- * what runs instead rather than being handed another provider's model.
- * Without a need, `provider` changes nothing. Without `provider`, the answer
- * is the route's, as it has always been.
+ * `account` is the job's (`jobAccount`), and `attended` whether a person is
+ * using the chat it serves. `pickOnly` asks for the need's pick on `account`
+ * alone, below any rule, so it never carries a `ruleId`: for a caller that
+ * asked the operator's rules first.
  *
- * Undefined when the route names no model (nothing connected).
+ * `{ refused }` when the job must not run: it is unattended and its account's
+ * terms rule out background use. Undefined when the route names no model
+ * (nothing connected).
  */
 export function resolveModelForJob(params: {
   cfg: EasyConfig;
   agentId?: string;
   scope?: string;
   need?: RankedModelNeed;
-  provider?: string;
-}): JobModel | undefined {
-  const provider = params.provider?.trim();
-  if (provider && params.need) {
-    return needPickOnProvider({ cfg: params.cfg, need: params.need, provider });
+  account?: JobAccount["account"];
+  attended?: boolean;
+  pickOnly?: boolean;
+}): JobModel | JobRefused | undefined {
+  if (params.pickOnly && params.need && params.account?.provider.trim()) {
+    return needPickOnAccount({
+      cfg: params.cfg,
+      need: params.need,
+      account: params.account,
+      attended: params.attended ?? false,
+    });
   }
   const route = resolveRoute({
     cfg: params.cfg,
@@ -468,8 +557,13 @@ export function resolveModelForJob(params: {
       ...(params.agentId ? { agentId: params.agentId } : {}),
       ...(params.scope ? { scope: params.scope } : {}),
       ...(params.need ? { need: params.need } : {}),
+      ...(params.account ? { account: params.account } : {}),
+      ...(params.attended !== undefined ? { attended: params.attended } : {}),
     },
   });
+  if (route.refused) {
+    return { refused: route.refused.message };
+  }
   const primary = route.primary;
   if (!primary) {
     return undefined;
@@ -486,6 +580,9 @@ export function resolveModelForJob(params: {
     ...entry(primary),
     ...(route.matchedRuleId ? { ruleId: route.matchedRuleId } : {}),
     ...(fallbacks.length > 0 ? { fallbacks } : {}),
+    ...(route.authProfile ? { profileId: route.authProfile } : {}),
+    ...(route.needPick ? { needSource: route.needPick.source } : {}),
+    ...(route.needPick?.fellBack ? { fellBack: route.needPick.fellBack } : {}),
   };
 }
 
@@ -496,39 +593,60 @@ function splitProviderModel(raw: string): ModelRef | null {
 }
 
 /**
- * The need tier's chain on one provider: `needChainEntries`, the list the
- * router's own need tier compiles, asked about that provider alone, kept to
- * its entries and to models the routing store has not flagged or the operator
- * ignored. Undefined when the provider is not connected or has no entry.
+ * The need's pick on one account (`pickFor`), kept to connected providers and
+ * to models the routing store has not flagged or the operator ignored.
  */
-function needPickOnProvider(params: {
+function needPickOnAccount(params: {
   cfg: EasyConfig;
   need: RankedModelNeed;
-  provider: string;
-}): JobModel | undefined {
-  const wanted = normalizeProviderId(params.provider);
-  const connected = resolveProviderConnectivity(params.cfg).ids.find((id) => normalizeProviderId(id) === wanted);
-  if (!connected) {
-    return undefined;
-  }
+  account: JobAccount["account"];
+  attended: boolean;
+}): JobModel | JobRefused | undefined {
+  const connected = new Set(resolveProviderConnectivity(params.cfg).ids.map((id) => normalizeProviderId(id)));
   let flagged: ReadonlySet<string>;
   try {
     flagged = new Set(readUnavailableModels().map((row) => row.modelKey));
   } catch {
     flagged = new Set();
   }
-  const entries = needChainEntries({ cfg: params.cfg, need: params.need, orderedProviders: [connected] }).flatMap(
-    (raw): JobModelEntry[] => {
-      const { ref: refText, thinking } = splitTrailingThinkingLevel(raw);
-      const ref = splitProviderModel(refText);
-      if (!ref || normalizeProviderId(ref.provider) !== wanted || flagged.has(modelKey(ref.provider, ref.model))) {
-        return [];
-      }
-      return [{ ref, ...(thinking ? { thinking } : {}) }];
-    },
-  );
-  const [first, ...fallbacks] = entries;
-  return first ? { ...first, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : undefined;
+  const { account } = params;
+  const pick: NeedPick = pickFor(params.need, {
+    cfg: params.cfg,
+    account: { provider: account.provider, ...(account.profileId ? { profileId: account.profileId } : {}) },
+    ...(account.model
+      ? {
+          sessionModel: {
+            ref: { provider: account.provider, model: account.model },
+            ...(account.thinking ? { thinking: account.thinking } : {}),
+          },
+        }
+      : {}),
+    attended: params.attended,
+    usable: (ref) =>
+      connected.has(normalizeProviderId(ref.provider)) && !flagged.has(modelKey(ref.provider, ref.model)),
+  });
+  if (!pick.ref) {
+    return pick.account ? { refused: pick.refused } : undefined;
+  }
+  const profileId =
+    pick.account.profileId && normalizeProviderId(pick.ref.provider) === pick.account.provider
+      ? pick.account.profileId
+      : undefined;
+  return {
+    ref: pick.ref,
+    ...(pick.thinking ? { thinking: pick.thinking } : {}),
+    ...(pick.fallbacks.length > 0
+      ? {
+          fallbacks: pick.fallbacks.map((entry) => ({
+            ref: entry.ref,
+            ...(entry.thinking ? { thinking: entry.thinking } : {}),
+          })),
+        }
+      : {}),
+    ...(profileId ? { profileId } : {}),
+    needSource: pick.source,
+    ...(pick.fellBack ? { fellBack: pick.fellBack } : {}),
+  };
 }
 
 function resolveAllowedFallbacks(params: { cfg: EasyConfig; agentId?: string }): string[] {

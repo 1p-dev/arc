@@ -1,7 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { authProfileDeclinedPlan, authProfileOnPlan, isSignInCredentialType } from "../canon/account-plan.js";
 import type { ProviderAccount } from "../catalog/catalogue-format.js";
 import { curatedProviderAccount } from "../catalog/curated-models.js";
+import { accountPlanZeroesCost } from "./account-plan-predicate.js";
 import { type AuthProfileStore, ensureAuthProfileStore } from "./auth-profiles.js";
 
 /**
@@ -48,26 +48,10 @@ function zeroCost(): Model<Api>["cost"] {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 }
 
-/**
- * True when turns this credential serves on this provider cost nothing per
- * token: the provider's catalogue says every account is on a plan; or that a
- * sign-in is one, and this credential is a sign-in (OAuth, or a static sign-in
- * token such as a Claude setup token); or it declares the per-account switch,
- * and the operator marked this account on.
- */
-export function accountPlanZeroesCost(
-  provider: string,
-  credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
-): boolean {
-  const account = curatedProviderAccount(provider);
-  if (account?.plan === "always") {
-    return !(account.planUnlessDeclined === true && authProfileDeclinedPlan(credential));
-  }
-  if (account?.plan === "oauth" && isSignInCredentialType(credential?.type)) {
-    return true;
-  }
-  return account?.accountPlan === true && authProfileOnPlan(credential);
-}
+// The predicate for one credential lives in a leaf module, so the picking
+// module can ask it without this one's auth-store import; re-exported here for
+// every existing caller.
+export { accountPlanZeroesCost };
 
 /** True when the answer for this provider depends on which account serves it. */
 function planDependsOnAccount(account: ProviderAccount | undefined): boolean {

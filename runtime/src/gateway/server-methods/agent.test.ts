@@ -1776,6 +1776,27 @@ describe("gateway agent handler", () => {
     expect(callArgs.runContext?.routing).toEqual({ scope: "coding" });
   });
 
+  it("carries a run's account into its routing, beside its scope", async () => {
+    primeMainAgentRun();
+    mocks.agentCommand.mockClear();
+    await invokeAgent({
+      message: "summarise a chunk",
+      sessionKey: "agent:main:main",
+      routingScope: "summarise-file",
+      routingAccount: { provider: "anthropic", model: "claude-turn" },
+      idempotencyKey: "routing-account",
+    });
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
+      runContext?: { routing?: { scope?: string; account?: unknown } };
+    };
+    expect(callArgs.runContext?.routing).toEqual({
+      scope: "summarise-file",
+      account: { provider: "anthropic", model: "claude-turn" },
+    });
+  });
+
   it("rejects internal system-entry turns from ordinary gateway callers", async () => {
     primeMainAgentRun();
     mocks.agentCommand.mockClear();

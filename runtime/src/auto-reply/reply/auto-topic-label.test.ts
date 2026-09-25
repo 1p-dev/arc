@@ -5,6 +5,7 @@ const getApiKeyForModel = vi.hoisted(() => vi.fn());
 const requireApiKey = vi.hoisted(() => vi.fn());
 const resolveDefaultModelForAgent = vi.hoisted(() => vi.fn());
 const resolveModelForJob = vi.hoisted(() => vi.fn());
+const jobAccount = vi.hoisted(() => vi.fn());
 const resolveModelAsync = vi.hoisted(() => vi.fn());
 const prepareModelForSimpleCompletion = vi.hoisted(() => vi.fn());
 
@@ -20,6 +21,7 @@ vi.mock("../../agents/model-auth.js", () => ({
 }));
 
 vi.mock("../../agents/model-selection.js", () => ({
+  jobAccount,
   resolveDefaultModelForAgent,
   resolveModelForJob,
 }));
@@ -124,6 +126,7 @@ describe("generateTopicLabel", () => {
 
     resolveDefaultModelForAgent.mockReturnValue({ provider: "openai", model: "gpt-test" });
     resolveModelForJob.mockReset().mockReturnValue({ ref: { provider: "openai", model: "gpt-test" } });
+    jobAccount.mockReset().mockReturnValue({ account: { provider: "openai", model: "gpt-dm" }, attended: true });
     resolveModelAsync.mockResolvedValue({
       model: { provider: "openai" },
       authStorage: {},
@@ -147,8 +150,14 @@ describe("generateTopicLabel", () => {
     });
 
     // A topic label is a title: it asks the router with the titles' scope, which a "Chat titles" rule
-    // covers and which, with none, asks for the cheap model.
-    expect(resolveModelForJob).toHaveBeenCalledWith({ cfg: {}, agentId: "billing", scope: "auto-title" });
+    // covers and which, with none, asks for the cheap model, on the DM's account, attended.
+    expect(resolveModelForJob).toHaveBeenCalledWith({
+      cfg: {},
+      agentId: "billing",
+      scope: "auto-title",
+      account: { provider: "openai", model: "gpt-dm" },
+      attended: true,
+    });
     expect(resolveDefaultModelForAgent).not.toHaveBeenCalled();
     expect(resolveModelAsync).toHaveBeenCalledWith("openai", "gpt-test", "/tmp/agents/billing/agent", {});
     expect(getApiKeyForModel).toHaveBeenCalledWith({

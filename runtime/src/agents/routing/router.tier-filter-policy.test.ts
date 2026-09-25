@@ -55,7 +55,7 @@ const TIER_POLICY: Record<string, TierPolicy> = {
   },
   need: {
     filtering: "connection-aware-chain",
-    why: "The catalogue ranks only the connected providers it is handed (connected().ids), and resolveNeedChain also restricts the compiled chain, so an operator pick on an unconnected provider falls through.",
+    why: "pickFor ranks only the job's account and keeps to what resolveNeedChain's usable check passes (connected()), and resolveNeedChain also restricts the compiled chain, so an operator pick on an unconnected provider falls through.",
   },
   capability: {
     filtering: "restrict-call",

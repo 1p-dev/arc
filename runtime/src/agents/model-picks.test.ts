@@ -2,32 +2,51 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 
-// The plan answer is the one account-plan predicate's, read from the auth store
-// the runtime holds in memory; stub both so a fixture provider can be "served on
-// a plan" with no auth store, and so the test can count the store reads.
+// The plan answer comes from the auth store the runtime holds in memory: the
+// account's own credential when it names a profile, else the provider's. Stub
+// the store and both predicates, so a fixture account can be "on a plan" and
+// the test can count the reads.
 const isSubscriptionServed = vi.fn<(provider: string) => boolean>();
 vi.mock("./subscription-served.js", () => ({
   isSubscriptionServedByStore: (provider: string) => isSubscriptionServed(provider),
 }));
-const ensureAuthProfileStore = vi.fn(() => ({ version: 1, profiles: {} }));
+const accountPlanZeroesCost = vi.fn<(provider: string, credential: unknown) => boolean>();
+vi.mock("./account-plan-predicate.js", () => ({
+  accountPlanZeroesCost: (provider: string, credential: unknown) => accountPlanZeroesCost(provider, credential),
+}));
+const ensureAuthProfileStore = vi.fn(() => ({
+  version: 1,
+  profiles: { "api:work": { type: "api_key", provider: "easy-fixture-l7" } } as Record<string, unknown>,
+}));
 vi.mock("./auth-profiles/store.js", () => ({
   ensureAuthProfileStore: () => ensureAuthProfileStore(),
 }));
 
-const { configuredModelPick, needChainEntries, resetModelPicksForTests } = await import("./model-picks.js");
+const {
+  accountAllowsJob,
+  cheapestFor,
+  configuredModelPick,
+  fastestFor,
+  pickChainEntries,
+  pickFor,
+  resetModelPicksForTests,
+} = await import("./model-picks.js");
 
 useFixtureCatalogue();
 
 const API = fixtureModel("l7-flagship").provider;
 const PLAN = fixtureModel("plan-strong").provider;
+const TRIAL = fixtureModel("trial-free").provider;
 
 const cfgWith = (modelPicks: Record<string, string>) =>
   ({ agents: { defaults: { modelPicks } } }) as unknown as EasyConfig;
 
+const refs = (pick: ReturnType<typeof pickFor>) => (pick.ref ? pickChainEntries(pick) : []);
+
 beforeEach(() => {
   resetModelPicksForTests();
-  isSubscriptionServed.mockReset();
-  isSubscriptionServed.mockReturnValue(false);
+  isSubscriptionServed.mockReset().mockReturnValue(false);
+  accountPlanZeroesCost.mockReset().mockReturnValue(false);
   ensureAuthProfileStore.mockClear();
 });
 
@@ -35,53 +54,97 @@ afterEach(() => {
   resetModelPicksForTests();
 });
 
-describe("a need's chain entries", () => {
-  it("are the catalogue's ranking in the chain-entry grammar, each with its effort", () => {
-    expect(needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN] })).toEqual([
+describe("a pick by need", () => {
+  it("ranks the account's own rows only, each at the effort a pick runs it at", () => {
+    const pick = pickFor("cheap", { cfg: {}, account: { provider: API }, attended: true });
+    expect(pick.source).toBe("catalogue");
+    expect(refs(pick)).toEqual([`${API}/l7-small`, `${API}/l7-mini[low]`, `${API}/l7-flagship[low]`]);
+    expect(refs(pickFor("cheap", { cfg: {}, account: { provider: PLAN }, attended: true }))).toEqual([
       `${PLAN}/plan-quick`,
       `${PLAN}/plan-strong[low]`,
-      `${API}/l7-small`,
-      `${API}/l7-mini[low]`,
-      `${API}/l7-flagship[low]`,
     ]);
   });
 
-  it("count a provider the account-plan predicate serves on a plan as costing nothing", () => {
-    isSubscriptionServed.mockImplementation((provider) => provider === API);
-    expect(needChainEntries({ cfg: {}, need: "fast", orderedProviders: [API, PLAN] })[0]).toBe(`${API}/l7-mini[low]`);
+  it("names the same methods for each need", () => {
+    const params = { cfg: {}, attended: true };
+    expect(cheapestFor({ provider: API }, params)).toEqual(pickFor("cheap", { ...params, account: { provider: API } }));
+    expect(fastestFor({ provider: API }, params)).toEqual(pickFor("fast", { ...params, account: { provider: API } }));
   });
 
-  it("ask the predicate once per provider within its window, and again after it", () => {
-    needChainEntries({ cfg: {}, need: "fast", orderedProviders: [API, PLAN], now: 1_000 });
-    needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN], now: 5_000 });
+  it("asks the account's own credential whether it is on a plan, and the provider's without a profile", () => {
+    pickFor("cheap", { cfg: {}, account: { provider: API, profileId: "api:work" }, attended: true, now: 1_000 });
+    expect(accountPlanZeroesCost).toHaveBeenCalledWith(API, { type: "api_key", provider: API });
+    expect(isSubscriptionServed).not.toHaveBeenCalled();
+    pickFor("cheap", { cfg: {}, account: { provider: PLAN }, attended: true, now: 1_000 });
+    expect(isSubscriptionServed).toHaveBeenCalledWith(PLAN);
+  });
+
+  it("asks once per account within its window, and again after it", () => {
+    pickFor("fast", { cfg: {}, account: { provider: API }, attended: true, now: 1_000 });
+    pickFor("cheap", { cfg: {}, account: { provider: API }, attended: true, now: 5_000 });
+    expect(isSubscriptionServed).toHaveBeenCalledTimes(1);
+    pickFor("cheap", { cfg: {}, account: { provider: API }, attended: true, now: 12_000 });
     expect(isSubscriptionServed).toHaveBeenCalledTimes(2);
-    needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN], now: 12_000 });
-    expect(isSubscriptionServed).toHaveBeenCalledTimes(4);
   });
 
-  it("take the plan answer from the in-memory auth store, fetched once a call and not at all when every answer is fresh", () => {
-    needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN], now: 1_000 });
-    expect(ensureAuthProfileStore).toHaveBeenCalledTimes(1);
-    needChainEntries({ cfg: {}, need: "cheap", orderedProviders: [API, PLAN], now: 2_000 });
-    expect(ensureAuthProfileStore).toHaveBeenCalledTimes(1);
-  });
-
-  it("lead with the operator's own pick, level and all, and keep the ranking behind it without a repeat", () => {
-    const cfg = cfgWith({ cheap: `${API}/l7-mini[medium]` });
-    expect(configuredModelPick(cfg, "cheap")).toBe(`${API}/l7-mini[medium]`);
+  it("leads with the operator's own pick, level and all, from any account, the account's ranking behind it", () => {
+    const cfg = cfgWith({ cheap: `${PLAN}/plan-strong[medium]` });
+    expect(configuredModelPick(cfg, "cheap")).toBe(`${PLAN}/plan-strong[medium]`);
     expect(configuredModelPick(cfg, "fast")).toBeUndefined();
-    expect(needChainEntries({ cfg, need: "cheap", orderedProviders: [API, PLAN] })).toEqual([
-      `${API}/l7-mini[medium]`,
-      `${PLAN}/plan-quick`,
-      `${PLAN}/plan-strong[low]`,
-      `${API}/l7-small`,
-      `${API}/l7-flagship[low]`,
-    ]);
-    // The other need is untouched.
-    expect(needChainEntries({ cfg, need: "fast", orderedProviders: [API, PLAN] })[0]).toBe(`${PLAN}/plan-quick`);
+    const pick = pickFor("cheap", { cfg, account: { provider: API }, attended: true });
+    expect(pick.source).toBe("modelPicks");
+    expect(refs(pick)).toEqual([`${PLAN}/plan-strong[medium]`, `${API}/l7-small`, `${API}/l7-mini[low]`]);
+    // One it cannot use falls through to the account's own ranking.
+    const unusable = pickFor("cheap", {
+      cfg,
+      account: { provider: API },
+      attended: true,
+      usable: (ref) => ref.provider === API,
+    });
+    expect(unusable.source).toBe("catalogue");
+    expect(configuredModelPick(cfgWith({ cheap: "  " }), "cheap")).toBeUndefined();
   });
 
-  it("are empty with nothing connected that can serve the need, and ignore a blank pick", () => {
-    expect(needChainEntries({ cfg: cfgWith({ cheap: "  " }), need: "cheap", orderedProviders: [] })).toEqual([]);
+  it("drops what the caller cannot use, and never reaches another account for it", () => {
+    const pick = pickFor("cheap", {
+      cfg: {},
+      account: { provider: API },
+      attended: true,
+      usable: (ref) => ref.model !== "l7-small",
+    });
+    expect(refs(pick)).toEqual([`${API}/l7-mini[low]`, `${API}/l7-flagship[low]`]);
+  });
+});
+
+describe("when the account has nothing for the need", () => {
+  const sessionModel = { ref: { provider: TRIAL, model: "trial-free" } };
+
+  it("runs an attended job on its chat's own model, and says why", () => {
+    const pick = pickFor("fast", { cfg: {}, account: { provider: TRIAL }, sessionModel, attended: true });
+    expect(pick.source).toBe("session-model");
+    expect(pick.ref).toEqual(sessionModel.ref);
+    expect(pick.source === "session-model" && pick.fellBack).toContain("terms don't allow background use");
+  });
+
+  it("gives an unattended job on an account whose terms rule out background use no pick, with the reason", () => {
+    const pick = pickFor("fast", { cfg: {}, account: { provider: TRIAL }, sessionModel, attended: false });
+    expect(pick.source).toBe("none");
+    expect(pick.ref).toBeUndefined();
+    expect(pick.source === "none" && pick.refused).toContain("terms don't allow background use");
+  });
+
+  it("runs any other job on the session's model, and refuses only when there is none", () => {
+    const unknown = { provider: "easy-fixture-ungraded-provider" };
+    const own = { ref: { provider: unknown.provider, model: "m" } };
+    const fallback = pickFor("cheap", { cfg: {}, account: unknown, sessionModel: own, attended: false });
+    expect(fallback.source).toBe("session-model");
+    expect(fallback.source === "session-model" && fallback.fellBack).toContain("no model that clears");
+    expect(pickFor("cheap", { cfg: {}, account: unknown, attended: true }).source).toBe("none");
+  });
+
+  it("says whether a job may run on an account at all", () => {
+    expect(accountAllowsJob(TRIAL, true)).toBe(true);
+    expect(accountAllowsJob(TRIAL, false)).toBe(false);
+    expect(accountAllowsJob(API, false)).toBe(true);
   });
 });

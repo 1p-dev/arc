@@ -9,10 +9,12 @@
  * context-search.ts (runtime/AGENTS.md, lazy loading).
  */
 
+import { accountAllowsJob } from "../agents/model-picks.js";
 import {
+  type JobAccount,
+  jobAccount,
   type JobModel,
   type JobModelEntry,
-  resolveDefaultModelForAgent,
   resolveModelForJob,
 } from "../agents/model-selection.js";
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
@@ -316,17 +318,30 @@ function chainOf(job: JobModel): RankerEntry & { next?: readonly RankerEntry[] }
 
 export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedSearchDeps {
   const cfg = () => ctx.config ?? loadConfig();
-  /** The model the calling turn runs on; with no turn behind the call (the
-   *  operator's tools invoke), the model a turn of this agent would run on. */
-  const turnModel = (): RouteRef | null => {
-    if (ctx.modelProvider?.trim() && ctx.modelId?.trim()) {
-      return { provider: ctx.modelProvider.trim(), model: ctx.modelId.trim() };
-    }
+  /** The job's account (`jobAccount`): the model the calling turn runs on,
+   *  attended; with no turn behind the call (the operator's tools invoke),
+   *  the model a turn of this agent would run on, unattended. */
+  const account = (): JobAccount | undefined => {
     try {
-      return resolveDefaultModelForAgent({ cfg: cfg(), agentId: ctx.agentId }) ?? null;
+      return jobAccount({
+        cfg: cfg(),
+        agentId: ctx.agentId,
+        ...(ctx.modelProvider?.trim() && ctx.modelId?.trim()
+          ? { turn: { provider: ctx.modelProvider.trim(), model: ctx.modelId.trim() } }
+          : {}),
+      });
     } catch {
+      return undefined;
+    }
+  };
+  /** The session's own model: the last resort. A call no person watches never
+   *  runs on an account whose terms rule out background use. */
+  const turnModel = (): RouteRef | null => {
+    const job = account();
+    if (!job?.account.model || !accountAllowsJob(job.account.provider, job.attended)) {
       return null;
     }
+    return { provider: job.account.provider, model: job.account.model };
   };
   return {
     chooseRanker: () =>
@@ -341,10 +356,10 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
               scope: SEARCH_RANKING_ROUTING_SCOPE,
               need: "fast",
             });
-            const ruleId = job?.ruleId;
-            if (!job || !ruleId) {
+            if (!job?.ref || !job.ruleId) {
               return null;
             }
+            const ruleId = job.ruleId;
             const rule = readRoutingTable().rules?.find((candidate) => candidate.id === ruleId);
             return rule && ruleTargetsScope(rule.when, SEARCH_RANKING_ROUTING_SCOPE)
               ? { ...chainOf(job), ruleId }
@@ -355,23 +370,26 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
         },
         isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
         judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
-        // The need tier's fast pick on the turn's own provider (operator
-        // ruling), with the rest of that provider's fast chain for the chat
-        // ranker to fall through to.
+        // The fast pick on the job's own account (`fastestFor` through
+        // resolveModelForJob; operator ruling), with the rest of that
+        // account's fast chain for the chat ranker to fall through to. A pick
+        // that fell back to the session's model is the step below.
         fastPick: () => {
-          const provider = turnModel()?.provider;
-          if (!provider) {
+          const job = account();
+          if (!job) {
             return null;
           }
           try {
-            const job = resolveModelForJob({
+            const pick = resolveModelForJob({
               cfg: cfg(),
               agentId: ctx.agentId,
               scope: SEARCH_RANKING_ROUTING_SCOPE,
               need: "fast",
-              provider,
+              account: job.account,
+              attended: job.attended,
+              pickOnly: true,
             });
-            return job ? chainOf(job) : null;
+            return pick?.ref && pick.needSource !== "session-model" ? chainOf(pick) : null;
           } catch {
             // No pick: the turn's own model below.
             return null;

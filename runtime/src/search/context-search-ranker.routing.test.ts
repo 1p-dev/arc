@@ -32,6 +32,7 @@ const FLAGSHIP = fixtureModel("l7-flagship");
 const API = FLAGSHIP.provider;
 const PLAN = fixtureModel("plan-strong").provider;
 const JUDGE = fixtureModel("media-judge");
+const TRIAL = fixtureModel("trial-free").provider;
 
 function prime(): void {
   const rows = [API, PLAN].flatMap((provider) =>
@@ -40,13 +41,14 @@ function prime(): void {
     ),
   );
   _routerInternals.primedCatalogForTests = {
-    known: new Set([...rows, JUDGE.ref]),
+    known: new Set([...rows, JUDGE.ref, `${TRIAL}/trial-free`]),
     capabilities: new Map(),
     contextWindows: new Map(),
     inputs: new Map(),
     firstModelByProvider: new Map([
       [API, "l7-flagship"],
       [PLAN, "plan-strong"],
+      [TRIAL, "trial-free"],
     ]),
     signature: "ranker-routing-fixture",
   };
@@ -191,7 +193,7 @@ describe("the ranker's model", () => {
     expect(choose()).toMatchObject({ kind: "chat", provider: API, model: "l7-mini", step: "fast" });
   });
 
-  it("honours the operator's fast pick on the turn's own provider, and no other", () => {
+  it("honours the operator's fast pick, which may name another account: the operator chose it", () => {
     connect(API, PLAN);
     const turn = { modelProvider: API, modelId: "l7-flagship" };
     const own = { agents: { defaults: { modelPicks: { fast: `${API}/l7-small` } } } } as unknown as EasyConfig;
@@ -199,7 +201,34 @@ describe("the ranker's model", () => {
     const elsewhere = {
       agents: { defaults: { modelPicks: { fast: `${PLAN}/plan-strong` } } },
     } as unknown as EasyConfig;
-    expect(choose(elsewhere, turn)).toMatchObject({ kind: "chat", provider: API, model: "l7-mini", step: "fast" });
+    expect(choose(elsewhere, turn)).toMatchObject({ kind: "chat", provider: PLAN, model: "plan-strong", step: "fast" });
+    // With none, the pick is the turn's own account's.
+    expect(choose({} as EasyConfig, turn)).toMatchObject({
+      kind: "chat",
+      provider: API,
+      model: "l7-mini",
+      step: "fast",
+    });
+  });
+
+  it("with no turn behind the call, picks on the agent's own route's account", () => {
+    connect(API, PLAN);
+    expect(choose({} as EasyConfig)).toMatchObject({ kind: "chat", provider: API, model: "l7-mini", step: "fast" });
+  });
+
+  it("with no turn behind the call, never runs on an account whose terms rule out background use", () => {
+    // An operator's tools invoke has no session: the job is unattended, so a
+    // trial account gives it no pick and no last resort, and it never moves to
+    // another account; the search reports the ranking failed.
+    connect(TRIAL);
+    expect(choose({} as EasyConfig)).toBeNull();
+    // Inside a turn on the same account, the turn's own model still ranks.
+    expect(choose({} as EasyConfig, { modelProvider: TRIAL, modelId: "trial-free" })).toEqual({
+      kind: "chat",
+      provider: TRIAL,
+      model: "trial-free",
+      step: "session",
+    });
   });
 
   it("falls to the turn's own model when its provider has no fast pick", () => {

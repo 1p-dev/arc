@@ -75,7 +75,7 @@ describe("generateSlugViaLLM lifecycle", () => {
 
     await expect(generateSlugViaLLM({ sessionContent: "hello", cfg: {} })).resolves.toBe("vendor-pitch");
 
-    expect(mocks.resolveModelForJob).toHaveBeenCalledWith({ cfg: {}, agentId: "main", need: "cheap" });
+    expect(mocks.resolveModelForJob).toHaveBeenCalledWith({ cfg: {}, agentId: "main", need: "cheap", attended: false });
     expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(
       expect.objectContaining({ provider: model.provider, model: model.id, sessionKey: "temp:slug-generator" }),
     );

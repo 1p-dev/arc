@@ -856,12 +856,33 @@ export const dispatchTelegramMessage = async ({
         const topicThreadId = threadSpec.id!;
         void (async () => {
           try {
+            // The label runs on the DM's own account: the model its session ran and its pinned profile.
+            let session: { modelProvider?: string; model?: string; authProfileOverride?: string } | undefined;
+            try {
+              const sessionKey = ctxPayload.SessionKey;
+              const entry = sessionKey
+                ? (telegramDeps.getSessionEntry ?? getSessionEntry)(
+                    telegramDeps.resolveStorePath(cfg.session?.store, { agentId: route.agentId }),
+                    sessionKey,
+                  )
+                : undefined;
+              session = entry
+                ? {
+                    ...(entry.modelProvider ? { modelProvider: entry.modelProvider } : {}),
+                    ...(entry.model ? { model: entry.model } : {}),
+                    ...(entry.authProfileOverride ? { authProfileOverride: entry.authProfileOverride } : {}),
+                  }
+                : undefined;
+            } catch {
+              // No session entry: the agent's own account.
+            }
             const label = await generateTopicLabel({
               userMessage,
               prompt: autoTopicConfig.prompt,
               cfg,
               agentId: route.agentId,
               agentDir,
+              ...(session ? { session } : {}),
             });
             if (!label) {
               logVerbose("auto-topic-label: LLM returned empty label");

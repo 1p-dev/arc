@@ -248,12 +248,21 @@ model:
   (power at least 2).
 - `fast`: very quick, with OK quality (power at least 4).
 
-With no rule matching, the need tier answers from the connected providers'
-graded models. Plan-served models come first, then the ranking, with each
-provider's best model before any second one, each at its quickest setting.
-It never takes a provider whose terms rule out unattended work, such as a
-coding plan or a trial. Each background job runs on its own session, so a
-chat's pinned model never reaches it.
+With no rule matching, the need tier picks on the job's own **account**: the
+provider and auth profile its chat uses, or, for a job no person watches
+(Fold, a job an operator's tool call makes), its agent's default route. It
+ranks that provider's graded models only, each at its quickest setting, and
+never moves a job to another provider or account on its own (the operator's
+ruling: "we pick that default based on whatever account the session is
+using, so we dont start using other accounts without them knowing"). So a
+per-token chat's titles and summaries bill per token, and a plan-served
+chat's stay on the plan. When the account has nothing for the need, a job
+inside a chat runs on the chat's own model at its own level. A job no person
+watches, on an account whose terms rule out unattended work (a coding plan, a
+trial), gets no model and fails saying so: add a routing rule for it to
+choose one. Only the operator crosses accounts: a routing rule, or
+`agents.defaults.modelPicks`. Each background job runs on its own session, so
+a chat's pinned model never reaches it.
 
 **The default rules.** The platform's built-in rules give each background job
 its need by the surface or scope it arrives with (the operator's ruling:
@@ -278,11 +287,13 @@ models: [...])`, or keep a need
 there (`need: "cheap"`) and change only what the job asks for. The page's
 Override button starts that rule, prefilled.
 
-- See what a job gets: `models(action=pick, need=cheap)` (or `fast`) gives the
-  chain with each model's effort and why it is there. `routing(action=simulate)`
+- See what a job gets: `models(action=pick, need=cheap)` (or `fast`; `provider`
+  names the account, else the default route's) gives the chain with each
+  model's effort and why it is there. `routing(action=simulate)`
   takes `need` too, beside the job's own context.
 - The operator's own choice for a need is `agents.defaults.modelPicks`. It leads
-  the need's chain, and the catalogue's ranking follows as its fallbacks. It is
+  the need's chain on every account (it may name another: the operator chose
+  it), and the job's own account's ranking follows as its fallbacks. It is
   set with `models(action=set, setting=cheap)` (or `fast`): the main agent
   writes it, and any other agent asks the operator on an approval card.
 - An operator rule that matches the job still wins over the need tier. To give

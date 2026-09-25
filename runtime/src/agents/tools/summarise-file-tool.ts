@@ -90,6 +90,9 @@ type PreparedSource = {
 export type SummariseFileToolContext = {
   agentId?: string;
   sessionKey?: string;
+  /** The model the calling turn runs on: the account its chunk summaries stay on. */
+  modelProvider?: string;
+  modelId?: string;
   workspaceDir?: string;
   sandbox?: { root: string; bridge: SandboxFsBridge };
 };
@@ -604,6 +607,8 @@ async function runSummaryJob(params: {
   instructions?: string;
   lazy: boolean;
   jobId: string;
+  /** The calling chat's account: the chunk summaries' pick stays on it. */
+  routingAccount?: { provider: string; model?: string };
 }): Promise<void> {
   try {
     for (const chunk of params.selected) {
@@ -618,8 +623,9 @@ async function runSummaryJob(params: {
           idempotencyKey,
           agentId: "passthrough",
           // Chunk summaries run on the cheap model (the router's need table, by this scope), each in
-          // its own hidden task session, so no chat's pin reaches them.
+          // its own hidden task session, so no chat's pin reaches them, on the calling chat's account.
           routingScope: SUMMARISE_FILE_ROUTING_SCOPE,
+          ...(params.routingAccount ? { routingAccount: params.routingAccount } : {}),
           prompt: buildChunkPrompt({
             chunk,
             total: params.total,
@@ -732,6 +738,14 @@ export function createSummariseFileTool(
         instructions,
         lazy,
         jobId,
+        ...(context.modelProvider?.trim()
+          ? {
+              routingAccount: {
+                provider: context.modelProvider.trim(),
+                ...(context.modelId?.trim() ? { model: context.modelId.trim() } : {}),
+              },
+            }
+          : {}),
       }).finally(() => backgroundJobs.delete(jobId));
       backgroundJobs.set(jobId, job);
       void job.catch(() => {});

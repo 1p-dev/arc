@@ -222,6 +222,8 @@ export function createEasyTools(
       : createSummariseFileTool({
           agentId: requesterAgentId,
           sessionKey: options?.agentSessionKey,
+          ...(options?.modelProvider ? { modelProvider: options.modelProvider } : {}),
+          ...(options?.modelId ? { modelId: options.modelId } : {}),
           workspaceDir,
           sandbox,
         });

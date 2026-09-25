@@ -12,6 +12,7 @@
  * "Chat titles" rule covers it, and with none it runs on the cheap model, at
  * its route entry's level (agents/routing/needs.ts).
  */
+import { jobAccount } from "../../agents/model-selection.js";
 import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import type { EasyConfig } from "../../config/config.js";
@@ -45,14 +46,25 @@ export async function generateTopicLabel(params: {
   cfg: EasyConfig;
   agentId?: string;
   agentDir?: string;
+  /** The DM's session as the caller read it: the account its label runs on. */
+  session?: { modelProvider?: string; model?: string; authProfileOverride?: string };
 }): Promise<string | null> {
   const { userMessage, prompt, cfg, agentId, agentDir } = params;
+  // The label stays on the account the DM's chat uses (agents/model-picks.ts),
+  // and the chat is attended.
+  const job = jobAccount({
+    cfg,
+    ...(agentId ? { agentId } : {}),
+    ...(params.session ? { session: params.session } : {}),
+  });
   const text = await completeSimpleText({
     message: `${prompt}\n\n${userMessage}`,
     cfg,
     agentId,
     agentDir,
     routingScope: AUTO_TITLE_ROUTING_SCOPE,
+    ...(job ? { account: job.account } : {}),
+    attended: true,
     maxTokens: 100,
     temperature: 0.3,
     timeoutMs: TIMEOUT_MS,

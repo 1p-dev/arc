@@ -29,8 +29,10 @@ export async function generateSlugViaLLM(params: { sessionContent: string; cfg: 
     // runs on its own temporary session, so no chat's pin reaches it. With
     // none (no provider connected) there is nothing to ask, and the caller
     // keeps its own slug.
-    const job = resolveModelForJob({ cfg: params.cfg, agentId, need: "cheap" });
-    if (!job) {
+    // No chat is behind it, so it is unattended: on an account whose terms
+    // rule out background use it gets no pick, and the caller keeps its own.
+    const job = resolveModelForJob({ cfg: params.cfg, agentId, need: "cheap", attended: false });
+    if (!job?.ref) {
       return null;
     }
     const modelRef = job.ref;

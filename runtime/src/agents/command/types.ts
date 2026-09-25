@@ -59,6 +59,8 @@ export type AgentRunContext = {
     /** Caller-declared run scope (e.g. "auto-title"); wins over the
      *  session-key-derived scope. */
     scope?: string;
+    /** The calling chat's account, for a run by need (agents/model-picks.ts). */
+    account?: { provider: string; profileId?: string; model?: string };
   };
 };
 

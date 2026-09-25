@@ -59,6 +59,22 @@ export function sanitizeContext(raw: Record<string, unknown> | undefined): Routi
     scope: str(raw?.scope),
     // A job's need (`fast` or `cheap`), so a simulation answers what that job gets.
     ...(raw?.need === "fast" || raw?.need === "cheap" ? { need: raw.need } : {}),
+    // The account the job runs on, and whether a person is using its chat
+    // (agents/model-picks.ts): a pick by need stays on that account.
+    ...(() => {
+      const account = raw?.account as Record<string, unknown> | undefined;
+      const provider = str(account?.provider);
+      return provider
+        ? {
+            account: {
+              provider,
+              ...(str(account?.profileId) ? { profileId: str(account?.profileId) } : {}),
+              ...(str(account?.model) ? { model: str(account?.model) } : {}),
+            },
+          }
+        : {};
+    })(),
+    ...(typeof raw?.attended === "boolean" ? { attended: raw.attended } : {}),
   };
 }
 

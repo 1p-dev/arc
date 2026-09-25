@@ -23,6 +23,10 @@ export type AutoTitleSessionRow = {
   transcriptPath: string | undefined;
   title: string | null;
   titleSource: SessionTitleSource | null;
+  /** The model the chat last ran and its pinned auth profile: the account its title runs on. */
+  modelProvider?: string;
+  model?: string;
+  authProfileOverride?: string;
 };
 
 /** Read the chat's row, or undefined when the store has no entry for the key. */
@@ -40,5 +44,8 @@ export function readAutoTitleSessionRow(sessionKey: string): AutoTitleSessionRow
       : undefined,
     title: entry.title ?? null,
     titleSource: entry.titleSource ?? null,
+    ...(entry.modelProvider ? { modelProvider: entry.modelProvider } : {}),
+    ...(entry.model ? { model: entry.model } : {}),
+    ...(entry.authProfileOverride ? { authProfileOverride: entry.authProfileOverride } : {}),
   };
 }

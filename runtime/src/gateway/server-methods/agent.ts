@@ -450,6 +450,8 @@ export const agentHandlers: GatewayRequestHandlers = {
       extraSystemPrompt?: string;
       /** Caller-declared Model Router scope (e.g. "auto-title"). */
       routingScope?: string;
+      /** The calling chat's account, for a run by need. */
+      routingAccount?: { provider: string; profileId?: string; model?: string };
       routing?: {
         surface?: string;
         voiceMode?: boolean;
@@ -1553,8 +1555,12 @@ export const agentHandlers: GatewayRequestHandlers = {
     const routingScope = request.routingScope?.trim() || sessionEntry?.subagentRoutingScope?.trim() || undefined;
     const routingSurface = request.routing?.surface?.trim() || undefined;
     const routingVoiceMode = request.routing?.voiceMode;
+    const routingAccount = request.routingAccount?.provider?.trim() ? request.routingAccount : undefined;
     const hasExplicitRouting =
-      routingScope !== undefined || routingSurface !== undefined || typeof routingVoiceMode === "boolean";
+      routingScope !== undefined ||
+      routingSurface !== undefined ||
+      typeof routingVoiceMode === "boolean" ||
+      routingAccount !== undefined;
 
     dispatchAgentRunFromGateway({
       ingressOpts: {
@@ -1590,6 +1596,7 @@ export const agentHandlers: GatewayRequestHandlers = {
             ? {
                 routing: {
                   ...(routingScope ? { scope: routingScope } : {}),
+                  ...(routingAccount ? { account: routingAccount } : {}),
                   ...(routingSurface ? { surface: routingSurface } : {}),
                   ...(typeof routingVoiceMode === "boolean" ? { voiceMode: routingVoiceMode } : {}),
                 },

@@ -1863,6 +1863,30 @@ describe("agentCommand", () => {
     });
   });
 
+  it("fails a Fold request whose account's terms rule out background use, and never moves it to another account", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      // The instance's default route is on NVIDIA's free trial, whose terms rule
+      // out unattended work (agents/model-picks.ts): Fold, which no person
+      // watches, gets no model rather than another account's.
+      seedRoutingDefaultChain(["nvidia/deepseek-ai/deepseek-v4.1-flash"]);
+      mockConfig(home, store);
+      await expect(
+        agentCommand(
+          {
+            message: "summarise this file",
+            sessionKey: "agent:main:fold-1",
+            runContext: { routing: { surface: "fold" } },
+          },
+          runtime,
+        ),
+      ).rejects.toThrow(
+        "This account's terms don't allow background use, so Fold has no model. Add a routing rule for Fold to choose one.",
+      );
+      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+    });
+  });
+
   describe("voice model routing", () => {
     afterEach(() => {
       resetModelFallbackFixture();

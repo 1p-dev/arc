@@ -1,8 +1,8 @@
 /**
  * `resolveModelForJob` through the real Model Router ({L7}'s fixture
  * catalogue): the route's model and level with the rule that chose it and the
- * rest of its chain, and `provider`, which narrows a pick by need to one
- * provider's own need-tier chain.
+ * rest of its chain, and `account`, the account a pick by need stays on
+ * (agents/model-picks.ts); and `jobAccount`, which says what that account is.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -13,7 +13,7 @@ import type { EasyConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { modelKey } from "./model-key.js";
 import { resetModelPicksForTests } from "./model-picks.js";
-import { resolveModelForJob } from "./model-selection.js";
+import { jobAccount, resolveModelForJob } from "./model-selection.js";
 import { setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
 import { _routerInternals, flushRouterCaches, markRouteModelUnavailable, resolveRoute } from "./routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "./routing/store.js";
@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe("resolveModelForJob", () => {
-  it("without a provider, answers with the route's model and level, as before", () => {
+  it("answers with the route's model and level, on the account the job's own route names", () => {
     connect(API, PLAN);
     const route = resolveRoute({ cfg: NO_CONFIG, context: { agentId: "main", need: "fast" } });
     const job = resolveModelForJob({ cfg: NO_CONFIG, agentId: "main", need: "fast" });
@@ -82,56 +82,109 @@ describe("resolveModelForJob", () => {
     expect(job?.thinking).toBe(
       route.primary ? route.thinking?.[modelKey(route.primary.provider, route.primary.model)] : undefined,
     );
-    // Across both providers the need tier leads with the plan's row.
-    expect(job?.ref.provider).toBe(PLAN);
+    // The agent's route leads with the API provider, so the pick stays there, plan rows or not.
+    expect(job?.ref?.provider).toBe(API);
+    expect(job?.needSource).toBe("catalogue");
   });
 
-  it("with a provider and a need, is the first entry of that provider's need-tier chain, with the rest after it", () => {
+  it("with an account, stays on it through the router, and carries its auth profile", () => {
     connect(API, PLAN);
-    expect(resolveModelForJob({ cfg: NO_CONFIG, agentId: "main", need: "fast", provider: API })).toEqual({
+    const job = resolveModelForJob({
+      cfg: NO_CONFIG,
+      need: "cheap",
+      account: { provider: PLAN, profileId: "plan:me" },
+      attended: true,
+    });
+    expect(job?.ref).toEqual({ provider: PLAN, model: "plan-quick" });
+    expect(job?.profileId).toBe("plan:me");
+  });
+
+  it("with pickOnly, is the account's own pick below the rules, with the rest after it", () => {
+    connect(API, PLAN);
+    expect(
+      resolveModelForJob({ cfg: NO_CONFIG, need: "fast", account: { provider: API }, attended: true, pickOnly: true }),
+    ).toEqual({
       ref: { provider: API, model: "l7-mini" },
       thinking: "low",
       fallbacks: [{ ref: { provider: API, model: "l7-flagship" }, thinking: "low" }],
+      needSource: "catalogue",
     });
   });
 
-  it("with a provider and a need, leads with the operator's pick only when it names that provider", () => {
+  it("with pickOnly, leads with the operator's pick from any account, the account's ranking behind it", () => {
     connect(API, PLAN);
-    const own = { agents: { defaults: { modelPicks: { fast: `${API}/l7-small` } } } } as unknown as EasyConfig;
-    expect(resolveModelForJob({ cfg: own, need: "fast", provider: API })?.ref).toEqual({
-      provider: API,
-      model: "l7-small",
-    });
     const elsewhere = {
       agents: { defaults: { modelPicks: { fast: `${PLAN}/plan-strong` } } },
     } as unknown as EasyConfig;
-    expect(resolveModelForJob({ cfg: elsewhere, need: "fast", provider: API })?.ref).toEqual({
-      provider: API,
-      model: "l7-mini",
+    const job = resolveModelForJob({
+      cfg: elsewhere,
+      need: "fast",
+      account: { provider: API },
+      attended: true,
+      pickOnly: true,
     });
+    expect(job?.ref).toEqual({ provider: PLAN, model: "plan-strong" });
+    expect(job?.needSource).toBe("modelPicks");
+    expect(job?.ref && job.fallbacks?.map((entry) => entry.ref.provider)).toEqual([API, API]);
   });
 
-  it("with a provider and a need, passes over a model the routing store has flagged", () => {
+  it("with pickOnly, passes over a model the routing store has flagged", () => {
     connect(API, PLAN);
     markRouteModelUnavailable(API, "l7-mini");
-    expect(resolveModelForJob({ cfg: NO_CONFIG, need: "fast", provider: API })).toEqual({
-      ref: { provider: API, model: "l7-flagship" },
-      thinking: "low",
-    });
+    expect(
+      resolveModelForJob({ cfg: NO_CONFIG, need: "fast", account: { provider: API }, attended: true, pickOnly: true }),
+    ).toEqual({ ref: { provider: API, model: "l7-flagship" }, thinking: "low", needSource: "catalogue" });
   });
 
-  it("is undefined when the provider has no entry for the need, or is not connected", () => {
+  it("with pickOnly, runs on the session's own model when the account has no row for the need, and names nothing else", () => {
     connect(API, PLAN, JUDGE.provider);
     // Connected, but its only row is a judgement specialist that never chats.
-    expect(resolveModelForJob({ cfg: NO_CONFIG, need: "fast", provider: JUDGE.provider })).toBeUndefined();
-    expect(resolveModelForJob({ cfg: NO_CONFIG, need: "fast", provider: "easy-fixture-uncatalogued" })).toBeUndefined();
+    const judge = resolveModelForJob({
+      cfg: NO_CONFIG,
+      need: "fast",
+      account: { provider: JUDGE.provider, model: JUDGE.id },
+      attended: true,
+      pickOnly: true,
+    });
+    expect(judge?.ref).toEqual({ provider: JUDGE.provider, model: JUDGE.id });
+    expect(judge?.needSource).toBe("session-model");
+    expect(
+      resolveModelForJob({
+        cfg: NO_CONFIG,
+        need: "fast",
+        account: { provider: "easy-fixture-uncatalogued" },
+        attended: true,
+        pickOnly: true,
+      })?.ref,
+    ).toBeUndefined();
   });
 
-  it("with a provider but no need, answers as it would without one", () => {
-    connect(API, PLAN);
-    expect(resolveModelForJob({ cfg: NO_CONFIG, agentId: "main", provider: API })).toEqual(
-      resolveModelForJob({ cfg: NO_CONFIG, agentId: "main" }),
-    );
+  describe("jobAccount", () => {
+    it("is the turn's own model and credential when a turn is behind the job, and attended", () => {
+      connect(API, PLAN);
+      expect(
+        jobAccount({ cfg: NO_CONFIG, agentId: "main", turn: { provider: PLAN, model: "plan-strong", profileId: "p" } }),
+      ).toEqual({ account: { provider: PLAN, model: "plan-strong", profileId: "p" }, attended: true });
+    });
+
+    it("is the model the chat's session last ran, with its pinned profile, and attended", () => {
+      connect(API, PLAN);
+      expect(
+        jobAccount({
+          cfg: NO_CONFIG,
+          agentId: "main",
+          session: { modelProvider: PLAN, model: "plan-quick", authProfileOverride: "plan:me" },
+        }),
+      ).toEqual({ account: { provider: PLAN, model: "plan-quick", profileId: "plan:me" }, attended: true });
+    });
+
+    it("is the agent's own route with no chat behind the job, and unattended", () => {
+      connect(API, PLAN);
+      expect(jobAccount({ cfg: NO_CONFIG, agentId: "main" })).toEqual({
+        account: { provider: API, model: "l7-flagship" },
+        attended: false,
+      });
+    });
   });
 
   describe("the rule that chose the model", () => {
@@ -164,10 +217,17 @@ describe("resolveModelForJob", () => {
       ).not.toHaveProperty("ruleId");
     });
 
-    it("is absent from a provider's need pick, which sits below the rules", () => {
+    it("is absent from an account's own pick, which sits below the rules", () => {
       connect(API, PLAN);
       rule("ranker", [{ provider: "scope", value: "search-ranking" }], [FLAGSHIP.ref]);
-      const job = resolveModelForJob({ cfg: NO_CONFIG, scope: "search-ranking", need: "fast", provider: API });
+      const job = resolveModelForJob({
+        cfg: NO_CONFIG,
+        scope: "search-ranking",
+        need: "fast",
+        account: { provider: API },
+        attended: true,
+        pickOnly: true,
+      });
       expect(job?.ref).toEqual({ provider: API, model: "l7-mini" });
       expect(job).not.toHaveProperty("ruleId");
     });

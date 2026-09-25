@@ -155,7 +155,7 @@ describe("models pick", () => {
       ],
     );
     const result = await run({ action: "pick", need: "fast" });
-    expect(loopbackRequest).toHaveBeenCalledWith("routing.test", { context: { need: "fast" } });
+    expect(loopbackRequest).toHaveBeenCalledWith("routing.test", { context: { need: "fast", attended: true } });
     expect(result).toMatchObject({ status: "ok", need: "fast", source: "need" });
     const picks = result.picks as Record<string, unknown>[];
     expect(picks.map((pick) => [pick.model, pick.effort, pick.subscription])).toEqual([

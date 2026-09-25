@@ -56,6 +56,24 @@ describe("prepared agent tasks", () => {
     );
   });
 
+  it("carries the calling chat's account, so a task by need stays on it", async () => {
+    const deps = dependencies();
+    const runtime = createPreparedAgentTaskRuntime(deps);
+    await runtime.run({
+      taskId: "task-account",
+      targetSessionKey: "agent:main:chat",
+      sourceTool: "summarise_file",
+      idempotencyKey: "prepared:task-account",
+      prompt: "Summarise.",
+      suppressResultDelivery: true,
+      routingScope: "summarise-file",
+      routingAccount: { provider: "anthropic", model: "claude-turn" },
+    });
+    expect(deps.mocks.subagent.run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ routingAccount: { provider: "anthropic", model: "claude-turn" } }),
+    );
+  });
+
   it("loads attachments separately and puts trusted task instructions last", async () => {
     const order: string[] = [];
     const entries = await buildPreparedAgentTaskEntries({

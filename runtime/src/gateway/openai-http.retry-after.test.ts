@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FailoverError } from "../agents/failover-error.js";
 import { createModelFallbackFailureError } from "../agents/model-fallback-failure.js";
+import { BackgroundUseRefusedError } from "../agents/model-picks.js";
 import { classifyOpenAiHttpError } from "./openai-http.js";
 
 function rateLimitFailure(retryAfterMs?: number) {
@@ -19,6 +20,15 @@ function rateLimitFailure(retryAfterMs?: number) {
 }
 
 describe("classifyOpenAiHttpError", () => {
+  it("answers a job refused on an account whose terms rule out background use as 403, with its sentence", () => {
+    const message =
+      "This account's terms don't allow background use, so Fold has no model. Add a routing rule for Fold to choose one.";
+    const classified = classifyOpenAiHttpError(new BackgroundUseRefusedError(message));
+    expect(classified.status).toBe(403);
+    expect(classified.body.error).toMatchObject({ message, code: "background_use_not_allowed" });
+    expect(classified.retryAfterSeconds).toBeUndefined();
+  });
+
   it("maps a terminal quota ceiling to 429 rate_limit_error", () => {
     const classified = classifyOpenAiHttpError(rateLimitFailure(60_000));
 

@@ -146,6 +146,18 @@ export const AgentParamsSchema = Type.Object(
     // (the passthrough agent serves many purposes). Falls back to the
     // session-key scope segment when absent.
     routingScope: Type.Optional(Type.String()),
+    // The calling chat's account, for a run by need (a summarise_file chunk):
+    // the need tier keeps its pick to that provider (agents/model-picks.ts).
+    routingAccount: Type.Optional(
+      Type.Object(
+        {
+          provider: NonEmptyString,
+          profileId: Type.Optional(NonEmptyString),
+          model: Type.Optional(NonEmptyString),
+        },
+        { additionalProperties: false },
+      ),
+    ),
     routing: Type.Optional(
       Type.Object(
         {

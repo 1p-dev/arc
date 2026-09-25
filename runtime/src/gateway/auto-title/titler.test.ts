@@ -129,6 +129,28 @@ describe("scheduleAutoTitle", () => {
     expect(completeSimpleText.mock.calls[0][0].modelRef).toEqual({ provider: "easy-dev-fake", model: "echo-32k" });
   });
 
+  it("stays on the account the chat uses, with its pinned credential", async () => {
+    // No rule: the need tier picks on the chat's own account, which has no row
+    // for the need here, so the title runs on the chat's own model and profile.
+    readAutoTitleSessionRow.mockReturnValue({
+      agentId: "main",
+      transcriptPath: "/state/x.jsonl",
+      title: null,
+      titleSource: null,
+      modelProvider: "easy-dev-fake",
+      model: "echo-32k",
+      authProfileOverride: "easy-dev-fake:me",
+    });
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText.mock.calls[0][0]).toMatchObject({
+      modelRef: { provider: "easy-dev-fake", model: "echo-32k" },
+      profileId: "easy-dev-fake:me",
+    });
+  });
+
   it("hands each model the level its route entry carries", async () => {
     writeRoutingTable({
       rules: [
