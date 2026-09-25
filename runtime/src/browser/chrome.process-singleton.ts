@@ -48,14 +48,81 @@ function readLockTarget(userDataDir: string, fileSystem: ChromiumProcessSingleto
   }
 }
 
-export function isChromiumProcessAlive(pid: number): boolean {
+type ProcStat = { state: string; pgrp: number };
+
+function readProcStat(pid: number | string, procRoot: string): ProcStat | null {
+  try {
+    const stat = fs.readFileSync(path.join(procRoot, String(pid), "stat"), "utf8");
+    // The command name is parenthesised and may itself contain spaces or parens.
+    const commandEnd = stat.lastIndexOf(")");
+    if (commandEnd < 0) {
+      return null;
+    }
+    const fields = stat
+      .slice(commandEnd + 1)
+      .trim()
+      .split(/\s+/);
+    const state = fields[0];
+    const pgrp = Number.parseInt(fields[2] ?? "", 10);
+    return state && Number.isSafeInteger(pgrp) ? { state, pgrp } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A zombie (Z) or dead (X) task has exited; it only waits for a parent to reap it. */
+function hasExitedState(stat: ProcStat | null): boolean {
+  return stat !== null && (stat.state === "Z" || stat.state === "X" || stat.state === "x");
+}
+
+/**
+ * Whether `pid` names a running process. `kill(pid, 0)` also succeeds for a
+ * zombie, and a zombie is what an exited Chromium child becomes when the
+ * process it was reparented to never reaps it -- Node as PID 1 does exactly
+ * that. Counted as alive, it kept a stopped browser "running" forever.
+ */
+export function isChromiumProcessAlive(pid: number, options: { procRoot?: string } = {}): boolean {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     // EPERM still proves that a process owns the PID. Only ESRCH proves it is gone.
-    return errorCode(error) !== "ESRCH";
+    if (errorCode(error) === "ESRCH") {
+      return false;
+    }
   }
+  if (process.platform !== "linux") {
+    return true;
+  }
+  return !hasExitedState(readProcStat(pid, options.procRoot ?? "/proc"));
+}
+
+/**
+ * Whether process group `pgid` still has a member that has not exited.
+ * `kill(-pgid, 0)` succeeds while the group holds only zombies, so on its own it
+ * cannot tell a stopped browser from a running one. Returns null where the
+ * process table cannot answer (not Linux, or /proc unreadable).
+ */
+export function hasLiveChromiumProcessGroupMember(pgid: number, options: { procRoot?: string } = {}): boolean | null {
+  if (process.platform !== "linux") {
+    return null;
+  }
+  const procRoot = options.procRoot ?? "/proc";
+  let names: string[];
+  try {
+    names = fs.readdirSync(procRoot);
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) {
+      continue;
+    }
+    const stat = readProcStat(name, procRoot);
+    if (stat && stat.pgrp === pgid && !hasExitedState(stat)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function readLiveChromiumProcessSingletonOwner(

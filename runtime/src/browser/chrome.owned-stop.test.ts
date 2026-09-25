@@ -15,6 +15,7 @@ const processMocks = vi.hoisted(() => ({
   methods: [] as string[],
   readOwner: vi.fn(),
   isAlive: vi.fn(),
+  groupHasLive: vi.fn(),
 }));
 
 vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
@@ -23,6 +24,7 @@ vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
     ...original,
     readLiveChromiumProcessSingletonOwner: processMocks.readOwner,
     isChromiumProcessAlive: processMocks.isAlive,
+    hasLiveChromiumProcessGroupMember: processMocks.groupHasLive,
   };
 });
 
@@ -124,6 +126,9 @@ beforeEach(async () => {
   processMocks.readOwner.mockReturnValue({ hostname: "test-host", pid: 42 });
   processMocks.isAlive.mockReset();
   processMocks.isAlive.mockImplementation((pid: number) => processMocks.alivePids.has(pid));
+  processMocks.groupHasLive.mockReset();
+  // No process table by default: the group signal alone decides, as off Linux.
+  processMocks.groupHasLive.mockReturnValue(null);
 });
 
 afterEach(() => {
@@ -283,6 +288,40 @@ describe("owned Chromium recovery", () => {
       expect(processMocks.methods).not.toContain("Browser.close");
       expect(killSpy).toHaveBeenCalledWith(-stalePid, "SIGTERM");
       expect(killSpy).not.toHaveBeenCalledWith(-processMocks.ownerPid, expect.anything());
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
+  });
+
+  it("treats a process group of zombies as exited instead of failing the stop (#847)", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    const rootPid = 88;
+    // Chromium's children outlived the root and were never reaped: the group
+    // signal still answers, and no signal will ever make it stop answering.
+    const killSpy = vi.spyOn(process, "kill").mockImplementation((() => true) as typeof process.kill);
+    processMocks.groupHasLive.mockReturnValue(false);
+    processMocks.readOwner.mockReturnValue(null);
+
+    try {
+      await expect(
+        stopEasyChrome(
+          {
+            pid: rootPid,
+            exe: { kind: "chromium", path: "/usr/bin/chromium" },
+            userDataDir: "/tmp/owned-profile",
+            cdpPort: 18800,
+            startedAt: Date.now(),
+            proc: { exitCode: 0, signalCode: null, kill: vi.fn() } as unknown as RunningChrome["proc"],
+          },
+          300,
+        ),
+      ).resolves.toBeUndefined();
+
+      expect(processMocks.groupHasLive).toHaveBeenCalledWith(rootPid);
+      expect(killSpy).not.toHaveBeenCalledWith(-rootPid, "SIGKILL");
     } finally {
       if (platformDescriptor) {
         Object.defineProperty(process, "platform", platformDescriptor);

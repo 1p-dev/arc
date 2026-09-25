@@ -31,6 +31,7 @@ import {
 import { normalizeCdpWsUrl } from "./cdp.js";
 import { type BrowserExecutable, resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
+  hasLiveChromiumProcessGroupMember,
   isChromiumProcessAlive,
   purgeStaleChromiumProcessSingleton,
   readLiveChromiumProcessSingletonOwner,
@@ -662,7 +663,12 @@ function hasRunningChromeExited(running: RunningChrome): boolean {
   if (process.platform !== "win32" && running.pid > 0) {
     try {
       process.kill(-running.pid, 0);
-      return false;
+      // The group answers while it holds only zombies: Chromium children that
+      // outlived the root and were never reaped. A group of the dead has
+      // exited, and waiting on it only ends in "Failed to stop" (#847).
+      if (hasLiveChromiumProcessGroupMember(running.pid) !== false) {
+        return false;
+      }
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "EPERM") {
