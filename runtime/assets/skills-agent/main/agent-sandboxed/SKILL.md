@@ -424,7 +424,7 @@ in `agent-verify`):
    mode 710) is the operator's host item, cleared by unscoped `sandbox-agent
    repair` — it never blocks this agent's handover and never means a create or
    deprovision failed.
-2. **Toolset** -- `agents_list({ agentId, tools: true })`: the resolved tools are
+2. **Toolset** -- `oc_agents_list({ agentId, tools: true })`: the resolved tools are
    exactly the jail floor + your `sandbox_` tools, nothing broader.
    `tool_reachable` per dynamic tool.
 3. **Live round-trip** -- one real customer-shaped question; the reply

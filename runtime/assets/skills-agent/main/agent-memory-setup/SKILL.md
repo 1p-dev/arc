@@ -20,7 +20,7 @@ confirmation needed.
 
 Procedure:
 
-- Use `agents_list({ agentId })` first to remember what the agent does
+- Use `oc_agents_list({ agentId })` first to remember what the agent does
   (you may have forgotten the role/description by now).
 - Describe only what the Memory should retain and who may read it. Do not choose categories, a style skill or a folder map. A coder's material will naturally differ from a travel agent's material; Engram learns that shape after useful notes arrive.
 - Then (unless they opted out) call `memory_system_create` with **`owner_agent: "<agentId>"`** -- the new agent owns it (r/w/s), and it follows that agent's Project membership. `*` and `main` get nothing by default. Do not create a new direct named-agent grant for sharing; use a shared Memory Space connected at Project or Global scope instead. `title` is REQUIRED -- a real display name ("Rex's Memory", "Support KB"), not a section word; it becomes the README's H1.

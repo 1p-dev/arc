@@ -79,7 +79,7 @@ target is only safe if its output is (a) non-secret, (b) instance-global
 -- NOT dependent on which agent/session calls it (that rules out
 `chat_info` / `whoami`: under the loopback they'd return the owner's
 context, not the caller's), and (c) not pivotable to another principal
-(that rules out `agents_list`: its `agentId` / `all` args would let a jailed
+(that rules out `oc_agents_list`: its `agentId` / `all` args would let a jailed
 caller read any agent's private config as owner). If the capability you
 need isn't listed, that's an operator/platform decision -- ask; do not
 reach for an HTTP shim to route around it.

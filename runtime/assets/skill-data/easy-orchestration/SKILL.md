@@ -58,7 +58,7 @@ Use a quick chat handoff or a Flowdown flow when the work is smaller or more rep
 
 | You want… | Use |
 |-----------|-----|
-| A simple recurring task: one agent runs one prompt on a schedule, at low frequency | **Cron** (the `cron` tool; see `cron-scheduling`) |
+| A simple recurring task: one agent runs one prompt on a schedule, at low frequency | **Cron** (the `oc_cron` tool; see `cron-scheduling`) |
 | A written, repeatable, auditable process that runs on a schedule or event, especially if it is used a lot, loops, or needs ordering / approvals / multi-party steps | **Flow** (Flowdown) |
 | A one-off piece of coordinated multi-agent work with planning and approval gates | **Job** |
 | A short linear sequence you can do once in chat | Inline work in the current session |

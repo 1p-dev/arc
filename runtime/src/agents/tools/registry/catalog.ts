@@ -30,6 +30,7 @@
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { teachOwnerOnlyToolName } from "../policy/owner-only.js";
+import { resolveOcToolAlias } from "./tool-name-alias.js";
 import { listToolsets } from "./toolsets.js";
 
 // Owner-only is NOT catalogue metadata: "is this NAME owner-only" has one
@@ -227,6 +228,18 @@ export function listTools(): ToolEntry[] {
 
 export function getTool(name: string): ToolEntry | undefined {
   return registry.get(name);
+}
+
+/**
+ * The catalogue entry a name means: the exact name, or the unprefixed alias of
+ * an `oc_` tool (`sessions_history` for `oc_sessions_history`, #869). `alias` is
+ * true when the name was the unprefixed spelling, so a caller can say which
+ * name is canonical.
+ */
+export function resolveTool(name: string): { entry: ToolEntry; alias: boolean } | undefined {
+  const resolved = resolveOcToolAlias(name, (candidate) => registry.has(candidate));
+  const entry = resolved ? registry.get(resolved) : undefined;
+  return entry ? { entry, alias: resolved !== name.trim() } : undefined;
 }
 
 /** Words a request carries that name nothing: they matched half the catalogue

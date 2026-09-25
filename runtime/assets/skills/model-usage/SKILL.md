@@ -33,10 +33,10 @@ role lacks this surface — tell the operator, do not self-grant.
   `sub` row costs nothing per token whatever its C; it spends plan quota.
   `current` = what you are on. Action `pick` with `need: "cheap"` shows the
   model the background jobs run on.
-- **`sessions_list`** — the core tool. Every session with `model`, `totalTokens`,
+- **`oc_sessions_list`** — the core tool. Every session with `model`, `totalTokens`,
   `contextTokens`, `updatedAt`, and **`kind`** (`main | group | cron | hook |
   node | other`). Sort by `totalTokens`, narrow with `activeMinutes`, filter by
-  `kind`; `sessions_history` opens a heavy one.
+  `kind`; `oc_sessions_history` opens a heavy one.
 - **Operator-visible too** (point them here): `/status`, `/usage`, `/usage cost`,
   `/context list` in any chat; the topbar usage chips for provider quota windows.
 
@@ -44,11 +44,11 @@ role lacks this surface — tell the operator, do not self-grant.
 
 1. **Plan + model.** `whoami` + `models` — what plan, what default model,
    plan-quota or real dollars, and how high that model's cost grade is.
-2. **Where the tokens sit.** `sessions_list` sorted by `totalTokens`. The
+2. **Where the tokens sit.** `oc_sessions_list` sorted by `totalTokens`. The
    **`kind`** column is the fastest tell: top burners on `cron`/`hook`/`node` =
    **automated** spend (something firing on its own); on `main`/`group` =
    conversation volume or a fat context.
-3. **Attribute the automated burn** (when step 2 points there): the `cron` tool —
+3. **Attribute the automated burn** (when step 2 points there): the `oc_cron` tool —
    action `list` (what is scheduled) and `runs` (how often each fired);
    `flow-runs` + `flow-triggers` (a chatty webhook or trigger lives here);
    `oc_active_runs` (a stuck or looping run). A heartbeat shows as frequent
@@ -85,7 +85,7 @@ The lever — only name one that can be pulled without touching code:
   `setting: "cheap"`; any agent but main raises an approval card). Relay any
   billing warning it returns and get the operator's explicit OK first; it
   changes what they pay.
-- An over-firing job: slow it down or disable it with the `cron` tool (see
+- An over-firing job: slow it down or disable it with the `oc_cron` tool (see
   `ui-cron`), or pause a trigger (`flowdown-tools`).
 - If the lever is outside your tools, say plainly what needs to change and who can
   change it — do not imply you can.

@@ -81,7 +81,7 @@ provider's models only**, via the connected account. You cannot make Claude Code
 or Gemini model. And its built-in default is often wrong for coding (e.g. acpx's codex
 default is a `gpt-*-codex` variant that ChatGPT-subscription accounts *reject*).
 
-**On the Easy ACP runtime path (`sessions_spawn runtime:"acp"` — the default in
+**On the Easy ACP runtime path (`oc_sessions_spawn runtime:"acp"` — the default in
 `acp-router`), the runtime now resolves and injects the harness model automatically. You do
 NOT pass `--model`.** It picks (see `config-routing` → "Coding-harness model selection"):
 

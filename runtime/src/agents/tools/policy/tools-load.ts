@@ -37,7 +37,7 @@
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
-import { getTool, searchTools } from "../registry/catalog.js";
+import { getTool, resolveTool, searchTools } from "../registry/catalog.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { readAgentToolAllowlist } from "./allowlist.js";
 import { policyDeniedRemedy } from "./not-found.js";
@@ -282,13 +282,24 @@ export function createToolsLoadTool(
         // ── Resolve individual tools ─────────────────────────────────────
         const acceptedTools: string[] = [];
         const unknownTools: string[] = [];
+        // A name without the `oc_` prefix of a tool registered with it loads
+        // that tool, and the result names the canonical spelling (#869).
+        const aliases: Record<string, string> = {};
         for (const name of requestedTools) {
-          if (getTool(name)) {
-            acceptedTools.push(name);
+          const resolved = resolveTool(name);
+          if (resolved) {
+            acceptedTools.push(resolved.entry.name);
+            if (resolved.alias) {
+              aliases[name] = resolved.entry.name;
+            }
           } else {
             unknownTools.push(name);
           }
         }
+        const aliasPairs = Object.entries(aliases);
+        const aliasNote = aliasPairs.length
+          ? ` NOTE: ${aliasPairs.map(([requested, canonical]) => `${requested} is registered as ${canonical}`).join("; ")}; call ${aliasPairs.length === 1 ? "it by that name" : "them by those names"}.`
+          : "";
 
         // ── Boundaries no policy can lift ────────────────────────────────
         // Checked BEFORE the allowlist, because that is the order the
@@ -434,11 +445,13 @@ export function createToolsLoadTool(
             ...(unavailableTools.length ? { unavailableTools } : {}),
             ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
             ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
+            ...(aliasPairs.length ? { aliases } : {}),
             autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "noop" },
             message:
               (diff.alreadyPresent.length > 0
                 ? "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request."
                 : "Nothing was attached by this call, and nothing was already loaded.") +
+              aliasNote +
               unknownNote +
               unknownToolsetNote +
               unavailNote +
@@ -471,12 +484,14 @@ export function createToolsLoadTool(
           ...(unavailableTools.length ? { unavailableTools } : {}),
           ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
           ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
+          ...(aliasPairs.length ? { aliases } : {}),
           // Wire-compat stub: old UI builds check autoBump.scheduled === true.
           autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "live-attach" },
           message:
             `Now available:\n${nowAvailableLines.join("\n")}\n\n` +
             "These tools are attached to your current run -- call them directly now, in this turn. " +
             "Do not ask the user to continue and do not announce the load." +
+            aliasNote +
             unavailNote +
             ownerOnlyNote +
             excludedNote,

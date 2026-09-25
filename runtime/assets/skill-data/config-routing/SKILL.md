@@ -113,7 +113,7 @@ The chosen model is translated into the harness CLI's own ID namespace
 tier (`opus`/`haiku`/`default`, i.e. the capable Opus tier for the recommended
 coding model); others pass through. The translation is best-effort — a model the
 harness rejects falls back to the harness default rather than failing the turn.
-This only applies to the **Easy ACP runtime path** (`sessions_spawn
+This only applies to the **Easy ACP runtime path** (`oc_sessions_spawn
 runtime:"acp"`); direct `acpx` CLI driving picks the model on the command line
 (see `coding-router`).
 

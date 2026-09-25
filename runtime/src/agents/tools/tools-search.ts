@@ -17,7 +17,7 @@ import type { PromptConfig } from "../../agents/prompt-config/config.js";
 import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
 import { policyDeniedRemedy } from "../../agents/tools/policy/not-found.js";
 import { getLoadedTools } from "../../agents/tools/policy/session-loaded-tools.js";
-import { getTool, listTools, searchTools } from "./registry/catalog.js";
+import { listTools, resolveTool, searchTools } from "./registry/catalog.js";
 import type { ToolEntry } from "./registry/catalog.js";
 import { searchToolsets } from "./registry/toolsets.js";
 
@@ -162,9 +162,16 @@ export function createToolsSearchTool(
 
         // name= path: exact lookup. Never hide an explicitly-named tool -- the
         // agent already believes it exists; give the honest status instead.
-        const exactName = typeof params.name === "string" && params.name.trim() ? params.name.trim() : null;
-        if (exactName) {
-          const entry = getTool(exactName);
+        const requestedName = typeof params.name === "string" && params.name.trim() ? params.name.trim() : null;
+        if (requestedName) {
+          // A name without the `oc_` prefix of a tool registered with it is
+          // that tool, answered under its canonical name with a note (#869).
+          const resolved = resolveTool(requestedName);
+          const entry = resolved?.entry;
+          const exactName = entry?.name ?? requestedName;
+          const aliasNote = resolved?.alias
+            ? ` \`${requestedName}\` is registered as \`${exactName}\`: use that name to load and call it.`
+            : "";
           if (!entry) {
             // Surface close matches the agent can actually load.
             const fallback = searchTools(exactName, 20)
@@ -181,7 +188,7 @@ export function createToolsSearchTool(
             return ok({
               found: true,
               tool: trimEntry(entry, true, attached),
-              message: `\`${exactName}\` is already attached -- call it directly now. Do NOT tools_load it again.`,
+              message: `\`${exactName}\` is already attached -- call it directly now. Do NOT tools_load it again.${aliasNote}`,
             });
           }
           if (allowlist && !allowlist.has(exactName)) {
@@ -189,10 +196,14 @@ export function createToolsSearchTool(
               found: true,
               available: false,
               tool: trimEntry(entry, true, attached),
-              message: `\`${exactName}\` exists but is not in your role's tool policy, so you cannot load it. To use it, ${policyDeniedRemedy(exactName)}.`,
+              message: `\`${exactName}\` exists but is not in your role's tool policy, so you cannot load it. To use it, ${policyDeniedRemedy(exactName)}.${aliasNote}`,
             });
           }
-          return ok({ found: true, tool: trimEntry(entry, true, attached) });
+          return ok({
+            found: true,
+            tool: trimEntry(entry, true, attached),
+            ...(aliasNote ? { message: aliasNote.trim() } : {}),
+          });
         }
 
         // query / list paths: only surface loadable, not-yet-attached tools.

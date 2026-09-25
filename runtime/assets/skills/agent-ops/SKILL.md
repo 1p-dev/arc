@@ -61,7 +61,7 @@ Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls
 
 **Do not use `serve_file`** for content the operator should keep -- it expires in minutes and is lost on restart. Only use it for throwaway content like QR codes.
 
-**For screen/video recording**, use the `playwright` skill (via `exec`), not the `browser` tool. The built-in browser tool cannot record video.
+**For screen/video recording**, use the `playwright` skill (via `exec`), not the `oc_browser` tool. The built-in browser tool cannot record video.
 
 ## Memory and knowledge bases
 

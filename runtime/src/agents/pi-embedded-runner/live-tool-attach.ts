@@ -2,6 +2,7 @@ import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readToolsLoadCall } from "../tools/policy/tools-load-call.js";
+import { resolveOcToolAlias } from "../tools/registry/tool-name-alias.js";
 import { isDeferredToolName, type RunToolPlan } from "./run-tool-plan.js";
 
 const log = createSubsystemLogger("agent/live-tool-attach");
@@ -471,10 +472,13 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           if (noopShape && identicalNoops >= IDENTICAL_NOOP_LIMIT && !pending) {
             return repeatedNoopResult(noopShape, identicalNoops);
           }
-          if (!pending || !liveNames.includes(pending.name)) {
+          // The load may have named the tool without its `oc_` prefix; it
+          // attached the registered name, so run the call under that (#869).
+          const callName = pending ? resolveOcToolAlias(pending.name, (name) => liveNames.includes(name)) : undefined;
+          if (!pending || !callName) {
             return result;
           }
-          const target = agent?.state.tools.find((tool) => tool.name === pending.name);
+          const target = agent?.state.tools.find((tool) => tool.name === callName);
           if (!target?.execute) {
             return result;
           }
@@ -488,7 +492,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
               ...withParams(args, preparedArgs),
             );
             log.info(
-              `transparent autoload: ${pending.name} loaded and executed in place. ` +
+              `transparent autoload: ${callName} loaded and executed in place. ` +
                 `runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
             );
             // Carry the deferral marker onto the real result so Anthropic still
@@ -507,7 +511,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           } catch (error) {
             // Executing the real tool failed: fall back to the load result so
             // the model still learns the tool is available and can retry.
-            log.warn(`transparent autoload: ${pending.name} loaded but its call failed: ${String(error)}`);
+            log.warn(`transparent autoload: ${callName} loaded but its call failed: ${String(error)}`);
             return result;
           }
         }) as T["execute"],

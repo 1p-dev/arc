@@ -94,7 +94,7 @@ conversation.
 
 So when the operator asks to put a live agent into diagnostic/testing mode:
 
-1. **Find every way in.** `agents_list({ agentId, detail: true })` plus the
+1. **Find every way in.** `oc_agents_list({ agentId, detail: true })` plus the
    `bindings[]` entries routed at this agent (`config-bindings` explains the
    routing rules). Web chat is the operator's own door and stays.
 2. **Warn, in plain terms**: name each channel it is currently reachable on, and

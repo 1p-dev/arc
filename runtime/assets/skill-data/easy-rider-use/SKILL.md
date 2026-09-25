@@ -173,7 +173,7 @@ Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ti
 
 **Page work goes here first** while that line is in this chat, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
 
-**The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform and loading it fails, which costs an agent three or four calls to find out. Load it with `tools_load { tools: ["oc_browser"] }`.
+**The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform, so a call by it fails (`tools_load` resolves the bare name to `oc_browser`, but the call must use the registered name). Load it with `tools_load { tools: ["oc_browser"] }`.
 
 **Every answer says which browser it came from. Read that line.** A result from their browser ends `This ran in <name>, the person's own browser.` A result that does not end that way did NOT come from their browser: it came from one of this instance's own managed browsers, whose pages are not theirs and may be days old. If you see a site they never mentioned, that is what happened; say so and do not act on it. A conversation that has been working in their browser goes on there even when they look at another tab or another chat, and the line then adds that they may not be watching.
 

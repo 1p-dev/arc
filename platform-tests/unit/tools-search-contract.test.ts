@@ -116,6 +116,17 @@ describe("tools_search name= never hides the tool", () => {
     });
   });
 
+  it("resolves an oc_ tool named without its prefix to the registered tool, and says so (#869)", async () => {
+    // On mai `tools_search({ name: "sessions_history" })` answered found:false
+    // and the agent spent a second round loading `oc_sessions_history`.
+    const result: Record<string, any> = await tool().execute("c", { name: "sessions_history" }, {});
+    expect(result).toMatchObject({ status: "ok", found: true, tool: { name: "oc_sessions_history" } });
+    expect(result.message).toContain("`sessions_history` is registered as `oc_sessions_history`");
+    // A name that is neither registered nor the bare form of one stays unknown.
+    const unknown: Record<string, any> = await tool().execute("c", { name: "sessions_histories" }, {});
+    expect(unknown).toMatchObject({ status: "ok", found: false, name: "sessions_histories" });
+  });
+
   it("offers up to five loadable suggestions for an unknown name", async () => {
     const result: Record<string, any> = await tool().execute("c", { name: "zzsearch" }, {});
     expect(result).toMatchObject({ status: "ok", found: false, name: "zzsearch" });

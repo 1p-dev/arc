@@ -69,7 +69,7 @@ When `save_memory` returns a guide:
 
 For a public Memory Space, remove credentials, personal data, internal infrastructure, security details and unreleased information before writing.
 
-Never write a canonical session key such as `agent:main:aa:<uuid>` into a note. A key is a routing identity, so a note carrying one hands a future reader a string it can mistake for a live reply route long after that chat went quiet. Cite the chat the way search does: its title plus `chat:main/aa/<uuid>`, which `sessions_history` accepts directly.
+Never write a canonical session key such as `agent:main:aa:<uuid>` into a note. A key is a routing identity, so a note carrying one hands a future reader a string it can mistake for a live reply route long after that chat went quiet. Cite the chat the way search does: its title plus `chat:main/aa/<uuid>`, which `oc_sessions_history` accepts directly.
 
 Memory files become available to `context_search` after Fold indexes them. Skill notes surface on the next applicable `skills_load`.
 

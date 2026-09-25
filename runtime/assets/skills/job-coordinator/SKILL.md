@@ -434,7 +434,7 @@ no further activity for 15 min), then `task_retry` is the right move
 - **Never assign worker tasks to `main`.** `main` is the operator chat agent;
   it loads tools and chats instead of producing the deliverable. Excluded
   from worker routing entirely.
-- **Only assign work to agents `agents_list` marks `dispatchable: true`.**
+- **Only assign work to agents `oc_agents_list` marks `dispatchable: true`.**
   An entry with `dispatchable: false` exists but cannot take team or job
   work, and `notDispatchableReason` says why. Today that covers sandboxed
   customer-facing agents (public/jailed concierge, support and channel-only
@@ -448,7 +448,7 @@ no further activity for 15 min), then `task_retry` is the right move
   them and the worker spends tokens rediscovering basics.
 - Match task → agent strength from the agent selection block in your system
   prompt. Prefer specialists over `general`.
-- **`agents_list` is the authority, and the selection block is a snapshot.** The block was built when this job started. Before you report that a named agent does not exist, is not eligible, or has no match, call `agents_list` -- it reads the live roster and returns a one-line description per agent. `context_search` is a RANKED search, not an enumeration: it returns what the ranker judged you need for your brief, so an agent missing from its results has not been shown to be absent. Never escalate "no such agent" to the operator on the strength of a search alone.
+- **`oc_agents_list` is the authority, and the selection block is a snapshot.** The block was built when this job started. Before you report that a named agent does not exist, is not eligible, or has no match, call `oc_agents_list` -- it reads the live roster and returns a one-line description per agent. `context_search` is a RANKED search, not an enumeration: it returns what the ranker judged you need for your brief, so an agent missing from its results has not been shown to be absent. Never escalate "no such agent" to the operator on the strength of a search alone.
 - If no agent fits the domain, use `general` + domain context in the prompt.
   If the gap is big enough to warrant a new specialist, ask the operator;
   don't create agents mid-job yourself.

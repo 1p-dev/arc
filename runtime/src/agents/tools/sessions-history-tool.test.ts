@@ -364,7 +364,7 @@ describe("sessions_history locator modes", () => {
       omitted: true,
       omissionReason: "excerpt_limit",
       expand: {
-        tool: "sessions_history",
+        tool: "oc_sessions_history",
         arguments: {
           sessionKey: "main",
           aroundEntry: { entryId: "entry-user", ts: 1011 },
@@ -394,7 +394,8 @@ describe("sessions_history locator modes", () => {
       sourceTruncated: true,
     });
     const text = result.content.find((block) => block.type === "text")?.text ?? "";
-    expect(text).toContain("Expand: sessions_history");
+    // The hint names the tool as it is registered and catalogued (#869).
+    expect(text).toContain("Expand: oc_sessions_history");
     expect(text).toContain("System:compaction | type=compaction state=completed");
     expect(text).toContain("omission=source_oversized");
   });
@@ -472,7 +473,7 @@ describe("sessions_history locator modes", () => {
     });
     expect(payload.actions).toMatchObject({
       older: {
-        tool: "sessions_history",
+        tool: "oc_sessions_history",
         arguments: {
           sessionKey: "main",
           format: "summary",
@@ -486,7 +487,7 @@ describe("sessions_history locator modes", () => {
         },
       },
       newer: {
-        tool: "sessions_history",
+        tool: "oc_sessions_history",
         arguments: {
           sessionKey: "main",
           format: "summary",

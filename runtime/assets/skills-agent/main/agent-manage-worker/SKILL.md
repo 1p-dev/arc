@@ -15,7 +15,7 @@ your job is usually the parts that touch platform config.
 
 ## Know what you're changing first
 
-Call `agents_list` for the roster of agents in this Project -- one line each. Add `all: true` to include agents outside it, `agentId` to narrow to one, and `detail: true` for the full breakdown: profile, sandbox flag, model, identity, preload skills and the agent's `workspace` path. Add `tools: true` for that one agent's resolved tool policy, which is deliberately separate because it is large. Read ROLE.md from that path if you need the personality text. Use this when you've lost track of what an agent does or before delegating to one.
+Call `oc_agents_list` for the roster of agents in this Project -- one line each. Add `all: true` to include agents outside it, `agentId` to narrow to one, and `detail: true` for the full breakdown: profile, sandbox flag, model, identity, preload skills and the agent's `workspace` path. Add `tools: true` for that one agent's resolved tool policy, which is deliberately separate because it is large. Read ROLE.md from that path if you need the personality text. Use this when you've lost track of what an agent does or before delegating to one.
 ## Where each change lives
 
 | Change | Path |
