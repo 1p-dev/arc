@@ -457,7 +457,7 @@ describe("an exact-phrase match (#855)", () => {
     expect(notShown.map((s) => s.key)).toEqual(["low"]);
   });
 
-  it("counts toward the ten rows, taking the last place from a row above the threshold", () => {
+  it("counts toward the ten rows, placed by its score among the rows above the threshold (#868)", () => {
     const kinds = [
       "skill",
       "tool",
@@ -470,15 +470,18 @@ describe("an exact-phrase match (#855)", () => {
       "chat",
       "job",
     ] as const;
-    const list = [
-      ...kinds.map((kind, index) => entry(kind, `top-${index}`, 0.95 - index / 100)),
-      entry("file", "planted", 0.3, true),
-    ];
-    const { shown, notShown } = selectShown(list, RANKER_THRESHOLDS.judgement);
-    expect(shown).toHaveLength(10);
-    expect(shown.map((s) => s.key)).toContain("planted");
-    expect(shown.at(-1)?.key).toBe("planted");
-    expect(notShown.map((s) => s.key)).toEqual(["top-9"]);
+    const top = kinds.map((kind, index) => entry(kind, `top-${index}`, 0.95 - index / 100));
+    // Nine rows above it: it takes the tenth place, over the band.
+    const room = selectShown([...top.slice(0, 9), entry("tool", "band", 0.6), entry("file", "planted", 0.3, true)], {
+      upper: 0.7,
+      lower: 0.5,
+    });
+    expect(room.shown.map((s) => s.key)).toEqual([...top.slice(0, 9).map((s) => s.key), "planted"]);
+    // Ten rows scoring higher: they keep their places; only an exact name is
+    // never displaced.
+    const full = selectShown([...top, entry("file", "planted", 0.3, true)], RANKER_THRESHOLDS.judgement);
+    expect(full.shown).toHaveLength(10);
+    expect(full.notShown.map((s) => s.key)).toEqual(["planted"]);
   });
 
   it("left out of a sparse answer, is shown after the scored exact matches, still unscored", () => {
@@ -511,8 +514,34 @@ describe("an exact-phrase match (#855)", () => {
       RANKER_THRESHOLDS.judgement,
     );
     // Never held back by the four-skill cap, though it counts towards it (the
-    // fourth-best skill gives way), and listed with the rows above 0.7.
-    expect(shown.map((s) => s.key)).toEqual(["skill-1", "skill-2", "skill-3", "note", "writing-style"]);
+    // fourth-best skill gives way), and listed first (#868).
+    expect(shown.map((s) => s.key)).toEqual(["writing-style", "skill-1", "skill-2", "skill-3", "note"]);
+  });
+
+  it("an exact name is listed first and never displaced, however many exact phrases there are (#868)", () => {
+    // Live: the skill a search named came ninth, under eight exact-phrase rows.
+    const phrase = (id: string, probability: number): RankedCandidate => ({
+      key: id,
+      candidate: { ...candidate("memory", `/m/${id}.md`, "t"), exact: "phrase" },
+      probability,
+    });
+    const named: RankedCandidate = {
+      key: "writing-style",
+      candidate: { ...candidate("skill", "writing-style", "t"), exact: "name" },
+      probability: 0.45,
+    };
+    const list = [
+      entry("tool", "above", 0.9),
+      ...Array.from({ length: 12 }, (_, n) => phrase(`note-${n}`, 0.8 - n / 100)),
+      named,
+      entry("chat", "band", 0.6),
+    ].toSorted((a, b) => b.probability - a.probability);
+    const { shown } = selectShown(list, RANKER_THRESHOLDS.judgement, 10, { perKind: 100, perFolder: 100 });
+    expect(shown).toHaveLength(10);
+    expect(shown[0]?.key).toBe("writing-style");
+    // Then the rows above the upper threshold and the exact phrases, by score.
+    expect(shown[1]?.key).toBe("above");
+    expect(shown.slice(2).every((s) => s.candidate.exact === "phrase")).toBe(true);
   });
 
   it("is not held back by the variety cap", () => {

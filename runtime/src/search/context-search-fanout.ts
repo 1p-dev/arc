@@ -562,6 +562,27 @@ export async function runContextSearchFanOut(
   };
 }
 
+/** The scope a search from this chat runs under: the same inputs the fan-out
+ *  reads, for the read action's questions about one source. */
+function chatSearchScope(agentId: string, projectId?: string) {
+  const registeredSources = listSources();
+  const projectScope = projectId ? buildProjectContextSearchScope(projectId, agentId) : undefined;
+  const resourceScope = projectScope
+    ? contextSourceResourceScope(projectScope)
+    : buildContextSearchResourceScope(undefined, agentId);
+  const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
+  const own = [
+    ...new Set(
+      resourceSnapshot.memories
+        // search-scope-allow: the same ownership read the fan-out makes; it
+        // only ever admits the caller's own searchable Spaces.
+        .filter((binding) => memoryBindingOwnedByCaller(binding) && binding.searchAccess)
+        .map((binding) => binding.sourceId),
+    ),
+  ];
+  return { registeredSources, projectScope, resourceSnapshot, own };
+}
+
 /**
  * The Fold source a `read` may open, or null. The same effective-source
  * resolution and project scope a search runs, asked about one source, so a
@@ -571,27 +592,12 @@ export async function runContextSearchFanOut(
  * `fold:<slug>` a ranked row names.
  */
 export function resolveReadableFoldSource(agentId: string, ref: string, projectId?: string): ContextSource | null {
-  const registeredSources = listSources();
+  const { registeredSources, projectScope, resourceSnapshot, own } = chatSearchScope(agentId, projectId);
   const matches = registeredSources.filter(
     (source) => source.type === "fold" && (source.id === ref || `fold:${foldSourceSlug(source)}` === ref),
   );
-  if (matches.length === 0) {
-    return null;
-  }
-  const projectScope = projectId ? buildProjectContextSearchScope(projectId, agentId) : undefined;
-  const resourceScope = projectScope
-    ? contextSourceResourceScope(projectScope)
-    : buildContextSearchResourceScope(undefined, agentId);
-  const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
-  const own = new Set(
-    resourceSnapshot.memories
-      // search-scope-allow: the same ownership read the fan-out makes; it only
-      // ever admits the caller's own searchable Spaces.
-      .filter((binding) => memoryBindingOwnedByCaller(binding) && binding.searchAccess)
-      .map((binding) => binding.sourceId),
-  );
   for (const source of matches) {
-    if (own.has(source.id)) {
+    if (own.includes(source.id)) {
       return source;
     }
     const resolution = resolveContextSearchSources(
@@ -606,4 +612,39 @@ export function resolveReadableFoldSource(agentId: string, ref: string, projectI
     }
   }
   return null;
+}
+
+/**
+ * What a search from this chat reaches: the caller's own Spaces and its
+ * automatic sources, in that order, and where each one's files are on this
+ * host (`foldRootLocations`). The read action names them when it refuses, and
+ * looks under the local ones for a path the caller guessed the wrong source
+ * for. Never more than a search would reach.
+ */
+export function chatSearchableFoldSources(
+  agentId: string,
+  projectId?: string,
+): { ids: string[]; roots: Map<string, FoldRootLocation> } {
+  const { registeredSources, projectScope, resourceSnapshot, own } = chatSearchScope(agentId, projectId);
+  const automatic = resolveContextSearchSources(
+    agentId,
+    registeredSources,
+    projectScope,
+    { kind: "automatic" },
+    resourceSnapshot,
+  );
+  const ids = [...new Set([...own, ...automatic.allowedSourceIds])];
+  const sources = ids.flatMap((id) => registeredSources.filter((source) => source.id === id && source.type === "fold"));
+  const bySlug = foldRootLocations(
+    sources.map((source) => ({ slug: foldSourceSlug(source), config: source.config })),
+    resourceSnapshot.memoryProvenanceByFoldSlug,
+  );
+  const roots = new Map<string, FoldRootLocation>();
+  for (const source of sources) {
+    const location = bySlug.get(foldSourceSlug(source));
+    if (location) {
+      roots.set(source.id, location);
+    }
+  }
+  return { ids, roots };
 }

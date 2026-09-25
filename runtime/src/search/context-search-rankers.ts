@@ -637,15 +637,18 @@ export function candidateFolder(candidate: Candidate): string | undefined {
 }
 
 /**
- * Everything at or above the upper threshold, then the band between the
- * thresholds best first, never more than ten in all, and never more than four
- * of one kind or four files from one folder. A row the variety cap holds back
- * is marked `capped` and its place goes to the next best. Input is best first.
+ * What is shown, never more than ten in all, and never more than four of one
+ * kind or four files from one folder (a row the variety cap holds back is
+ * marked `capped` and its place goes to the next best). Input is best first.
  *
- * An exact-phrase match (`Candidate.exact`, #855) is shown whatever its
- * probability: it takes its place first, is never held back by the variety
- * cap (though it counts towards it), still counts towards the ten, and is
- * listed with the rows above the upper threshold, by its own probability.
+ *   1. Exact names (`Candidate.exact` "name", #868), best score first,
+ *      whatever they scored: the item the caller named is never displaced.
+ *   2. The rows at or above the upper threshold together with the exact
+ *      phrases (#855, whatever they scored), by score.
+ *   3. The band between the thresholds, by score.
+ *
+ * An exact match is never held back by the variety cap, though it counts
+ * towards it.
  */
 export function selectShown(
   ranked: readonly RankedCandidate[],
@@ -655,45 +658,56 @@ export function selectShown(
 ): { shown: RankedCandidate[]; notShown: RankedCandidate[] } {
   const perKind = new Map<string, number>();
   const perFolder = new Map<string, number>();
-  const count = (entry: RankedCandidate) => {
+  const shown: RankedCandidate[] = [];
+  const notShown: RankedCandidate[] = [];
+  const taken = new Set<RankedCandidate>();
+  const take = (entry: RankedCandidate): boolean => {
+    if (shown.length >= maxShown) {
+      return false;
+    }
     const folder = candidateFolder(entry.candidate);
+    if (!entry.candidate.exact) {
+      if ((perKind.get(entry.candidate.kind) ?? 0) >= caps.perKind) {
+        notShown.push({ ...entry, capped: "kind" });
+        taken.add(entry);
+        return true;
+      }
+      if (folder !== undefined && (perFolder.get(folder) ?? 0) >= caps.perFolder) {
+        notShown.push({ ...entry, capped: "folder" });
+        taken.add(entry);
+        return true;
+      }
+    }
     perKind.set(entry.candidate.kind, (perKind.get(entry.candidate.kind) ?? 0) + 1);
     if (folder !== undefined) {
       perFolder.set(folder, (perFolder.get(folder) ?? 0) + 1);
     }
+    shown.push(entry);
+    taken.add(entry);
+    return true;
   };
-  const exact = ranked.filter((entry) => entry.candidate.exact).slice(0, maxShown);
-  const taken = new Set(exact);
-  exact.forEach(count);
-  const others: RankedCandidate[] = [];
-  const notShown: RankedCandidate[] = [];
-  for (const entry of ranked) {
-    if (taken.has(entry)) {
-      continue;
-    }
-    if (exact.length + others.length >= maxShown || entry.probability < thresholds.lower) {
-      notShown.push(entry);
-      continue;
-    }
-    const folder = candidateFolder(entry.candidate);
-    if ((perKind.get(entry.candidate.kind) ?? 0) >= caps.perKind) {
-      notShown.push({ ...entry, capped: "kind" });
-      continue;
-    }
-    if (folder !== undefined && (perFolder.get(folder) ?? 0) >= caps.perFolder) {
-      notShown.push({ ...entry, capped: "folder" });
-      continue;
-    }
-    count(entry);
-    others.push(entry);
-  }
-  // Exact matches list with the rows above the upper threshold; `ranked` is
-  // best first, so each group keeps that order.
-  const top = new Set([...exact, ...others.filter((entry) => entry.probability >= thresholds.upper)]);
-  const shown = [
-    ...ranked.filter((entry) => top.has(entry)),
-    ...others.filter((entry) => entry.probability < thresholds.upper),
+  const tiers = [
+    ranked.filter((entry) => entry.candidate.exact === "name"),
+    ranked.filter(
+      (entry) =>
+        entry.candidate.exact === "phrase" || (!entry.candidate.exact && entry.probability >= thresholds.upper),
+    ),
+    ranked.filter(
+      (entry) =>
+        !entry.candidate.exact && entry.probability < thresholds.upper && entry.probability >= thresholds.lower,
+    ),
   ];
+  for (const tier of tiers) {
+    for (const entry of tier) {
+      if (!take(entry)) {
+        break;
+      }
+    }
+  }
+  // Everything not taken, in the input's order.
+  notShown.push(...ranked.filter((entry) => !taken.has(entry)));
+  const position = new Map(ranked.map((entry, index) => [entry.key, index]));
+  notShown.sort((a, b) => (position.get(a.key) ?? 0) - (position.get(b.key) ?? 0));
   return { shown, notShown };
 }
 

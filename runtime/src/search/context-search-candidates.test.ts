@@ -90,17 +90,17 @@ describe("an exact phrase (#855)", () => {
   it("is the search's words, in order and next to each other, whatever the case and punctuation between them", () => {
     const planted = file("testing/notes.md: The line reads: Quartz-meadow ferries, drift softly.");
     expect(hasExactPhrase(planted, ["quartz meadow ferries drift softly"])).toBe(true);
-    expect(hasExactPhrase(planted, [undefined, "ferries drift"])).toBe(true);
+    expect(hasExactPhrase(planted, [undefined, "ferries drift softly"])).toBe(true);
     // The same words, not next to each other, or out of order.
     expect(
       hasExactPhrase(file("quartz meadow and the ferries drift softly"), ["quartz meadow ferries drift softly"]),
     ).toBe(false);
-    expect(hasExactPhrase(planted, ["softly drift"])).toBe(false);
+    expect(hasExactPhrase(planted, ["softly drift ferries"])).toBe(false);
   });
 
   it("reads letters and digits in any script", () => {
     expect(hasExactPhrase(file("Die Fähre über den Fluss, Baujahr 1998."), ["fähre über den fluss"])).toBe(true);
-    expect(hasExactPhrase(file("Die Fahre uber den Fluss."), ["fähre über"])).toBe(false);
+    expect(hasExactPhrase(file("Die Fahre uber den Fluss."), ["fähre über den"])).toBe(false);
   });
 
   it("is found in the title or the path as well as the matched text", () => {
@@ -115,16 +115,22 @@ describe("an exact phrase (#855)", () => {
   it("is not a passing mention inside a URL, domain name, file path or code identifier", () => {
     // "tell me about generation one": fold.md's only mention was its domain.
     expect(
-      hasExactPhrase(file("Fold is served at https://host.example.com/api for search."), ["generation one"]),
+      hasExactPhrase(file("Fold is served at https://host.example.com/api for search."), ["fold generation one"]),
     ).toBe(false);
-    expect(hasExactPhrase(file("See src/generation_one/index.ts."), ["generation one"])).toBe(false);
-    expect(hasExactPhrase(file("Generation One is the company that builds Easy."), ["generation one"])).toBe(true);
+    expect(hasExactPhrase(file("See src/fold_generation_one/index.ts."), ["fold generation one"])).toBe(false);
+    expect(hasExactPhrase(file("Fold, Generation One's search, builds the index."), ["fold generation one"])).toBe(
+      true,
+    );
   });
 
-  it("needs at least two words: one word is not a phrase", () => {
+  it("needs at least three words: one or two words are not a phrase (#868)", () => {
     expect(hasExactPhrase(file("the quartz file"), ["quartz"])).toBe(false);
+    // Keywords "writing-style" forced in every note that says "writing style".
+    expect(hasExactPhrase(file("Notes on writing style for Frank."), ["writing-style"])).toBe(false);
+    expect(hasExactPhrase(file("bindings: british-writing-style"), ["writing-style"])).toBe(false);
     // One-character words do not count, as in the name rule.
-    expect(hasExactPhrase(file("a quartz file"), ["a quartz"])).toBe(false);
+    expect(hasExactPhrase(file("a quartz file"), ["a quartz file"])).toBe(false);
+    expect(hasExactPhrase(file("the quartz meadow file"), ["quartz meadow file"])).toBe(true);
   });
 });
 
