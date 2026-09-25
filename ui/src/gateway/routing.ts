@@ -17,7 +17,17 @@ export type RoutingPredicate = {
   value: string | string[];
 };
 
-export type RoutingListRef = { list: string } | { models: string[] } | { role: string };
+/**
+ * A route's target, as the runtime's routing store holds it
+ * (runtime/src/config/types.model-routing.ts). `{ role }` and `{ need }` name no
+ * model: the runtime resolves them against the catalogue (a role's graded rows;
+ * a need's pick among the connected providers, on every call).
+ */
+export type RoutingListRef =
+  | { list: string }
+  | { models: string[] }
+  | { role: string; provider?: string }
+  | { need: "fast" | "cheap" };
 
 export type RoutingRule = {
   id: string;

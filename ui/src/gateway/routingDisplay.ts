@@ -27,8 +27,8 @@ export function listRefModels(
 ): string[] {
   if (!use) return [];
   if ("models" in use) return use.models;
-  // Capability routes resolve against catalogue grades on the server.
-  if ("role" in use) return [];
+  // Capability and need routes resolve against the catalogue on the server.
+  if ("role" in use || "need" in use) return [];
   return table.lists?.[use.list]?.models ?? [];
 }
 

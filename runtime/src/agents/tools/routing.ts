@@ -12,6 +12,10 @@
  *     which models would run.
  *   - `routing.session.set`: THIS session's per-chat route.
  *
+ * A route names models, or a need (`{ need: "fast" | "cheap" }`): the
+ * catalogue's pick for that need among the connected providers, resolved by
+ * the router on every call, so it names no model and follows the catalogue.
+ *
  * set_default / set_agent / set_rule / remove_rule change INSTANCE-WIDE
  * routing; set_chat affects only the calling session. All changes apply from
  * the next message -- no restart. This tool is the LLM's managed surface for
@@ -21,6 +25,7 @@
 
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { parseModelRef } from "../model-selection.js";
 import { isSubscriptionServed } from "./model-billing.js";
@@ -32,7 +37,11 @@ function err(code: string, message: string, data: Record<string, unknown> = {}) 
   return { status: "error", error: code, message, ...data };
 }
 
-type ListRef = { list: string } | { models: string[] } | { role: string };
+type ListRef =
+  | { list: string }
+  | { models: string[] }
+  | { role: string; provider?: string }
+  | { need: RankedModelNeed };
 
 type RoutingDiagnostic = {
   severity: "error" | "warning";
@@ -188,6 +197,33 @@ function parseModels(params: Record<string, unknown>): string[] | null {
   return normalizeChainEntries(params.models);
 }
 
+/** What a set_* action routes to: an ordered chain of models, or a need the router answers on every call. */
+type RouteTarget = { models: string[] } | { need: RankedModelNeed };
+
+/**
+ * The target a set_* action was given: `need` ("fast" or "cheap") or `models`,
+ * never both. An empty `models` list is kept, since it clears the route.
+ */
+function parseRouteTarget(params: Record<string, unknown>, action: string): RouteTarget | { error: string } {
+  const rawNeed = typeof params.need === "string" ? params.need.trim().toLowerCase() : "";
+  if (params.need !== undefined && params.need !== null && params.need !== "") {
+    if (!isModelNeed(rawNeed) || rawNeed === "default") {
+      return { error: `need is "fast" or "cheap"; for the ordinary route, give no need.` };
+    }
+    if (Array.isArray(params.models) && params.models.length > 0) {
+      return { error: `${action} takes models or need, not both.` };
+    }
+    return { need: rawNeed };
+  }
+  const models = parseModels(params);
+  return models ? { models } : { error: `${action} needs models: string[], or need ("fast" or "cheap").` };
+}
+
+/** What a set_* result says about a need route. */
+function needRouteNote(need: RankedModelNeed): string {
+  return `This route follows the catalogue's ${need} pick among the connected providers (the operator's modelPicks.${need} first), resolved on every call, so it names no model. Simulate with need:'${need}' to see today's answer.`;
+}
+
 /**
  * The entries whose level the model cannot express, and what each will run
  * at instead. Deterministic and catalogue-local (the curated effort surface),
@@ -290,7 +326,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need among the connected providers (the operator's modelPicks first), each at the effort a pick runs it at, and it follows the catalogue and the accounts as they change. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
     parameters: {
       type: "object",
       properties: {
@@ -313,6 +349,12 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           items: { type: "string" },
           description:
             "set_* only: complete ordered chain, primary first (e.g. ['<provider>/<model-id>[high]', '<provider>/<other-model-id>']). An entry may end in its own thinking level in brackets; omit the brackets for the defaults. One model means no automatic failover; the default chain is not inherited. Empty list clears the route.",
+        },
+        need: {
+          type: "string",
+          enum: ["fast", "cheap"],
+          description:
+            "set_default / set_agent / set_rule / set_chat: route by need instead of models (pass one or the other): the catalogue's pick for it among the connected providers, resolved on every call. simulate: the need of the job being simulated.",
         },
         agentId: {
           type: "string",
@@ -404,6 +446,13 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             if (context.surface === "voice") {
               context.voiceMode = true;
             }
+            if (params.need !== undefined && params.need !== null && params.need !== "") {
+              const need = typeof params.need === "string" ? params.need.trim().toLowerCase() : "";
+              if (need !== "fast" && need !== "cheap") {
+                return err("invalid_params", 'need is "fast" or "cheap".');
+              }
+              context.need = need;
+            }
             const result = await withLoopbackGateway(async (client) =>
               client.request<{ route?: unknown; effort?: unknown }>("routing.test", { context }),
             );
@@ -416,10 +465,19 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             });
           }
           case "set_default": {
-            const models = parseModels(params);
-            if (!models) {
-              return err("invalid_params", "set_default needs models: string[]");
+            const target = parseRouteTarget(params, "set_default");
+            if ("error" in target) {
+              return err("invalid_params", target.error);
             }
+            if ("need" in target) {
+              const diagnostics = await withTableLock(async () => {
+                const table = await getTable();
+                table.default = { need: target.need };
+                return setTable(table);
+              });
+              return ok({ defaultNeed: target.need, diagnostics, note: needRouteNote(target.need) });
+            }
+            const models = target.models;
             const diagnostics = await withTableLock(async () => {
               const table = await getTable();
               if (models.length === 0) {
@@ -440,10 +498,12 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           }
           case "set_agent": {
             const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
-            const models = parseModels(params);
-            if (!agentId || !models) {
-              return err("invalid_params", "set_agent needs agentId and models: string[]");
+            const target = parseRouteTarget(params, "set_agent");
+            if (!agentId || "error" in target) {
+              return err("invalid_params", "error" in target ? target.error : "set_agent needs agentId.");
             }
+            const models = "models" in target ? target.models : [];
+            const use: ListRef = "need" in target ? { need: target.need } : { models };
             const diagnostics = await withTableLock(async () => {
               const table = await getTable();
               const rules = [...(table.rules ?? [])];
@@ -453,7 +513,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                   rule.when[0]?.provider === "agent" &&
                   (Array.isArray(rule.when[0]?.value) ? rule.when[0].value[0] : rule.when[0]?.value) === agentId,
               );
-              if (models.length === 0) {
+              if ("models" in use && models.length === 0) {
                 if (idx >= 0) {
                   rules.splice(idx, 1);
                 }
@@ -462,7 +522,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                   id: idx >= 0 ? rules[idx].id : `agent-${agentId}`,
                   when: [{ provider: "agent", value: agentId }],
                   role: idx >= 0 ? rules[idx].role : undefined,
-                  use: { models },
+                  use,
                 };
                 if (idx >= 0) {
                   rules[idx] = rule;
@@ -472,6 +532,9 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               }
               return setTable({ ...table, rules });
             });
+            if ("need" in target) {
+              return ok({ agentId, need: target.need, diagnostics, note: needRouteNote(target.need) });
+            }
             return ok({
               agentId,
               chain: models,
@@ -481,16 +544,20 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           }
           case "set_rule": {
             const ruleId = typeof params.ruleId === "string" ? params.ruleId.trim() : "";
-            const models = parseModels(params);
+            const target = parseRouteTarget(params, "set_rule");
+            if ("error" in target) {
+              return err("invalid_params", target.error);
+            }
+            const models = "models" in target ? target.models : [];
             const when = Array.isArray(params.when)
               ? (params.when as RoutingRule["when"]).filter(
                   (c) => c && typeof c.provider === "string" && c.value !== undefined,
                 )
               : [];
-            if (!ruleId || !models || models.length === 0 || when.length === 0) {
+            if (!ruleId || ("models" in target && models.length === 0) || when.length === 0) {
               return err(
                 "invalid_params",
-                "set_rule needs ruleId, when: [{provider, value, op?}] (at least one condition), and a non-empty models chain.",
+                "set_rule needs ruleId, when: [{provider, value, op?}] (at least one condition), and a non-empty models chain or a need.",
               );
             }
             const { diagnostics, finalPosition } = await withTableLock(async () => {
@@ -501,7 +568,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 id: ruleId,
                 when,
                 role: typeof params.role === "string" && params.role ? params.role : undefined,
-                use: { models },
+                use: "need" in target ? { need: target.need } : { models },
               };
               if (idx >= 0) {
                 rules[idx] = rule;
@@ -520,8 +587,10 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               ruleId,
               position: finalPosition,
               diagnostics,
-              warning: await chainWarnings(models),
-              note: "Rules are first-match-wins; simulate the contexts you care about to confirm.",
+              ...("need" in target ? { need: target.need } : { warning: await chainWarnings(models) }),
+              note:
+                ("need" in target ? `${needRouteNote(target.need)} ` : "") +
+                "Rules are first-match-wins; simulate the contexts you care about to confirm.",
             });
           }
           case "remove_rule": {
@@ -588,10 +657,17 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             if (!sessionKey) {
               return err("no_session", "No calling session to scope the route to.");
             }
-            const models = parseModels(params);
-            if (!models) {
-              return err("invalid_params", "set_chat needs models: string[]");
+            const target = parseRouteTarget(params, "set_chat");
+            if ("error" in target) {
+              return err("invalid_params", target.error);
             }
+            if ("need" in target) {
+              await withLoopbackGateway(async (client) => {
+                await client.request("routing.session.set", { sessionKey, use: { need: target.need } });
+              });
+              return ok({ sessionKey, need: target.need, note: needRouteNote(target.need) });
+            }
+            const models = target.models;
             await withLoopbackGateway(async (client) => {
               await client.request("routing.session.set", {
                 sessionKey,

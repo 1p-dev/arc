@@ -3,12 +3,18 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { MODEL_NEEDS } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
+import {
+  ModelRoutingSchema,
+  ROUTING_NEEDS,
+  SessionRoutingOverrideSchema,
+} from "../../config/zod-schema.model-routing.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { resetModelPicksForTests } from "../model-picks.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
-import { setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
+import { _routerInternals, collectRoutedModelKeys, flushRouterCaches, resolveRoute } from "./router.js";
+import { setModelIgnored, setRoutingDbPathForTests, setSessionRoute, writeRoutingTable } from "./store.js";
 
 /**
  * The need tier: a job that is not the chat itself asks for `fast` or `cheap`
@@ -52,26 +58,33 @@ function prime(): void {
   };
 }
 
-describe("the need tier", () => {
-  beforeEach(() => {
-    setLoggerOverride({ level: "silent" });
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-need-"));
-    setRoutingDbPathForTests(path.join(dir, "routing.db"));
-    setProvidersDbPathForTests(path.join(dir, "providers.db"));
-    resetModelPicksForTests();
-    flushRouterCaches();
-    prime();
-  });
+function chainOf(route: ReturnType<typeof resolveRoute>): string[] {
+  return [...(route.primary ? [`${route.primary.provider}/${route.primary.model}`] : []), ...route.fallbacks];
+}
 
-  afterEach(() => {
-    setRoutingDbPathForTests(null);
-    setProvidersDbPathForTests(null);
-    _routerInternals.primedCatalogForTests = null;
-    resetModelPicksForTests();
-    flushRouterCaches();
-    setLoggerOverride(null);
-    resetLogger();
-  });
+function setup(): void {
+  setLoggerOverride({ level: "silent" });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-need-"));
+  setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  setProvidersDbPathForTests(path.join(dir, "providers.db"));
+  resetModelPicksForTests();
+  flushRouterCaches();
+  prime();
+}
+
+function teardown(): void {
+  setRoutingDbPathForTests(null);
+  setProvidersDbPathForTests(null);
+  _routerInternals.primedCatalogForTests = null;
+  resetModelPicksForTests();
+  flushRouterCaches();
+  setLoggerOverride(null);
+  resetLogger();
+}
+
+describe("the need tier", () => {
+  beforeEach(setup);
+  afterEach(teardown);
 
   it("answers cheap from the connected providers' graded rows, each carrying its effort, capped at three", () => {
     connect(API, PLAN, TRIAL);
@@ -164,5 +177,89 @@ describe("the need tier", () => {
     const route = resolveRoute({ cfg: {}, context: { need: "fast" } });
     expect(route.source).toBe("platform");
     expect(route.primary).toEqual({ provider: TRIAL, model: "trial-free" });
+  });
+});
+
+describe("a { need } routing ref", () => {
+  beforeEach(setup);
+  afterEach(teardown);
+
+  function table(value: Parameters<typeof writeRoutingTable>[0]): void {
+    writeRoutingTable(value);
+    flushRouterCaches();
+    prime();
+  }
+
+  it("gives a matching rule the need's chain, levels included, and leaves other runs alone", () => {
+    connect(API, PLAN);
+    table({ rules: [{ id: "phone", when: [{ provider: "surface", value: "voice" }], use: { need: "cheap" } }] });
+    const route = resolveRoute({ cfg: {}, context: { surface: "voice" } });
+    expect(route.source).toBe("rule");
+    expect(route.matchedRuleId).toBe("phone");
+    expect(chainOf(route)).toEqual(chainOf(resolveRoute({ cfg: {}, context: { need: "cheap" } })));
+    expect(route.thinking).toMatchObject({ [`${PLAN}/plan-strong`]: "low" });
+    expect(resolveRoute({ cfg: {}, context: {} }).source).toBe("platform");
+  });
+
+  it("gives the default chain the need's answer", () => {
+    connect(API, PLAN);
+    table({ default: { need: "fast" } });
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.source).toBe("default");
+    expect(chainOf(route)).toEqual([`${PLAN}/plan-quick`, `${PLAN}/plan-strong`, `${API}/l7-mini`]);
+  });
+
+  it("follows a provider connected after the table compiled, with no routing write", () => {
+    connect(API);
+    table({ default: { need: "cheap" } });
+    expect(resolveRoute({ cfg: {}, context: {} }).primary).toEqual({ provider: API, model: "l7-small" });
+    upsertProvider({ id: PLAN, type: PLAN, enabled: true, discovery: false }, "operator");
+    expect(resolveRoute({ cfg: {}, context: {} }).primary).toEqual({ provider: PLAN, model: "plan-quick" });
+  });
+
+  it("serves a per-chat route", async () => {
+    connect(API, PLAN);
+    await setSessionRoute("agent:main:chat-need", { need: "cheap" });
+    const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:chat-need" } });
+    expect(route.source).toBe("session");
+    expect(route.primary).toEqual({ provider: PLAN, model: "plan-quick" });
+  });
+
+  it("falls to the next tier when nothing connected can serve the need", () => {
+    connect(TRIAL);
+    table({ rules: [{ id: "phone", when: [{ provider: "surface", value: "voice" }], use: { need: "fast" } }] });
+    const route = resolveRoute({ cfg: {}, context: { surface: "voice" } });
+    expect(route.source).toBe("platform");
+    expect(route.primary).toEqual({ provider: TRIAL, model: "trial-free" });
+  });
+
+  it("marks the models it picks as routed", () => {
+    connect(API, PLAN);
+    table({ default: { need: "cheap" } });
+    const keys = collectRoutedModelKeys({});
+    expect(keys.has(`${PLAN}/plan-quick`)).toBe(true);
+    expect(keys.has(`${API}/l7-small`)).toBe(true);
+  });
+});
+
+describe("the { need } ref's schema", () => {
+  it("names exactly the needs the catalogue ranks", () => {
+    expect([...ROUTING_NEEDS].toSorted()).toEqual(MODEL_NEEDS.filter((need) => need !== "default").toSorted());
+  });
+
+  it("is accepted by a rule, the default and a per-chat route", () => {
+    expect(
+      ModelRoutingSchema.safeParse({
+        rules: [{ id: "phone", when: [{ provider: "surface", value: "voice" }], use: { need: "fast" } }],
+        default: { need: "cheap" },
+      }).success,
+    ).toBe(true);
+    expect(SessionRoutingOverrideSchema.safeParse({ need: "cheap" }).success).toBe(true);
+  });
+
+  it("refuses a need the catalogue does not rank, and a need beside models", () => {
+    for (const use of [{ need: "default" }, { need: "quick" }, { need: "fast", models: [FLAGSHIP.ref] }]) {
+      expect(SessionRoutingOverrideSchema.safeParse(use).success).toBe(false);
+    }
   });
 });
