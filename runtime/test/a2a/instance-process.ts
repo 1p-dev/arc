@@ -10,6 +10,7 @@
  */
 
 import { type ChildProcessByStdio, spawn } from "node:child_process";
+import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -137,7 +138,8 @@ export async function spawnGateway(params: {
   child.stderr.on("data", (chunk: string) => stderr.push(chunk));
 
   try {
-    const deadline = Date.now() + params.startTimeoutMs;
+    const spawnedAt = Date.now();
+    const deadline = spawnedAt + params.startTimeoutMs;
     while (Date.now() < deadline) {
       if (hasExited(child)) {
         throw new Error(
@@ -145,6 +147,8 @@ export async function spawnGateway(params: {
         );
       }
       if ((await isPortOpen(port)) && (await isHealthy(port))) {
+        // One line per boot, so a slow boot in a CI run is a number and not a feeling.
+        console.log(`[instance ${name}] ready on ${port} in ${Date.now() - spawnedAt} ms (spawn to /healthz)`);
         return child;
       }
       await sleep(POLL_MS);
@@ -250,4 +254,31 @@ export async function killGateway(child: GatewayChild): Promise<void> {
   if (!hasExited(child)) {
     throw new Error(`pid ${String(child.pid)} was sent SIGKILL and has not exited`);
   }
+}
+
+/**
+ * The newest boot timing summary a gateway has written (`infra/boot-profiler.ts`,
+ * printed once boot settles and again at ready): its header line and the
+ * slowest rows by wall time, read from the instance's own log file and its
+ * captured output. Empty when it has written none yet.
+ */
+export function newestBootSummary(params: { logPath: string; stdout: string[]; rows?: number }): string {
+  let text = params.stdout.join("");
+  try {
+    text += `\n${fs.readFileSync(params.logPath, "utf8")}`;
+  } catch {
+    // No log file yet: the captured output is all there is.
+  }
+  // The file logger escapes the record's newlines inside one JSON line; undo that first.
+  const lines = text.replaceAll("\\n", "\n").split("\n");
+  const at = lines.findLastIndex((line) => line.includes("===== boot timing summary"));
+  if (at === -1) {
+    return "";
+  }
+  // A record in the JSON file log ends in `"` and the logger's own fields: keep the text only.
+  const clean = (line: string) => line.replace(/"[,}].*$/, "");
+  const header = clean(lines[at].slice(lines[at].indexOf("[boot] =====")));
+  const byWall = lines.findIndex((line, index) => index > at && line.includes("-- by wall time --"));
+  const rows = byWall === -1 ? [] : lines.slice(byWall + 2, byWall + 2 + (params.rows ?? 8));
+  return [header, ...rows.map(clean)].join("\n");
 }

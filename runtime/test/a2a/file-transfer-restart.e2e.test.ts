@@ -65,7 +65,7 @@ import {
   writeLarge,
 } from "./file-transfer-steps.js";
 import { putHarnessScenario } from "./harness-provider.js";
-import { killGateway } from "./instance-process.js";
+import { killGateway, newestBootSummary } from "./instance-process.js";
 import { startPairedConversation, type PairedConversation } from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 import { stopPersonClient } from "./person-client.js";
@@ -458,6 +458,7 @@ describe("a set of files survives an instance dying in the middle of it", () => 
       });
 
       expectNoRefetch(label, sent, killedAt, partialAtKill);
+      timeline(`${label}: the host's boot after the kill:\n${newestBootSummary(paired.owner) || "(none written)"}`);
     },
     CASE_TIMEOUT_MS,
   );
@@ -532,6 +533,9 @@ describe("a set of files survives an instance dying in the middle of it", () => 
       });
 
       expectNoRefetch(label, sent, killedAt, partialAtKill);
+      timeline(
+        `${label}: the importer's boot after the kill:\n${newestBootSummary(paired.requester) || "(none written)"}`,
+      );
     },
     CASE_TIMEOUT_MS,
   );
