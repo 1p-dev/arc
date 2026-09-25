@@ -1,3 +1,4 @@
+import type { AcpAgentSource } from "../acp/runtime/types.js";
 import {
   curatedModelsForRole,
   curatedProviderAccount,
@@ -186,21 +187,56 @@ function codingRowsNewestFirst(provider: string): { ref: string; name: string }[
 }
 
 /**
- * "Update the CLI for <row name>." when the agent advertises an id the
- * catalogue has superseded on the requested model's provider, so the CLI is
- * older than the catalogue; nothing otherwise. The name is the requested row's.
+ * True when the agent is older than the catalogue: it offers an id the
+ * catalogue has superseded on the requested model's provider.
  */
-function updateHint(ref: string, advertised: readonly string[]): string {
+function agentIsBehindCatalogue(ref: string, advertised: readonly string[]): boolean {
+  const provider = curatedProviderOf(ref);
+  return provider !== undefined && advertised.some((offered) => curatedSuccessor(provider, offered) !== undefined);
+}
+
+/** The requested model's catalogue name, when the request names a current row. */
+function requestedRowName(ref: string): string | undefined {
   const provider = curatedProviderOf(ref);
   if (!provider) {
-    return "";
+    return undefined;
   }
   const id = ref.slice(provider.length + 1);
-  const row = curatedRowsForProvider(provider).find((candidate) => candidate.id === id);
-  if (!row || !advertised.some((offered) => curatedSuccessor(provider, offered) !== undefined)) {
+  return curatedRowsForProvider(provider).find((candidate) => candidate.id === id)?.name;
+}
+
+/**
+ * The notice's first half: who lacks the model, named by what the operator can
+ * change (agency-agent#852). An adapter Easy runs for itself is Easy's, so it
+ * "doesn't offer ... yet" when it is behind the catalogue, and the operator is
+ * never told to update a CLI for it. A CLI on PATH is the operator's own. With
+ * no source, the agent is named and nothing is blamed.
+ */
+function whoLacks(params: {
+  harness: string;
+  requested: string;
+  pinned: boolean;
+  agentSource?: AcpAgentSource;
+  behind: boolean;
+}): string {
+  const pinned = params.pinned ? ", the model pinned for it" : "";
+  switch (params.agentSource?.kind) {
+    case "bundled":
+      return `Easy's bundled ${params.harness} adapter (${params.agentSource.package}) doesn't offer ${params.requested}${params.behind ? " yet" : ""}${pinned}`;
+    case "path":
+      return `The ${params.agentSource.command} CLI on this machine doesn't offer ${params.requested}${pinned}`;
+    default:
+      return `The ${params.harness} agent doesn't offer ${params.requested}${pinned}`;
+  }
+}
+
+/** " Update your <cli> CLI for <row name>.": only for a CLI on PATH that is behind the catalogue. */
+function updateAdvice(params: { ref: string; agentSource?: AcpAgentSource; behind: boolean }): string {
+  if (params.agentSource?.kind !== "path" || !params.behind) {
     return "";
   }
-  return ` Update the CLI for ${row.name}.`;
+  const name = requestedRowName(params.ref);
+  return name ? ` Update your ${params.agentSource.command} CLI for ${name}.` : "";
 }
 
 /**
@@ -215,7 +251,8 @@ function updateHint(ref: string, advertised: readonly string[]): string {
  *   same provider that the agent offers, else the agent's own default.
  *
  * Every outcome but the first two carries a one-line notice naming what was
- * asked for and what was used.
+ * asked for and what was used, worded by how the agent is launched
+ * (`agentSource`).
  */
 export function chooseHarnessModel(params: {
   harness: string;
@@ -224,6 +261,8 @@ export function chooseHarnessModel(params: {
   advertised?: readonly string[];
   /** The agent's current model, when it states one. */
   agentDefault?: string;
+  /** How the backend launches the agent, for the notice's wording; absent when it cannot say. */
+  agentSource?: AcpAgentSource;
 }): HarnessModelChoice {
   const requested = harnessModelIdFor(params.harness, params.request.ref);
   const advertised = (params.advertised ?? []).map((id) => id.trim()).filter(Boolean);
@@ -234,8 +273,15 @@ export function chooseHarnessModel(params: {
   if (offered.has(requested)) {
     return { model: requested, requested, outcome: "requested" };
   }
-  const lacks = `This ${params.harness} CLI doesn't offer ${requested}${params.request.source === "pin" ? ", the model pinned for it" : ""}`;
-  const hint = updateHint(params.request.ref, advertised);
+  const behind = agentIsBehindCatalogue(params.request.ref, advertised);
+  const lacks = whoLacks({
+    harness: params.harness,
+    requested,
+    pinned: params.request.source === "pin",
+    agentSource: params.agentSource,
+    behind,
+  });
+  const hint = updateAdvice({ ref: params.request.ref, agentSource: params.agentSource, behind });
   if (params.request.source === "catalogue") {
     const provider = curatedProviderOf(params.request.ref);
     const newest = provider

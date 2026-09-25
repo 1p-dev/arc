@@ -2126,10 +2126,109 @@ describe("AcpSessionManager", () => {
 
     expect(events[0]).toEqual({
       type: "status",
-      text: "This codex CLI doesn't offer operator-typed-model, the model pinned for it; used its own default, some-cli-only-model.",
+      text: "The codex agent doesn't offer operator-typed-model, the model pinned for it; used its own default, some-cli-only-model.",
     });
     expect(events.map((event) => event.type)).toEqual(["status", "text_delta", "done"]);
     expect(runtimeState.setConfigOption).not.toHaveBeenCalledWith(expect.objectContaining({ key: "model" }));
+  });
+
+  it.each(["oneshot", "persistent"] as const)(
+    "records the model the agent reports as current on a %s session's row (agency-agent#852)",
+    async (mode) => {
+      // A pin the agent lacks is not sent, so the agent's own current model is
+      // the one used, and the row says so after the turn. Fake ids only.
+      const runtimeState = createRuntime();
+      runtimeState.getStatus.mockResolvedValue({
+        summary: "status=alive",
+        availableModels: ["some-cli-only-model"],
+        currentModel: "some-cli-only-model",
+        details: { status: "alive" },
+      });
+      hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+        id: "acpx",
+        runtime: runtimeState.runtime,
+      });
+      let currentMeta: SessionAcpMeta = {
+        ...readySessionMeta({ mode }),
+        runtimeOptions: { model: "operator-typed-model" },
+      };
+      hoisted.readAcpSessionEntryMock.mockImplementation((paramsUnknown: unknown) => {
+        const sessionKey = (paramsUnknown as { sessionKey?: string }).sessionKey ?? "agent:codex:acp:session-1";
+        return { sessionKey, storeSessionKey: sessionKey, acp: currentMeta };
+      });
+      hoisted.upsertAcpSessionMetaMock.mockImplementation(async (paramsUnknown: unknown) => {
+        const params = paramsUnknown as {
+          mutate: (
+            current: SessionAcpMeta | undefined,
+            entry: { acp?: SessionAcpMeta } | undefined,
+          ) => SessionAcpMeta | null | undefined;
+        };
+        const next = params.mutate(currentMeta, { acp: currentMeta });
+        if (next) {
+          currentMeta = next;
+        }
+        return { sessionId: "session-1", updatedAt: Date.now(), acp: currentMeta };
+      });
+
+      const manager = new AcpSessionManager();
+      await manager.runTurn({
+        cfg: baseCfg,
+        sessionKey: "agent:codex:acp:session-1",
+        text: "do work",
+        mode: "prompt",
+        requestId: "run-1",
+      });
+
+      expect(currentMeta.currentModel).toBe("some-cli-only-model");
+      // It survives the state writes around the turn.
+      expect(currentMeta.state).toBe("idle");
+    },
+  );
+
+  it("follows the model a persistent session's agent reports after the turn", async () => {
+    // Before the prompt (the controls' read and their confirmation) the agent
+    // reports one model; the post-turn status reports another, and the row
+    // follows it.
+    const runtimeState = createRuntime();
+    const before = { summary: "status=alive", currentModel: "cli-model-before", details: { status: "alive" } };
+    runtimeState.getStatus
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(before)
+      .mockResolvedValue({ summary: "status=alive", currentModel: "cli-model-after", details: { status: "alive" } });
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    let currentMeta: SessionAcpMeta = readySessionMeta();
+    hoisted.readAcpSessionEntryMock.mockImplementation((paramsUnknown: unknown) => {
+      const sessionKey = (paramsUnknown as { sessionKey?: string }).sessionKey ?? "agent:codex:acp:session-1";
+      return { sessionKey, storeSessionKey: sessionKey, acp: currentMeta };
+    });
+    hoisted.upsertAcpSessionMetaMock.mockImplementation(async (paramsUnknown: unknown) => {
+      const params = paramsUnknown as {
+        mutate: (
+          current: SessionAcpMeta | undefined,
+          entry: { acp?: SessionAcpMeta } | undefined,
+        ) => SessionAcpMeta | null | undefined;
+      };
+      const next = params.mutate(currentMeta, { acp: currentMeta });
+      if (next) {
+        currentMeta = next;
+      }
+      return { sessionId: "session-1", updatedAt: Date.now(), acp: currentMeta };
+    });
+
+    const manager = new AcpSessionManager();
+    await manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "do work",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+
+    expect(runtimeState.getStatus).toHaveBeenCalledTimes(3);
+    expect(currentMeta.currentModel).toBe("cli-model-after");
   });
 
   it("returns unsupported-control error when backend does not support set_config_option", async () => {

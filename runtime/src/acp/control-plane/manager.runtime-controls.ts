@@ -108,6 +108,45 @@ async function readAdvertisedModels(params: {
 }
 
 /**
+ * chooseHarnessModel, with the notice worded by how the backend launches the
+ * agent (an adapter Easy runs, or a CLI on PATH). The backend is asked only
+ * when there is a notice to word; a failed or absent answer keeps the neutral
+ * wording.
+ */
+async function chooseAdvertisedHarnessModel(params: {
+  runtime: AcpRuntime;
+  handle: AcpRuntimeHandle;
+  meta: SessionAcpMeta;
+  request: HarnessModelRequest;
+  advertised?: string[];
+  agentDefault?: string;
+}): Promise<HarnessModelChoice> {
+  const input = {
+    harness: params.meta.agent,
+    request: params.request,
+    advertised: params.advertised,
+    agentDefault: params.agentDefault,
+  };
+  const choice = chooseHarnessModel(input);
+  if (!choice.notice || !params.runtime.describeAgent) {
+    return choice;
+  }
+  try {
+    const agentSource = await params.runtime.describeAgent({
+      agent: params.meta.agent,
+      cwd: params.handle.cwd ?? params.meta.cwd,
+    });
+    return agentSource ? chooseHarnessModel({ ...input, agentSource }) : choice;
+  } catch (error) {
+    log.info("could not tell how the harness is launched; keeping the neutral notice", {
+      backend: params.handle.backend,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return choice;
+  }
+}
+
+/**
  * The model a session's harness will be sent, chosen from what its agent
  * advertises (chooseHarnessModel), with the one-line notice when it is not the
  * one asked for. Undefined when the harness is asked for no model. The spawn
@@ -128,7 +167,7 @@ export async function chooseSessionHarnessModel(params: {
     return undefined;
   }
   const { advertised, agentDefault } = await readAdvertisedModels(params);
-  return chooseHarnessModel({ harness: params.meta.agent, request, advertised, agentDefault });
+  return await chooseAdvertisedHarnessModel({ ...params, request, advertised, agentDefault });
 }
 
 export async function applyManagerRuntimeControls(params: {
@@ -140,7 +179,7 @@ export async function applyManagerRuntimeControls(params: {
   getCachedRuntimeState: (sessionKey: string) => CachedRuntimeState | null;
   /** Test seam; defaults to the host platform. */
   platform?: NodeJS.Platform;
-}): Promise<{ modelNotice?: string }> {
+}): Promise<{ modelNotice?: string; currentModel?: string }> {
   const platform = params.platform ?? process.platform;
   let options = resolveRuntimeOptionsFromMeta(params.meta);
   // The effort the harness runs at is the level on the rule's entry, clamped to
@@ -213,11 +252,21 @@ export async function applyManagerRuntimeControls(params: {
   // lacks becomes the newest catalogue row it offers; either way the notice
   // says so. An agent that states no list gets the model as before.
   let modelNotice: string | undefined;
+  // The model the agent reports as current once the controls are applied, as
+  // the runtime's status states it (agency-agent#852). `reportedBefore` is the
+  // agent's current model before anything is sent.
+  let reportedBefore: string | undefined;
+  let currentModel: string | undefined;
+  let modelApplied = false;
   if (modelRequest && options.model) {
     const { advertised, agentDefault } = await readAdvertisedModels(params);
-    const choice = chooseHarnessModel({ harness: params.meta.agent, request: modelRequest, advertised, agentDefault });
+    reportedBefore = agentDefault;
+    const choice = await chooseAdvertisedHarnessModel({ ...params, request: modelRequest, advertised, agentDefault });
     // No model means none is sent, and the agent keeps its own default.
     options = { ...options, model: choice.model };
+    if (!choice.model) {
+      currentModel = reportedBefore;
+    }
     if (choice.notice) {
       modelNotice = choice.notice;
       log.warn(choice.notice, { backend: params.handle.backend || params.meta.backend, sessionKey: params.sessionKey });
@@ -259,6 +308,7 @@ export async function applyManagerRuntimeControls(params: {
                 // Best-effort: the harness exposes no model control — keep its default
                 // rather than failing the turn.
                 log.info("harness exposes no model control; keeping its default", { backend });
+                currentModel = reportedBefore;
                 continue;
               }
               throw new AcpRuntimeError(
@@ -272,8 +322,12 @@ export async function applyManagerRuntimeControls(params: {
                 key,
                 value,
               });
+              if (key === "model") {
+                modelApplied = true;
+              }
             } catch (err) {
               if (key === "model") {
+                currentModel = reportedBefore;
                 // The last net: the id was advertised (or no list was stated) and
                 // the harness still refused it. That must NOT fail the turn, so
                 // the harness keeps its default, and the log says so.
@@ -321,5 +375,13 @@ export async function applyManagerRuntimeControls(params: {
   if (cached) {
     cached.appliedControlSignature = signature;
   }
-  return modelNotice ? { modelNotice } : {};
+  // A model was sent to an agent that reports one: record what it now says,
+  // not what was asked for. One status read, only on this path.
+  if (modelApplied && reportedBefore !== undefined) {
+    currentModel = (await readAdvertisedModels(params)).agentDefault;
+  }
+  return {
+    ...(modelNotice ? { modelNotice } : {}),
+    ...(currentModel ? { currentModel } : {}),
+  };
 }

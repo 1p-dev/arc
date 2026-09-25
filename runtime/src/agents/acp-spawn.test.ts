@@ -444,7 +444,8 @@ describe("spawnAcpDirect", () => {
   });
 
   it("names a model the harness CLI does not offer in the accepted note (agency-agent#852)", async () => {
-    const notice = "This codex CLI doesn't offer cli-wanted-model; used its own default, cli-default-model.";
+    const notice =
+      "Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer cli-wanted-model; used its own default, cli-default-model.";
     chooseSessionHarnessModelSpy.mockResolvedValueOnce({
       requested: "cli-wanted-model",
       outcome: "agent-default",

@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 159,
-  "news": "## Coding harnesses say which model they used\\n\\n- **A coding harness runs a model its CLI offers.** When the Codex, Claude, Gemini or Kimi CLI you have installed doesn't offer the model Easy picks, the harness now uses the newest model it does offer, or the CLI's own default, and says so in one line, with a hint to update the CLI when it is older than Easy's catalogue. Before, the check failed and a session quietly ran on the CLI's default. A model you pinned is never swapped for another: the harness keeps the CLI's default and tells you.",
+  "revision": 160,
+  "news": "## Coding harnesses run a model they offer, and Codex offers GPT-6\\n\\n- **Codex coding sessions offer GPT-6.** Easy now runs a pinned version of its bundled Codex adapter, one that offers GPT-6 Sol and Luna, on every install. Before, each machine ran whatever older copy it had fetched first.\\n- **A coding harness runs a model it offers, and says so.** When a harness doesn't offer the model Easy picks, it uses the newest model it does offer, or its own default, and says so in one line. The line names what can change it: Easy's bundled adapter, which Easy updates, or a CLI on your machine, which you update. Before, the check failed and a session quietly ran on the harness's default. A model you pinned is never swapped for another: the harness keeps its own default and tells you.",
   "newsHistory": [
     {
       "revision": 158,

@@ -1113,6 +1113,10 @@ export interface SessionGroupMember {
     /** Session working directory (runtime-options override wins). Scalar for
      * the card subtitle; absent when the session has no recorded cwd. */
     cwd?: string;
+    /** The model the harness reports as current, in its own namespace (not a
+     * catalogue ref), as the ACP runtime last stated it (agency-agent#852).
+     * Absent when the harness names none. */
+    currentModel?: string;
   };
 }
 
@@ -1328,6 +1332,7 @@ export function buildSessionGroupMember(params: {
                   cwd: entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim(),
                 }
               : {}),
+            ...(entry.acp.currentModel ? { currentModel: entry.acp.currentModel } : {}),
           },
         }
       : {}),

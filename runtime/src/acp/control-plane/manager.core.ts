@@ -788,13 +788,17 @@ export class AcpSessionManager {
             runtime = ensured.runtime;
             handle = ensured.handle;
             meta = ensured.meta;
-            const { modelNotice } = await this.applyRuntimeControls({
+            const { modelNotice, currentModel } = await this.applyRuntimeControls({
               cfg: input.cfg,
               sessionKey,
               runtime,
               handle,
               meta,
             });
+            if (currentModel && currentModel !== meta.currentModel) {
+              meta = { ...meta, currentModel };
+              await this.recordCurrentModel({ cfg: input.cfg, sessionKey, currentModel });
+            }
 
             await this.setSessionState({
               cfg: input.cfg,
@@ -1536,6 +1540,7 @@ export class AcpSessionManager {
           state: base.state,
           lastActivityAt: Date.now(),
           ...(base.lastError ? { lastError: base.lastError } : {}),
+          ...(base.currentModel ? { currentModel: base.currentModel } : {}),
         };
       },
       failOnError: true,
@@ -1670,10 +1675,33 @@ export class AcpSessionManager {
     runtime: AcpRuntime;
     handle: AcpRuntimeHandle;
     meta: SessionAcpMeta;
-  }): Promise<{ modelNotice?: string }> {
+  }): Promise<{ modelNotice?: string; currentModel?: string }> {
     return await applyManagerRuntimeControls({
       ...params,
       getCachedRuntimeState: (sessionKey) => this.getCachedRuntimeState(sessionKey),
+    });
+  }
+
+  /**
+   * Records the model the agent reports as current on the session's row
+   * (`acp.currentModel`, agency-agent#852), so what a spawn's note said can be
+   * checked afterwards. Best effort, like the other metadata writes.
+   */
+  private async recordCurrentModel(params: {
+    cfg: EasyConfig;
+    sessionKey: string;
+    currentModel: string;
+  }): Promise<void> {
+    await this.writeSessionMeta({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      mutate: (current, entry) => {
+        const base = current ?? entry?.acp;
+        if (!entry || !base) {
+          return null;
+        }
+        return { ...base, currentModel: params.currentModel };
+      },
     });
   }
 
@@ -1706,6 +1734,7 @@ export class AcpSessionManager {
           state: params.state,
           lastActivityAt: Date.now(),
           ...(base.lastError ? { lastError: base.lastError } : {}),
+          ...(base.currentModel ? { currentModel: base.currentModel } : {}),
         };
         if (params.lastError?.trim()) {
           next.lastError = params.lastError.trim();
