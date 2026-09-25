@@ -5,6 +5,7 @@ import {
   resolveModelFallbackInitialInputTokens,
   withFallbackCompactions,
 } from "./model-fallback-compaction.js";
+import type { EmbeddedPiRunResult } from "./pi-embedded-runner/types.js";
 
 describe("resolveModelFallbackInitialInputTokens", () => {
   it("adds only the final call output to a fresh prompt snapshot", () => {
@@ -264,12 +265,13 @@ describe("compactions before a fallback candidate", () => {
   });
 
   it("are added to a run result's own count", () => {
-    const result = {
+    // The real result shape, as the runners hand it over.
+    const result: EmbeddedPiRunResult = {
       meta: { durationMs: 1, agentMeta: { sessionId: "s", provider: "p", model: "m", compactionCount: 1 } },
     };
     expect(withFallbackCompactions(result, 2).meta.agentMeta?.compactionCount).toBe(3);
     expect(withFallbackCompactions(result, 0)).toBe(result);
-    const bare = { meta: { durationMs: 1 } };
+    const bare: EmbeddedPiRunResult = { meta: { durationMs: 1 } };
     expect(withFallbackCompactions(bare, 2)).toBe(bare);
   });
 });
