@@ -152,6 +152,7 @@ echo "|---|---|---|---|---|---|"
 failed=0
 harness_faults=""
 must_run_skips=""
+did_not_run=""
 while read -r lane; do
   [ -n "$lane" ] || continue
   row="$FOLDED/${lane}.tsv"
@@ -216,6 +217,16 @@ while read -r lane; do
       failed=1
       ;;
   esac
+  # A job that skipped itself (the boot matrix when its base image cannot be
+  # reached) rehearsed nothing: NO RESULT, whatever exit it wrote. Older rows
+  # wrote exit 0 for a skip, which is how a skipped matrix read clean (#857).
+  case "${status:-}" in
+    skipped)
+      note="**NO RESULT** -- this job SKIPPED itself and ran nothing: ${note}"
+      did_not_run="${did_not_run:+$did_not_run }${lane}"
+      failed=1
+      ;;
+  esac
   case "${status:-}" in
     harness)
       note="**HARNESS FAULT** -- ${note}: test-all.sh could not read this lane's counts, so the run says nothing about whether its tests passed"
@@ -238,6 +249,13 @@ if [ -n "$must_run_skips" ]; then
   echo "(\`scripts/ci/must-run-tests.txt\`) was SKIPPED, so those lanes are neither green"
   echo "nor red for it: it never ran. \`scripts/ci/install-runtime-principal.sh\` is what"
   echo "gives a runner the identity boundary those suites need."
+  if [ -n "$harness_faults" ]; then
+    echo
+    echo "Also a HARNESS FAULT in: ${harness_faults}."
+  fi
+elif [ -n "$did_not_run" ]; then
+  echo "**RESULT: NO RESULT -- ${did_not_run} did not run.** A job that skips itself has"
+  echo "not passed: this battery says nothing about what it covers. Its row names why."
   if [ -n "$harness_faults" ]; then
     echo
     echo "Also a HARNESS FAULT in: ${harness_faults}."

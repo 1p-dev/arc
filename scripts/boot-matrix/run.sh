@@ -19,11 +19,13 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HARNESS_DIR="$REPO_ROOT/scripts/boot-matrix"
 
 SHAPES_ARG="${BOOT_MATRIX_SHAPES:-all}"
-# A CPU ceiling for every boot container (`docker run --cpus`), so a boot can be
+# A CPU ceiling for every boot container (`docker run --cpus`), so a boot is
 # measured under a tenant's limit: a k8s tenant runs on 1 CPU, a hosted runner
-# offers 4, and a boot's event-loop blocks scale with the difference. Empty is
-# no ceiling, as before.
-CPUS="${BOOT_MATRIX_CPUS:-}"
+# offers 4, and a boot's event-loop blocks scale with the difference. ONE CPU BY
+# DEFAULT (operator decision, 2026-09-25, #857): a boot timed on four cores
+# hides exactly the regressions a tenant feels. `--cpus none` (or 0, or an
+# empty BOOT_MATRIX_CPUS) lifts the ceiling.
+CPUS="${BOOT_MATRIX_CPUS-1}"
 OUT_DIR=""
 IMAGE=""
 DO_BUILD=1
@@ -52,6 +54,7 @@ STAMP="$(date -u '+%Y%m%dT%H%M%SZ')"
 FIXTURES_ROOT="$OUT_DIR/fixtures"
 
 mkdir -p "$OUT_DIR"
+case "$CPUS" in none|unlimited|0) CPUS="" ;; esac
 echo "boot-matrix: sha=$SHA image=$IMAGE out=$OUT_DIR cpus=${CPUS:-unlimited}"
 
 log() { printf '%s [boot-matrix] %s\n' "$(date -u '+%H:%M:%SZ')" "$*"; }
@@ -225,6 +228,20 @@ snapshot_into() {
     > "$dir/snapshot-$label.json" 2>"$dir/snapshot-$label.err" || true
 }
 
+# The fresh and baremetal shapes boot as `node` straight from the unit entry,
+# with no start.sh in front to take ownership of the home, so the fixture must
+# already belong to node, as a real host's home belongs to its service user.
+# Built by the runner's own user, it did not on a hosted runner (uid 1001 there,
+# node is 1000), and every boot died on `EACCES: mkdir /home/node/.easy`
+# (#857: the first real rehearsal since 2026-09-03). The dev box never showed
+# it because its user is uid 1000. The tenant shapes need nothing: start.sh
+# runs as root and takes ownership itself.
+give_fixture_to_node() {
+  local fx="$1"
+  docker run --rm -v "$fx:/fx" --entrypoint chown "$IMAGE" -R node:node /fx >/dev/null 2>&1 \
+    || log "could not give $fx to node; its boots may not be able to write their home"
+}
+
 reclaim_fixture() {
   local fx="$1"
   docker run --rm -v "$fx:/fx" --entrypoint chown "$IMAGE" \
@@ -241,6 +258,7 @@ run_shape() {
   ( cd "$fx" && find . -printf '%y %p\n' | sort ) > "$dir/fixture-listing.txt"
 
   shape_setup "$shape" "$fx"
+  case "$shape" in fresh|baremetal) give_fixture_to_node "$fx" ;; esac
   probe_into "$dir" "before"
   snapshot_into "$dir" "before"
 
