@@ -13,10 +13,11 @@
  * when a ranked search runs). Parameter validation is here and pure.
  */
 
+import { fromFoldPath } from "../canon/paths.js";
 import {
   applyCatalogueGates,
   buildCandidates,
-  fillCandidateBudget,
+  fillBucketBudget,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
   prioritiseNameMatches,
@@ -24,10 +25,13 @@ import {
 } from "./context-search-candidates.js";
 import { runContextSearchFanOut, type FanOutProfile, type FanOutRan } from "./context-search-fanout.js";
 import { foldProjectSlugFromProvider } from "./context-search-format.js";
+import { foldSourceSlug } from "./context-search-providers.js";
 import {
   assignCandidateKeys,
   buildRankedSearchLog,
+  CHAT_RANKER_FLOOR,
   joinRankerScores,
+  RANKED_BUCKETS,
   RANKED_SOURCE_CAPS,
   RANKED_TOTAL_BUDGET,
   rankedSourceCap,
@@ -65,6 +69,9 @@ export const RANKED_CALL_SHAPE =
   'Ranked (the default): context_search({ brief: "<what you are working on; what you need to find and what kind of thing it is: a skill or tool to use, a flow, an agent, a past decision, a chat, a job, code, a file; what you already know; exact names or error text>", query: "<natural-language question>", keywords: "<exact words>" })';
 export const RAW_CALL_SHAPE =
   'Unranked, the full list grouped by source: context_search({ query: "...", keywords: "...", raw: true })';
+
+/** The line a raw call gets when a brief came with it (raw ignores the brief). */
+export const RAW_BRIEF_NOTE = "raw: true ignores the brief; drop raw to rank against it.";
 
 export type ContextSearchCall =
   | { mode: "sources" }
@@ -187,7 +194,8 @@ export type RankedSearchDeps = {
    *  told cheaply (then no row is marked). */
   attachedToolNames: () => Promise<ReadonlySet<string> | null>;
   /** Workspace id -> its root in Fold's path space, for the ones that resolve. */
-  workspaceFoldRoots: (workspaceIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  /** Workspace id -> its local root, for the ones that resolve. */
+  workspaceRoots: (workspaceIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   log: (entry: RankedSearchLog) => void;
 };
 
@@ -212,14 +220,45 @@ export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "tr
   return items.length > 0 ? `Not searched: ${items.join("; ")}` : null;
 }
 
-function foldRootsOf(fan: FanOutRan): Map<string, string> {
-  const roots = new Map<string, string>(fan.foldRootPathBySlug);
-  for (const [slug, provenance] of fan.resourceSnapshot.memoryProvenanceByFoldSlug) {
-    if (provenance.indexedRoot) {
+/**
+ * Where each Fold source's files are on THIS host, and which sources have no
+ * copy here. A Memory Space's indexed root is the runtime's own path. A GitHub
+ * or GitLab project's root is Fold's clone inside its container, never a path
+ * here: its rows name the repository and open with the read action. Any other
+ * root is Fold's view of a directory, mapped back through the canon's
+ * `fromFoldPath`, never by statting (AGENTS.md: a path from another service is
+ * not ours to stat).
+ */
+function foldRootsOf(fan: FanOutRan): { roots: Map<string, string>; repos: Map<string, string> } {
+  const roots = new Map<string, string>();
+  const repos = new Map<string, string>();
+  for (const source of fan.foldSources) {
+    const slug = foldSourceSlug(source);
+    const config = source.config as {
+      provider?: string;
+      rootPath?: string;
+      remoteOwner?: string;
+      remoteRepo?: string;
+      remoteBranch?: string;
+    };
+    const provenance = fan.resourceSnapshot.memoryProvenanceByFoldSlug.get(slug);
+    if (provenance?.indexedRoot) {
       roots.set(slug, provenance.indexedRoot);
+    } else if (config.provider === "github" || config.provider === "gitlab") {
+      if (config.remoteOwner && config.remoteRepo) {
+        repos.set(
+          slug,
+          `${config.remoteOwner}/${config.remoteRepo}${config.remoteBranch ? `@${config.remoteBranch}` : ""}`,
+        );
+      }
+    } else if (config.rootPath?.trim()) {
+      const local = fromFoldPath(config.rootPath.trim());
+      if (local) {
+        roots.set(slug, local);
+      }
     }
   }
-  return roots;
+  return { roots, repos };
 }
 
 /**
@@ -265,12 +304,18 @@ export async function handleRankedSearch(
       ),
     ),
   ];
-  const workspaceRoots = workspaceIds.length > 0 ? await deps.workspaceFoldRoots(workspaceIds) : new Map();
-  const { candidates, unjudgeable } = buildCandidates(results, { foldRoots: foldRootsOf(fan), workspaceRoots });
-  const { sent, overBudget } = fillCandidateBudget(
+  const workspaceRoots = workspaceIds.length > 0 ? await deps.workspaceRoots(workspaceIds) : new Map();
+  const fold = foldRootsOf(fan);
+  const { candidates, unjudgeable } = buildCandidates(results, {
+    foldRoots: fold.roots,
+    foldRepos: fold.repos,
+    localiseFoldPath: (foldPath) => fromFoldPath(foldPath),
+    workspaceRoots,
+    memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
+  });
+  const { sent, overBudget } = fillBucketBudget(
     prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
-    rankedSourceCap,
-    RANKED_TOTAL_BUDGET,
+    { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
   );
   const notSearched = notSearchedNote(fan);
 
@@ -310,9 +355,12 @@ export async function handleRankedSearch(
     return renderRankingFailure(run.reason);
   }
 
-  const { ranked, unanswered, invented } = joinRankerScores(keyed, run.scores);
+  // The chat ranker lists only what reaches its floor; what it leaves out is
+  // below the floor, not unanswered, and `{}` is its answer that nothing is.
+  const omittedBelow = choice.kind === "chat" ? CHAT_RANKER_FLOOR : undefined;
+  const { ranked, unanswered, belowFloor, invented } = joinRankerScores(keyed, run.scores, omittedBelow);
   const ranker = { ...choice, model: run.model };
-  if (ranked.length === 0) {
+  if (ranked.length === 0 && (omittedBelow === undefined || run.scores.size > 0)) {
     const reason = "the ranker's answer named none of the candidates";
     deps.log(
       buildRankedSearchLog({
@@ -336,7 +384,11 @@ export async function handleRankedSearch(
   const rows: RankedRow[] = shown.map(({ candidate, probability }) => ({
     probability,
     kind:
-      candidate.kind === "tool" && attached && !attached.has(candidate.id) ? "tool, needs tools_load" : candidate.kind,
+      candidate.kind === "tool" && attached && !attached.has(candidate.id)
+        ? "tool, needs tools_load"
+        : candidate.foldOnly
+          ? `${candidate.kind}, via read`
+          : candidate.kind,
     id: candidate.id,
     label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
   }));
@@ -344,20 +396,9 @@ export async function handleRankedSearch(
   // No "Fold hits are index summaries" line here, unlike raw mode: a ranked
   // row is a pointer the agent opens anyway, and the line would cost tokens on
   // every search (coordinator ruling, 2026-09-24).
+  // A file with no copy here is named `fold:<slug> <path>:<lines>` and its
+  // kind says `via read`, so no row points at a path this host cannot open.
   const notes: string[] = [];
-  const shownFold = shown.filter(({ candidate }) => candidate.source.startsWith("fold:"));
-  const unrooted = [
-    ...new Set(
-      shownFold.flatMap(({ candidate }) =>
-        candidate.kind === "file" && !candidate.id.startsWith("/") ? [candidate.source] : [],
-      ),
-    ),
-  ];
-  if (unrooted.length > 0) {
-    notes.push(
-      `Relative paths above are inside a Fold source whose root could not be resolved (${unrooted.join(", ")}); do not guess it.`,
-    );
-  }
   if (notSearched) {
     notes.push(notSearched);
   }
@@ -372,6 +413,8 @@ export async function handleRankedSearch(
       shown,
       notShown,
       unanswered,
+      belowFloor,
+      belowFloorLimit: omittedBelow,
       overBudget,
       unjudgeable,
       invented,

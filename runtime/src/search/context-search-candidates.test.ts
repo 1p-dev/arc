@@ -9,7 +9,7 @@ import {
   buildCandidates,
   candidateLabel,
   cleanCandidateText,
-  fillCandidateBudget,
+  fillBucketBudget,
   formatCandidateDate,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
@@ -18,7 +18,7 @@ import {
   type CandidateRoots,
 } from "./context-search-candidates.js";
 import { buildFts5RankFacts } from "./context-search-providers.js";
-import { RANKED_TOTAL_BUDGET, rankedSourceCap } from "./context-search-rankers.js";
+import { RANKED_BUCKETS, RANKED_SPARE_SHARE, RANKED_TOTAL_BUDGET, rankedSourceCap } from "./context-search-rankers.js";
 import type { UnifiedResult } from "./context-search-shared.js";
 
 const ROOTS: CandidateRoots = {
@@ -332,7 +332,7 @@ describe("one builder per kind", () => {
     });
   });
 
-  it("Fold hit: summary clipped at 400; relative id when the root is unknown", () => {
+  it("Fold hit: summary clipped at 400; a Fold-only id when the root has no copy here", () => {
     const c = one(
       hit({
         provider: "fold:unknown-root",
@@ -341,7 +341,7 @@ describe("one builder per kind", () => {
         rank: { title: "A", description: "y".repeat(1000) },
       }),
     );
-    expect(c.id).toBe("notes/a.md:1-9");
+    expect(c.id).toBe("fold:unknown-root notes/a.md:1-9");
     expect(c.fileKey).toBeUndefined();
     expect(c.text).toContain("… This summary is truncated at 400 characters. The original is 1000.");
   });
@@ -356,6 +356,97 @@ describe("one builder per kind", () => {
     );
     expect(c.kind).toBe("note");
     expect(c.id).toBe("[98a44f0] runtime-v4: split the gateway");
+    expect(c.label).toBe("");
+  });
+
+  it("Fold hit whose source has no copy on this host is named for the read action, with Fold's summary as its label", () => {
+    const summary =
+      "The operator decided to host the model catalogue remotely as signed JSON, refreshed every thirty minutes, with the gateway migration following.";
+    const c = one(
+      hit({
+        provider: "fold:agency-agent",
+        path: "planning/models/remote.md:1-112",
+        filePath: "planning/models/remote.md",
+        score: 0.8,
+        rank: { title: "Remote catalogue", description: summary },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "file",
+      id: "fold:agency-agent planning/models/remote.md:1-112",
+      foldOnly: true,
+      retrievalScore: 0.8,
+    });
+    expect(c.fileKey).toBeUndefined();
+    expect(c.label.startsWith("The operator decided to host the model catalogue remotely")).toBe(true);
+    expect(c.label.length).toBeGreaterThan(100);
+    expect(c.label.length).toBeLessThanOrEqual(160);
+  });
+
+  it("a repository source's Fold-only row names the repository, the path and then the summary", () => {
+    const built = buildCandidates(
+      [
+        hit({
+          provider: "fold:agency-agent",
+          path: "planning/models/remote.md:1-112",
+          filePath: "planning/models/remote.md",
+          rank: { title: "Remote catalogue", description: "Host the catalogue remotely as signed JSON." },
+        }),
+      ],
+      { ...ROOTS, foldRepos: new Map([["agency-agent", "agency-agent/agency-agent@main"]]) },
+    );
+    expect(built.candidates[0]).toMatchObject({
+      id: "fold:agency-agent planning/models/remote.md:1-112",
+      label:
+        "agency-agent/agency-agent@main · planning/models/remote.md:1-112: Host the catalogue remotely as signed JSON.",
+      foldOnly: true,
+    });
+  });
+
+  it("drops a Memory Space's scaffold files at the space root, and keeps a file of that name deeper down", () => {
+    const fold = (filePath: string) =>
+      hit({
+        provider: "fold:easy-docs",
+        path: `${filePath}:1-5`,
+        filePath,
+        rank: { title: filePath, description: "Scaffold." },
+      });
+    const built = buildCandidates(
+      ["SUMMARY.md", "READ.md", "WRITE.md", "NOTES.md", "RECALL.md", "notes/SUMMARY.md"].map(fold),
+      ROOTS,
+    );
+    expect(built.candidates.map((c) => c.id)).toEqual(["/data/workspaces/docs/notes/SUMMARY.md:1-5"]);
+    expect(built.unjudgeable.map((u) => u.id)).toHaveLength(5);
+  });
+
+  it("Fold hit from a Memory Space is a memory note", () => {
+    const built = buildCandidates(
+      [
+        hit({
+          provider: "fold:team-notes",
+          path: "decisions/telegram.md:1-30",
+          filePath: "decisions/telegram.md",
+          rank: { title: "Telegram decision", description: "One bot per tenant." },
+        }),
+      ],
+      { ...ROOTS, memorySpaceSlugs: new Set(["team-notes"]) },
+    );
+    expect(built.candidates[0]).toMatchObject({
+      kind: "memory",
+      id: "/data/memory/team-notes/decisions/telegram.md:1-30",
+      fileKey: "/data/memory/team-notes/decisions/telegram.md",
+    });
+  });
+
+  it("Fold hit from git history is a commit note", () => {
+    const c = one(
+      hit({
+        provider: "fold:easy-docs",
+        path: "[98a44f0] runtime-v4: split the gateway",
+        rank: { title: "[98a44f0] runtime-v4: split the gateway", description: "Split the gateway.", origin: "git" },
+      }),
+    );
+    expect(c.kind).toBe("commit");
     expect(c.label).toBe("");
   });
 
@@ -540,6 +631,7 @@ describe("chats", () => {
         sources: ["fts5"],
         budgetSource: "fts5",
         names: ["Telegram setup"],
+        contentKey: "can we setup telegram\npaste the bot token for telegram.",
       },
     ]);
   });
@@ -576,6 +668,93 @@ describe("chats", () => {
     expect(candidates[0].label).not.toContain("{");
     expect(candidates[0].text).toBe(
       '"Telegram setup" (30 Aug 2024): user: here is the image / assistant: I saved the image to your inbox',
+    );
+  });
+
+  it("leaves a raw session key out of the label: the date and the matched text say more", () => {
+    const key = "agent:eira:subagent:a2a-7f3c2b10";
+    const row = fts(
+      "session_message",
+      {
+        session_key: key,
+        entry_id: "e-1",
+        message_role: "assistant",
+        _formatted: { body: "the <mark>Local</mark> pilot starts in Malta" },
+      },
+      "chat:eira/subagent/a2a-7f3c2b10@e-1",
+      "the Local pilot starts in Malta",
+      { sessionKey: key, sessionTitle: key, role: "assistant", entryId: "e-1", entryTs: 1725000000 },
+    );
+    expect(one(row).label).toBe('30 Aug 2024: "the Local pilot starts in Malta"');
+    // A real title stays.
+    expect(one(message("a-3", "user", "can we setup <mark>telegram</mark>", "2026-07-26T10:00:00.000Z")).label).toBe(
+      '"Telegram setup" (26 Jul 2026): "can we setup telegram"',
+    );
+  });
+
+  it("drops a chat whose only matches are the platform's own system entries", () => {
+    const system = (entryId: string, role: string, body: string) =>
+      fts(
+        "session_message",
+        { session_key: CHAT, entry_id: entryId, message_role: role, _formatted: { body } },
+        `chat:x@${entryId}`,
+        body,
+        { sessionKey: CHAT, sessionTitle: "Shakedown", role, entryId },
+      );
+    const built = buildCandidates(
+      [
+        system("s-1", "system", "Work stopped: <mark>disk</mark> space critically low"),
+        system("s-2", "user", "[system] Work stopped: <mark>disk</mark> space critically low"),
+      ],
+      ROOTS,
+    );
+    expect(built.candidates).toEqual([]);
+    expect(built.unjudgeable).toEqual([
+      { kind: "chat", id: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10", source: "fts5" },
+    ]);
+  });
+
+  it("merges chats whose matched text is the same, keeping the first the index returned", () => {
+    const briefing = "<mark>Local</mark> One is a cooperative food delivery network.";
+    const rows = ["agent:eira:subagent:a2a-1", "agent:yuna:subagent:a2a-2", "agent:suki:subagent:a2a-3"].map(
+      (key, index) =>
+        fts(
+          "session_message",
+          { session_key: key, entry_id: `b-${index}`, message_role: "user", _formatted: { body: briefing } },
+          `chat:${index}`,
+          "Example Org is a cooperative food delivery network.",
+          { sessionKey: key, sessionTitle: key, role: "user", entryId: `b-${index}` },
+        ),
+    );
+    const merged = mergeDuplicateCandidates(buildCandidates(rows, ROOTS).candidates);
+    expect(merged.map((c) => c.id)).toEqual(["chat:eira/subagent/a2a-1@b-0"]);
+  });
+
+  it("leaves the title out of a subagent, cron or a2a chat's label, whatever the title says", () => {
+    const labelFor = (key: string, title: string) =>
+      one(
+        fts(
+          "session_message",
+          {
+            session_key: key,
+            entry_id: "e-1",
+            message_role: "user",
+            _formatted: { body: "the <mark>Local</mark> pilot" },
+          },
+          "chat:x@e-1",
+          "the Local pilot",
+          { sessionKey: key, sessionTitle: title, role: "user", entryId: "e-1", entryTs: 1725000000 },
+        ),
+      ).label;
+    expect(labelFor("agent:suki:subagent:9f2", "You are running as a subagent (depth 1/3)")).toBe(
+      '30 Aug 2024: "the Local pilot"',
+    );
+    expect(labelFor("agent:main:cron:daily-digest:run:7", "Reply with exactly this")).toBe(
+      '30 Aug 2024: "the Local pilot"',
+    );
+    expect(labelFor("agent:main:a2a:4c1d", "Hello from the other instance")).toBe('30 Aug 2024: "the Local pilot"');
+    expect(labelFor("agent:main:aa:6f1c2b9e", "Example Org pilot")).toBe(
+      '"Example Org pilot" (30 Aug 2024): "the Local pilot"',
     );
   });
 
@@ -696,48 +875,6 @@ describe("duplicate merging", () => {
   });
 });
 
-describe("the budget", () => {
-  const many = (source: string, n: number, budgetSource = source) =>
-    Array.from({ length: n }, (_, index) =>
-      candidate({ kind: "tool", id: `${source}-${index + 1}`, source, budgetSource }),
-    );
-
-  it("fills round-robin across sources in each source's own order", () => {
-    const { sent, overBudget } = fillCandidateBudget([...many("a", 3), ...many("b", 1), ...many("c", 2)], 15, 40);
-    expect(sent.map((c) => c.id)).toEqual(["a-1", "b-1", "c-1", "a-2", "c-2", "a-3"]);
-    expect(overBudget).toEqual([]);
-  });
-
-  it("takes at most the per-source cap from one source and stops at the total", () => {
-    const { sent, overBudget } = fillCandidateBudget(
-      [...many("fts5", 20), ...many("skills", 20), ...many("tools", 20)],
-      15,
-      40,
-    );
-    expect(sent).toHaveLength(40);
-    const counts = sent.reduce<Record<string, number>>(
-      (acc, c) => ({ ...acc, [c.source]: (acc[c.source] ?? 0) + 1 }),
-      {},
-    );
-    expect(counts).toEqual({ fts5: 14, skills: 13, tools: 13 });
-    expect(sent.slice(0, 3).map((c) => c.id)).toEqual(["fts5-1", "skills-1", "tools-1"]);
-    expect(overBudget).toHaveLength(20);
-    expect(overBudget.map((c) => c.id)).toContain("fts5-16");
-  });
-
-  it("never lets one loud source past its cap, even when the total has room", () => {
-    const { sent, overBudget } = fillCandidateBudget([...many("fts5", 20), ...many("skills", 2)], 15, 40);
-    expect(sent).toHaveLength(17);
-    expect(sent.filter((c) => c.source === "fts5")).toHaveLength(15);
-    expect(overBudget.map((c) => c.id)).toEqual(["fts5-16", "fts5-17", "fts5-18", "fts5-19", "fts5-20"]);
-  });
-
-  it("queues toolsets apart from tools", () => {
-    const { sent } = fillCandidateBudget([...many("tools", 3), ...many("tools", 2, "toolsets")], 15, 3);
-    expect(sent.map((c) => c.budgetSource)).toEqual(["tools", "toolsets", "tools"]);
-  });
-});
-
 describe("query buckets", () => {
   it("interleave by rank, keep the first sighting, and keep two distinct jobs with one title", () => {
     const job = (id: string) =>
@@ -752,21 +889,123 @@ describe("query buckets", () => {
   });
 });
 
-describe("per-source caps by kind of source", () => {
-  it("take each source's own cap in the budget", () => {
-    const many = (source: string, n: number) =>
-      Array.from({ length: n }, (_, index) => candidate({ kind: "tool", id: `${source}-${index + 1}`, source }));
-    const { sent, overBudget } = fillCandidateBudget(
-      [...many("skills", 12), ...many("forge_templates", 8), ...many("fold:mai", 20)],
-      rankedSourceCap,
-      80,
+describe("the bucket budget", () => {
+  const PLAN = { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap };
+  const rows = (
+    source: string,
+    n: number,
+    options: { score?: (index: number) => number; budgetSource?: string } = {},
+  ) =>
+    Array.from({ length: n }, (_, index) =>
+      candidate({
+        kind: source.startsWith("fold:") ? "file" : "tool",
+        id: `${source}-${index + 1}`,
+        source: options.budgetSource === "toolsets" ? "tools" : source,
+        budgetSource: options.budgetSource ?? source,
+        ...(options.score ? { retrievalScore: options.score(index) } : {}),
+      }),
     );
-    const counts = sent.reduce<Record<string, number>>(
-      (acc, c) => ({ ...acc, [c.source]: (acc[c.source] ?? 0) + 1 }),
-      {},
+  const count = (sent: Candidate[], test: (c: Candidate) => boolean) => sent.filter(test).length;
+  const isFold = (c: Candidate) => c.budgetSource.startsWith("fold:");
+  const fiveFoldSources = () =>
+    ["a", "b", "c", "d", "e"].flatMap((name) => rows(`fold:${name}`, 15, { score: (i) => 0.9 - i / 100 }));
+
+  it("adds the shares and the spare up to the total", () => {
+    expect(RANKED_BUCKETS.reduce((sum, bucket) => sum + bucket.share, 0) + RANKED_SPARE_SHARE).toBe(
+      RANKED_TOTAL_BUDGET,
     );
-    expect(counts).toEqual({ skills: 10, forge_templates: 5, "fold:mai": 15 });
-    expect(overBudget).toHaveLength(10);
+  });
+
+  it("lets five Fold sources take no more than the memory share while other buckets have candidates", () => {
+    const all = [
+      ...fiveFoldSources(),
+      ...rows("fts5", 20),
+      ...rows("tools", 12),
+      ...rows("toolsets", 4, { budgetSource: "toolsets" }),
+      ...rows("skills", 12),
+      ...rows("flows", 6),
+      ...rows("triggers", 6),
+      ...rows("agents", 6),
+      ...rows("forge_templates", 6),
+    ];
+    const { sent } = fillBucketBudget(all, PLAN);
+    expect(sent).toHaveLength(80);
+    // Its 24, then the spare handed round the buckets that still have
+    // candidates, memory first in each round: one place in each of two rounds.
+    expect(count(sent, isFold)).toBe(26);
+    expect(count(sent, (c) => c.budgetSource === "tools" || c.budgetSource === "toolsets")).toBe(13);
+  });
+
+  it("gives a small Fold source its top two, however low it scores against the others", () => {
+    const small = rows("fold:small", 3, { score: (i) => 0.2 - i / 100 });
+    const { sent } = fillBucketBudget(
+      [...fiveFoldSources(), ...small, ...rows("fts5", 15), ...rows("tools", 10)],
+      PLAN,
+    );
+    expect(sent.map((c) => c.id)).toEqual(expect.arrayContaining(["fold:small-1", "fold:small-2"]));
+    expect(sent.map((c) => c.id)).not.toContain("fold:small-3");
+  });
+
+  it("fills the memory share after the top twos by best Fold score across sources", () => {
+    const high = rows("fold:high", 15, { score: (i) => 0.95 - i / 1000 });
+    const higher = rows("fold:higher", 15, { score: (i) => 0.96 - i / 1000 });
+    const low = rows("fold:low", 15, { score: (i) => 0.3 - i / 1000 });
+    const { sent } = fillBucketBudget([...low, ...high, ...higher, ...rows("fts5", 15), ...rows("skills", 10)], {
+      ...PLAN,
+      total: 49,
+    });
+    // 24 memory: two from each source, then eighteen more by best score.
+    expect(count(sent, (c) => c.budgetSource === "fold:low")).toBe(2);
+    expect(count(sent, (c) => c.budgetSource === "fold:high" || c.budgetSource === "fold:higher")).toBe(22);
+  });
+
+  it("spills unused shares over to the buckets that still have candidates", () => {
+    const { sent } = fillBucketBudget(
+      [
+        ...fiveFoldSources(),
+        ...rows("fts5", 30),
+        ...rows("tools", 10),
+        ...rows("toolsets", 3, { budgetSource: "toolsets" }),
+      ],
+      PLAN,
+    );
+    expect(sent).toHaveLength(80);
+    expect(count(sent, (c) => c.budgetSource === "fts5")).toBe(15);
+    expect(count(sent, (c) => c.budgetSource === "tools" || c.budgetSource === "toolsets")).toBe(13);
+    expect(count(sent, isFold)).toBe(52);
+  });
+
+  it("keeps task_add in on a search shaped like lane C's daily-email probe", () => {
+    const tools = [
+      "flow_describe",
+      "flow_runs_start",
+      "cron_create",
+      "cron_list",
+      "email_send",
+      "gmail_search",
+      "resend_send",
+      "channel_send",
+      "task_add",
+      "task_list",
+    ].map((id) => candidate({ kind: "tool", id, source: "tools" }));
+    const all = [
+      ...fiveFoldSources(),
+      ...rows("fts5", 15),
+      ...rows("skills", 10),
+      ...tools,
+      ...rows("toolsets", 3, { budgetSource: "toolsets" }),
+      ...rows("flows", 5),
+      ...rows("triggers", 5),
+      ...rows("agents", 5),
+      ...rows("forge_templates", 5),
+    ];
+    expect(fillBucketBudget(all, PLAN).sent.map((c) => c.id)).toContain("task_add");
+  });
+
+  it("alternates the two sources of a shared bucket and still applies each source's own cap", () => {
+    const { sent, overBudget } = fillBucketBudget([...rows("flows", 9), ...rows("triggers", 2)], { ...PLAN, total: 5 });
+    expect(sent.map((c) => c.id)).toEqual(["flows-1", "triggers-1", "flows-2", "triggers-2", "flows-3"]);
+    expect(overBudget.map((c) => c.id)).toEqual(expect.arrayContaining(["flows-6", "flows-9"]));
   });
 });
 
@@ -796,10 +1035,19 @@ describe("name matches go first in their own source", () => {
     candidate({ kind: "file", id: `/data/${file}`, source, label: title, names: [title, file] });
 
   it("Local: the project's own concept note survives the budget however deep Fold returned it", () => {
-    const foldRows = Array.from({ length: 11 }, (_, index) =>
-      fold("fold:mai", `engram/events/2026/09/${index + 1}.md`, `Event ${index + 1}`),
-    );
-    const localOne = fold("fold:mai", "engram/concepts/projects/local-one.md", "Example Org project");
+    const foldRows = Array.from({ length: 11 }, (_, index) => ({
+      ...fold("fold:mai", `engram/events/2026/09/${index + 1}.md`, `Event ${index + 1}`),
+      retrievalScore: 0.5 - index / 100,
+    }));
+    const localOne = {
+      ...fold("fold:mai", "engram/concepts/projects/local-one.md", "Example Org project"),
+      retrievalScore: 0.2,
+    };
+    const scoredFold = (source: string) =>
+      Array.from({ length: 15 }, (_, index) => ({
+        ...candidate({ kind: "file", id: `${source}-${index + 1}`, source, names: [`${source}-${index + 1}`] }),
+        retrievalScore: 0.9 - index / 100,
+      }));
     const filler = (source: string, n: number) =>
       Array.from({ length: n }, (_, index) =>
         candidate({ kind: "tool", id: `${source}-${index + 1}`, source, names: [`${source}-${index + 1}`] }),
@@ -831,18 +1079,21 @@ describe("name matches go first in their own source", () => {
       ...filler("triggers", 5),
       ...foldRows,
       localOne,
-      ...filler("fold:x", 15),
-      ...filler("fold:y", 15),
+      ...scoredFold("fold:x"),
+      ...scoredFold("fold:y"),
+      ...scoredFold("fold:z"),
+      ...scoredFold("fold:w"),
     ];
 
-    // Without the name rule the round-robin fills 80 slots before Fold's twelfth row.
-    expect(fillCandidateBudget(candidates, rankedSourceCap, RANKED_TOTAL_BUDGET).sent).not.toContain(localOne);
+    const plan = { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap };
+    // Without the name rule the memory share goes to the higher-scoring sources.
+    expect(fillBucketBudget(candidates, plan).sent.map((c) => c.id)).not.toContain(localOne.id);
 
     const ordered = prioritiseNameMatches(candidates, "Local");
-    const { sent } = fillCandidateBudget(ordered, rankedSourceCap, RANKED_TOTAL_BUDGET);
-    expect(sent).toContain(localOne);
+    const { sent } = fillBucketBudget(ordered, plan);
+    expect(sent.map((c) => c.id)).toContain(localOne.id);
     // It moved to the front of its own source, and nothing moved between sources.
-    expect(ordered.filter((c) => c.source === "fold:mai")[0]).toBe(localOne);
+    expect(ordered.filter((c) => c.source === "fold:mai")[0]).toMatchObject({ id: localOne.id, nameMatch: true });
     expect(ordered.map((c) => c.budgetSource)).toEqual(candidates.map((c) => c.budgetSource));
     // "localizer" and "localisation" are other words: those templates keep their places.
     expect(ordered.filter((c) => c.source === "forge_templates").map((c) => c.id)).toEqual([

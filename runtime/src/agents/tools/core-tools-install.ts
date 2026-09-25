@@ -573,13 +573,14 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createWorkspaceCloudHistoryTool(workspaceCallerContext(ctx)));
 
   // --- Unified context search (non-sandboxed agents only) ---
-  // The config, agent dir and serving provider reach the ranker: its model
-  // falls back to the cheapest chat model of the agent's own provider.
+  // The config, agent dir and the turn's model reach the ranker, whose last
+  // resort is the model the turn runs on.
   api.registerTool((ctx: any) =>
     createContextSearchTool(ctx.agentId, ctx.workspaceDir, ctx.sessionKey, {
       config: ctx.config,
       agentDir: ctx.agentDir,
       modelProvider: ctx.modelProvider,
+      modelId: ctx.modelId,
     }),
   );
 

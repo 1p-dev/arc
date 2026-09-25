@@ -11,10 +11,10 @@
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
+import { resolveRoute } from "../agents/routing/router.js";
 import { completeSimpleText } from "../agents/simple-completion.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
-import { toFoldPath } from "../canon/paths.js";
-import { cheapestCuratedChatModelForProvider } from "../catalog/curated-models.js";
+import { curatedJudgementModelIdsForProvider } from "../catalog/curated-models.js";
 import { loadConfig, type EasyConfig } from "../config/config.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -40,8 +40,9 @@ export type RankedSearchRuntimeContext = {
   sessionKey?: string;
   config?: EasyConfig;
   agentDir?: string;
-  /** The provider serving the calling agent's current turn. */
+  /** The provider and model serving the calling agent's current turn. */
   modelProvider?: string;
+  modelId?: string;
 };
 
 function reasonOf(error: unknown): string {
@@ -168,15 +169,16 @@ async function attachedToolNames(ctx: RankedSearchRuntimeContext): Promise<Reado
   }
 }
 
-async function workspaceFoldRoots(workspaceIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+async function workspaceRoots(workspaceIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
   const roots = new Map<string, string>();
   await Promise.all(
     workspaceIds.map(async (id) => {
       try {
         const workspace = await workspaceGet(id);
         if (workspace?.localPath) {
-          // Fold's path space, where Fold's roots already are (canon/paths.ts).
-          roots.set(id, toFoldPath(workspace.localPath));
+          // The host path: Fold's roots are mapped back to it (fromFoldPath),
+          // so identifiers and the duplicate merge share one shape.
+          roots.set(id, workspace.localPath);
         }
       } catch {
         // An unresolvable workspace only means its files are not merged.
@@ -186,31 +188,61 @@ async function workspaceFoldRoots(workspaceIds: readonly string[]): Promise<Read
   return roots;
 }
 
+/**
+ * The Model Router scope the ranker's model is resolved under. An operator's
+ * Advanced Routing rule for it ("Search ranking" in the rule editor) picks the
+ * ranker's model; declared here the way the auto-titler declares
+ * `auto-title`.
+ */
+export const SEARCH_RANKING_ROUTING_SCOPE = "search-ranking";
+
+type RouteRef = { provider: string; model: string };
+
 export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedSearchDeps {
+  const cfg = () => ctx.config ?? loadConfig();
+  // One route answers both the rule step and the fast pick: the router tries
+  // the operator's rules for this scope first and, with none matching, the
+  // need tier (which leads with agents.defaults.modelPicks).
+  const route = (): { source: string; primary?: RouteRef } => {
+    try {
+      const resolved = resolveRoute({
+        cfg: cfg(),
+        context: { agentId: ctx.agentId, scope: SEARCH_RANKING_ROUTING_SCOPE, need: "fast" },
+      });
+      return { source: resolved.source, ...(resolved.primary ? { primary: resolved.primary } : {}) };
+    } catch {
+      return { source: "none" };
+    }
+  };
   return {
-    chooseRanker: () =>
-      chooseRankerModel({
+    chooseRanker: () => {
+      let resolved: ReturnType<typeof route> | undefined;
+      const routed = () => (resolved ??= route());
+      return chooseRankerModel({
+        ruleModel: () => (routed().source === "rule" ? (routed().primary ?? null) : null),
+        isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
         judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
-        agentProviders: () => {
-          const providers = ctx.modelProvider?.trim() ? [ctx.modelProvider] : [];
-          try {
-            const fallback = resolveDefaultModelForAgent({ cfg: ctx.config ?? loadConfig(), agentId: ctx.agentId });
-            if (fallback?.provider) {
-              providers.push(fallback.provider);
-            }
-          } catch {
-            // No configured default: the serving provider is all there is.
+        fastPick: () => (routed().source === "need" ? (routed().primary ?? null) : null),
+        sessionModel: () => {
+          if (ctx.modelProvider?.trim() && ctx.modelId?.trim()) {
+            return { provider: ctx.modelProvider, model: ctx.modelId };
           }
-          return [...new Set(providers)];
+          try {
+            // A call with no turn behind it (the operator's tools invoke): the
+            // model a turn of this agent would run on.
+            return resolveDefaultModelForAgent({ cfg: cfg(), agentId: ctx.agentId }) ?? null;
+          } catch {
+            return null;
+          }
         },
-        cheapestChatModel: cheapestCuratedChatModelForProvider,
-      }),
+      });
+    },
     runRanker: (choice, brief, keyed) =>
       choice.kind === "judgement"
         ? runJudgementRanker(ctx, choice, brief, keyed)
         : runChatRanker(ctx, choice, brief, keyed),
     attachedToolNames: () => attachedToolNames(ctx),
-    workspaceFoldRoots,
+    workspaceRoots,
     log: (entry) => {
       log.info("ranked search", { ...entry, agentId: ctx.agentId });
     },

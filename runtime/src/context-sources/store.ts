@@ -11,6 +11,10 @@ export type FoldSourceConfig = {
   projectId: string;
   provider?: string;
   rootPath?: string;
+  /** A GitHub or GitLab project's origin, as Fold reports it. */
+  remoteOwner?: string;
+  remoteRepo?: string;
+  remoteBranch?: string;
   url: string;
   tokenVar: string;
 };

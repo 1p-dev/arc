@@ -152,8 +152,13 @@ export type ContextSearchParams = {
    *  matches surface. The Forge matching flow sets this; regular searches
    *  stay strict -- no match means no result. */
   relaxed?: boolean;
-  action?: "sources" | "sync" | "set_defaults" | "add_defaults" | "remove_defaults";
+  action?: "sources" | "sync" | "set_defaults" | "add_defaults" | "remove_defaults" | "read";
   sourceIds?: string[];
+  /** read: the `fold:<slug>` a ranked row names, the path inside that Fold
+   *  project, and an optional line range such as "120-160". */
+  source?: string;
+  path?: string;
+  lines?: string;
 };
 
 export type UnifiedResult = {
@@ -230,6 +235,8 @@ export type RankFacts = {
   category?: string;
   /** Triggers: the event, schedule or binding that fires it. */
   event?: string;
+  /** Fold: where the memory came from (`file`, `agent` or `git`). */
+  origin?: string;
 };
 
 export type SessionSearchLocator = {

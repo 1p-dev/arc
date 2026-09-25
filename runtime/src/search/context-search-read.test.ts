@@ -1,0 +1,222 @@
+/**
+ * `context_search({ action: "read", source, path, lines })`: opening a file
+ * that exists only inside Fold (operator decision, 2026-09-25). A ranked row
+ * for such a file is `fold:<slug> <path>:<lines>`, which maps straight onto the
+ * call. Access follows the search's own source policy and never widens it;
+ * the path stays inside the Fold project; a long read says how to go on.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const stubs = vi.hoisted(() => ({
+  allowed: new Set<string>(),
+  files: new Map<string, string>(),
+  reads: [] as Array<{ project: string; path: string }>,
+}));
+
+vi.mock("../projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../projects/store.js")>()),
+  getSessionProjectId: () => undefined,
+}));
+vi.mock("../context-sources/service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../context-sources/service.js")>()),
+  listSources: () => SOURCES,
+  getSource: (id: string) => SOURCES.find((source) => source.id === id),
+  getContextSourceResourceSnapshot: () => ({ memories: [], workspaces: [], memoryProvenanceByFoldSlug: new Map() }),
+  getClientForSource: async () => ({
+    readFile: async (project: string, path: string) => {
+      stubs.reads.push({ project, path });
+      const text = stubs.files.get(`${project}/${path}`);
+      if (text === undefined) {
+        throw new Error(`Fold file read failed (404): ${path}`);
+      }
+      return text;
+    },
+  }),
+}));
+vi.mock("./context-search-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./context-search-scope.js")>()),
+  buildContextSearchResourceScope: () => ({}),
+  resolveContextSearchSources: (
+    _agentId: string,
+    _sources: unknown,
+    _scope: unknown,
+    selection: { kind: string; sourceIds?: string[] },
+  ) => {
+    const ids = selection.kind === "explicit" ? (selection.sourceIds ?? []) : [...stubs.allowed];
+    return {
+      allowedSourceIds: ids.filter((id) => stubs.allowed.has(id)),
+      rejected: ids.filter((id) => !stubs.allowed.has(id)).map((sourceId) => ({ sourceId, reason: "not_connected" })),
+    };
+  },
+}));
+
+import { buildCandidates } from "./context-search-candidates.js";
+import {
+  parseFoldRowId,
+  parseReadLines,
+  READ_CHAR_CEILING,
+  READ_LINE_CEILING,
+  renderFoldRead,
+  safeFoldPath,
+} from "./context-search-read.js";
+import { createContextSearchTool } from "./context-search.js";
+
+function foldSource(id: string, slug: string) {
+  return {
+    id,
+    type: "fold" as const,
+    name: slug,
+    description: null,
+    config: { slug, projectId: `project-${slug}` },
+    createdAt: "2026-09-01T00:00:00.000Z",
+    updatedAt: "2026-09-01T00:00:00.000Z",
+  };
+}
+
+const SOURCES = [foldSource("fold:agency-agent", "agency-agent"), foldSource("fold:secret-team", "secret-team")];
+
+const tool = createContextSearchTool("main", "/ws/agent", "agent:main:aa:read");
+
+async function read(params: Record<string, unknown>): Promise<string> {
+  return (await tool.execute("call-1", { action: "read", ...params })) as unknown as string;
+}
+
+function numbered(n: number): string {
+  return Array.from({ length: n }, (_, index) => `line ${index + 1}`).join("\n");
+}
+
+beforeEach(() => {
+  stubs.allowed = new Set(["fold:agency-agent"]);
+  stubs.files = new Map([
+    ["project-agency-agent/planning/models/remote.md", numbered(40)],
+    ["project-agency-agent/big.md", numbered(1000)],
+  ]);
+  stubs.reads = [];
+});
+
+describe("the path stays inside the Fold project", () => {
+  it("takes a relative path and normalises it", () => {
+    expect(safeFoldPath("planning/models/remote.md")).toBe("planning/models/remote.md");
+    expect(safeFoldPath("./planning//models/remote.md")).toBe("planning/models/remote.md");
+  });
+
+  it("refuses absolute paths, parent segments and anything that leaves the project", () => {
+    for (const bad of ["/etc/passwd", "../x", "a/../../x", "planning/../../x", "..", "", "   ", "C:/x", "a\\..\\x"]) {
+      expect(safeFoldPath(bad), bad).toBeNull();
+    }
+  });
+
+  it("refuses such a path before asking Fold anything", async () => {
+    const out = await read({ source: "fold:agency-agent", path: "../../etc/passwd" });
+    expect(out).toBe(
+      "context_search: error | read takes a path inside the Fold project, relative and without `..`: ../../etc/passwd",
+    );
+    expect(stubs.reads).toEqual([]);
+  });
+});
+
+describe("access follows the search's source policy", () => {
+  it("refuses a source the agent could not search", async () => {
+    const out = await read({ source: "fold:secret-team", path: "notes.md" });
+    expect(out).toBe("context_search: error | fold:secret-team is not a source you can search from here.");
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("refuses a source that does not exist the same way", async () => {
+    expect(await read({ source: "fold:nowhere", path: "notes.md" })).toBe(
+      "context_search: error | fold:nowhere is not a source you can search from here.",
+    );
+  });
+
+  it("reads through the source's own Fold project", async () => {
+    await read({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "2-3" });
+    expect(stubs.reads).toEqual([{ project: "project-agency-agent", path: "planning/models/remote.md" }]);
+  });
+});
+
+describe("lines", () => {
+  it("parses a range or a starting line, and refuses anything else", () => {
+    expect(parseReadLines(undefined)).toEqual({ start: 1 });
+    expect(parseReadLines("120-160")).toEqual({ start: 120, end: 160 });
+    expect(parseReadLines(" 7 ")).toEqual({ start: 7 });
+    for (const bad of ["0-3", "5-2", "a-b", "-3", "3-", "1.5"]) {
+      expect(parseReadLines(bad), bad).toBeNull();
+    }
+  });
+
+  it("returns the inclusive range, numbered", async () => {
+    expect(await read({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "2-4" })).toBe(
+      ["fold:agency-agent planning/models/remote.md:2-4 (40 lines)", " 2  line 2", " 3  line 3", " 4  line 4"].join(
+        "\n",
+      ),
+    );
+  });
+
+  it("starts from the top without lines", async () => {
+    const out = await read({ source: "fold:agency-agent", path: "planning/models/remote.md" });
+    expect(out.split("\n")[0]).toBe("fold:agency-agent planning/models/remote.md:1-40 (40 lines)");
+    expect(out.split("\n")[1]).toBe(" 1  line 1");
+    expect(out.split("\n")).toHaveLength(41);
+  });
+
+  it("stops at the ceiling and says how to read on", async () => {
+    const out = await read({ source: "fold:agency-agent", path: "big.md" });
+    const lines = out.split("\n");
+    expect(lines[0]).toBe(`fold:agency-agent big.md:1-${READ_LINE_CEILING} (1000 lines)`);
+    expect(out).toContain(`\n ${READ_LINE_CEILING}  line ${READ_LINE_CEILING}\n`);
+    expect(out).not.toContain(`  line ${READ_LINE_CEILING + 1}`);
+    expect(out).toContain(`Call again with lines: "${READ_LINE_CEILING + 1}-${READ_LINE_CEILING * 2}".`);
+    expect(out).toContain("This file is truncated at");
+  });
+
+  it("holds the character ceiling too, at a whole line", () => {
+    const wide = Array.from({ length: 200 }, (_, index) => `${index + 1} ${"x".repeat(200)}`).join("\n");
+    const out = renderFoldRead({ source: "fold:a", path: "wide.md", text: wide, range: { start: 1 } });
+    const shown = out.split("\n").filter((line) => /^ *\d+ {2}/.test(line));
+    expect(shown.join("\n").length).toBeLessThanOrEqual(READ_CHAR_CEILING);
+    const last = Number(/^ *(\d+)/.exec(shown.at(-1)!)![1]);
+    expect(out.split("\n")[0]).toBe(`fold:a wide.md:1-${last} (200 lines)`);
+    expect(out).toContain(`Call again with lines: "${last + 1}-${last + READ_LINE_CEILING}".`);
+  });
+
+  it("says so when the range starts past the end", async () => {
+    expect(await read({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "50-60" })).toBe(
+      "context_search: error | fold:agency-agent planning/models/remote.md has 40 lines; lines 50-60 are past the end.",
+    );
+  });
+});
+
+describe("a missing file", () => {
+  it("names the source and the path", async () => {
+    expect(await read({ source: "fold:agency-agent", path: "planning/gone.md" })).toBe(
+      "context_search: error | fold:agency-agent has no file planning/gone.md.",
+    );
+  });
+});
+
+describe("a Fold-only row maps straight onto the call", () => {
+  it("splits into source, path and lines, and the read succeeds with them", async () => {
+    const { candidates } = buildCandidates(
+      [
+        {
+          provider: "fold:agency-agent",
+          path: "planning/models/remote.md:2-3",
+          filePath: "planning/models/remote.md",
+          snippet: "",
+          rank: { title: "Remote catalogue", description: "Hosted remotely." },
+        },
+      ],
+      { foldRoots: new Map(), workspaceRoots: new Map() },
+    );
+    const call = parseFoldRowId(candidates[0].id);
+    expect(call).toEqual({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "2-3" });
+    expect(await read(call!)).toBe(
+      ["fold:agency-agent planning/models/remote.md:2-3 (40 lines)", " 2  line 2", " 3  line 3"].join("\n"),
+    );
+  });
+
+  it("is not a row id for anything else", () => {
+    expect(parseFoldRowId("/data/workspaces/docs/a.md:1-9")).toBeNull();
+    expect(parseFoldRowId("telegram-connect")).toBeNull();
+  });
+});

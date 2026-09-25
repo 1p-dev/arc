@@ -67,7 +67,7 @@ or add a suitable subscription fallback, then simulate the result.
 | `job` | a specific job id | job id |
 | `flow` | a specific flow id | flow id |
 | `channel` | message channel | `telegram`, `whatsapp`, ... |
-| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs), `harness:<name>` (a coding harness's own model — see below) |
+| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles), `search-ranking` (the model that ranks `context_search` results; a judgement model there runs the judgement route), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs), `harness:<name>` (a coding harness's own model — see below) |
 
 Ops: `eq` (default), `in` (any of a list), `matches` (regex).
 

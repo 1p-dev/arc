@@ -684,6 +684,7 @@ export async function searchFoldSource(
         description: r.content || r.snippet || "",
         ...(r.created_at ? { createdAt: r.created_at } : {}),
         ...(sectionTitles.length > 0 ? { sectionTitles } : {}),
+        ...(r.source ? { origin: r.source } : {}),
       },
     };
   });

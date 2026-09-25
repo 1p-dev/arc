@@ -28,6 +28,7 @@
  */
 
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
+import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { isA2aOpenGranteePeerId } from "../open/types.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
@@ -45,8 +46,7 @@ export type A2aHostedTurn = { context: A2aContext | null };
  * the store as well.
  */
 export function isA2aHostedSessionKeyShape(sessionKey: string): boolean {
-  const parts = sessionKey.split(":");
-  return parts[0] === "agent" && parts[2] === "a2a" && Boolean(parts[3]);
+  return isA2aSessionKeyShape(sessionKey);
 }
 
 /**

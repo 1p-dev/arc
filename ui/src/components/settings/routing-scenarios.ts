@@ -158,6 +158,15 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     role: "passthrough",
   },
   {
+    // context_search's ranker resolves its model under routingScope
+    // "search-ranking" (runtime: SEARCH_RANKING_ROUTING_SCOPE). A rule here
+    // picks that model; a judgement model runs the judgement route.
+    id: "search-ranking",
+    label: "Search ranking",
+    description: "The model that ranks context_search results against an agent's brief (a fast or judgement model)",
+    when: [{ provider: "scope", value: "search-ranking" }],
+  },
+  {
     id: "telegram",
     label: "Telegram",
     description: "Messages arriving on the Telegram channel",
@@ -237,6 +246,7 @@ export const CHANNEL_LABELS: Record<string, string> = {
 
 export const SCOPE_LABELS: Record<string, string> = {
   "auto-title": "Chat titles",
+  "search-ranking": "Search ranking",
   test: "Provider tests",
   aa: "Web chat",
   subagent: "Subagent",

@@ -23,7 +23,7 @@ disable-model-invocation: true
 - **Team agents and Forge templates**: teammates to hand work to, and catalogue blueprints for agents that do not exist yet.
 - **Fold**: semantic vector search over standalone Fold sources connected to the current project.
 
-A ranked search reaches every source by default and ranks at most 80 candidates in all. Each source gives up to its own cap: Fold and full-text 15, skills and tools 10, flows, triggers, agents and Forge templates 5, toolsets 3. A candidate whose name contains every search word goes to the front of its source's queue, so the budget never cuts an exact match. `providers` turns a source off with `0`, or caps it lower. At most ten rows are shown; the header counts the rest.
+A ranked search reaches every source by default and ranks at most 80 candidates in all. Each source gives up to its own cap: each Fold source and full-text 15, skills and tools 10, flows, triggers, agents and Forge templates 5, toolsets 3. The 80 are shared out by kind of source, so no kind crowds out the rest: memory (every Fold source together, each first getting its top two) 24, full-text 15, tools and toolsets 12, skills 10, flows and triggers 8, agents and templates 6, and a spare 5; a kind with fewer candidates passes its places on. A candidate whose name contains every search word goes to the front of its source's queue, so the budget never cuts an exact match. `providers` turns a source off with `0`, or caps it lower. At most ten rows are shown, no more than four of one kind or four files from one folder; the header counts the rest.
 
 ## A normal call
 
@@ -76,18 +76,20 @@ context_search({
 ## Reading the ranked result
 
 ```
-context_search: 13 candidates ranked by jev-1.13.0 in 0.6 s. 7 shown, 6 dropped.
+context_search: 14 candidates ranked by jev-1.13.0 in 0.6 s. 9 shown, 5 dropped.
 Each number is the ranker's estimate that you need the item for your brief.
 Work down the list and stop when you have what you need.
 Labels are shortened; open an item for its full text.
 
 0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.
+0.93  file, via read          fold:agency-agent planning/models/remote.md:1-112  agency-agent/agency-agent@main · planning/models/remote.md:1-112: The model catalogue is hosted remotely as signed JSON.
 0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up
 0.72  chat                    chat:main/aa/<uuid>@a-3       "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"
 0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.
-0.66  file                    /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]
+0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]
 0.60  tool                    transcribe                    Turn an audio file into text.
 0.55  job                     job:job-17                    Telegram onboarding [active]
+0.52  skill                   voice-notes                   Transcribe inbound voice notes.
 
 Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)
 
@@ -99,8 +101,10 @@ Unranked full list: the same call with raw: true.
 - **Work down the list and stop when you have what you need.** A row is a pointer, never the content, and its label is a summary: open the item before quoting a number, date, URL, quote or name from it. Act on a row by its kind:
   - `skill`: load it with `skills_load`.
   - `tool`: call it. `tool, needs tools_load` is not attached yet: load it with `tools_load` first. A `toolset` is loaded the same way.
-  - `file`: read it at the path and line range given. A file from a Memory Space other than your own internal one says so in its label: `[memory space <slug>, <audience>]`. A workspace file carries its absolute path when its workspace root is known, and `ws:<workspace id> <path>` otherwise.
-  - `note`: a Fold entry with no file behind it; the label is what it holds.
+  - `file`: read it with the file tool at the path and line range given, a path on this machine. A workspace file whose workspace cannot be resolved reads `ws:<workspace id> <path>`.
+  - `file, via read`: the file exists only inside Fold (Fold's own copy of a GitHub project, say), so the file tool cannot open it. Its identifier is `fold:<slug> <path>:<lines>`: pass the three to `context_search({ action: "read", source: "fold:<slug>", path: "<path>", lines: "<lines>" })`. A repository's label starts `<owner>/<repo>@<branch>`.
+  - `memory`: a note in a Memory Space, read at its path like a file. One from a Space other than your own internal one says so in its label: `[memory space <slug>, <audience>]`.
+  - `note` or `commit`: a Fold entry with no file behind it, or a recorded code change; the label is what it holds.
   - `chat`: pass the identifier (`chat:main/aa/<uuid>@<entry>`) to `sessions_history` as its `sessionKey`; the `@` marker opens it at the matched message.
   - `job` or `task`: `job:<id>` or `task:<id>` for the job tools.
   - `flow`: `<flow name> ws:<workspace id>`, the two things `flow_describe` takes. A `trigger` reads `trigger:<name>` or `provider:<name>`, with its workspace.
@@ -110,7 +114,6 @@ Unranked full list: the same call with raw: true.
 Lines that can follow the list:
 
 - `Not searched: ...` names every source that failed, timed out, was shed at capacity, was skipped (a date range skips the catalogues; semantic sources need `query`) or was past the source limit. A source listed there did not answer; it is not an empty result.
-- `Relative paths above are inside a Fold source whose root could not be resolved (...); do not guess it.` The file rows from that source carry Fold's relative path: search again with `raw: true` to see its `Roots` block, or ask, rather than guessing the root.
 
 ### When nothing is shown
 
@@ -136,7 +139,7 @@ Reading a raw result:
 - Compare scores only within one provider. Hits below roughly 0.35 times that provider's top score are usually noise; tightly bunched scores need checking at the source.
 - Fold keeps similarly scored hits together (score banding) rather than cutting a band in half, and groups the other matching spans of the same file under its best hit. That file counts as one result against the cap. Read a span directly with the file tool rather than searching the file again.
 - Errors and timeouts from any source are shown inline; the sources that answered in time still return their hits.
-- `Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.` Relative Fold paths resolve against the `Roots (Fold file paths above are relative):` block at the end.
+- `Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.` Relative Fold paths resolve against the `Roots (Fold file paths above are relative):` block at the end. A root outside this machine's workspaces, such as `/data/repos/...` (Fold's own copy of a GitHub project), cannot be opened with the file tool: read those files with `context_search({ action: "read", source: "fold:<slug>", path, lines })`.
 
 ```
 [fold:agency-agent] 0.68 | crates/.../memory.rs:1249-1648

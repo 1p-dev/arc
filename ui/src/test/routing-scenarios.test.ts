@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   FLOWDOWN_PREVIEW_SCENARIOS,
   matchScenario,
+  predicateValueLabel,
   RULE_SCENARIOS,
 } from "@/components/settings/routing-scenarios";
 
@@ -20,6 +21,16 @@ describe("routing scenarios", () => {
     expect(scenario?.description).toContain("recommended");
     expect(scenario?.description).toContain("autonomous");
     expect(scenario && matchScenario(scenario.when)).toBe(scenario);
+  });
+
+  it("offers Search ranking, the scope context_search's ranker routes under", () => {
+    const scenario = RULE_SCENARIOS.find((candidate) => candidate.id === "search-ranking");
+    expect(scenario).toMatchObject({
+      label: "Search ranking",
+      when: [{ provider: "scope", value: "search-ranking" }],
+    });
+    expect(scenario && matchScenario(scenario.when)).toBe(scenario);
+    expect(predicateValueLabel("scope", "search-ranking")).toBe("Search ranking");
   });
 
   it("defines exact Flowdown planner, compiler, and coordinator contexts", () => {

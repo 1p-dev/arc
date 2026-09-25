@@ -28,16 +28,24 @@ describe("the context_search tool surface", () => {
     expect(tool.label).toBe("Context Search");
     // 460 until 2026-09-24, when ranking became the default
     // (planning/context-search-ranking): the description now says what a
-    // brief does and what raw: true returns.
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(496);
+    // brief does and what raw: true returns. 282 from 2026-09-25 (operator:
+    // the tool definition is paid on every turn, make it tighter): it names
+    // the sources and what the ranker does, and leaves the rest to the result.
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(282);
     // 4892 until 2026-09-16, when the skills cap (at most five, ordered by
     // relevance) went into the wording: 33 bytes more, on purpose. 5019 from
     // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
     // parameter says so. 3968 from 2026-09-24: `brief` and `raw` joined, the
     // raw-only parameters say so in a few words, and the per-provider
     // descriptions folded into one on `providers`. 4026 later the same day:
-    // `providers` names each ranked source's own cap.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4026);
+    // `providers` names each ranked source's own cap. 3138 from 2026-09-25:
+    // every parameter says each thing once and only what changes a call; the
+    // raw-only parameters lean on `raw` saying so, and query2 carries the
+    // capability-angle rule nano-loop used to repeat. 3335 later the same day:
+    // the brief asks for facts, the kind needed most first, what to leave out
+    // and no contact details (18 bytes), and the read action takes `source`,
+    // `path` and `lines` for a Fold-only row (179 bytes).
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3335);
   });
 
   it("pins the parameter names and their order", () => {
@@ -63,6 +71,9 @@ describe("the context_search tool surface", () => {
       "relaxed",
       "action",
       "sourceIds",
+      "source",
+      "path",
+      "lines",
     ]);
     // The schema carries no `required` key at all: a bare call is a valid
     // discovery search, and adding a required parameter would break every
@@ -74,7 +85,7 @@ describe("the context_search tool surface", () => {
   it("pins each parameter's own description bytes", () => {
     // Per-parameter rather than the total alone: the total can stay put while
     // two descriptions trade bytes, and each of these is guidance a model acts
-    // on. `brief` is the longest at 383 bytes because it is the one the ranker
+    // on. `brief` is the longest at 320 bytes because it is the one the ranker
     // reads: what to find, what kind of thing, what is known, exact names.
     const bytes = Object.fromEntries(
       Object.entries(tool.parameters.properties as Record<string, { description?: string }>)
@@ -84,23 +95,26 @@ describe("the context_search tool surface", () => {
         ]),
     );
     expect(bytes).toEqual({
-      brief: 383,
-      query: 106,
-      query2: 214,
-      keywords: 118,
-      after: 157,
-      before: 55,
-      sources: 192,
-      providers: 331,
-      raw: 187,
-      limit: 66,
-      timeout: 54,
-      types: 156,
-      verbose: 104,
-      detail: 71,
-      relaxed: 114,
-      action: 343,
-      sourceIds: 178,
+      brief: 320,
+      query: 131,
+      query2: 178,
+      keywords: 115,
+      after: 121,
+      before: 43,
+      sources: 106,
+      providers: 90,
+      raw: 194,
+      limit: 43,
+      timeout: 32,
+      types: 124,
+      verbose: 72,
+      detail: 47,
+      relaxed: 63,
+      action: 201,
+      sourceIds: 91,
+      source: 18,
+      path: 15,
+      lines: 16,
     });
   });
 
@@ -127,16 +141,19 @@ describe("the context_search tool surface", () => {
     }
   });
 
-  it("pins the five management actions", () => {
-    // These are the source-management sub-commands, not searches. The set is
-    // closed: `sources` reads, `sync` refreshes, and the three defaults verbs
-    // write, each already covered for behaviour by the source-policy suite.
+  it("pins the six actions", () => {
+    // These are not searches. The set is closed: `sources` reads, `sync`
+    // refreshes, and the three defaults verbs write, each already covered for
+    // behaviour by the source-policy suite; `read` opens a Fold-only file
+    // (context-search-read.test.ts).
     expect((tool.parameters.properties.action as { enum: string[] }).enum).toEqual([
       "sources",
       "sync",
       "set_defaults",
       "add_defaults",
       "remove_defaults",
+      // 2026-09-25: read opens a file that exists only inside Fold.
+      "read",
     ]);
   });
 

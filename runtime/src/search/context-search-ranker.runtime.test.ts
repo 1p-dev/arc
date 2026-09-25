@@ -9,9 +9,7 @@ const doubles = vi.hoisted(() => ({
   judge: vi.fn(),
   resolveJudgementTarget: vi.fn(),
   completeSimpleText: vi.fn(),
-  cheapest: vi.fn(),
   workspaceGet: vi.fn(),
-  resolveDefaultModelForAgent: vi.fn(),
 }));
 
 vi.mock("../judge/service.js", () => ({
@@ -19,14 +17,6 @@ vi.mock("../judge/service.js", () => ({
   resolveJudgementTarget: doubles.resolveJudgementTarget,
 }));
 vi.mock("../agents/simple-completion.js", () => ({ completeSimpleText: doubles.completeSimpleText }));
-vi.mock("../catalog/curated-models.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../catalog/curated-models.js")>()),
-  cheapestCuratedChatModelForProvider: doubles.cheapest,
-}));
-vi.mock("../agents/model-selection.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../agents/model-selection.js")>()),
-  resolveDefaultModelForAgent: doubles.resolveDefaultModelForAgent,
-}));
 vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
   workspaceGet: doubles.workspaceGet,
@@ -57,55 +47,6 @@ beforeEach(() => {
   for (const double of Object.values(doubles)) {
     double.mockReset();
   }
-});
-
-describe("which model ranks", () => {
-  it("is the connected judgement model", () => {
-    doubles.resolveJudgementTarget.mockReturnValue({ provider: "typesafe", model: "jev-1.13.0" });
-    expect(createRankedSearchDeps(ctx).chooseRanker()).toEqual({
-      kind: "judgement",
-      provider: "typesafe",
-      model: "jev-1.13.0",
-    });
-    expect(doubles.resolveJudgementTarget).toHaveBeenCalledWith({ cfg: CONFIG, agentDir: "/agents/main" });
-  });
-
-  it("falls back to the default provider's cheapest curated chat model, never the agent's own default model", () => {
-    doubles.resolveJudgementTarget.mockReturnValue(null);
-    doubles.resolveDefaultModelForAgent.mockReturnValue({ provider: "openai", model: "gpt-flagship" });
-    doubles.cheapest.mockImplementation((provider: string) => (provider === "openai" ? "gpt-cheap" : undefined));
-    const withoutServing = { agentId: "main", config: CONFIG, agentDir: "/agents/main" };
-    expect(createRankedSearchDeps(withoutServing).chooseRanker()).toEqual({
-      kind: "chat",
-      provider: "openai",
-      model: "gpt-cheap",
-    });
-    // The serving provider has no curated chat model: still the default
-    // provider's cheapest, not its default model.
-    expect(createRankedSearchDeps({ ...withoutServing, modelProvider: "uncatalogued" }).chooseRanker()).toEqual({
-      kind: "chat",
-      provider: "openai",
-      model: "gpt-cheap",
-    });
-    expect(doubles.cheapest.mock.calls.map(([provider]) => provider)).toEqual(["openai", "uncatalogued", "openai"]);
-  });
-
-  it("is no ranker at all when the default provider has no curated chat model either", () => {
-    doubles.resolveJudgementTarget.mockReturnValue(null);
-    doubles.resolveDefaultModelForAgent.mockReturnValue({ provider: "openai", model: "gpt-flagship" });
-    doubles.cheapest.mockReturnValue(undefined);
-    expect(createRankedSearchDeps({ agentId: "main", config: CONFIG }).chooseRanker()).toBeNull();
-  });
-
-  it("is otherwise the cheapest curated chat model of the serving provider", () => {
-    doubles.resolveJudgementTarget.mockReturnValue(null);
-    doubles.cheapest.mockImplementation((provider: string) => (provider === "anthropic" ? "claude-cheap" : undefined));
-    expect(createRankedSearchDeps(ctx).chooseRanker()).toEqual({
-      kind: "chat",
-      provider: "anthropic",
-      model: "claude-cheap",
-    });
-  });
 });
 
 describe("the judgement ranker", () => {
@@ -155,7 +96,7 @@ describe("the judgement ranker", () => {
 describe("the chat ranker", () => {
   const choice = { kind: "chat" as const, provider: "anthropic", model: "claude-cheap" };
 
-  it("sends the ranking prompt to the chosen model with a six-second deadline and reads its JSON", async () => {
+  it("sends the ranking prompt to the chosen model with a ten-second deadline and reads its JSON", async () => {
     doubles.completeSimpleText.mockImplementation(
       async (params: { onUsage?: (u: { input: number; output: number }) => void }) => {
         params.onUsage?.({ input: 1200, output: 20 });
@@ -177,7 +118,7 @@ describe("the chat ranker", () => {
       agentDir: "/agents/main",
       modelRef: { provider: "anthropic", model: "claude-cheap" },
       maxTokens: 2000,
-      timeoutMs: 6000,
+      timeoutMs: 10000,
       throwOnProviderError: true,
     });
     expect(params.message).toContain("<brief>\nthe brief\n</brief>");
@@ -215,7 +156,7 @@ describe("the rest of the turn", () => {
     doubles.workspaceGet.mockImplementation(async (id: string) =>
       id === "ws-1" ? { id, localPath: "/srv/workspaces/docs" } : null,
     );
-    expect(await createRankedSearchDeps(ctx).workspaceFoldRoots(["ws-1", "ws-gone"])).toEqual(
+    expect(await createRankedSearchDeps(ctx).workspaceRoots(["ws-1", "ws-gone"])).toEqual(
       new Map([["ws-1", "/srv/workspaces/docs"]]),
     );
   });

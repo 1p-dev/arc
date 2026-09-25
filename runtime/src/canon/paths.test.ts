@@ -28,6 +28,7 @@ import {
   resolveEasyStateDir,
   resolveEasyWorkspaceBase,
   resolveEasyWorkspacesDir,
+  fromFoldPath,
   toFoldPath,
   WORKSPACES_DIRNAME,
 } from "./paths.js";
@@ -229,6 +230,28 @@ describe("canon paths: the Fold translation", () => {
     expect(toFoldPath(`${base}/bay`, env)).toBe("/data/workspaces/bay");
     expect(toFoldPath(`${base}/bay/notes`, env)).toBe("/data/workspaces/bay/notes");
     expect(toFoldPath(base, env)).toBe("/data/workspaces");
+  });
+
+  it("the inverse maps a Fold path under the prefix back to the local workspace, and round-trips", () => {
+    const env = envWithBase({ FOLD_WORKSPACE_PREFIX: "/data/workspaces" });
+    expect(fromFoldPath("/data/workspaces/bay/notes", env)).toBe(`${base}/bay/notes`);
+    expect(fromFoldPath("/data/workspaces", env)).toBe(base);
+    for (const local of [`${base}/bay`, `${base}/bay/notes/a.md`, base]) {
+      expect(fromFoldPath(toFoldPath(local, env), env), local).toBe(local);
+    }
+  });
+
+  it("the inverse knows no local copy of a Fold path outside the prefix", () => {
+    const env = envWithBase({ FOLD_WORKSPACE_PREFIX: "/data/workspaces" });
+    expect(fromFoldPath("/data/repos/agency-agent", env)).toBeUndefined();
+    expect(fromFoldPath("/data/workspacesX/bay", env)).toBeUndefined();
+    expect(fromFoldPath("/data/workspaces/../repos", env)).toBeUndefined();
+  });
+
+  it("without a prefix the inverse keeps a path under the workspace base and knows none outside it", () => {
+    expect(fromFoldPath(`${base}/bay`, envWithBase())).toBe(`${base}/bay`);
+    expect(fromFoldPath(toFoldPath(`${base}/bay`, envWithBase()), envWithBase())).toBe(`${base}/bay`);
+    expect(fromFoldPath("/data/repos/agency-agent", envWithBase())).toBeUndefined();
   });
 
   it("a path outside the base is returned verbatim even with a prefix", () => {
