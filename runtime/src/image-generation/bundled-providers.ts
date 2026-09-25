@@ -23,6 +23,8 @@ import { buildOpenAICodexImageGenerationProvider } from "../../extensions/openai
 import { buildOpenAIImageGenerationProvider } from "../../extensions/openai/image-generation-provider.js";
 import { buildOpenRouterImageGenerationProvider } from "../../extensions/openrouter/image-generation-provider.js";
 import { buildXaiImageGenerationProvider } from "../../extensions/xai/image-generation-provider.js";
+import { isTestHarnessProviderEnabled } from "../agents/test-harness/catalog.js";
+import { buildTestHarnessImageGenerationProvider } from "../agents/test-harness/image-generation.js";
 import type { ImageGenerationProviderPlugin } from "../plugins/types.js";
 
 export const BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS = [
@@ -39,3 +41,12 @@ export const BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS = [
   buildOpenRouterImageGenerationProvider,
   buildXaiImageGenerationProvider,
 ] as const satisfies readonly (() => ImageGenerationProviderPlugin)[];
+
+/**
+ * Adapters that exist only while their gate is on, read at call time: the test
+ * harness's avatar model, `easy-test-harness/avatar-image`, while
+ * EASY_TEST_HARNESS_PROVIDER=1 (the gate its chat models share).
+ */
+export function gatedImageGenerationProviders(): ImageGenerationProviderPlugin[] {
+  return isTestHarnessProviderEnabled() ? [buildTestHarnessImageGenerationProvider()] : [];
+}

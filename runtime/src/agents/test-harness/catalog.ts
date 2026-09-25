@@ -1,3 +1,5 @@
+import type { ModelCatalogEntry } from "../model-catalog.js";
+
 export const TEST_HARNESS_PROVIDER_ID = "easy-test-harness";
 export const TEST_HARNESS_API_KEY = "easy-test-harness-local"; // secret-scan-ok: inert loopback fixture
 export const TEST_HARNESS_DEFAULT_PORT = 19791;
@@ -76,6 +78,56 @@ export const TEST_HARNESS_MODELS: readonly TestHarnessModel[] = TEST_HARNESS_API
     },
   ];
 });
+
+/**
+ * The harness's image generation model. It returns avatars from the runtime's
+ * avatar pool as test images (see image-generation.ts); it is not a chat model
+ * and is not on the chat registry.
+ */
+export const TEST_HARNESS_IMAGE_MODEL_ID = "avatar-image";
+
+/**
+ * What the harness's models declare, for the model list (`models.list`),
+ * when the harness is enabled. The harness is not in the curated catalogue, so
+ * without this its models declare nothing, and a list that shows an
+ * undeclared provider's models wholesale (the Image Models page's "imported"
+ * rows) showed every harness chat model as a possible image generator.
+ *
+ * - The chat models declare only that they make no images. Nothing else, so
+ *   routing, badges and tool support read them exactly as before.
+ * - The avatar model declares what a catalogue image-generation row declares:
+ *   it makes images and does nothing else, so chat pickers leave it out and
+ *   the router never leads with it.
+ */
+export function testHarnessCatalogEntries(env: NodeJS.ProcessEnv = process.env): ModelCatalogEntry[] {
+  if (!isTestHarnessProviderEnabled(env)) {
+    return [];
+  }
+  return [
+    ...TEST_HARNESS_MODELS.map(
+      (model): ModelCatalogEntry => ({
+        id: model.id,
+        name: model.name,
+        provider: TEST_HARNESS_PROVIDER_ID,
+        capabilities: { image: "unsupported" },
+      }),
+    ),
+    {
+      id: TEST_HARNESS_IMAGE_MODEL_ID,
+      name: "Test Harness avatar image",
+      provider: TEST_HARNESS_PROVIDER_ID,
+      input: ["text"],
+      capabilities: {
+        agentic: "limited",
+        vision: "unsupported",
+        image: "native",
+        chat: "unsupported",
+        "tool-use": "unsupported",
+      },
+      tagline: "Test images: a random avatar from the runtime's avatar pool, at no cost.",
+    },
+  ];
+}
 
 export function isTestHarnessProviderEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return (env.EASY_TEST_HARNESS_PROVIDER ?? "").trim() === "1";

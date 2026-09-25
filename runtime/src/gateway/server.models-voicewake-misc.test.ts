@@ -3,6 +3,11 @@ import { createServer } from "node:net";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { WebSocket } from "ws";
+import {
+  TEST_HARNESS_IMAGE_MODEL_ID,
+  TEST_HARNESS_MODELS,
+  TEST_HARNESS_PROVIDER_ID,
+} from "../agents/test-harness/catalog.js";
 import { getChannelPlugin } from "../channels/plugins/index.js";
 import type { ChannelOutboundAdapter } from "../channels/plugins/types.js";
 import { clearConfigCache } from "../config/config.js";
@@ -92,7 +97,23 @@ type ModelCatalogRpcEntry = {
   contextWindow?: number;
   configuredEffort?: string;
   connected?: boolean;
+  capabilities?: Record<string, string>;
 };
+
+/**
+ * The rows the Admin Image Models page lists under Image generation, by the
+ * rule ImagesSection applies to models.list: a row that generates images, or
+ * any row of a connected provider none of whose models declares a capability
+ * (shown as "imported").
+ */
+function imageGenerationListRefs(models: ModelCatalogRpcEntry[]): string[] {
+  const declaring = new Set(
+    models.filter((m) => m.capabilities && Object.keys(m.capabilities).length > 0).map((m) => m.provider),
+  );
+  return models
+    .filter((m) => m.capabilities?.image === "native" || (!declaring.has(m.provider) && m.connected === true))
+    .map((m) => `${m.provider}/${m.id}`);
+}
 
 type PiCatalogFixtureEntry = {
   id: string;
@@ -302,6 +323,57 @@ describe("gateway server models + voicewake", () => {
             connected: true,
           }),
         ]),
+      );
+    });
+  });
+
+  test("the enabled harness declares what its models do: only its avatar model is on the Image generation list", async () => {
+    await withEnvAsync({ EASY_TEST_HARNESS_PROVIDER: "1" }, async () => {
+      piSdkMock.enabled = true;
+      // The chat registry's harness rows, as registerTestHarnessProvider puts them there.
+      piSdkMock.models = [
+        ...buildPiCatalogFixture(),
+        ...TEST_HARNESS_MODELS.map((model) => ({
+          id: model.id,
+          name: model.name,
+          provider: TEST_HARNESS_PROVIDER_ID,
+          contextWindow: model.contextWindow,
+        })),
+      ];
+
+      const models = (await listModels()).payload?.models ?? [];
+      const harness = models.filter((m) => m.provider === TEST_HARNESS_PROVIDER_ID);
+
+      // Every chat row is still listed, connected, and declares only that it makes no images.
+      expect(
+        harness
+          .filter((m) => m.id !== TEST_HARNESS_IMAGE_MODEL_ID)
+          .map((m) => m.id)
+          .toSorted(),
+      ).toEqual(TEST_HARNESS_MODELS.map((model) => model.id).toSorted());
+      for (const row of harness.filter((m) => m.id !== TEST_HARNESS_IMAGE_MODEL_ID)) {
+        expect(row).toMatchObject({ connected: true, capabilities: { image: "unsupported" } });
+      }
+      // The avatar model is listed as an image generator that does nothing else.
+      expect(harness.find((m) => m.id === TEST_HARNESS_IMAGE_MODEL_ID)).toMatchObject({
+        name: "Test Harness avatar image",
+        connected: true,
+        capabilities: { image: "native", chat: "unsupported", agentic: "limited" },
+      });
+      expect(imageGenerationListRefs(models).filter((ref) => ref.startsWith(`${TEST_HARNESS_PROVIDER_ID}/`))).toEqual([
+        `${TEST_HARNESS_PROVIDER_ID}/${TEST_HARNESS_IMAGE_MODEL_ID}`,
+      ]);
+    });
+  });
+
+  test("with the harness off, models.list has nothing from it", async () => {
+    await withEnvAsync({ EASY_TEST_HARNESS_PROVIDER: undefined }, async () => {
+      seedPiCatalog();
+      const models = (await listModels()).payload?.models ?? [];
+      expect(models.length).toBeGreaterThan(0);
+      expect(models.filter((m) => m.provider === TEST_HARNESS_PROVIDER_ID)).toEqual([]);
+      expect(imageGenerationListRefs(models).filter((ref) => ref.startsWith(`${TEST_HARNESS_PROVIDER_ID}/`))).toEqual(
+        [],
       );
     });
   });

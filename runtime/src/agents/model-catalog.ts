@@ -5,6 +5,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolveEasyCodingAgentDir } from "./agent-paths.js";
 import { ensureEasyModelsJson } from "./models-config.js";
+import { testHarnessCatalogEntries } from "./test-harness/catalog.js";
 import { hasAuthForProvider } from "./tools/model-config.helpers.js";
 
 const log = createSubsystemLogger("model-catalog");
@@ -433,6 +434,13 @@ export async function loadModelCatalog(params?: {
             tokenizerFamily: projected.tokenizerFamily,
           });
         }
+      }
+      // The test harness is not curated, so what its models do is declared by
+      // the harness itself, and only while EASY_TEST_HARNESS_PROVIDER=1: its
+      // chat rows make no images, and its avatar image model (not on the chat
+      // registry) is emitted below like any other image-generation row.
+      for (const entry of testHarnessCatalogEntries()) {
+        metaByKey.set(`${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`, entry);
       }
       for (const entry of readConfiguredOptInProviderModels(cfg)) {
         const key = `${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`;
