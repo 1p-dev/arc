@@ -101,6 +101,37 @@ describe("the ranker's model", () => {
     expect(choose()).toEqual({ kind: "chat", provider: API, model: "l7-flagship" });
   });
 
+  it("ignores a general rule that happens to match the ranker's run, and ranks with the judgement model (#841)", () => {
+    connect(API, PLAN);
+    judgement.target = { provider: "typesafe", model: "jev-1.13.0" };
+    writeRoutingTable({
+      rules: [{ id: "agent-main", when: [{ provider: "agent", value: "main" }], use: { models: [FLAGSHIP.ref] } }],
+    });
+    flushRouterCaches();
+    prime();
+    expect(choose()).toEqual({ kind: "judgement", provider: "typesafe", model: "jev-1.13.0" });
+  });
+
+  it("takes a rule only when its conditions name the search-ranking scope, alone or among others", () => {
+    connect(API, PLAN);
+    judgement.target = { provider: "typesafe", model: "jev-1.13.0" };
+    writeRoutingTable({
+      rules: [
+        {
+          id: "ranker-for-main",
+          when: [
+            { provider: "agent", value: "main" },
+            { provider: "scope", op: "in", value: ["auto-title", SEARCH_RANKING_ROUTING_SCOPE] },
+          ],
+          use: { models: [FLAGSHIP.ref] },
+        },
+      ],
+    });
+    flushRouterCaches();
+    prime();
+    expect(choose()).toEqual({ kind: "chat", provider: API, model: "l7-flagship" });
+  });
+
   it("runs the judgement route when the rule names a judgement model", () => {
     connect(API, PLAN, JUDGE.provider);
     rule([JUDGE.ref]);
@@ -113,15 +144,40 @@ describe("the ranker's model", () => {
     expect(choose()).toEqual({ kind: "judgement", provider: "typesafe", model: "jev-1.13.0" });
   });
 
-  it("is the router's fast pick with neither", () => {
+  it("is the fast pick for the provider the turn runs on, not the fastest anywhere (#841)", () => {
     connect(API, PLAN);
-    expect(choose()).toEqual({ kind: "chat", provider: PLAN, model: "plan-quick" });
+    // Across both providers the need tier leads with the plan's quick row;
+    // the ranker stays on the turn's own provider.
+    expect(choose({} as EasyConfig, { modelProvider: API, modelId: "l7-flagship" })).toEqual({
+      kind: "chat",
+      provider: API,
+      model: "l7-mini",
+    });
   });
 
-  it("honours the operator's fast pick", () => {
+  it("takes the provider of the agent's default model when no turn names one", () => {
     connect(API, PLAN);
-    const cfg = { agents: { defaults: { modelPicks: { fast: `${API}/l7-mini` } } } } as unknown as EasyConfig;
-    expect(choose(cfg)).toEqual({ kind: "chat", provider: API, model: "l7-mini" });
+    expect(choose()).toEqual({ kind: "chat", provider: API, model: "l7-mini" });
+  });
+
+  it("honours the operator's fast pick on the turn's own provider, and no other", () => {
+    connect(API, PLAN);
+    const turn = { modelProvider: API, modelId: "l7-flagship" };
+    const own = { agents: { defaults: { modelPicks: { fast: `${API}/l7-small` } } } } as unknown as EasyConfig;
+    expect(choose(own, turn)).toEqual({ kind: "chat", provider: API, model: "l7-small" });
+    const elsewhere = {
+      agents: { defaults: { modelPicks: { fast: `${PLAN}/plan-strong` } } },
+    } as unknown as EasyConfig;
+    expect(choose(elsewhere, turn)).toEqual({ kind: "chat", provider: API, model: "l7-mini" });
+  });
+
+  it("falls to the turn's own model when its provider has no fast pick", () => {
+    connect(API, PLAN);
+    expect(choose({} as EasyConfig, { modelProvider: "easy-fixture-uncatalogued", modelId: "their-model" })).toEqual({
+      kind: "chat",
+      provider: "easy-fixture-uncatalogued",
+      model: "their-model",
+    });
   });
 
   it("is the model the turn runs on when nothing else answers", () => {

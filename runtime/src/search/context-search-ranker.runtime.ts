@@ -8,14 +8,18 @@
  * context-search.ts (runtime/AGENTS.md, lazy loading).
  */
 
+import { needChainEntries } from "../agents/model-picks.js";
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
 import { resolveRoute } from "../agents/routing/router.js";
+import { readRoutingTable } from "../agents/routing/store.js";
 import { completeSimpleText } from "../agents/simple-completion.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
+import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import { curatedJudgementModelIdsForProvider } from "../catalog/curated-models.js";
 import { loadConfig, type EasyConfig } from "../config/config.js";
+import type { RoutingPredicate } from "../config/types.model-routing.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { workspaceGet } from "../workspaces/manager.js";
@@ -198,45 +202,80 @@ export const SEARCH_RANKING_ROUTING_SCOPE = "search-ranking";
 
 type RouteRef = { provider: string; model: string };
 
+/**
+ * Whether a rule's conditions name the ranker's scope themselves: a `scope`
+ * condition equal to it, or listing it. A rule that only happens to match the
+ * ranker's run (every run of one agent, say) is that agent's chat model, not
+ * a ranker choice (#841: an agent's general rule sent its searches to its
+ * flagship, which ranked in 7.4 s and showed nothing).
+ */
+export function ruleTargetsScope(when: readonly RoutingPredicate[] | undefined, scope: string): boolean {
+  return (when ?? []).some(
+    (predicate) =>
+      predicate.provider === "scope" &&
+      (Array.isArray(predicate.value)
+        ? (predicate.op ?? "in") !== "matches" && predicate.value.includes(scope)
+        : (predicate.op ?? "eq") === "eq" && predicate.value === scope),
+  );
+}
+
 export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedSearchDeps {
   const cfg = () => ctx.config ?? loadConfig();
-  // One route answers both the rule step and the fast pick: the router tries
-  // the operator's rules for this scope first and, with none matching, the
-  // need tier (which leads with agents.defaults.modelPicks).
-  const route = (): { source: string; primary?: RouteRef } => {
+  /** The model the calling turn runs on; with no turn behind the call (the
+   *  operator's tools invoke), the model a turn of this agent would run on. */
+  const turnModel = (): RouteRef | null => {
+    if (ctx.modelProvider?.trim() && ctx.modelId?.trim()) {
+      return { provider: ctx.modelProvider.trim(), model: ctx.modelId.trim() };
+    }
     try {
-      const resolved = resolveRoute({
-        cfg: cfg(),
-        context: { agentId: ctx.agentId, scope: SEARCH_RANKING_ROUTING_SCOPE, need: "fast" },
-      });
-      return { source: resolved.source, ...(resolved.primary ? { primary: resolved.primary } : {}) };
+      return resolveDefaultModelForAgent({ cfg: cfg(), agentId: ctx.agentId }) ?? null;
     } catch {
-      return { source: "none" };
+      return null;
     }
   };
   return {
-    chooseRanker: () => {
-      let resolved: ReturnType<typeof route> | undefined;
-      const routed = () => (resolved ??= route());
-      return chooseRankerModel({
-        ruleModel: () => (routed().source === "rule" ? (routed().primary ?? null) : null),
-        isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
-        judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
-        fastPick: () => (routed().source === "need" ? (routed().primary ?? null) : null),
-        sessionModel: () => {
-          if (ctx.modelProvider?.trim() && ctx.modelId?.trim()) {
-            return { provider: ctx.modelProvider, model: ctx.modelId };
-          }
+    chooseRanker: () =>
+      chooseRankerModel({
+        ruleModel: () => {
           try {
-            // A call with no turn behind it (the operator's tools invoke): the
-            // model a turn of this agent would run on.
-            return resolveDefaultModelForAgent({ cfg: cfg(), agentId: ctx.agentId }) ?? null;
+            const route = resolveRoute({
+              cfg: cfg(),
+              context: { agentId: ctx.agentId, scope: SEARCH_RANKING_ROUTING_SCOPE },
+            });
+            if (route.source !== "rule" || !route.primary || !route.matchedRuleId) {
+              return null;
+            }
+            const rule = readRoutingTable().rules?.find((candidate) => candidate.id === route.matchedRuleId);
+            return rule && ruleTargetsScope(rule.when, SEARCH_RANKING_ROUTING_SCOPE) ? route.primary : null;
           } catch {
             return null;
           }
         },
-      });
-    },
+        isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
+        judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
+        // The need tier's fast pick for the turn's own provider (operator
+        // ruling): `needChainEntries` asked about that one provider, where the
+        // operator's modelPicks entry counts only when it names that provider.
+        fastPick: () => {
+          const provider = turnModel()?.provider;
+          if (!provider) {
+            return null;
+          }
+          try {
+            for (const entry of needChainEntries({ cfg: cfg(), need: "fast", orderedProviders: [provider] })) {
+              const { ref } = splitTrailingThinkingLevel(entry);
+              const slash = ref.indexOf("/");
+              if (slash > 0 && ref.slice(0, slash) === provider) {
+                return { provider, model: ref.slice(slash + 1) };
+              }
+            }
+          } catch {
+            // No pick: the turn's own model below.
+          }
+          return null;
+        },
+        sessionModel: turnModel,
+      }),
     runRanker: (choice, brief, keyed) =>
       choice.kind === "judgement"
         ? runJudgementRanker(ctx, choice, brief, keyed)
