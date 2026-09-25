@@ -114,10 +114,13 @@ describe("Vercel AI Gateway's models come from the curated catalogue", () => {
   it("registers each row at its wire API's URL: Messages at the root, Chat Completions under /v1", () => {
     const known = getKnownProvider(VERCEL_AI_GATEWAY_PROVIDER_ID);
     expect(known?.baseUrlByApi).toEqual({ "openai-completions": `${VERCEL_AI_GATEWAY_BASE_URL}/v1` });
+    // The entry names its wire API: only one the catalogue decides leaves it out.
+    const api =
+      known?.api ?? expect.unreachable(`${VERCEL_AI_GATEWAY_PROVIDER_ID}'s KNOWN_PROVIDERS entry names no api`);
     const registry = capturingRegistry();
 
     registerCuratedProviders(registry as never, {
-      gatedProviders: [{ id: known!.id, baseUrl: known!.baseUrl, api: known!.api, baseUrlByApi: known!.baseUrlByApi }],
+      gatedProviders: [{ id: known!.id, baseUrl: known!.baseUrl, api, baseUrlByApi: known!.baseUrlByApi }],
     });
 
     const registered = registry.calls.find((entry) => entry.id === VERCEL_AI_GATEWAY_PROVIDER_ID)?.config;

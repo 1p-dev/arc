@@ -9,8 +9,8 @@ import { registerCuratedProviders } from "./register-curated-providers.js";
 // served on where an instance's config names none (#867). xAI serves the same
 // models on Chat Completions and Responses, and which one is the default is a
 // catalogue fact: the xAI extension and the curated registry read it, and the
-// static KNOWN_PROVIDERS table, which cannot read the catalogue at import, is
-// pinned to it here.
+// static KNOWN_PROVIDERS table, which cannot read the catalogue at import,
+// names none, so a connection made from it stores none either.
 
 describe("curatedProviderApi", () => {
   it("is the provider's recommended row's api", () => {
@@ -36,7 +36,8 @@ describe("curatedProviderApi", () => {
     expect((configs.get("xai") as { api?: string } | undefined)?.api).toBe(curatedProviderApi("xai"));
   });
 
-  it("is what the static KNOWN_PROVIDERS table says for xAI", () => {
-    expect(KNOWN_PROVIDERS.xai?.api).toBe(curatedProviderApi("xai"));
+  it("is not copied into the static KNOWN_PROVIDERS table, so connecting xAI pins no API", () => {
+    expect(KNOWN_PROVIDERS.xai).toBeDefined();
+    expect(KNOWN_PROVIDERS.xai).not.toHaveProperty("api");
   });
 });

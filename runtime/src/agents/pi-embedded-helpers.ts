@@ -63,6 +63,7 @@ export { pickFallbackThinkingLevel } from "./pi-embedded-helpers/thinking.js";
 export { didAgentRunAnswerSuccessfully } from "./pi-embedded-helpers/result.js";
 
 export {
+  mergeConsecutiveUserMessages,
   mergeConsecutiveUserTurns,
   sanitizeAnthropicErrorToolResults,
   validateAnthropicTurns,

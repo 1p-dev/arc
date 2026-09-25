@@ -1,16 +1,18 @@
 // xAI (Grok). Current xAI chat models verified against the live /v1/models API. The EU account serves 4.3 and the
 // dated 4.20 reasoning/non-reasoning variants, but still does not serve 4.5. The 4.20 multi-agent beta is
-// intentionally absent: it requires the Responses API while this provider dispatches through the OpenAI-compatible
-// Chat Completions adapter.
+// intentionally absent: it serves only the Responses API, so an account xAI refuses on Responses, which the run moves
+// to Chat Completions (xai-responses-fallback.ts), could not use it.
 //
 // Prices are the published base rates. xAI charges 2x for all token types when a request exceeds 200k input tokens;
 // the flat cost schema cannot represent that request-level tier.
 //
-// Dispatch flows through the bundled xai provider extension (runtime/extensions/xai -- OAuth subscription auth,
-// openai-completions adapter at https://api.x.ai/v1). These rows ALSO register into the per-run registry
-// (register-curated-providers.ts, gated on a xai credential) so the SAME registry drives both display and
-// registry.find dispatch -- no augment hook, no exception. `api` + `cost` are what make a row registerable; the
-// values mirror the extension's connection (openai-completions).
+// Dispatch flows through the bundled xai provider extension (runtime/extensions/xai -- OAuth subscription auth, at
+// https://api.x.ai/v1). These rows ALSO register into the per-run registry (register-curated-providers.ts, gated on a
+// xai credential) so the SAME registry drives both display and registry.find dispatch -- no augment hook, no
+// exception. `api` + `cost` are what make a row registerable. The recommended row's `api` is xAI's API everywhere
+// (curatedProviderApi): the extension, the registry and a new connection all read it, and an instance's configured
+// `models.providers.xai.api` still wins. It is openai-responses, where the agent's prompt_cache_key reaches xAI, with
+// the refused-account fallback to Chat Completions (#867, operator ruling 2026-09-25).
 {
   "provider": "xai",
   // The provider's own pages, read 2026-09-24 (research/l9-links.md). x.ai, console.x.ai and status.x.ai refuse
@@ -52,7 +54,7 @@
       // xAI's web_search tool documentation sends grok-4.7 in every example
       // (https://docs.x.ai/developers/tools/web-search, read 2026-09-24).
       "defaultFor": ["web-search"],
-      "api": "openai-completions",
+      "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 500000,
@@ -80,7 +82,7 @@
     {
       "id": "grok-4.20-0309-reasoning",
       "name": "Grok 4.20 Reasoning",
-      "api": "openai-completions",
+      "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1000000,
@@ -107,7 +109,7 @@
     {
       "id": "grok-4.20-0309-non-reasoning",
       "name": "Grok 4.20 Non-Reasoning",
-      "api": "openai-completions",
+      "api": "openai-responses",
       "reasoning": false,
       "input": ["text", "image"],
       "contextWindow": 1000000,
@@ -131,7 +133,7 @@
     {
       "id": "grok-build-0.1",
       "name": "Grok Build 0.1",
-      "api": "openai-completions",
+      "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 256000,

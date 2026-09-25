@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { buildTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
 import {
+  mergeConsecutiveUserMessages,
   mergeConsecutiveUserTurns,
   sanitizeAnthropicErrorToolResults,
   validateAnthropicTurns,
@@ -397,6 +398,41 @@ describe("mergeConsecutiveUserTurns", () => {
 // without a trace (agency-agent#695). String content is the ordinary case:
 // buildSystemEntryMessage stores every typed system entry's text as a string,
 // and so does a stored user turn.
+describe("mergeConsecutiveUserMessages", () => {
+  it("merges a run of user messages as validateAnthropicTurns does", () => {
+    const messages = asMessages([
+      { role: "user", content: "time entry" },
+      { role: "user", content: "opening" },
+      { role: "assistant", content: [{ type: "text", text: "reply" }] },
+    ]);
+    const merged = mergeConsecutiveUserMessages(messages);
+    expect(merged).toEqual(validateAnthropicTurns(messages));
+    expect(merged).toHaveLength(2);
+  });
+
+  it("keeps a message it is told to keep apart, on either side of the run", () => {
+    const messages = asMessages([
+      { role: "user", content: "time entry" },
+      { role: "user", content: "opening" },
+      { role: "user", content: "ephemeral tail" },
+    ]);
+    const merged = mergeConsecutiveUserMessages(messages, {
+      keepApart: (message) => (message as { content?: unknown }).content === "ephemeral tail",
+    });
+    expect(merged).toHaveLength(2);
+    expect((merged[1] as { content?: unknown }).content).toBe("ephemeral tail");
+  });
+
+  it("returns its input when nothing merges", () => {
+    const messages = asMessages([
+      { role: "user", content: "opening" },
+      { role: "assistant", content: [{ type: "text", text: "reply" }] },
+      { role: "user", content: "follow-up" },
+    ]);
+    expect(mergeConsecutiveUserMessages(messages)).toBe(messages);
+  });
+});
+
 describe("consecutive-turn merges keep string content", () => {
   it("keeps both texts when a string user message precedes a block one", () => {
     const msgs = asMessages([

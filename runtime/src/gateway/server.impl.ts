@@ -76,6 +76,7 @@ import { startFoldUnindexedSweep } from "../knowledge/fold-unindexed-sweep.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
+import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-setup-default-api.js";
 import { prepareEasyMigrations, runEasyMigrations } from "../migrations/index.js";
 import { createPermissionRequestHost } from "../permission-requests/host.js";
 import { configurePermissionRequests } from "../permission-requests/registry.js";
@@ -555,6 +556,17 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     log.warn(`gateway: agent-files migration failed: ${String(err)}`);
   }
   coreBootMark("agent-files-migration");
+  // The config half of the xAI setup-default migration (#867): an explicit
+  // "openai-completions" that setup wrote under models.providers.xai is
+  // cleared here, before the config is loaded and only while the migration
+  // has no marker, because every config writer is asynchronous and a
+  // migration's `run` is not. The registered migration clears the providers
+  // store's copy and marks both halves done. Fail-open.
+  await clearXaiSetupDefaultApiFromConfig({
+    configPath: resolveConfigPath(),
+    bootRoot: configSnapshot.parsed,
+    logger: log,
+  });
 
   const initialConfigRead = await readConfigFileSnapshotForWrite();
   configSnapshot = initialConfigRead.snapshot;

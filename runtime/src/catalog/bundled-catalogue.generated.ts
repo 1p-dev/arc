@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 160,
-  "news": "## Coding harnesses run a model they offer, and Codex offers GPT-6\\n\\n- **Codex coding sessions offer GPT-6.** Easy now runs a pinned version of its bundled Codex adapter, one that offers GPT-6 Sol and Luna, on every install. Before, each machine ran whatever older copy it had fetched first.\\n- **A coding harness runs a model it offers, and says so.** When a harness doesn't offer the model Easy picks, it uses the newest model it does offer, or its own default, and says so in one line. The line names what can change it: Easy's bundled adapter, which Easy updates, or a CLI on your machine, which you update. Before, the check failed and a session quietly ran on the harness's default. A model you pinned is never swapped for another: the harness keeps its own default and tells you.",
+  "revision": 161,
+  "news": "## Grok caches your agent's prompt\\n\\n- **Grok now uses xAI's Responses API by default.** A new chat, and each later turn of a chat, reuses almost all of the agent's cached prompt: 99.5% on our test, on a SuperGrok sign-in. Before, a turn read little or nothing from the cache. An install connected earlier moves over by itself. If xAI refuses your account on this API, Easy falls back to the one it used before and says so once in the log.\\n- **Prompts stay cacheable from one turn to the next.** Parts of an agent's instructions that change while a chat runs (the voice status, the low-disk notice, an open question or a fresh upload) now sit after the part the provider caches, and a chat's first turn is shaped like every later one. This helps every provider, not just Grok.",
   "newsHistory": [
+    {
+      "revision": 160,
+      "text": "## Coding harnesses run a model they offer, and Codex offers GPT-6\\n\\n- **Codex coding sessions offer GPT-6.** Easy now runs a pinned version of its bundled Codex adapter, one that offers GPT-6 Sol and Luna, on every install. Before, each machine ran whatever older copy it had fetched first.\\n- **A coding harness runs a model it offers, and says so.** When a harness doesn't offer the model Easy picks, it uses the newest model it does offer, or its own default, and says so in one line. The line names what can change it: Easy's bundled adapter, which Easy updates, or a CLI on your machine, which you update. Before, the check failed and a session quietly ran on the harness's default. A model you pinned is never swapped for another: the harness keeps its own default and tells you."
+    },
     {
       "revision": 158,
       "text": "## Background jobs stay on your chat's account, and new chats share the prompt cache\\n\\n- **Background jobs stay on your chat's account.** Titles, summaries, the summary read before a long spoken reply, search ranking and other background jobs now run on the account the chat uses, so a per-token chat's jobs bill per token and a plan chat's stay on the plan. A job no one watches, such as Fold, never runs on an account whose terms forbid background use: add a routing rule to give it a model. A search refused for that reason now says so.\\n- **Default rules for background jobs.** Admin, Agent Models, Advanced Routing lists the built-in default rules: Fold, chat titles and file summaries use the cheapest model, and search ranking the fastest. A rule of your own for the same job wins, and Override starts one.\\n- **New chats of an agent share its prompt cache on OpenAI and Codex.** Each new chat used to start with an empty cache and send the agent's whole base prompt at the full price, about 25,000 tokens on a typical agent. Every chat of one agent and model now shares one cache, so a new chat reads that base prompt from the cache: on our own test, 96% of a new chat's prompt came from the cache."
@@ -77,8 +81,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "d9bb096d5d1a7959b0a97587ef550f9ec427b0f3db20ebbec4a0e029c545a19c",
-      "url": "xai.d9bb096d5d1a7959.json"
+      "sha256": "9f3992ff5b3c23232c229fb8be9b66c063d11d09ee043eff29ab0ebee81e94b0",
+      "url": "xai.9f3992ff5b3c2323.json"
     },
     {
       "id": "google",
@@ -1391,7 +1395,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "defaultFor": [
         "web-search"
       ],
-      "api": "openai-completions",
+      "api": "openai-responses",
       "reasoning": true,
       "input": [
         "text",
@@ -1435,7 +1439,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "grok-4.20-0309-reasoning",
       "name": "Grok 4.20 Reasoning",
-      "api": "openai-completions",
+      "api": "openai-responses",
       "reasoning": true,
       "input": [
         "text",
@@ -1476,7 +1480,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "grok-4.20-0309-non-reasoning",
       "name": "Grok 4.20 Non-Reasoning",
-      "api": "openai-completions",
+      "api": "openai-responses",
       "reasoning": false,
       "input": [
         "text",
@@ -1517,7 +1521,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "grok-build-0.1",
       "name": "Grok Build 0.1",
-      "api": "openai-completions",
+      "api": "openai-responses",
       "reasoning": true,
       "input": [
         "text",

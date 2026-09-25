@@ -228,6 +228,15 @@ export function resetProvidersStoreFailure(): void {
   openFailed = false;
 }
 
+/**
+ * Whether the store is open: false while an open has failed, when every read
+ * answers empty. For a one-time job that must not take "no row" from a store
+ * it could not read.
+ */
+export function providersStoreAvailable(): boolean {
+  return open() !== null;
+}
+
 /** Prepared-statement cache: point queries run per message for weeks. */
 function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
   let prepared = s.statements.get(sql);
