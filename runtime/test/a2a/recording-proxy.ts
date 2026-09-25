@@ -19,10 +19,17 @@
  * stays open while the host agent takes its turn; a proxy that collected the
  * body before forwarding it would hold the answer until the stream closed and
  * turn every round trip into a timeout. The response is piped.
+ *
+ * IT MUST SURVIVE EITHER SIDE DYING MID-STREAM. The restart journey kills an
+ * instance with SIGKILL while a file is crossing this proxy. A socket error on
+ * any of the four streams with no listener would be thrown in the TEST
+ * process and end every case in it, so each one has a listener, and the
+ * response is piped with `pipeline`, which tears both ends down together.
  */
 
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { pipeline } from "node:stream";
 
 export type RecordedRequest = {
   method: string;
@@ -58,6 +65,9 @@ export async function startRecordingProxy(): Promise<RecordingProxy> {
   let target: string | undefined;
 
   const server = http.createServer((req, res) => {
+    // A peer that dies mid-request is the case, not a fault of the proxy.
+    req.on("error", () => {});
+    res.on("error", () => {});
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
@@ -88,7 +98,9 @@ export async function startRecordingProxy(): Promise<RecordingProxy> {
         },
         (upstreamRes) => {
           res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
-          upstreamRes.pipe(res);
+          pipeline(upstreamRes, res, () => {
+            // Either end went away; `pipeline` has already destroyed the other.
+          });
         },
       );
       forwarded.on("error", (error: Error) => {
@@ -117,6 +129,8 @@ export async function startRecordingProxy(): Promise<RecordingProxy> {
     bodiesFor: (pathPrefix: string) =>
       requests.filter((request) => request.path.startsWith(pathPrefix)).map((request) => request.body),
     stop: async () => {
+      // A kept-alive connection from an instance would otherwise hold `close` open.
+      server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };

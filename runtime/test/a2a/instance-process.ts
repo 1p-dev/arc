@@ -26,6 +26,15 @@ const PORT_RELEASE_TIMEOUT_MS = 10_000;
 /** A gateway child as it is spawned here: stdin ignored, stdout and stderr piped. */
 export type GatewayChild = ChildProcessByStdio<null, Readable, Readable>;
 
+/**
+ * Whether the child has exited, either way. A child killed by a signal keeps
+ * `exitCode` null for good and carries `signalCode` instead, so a check on
+ * `exitCode` alone waits for an `exit` event that has already fired.
+ */
+function hasExited(child: GatewayChild): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 /** Every child this process started, so a crash cannot leave a gateway behind. */
 const liveChildren = new Set<GatewayChild>();
 let exitHookInstalled = false;
@@ -37,7 +46,7 @@ function installExitHook(): void {
   exitHookInstalled = true;
   process.on("exit", () => {
     for (const child of liveChildren) {
-      if (child.exitCode === null) {
+      if (!hasExited(child)) {
         signalGroup(child, "SIGKILL");
       }
     }
@@ -130,7 +139,7 @@ export async function spawnGateway(params: {
   try {
     const deadline = Date.now() + params.startTimeoutMs;
     while (Date.now() < deadline) {
-      if (child.exitCode !== null) {
+      if (hasExited(child)) {
         throw new Error(
           `instance "${name}" exited before listening (code=${String(child.exitCode)} signal=${String(child.signalCode)})\n${describeChild({ stdout, stderr })}`,
         );
@@ -143,7 +152,7 @@ export async function spawnGateway(params: {
     throw new Error(`instance "${name}" was not ready on ${port} in time\n${describeChild({ stdout, stderr })}`);
   } catch (error) {
     // Never guarded on `killed`; see stopGateway. The group, not the child.
-    if (child.exitCode === null) {
+    if (!hasExited(child)) {
       signalGroup(child, "SIGKILL");
     }
     liveChildren.delete(child);
@@ -191,12 +200,12 @@ function signalGroup(child: GatewayChild, signal: NodeJS.Signals): void {
  * and the listener is released when the process is really gone.
  */
 export async function stopGateway(child: GatewayChild, port: number): Promise<void> {
-  if (child.exitCode === null && !child.killed) {
+  if (!hasExited(child) && !child.killed) {
     signalGroup(child, "SIGTERM");
   }
   const exited = await Promise.race([
     new Promise<boolean>((resolve) => {
-      if (child.exitCode !== null) {
+      if (hasExited(child)) {
         resolve(true);
         return;
       }
@@ -204,7 +213,7 @@ export async function stopGateway(child: GatewayChild, port: number): Promise<vo
     }),
     sleep(STOP_TIMEOUT_MS).then(() => false),
   ]);
-  if (!exited && child.exitCode === null) {
+  if (!exited && !hasExited(child)) {
     signalGroup(child, "SIGKILL");
     await Promise.race([new Promise<void>((resolve) => child.once("exit", () => resolve())), sleep(STOP_TIMEOUT_MS)]);
   }
@@ -222,5 +231,23 @@ export async function stopGateway(child: GatewayChild, port: number): Promise<vo
         "Something outlived the teardown; find it before running again, or it will collect. " +
         "(`pgrep -af 'index.ts gateway'`.)",
     );
+  }
+}
+
+/**
+ * A crash, not a shutdown: SIGKILL the child's whole group and wait until it is
+ * gone. Nothing is flushed and no shutdown hook runs, so what is on disk
+ * afterwards is what a power cut would leave. The port is NOT awaited here:
+ * `stopGateway`, which a restart calls first, does that.
+ */
+export async function killGateway(child: GatewayChild): Promise<void> {
+  if (hasExited(child)) {
+    return;
+  }
+  const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  signalGroup(child, "SIGKILL");
+  await Promise.race([gone, sleep(STOP_TIMEOUT_MS)]);
+  if (!hasExited(child)) {
+    throw new Error(`pid ${String(child.pid)} was sent SIGKILL and has not exited`);
   }
 }

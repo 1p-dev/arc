@@ -36,6 +36,12 @@ export type PairedConversation = {
   requesterHarness: HarnessProvider;
   /** In front of the OWNER, so a test can assert on what actually crossed. */
   proxy: RecordingProxy;
+  /**
+   * In front of the REQUESTER, when `requesterBehindProxy` asked for it: every
+   * request the owner makes to the requester crosses it, file GETs included.
+   * Started either way, and idle when not asked for.
+   */
+  requesterProxy: RecordingProxy;
   paired: PairedAgents;
   /** The chat on the importer where a person talks to the imported agent. */
   directChatKey: string;
@@ -383,6 +389,17 @@ export async function startPairedConversation(options: {
    * accepts files on loopback has to be in that mode just as the host is.
    */
   requesterEnv?: Record<string, string>;
+  /**
+   * Put a recording proxy in front of the REQUESTER. OFF by default.
+   *
+   * The requester is told the proxy's URL is its public URL, so the origin it
+   * gives the owner at pairing, and the one the owner then signs for and
+   * fetches from, is the proxy's. That is how the restart journey counts the
+   * file requests the owner makes. Unlike the owner's proxy above, this one is
+   * not in the path of the share link: the requester is the side that pastes
+   * it.
+   */
+  requesterBehindProxy?: boolean;
 }): Promise<PairedConversation> {
   const [ownerName, requesterName] = options.names ?? ["owner", "requester"];
   const capture = options.capture ?? false;
@@ -390,7 +407,7 @@ export async function startPairedConversation(options: {
   // default port share one scenario space and one capture store, and steps are
   // consumed in arrival order, so a suite reads as flaky rather than as wrong.
   const [ownerHarness, requesterHarness] = await Promise.all([reserveHarnessProvider(), reserveHarnessProvider()]);
-  const proxy = await startRecordingProxy();
+  const [proxy, requesterProxy] = await Promise.all([startRecordingProxy(), startRecordingProxy()]);
 
   const [owner, requester] = await Promise.all([
     startEasyInstance({
@@ -410,10 +427,15 @@ export async function startPairedConversation(options: {
       name: requesterName,
       boot: "full",
       startTimeoutMs: options.timeoutMs,
-      env: ({ httpUrl }) => ({ ...options.requesterEnv, EASY_GATEWAY_PUBLIC_URL: httpUrl, ...requesterHarness.env }),
+      env: ({ httpUrl }) => ({
+        ...options.requesterEnv,
+        EASY_GATEWAY_PUBLIC_URL: options.requesterBehindProxy ? requesterProxy.url : httpUrl,
+        ...requesterHarness.env,
+      }),
     }),
   ]);
   proxy.setTarget(owner.httpUrl);
+  requesterProxy.setTarget(requester.httpUrl);
 
   const describeHomes = (): string =>
     [owner, requester].map((instance) => `  ${instance.name}: ${instance.logPath}`).join("\n");
@@ -429,7 +451,12 @@ export async function startPairedConversation(options: {
     // takes the RST on a `ws` instance that has dropped its error handler,
     // which ends the whole test process.
     await stopPeople(owner, requester);
-    await Promise.allSettled([owner.stop({ keepHome }), requester.stop({ keepHome }), proxy.stop()]);
+    await Promise.allSettled([
+      owner.stop({ keepHome }),
+      requester.stop({ keepHome }),
+      proxy.stop(),
+      requesterProxy.stop(),
+    ]);
   };
 
   try {
@@ -496,6 +523,7 @@ export async function startPairedConversation(options: {
       ownerHarness,
       requesterHarness,
       proxy,
+      requesterProxy,
       paired,
       directChatKey,
       hostedChatKey,
