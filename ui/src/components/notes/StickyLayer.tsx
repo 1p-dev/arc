@@ -1,7 +1,8 @@
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useNotes } from "@/contexts/useNotes";
-import { NoteSticker } from "./NoteSticker";
+import { LazyNoteSticker } from "./editor-chunks";
+import { StickerPlaceholder } from "./NoteEditorPlaceholder";
 import { useStickerCapable } from "./useStickerCapable";
 
 export function StickyLayer() {
@@ -28,7 +29,11 @@ export function StickyLayer() {
       {openStickers.map((s) => {
         const note = notes.find((n) => n.id === s.noteId);
         if (!note) return null;
-        return <NoteSticker key={s.noteId} sticker={s} note={note} />;
+        return (
+          <Suspense key={s.noteId} fallback={<StickerPlaceholder sticker={s} />}>
+            <LazyNoteSticker sticker={s} note={note} />
+          </Suspense>
+        );
       })}
     </>,
     document.body,

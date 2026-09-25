@@ -1,0 +1,70 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * What a page load fetches before it can run (#845). The notes' rich editor
+ * (Plate on Slate, about 1.7 MB before minification) used to sit in the entry
+ * chunk because the sticker layer mounts in App.tsx; every notes surface now
+ * loads it through `components/notes/editor-chunks.ts`, and the file viewer and
+ * the workspace file modal load it only to edit markdown. A new static import
+ * of any editor file from the entry or the home page fails here, with the file
+ * named.
+ *
+ * The graph comes from `scripts/eager-graph.mjs` (esbuild with code splitting,
+ * the same static-versus-dynamic rule Vite's chunks follow), run in its own
+ * process because esbuild will not run inside jsdom.
+ */
+
+type Closure = { files: string[]; packages: string[] };
+type EagerGraph = { entry: Closure; routes: Record<string, Closure>; lazy: string[] };
+
+const uiRoot = path.resolve(__dirname, "../..");
+
+function eagerGraph(routes: string[] = []): EagerGraph {
+  const args = [path.join(uiRoot, "scripts", "eager-graph.mjs"), ...routes.flatMap((route) => ["--route", route])];
+  return JSON.parse(execFileSync(process.execPath, args, { cwd: uiRoot, encoding: "utf8" })) as EagerGraph;
+}
+
+/** The editor and the surfaces that carry it. */
+const EDITOR_FILES = [
+  "src/components/MarkdownEditor.tsx",
+  "src/components/FullscreenMdEditor.tsx",
+  "src/components/notes/EditorBody.tsx",
+  "src/components/notes/NotesToolbar.tsx",
+  "src/components/notes/NoteSticker.tsx",
+  "src/components/notes/NotesPopoverEditor.tsx",
+  "src/components/notes/NotesDrawerEditor.tsx",
+  "src/components/workspace/WorkspaceRichMarkdownEditor.tsx",
+];
+/** The page `/` and every chat URL render. */
+const HOME_ROUTE = "src/pages/Index.tsx";
+const EDITOR_PACKAGES = /^(platejs|@platejs\/|slate)/;
+
+describe("the eager graph", () => {
+  const graph = eagerGraph([HOME_ROUTE]);
+
+  it("finds every editor file in the build, so the checks below cannot pass by missing them", () => {
+    for (const file of EDITOR_FILES) {
+      expect(graph.lazy, file).toContain(file);
+    }
+    expect(graph.entry.files).toContain("src/components/notes/StickyLayer.tsx");
+    expect(graph.entry.files).toContain("src/components/notes/NotesPopover.tsx");
+  });
+
+  it("keeps the note editor out of the entry", () => {
+    expect(graph.entry.files.filter((file) => EDITOR_FILES.includes(file))).toEqual([]);
+    expect(graph.entry.packages.filter((name) => EDITOR_PACKAGES.test(name))).toEqual([]);
+  });
+
+  it("keeps the editor off the home and chat pages too", () => {
+    // The chat's markdown renderer reaches FileViewer, and the right panel's
+    // workspace explorer reaches WorkspaceFileModal: both edit markdown, and
+    // both now load the editor only to do so.
+    const home = graph.routes[HOME_ROUTE];
+    expect(home.files).toContain("src/components/workspace/FileViewer.tsx");
+    expect(home.files).toContain("src/components/workspace/WorkspaceFileModal.tsx");
+    expect(home.files.filter((file) => EDITOR_FILES.includes(file))).toEqual([]);
+    expect(home.packages.filter((name) => EDITOR_PACKAGES.test(name))).toEqual([]);
+  });
+});

@@ -7,6 +7,7 @@ import {
 import { isEffectivelyEmpty } from "@/lib/notes-api";
 import { EditorBody } from "./EditorBody";
 import { NotesToolbar } from "./NotesToolbar";
+import { STICKER_FRAME_CLASS, STICKER_TOOLBAR_CLASS, STICKER_Z_BASE } from "./sticker-frame";
 import { useNotes, type NoteEntry, type StickerEntry } from "@/contexts/useNotes";
 
 interface NoteStickerProps {
@@ -16,7 +17,6 @@ interface NoteStickerProps {
 
 const MIN_W = 220;
 const MIN_H = 200;
-const Z_BASE = 30;
 
 export function NoteSticker({ sticker, note }: NoteStickerProps) {
   const {
@@ -207,9 +207,9 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
         top: pos.y,
         width: size.w,
         height: size.h,
-        zIndex: Z_BASE + sticker.z,
+        zIndex: STICKER_Z_BASE + sticker.z,
       }}
-      className="bg-yellow-50 text-gray-900 rounded-xl shadow-xl border border-yellow-200/70 flex flex-col overflow-hidden"
+      className={STICKER_FRAME_CLASS}
     >
       <MarkdownEditorRoot
         value={note.content}
@@ -224,7 +224,7 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
           onPointerMove={handleHeaderPointerMove}
           onPointerUp={handleHeaderPointerUp}
           onPointerCancel={handleHeaderPointerUp}
-          className="flex items-center gap-1 px-1.5 py-1 cursor-grab active:cursor-grabbing bg-yellow-100/70 border-b border-yellow-200/60 shrink-0 touch-none select-none"
+          className={`${STICKER_TOOLBAR_CLASS} flex items-center gap-1 px-1.5 py-1 cursor-grab active:cursor-grabbing touch-none select-none`}
         >
           {/* Drag affordance: pinned to the left of the toolbar so it's
               always visible even when the markdown buttons overflow into

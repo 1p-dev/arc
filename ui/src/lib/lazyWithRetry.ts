@@ -139,9 +139,34 @@ export async function loadWithRetry<T>(
   }
 }
 
+/** A lazy component that can start its own download before it renders. */
+export type PreloadableLazyComponent<T extends ComponentType<unknown>> = LazyExoticComponent<T> & {
+  /**
+   * Starts fetching the module without rendering it; the browser's module
+   * cache means the render later reuses this fetch rather than making another.
+   * Never rejects: a failure here is left to the render, where the retry and
+   * reload policy above applies.
+   */
+  preload: () => Promise<void>;
+};
+
 /** Drop-in replacement for React.lazy carrying the policy above. */
 export function lazyWithRetry<T extends ComponentType<unknown>>(
   factory: () => Promise<{ default: T }>,
-): LazyExoticComponent<T> {
-  return lazy(() => loadWithRetry(factory));
+): PreloadableLazyComponent<T> {
+  const component = lazy(() => loadWithRetry(factory)) as PreloadableLazyComponent<T>;
+  component.preload = () => factory().then(
+    () => undefined,
+    () => undefined,
+  );
+  return component;
+}
+
+/** Whether a component type is one lazyWithRetry made, so it can be preloaded. */
+export function isPreloadableLazyComponent(type: unknown): type is PreloadableLazyComponent<ComponentType<unknown>> {
+  return (
+    typeof type === "object" &&
+    type !== null &&
+    typeof (type as { preload?: unknown }).preload === "function"
+  );
 }

@@ -22,6 +22,16 @@ import {
   normalizeControlUiBasePath,
   resolveAssistantAvatarUrl,
 } from "./control-ui-shared.js";
+import {
+  acceptedEncodings,
+  cacheControlFor,
+  ENCODING_FILE_SUFFIX,
+  entityTagFor,
+  isNotModified,
+  isPrecompressedExtension,
+  REVALIDATE_CACHE_CONTROL,
+  type StaticContentEncoding,
+} from "./control-ui-static.js";
 import { RIDER_EXTENSION_ORIGINS } from "./rider-extension-origins.js";
 
 const ROOT_PREFIX = "/";
@@ -233,8 +243,8 @@ export function handleControlUiAvatarRequest(
 function setStaticFileHeaders(res: ServerResponse, filePath: string) {
   const ext = path.extname(filePath).toLowerCase();
   res.setHeader("Content-Type", contentTypeForExt(ext));
-  // Static UI should never be cached aggressively while iterating; allow the
-  // browser to revalidate.
+  // Avatars are replaced in place under the same URL, so they are always
+  // revalidated. (The bundle's own files go through serveControlUiFile.)
   res.setHeader("Cache-Control", "no-cache");
 }
 
@@ -243,14 +253,113 @@ function serveResolvedFile(res: ServerResponse, filePath: string, body: Buffer) 
   res.end(body);
 }
 
-function serveResolvedIndexHtml(res: ServerResponse, body: string, frameAncestors: readonly string[] = []) {
+type SafeControlUiFile = { path: string; fd: number; stat: fs.Stats };
+
+/** ETag and Last-Modified for one representation; true when the request's own copy is still current. */
+function applyValidators(
+  req: IncomingMessage,
+  res: ServerResponse,
+  stat: fs.Stats,
+  encoding?: StaticContentEncoding,
+): boolean {
+  const etag = entityTagFor(stat, encoding);
+  res.setHeader("ETag", etag);
+  res.setHeader("Last-Modified", stat.mtime.toUTCString());
+  return isNotModified(req, { etag, mtimeMs: stat.mtimeMs });
+}
+
+function respondNotModified(res: ServerResponse) {
+  res.statusCode = 304;
+  res.end();
+}
+
+/**
+ * index.html is always sent whole and uncompressed: its CSP names the hashes of
+ * its inline scripts, computed from these exact bytes, and a pre-compressed
+ * sibling could lag the file it was made from. It is small (about 7 KB) and is
+ * revalidated on every load, so a 304 is the common answer.
+ */
+function serveControlUiIndexHtml(
+  req: IncomingMessage,
+  res: ServerResponse,
+  file: SafeControlUiFile,
+  frameAncestors: readonly string[] = [],
+) {
+  const body = fs.readFileSync(file.fd, "utf8");
   const hashes = computeInlineScriptHashes(body);
   if (hashes.length > 0) {
     res.setHeader("Content-Security-Policy", buildControlUiCspHeader({ inlineScriptHashes: hashes, frameAncestors }));
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Cache-Control", REVALIDATE_CACHE_CONTROL);
+  if (applyValidators(req, res, file.stat)) {
+    respondNotModified(res);
+    return;
+  }
+  res.setHeader("Content-Length", String(Buffer.byteLength(body)));
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
   res.end(body);
+}
+
+/**
+ * Any other file in the bundle. Content-hashed `assets/*` are cached for a
+ * year; everything else is revalidated. When the client accepts it and the
+ * build wrote one, the `.br` or `.gz` sibling is sent instead, opened through
+ * the same root-boundary check as the file itself; otherwise the file as is.
+ */
+function serveControlUiFile(
+  req: IncomingMessage,
+  res: ServerResponse,
+  params: { rootReal: string; requestedPath: string; relPath: string; file: SafeControlUiFile },
+) {
+  const ext = path.extname(params.requestedPath).toLowerCase();
+  const compressible = isPrecompressedExtension(ext);
+  let served = params.file;
+  let encoding: StaticContentEncoding | undefined;
+  let sibling: SafeControlUiFile | null = null;
+  try {
+    if (compressible) {
+      for (const candidate of acceptedEncodings(req.headers?.["accept-encoding"])) {
+        sibling = resolveSafeControlUiFile(
+          params.rootReal,
+          `${params.requestedPath}${ENCODING_FILE_SUFFIX[candidate]}`,
+          true,
+        );
+        if (sibling) {
+          served = sibling;
+          encoding = candidate;
+          break;
+        }
+      }
+    }
+    res.setHeader("Content-Type", contentTypeForExt(ext));
+    res.setHeader("Cache-Control", cacheControlFor(params.relPath));
+    if (compressible) {
+      res.setHeader("Vary", "Accept-Encoding");
+    }
+    if (encoding) {
+      res.setHeader("Content-Encoding", encoding);
+    }
+    if (applyValidators(req, res, served.stat, encoding)) {
+      respondNotModified(res);
+      return;
+    }
+    if (req.method === "HEAD") {
+      res.setHeader("Content-Length", String(served.stat.size));
+      res.end();
+      return;
+    }
+    const body = fs.readFileSync(served.fd);
+    res.setHeader("Content-Length", String(body.length));
+    res.end(body);
+  } finally {
+    if (sibling) {
+      fs.closeSync(sibling.fd);
+    }
+  }
 }
 
 function isExpectedSafePathError(error: unknown): boolean {
@@ -274,7 +383,7 @@ function resolveSafeControlUiFile(
   rootReal: string,
   filePath: string,
   rejectHardlinks: boolean,
-): { path: string; fd: number } | null {
+): SafeControlUiFile | null {
   const opened = openBoundaryFileSync({
     absolutePath: filePath,
     rootPath: rootReal,
@@ -291,7 +400,7 @@ function resolveSafeControlUiFile(
       fallback: () => null,
     });
   }
-  return { path: opened.path, fd: opened.fd };
+  return { path: opened.path, fd: opened.fd, stat: opened.stat };
 }
 
 function isSafeRelativePath(relPath: string) {
@@ -441,14 +550,16 @@ export function handleControlUiHttpRequest(
   const safeFile = resolveSafeControlUiFile(rootReal, filePath, true);
   if (safeFile) {
     try {
-      if (respondHeadForFile(req, res, safeFile.path)) {
-        return true;
-      }
       if (path.basename(safeFile.path) === "index.html") {
-        serveResolvedIndexHtml(res, fs.readFileSync(safeFile.fd, "utf8"), frameAncestors);
+        serveControlUiIndexHtml(req, res, safeFile, frameAncestors);
         return true;
       }
-      serveResolvedFile(res, safeFile.path, fs.readFileSync(safeFile.fd));
+      serveControlUiFile(req, res, {
+        rootReal,
+        requestedPath: filePath,
+        relPath: path.posix.normalize(fileRel),
+        file: safeFile,
+      });
       return true;
     } finally {
       fs.closeSync(safeFile.fd);
@@ -470,10 +581,7 @@ export function handleControlUiHttpRequest(
   const safeIndex = resolveSafeControlUiFile(rootReal, indexPath, true);
   if (safeIndex) {
     try {
-      if (respondHeadForFile(req, res, safeIndex.path)) {
-        return true;
-      }
-      serveResolvedIndexHtml(res, fs.readFileSync(safeIndex.fd, "utf8"), frameAncestors);
+      serveControlUiIndexHtml(req, res, safeIndex, frameAncestors);
       return true;
     } finally {
       fs.closeSync(safeIndex.fd);
