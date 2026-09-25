@@ -27,6 +27,12 @@ import {
   ChatAudioPlaybackEventsContext,
   ChatAudioAutoplayTargetsContext,
 } from "@/lib/chat-audio-autoplay";
+import {
+  parseWorkspaceHref,
+  repairLegacyWorkspaceLinks,
+  WORKSPACE_LINK_PREFIX,
+  type WorkspaceOpenTarget,
+} from "@/lib/workspace-link";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
@@ -164,7 +170,6 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
 };
 
 const ARTIFACT_LINK_PREFIX = "artifact://";
-const WORKSPACE_LINK_PREFIX = "workspace://";
 const PREVIEW_URL_LINK_PREFIX = "preview-url://";
 const CHAT_LOCATION_MARKER_URL = "easy-chat-location:";
 const SAFE_URL_PREFIXES = ["http://", "https://", "mailto:", "tel:", ARTIFACT_LINK_PREFIX, WORKSPACE_LINK_PREFIX, PREVIEW_URL_LINK_PREFIX, CHAT_LOCATION_MARKER_URL];
@@ -274,11 +279,7 @@ function parseArtifactHref(href: string): {
   return { id, title, description };
 }
 
-export interface WorkspaceOpenTarget {
-  workspaceId: string;
-  path?: string;
-  preview?: "standard" | "wide";
-}
+export type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 
 /**
  * Target for a `preview-url://...` markdown link: an external URL the operator
@@ -332,24 +333,6 @@ function parsePreviewUrlHref(href: string): PreviewUrlOpenTarget | null {
   const cacheBustRaw = params.get("cacheBust");
   const cacheBust = cacheBustRaw === "1" || cacheBustRaw === "true" ? true : undefined;
   return { url, mode, workspaceId, cacheBust };
-}
-
-function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
-  const raw = href.slice(WORKSPACE_LINK_PREFIX.length);
-  const [pathPart, queryPart = ""] = raw.split("?");
-  const params = new URLSearchParams(queryPart);
-  const previewRaw = params.get("preview");
-  const preview = previewRaw === "wide" || previewRaw === "standard" ? previewRaw : undefined;
-
-  const slashIdx = pathPart.indexOf("/");
-  if (slashIdx === -1) {
-    return { workspaceId: decodeURIComponent(pathPart), preview };
-  }
-  return {
-    workspaceId: decodeURIComponent(pathPart.slice(0, slashIdx)),
-    path: decodeURIComponent(pathPart.slice(slashIdx + 1)),
-    preview,
-  };
 }
 
 /**
@@ -836,7 +819,9 @@ const MarkdownTextInner = ({
   onWorkspaceOpen,
   onPreviewUrlOpen,
 }: MarkdownTextProps) => {
-  const cleanText = allowHtml ? hideIncompleteHtml(text) : text;
+  // Old transcripts carry raw `workspace://` paths; a space in one would drop
+  // the link to plain text, so it is encoded before parsing (#871).
+  const cleanText = repairLegacyWorkspaceLinks(allowHtml ? hideIncompleteHtml(text) : text);
   // The Easy Rider side panel's web view has exactly one allowed destination,
   // its own page, so every link the agent produces opens in the default
   // browser -- same-site ones included (planning/easy-rider/SIDEBAR.md,

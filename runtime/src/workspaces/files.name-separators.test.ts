@@ -104,7 +104,10 @@ describe("a backslash in a workspace file name", () => {
     const written = await callTool(createWorkspaceWriteFileTool({}), { path: NAME, content: "planted\n" });
 
     expect(written.path).toBe(NAME);
-    expect(written.workspaceLink).toBe(`[${NAME}](workspace://${WORKSPACE_ID}/${NAME})`);
+    // The link escapes the backslash in its label and encodes it in its
+    // destination, as it does every character Markdown or a URL gives meaning
+    // to (#871).
+    expect(written.workspaceLink).toBe(`[a\\\\b.txt](workspace://${WORKSPACE_ID}/a%5Cb.txt)`);
 
     const listed = (await callTool(createWorkspaceListFilesTool({}), {})) as unknown as Array<{ path: string }>;
     expect(listed.map((entry) => entry.path)).toEqual([NAME]);

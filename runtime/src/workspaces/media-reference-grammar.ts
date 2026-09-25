@@ -11,6 +11,10 @@
  *
  * Bodies verbatim from `media-references.ts`, which re-exports these so existing
  * callers see one module.
+ *
+ * It is also the ONE builder: every `workspace://` link the runtime writes goes
+ * through `workspaceFileUrl` / `workspaceMarkdownLink` below, so what is written
+ * is what this parser (and the UI's) reads back.
  */
 
 import path from "node:path";
@@ -95,4 +99,53 @@ export function parseWorkspaceMediaReference(value: string): ParsedWorkspaceMedi
     ...(basePathValue === "." ? {} : { basePath: basePathValue }),
     fileName: path.posix.basename(normalised),
   };
+}
+
+/**
+ * One path segment, percent-encoded for a link destination. `encodeURIComponent`
+ * leaves parentheses alone, and an unbalanced one ends a Markdown link early, so
+ * they are encoded too.
+ */
+function encodeLinkSegment(segment: string): string {
+  return encodeURIComponent(segment).replace(
+    /[()]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+/**
+ * The `workspace://` URL of a file: the workspace id and each path segment
+ * percent-encoded, and an optional query. A name with a space, `#`, `?`, `%`,
+ * brackets or any other character a URL gives meaning to is written so that
+ * Markdown keeps the link whole and `parseWorkspaceMediaReference` (and the UI)
+ * read back the same name. Before this, the runtime pasted raw paths, and a
+ * file name with a space turned the whole link into plain text (#871).
+ */
+export function workspaceFileUrl(
+  workspaceId: string,
+  relativePath: string,
+  query?: Readonly<Record<string, string>>,
+): string {
+  const encodedPath = relativePath.split("/").map(encodeLinkSegment).join("/");
+  const entries = Object.entries(query ?? {});
+  const search = entries.length
+    ? `?${entries.map(([name, value]) => `${encodeLinkSegment(name)}=${encodeLinkSegment(value)}`).join("&")}`
+    : "";
+  return `workspace://${encodeLinkSegment(workspaceId)}/${encodedPath}${search}`;
+}
+
+/**
+ * A Markdown link to a workspace file. The label is the file's name as the
+ * operator reads it, with the characters that end or restructure link text
+ * (`\`, `[`, `]`, a backtick) escaped and line breaks folded to spaces; the
+ * destination is `workspaceFileUrl`.
+ */
+export function workspaceMarkdownLink(
+  label: string,
+  workspaceId: string,
+  relativePath: string,
+  query?: Readonly<Record<string, string>>,
+): string {
+  const text = label.replace(/[\r\n]+/g, " ").replace(/[\\[\]`]/g, "\\$&");
+  return `[${text}](${workspaceFileUrl(workspaceId, relativePath, query)})`;
 }

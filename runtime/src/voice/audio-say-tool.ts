@@ -37,6 +37,7 @@ import type { WorkspaceRef } from "../orchestration/types.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
 import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "../workspaces/manager.js";
+import { workspaceFileUrl, workspaceMarkdownLink } from "../workspaces/media-reference-grammar.js";
 import { getAgentVoiceConfig } from "./config.js";
 import { listVoiceCredentials, resolveVoiceCredentials } from "./credentials.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
@@ -514,8 +515,8 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       }
       emitWorkspaceFilesUpdated(workspaceId, { action: "write", path: relPath });
 
-      const workspaceUrl = `workspace://${workspaceId}/${relPath}`;
-      const workspaceLink = `[${path.basename(relPath)}](${workspaceUrl})`;
+      const workspaceUrl = workspaceFileUrl(workspaceId, relPath);
+      const workspaceLink = workspaceMarkdownLink(path.basename(relPath), workspaceId, relPath);
 
       // Pick the player widget based on rough duration. ElevenLabs and OpenAI
       // both default to ~128 kbps MP3, so ~16 KB/s. Clips at or under 60 s

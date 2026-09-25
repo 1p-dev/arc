@@ -9,6 +9,7 @@ import { getTask, listTasks, claimTaskConditional, updateTaskFields } from "../.
 import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "../../../jobs/store/worker-ledger.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import type { Job } from "../../../orchestration/types.js";
+import { workspaceFileUrl } from "../../../workspaces/media-reference-grammar.js";
 import { getAgentProfile } from "../../registry/profiles.js";
 import { TaskClaimInput } from "../registry/tool-schemas.js";
 
@@ -27,7 +28,7 @@ const log = getTaggedLogger("task-claim");
  * Step 0.5), so absence of plan.md is normal. The "missing" branch tells
  * the worker not to hunt -- absence is intentional.
  */
-async function buildPlanContext(
+export async function buildPlanContext(
   job: Job,
 ): Promise<{ exists: true; path: string; link: string; instruction: string } | { exists: false; note: string }> {
   // One resolver for where the plan lives, shared with the completion-path
@@ -39,7 +40,7 @@ async function buildPlanContext(
   const { absPath: planAbsPath, relPath: linkPath, basePath, workspaceId } = location;
   try {
     await fs.stat(planAbsPath);
-    const link = workspaceId ? `workspace://${workspaceId}/${linkPath}` : planAbsPath;
+    const link = workspaceId ? workspaceFileUrl(workspaceId, linkPath) : planAbsPath;
     return {
       exists: true,
       path: linkPath,

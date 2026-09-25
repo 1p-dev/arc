@@ -11,6 +11,8 @@ import {
   invalidWorkspaceMediaReference,
   parseWorkspaceMediaReference,
   WorkspaceMediaError,
+  workspaceFileUrl,
+  workspaceMarkdownLink,
 } from "./media-reference-grammar.js";
 import { parseWorkspaceMediaReference as parseThroughTheOldDoor } from "./media-references.js";
 
@@ -83,5 +85,50 @@ describe("the workspace link grammar", () => {
 
   it("is ONE parser: the module it moved out of hands back the very same function", () => {
     expect(parseThroughTheOldDoor).toBe(parseWorkspaceMediaReference);
+  });
+});
+
+describe("the workspace link builder (#871)", () => {
+  // A space broke the whole link in Markdown; `#`, `?` and `%` change what a
+  // URL means; brackets and an unbalanced parenthesis end a Markdown link; and
+  // a name need not be ASCII.
+  const AWKWARD = [
+    "Roberta Myler - Consultancy Profile.pdf",
+    "report #3 (final.pdf",
+    "what? 100% done.txt",
+    "[draft] notes].md",
+    "café résumé 履歴書.docx",
+  ];
+
+  it("percent-encodes the id, every path segment and the query, and keeps the separators", () => {
+    expect(workspaceFileUrl(ID, "roberta-profile/Roberta Myler - Consultancy Profile.pdf", { preview: "wide" })).toBe(
+      `workspace://${ID}/roberta-profile/Roberta%20Myler%20-%20Consultancy%20Profile.pdf?preview=wide`,
+    );
+    expect(workspaceFileUrl(ID, "a/report #3 (final.pdf")).toBe(`workspace://${ID}/a/report%20%233%20%28final.pdf`);
+    expect(workspaceFileUrl(ID, "what? 100% done.txt")).toBe(`workspace://${ID}/what%3F%20100%25%20done.txt`);
+    expect(workspaceFileUrl(ID, "[draft] notes].md")).toBe(`workspace://${ID}/%5Bdraft%5D%20notes%5D.md`);
+    expect(workspaceFileUrl(ID, "café.docx")).toBe(`workspace://${ID}/caf%C3%A9.docx`);
+    expect(workspaceFileUrl(ID, "plain/name.txt")).toBe(`workspace://${ID}/plain/name.txt`);
+  });
+
+  it("reads back through the one parser as the name that was written", () => {
+    for (const name of AWKWARD) {
+      const parsed = parseWorkspaceMediaReference(workspaceFileUrl(ID, `folder one/${name}`, { preview: "wide" }));
+      expect(parsed, name).toMatchObject({
+        workspaceIdOrSlug: ID,
+        relativePath: `folder one/${name}`,
+        basePath: "folder one",
+        fileName: name,
+      });
+    }
+  });
+
+  it("writes a Markdown link whose label cannot end the link early", () => {
+    expect(
+      workspaceMarkdownLink("Reopen preview: [draft] notes].md", ID, "[draft] notes].md", { preview: "wide" }),
+    ).toBe(`[Reopen preview: \\[draft\\] notes\\].md](workspace://${ID}/%5Bdraft%5D%20notes%5D.md?preview=wide)`);
+    expect(workspaceMarkdownLink("a\\b `c`\nd.txt", ID, "x.txt")).toBe(
+      `[a\\\\b \\\`c\\\` d.txt](workspace://${ID}/x.txt)`,
+    );
   });
 });

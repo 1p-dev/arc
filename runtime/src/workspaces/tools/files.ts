@@ -55,6 +55,7 @@ import {
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
 } from "../files.js";
 import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
+import { workspaceMarkdownLink } from "../media-reference-grammar.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import { workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
 import {
@@ -175,7 +176,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
         const result = await readWorkspaceFileBounded(ref, relPath);
 
         const linkPath = resolved.basePath ? `${resolved.basePath}/${relPath}` : relPath;
-        const workspaceLink = `[${result.fileName}](workspace://${resolved.workspaceId}/${linkPath})`;
+        const workspaceLink = workspaceMarkdownLink(result.fileName, resolved.workspaceId, linkPath);
         const isText = isTextMime(result.mimeType);
 
         // Too large to hand back inline: return the reference instead of the
@@ -465,7 +466,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         // the listing does not have is worse than no link at all.
         const linkPath = effectiveBasePath ? `${effectiveBasePath}/${result.path}` : result.path;
         emitWorkspaceFilesUpdated(effectiveWsId, { action: "write", path: linkPath });
-        const workspaceLink = `[${path.basename(result.path)}](workspace://${effectiveWsId}/${linkPath})`;
+        const workspaceLink = workspaceMarkdownLink(path.basename(result.path), effectiveWsId, linkPath);
 
         // Advisory only -- the write has already succeeded. This points at the
         // cheaper tool for what just happened; it never blocks or changes it.
@@ -662,7 +663,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
 
           const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
           emitWorkspaceFilesUpdated(effectiveWorkspaceId, { action: "write", path: linkPath });
-          const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWorkspaceId}/${linkPath})`;
+          const workspaceLink = workspaceMarkdownLink(path.basename(relPath), effectiveWorkspaceId, linkPath);
           // A surgical edit is the behaviour the rewrite warning asks for, so
           // it resets the streak rather than counting toward it.
           clearFullRewrites(rewriteScope(context), linkPath);
@@ -758,7 +759,7 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
         return ok({
           from: result.from,
           path: result.path,
-          workspaceLink: `[${path.basename(result.path)}](workspace://${source.workspaceId}/${movedTo})`,
+          workspaceLink: workspaceMarkdownLink(path.basename(result.path), source.workspaceId, movedTo),
           message: `File moved: ${result.from} -> ${result.path}`,
         });
       } catch (error) {

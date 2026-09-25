@@ -611,6 +611,15 @@ describe("what it writes and what the UI is told", () => {
     expect(result.workspaceLink).toBe("[greeting.mp3](workspace://ws-agent/audio/greeting.mp3)");
   });
 
+  it("encodes a clip name with spaces in its URL and link (#871)", async () => {
+    stubFetch();
+    const result = await run({ text: "hi", filename: "Morning greeting (v2)" });
+    expect(result.workspaceUrl).toBe("workspace://ws-agent/audio/Morning%20greeting%20%28v2%29.mp3");
+    expect(result.workspaceLink).toBe(
+      "[Morning greeting (v2).mp3](workspace://ws-agent/audio/Morning%20greeting%20%28v2%29.mp3)",
+    );
+  });
+
   it("falls back to the default workspace when the agent has none", async () => {
     stubFetch();
     manager.getAgentWorkspaceIdSync.mockReturnValue(null);
