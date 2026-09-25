@@ -390,23 +390,6 @@ export function formatResults(opts: {
     }
   }
 
-  // Each root as the agent can use it: a host path, or the read action for
-  // files only Fold holds (a repository's clone, any root with no copy here),
-  // never Fold's container path (#827). Only for rows shown below with a path
-  // relative to a Fold source's root, the row's own source being its first
-  // tag: a chat row, or one whose Fold rows were all trimmed, has none (#862).
-  const roots = new Map<string, string>();
-  const noteRoot = (result: UnifiedResult) => {
-    const foldSlug = foldProjectSlugFromProvider(result.provider.split("+", 1)[0] ?? "");
-    if (!foldSlug || !result.filePath || result.filePath.startsWith("/")) {
-      return;
-    }
-    const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug);
-    if (!roots.has(label)) {
-      roots.set(label, formatFoldRoot(foldSlug, opts.foldRoots.get(foldSlug)));
-    }
-  };
-
   for (const [providerTag, results] of resultGroups) {
     lines.push(`[${providerTag}]`);
     if (providerTag === "toolsets") {
@@ -419,7 +402,6 @@ export function formatResults(opts: {
     for (const r of results) {
       const score = multi ? formatQueryMatches(r.queryMatches).trim() : r.score != null ? r.score.toFixed(2) : "";
       lines.push(`- ${score ? `${score} | ` : ""}${r.path}`);
-      noteRoot(r);
       const snippet = fullTextRowSnippet(r, opts.workspaceHeaders);
       if (snippet.includes("\n")) {
         // Multi-line snippet (verbose template sections, catalogue listings):
@@ -483,6 +465,23 @@ export function formatResults(opts: {
     lines.push("");
   }
 
+  // Each root as the agent can use it: a host path, or the read action for
+  // files only Fold holds (a repository's clone, any root with no copy here),
+  // never Fold's container path (#827).
+  const roots = new Map<string, string>();
+  for (const result of opts.results) {
+    if (!result.filePath) {
+      continue;
+    }
+    const foldSlug = foldProjectSlugFromProvider(result.provider);
+    if (!foldSlug) {
+      continue;
+    }
+    const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug);
+    if (!roots.has(label)) {
+      roots.set(label, formatFoldRoot(foldSlug, opts.foldRoots.get(foldSlug)));
+    }
+  }
   if (roots.size > 0) {
     lines.push("Roots (Fold file paths above are relative):");
     for (const [label, root] of roots) {
