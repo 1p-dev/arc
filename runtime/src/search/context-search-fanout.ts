@@ -541,3 +541,49 @@ export async function runContextSearchFanOut(
     resourceSnapshot,
   };
 }
+
+/**
+ * The Fold source a `read` may open, or null. The same effective-source
+ * resolution and project scope a search runs, asked about one source, so a
+ * read never reaches a source the caller could not search: an explicit pin
+ * that the resolver allows, or one of the caller's own searchable Memory
+ * Spaces (which a search always includes). `ref` is a source id or the
+ * `fold:<slug>` a ranked row names.
+ */
+export function resolveReadableFoldSource(agentId: string, ref: string, projectId?: string): ContextSource | null {
+  const registeredSources = listSources();
+  const matches = registeredSources.filter(
+    (source) => source.type === "fold" && (source.id === ref || `fold:${foldSourceSlug(source)}` === ref),
+  );
+  if (matches.length === 0) {
+    return null;
+  }
+  const projectScope = projectId ? buildProjectContextSearchScope(projectId, agentId) : undefined;
+  const resourceScope = projectScope
+    ? contextSourceResourceScope(projectScope)
+    : buildContextSearchResourceScope(undefined, agentId);
+  const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
+  const own = new Set(
+    resourceSnapshot.memories
+      // search-scope-allow: the same ownership read the fan-out makes; it only
+      // ever admits the caller's own searchable Spaces.
+      .filter((binding) => memoryBindingOwnedByCaller(binding) && binding.searchAccess)
+      .map((binding) => binding.sourceId),
+  );
+  for (const source of matches) {
+    if (own.has(source.id)) {
+      return source;
+    }
+    const resolution = resolveContextSearchSources(
+      agentId,
+      registeredSources,
+      projectScope,
+      { kind: "explicit", sourceIds: [source.id] },
+      resourceSnapshot,
+    );
+    if (resolution.rejected.length === 0 && resolution.allowedSourceIds.includes(source.id)) {
+      return source;
+    }
+  }
+  return null;
+}

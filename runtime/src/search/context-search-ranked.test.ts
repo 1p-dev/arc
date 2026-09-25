@@ -126,6 +126,7 @@ import {
   classifyContextSearchCall,
   NO_RANKER_REASON,
   RANKED_CALL_SHAPE,
+  RAW_BRIEF_NOTE,
   RAW_CALL_SHAPE,
   rankedFanOutProfile,
   type RankedSearchDeps,
@@ -523,6 +524,39 @@ describe("which kind of call it is", () => {
     expect(classifyContextSearchCall({})).toEqual({ mode: "sources" });
     expect(classifyContextSearchCall({ raw: true })).toEqual({ mode: "sources" });
     expect(classifyContextSearchCall({ query2: "only an angle" })).toEqual({ mode: "sources" });
+  });
+});
+
+describe("the tool definition", () => {
+  const properties = tool.parameters.properties as Record<string, { description?: string; enum?: string[] }>;
+
+  it("tells a brief to state facts, lead with the kind needed most, say what to leave out, and carry no contact details", () => {
+    const brief = properties.brief.description!;
+    expect(brief).toContain("facts");
+    expect(brief).toContain("not guesses");
+    expect(brief).toContain("most first");
+    expect(brief).toContain("leave out");
+    expect(brief).toContain("No contact details");
+  });
+
+  it("offers the read action with its three parameters, and a ranked search refuses them", () => {
+    expect(properties.action.enum).toContain("read");
+    for (const name of ["source", "path", "lines"]) {
+      expect(properties[name]?.description, name).toMatch(/^read: /);
+    }
+    expect(classifyContextSearchCall({ brief: "b", query: "q", path: "a.md" }).mode).toBe("error");
+  });
+});
+
+describe("raw: true with a brief", () => {
+  it("says the brief is ignored, and changes nothing else", async () => {
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    fakeDeps();
+    const withBrief = await search({ brief: BRIEF, query: "set up telegram voice notes", raw: true });
+    const without = await search({ query: "set up telegram voice notes", raw: true });
+    expect(withBrief).toBe(`${RAW_BRIEF_NOTE}\n${without}`);
+    expect(RAW_BRIEF_NOTE).toBe("raw: true ignores the brief; drop raw to rank against it.");
+    expect(without.startsWith("context_search: ")).toBe(true);
   });
 });
 

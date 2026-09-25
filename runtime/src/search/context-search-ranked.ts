@@ -70,6 +70,9 @@ export const RANKED_CALL_SHAPE =
 export const RAW_CALL_SHAPE =
   'Unranked, the full list grouped by source: context_search({ query: "...", keywords: "...", raw: true })';
 
+/** The line a raw call gets when a brief came with it (raw ignores the brief). */
+export const RAW_BRIEF_NOTE = "raw: true ignores the brief; drop raw to rank against it.";
+
 export type ContextSearchCall =
   | { mode: "sources" }
   | { mode: "raw" }

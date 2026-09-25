@@ -24,7 +24,8 @@ import {
   orderAndCapFoldResults,
   orderAndCapForgeTemplateResults,
 } from "./context-search-rank.js";
-import { classifyContextSearchCall, handleRankedSearch } from "./context-search-ranked.js";
+import { classifyContextSearchCall, handleRankedSearch, RAW_BRIEF_NOTE } from "./context-search-ranked.js";
+import { handleFoldRead } from "./context-search-read.js";
 /**
  * The project scope and source policy live beside this file
  * (`context-search-scope.ts`). They were split out of it so the callers that
@@ -135,7 +136,7 @@ export function createContextSearchTool(
         brief: {
           type: "string",
           description:
-            "Needed unless raw. The task, what you need and what kind of thing it is (skill, tool, flow, agent to hand work to, past decision, chat, job, code, file), what you already know, and exact names or error text. Name every kind you would use: the ranker sees only the brief and keeps only what it asks for.",
+            "Needed unless raw. The task; what you need and its kind (skill, tool, flow, agent to hand work to, past decision, chat, job, code, file), the one you need most first; facts you know, not guesses; exact names or error text; what to leave out. No contact details. The ranker sees only the brief and keeps what it asks for.",
         },
         query: {
           type: "string",
@@ -214,15 +215,18 @@ export function createContextSearchTool(
         },
         action: {
           type: "string",
-          enum: ["sources", "sync", "set_defaults", "add_defaults", "remove_defaults"],
+          enum: ["sources", "sync", "set_defaults", "add_defaults", "remove_defaults", "read"],
           description:
-            "Manage the current project's custom standalone Fold sources instead of searching: sources lists them, sync re-discovers Fold sources, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
+            "Instead of searching: read opens a fold: row's file; sources lists the project's custom Fold sources, sync re-discovers them, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
         },
         sourceIds: {
           type: "array",
           items: { type: "string" },
           description: "Custom standalone Fold-source IDs for the three defaults actions; any other ID is rejected.",
         },
+        source: { type: "string", description: "read: fold:<slug>." },
+        path: { type: "string", description: "read: the path." },
+        lines: { type: "string", description: 'read: "120-160".' },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -252,6 +256,9 @@ export function createContextSearchTool(
         if (p.action === "remove_defaults") {
           return handleRemoveDefaults(agentId, projectId, p.sourceIds ?? []);
         }
+        if (p.action === "read") {
+          return await handleFoldRead(agentId, projectId, params);
+        }
 
         const call = classifyContextSearchCall(params);
         switch (call.mode) {
@@ -259,9 +266,12 @@ export function createContextSearchTool(
             return call.message;
           case "sources":
             return handleSources(agentId, projectId);
-          case "raw":
-            // Today's search, byte for byte (context-search.raw-pin.test.ts).
-            return handleSearch(agentId, p, workspaceDir, projectId, { kind: "agent" });
+          case "raw": {
+            // Today's search, byte for byte (context-search.raw-pin.test.ts),
+            // with one line first when a brief came along, which raw ignores.
+            const text = await handleSearch(agentId, p, workspaceDir, projectId, { kind: "agent" });
+            return typeof p.brief === "string" && p.brief.trim() ? `${RAW_BRIEF_NOTE}\n${text}` : text;
+          }
           case "ranked": {
             const { createRankedSearchDeps } = await import("./context-search-ranker.runtime.js");
             return await handleRankedSearch(
