@@ -14,6 +14,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { startEasyInstance, waitForProvisionedAgent, type EasyInstance } from "./easy-instance.js";
@@ -265,6 +266,27 @@ export function sessionKeysOf(list: SessionsList): string[] {
     .filter((key): key is string => Boolean(key));
 }
 
+/**
+ * The last lines of an instance's own log that name A2A or say something went
+ * wrong, for a setup failure's message. In CI the kept homes go with the
+ * runner, so a path to a log is no evidence at all there: the lines are. The
+ * paired setup's "hosted chat" step fails now and then in CI on main with
+ * nothing else to go on (battery runs 36194571024 and 36197008203).
+ */
+function a2aLogTail(instance: EasyInstance, lines = 30): string {
+  try {
+    return fs
+      .readFileSync(instance.logPath, "utf8")
+      .split("\n")
+      .filter((line) => /a2a|pair|"logLevelName":"(ERROR|WARN)"/i.test(line))
+      .slice(-lines)
+      .map((line) => line.slice(0, 400))
+      .join("\n");
+  } catch {
+    return "(no log file)";
+  }
+}
+
 /** Every chat on this instance that a hosted A2A conversation opened. */
 export async function hostedChatKeys(instance: EasyInstance): Promise<string[]> {
   const list = await instance.rpc<SessionsList>("sessions.list", { limit: 100 });
@@ -281,9 +303,11 @@ export async function hostedChatKeys(instance: EasyInstance): Promise<string[]> 
 async function waitForHostedChat(owner: EasyInstance, deadlineMs: number): Promise<string> {
   const until = Date.now() + deadlineMs;
   let seen: string[] = [];
+  let listed: string[] = [];
   while (Date.now() < until) {
     try {
-      seen = await hostedChatKeys(owner);
+      listed = sessionKeysOf(await owner.rpc<SessionsList>("sessions.list", { limit: 100 }));
+      seen = listed.filter((key) => key.startsWith(`agent:${PROVISIONED_AGENT_ID}:a2a:`));
       if (seen[0]) {
         return seen[0];
       }
@@ -293,7 +317,10 @@ async function waitForHostedChat(owner: EasyInstance, deadlineMs: number): Promi
     }
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
-  throw new Error(`a2a setup step "hosted chat" found none within ${deadlineMs}ms; saw ${JSON.stringify(seen)}`);
+  throw new Error(
+    `a2a setup step "hosted chat" found none within ${deadlineMs}ms; saw ${JSON.stringify(seen)} ` +
+      `among the ${listed.length} chats the host listed: ${JSON.stringify(listed.slice(0, 12))}`,
+  );
 }
 
 /**
@@ -550,7 +577,10 @@ export async function startPairedConversation(options: {
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}\n` +
         `proxy saw ${proxy.requests.length} requests${capture ? "" : " (capture off, so none is expected)"}:\n  ${seen}\n` +
-        `gateway logs (homes kept):\n${homes}`,
+        `gateway logs (homes kept):\n${homes}\n` +
+        [owner, requester]
+          .map((instance) => `--- ${instance.name}: its log's last A2A lines ---\n${a2aLogTail(instance)}`)
+          .join("\n"),
       { cause: error },
     );
   }
