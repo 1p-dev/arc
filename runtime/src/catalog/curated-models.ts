@@ -107,8 +107,10 @@
 
 import { normalizeProviderId } from "../agents/provider-id.js";
 import {
+  type AuthoredModelGrades,
   type CapabilityGrade,
   copyLinks,
+  costGrade,
   type CuratedFastMode,
   type CuratedImageGeometry,
   type CuratedKindModel,
@@ -123,6 +125,7 @@ import {
   type HarnessNameKey,
   type KindPurpose,
   kindOfPurpose,
+  type ModelGrades,
   type ModelKind,
   type ModelRole,
   NEWS_HISTORY_CAP,
@@ -139,6 +142,7 @@ import {
 } from "./catalogue-holder.js";
 
 export type {
+  AuthoredModelGrades,
   CapabilityGrade,
   CuratedFastMode,
   CuratedImageGeometry,
@@ -156,6 +160,7 @@ export type {
   KindPrice,
   KindPurpose,
   KindRow,
+  ModelGrades,
   ModelKind,
   ModelRole,
   ModelsEndpointAuth,
@@ -168,8 +173,11 @@ export type {
   TranscriptionRow,
 } from "./catalogue-format.js";
 export {
+  blendedPricePerMillion,
+  costGrade,
   DEFAULT_PURPOSES,
   EFFORT_LEVEL_ORDER,
+  GRADE_MAX,
   HARNESS_NAME_KEYS,
   KIND_PURPOSES,
   MODEL_KINDS,
@@ -276,6 +284,20 @@ function effectiveCompat(m: CuratedModel): ProjectedModelCompat | undefined {
 }
 
 /**
+ * The grades that ship on the wire: the authored power and speed, and the cost
+ * grade computed from the row's price in hand, never read from a file, so it
+ * cannot disagree with the price. A row with no price carries no cost grade.
+ */
+function effectiveGrades(m: CuratedModel): (AuthoredModelGrades & { cost?: number }) | undefined {
+  if (!m.grades) {
+    return undefined;
+  }
+  const { power, speed, powerOff } = m.grades;
+  const authored = { power, speed, ...(powerOff !== undefined ? { powerOff } : {}) };
+  return m.cost ? { ...authored, cost: costGrade(m.cost) } : authored;
+}
+
+/**
  * Generic effort surface for uncurated/discovered models (and a code-built row
  * without an explicit spec). Reasoning models get the base level list with a
  * "medium" platform default; non-reasoning models have no reasoning control at
@@ -359,6 +381,7 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     tagline: m.tagline,
     description: m.description,
     tokenUsage: m.tokenUsage,
+    grades: effectiveGrades(m),
     tokenizerFamily: m.tokenizerFamily,
   };
 }
@@ -381,6 +404,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     tagline: m.tagline,
     description: m.description,
     tokenUsage: m.tokenUsage,
+    grades: effectiveGrades(m),
   };
 }
 
@@ -610,30 +634,236 @@ export function curatedCatalogueNewsSince(lastSeenRevision: number): { revision:
   };
 }
 
+// ── Picking a model by need ──────────────────────────────────────────────────
+
 /**
- * The cheapest curated model a provider offers that can still hold a chat and
- * drive tools: the row tagged `tokenUsage: "low"` (Haiku, Nano, Flash) when
- * one exists, otherwise the lowest-priced dispatchable row. A telephone call
- * with no voice route runs on this rather than on the chat's flagship
- * (planning/voice/telephony-bridge.md, build step 8): speech turns are short
- * and latency-bound, and the caller pays by the second. Undefined for a
- * provider the catalogue does not know, so the caller keeps the chat's model.
+ * What a job needs from a model, when it is not the chat itself. `default` is
+ * the model a chat would get (the route's own answer, nothing to rank).
+ * `cheap` is about as low as cost goes while still doing text work and
+ * categorisation; `fast` is very quick with OK quality. Neither needs an
+ * agentic model: both are for bounded, tool-less jobs (Fold's summaries,
+ * titles, labels).
+ */
+export const MODEL_NEEDS = ["default", "fast", "cheap"] as const;
+export type ModelNeed = (typeof MODEL_NEEDS)[number];
+/** The needs the catalogue ranks; `default` is the route's own answer. */
+export type RankedModelNeed = Exclude<ModelNeed, "default">;
+
+export function isModelNeed(value: unknown): value is ModelNeed {
+  return typeof value === "string" && (MODEL_NEEDS as readonly string[]).includes(value);
+}
+
+/**
+ * The least power a need accepts (the power grade, 0 to 10, at the row's
+ * default effort). Constants here, not catalogue data, because they are the
+ * platform's policy for what the jobs asking for a need can live with, not a
+ * fact about any model:
+ *   - cheap, 2: the power anchor for "classification, short rewrites,
+ *     extraction from clear text". The operator's floor for cheap is "text
+ *     and basic work like categorisation", and a 2 does exactly that.
+ *   - fast, 4: between the small-model anchor (2) and the capable mid tier
+ *     (5). "OK quality" means a title or a spoken summary a person reads, so
+ *     it must write well, and a pick for speed runs the row at its lowest
+ *     effort rung, which is a little weaker than its default-effort grade.
+ */
+export const NEED_POWER_FLOOR: Readonly<Record<RankedModelNeed, number>> = { cheap: 2, fast: 4 };
+
+/** One row a need picked, with the effort it should run at (absent: the row's own default). */
+export interface ModelPick {
+  provider: string;
+  id: string;
+  effort?: EffortLevel;
+}
+
+/**
+ * The effort a pick by need runs a row at, which is also where its speed grade
+ * is measured. A rung is a level other than `off` (an absence) and `adaptive`
+ * (a delegation):
+ *   1. its lowest rung, when that is `minimal` or `low` (GPT-6 Luna at low, as
+ *      the operator put it);
+ *   2. otherwise `off`, when the row can turn thinking off: a row whose lowest
+ *      rung is `high` would think in full for a title;
+ *   3. otherwise its lowest rung;
+ *   4. otherwise nothing: a row with no control (a non-reasoning row, or one
+ *      that only self-calibrates) runs at its own default.
+ */
+export function pickEffort(spec: EffortSpec): EffortLevel | undefined {
+  const rungs = spec.levels
+    .filter((level) => level !== "off" && level !== "adaptive")
+    .toSorted((a, b) => EFFORT_LEVEL_ORDER.indexOf(a) - EFFORT_LEVEL_ORDER.indexOf(b));
+  const lowest = rungs[0];
+  if (lowest === "minimal" || lowest === "low") {
+    return lowest;
+  }
+  if (spec.levels.includes("off") && spec.levels.length > 1) {
+    return "off";
+  }
+  return lowest;
+}
+
+/**
+ * The power a pick checks its floor against: the row at the effort it will
+ * run. At `off` that is weaker than the default-effort grade, so it is the
+ * row's `powerOff` where the model is measured with thinking off, and one
+ * point below its power otherwise. At a thinking rung it is the power grade.
+ */
+function pickPower(grades: { power: number; powerOff?: number }, effort: EffortLevel | undefined): number {
+  return effort === "off" ? (grades.powerOff ?? grades.power - 1) : grades.power;
+}
+
+type NeedCandidate = {
+  row: CuratedModel;
+  /** The effort the pick runs the row at (pickEffort). */
+  effort: EffortLevel | undefined;
+  /** The row's power at that effort (pickPower): the floor and the tie-break read it. */
+  power: number;
+  speed: number;
+  cost: number;
+  /**
+   * The row's own cost grade, from its list price. It differs from `cost` only
+   * on a provider served on a plan, where it stands in for how fast the row
+   * spends the plan's quota: among rows a plan pays for, the lower one goes first.
+   */
+  listCost: number;
+  providerIndex: number;
+  rowIndex: number;
+};
+
+const needRankCache = new Map<string, ModelPick[]>();
+let needRankSnapshot: CatalogueSnapshot | undefined;
+const NEED_RANK_CACHE_CAP = 64;
+
+/**
+ * The catalogue's ranking of the rows a need can use, among `providers` (the
+ * instance's connected providers, in its provider order), best first.
+ *
+ * A candidate dispatches, takes text, is not a chat-unsupported specialist,
+ * carries power and speed, clears the need's power floor at the effort it will
+ * run, and belongs to a
+ * provider whose terms allow unattended work (`account.unattended`). Its
+ * effective cost is its cost grade, or 0 when its provider is served on a plan
+ * for this instance (`servedOnPlan`, the one account-plan predicate's answer).
+ *
+ *   - cheap: the lowest effective cost; then the lower list-price cost (on a
+ *     plan, the row that spends the quota slower); then the higher speed; then
+ *     the higher power; then provider order; then row order.
+ *   - fast: a row that costs nothing first (plan-served), per-token rows only
+ *     after; then the highest speed; then the lower effective cost; then the
+ *     lower list-price cost; then the higher power; then provider order; then
+ *     row order.
+ *
+ * Plan-served rows lead both needs: a per-token row costs real money on every
+ * call, and routing it in unasked is the leak agency-agent#37 was. The list
+ * then gives each provider's best row before any provider's second one, so a
+ * fallback reaches another provider first, as the implicit default does: among
+ * the rows that cost nothing first, then among the rest, so that spreading
+ * never puts a per-token row ahead of a plan row.
+ * Every row runs at `pickEffort`, and its floor is checked at that effort
+ * (`pickPower`). Memoised on the catalogue in hand
+ * and the arguments, so it is cheap on a hot path.
+ */
+export function curatedPicksForNeed(
+  need: RankedModelNeed,
+  params: { providers: readonly string[]; servedOnPlan?: ReadonlySet<string> },
+): ModelPick[] {
+  const snapshot = currentCatalogue();
+  if (needRankSnapshot !== snapshot) {
+    needRankCache.clear();
+    needRankSnapshot = snapshot;
+  }
+  const plan = [...(params.servedOnPlan ?? [])].toSorted();
+  const key = `${need}|${params.providers.join(",")}|${plan.join(",")}`;
+  const cached = needRankCache.get(key);
+  if (cached) {
+    return cached.map((pick) => ({ ...pick }));
+  }
+  const floor = NEED_POWER_FLOOR[need];
+  const candidates: NeedCandidate[] = [];
+  params.providers.forEach((provider, providerIndex) => {
+    if (curatedProviderAccount(provider)?.unattended === false) {
+      return;
+    }
+    const onPlan = params.servedOnPlan?.has(provider) === true;
+    curatedRowsForProvider(provider).forEach((row, rowIndex) => {
+      const grades = effectiveGrades(row);
+      if (!row.api || !row.input.includes("text") || grades?.cost === undefined) {
+        return;
+      }
+      const effort = pickEffort(effectiveEffortSpec(row));
+      const power = pickPower(grades, effort);
+      if (effectiveCapabilities(row).chat === "unsupported" || power < floor) {
+        return;
+      }
+      candidates.push({
+        row,
+        effort,
+        power,
+        speed: grades.speed,
+        cost: onPlan ? 0 : grades.cost,
+        listCost: grades.cost,
+        providerIndex,
+        rowIndex,
+      });
+    });
+  });
+  const tail = (a: NeedCandidate, b: NeedCandidate) =>
+    b.power - a.power || a.providerIndex - b.providerIndex || a.rowIndex - b.rowIndex;
+  const order =
+    need === "cheap"
+      ? (a: NeedCandidate, b: NeedCandidate) =>
+          a.cost - b.cost || a.listCost - b.listCost || b.speed - a.speed || tail(a, b)
+      : (a: NeedCandidate, b: NeedCandidate) =>
+          Number(a.cost > 0) - Number(b.cost > 0) ||
+          b.speed - a.speed ||
+          a.cost - b.cost ||
+          a.listCost - b.listCost ||
+          tail(a, b);
+  const ranked = candidates.toSorted(order);
+  // Each provider's best row before any provider's second, so a fallback reaches
+  // another provider first; but within rows that cost nothing, then within the
+  // rest, so a per-token row never falls in ahead of a plan row.
+  const spread = (group: NeedCandidate[]): NeedCandidate[] => {
+    const firstOfProvider = new Set<string>();
+    const leaders: NeedCandidate[] = [];
+    const rest: NeedCandidate[] = [];
+    for (const candidate of group) {
+      if (firstOfProvider.has(candidate.row.provider)) {
+        rest.push(candidate);
+      } else {
+        firstOfProvider.add(candidate.row.provider);
+        leaders.push(candidate);
+      }
+    }
+    return [...leaders, ...rest];
+  };
+  const spreadRanked = [
+    ...spread(ranked.filter((candidate) => candidate.cost === 0)),
+    ...spread(ranked.filter((candidate) => candidate.cost > 0)),
+  ];
+  const picks = spreadRanked.map(
+    ({ row, effort }): ModelPick => ({ provider: row.provider, id: row.id, ...(effort ? { effort } : {}) }),
+  );
+  if (needRankCache.size >= NEED_RANK_CACHE_CAP) {
+    needRankCache.clear();
+  }
+  needRankCache.set(key, picks);
+  return picks.map((pick) => ({ ...pick }));
+}
+
+/**
+ * The cheap need for one provider: the id of the row a pick by `cheap` takes
+ * when `provider` is the only one in play (`curatedPicksForNeed`), so it is
+ * the provider's lowest-cost graded row that still does text work and
+ * categorisation, clearing the cheap floor at the effort a pick runs it at.
+ * Undefined when no row of the provider qualifies, and for a provider whose
+ * terms rule out unattended work (`account.unattended: false`), so the caller
+ * tries another provider or keeps its own model. A plan changes nothing here:
+ * within one provider the order is the same on a plan and per token. The id
+ * carries no effort; a caller that wants the pick's effort reads
+ * `curatedPicksForNeed` itself.
  */
 export function cheapestCuratedChatModelForProvider(provider: string): string | undefined {
-  const candidates = view()
-    .rowGroups.flat()
-    .filter((m) => m.provider === provider && m.api && !isDisabledModel(`${m.provider}/${m.id}`))
-    .filter((m) => {
-      const caps = effectiveCapabilities(m);
-      return caps.chat !== "unsupported" && caps.agentic !== "unsupported" && m.input.includes("text");
-    });
-  if (candidates.length === 0) {
-    return undefined;
-  }
-  const price = (m: CuratedModel) => (m.cost ? m.cost.input + m.cost.output : Number.POSITIVE_INFINITY);
-  const low = candidates.filter((m) => m.tokenUsage === "low");
-  const pool = low.length > 0 ? low : candidates;
-  return pool.toSorted((a, b) => price(a) - price(b))[0]?.id;
+  return curatedPicksForNeed("cheap", { providers: [provider] })[0]?.id;
 }
 
 /**
@@ -1544,6 +1774,25 @@ export function curatedTokenizerFamily(provider: string, id: string): string {
 export function curatedContextWindow(provider: string, id: string): number | undefined {
   const window = findCuratedRowFuzzy(provider, id)?.contextWindow;
   return typeof window === "number" && Number.isFinite(window) && window > 0 ? window : undefined;
+}
+
+/**
+ * A curated model's power, speed and cost on the catalogue-wide 0 to 10 scale
+ * (dated snapshot ids resolve to their row). Undefined for a model with no row,
+ * a row not yet graded, or a row with no price, so a caller never mistakes an
+ * unknown for a 0.
+ */
+export function curatedModelGrades(provider: string, id: string): ModelGrades | undefined {
+  const row = findCuratedRowFuzzy(provider, id);
+  const grades = row ? effectiveGrades(row) : undefined;
+  return grades?.cost === undefined
+    ? undefined
+    : {
+        power: grades.power,
+        speed: grades.speed,
+        cost: grades.cost,
+        ...(grades.powerOff !== undefined ? { powerOff: grades.powerOff } : {}),
+      };
 }
 
 /**

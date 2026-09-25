@@ -47,6 +47,9 @@
       "contextWindow": 1048576,
       "maxTokens": 65535,
       "cost": { "input": 1.25, "output": 3.95, "cacheRead": 0.125, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GLM-5.2 max index 33.7; speed 1 at its own
+      // default, 37.46 s for 500 tokens on Zai (AA's max timing).
+      "grades": { "power": 6, "speed": 1 },
       "tokenizerFamily": "chutes-zai",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native" },
       "effort": {
@@ -69,6 +72,9 @@
       "contextWindow": 1048576,
       "maxTokens": 65535,
       "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 0 at its own
+      // default, 74.58 s for 500 tokens on Kimi (AA's max timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "chutes-moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -93,6 +99,9 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0.44, "output": 1.32, "cacheRead": 0.044, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 4 at
+      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing).
+      "grades": { "power": 5, "speed": 4 },
       "tokenizerFamily": "chutes-deepseek-v4",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": {
@@ -115,6 +124,9 @@
       "contextWindow": 262144,
       "maxTokens": 65535,
       "cost": { "input": 0.5, "output": 2.85, "cacheRead": 0.05, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.6 reasoning (no effort label) index
+      // 27.0; speed 0 at its own default, 100.6 s for 500 tokens on Kimi (AA's reasoning (no effort label) timing).
+      "grades": { "power": 5, "speed": 0 },
       "tokenizerFamily": "chutes-moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -137,6 +149,10 @@
       "contextWindow": 262144,
       "maxTokens": 65536,
       "cost": { "input": 0.45, "output": 3, "cacheRead": 0.045, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Qwen3.5 397B A17B reasoning (no effort label)
+      // index 18.4; speed 1 at its own default, 45.43 s for 500 tokens on Alibaba Cloud (AA's reasoning (no effort
+      // label) timing).
+      "grades": { "power": 3, "speed": 1 },
       "tokenizerFamily": "chutes-qwen3.5",
       "capabilities": { "agentic": "native" },
       "effort": {
@@ -159,6 +175,9 @@
       "contextWindow": 262144,
       "maxTokens": 65536,
       "cost": { "input": 0.24, "output": 2.2, "cacheRead": 0.024, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Qwen3.8 27B medium index 27.6; speed 0 at its
+      // own default, 54.62 s for 500 tokens on Alibaba Cloud (AA's medium timing).
+      "grades": { "power": 5, "speed": 0 },
       "tokenizerFamily": "chutes-qwen3.8",
       "capabilities": { "agentic": "limited", "tool-use": "limited", "reasoning": "limited", "chat": "native" },
       "effort": {
@@ -181,6 +200,10 @@
       "contextWindow": 131072,
       "maxTokens": 65536,
       "cost": { "input": 0.12, "output": 0.37, "cacheRead": 0.012, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Gemma 4 31B Turbo reasoning (no effort label)
+      // index 19.0 (a sibling); speed 0 at its own default, 64.0 s for 500 tokens on Google (AI Studio) (AA's
+      // reasoning (no effort label) timing).
+      "grades": { "power": 3, "speed": 0 },
       "tokenizerFamily": "chutes-gemma4",
       "capabilities": { "agentic": "limited", "tool-use": "limited", "reasoning": "limited", "chat": "native" },
       "effort": {
@@ -204,6 +227,10 @@
       "contextWindow": 202752,
       "maxTokens": 65535,
       "cost": { "input": 0.98, "output": 3.08, "cacheRead": 0.098, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, GLM-5.1 reasoning (no effort label) index
+      // 26.1; speed 0 at its own default, 82.69 s for 500 tokens on AA median across providers (6 hosts) (AA's
+      // reasoning (no effort label) timing).
+      "grades": { "power": 5, "speed": 0 },
       "tokenizerFamily": "chutes-zai",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native" },
       "effort": {

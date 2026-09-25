@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
+import { isSubscriptionServedByStore } from "../subscription-served.js";
 import { isSubscriptionServed } from "./model-billing.js";
 
 /**
@@ -199,5 +200,48 @@ describe('isSubscriptionServed: any OAuth credential of an "oauth" provider prov
     vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
     expect(() => isSubscriptionServed(OAUTH_PLAN())).not.toThrow();
     expect(isSubscriptionServed(OAUTH_PLAN())).toBe(false);
+  });
+});
+
+describe("isSubscriptionServedByStore: the same answer from the auth store already in memory", () => {
+  useFixtureCatalogue();
+
+  // Every store shape the suite above classifies, and the providers each way the catalogue answers.
+  const shapes = (): Array<Record<string, unknown>> => [
+    { [`${OAUTH_PLAN()}:frank`]: OAUTH(OAUTH_PLAN()) },
+    { [`${OAUTH_PLAN()}:default`]: API_KEY(OAUTH_PLAN()), [`${OAUTH_PLAN()}:frank`]: OAUTH(OAUTH_PLAN()) },
+    { [`${OAUTH_PLAN()}:setup`]: { type: "token", provider: OAUTH_PLAN(), token: "t" } },
+    { [`${OAUTH_PLAN()}:default`]: API_KEY(OAUTH_PLAN()) },
+    { [`${OAUTH_PLAN()}:legacy`]: { type: "oauth", access: "x" } },
+    { [`${OAUTH_PLAN()}:borrowed-id`]: OAUTH(PER_TOKEN()) },
+    { [`${OAUTH_PLAN()}:frank`]: { type: "OAuth", provider: ` ${OAUTH_PLAN().toUpperCase()} ` } },
+    { [`${PER_TOKEN()}:default`]: OAUTH(PER_TOKEN()) },
+    { [`${SWITCH()}:flat`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(true) } },
+    { [`${SWITCH()}:metered`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(false) } },
+    { [`${PER_TOKEN()}:flat`]: { ...API_KEY(PER_TOKEN()), metadata: accountPlanMetadata(true) } },
+    { [`${OAUTH_PLAN()}:frank`]: { ...OAUTH(OAUTH_PLAN()), disabled: true } },
+    { [`${OAUTH_PLAN()}:default`]: null },
+    {},
+  ];
+
+  it("agrees with the file-reading predicate on every store shape and provider it classifies", () => {
+    for (const profiles of shapes()) {
+      writeStore(profiles);
+      for (const provider of [OAUTH_PLAN(), OAUTH_PLAN().toUpperCase(), ALWAYS(), SWITCH(), PER_TOKEN()]) {
+        expect(isSubscriptionServedByStore(provider, { profiles }), JSON.stringify({ provider, profiles })).toBe(
+          isSubscriptionServed(provider),
+        );
+      }
+    }
+  });
+
+  it("reads no file: it answers from the store it is handed, or none", () => {
+    vi.mocked(resolveAuthStorePathForDisplay).mockClear();
+    expect(
+      isSubscriptionServedByStore(OAUTH_PLAN(), { profiles: { [`${OAUTH_PLAN()}:frank`]: OAUTH(OAUTH_PLAN()) } }),
+    ).toBe(true);
+    expect(isSubscriptionServedByStore(OAUTH_PLAN(), undefined)).toBe(false);
+    expect(isSubscriptionServedByStore(ALWAYS(), undefined)).toBe(true);
+    expect(vi.mocked(resolveAuthStorePathForDisplay)).not.toHaveBeenCalled();
   });
 });

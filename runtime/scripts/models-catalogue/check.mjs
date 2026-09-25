@@ -38,6 +38,7 @@ import {
   checkAccountReadableByLenientRuntimes,
   checkBundledCatalogueModule,
   checkCatalogueRules,
+  checkSourceProviderFile,
   checkNewsHistoryKept,
   checkRetirements,
   checkRevisionLock,
@@ -101,8 +102,9 @@ for (const provider of index.providers) {
     continue;
   }
   const read = readProviderFile(raw, { provider });
-  if (!read.ok) {
-    for (const error of read.errors) {
+  const authored = checkSourceProviderFile(provider, raw, { requireGrades: true });
+  if (!read.ok || authored.length > 0) {
+    for (const error of [...(read.ok ? [] : read.errors), ...authored]) {
       fail(error);
     }
     continue;

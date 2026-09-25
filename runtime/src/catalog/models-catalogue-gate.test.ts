@@ -160,6 +160,44 @@ describe("the models-publish gate (check.mjs)", () => {
     expect(runCheck(dir).status).toBe(0);
   });
 
+  it("refuses a cost grade written by hand, in the gate and in the lock, because publishing computes it", () => {
+    const dir = copySources();
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    const provider = index.providers[0];
+    const file = path.join(dir, `${provider}.jsonc`);
+    const doc = readJsonc(file) as GateDoc;
+    Object.assign(doc.models[0], { grades: { power: 5, speed: 5, cost: 5 } });
+    fs.writeFileSync(file, JSON.stringify(doc));
+    fs.writeFileSync(path.join(dir, "index.jsonc"), JSON.stringify({ ...index, revision: 100_000 }));
+    const message = "grades.cost is computed from the row's cost when the catalogue is published; leave it out";
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(message);
+    let lockOutput = "";
+    try {
+      execFileSync(process.execPath, [LOCK, dir, "--write"], { encoding: "utf8", stdio: "pipe" });
+    } catch (err) {
+      lockOutput = String((err as { stderr?: string }).stderr ?? "");
+    }
+    expect(lockOutput).toContain(message);
+  });
+
+  it("refuses a row that dispatches and chats but carries no grades", () => {
+    const dir = copySources();
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    const provider = index.providers[0];
+    const file = path.join(dir, `${provider}.jsonc`);
+    const doc = readJsonc(file) as GateDoc;
+    const row = doc.models.find((candidate) => candidate.api !== undefined && candidate.grades !== undefined);
+    expect(row, "the first provider has a graded row").toBeDefined();
+    delete row?.grades;
+    fs.writeFileSync(file, JSON.stringify(doc));
+    fs.writeFileSync(path.join(dir, "index.jsonc"), JSON.stringify({ ...index, revision: 100_000 }));
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(`(${String(row?.id)}) dispatches but carries no grades`);
+  });
+
   it("refuses a file the strict schema refuses", () => {
     const dir = copySources();
     const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
@@ -218,6 +256,11 @@ describe("the models-publish gate (check.mjs)", () => {
       "an unknown value of a known single-value field",
       (doc: GateDoc) => Object.assign(doc.models[0], { api: "future-api" }),
       'not "future-api"',
+    ],
+    [
+      "a grade outside 0 to 10",
+      (doc: GateDoc) => Object.assign(doc.models[0], { grades: { power: 11, speed: 5 } }),
+      "grades.power must be a whole number from 0 to 10",
     ],
   ])("refuses %s, which a runtime would set aside", (_label, change, message) => {
     const dir = copySources();

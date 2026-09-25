@@ -51,6 +51,8 @@
     "termsNote": "OpenCode Go is designed for OpenCode and other coding agents that send similar requests, and OpenCode monitors its traffic for abuse.",
     "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price.",
     "plan": "always",
+    // Its termsNote: Go is designed for coding agents and its traffic is monitored for abuse, so no pick by need may send it background work.
+    "unattended": false,
   },
   "models": [
     // Recommended. It is the old onboarding default (Kimi K2.5) brought up to date, and Go gives it a $60 monthly
@@ -67,6 +69,10 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
+      // index 25.8; speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "opencode-go-moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -93,6 +99,9 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 0 at max, 74.58
+      // s for 500 tokens on Kimi.
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "opencode-go-moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -118,6 +127,9 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 1 at low, 36.97
+      // s for 500 tokens on Zai.
+      "grades": { "power": 8, "speed": 1 },
       "tokenizerFamily": "opencode-go-zai",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -142,6 +154,9 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at low,
+      // 62.12 s for 500 tokens on Zai (AA's max timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "opencode-go-zai",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -167,6 +182,10 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, MiMo V2.6 Pro reasoning (no effort label)
+      // index 46.3; speed 0 at its own default, 58.24 s for 500 tokens on Xiaomi (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "opencode-go-xiaomi",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -192,6 +211,10 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, MiMo V2.6 Flash reasoning (no effort label)
+      // index 22.4 (a sibling); speed 0 at its own default, 58.24 s for 500 tokens on Xiaomi (AA's reasoning (no
+      // effort label) timing).
+      "grades": { "power": 4, "speed": 0 },
       "tokenizerFamily": "opencode-go-xiaomi",
       "capabilities": { "agentic": "native" },
       "effort": {
@@ -218,6 +241,10 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Qwen3.8 Max reasoning (no effort label) index
+      // 45.4; speed 0 at its own default, 67.28 s for 500 tokens on Alibaba Cloud (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "opencode-go-qwen",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -244,6 +271,10 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, Qwen3.8 Flash reasoning (no effort label)
+      // index 39.8 (a sibling); speed 1 at its own default, 50.05 s for 500 tokens on Alibaba Cloud (AA's reasoning
+      // (no effort label) timing).
+      "grades": { "power": 7, "speed": 1 },
       "tokenizerFamily": "opencode-go-qwen",
       "capabilities": { "agentic": "limited" },
       "effort": {
@@ -270,6 +301,9 @@
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
+      // 6.18 s for 500 tokens on OpenAI; powerOff 3, the non-reasoning index.
+      "grades": { "power": 6, "speed": 6, "powerOff": 3 },
       "tokenizerFamily": "opencode-go-openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
