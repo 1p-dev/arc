@@ -141,9 +141,10 @@ describe("Kimi product guidance", () => {
       />,
     );
 
+    // The Overseas console: the default region for a new Kimi Code connection.
     expect(await screen.findByRole("link", { name: "Create a Kimi Code API key" })).toHaveAttribute(
       "href",
-      "https://www.kimi.com/code/console",
+      "https://www.kimi.ai/code/console",
     );
     expect(
       screen.getByText(/Kimi API keys and credit are separate and will not work here/),

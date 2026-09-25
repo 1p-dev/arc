@@ -23,7 +23,7 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
-import { authProfileOnPlan } from "../../canon/account-plan.js";
+import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { CONFIG_FILENAME, EASY_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
 import {
@@ -284,8 +284,13 @@ export type ProviderInfo = {
    *  provider exists yet (false once already migrated). */
   migratable?: boolean;
   /** profile rows only: the operator marked this account as on a plan when
-   *  connecting it (canon/account-plan.ts). Present only when on. */
+   *  connecting it (canon/account-plan.ts). Present only when on. On a
+   *  provider whose accounts are on a plan unless declined, the gateway also
+   *  sets it for an account never answered. */
   accountPlan?: true;
+  /** profile rows only: the operator unticked "this account is on a plan"
+   *  (a stored "off"). Present only then. */
+  accountPlanDeclined?: true;
   /** The account notes and switches of the catalogue provider this row belongs
    *  to (terms note, billing note, whether an account can be on a plan).
    *  Attached by the gateway's onboard.status handler, which resolves the
@@ -546,6 +551,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
             ? metadata.displayName.trim()
             : undefined,
         ...(authProfileOnPlan({ metadata }) ? { accountPlan: true as const } : {}),
+        ...(authProfileDeclinedPlan({ metadata }) ? { accountPlanDeclined: true as const } : {}),
         disabled: operatorDisable
           ? {
               until: operatorDisable.until ?? null,

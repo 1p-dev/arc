@@ -9,7 +9,7 @@
 // (`ensureAuthProfileStore`), by the same rules, and reads no file.
 // `tools/model-billing.test.ts` holds the two to the same answer.
 
-import { authProfileOnPlan, isSignInCredentialType } from "../canon/account-plan.js";
+import { authProfileDeclinedPlan, authProfileOnPlan, isSignInCredentialType } from "../canon/account-plan.js";
 import { curatedProviderAccount } from "../catalog/curated-models.js";
 
 type StoredCredential = { type?: unknown; provider?: unknown; metadata?: Readonly<Record<string, unknown>> };
@@ -50,10 +50,11 @@ function hasCredential(
 
 /**
  * `isSubscriptionServed`, from an auth profile store already in hand: the
- * catalogue's `account.plan` "always"; "oauth" with any stored sign-in of the
- * provider; or `account.accountPlan` with any stored profile of the provider
- * marked on. Availability does not enter: a disabled or cooled account still
- * proves the plan (#524).
+ * catalogue's `account.plan` "always" (with `planUnlessDeclined`, unless every
+ * stored profile of the provider declined it); "oauth" with any stored sign-in
+ * of the provider; or `account.accountPlan` with any stored profile of the
+ * provider marked on. Availability does not enter: a disabled or cooled
+ * account still proves the plan (#524).
  */
 export function isSubscriptionServedByStore(
   provider: string,
@@ -61,10 +62,14 @@ export function isSubscriptionServedByStore(
 ): boolean {
   const target = normalizeProviderKey(provider);
   const account = curatedProviderAccount(target);
-  if (account?.plan === "always") {
-    return true;
-  }
   const profiles = store?.profiles;
+  if (account?.plan === "always") {
+    return (
+      account.planUnlessDeclined !== true ||
+      !hasCredential(target, profiles, () => true) ||
+      hasCredential(target, profiles, (c) => !authProfileDeclinedPlan(c))
+    );
+  }
   if (
     account?.plan === "oauth" &&
     hasCredential(target, profiles, (c) => isSignInCredentialType(normalizeProviderKey(c.type)))

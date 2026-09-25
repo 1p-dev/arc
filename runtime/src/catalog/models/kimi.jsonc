@@ -1,12 +1,13 @@
-// Kimi (Kimi Code subscription). Kimi's coding-subscription surface at api.kimi.com/coding (Anthropic Messages; an
-// OpenAI-compatible /coding/v1 twin exists). Plan-billed like ChatGPT Codex, so cost is zero: quota refreshes on a
+// Kimi (Kimi Code subscription). Kimi's coding-subscription surface, on two services with separate accounts, keys and
+// consoles: Overseas at api.kimi.ai/coding (the default for a new connection, operator ruling 2026-09-25) and China at
+// api.kimi.com/coding (Anthropic Messages; an OpenAI-compatible /coding/v1 twin exists on each). Plan-billed like ChatGPT Codex, so cost is zero: quota refreshes on a
 // rolling window shared across all keys and devices, plus an optional pay-per-use "Extra Usage" overflow.
 //
 // Official model list + tiers verified www.kimi.com/code/docs 2026-08-12: kimi-for-coding (K2.7 Code, the DEFAULT)
 // serves every paid tier; k3-256k needs Moderato+, and the full 1M k3 and the HighSpeed tier need Allegretto+ (a
 // lower-plan dispatch fails with a plan error). The real flagship id is `k3` (1M) with `k3-256k` its 256k-capped
 // sibling; `k3[1m]` is Claude Code environment syntax, NOT a served model id, so it is not curated. Keys come from
-// https://www.kimi.com/code/console.
+// each service's own console: https://www.kimi.ai/code/console (Overseas) or https://www.kimi.com/code/console (China).
 //
 // Effort: K3 / k3-256k take reasoning_effort low/high/max (default high on this surface; the open platform defaults
 // max). Thinking cannot be turned off here. K2.7 Code (kimi-for-coding + HighSpeed) is thinking-on and not
@@ -14,6 +15,25 @@
 // not a genuine disable.
 {
   "provider": "kimi",
+  // The provider's own pages, read 2026-09-25 (research/l9-links.md). Kimi Code runs two services with separate
+  // accounts: Overseas (kimi.ai), the default for a new connection, and China (kimi.com). These are the Overseas links;
+  // Kimi Code's docs, models and changelog exist only on kimi.com. The China set: keys
+  // https://www.kimi.com/code/console, pricing https://www.kimi.com/membership/pricing, terms
+  // https://www.kimi.com/user/agreement/paidServiceAgreement?version=v2, data use
+  // https://www.kimi.com/user/agreement/userPrivacy?version=v2. No `status` or `deprecations` page is published.
+  "links": {
+    "models": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+    "pricing": "https://www.kimi.ai/membership/pricing",
+    "changelog": "https://www.kimi.com/code/docs/en/kimi-code/whats-new.html",
+    "docs": "https://www.kimi.com/code/docs/en/",
+    "keys": "https://www.kimi.ai/code/console",
+    // NOVASCENT PRIVATE LIMITED (Singapore) for the Overseas service: it may use content "to train, evaluate, and
+    // improve the Services", and "You can opt out of allowing your Content to be used to train the Services by
+    // contacting us".
+    "terms": "https://www.kimi.ai/user/agreement/modelUse?version=v2",
+    "dataUse": "https://www.kimi.ai/user/agreement/userPrivacy?version=v2",
+    "modelsEndpoint": { "url": "https://api.kimi.ai/coding/v1/models", "auth": "key" },
+  },
   // Billing: the quota and Extra Usage wording is from www.kimi.com/code/docs (verified 2026-08-12, above).
   "account": {
     // https://www.kimi.com/en/help/kimi-code/membership-guide (read 2026-09-24): "Kimi Code is an AI programming service

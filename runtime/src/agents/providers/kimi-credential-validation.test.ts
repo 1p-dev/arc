@@ -124,6 +124,70 @@ describe("validateKimiProviderCredential", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("validates a Kimi Code key for the Overseas service on that service's own endpoint", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => new Response('{"data":[]}', { status: 200 }));
+
+    for (const baseUrl of ["https://api.kimi.ai/coding/", "https://api.kimi.ai/coding/v1"]) {
+      await validateKimiProviderCredential({ provider: "kimi", apiKey: "code-key", baseUrl, fetchFn });
+    }
+    expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.kimi.ai/coding/v1/models",
+      "https://api.kimi.ai/coding/v1/models",
+    ]);
+  });
+
+  it("names the region a Kimi Code key belongs to when it was made for the other service", async () => {
+    const acceptedOn = (accepted: string) =>
+      vi.fn(
+        async (input: string | URL | Request) =>
+          new Response("", { status: textFromUnknown(input) === accepted ? 200 : 401 }),
+      );
+
+    await expect(
+      validateKimiProviderCredential({
+        provider: "kimi",
+        apiKey: "china-key",
+        baseUrl: "https://api.kimi.ai/coding/",
+        fetchFn: acceptedOn(__testing.KIMI_CODE_MODELS_URL),
+      }),
+    ).rejects.toThrow(/belongs to the China service\. Choose China as the region/);
+    await expect(
+      validateKimiProviderCredential({
+        provider: "kimi",
+        apiKey: "overseas-key",
+        baseUrl: "https://api.kimi.com/coding/",
+        fetchFn: acceptedOn(__testing.KIMI_CODE_OVERSEAS_MODELS_URL),
+      }),
+    ).rejects.toThrow(/belongs to the Overseas service\. Choose Overseas as the region/);
+  });
+
+  it("points a refused Kimi Code key at the console of the region it was checked against", async () => {
+    const fetchFn = vi.fn(async () => new Response("", { status: 401 }));
+
+    await expect(
+      validateKimiProviderCredential({
+        provider: "kimi",
+        apiKey: "bad-key",
+        baseUrl: "https://api.kimi.ai/coding/",
+        fetchFn,
+      }),
+    ).rejects.toThrow(/www\.kimi\.ai\/code\/console/);
+    await expect(validateKimiProviderCredential({ provider: "kimi", apiKey: "bad-key", fetchFn })).rejects.toThrow(
+      /www\.kimi\.com\/code\/console/,
+    );
+  });
+
+  it("identifies an Overseas Kimi Code key pasted into Kimi API", async () => {
+    const fetchFn = vi.fn(
+      async (input: string | URL | Request) =>
+        new Response("", { status: textFromUnknown(input) === __testing.KIMI_CODE_OVERSEAS_MODELS_URL ? 200 : 401 }),
+    );
+
+    await expect(validateKimiProviderCredential({ provider: "moonshot", apiKey: "code-key", fetchFn })).rejects.toThrow(
+      /Kimi Code subscription key.*Kimi API pay-as-you-go key/i,
+    );
+  });
+
   it("classifies an unavailable primary endpoint separately from a bad key", async () => {
     const fetchFn = vi.fn(async () => {
       throw new Error("network unavailable");

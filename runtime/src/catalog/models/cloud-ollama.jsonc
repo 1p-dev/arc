@@ -2,10 +2,13 @@
 // discovered live. The fork's ollama setup can write a raw heuristic list; the curated registry and picker overlay
 // own the current ids and metadata so dispatch and display share one static truth.
 //
-// BILLING: Ollama Cloud is Ollama's HOSTED cloud service on a PAID subscription plan -- it is NOT self-hosted and NOT
-// free (a live agent once described it as "self-hosted, zero cost"; that is wrong). The per-token `cost` fields are
-// zero only because billing is the flat plan, so calculateCost must not add API dollars -- usage still consumes paid
-// plan quota with hourly/daily limits.
+// BILLING: Ollama Cloud is Ollama's HOSTED cloud service -- it is NOT self-hosted and NOT free (a live agent once
+// described it as "self-hosted, zero cost"; that is wrong). Usage is metered per token at each model's rate
+// (https://ollama.com/pricing, read 2026-09-25: "Usage is measured in tokens at each model's rates"), drawn from a
+// plan's monthly included credits first and then from bought credits. The rows carry the standard rate (Ollama also
+// sells off-peak hours at half price; a row carries the durable rate). An account is on a plan unless the operator
+// unticks it at connect (`planUnlessDeclined`, operator ruling 2026-09-25): a turn it serves is recorded at $0,
+// and a declined account's turns are priced at these rates.
 //
 // Taglines/descriptions sourced from the ollama.com/library model pages.
 //
@@ -27,11 +30,15 @@
     "dataUse": "https://docs.ollama.com/cloud#data-handling",
     "modelsEndpoint": { "url": "https://ollama.com/api/tags", "auth": "none" },
   },
-  // Billing: https://ollama.com/pricing (read 2026-09-24): "included usage resets monthly on the same day of the month
-  // your subscription started"; the Free plan uses "pay-as-you-go usage credits", and any plan "can add credits".
+  // Billing: https://ollama.com/pricing (read 2026-09-24 and 2026-09-25): "Usage is measured in tokens at each model's
+  // rates"; "Ollama uses included plan credits first, then draws from the purchased usage credit balance"; "included
+  // usage resets monthly on the same day of the month your subscription started"; the Free plan uses "pay-as-you-go
+  // usage credits". Every account is on a plan unless the operator unticks it at connect (operator ruling,
+  // 2026-09-25): an older connection, never asked, stays on it, and so does an env key.
   "account": {
-    "billingNote": "Usage draws on your Ollama Cloud plan's included usage, which resets each month. Credits you add are billed as you go.",
+    "billingNote": "Usage is metered per token at each model's rates, drawn first from your plan's monthly included credits and then from credits you buy.",
     "plan": "always",
+    "planUnlessDeclined": true,
   },
   "models": [
     {
@@ -43,7 +50,8 @@
       "input": ["text"],
       "contextWindow": 1048576,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "deepseek-v4-pro": $1.32 in, $0.044 cached, $3.96 out.
+      "cost": { "input": 1.32, "output": 3.96, "cacheRead": 0.044, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 5 at
       // off, 8.18 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
       "grades": { "power": 5, "speed": 5, "powerOff": 4 },
@@ -73,7 +81,8 @@
       "input": ["text", "image"],
       "contextWindow": 1048576,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "deepseek-v4.1-flash": $0.30 in, $0.006 cached, $1.20 out.
+      "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 7 at
       // off, 3.12 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
       "grades": { "power": 7, "speed": 7, "powerOff": 4 },
@@ -97,7 +106,8 @@
       "input": ["text", "image"],
       "contextWindow": 524288,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "minimax-m3": $0.60 in, $0.12 cached, $2.40 out.
+      "cost": { "input": 0.6, "output": 2.4, "cacheRead": 0.12, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, MiniMax M3 reasoning (no effort label) index
       // 29.2; speed 6 at off, 4.78 s for 500 tokens on MiniMax (first token + 500 tokens at AA's speed, thinking
       // off).
@@ -129,7 +139,8 @@
       "input": ["text", "image"],
       "contextWindow": 262144,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "kimi-k2.7-code": $0.95 in, $0.19 cached, $4.00 out.
+      "cost": { "input": 0.95, "output": 4, "cacheRead": 0.19, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
       // index 25.8; speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label)
       // timing).
@@ -158,7 +169,8 @@
       "input": ["text", "image"],
       "contextWindow": 262144,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "qwen3.5:397b": $0.60 in, $3.60 out, no cached price, so cacheRead is the input rate.
+      "cost": { "input": 0.6, "output": 3.6, "cacheRead": 0.6, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Qwen3.5 397B A17B reasoning (no effort label)
       // index 18.4; speed 5 at off, 8.25 s for 500 tokens on Alibaba Cloud (AA's non-reasoning timing); powerOff 3,
       // the non-reasoning index.
@@ -186,7 +198,8 @@
       "input": ["text", "image"],
       "contextWindow": 262144,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "mistral-large-3": $0.50 in, $1.50 out, no cached price, so cacheRead is the input rate.
+      "cost": { "input": 0.5, "output": 1.5, "cacheRead": 0.5, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Mistral Large 3 non-reasoning index 9.3; speed
       // 5 at its own default, 7.64 s for 500 tokens on Mistral (AA's non-reasoning timing).
       "grades": { "power": 2, "speed": 5 },
@@ -210,7 +223,8 @@
       "input": ["text"],
       "contextWindow": 262144,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "nemotron-3-ultra": $0.10 in, $0.10 cached, $3.00 out.
+      "cost": { "input": 0.1, "output": 3, "cacheRead": 0.1, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, Nemotron 3 Ultra 550B reasoning (no effort
       // label) index 22.9; speed 5 at off, 6.57 s for 500 tokens on AA median across providers (8 hosts) (first token
       // + 500 tokens at AA's speed, thinking off).
@@ -236,7 +250,8 @@
       "input": ["text"],
       "contextWindow": 262144,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "nemotron-3-super": $0.015 in, $0.015 cached, $0.60 out.
+      "cost": { "input": 0.015, "output": 0.6, "cacheRead": 0.015, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Nemotron 3 Super 120B reasoning (no effort
       // label) index 12.8; speed 6 at off, 4.63 s for 500 tokens on AA median across providers (3 hosts) (first token
       // + 500 tokens at AA's speed, thinking off).
@@ -262,7 +277,8 @@
       "input": ["text", "image"],
       "contextWindow": 262144,
       "maxTokens": 16384,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "gemma4": $0.14 in, $0.05 cached, $0.40 out.
+      "cost": { "input": 0.14, "output": 0.4, "cacheRead": 0.05, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Gemma 4 31B reasoning (no effort label) index
       // 19.0; speed 4 at off, 11.36 s for 500 tokens on AA median across providers (9 hosts) (AA's non-reasoning
       // timing); powerOff 3, the non-reasoning index.
@@ -289,7 +305,8 @@
       "input": ["text"],
       "contextWindow": 1048576,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "glm-5.3": $1.40 in, $0.26 cached, $4.40 out.
+      "cost": { "input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 5 at off, 9.79 s
       // for 500 tokens on Zai (first token + 500 tokens at AA's speed, thinking off).
       "grades": { "power": 8, "speed": 5 },
@@ -313,7 +330,8 @@
       "input": ["text", "image"],
       "contextWindow": 1048576,
       "maxTokens": 32768,
-      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // ollama.com/pricing (read 2026-09-25), "glm-5.3-flash": $0.15 in, $0.03 cached, $0.50 out.
+      "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 3 at off,
       // 15.35 s for 500 tokens on Zai (first token + 500 tokens at AA's speed, thinking off).
       "grades": { "power": 8, "speed": 3 },

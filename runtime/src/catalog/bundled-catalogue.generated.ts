@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 145,
-  "news": "## Quick models for small jobs, and faster, fixed voice\\n\\n- **Small jobs use a cheap model.** Chat titles, Telegram topic labels, Fold's file summaries, file summaries, the summary read before a long spoken reply, and memory file names now run on the cheapest suitable model your accounts can use, at its quickest setting. A plan you pay for is used first. A rule in Advanced Routing still wins.\\n- **Agents know the models.** An agent's models tool lists every kind of model with its grades and price, and can pick one by need. The main agent can change the installation's model defaults; any other agent asks you on a card, such as \\"Nova asks to make ElevenLabs Flash v2.5 the default speech model\\".\\n- **The model info card** shows each model's power, cost and speed.\\n- **Fast voice** (the speech-to-speech mode) starts without a hidden agent turn, and its chats can be deleted like any other.\\n- **Judgement** skips a provider whose accounts are all switched off.\\n- **Easy starts faster** on small servers, and the Providers page opens at once.",
+  "revision": 146,
+  "news": "## Kimi Code's two services, and Ollama Cloud plans\\n\\n- **Kimi Code connects to Kimi's overseas service by default.** The connect card lets you choose Overseas or China, and the key link follows your choice, because a key works only on its own region's service. Existing connections keep the service they use.\\n- **Ollama Cloud asks whether your account is on a plan.** Every account stays on a plan, recorded at $0, unless you untick it when you connect. Ollama's models now carry its per-token prices, which apply only to an account you mark as not on a plan.",
   "newsHistory": [
+    {
+      "revision": 145,
+      "text": "## Quick models for small jobs, and faster, fixed voice\\n\\n- **Small jobs use a cheap model.** Chat titles, Telegram topic labels, Fold's file summaries, file summaries, the summary read before a long spoken reply, and memory file names now run on the cheapest suitable model your accounts can use, at its quickest setting. A plan you pay for is used first. A rule in Advanced Routing still wins.\\n- **Agents know the models.** An agent's models tool lists every kind of model with its grades and price, and can pick one by need. The main agent can change the installation's model defaults; any other agent asks you on a card, such as \\"Nova asks to make ElevenLabs Flash v2.5 the default speech model\\".\\n- **The model info card** shows each model's power, cost and speed.\\n- **Fast voice** (the speech-to-speech mode) starts without a hidden agent turn, and its chats can be deleted like any other.\\n- **Judgement** skips a provider whose accounts are all switched off.\\n- **Easy starts faster** on small servers, and the Providers page opens at once."
+    },
     {
       "revision": 144,
       "text": "## Model grades, $0 plans and new model pages\\n\\n- **Every model is graded.** Each chat model now carries a power, cost and speed grade from 0 to 10. Easy uses them to pick a quick or low-cost model for small jobs, and never picks a plan whose terms rule out background work.\\n- **Plans record $0.** Turns on a Claude, ChatGPT or SuperGrok sign-in, a Claude setup token, or an account you mark as on a plan are recorded at $0 on the Usage page. Earlier figures stay as they were.\\n- **New pages under Admin, Models.** Image Models gains an image understanding list, Agent Models gains a Web Search tab, and there are new Memory Models and Large Judgement Models pages. Voice is rebuilt as a model page, with one pick per voice provider for spoken replies, narration, live calls and Fast voice.\\n- **Links and data terms.** Each provider's connect card and panel now link its pricing, docs, status page, terms and how it uses your data. The data-terms notes say plainly what each provider's terms allow.\\n- **Transcription.** OpenAI's GPT Transcribe replaces gpt-4o-transcribe and whisper-1. Saved choices move on their own."
@@ -71,8 +75,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "cloud-ollama",
-      "sha256": "3a1b950acdf13b2906742c0cba38a38649393984c6ddd1f73a65be2c1bfb87a9",
-      "url": "cloud-ollama.3a1b950acdf13b29.json"
+      "sha256": "de8b53e25d273781f467bb54b2f83b312238a3df79c565c18d97f74ed16cafa1",
+      "url": "cloud-ollama.de8b53e25d273781.json"
     },
     {
       "id": "zai",
@@ -86,8 +90,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "kimi",
-      "sha256": "3a3be0dd38d6628313ecc08917b9687153184d5dc2f30b987f89bb5ed14dde3d",
-      "url": "kimi.3a3be0dd38d66283.json"
+      "sha256": "a03d334ae410a183d77b858fe77e71d96ae51f29a15fe4999490deb3f5277635",
+      "url": "kimi.a03d334ae410a183.json"
     },
     {
       "id": "fal",
@@ -2657,8 +2661,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   },
   "account": {
-    "billingNote": "Usage draws on your Ollama Cloud plan's included usage, which resets each month. Credits you add are billed as you go.",
-    "plan": "always"
+    "billingNote": "Usage is metered per token at each model's rates, drawn first from your plan's monthly included credits and then from credits you buy.",
+    "plan": "always",
+    "planUnlessDeclined": true
   },
   "models": [
     {
@@ -2673,16 +2678,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1048576,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 1.32,
+        "output": 3.96,
+        "cacheRead": 0.044,
         "cacheWrite": 0
       },
       "grades": {
         "power": 5,
         "speed": 5,
         "powerOff": 4,
-        "cost": 0
+        "cost": 6
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2717,16 +2722,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1048576,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.006,
         "cacheWrite": 0
       },
       "grades": {
         "power": 7,
         "speed": 7,
         "powerOff": 4,
-        "cost": 0
+        "cost": 4
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2758,15 +2763,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 524288,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.6,
+        "output": 2.4,
+        "cacheRead": 0.12,
         "cacheWrite": 0
       },
       "grades": {
         "power": 5,
         "speed": 6,
-        "cost": 0
+        "cost": 5
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2803,15 +2808,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.95,
+        "output": 4,
+        "cacheRead": 0.19,
         "cacheWrite": 0
       },
       "grades": {
         "power": 5,
         "speed": 1,
-        "cost": 0
+        "cost": 6
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2844,16 +2849,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.6,
+        "output": 3.6,
+        "cacheRead": 0.6,
         "cacheWrite": 0
       },
       "grades": {
         "power": 3,
         "speed": 5,
         "powerOff": 3,
-        "cost": 0
+        "cost": 6
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2886,15 +2891,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.5,
+        "output": 1.5,
+        "cacheRead": 0.5,
         "cacheWrite": 0
       },
       "grades": {
         "power": 2,
         "speed": 5,
-        "cost": 0
+        "cost": 6
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2925,15 +2930,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.1,
+        "output": 3,
+        "cacheRead": 0.1,
         "cacheWrite": 0
       },
       "grades": {
         "power": 4,
         "speed": 5,
-        "cost": 0
+        "cost": 5
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -2965,15 +2970,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.015,
+        "output": 0.6,
+        "cacheRead": 0.015,
         "cacheWrite": 0
       },
       "grades": {
         "power": 2,
         "speed": 6,
-        "cost": 0
+        "cost": 3
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -3006,16 +3011,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 262144,
       "maxTokens": 16384,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.14,
+        "output": 0.4,
+        "cacheRead": 0.05,
         "cacheWrite": 0
       },
       "grades": {
         "power": 3,
         "speed": 4,
         "powerOff": 3,
-        "cost": 0
+        "cost": 3
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -3047,15 +3052,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1048576,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26,
         "cacheWrite": 0
       },
       "grades": {
         "power": 8,
         "speed": 5,
-        "cost": 0
+        "cost": 6
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -3090,15 +3095,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1048576,
       "maxTokens": 32768,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03,
         "cacheWrite": 0
       },
       "grades": {
         "power": 8,
         "speed": 3,
-        "cost": 0
+        "cost": 3
       },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": {
@@ -3428,6 +3433,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   kimi: `{
   "provider": "kimi",
+  "links": {
+    "models": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+    "pricing": "https://www.kimi.ai/membership/pricing",
+    "changelog": "https://www.kimi.com/code/docs/en/kimi-code/whats-new.html",
+    "docs": "https://www.kimi.com/code/docs/en/",
+    "keys": "https://www.kimi.ai/code/console",
+    "terms": "https://www.kimi.ai/user/agreement/modelUse?version=v2",
+    "dataUse": "https://www.kimi.ai/user/agreement/userPrivacy?version=v2",
+    "modelsEndpoint": {
+      "url": "https://api.kimi.ai/coding/v1/models",
+      "auth": "key"
+    }
+  },
   "account": {
     "termsNote": "Kimi Code is a plan for coding, used in coding agents such as Claude Code; changing the client's identity breaks its terms and can suspend the membership.",
     "unattended": false,

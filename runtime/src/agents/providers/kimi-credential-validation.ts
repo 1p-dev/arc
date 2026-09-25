@@ -1,6 +1,26 @@
 import { resolveMoonshotBalanceEndpoint } from "../../infra/provider-usage.fetch.moonshot.js";
 
-const KIMI_CODE_MODELS_URL = "https://api.kimi.com/coding/v1/models";
+/**
+ * Kimi Code's two services, each with its own accounts and console: a key
+ * works only on its own region's host. A connection that names no host is on
+ * China, the kimi-coding plugin's default.
+ */
+const KIMI_CODE_REGIONS = {
+  china: {
+    origin: "https://api.kimi.com",
+    modelsUrl: "https://api.kimi.com/coding/v1/models",
+    console: "https://www.kimi.com/code/console",
+    label: "China",
+  },
+  overseas: {
+    origin: "https://api.kimi.ai",
+    modelsUrl: "https://api.kimi.ai/coding/v1/models",
+    console: "https://www.kimi.ai/code/console",
+    label: "Overseas",
+  },
+} as const;
+type KimiCodeRegion = keyof typeof KIMI_CODE_REGIONS;
+const KIMI_CODE_MODELS_URL = KIMI_CODE_REGIONS.china.modelsUrl;
 const KIMI_API_AI_BALANCE_URL = "https://api.moonshot.ai/v1/users/me/balance";
 const KIMI_API_CN_BALANCE_URL = "https://api.moonshot.cn/v1/users/me/balance";
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -56,22 +76,30 @@ async function probeCredential(params: {
   }
 }
 
-function isOfficialKimiCodeBaseUrl(baseUrl?: string): boolean {
+/** The official Kimi Code region a base URL names, or undefined for any other host (a private proxy). */
+function officialKimiCodeRegion(baseUrl?: string): KimiCodeRegion | undefined {
   if (!baseUrl?.trim()) {
-    return true;
+    return "china";
   }
   try {
     const url = new URL(baseUrl);
     const path = url.pathname.replace(/\/+$/, "");
-    return url.origin.toLowerCase() === "https://api.kimi.com" && (path === "/coding" || path === "/coding/v1");
+    if (path !== "/coding" && path !== "/coding/v1") {
+      return undefined;
+    }
+    const origin = url.origin.toLowerCase();
+    return (Object.keys(KIMI_CODE_REGIONS) as KimiCodeRegion[]).find(
+      (region) => KIMI_CODE_REGIONS[region].origin === origin,
+    );
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-function invalidCredentialMessage(provider: KimiCredentialSurface, status: number): string {
+function invalidCredentialMessage(provider: KimiCredentialSurface, status: number, region?: KimiCodeRegion): string {
   if (provider === "kimi") {
-    return `Kimi Code did not accept this key (HTTP ${status}). Create a Kimi Code key at https://www.kimi.com/code/console. Kimi API keys are separate.`;
+    const consoleUrl = KIMI_CODE_REGIONS[region ?? "china"].console;
+    return `Kimi Code did not accept this key (HTTP ${status}). Create a Kimi Code key at ${consoleUrl}. Kimi API keys are separate.`;
   }
   return `Kimi API did not accept this key (HTTP ${status}). Create a pay-as-you-go key at https://platform.kimi.ai/console/api-keys. Kimi Code keys are separate.`;
 }
@@ -93,10 +121,11 @@ export async function validateKimiProviderCredential(params: {
   const fetchFn = params.fetchFn ?? fetch;
   const timeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const moonshotEndpoint = params.provider === "moonshot" ? resolveMoonshotBalanceEndpoint(params.baseUrl) : undefined;
+  const kimiRegion = params.provider === "kimi" ? officialKimiCodeRegion(params.baseUrl) : undefined;
   const primaryUrl =
     params.provider === "kimi"
-      ? isOfficialKimiCodeBaseUrl(params.baseUrl)
-        ? KIMI_CODE_MODELS_URL
+      ? kimiRegion
+        ? KIMI_CODE_REGIONS[kimiRegion].modelsUrl
         : undefined
       : moonshotEndpoint?.url;
 
@@ -121,8 +150,27 @@ export async function validateKimiProviderCredential(params: {
     );
   }
 
+  // A Kimi Code key made in the other region's console: the key is right, the
+  // region choice is not, so say which region it belongs to.
+  if (kimiRegion) {
+    const other: KimiCodeRegion = kimiRegion === "china" ? "overseas" : "china";
+    const elsewhere = await probeCredential({
+      url: KIMI_CODE_REGIONS[other].modelsUrl,
+      apiKey: params.apiKey,
+      timeoutMs,
+      fetchFn,
+    });
+    if (elsewhere.outcome === "accepted") {
+      throw new KimiCredentialValidationError(
+        `This Kimi Code key belongs to the ${KIMI_CODE_REGIONS[other].label} service. Choose ${KIMI_CODE_REGIONS[other].label} as the region, or create a key at ${KIMI_CODE_REGIONS[kimiRegion].console}.`,
+      );
+    }
+  }
+
   const oppositeUrls =
-    params.provider === "kimi" ? [KIMI_API_AI_BALANCE_URL, KIMI_API_CN_BALANCE_URL] : [KIMI_CODE_MODELS_URL];
+    params.provider === "kimi"
+      ? [KIMI_API_AI_BALANCE_URL, KIMI_API_CN_BALANCE_URL]
+      : [KIMI_CODE_REGIONS.china.modelsUrl, KIMI_CODE_REGIONS.overseas.modelsUrl];
   for (const url of oppositeUrls) {
     const opposite = await probeCredential({
       url,
@@ -138,11 +186,12 @@ export async function validateKimiProviderCredential(params: {
       );
     }
   }
-  throw new KimiCredentialValidationError(invalidCredentialMessage(params.provider, primary.status));
+  throw new KimiCredentialValidationError(invalidCredentialMessage(params.provider, primary.status, kimiRegion));
 }
 
 export const __testing = {
   KIMI_CODE_MODELS_URL,
+  KIMI_CODE_OVERSEAS_MODELS_URL: KIMI_CODE_REGIONS.overseas.modelsUrl,
   KIMI_API_AI_BALANCE_URL,
   KIMI_API_CN_BALANCE_URL,
 };

@@ -31,7 +31,16 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       if (!account && !links) {
         return row;
       }
-      return { ...row, ...(account ? { catalogueAccount: account } : {}), ...(links ? { catalogueLinks: links } : {}) };
+      // On a provider whose accounts are on a plan unless declined, an account
+      // never answered is on it, so the panel says so as it does for an "on".
+      const onPlanUnlessDeclined =
+        account?.planUnlessDeclined === true && row.source === "profile" && row.accountPlanDeclined !== true;
+      return {
+        ...row,
+        ...(account ? { catalogueAccount: account } : {}),
+        ...(links ? { catalogueLinks: links } : {}),
+        ...(onPlanUnlessDeclined ? { accountPlan: true as const } : {}),
+      };
     }),
   };
 }
