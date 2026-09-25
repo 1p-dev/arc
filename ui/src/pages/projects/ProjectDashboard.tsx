@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -61,6 +60,7 @@ import { useFlows } from "@/hooks/useFlows";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { buildProjectDeletionPrompt } from "@/lib/project-deletion";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import {
   PROJECT_ADVANCED_ROUTE,
   PROJECT_INSTRUCTIONS_ROUTE,
@@ -126,8 +126,8 @@ type ResourceEntityType = Extract<MembershipEntityType, "contact_list">;
 type ProjectManageSection = ResourceEntityType | "skills";
 type ProjectShellSection = MembershipEntityType | "skills";
 
-const ProjectSkillsPanel = lazy(() => import("./ProjectSkillsPanel"));
-const ProjectKnowledgePanel = lazy(() => import("./ProjectContextPanel"));
+const ProjectSkillsPanel = lazyWithRetry(() => import("./ProjectSkillsPanel"));
+const ProjectKnowledgePanel = lazyWithRetry(() => import("./ProjectContextPanel"));
 
 const RESOURCE_SECTIONS: Array<{
   type: ProjectEntityType;

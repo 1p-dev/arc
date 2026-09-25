@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileX, ChevronRight } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import CodeViewer from "@/components/workspace/CodeViewer";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
@@ -14,9 +15,9 @@ import { MissingFileOr } from "@/components/MissingFileNotice";
 // opened, rather than riding along in the workspace route chunk. xlsx and
 // mammoth are dynamically imported inside their viewers further down for the
 // same reason.
-const AudioPlayer = lazy(() => import("./viewers/AudioPlayer"));
-const VideoPlayer = lazy(() => import("./viewers/VideoPlayer"));
-const ImageViewer = lazy(() => import("./viewers/ImageViewer"));
+const AudioPlayer = lazyWithRetry(() => import("./viewers/AudioPlayer"));
+const VideoPlayer = lazyWithRetry(() => import("./viewers/VideoPlayer"));
+const ImageViewer = lazyWithRetry(() => import("./viewers/ImageViewer"));
 
 interface FileViewerProps {
   content: string;
