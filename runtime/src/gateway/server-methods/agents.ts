@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { trashAgentData } from "../../agents/registry/trash-agent-data.js";
+import { workspaceFilePromptWarning } from "../../agents/workspace-file-prompt-warning.js";
 import {
   DEFAULT_AGENTS_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
@@ -1040,6 +1041,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
     const meta = await statFileSafely(resolvedPath.ioPath);
+    const warning = workspaceFilePromptWarning(name, () => content);
     respond(
       true,
       {
@@ -1054,6 +1056,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
           updatedAtMs: meta?.updatedAtMs,
           content,
         },
+        ...(warning ? { warning } : {}),
       },
       undefined,
     );

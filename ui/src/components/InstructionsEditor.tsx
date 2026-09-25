@@ -25,6 +25,13 @@ type InstructionFilePayload = {
   bytes: number;
   revision: string | null;
   maxBytes: number;
+  /** How much of the file a prompt carries. */
+  promptMaxChars?: number;
+  /**
+   * Set when the file on disk is longer than a prompt carries (written by an
+   * agent or a shell, around this editor): what every prompt leaves out (#859).
+   */
+  promptWarning?: string | null;
 };
 
 
@@ -187,6 +194,26 @@ export default function InstructionsEditor({
           <Pencil aria-hidden="true" className="h-4 w-4" /> Edit
         </button>
       </div>
+
+      {file?.promptWarning ? (
+        <div
+          role="alert"
+          data-instruction-cut-warning="true"
+          className="flex items-start gap-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card p-4 text-sm"
+        >
+          <AlertTriangle
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-warn))]"
+          />
+          <div className="space-y-1">
+            <p className="text-foreground">{file.promptWarning}</p>
+            <p className="text-muted-foreground">
+              Shorten it so every agent reads all of it. Saves here are held
+              to {file.maxBytes.toLocaleString("en-GB")} bytes.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {loading ? (
         <div

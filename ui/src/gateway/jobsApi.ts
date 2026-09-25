@@ -159,6 +159,11 @@ export type WorkspaceDownloadResult = {
   mimeType: string;
   size: number;
   contentBase64: string;
+  /**
+   * Set for an agent's AGENTS.md that is longer than a prompt carries: what
+   * every prompt leaves out of it (#859).
+   */
+  warning?: string;
 };
 
 export type WorkspaceUploadResult = {
@@ -167,6 +172,8 @@ export type WorkspaceUploadResult = {
   fileName: string;
   size: number;
   modifiedAt: string;
+  /** As on a download: a saved AGENTS.md that a prompt will cut (#859). */
+  warning?: string;
 };
 
 export type OAuthProvider = "gdrive" | "dropbox" | "onedrive" | "box";

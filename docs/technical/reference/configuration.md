@@ -106,7 +106,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.blockStreamingChunk` | object |  |  | next read |
 | `agents.defaults.blockStreamingCoalesce` | object |  |  | next read |
 | `agents.defaults.blockStreamingDefault` | `off` \| `on` |  |  | next read |
-| `agents.defaults.bootstrapMaxChars` | integer | `20000` | Max characters of each workspace bootstrap file injected into the system prompt before truncation. | next read |
+| `agents.defaults.bootstrapMaxChars` | integer | `20000` | Max characters of each workspace bootstrap file (ROLE.md, and AGENTS.md for sandboxed agents) injected into the system prompt. A longer file keeps its first 80% and last 20% of this limit with the gap marked, a line above it tells the agent what is missing, and the gateway logs `evt=instructions.cut` once per file size; the agent page shows the same warning (#865). | next read |
 | `agents.defaults.bootstrapPromptTruncationWarning` | `off` \| `once` \| `always` |  | Inject agent-visible warning text when bootstrap files are truncated: "off", "once" (default), or "always". | next read |
 | `agents.defaults.bootstrapTotalMaxChars` | integer | `150000` | Max total characters across all injected workspace bootstrap files. | next read |
 | `agents.defaults.cliBackends` | record of object |  | Optional CLI backends for text-only fallback. | next read |

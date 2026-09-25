@@ -948,6 +948,39 @@ describe("agents.files.get/set symlink safety", () => {
     );
   });
 
+  it("saves an AGENTS.md longer than a prompt carries, and warns what every prompt will leave out (#859)", async () => {
+    const workspace = "/workspace/test-agent";
+    agentsTesting.setDepsForTests({
+      resolveAgentWorkspaceFilePath: async ({ name }) => ({
+        kind: "ready",
+        requestPath: path.join(workspace, name),
+        ioPath: path.join(workspace, name),
+        workspaceReal: workspace,
+      }),
+    });
+
+    const long = makeCall("agents.files.set", { agentId: "main", name: "AGENTS.md", content: "r".repeat(20_088) });
+    await long.promise;
+    const short = makeCall("agents.files.set", { agentId: "main", name: "AGENTS.md", content: "Be brief." });
+    await short.promise;
+
+    expect(long.respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        ok: true,
+        warning:
+          "AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
+          "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.",
+      }),
+      undefined,
+    );
+    expect(short.respond).toHaveBeenCalledWith(
+      true,
+      expect.not.objectContaining({ warning: expect.anything() }),
+      undefined,
+    );
+  });
+
   function mockHardlinkedWorkspaceAlias() {
     const workspace = "/workspace/test-agent";
     const candidate = path.resolve(workspace, "AGENTS.md");

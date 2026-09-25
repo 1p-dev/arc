@@ -1,8 +1,21 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const toasts = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toasts }));
+vi.mock("@/components/FullscreenMdEditor", () => ({
+  FullscreenMdEditor: ({ value, onChange, onSave }: { value: string; onChange: (next: string) => void; onSave: () => void }) => (
+    <div>
+      <textarea aria-label="content" value={value} onChange={(event) => onChange(event.target.value)} />
+      <button type="button" onClick={onSave}>
+        Save file
+      </button>
+    </div>
+  ),
+}));
 
 import { GatewayContext } from "@/gateway/store";
 import { InfoTab } from "@/pages/AgentDetail";
@@ -67,5 +80,98 @@ describe("the agent page's Info files", () => {
     renderInfo("user");
     await waitFor(() => expect(screen.getByRole("heading", { name: "ROLE.md" })).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Role" })).toHaveClass("bg-primary");
+  });
+
+  it("warns on the Agents file when every prompt cuts it (#859)", async () => {
+    const warning =
+      "AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
+      "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.";
+    const request = vi.fn((method: string, params?: { path?: string }) => {
+      if (method === "workspace.files.download") {
+        return Promise.resolve({
+          ok: true,
+          payload: {
+            contentBase64: base64(`# ${params?.path}`),
+            ...(params?.path === "AGENTS.md" ? { warning } : {}),
+          },
+        });
+      }
+      throw new Error(`Unexpected request ${method}`);
+    });
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={{ status: "connected", request } as never}>
+          <InfoTab workspaceId="ws-agent" initialSubTab="agents" />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(warning);
+    expect(alert).toHaveTextContent("Shorten it so the agent reads all of it.");
+  });
+
+  it("shows no warning on a file the prompt carries whole", async () => {
+    renderInfo("agents");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "AGENTS.md" })).toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("warns at the moment a save makes the Agents file too long for the prompt (#859)", async () => {
+    const warning = "AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions.";
+    const request = vi.fn((method: string, params?: { path?: string }) => {
+      if (method === "workspace.files.download") {
+        return Promise.resolve({ ok: true, payload: { contentBase64: base64(`# ${params?.path}`) } });
+      }
+      if (method === "workspace.files.upload") {
+        return Promise.resolve({ ok: true, payload: { path: params?.path, warning } });
+      }
+      throw new Error(`Unexpected request ${method}`);
+    });
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={{ status: "connected", request } as never}>
+          <InfoTab workspaceId="ws-agent" initialSubTab="agents" />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByRole("heading", { name: "AGENTS.md" })).toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit anyway" }));
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: "x".repeat(20_088) } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(warning);
+    expect(toasts.warning).toHaveBeenCalledWith("Saved, but this file is too long for the prompt.", {
+      description: warning,
+    });
+  });
+
+  it("warns on the Role file the same way when every prompt cuts it (#865)", async () => {
+    const warning =
+      "ROLE.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
+      "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.";
+    const request = vi.fn((method: string, params?: { path?: string }) => {
+      if (method === "workspace.files.download") {
+        return Promise.resolve({
+          ok: true,
+          payload: { contentBase64: base64(`# ${params?.path}`), ...(params?.path === "ROLE.md" ? { warning } : {}) },
+        });
+      }
+      throw new Error(`Unexpected request ${method}`);
+    });
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={{ status: "connected", request } as never}>
+          <InfoTab workspaceId="ws-agent" initialSubTab="role" />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(warning);
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 });

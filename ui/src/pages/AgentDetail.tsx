@@ -1818,6 +1818,8 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
     onSubTabChange?.(tab?.label.toLowerCase() ?? key);
   }, [onSubTabChange]);
   const [fileContents, setFileContents] = useState<Record<string, string | null>>({});
+  // The runtime's word on a file every prompt cuts (#859), per tab.
+  const [fileWarnings, setFileWarnings] = useState<Record<string, string | undefined>>({});
   const [loadingFiles, setLoadingFiles] = useState(true);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -1837,14 +1839,15 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
           const result = await api.downloadNamedWorkspaceFile(workspaceId, tab.key);
           const bytes = Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0));
           const text = new TextDecoder().decode(bytes);
-          return [tab.key, text] as const;
+          return [tab.key, text, result.warning] as const;
         } catch {
-          return [tab.key, null] as const;
+          return [tab.key, null, undefined] as const;
         }
       }),
     ).then((entries) => {
       if (cancelled) return;
-      setFileContents(Object.fromEntries(entries));
+      setFileContents(Object.fromEntries(entries.map(([key, text]) => [key, text])));
+      setFileWarnings(Object.fromEntries(entries.map(([key, , warning]) => [key, warning])));
       setLoadingFiles(false);
     });
 
@@ -1883,8 +1886,13 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
     setSaveError(null);
     try {
       const contentBase64 = btoa(unescape(encodeURIComponent(draft)));
-      await api.uploadNamedWorkspaceFile(workspaceId, activeTab, contentBase64, true);
+      const saved = await api.uploadNamedWorkspaceFile(workspaceId, activeTab, contentBase64, true);
       setFileContents((prev) => ({ ...prev, [activeTab]: draft }));
+      setFileWarnings((prev) => ({ ...prev, [activeTab]: saved?.warning }));
+      if (saved?.warning) {
+        // Saved, but not whole in the prompt: say so at the moment of saving.
+        toast.warning("Saved, but this file is too long for the prompt.", { description: saved.warning });
+      }
       setEditing(false);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err));
@@ -1937,6 +1945,20 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
           </button>
         </div>
       </div>
+
+      {fileWarnings[activeTab] ? (
+        <div
+          role="alert"
+          data-instruction-cut-warning="true"
+          className="mb-4 flex items-start gap-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card p-4 text-sm"
+        >
+          <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-warn))]" />
+          <div className="space-y-1">
+            <p className="text-foreground">{fileWarnings[activeTab]}</p>
+            <p className="text-muted-foreground">Shorten it so the agent reads all of it.</p>
+          </div>
+        </div>
+      ) : null}
 
       <FilePane
         file={fileContents[activeTab] !== undefined
