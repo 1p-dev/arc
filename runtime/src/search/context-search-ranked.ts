@@ -18,6 +18,7 @@ import {
   applyCatalogueGates,
   buildCandidates,
   fillBucketBudget,
+  hasExactName,
   hasExactPhrase,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
@@ -229,7 +230,11 @@ export type RankedSearchContext = {
 export const NO_RANKER_REASON =
   "no ranker is available: no judgement provider is connected and no chat model was found";
 
-/** What the fan-out could not search, on one line. */
+/**
+ * What the fan-out could not search, on one line. Sources skipped for the
+ * same reason share it: `fold:a, fold:b (no natural-language query -- ...)`
+ * rather than the reason once per source.
+ */
 export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources">): string | null {
   const items = [
     ...new Set([
@@ -238,7 +243,18 @@ export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "tr
       ...fan.trimmedSources.map((id) => `${id} (past the source limit)`),
     ]),
   ];
-  return items.length > 0 ? `Not searched: ${items.join("; ")}` : null;
+  const grouped: Array<{ names: string[]; reason?: string }> = [];
+  for (const item of items) {
+    const match = /^(\S+) \((.+)\)$/.exec(item);
+    const same = match ? grouped.find((group) => group.reason === match[2]) : undefined;
+    if (match && same) {
+      same.names.push(match[1]);
+    } else {
+      grouped.push(match ? { names: [match[1]], reason: match[2] } : { names: [item] });
+    }
+  }
+  const parts = grouped.map(({ names, reason }) => (reason ? `${names.join(", ")} (${reason})` : names[0]));
+  return parts.length > 0 ? `Not searched: ${parts.join("; ")}` : null;
 }
 
 /**
@@ -327,10 +343,16 @@ export async function handleRankedSearch(
     { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
   );
   const overBudget = budgeted.overBudget;
-  // A candidate carrying the search's own phrase is shown whatever it scores (#855).
-  const sent = budgeted.sent.map((candidate) =>
-    hasExactPhrase(candidate, [params.query, params.keywords]) ? { ...candidate, exact: true } : candidate,
-  );
+  // A candidate the caller named (#868), or one carrying the search's own
+  // phrase (#855), is shown whatever it scores.
+  const sent = budgeted.sent.map((candidate): Candidate => {
+    const exact = hasExactName(candidate, [params.keywords, params.query, brief])
+      ? "name"
+      : hasExactPhrase(candidate, [params.query, params.keywords])
+        ? "phrase"
+        : undefined;
+    return exact ? { ...candidate, exact } : candidate;
+  });
   const notSearched = notSearchedNote(fan);
 
   if (sent.length === 0) {
@@ -426,7 +448,7 @@ export async function handleRankedSearch(
         : candidate.foldOnly
           ? `${candidate.kind}, via read`
           : candidate.kind
-    }${candidate.exact ? ", exact phrase" : ""}`,
+    }${candidate.exact ? `, exact ${candidate.exact}` : ""}`,
     id: candidate.id,
     label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
   }));

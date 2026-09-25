@@ -246,6 +246,16 @@ export const ACTION_YES = "the brief asks to do something that needs it, or asks
 export const ACTION_NO =
   "the brief asks about a subject (what we know, what was decided, what happened): then it is not needed, even if it could help look the subject up";
 
+/** An action kind is also needed when the brief asks for it by name or asks
+ *  which one to use (#868: a writing-style skill the brief asked for scored
+ *  0.29, read against "the task is the kind of work this skill covers"). */
+export const ACTION_LOOKUP = "Yes also when the brief asks for this item, or asks which one to use.";
+
+/** A knowledge kind is not needed for a passing mention: "tell me about
+ *  generation one" showed a file whose only mention was host.example.com. */
+export const PASSING_MENTION =
+  "it only mentions the subject in passing, for example in a URL, a domain name, a file path or a code identifier";
+
 /** The chat ranker's one comparative line. */
 export const PREFER_NOTES_LINE =
   "Prefer memory notes over chats and files that cover the same thing; score history (chats, jobs, commits) only as high as its specific value to this task.";
@@ -406,8 +416,8 @@ export function buildJudgeRequest(
         `Search found this ${guide.noun}: ${candidate.text} ` +
         `Would the agent be worse off without this ${guide.noun} for this task?`,
       criteria: guide.action
-        ? { true: `${guide.yes} And ${ACTION_YES}.`, false: `${guide.no} Or ${ACTION_NO}.` }
-        : { true: guide.yes, false: guide.no },
+        ? { true: `${guide.yes} And ${ACTION_YES}. ${ACTION_LOOKUP}`, false: `${guide.no} Or ${ACTION_NO}.` }
+        : { true: guide.yes, false: `${guide.no} Or ${PASSING_MENTION}.` },
     };
   }
   return { state: { brief }, questions };
@@ -435,13 +445,15 @@ export function buildRankingPrompt(brief: string, keyed: readonly KeyedCandidate
   const kinds = new Set(keyed.map(({ candidate }) => candidate.kind));
   const present = (Object.keys(KIND_GUIDE) as CandidateKind[]).filter((kind) => kinds.has(kind));
   const actionKinds = present.filter((kind) => KIND_GUIDE[kind].action);
+  const knowledgeKinds = present.filter((kind) => !KIND_GUIDE[kind].action);
   const table = [
     ...present.map((kind) => `${kind}: ${KIND_GUIDE[kind].line}`),
     ...(actionKinds.length > 0
       ? [
-          `${actionKinds.join(", ")}: yes only when ${ACTION_YES}. When ${ACTION_NO.replace(": then it is", ", it is")}.`,
+          `${actionKinds.join(", ")}: yes only when ${ACTION_YES}. When ${ACTION_NO.replace(": then it is", ", it is")}. ${ACTION_LOOKUP}`,
         ]
       : []),
+    ...(knowledgeKinds.length > 0 ? [`${knowledgeKinds.join(", ")}: not when ${PASSING_MENTION}.`] : []),
     PREFER_NOTES_LINE,
   ];
   const lines = keyed.map(({ key, candidate }) => `${key} ${candidate.kind.padEnd(KIND_COLUMN)}  ${candidate.text}`);

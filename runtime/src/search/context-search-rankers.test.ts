@@ -102,14 +102,17 @@ describe("the judgement request", () => {
       instructions:
         "An AI agent is doing the task described in `brief`. A skill is a set of instructions the agent loads into its context before doing one kind of work. Loading it costs context, so it is only worth loading when the task is that kind of work. Search found this skill: telegram-connect: Connect a Telegram bot so the agent can send and receive messages Would the agent be worse off without this skill for this task?",
       criteria: {
-        true: "The task is the kind of work this skill covers, and the agent would follow these instructions while doing it. And the brief asks to do something that needs it, or asks which one to use.",
+        true: "The task is the kind of work this skill covers, and the agent would follow these instructions while doing it. And the brief asks to do something that needs it, or asks which one to use. Yes also when the brief asks for this item, or asks which one to use.",
         false:
           "The skill only shares words or a neighbouring subject with the task, covers a different step, platform or product, or the agent can do the task well without it. Or the brief asks about a subject (what we know, what was decided, what happened): then it is not needed, even if it could help look the subject up.",
       },
     });
     expect(questions.c02).toMatchObject({
       type: "noul",
-      criteria: { true: KIND_GUIDE.file.yes, false: KIND_GUIDE.file.no },
+      criteria: {
+        true: KIND_GUIDE.file.yes,
+        false: `${KIND_GUIDE.file.no} Or it only mentions the subject in passing, for example in a URL, a domain name, a file path or a code identifier.`,
+      },
     });
     expect(questions.c02.instructions).toContain("Search found this file: channel.ts:292-677");
     expect(validateJudgementRequest(state, questions)).toEqual([]);
@@ -182,19 +185,55 @@ describe("the per-kind directions", () => {
     }
   });
 
-  it("says a knowledge kind is needed when it is the very item the brief asks to find, to both rankers, and no action kind (#855)", () => {
+  it("says a knowledge kind is needed when it is the very item the brief asks to find, to both rankers (#855)", () => {
     const lookup = "it is the very item the brief asks to find";
     for (const kind of OTHER_KINDS) {
       expect(criteria(kind).true, kind).toContain(lookup);
       expect(KIND_GUIDE[kind].line, kind).toContain(lookup);
     }
-    for (const kind of ACTION_KINDS) {
-      expect(criteria(kind).true, kind).not.toContain(lookup);
-      expect(KIND_GUIDE[kind].line, kind).not.toContain(lookup);
-    }
     expect(buildRankingPrompt("b", assignCandidateKeys([candidate("file", "/a.md", "t")]))).toContain(
       "file: stored knowledge. Yes only when it holds facts, decisions or code the task needs, or it is the very item the brief asks to find.",
     );
+  });
+
+  it("says an action kind is needed when the brief asks for it, or asks which one to use, to both rankers (#868)", () => {
+    // #855 kept this from the action kinds, and the writing-style skill a
+    // brief asked for by name scored 0.29 to 0.38.
+    const lookup = "Yes also when the brief asks for this item, or asks which one to use.";
+    for (const kind of ACTION_KINDS) {
+      expect(criteria(kind).true, kind).toContain(lookup);
+    }
+    for (const kind of OTHER_KINDS) {
+      expect(criteria(kind).true, kind).not.toContain(lookup);
+    }
+    const prompt = buildRankingPrompt("b", assignCandidateKeys([candidate("skill", "writing-style", "t")]));
+    expect(prompt).toContain(`skill: ${KIND_GUIDE.skill.line}`);
+    expect(prompt).toContain(lookup);
+    expect(buildRankingPrompt("b", assignCandidateKeys([candidate("file", "/a.md", "t")]))).not.toContain(lookup);
+  });
+
+  it("says a passing mention of the subject does not make a knowledge kind needed, to both rankers", () => {
+    // The chat that prompted it: "tell me about generation one" showed
+    // fold.md at 0.84, whose only mention is the domain host.example.com.
+    const passing =
+      "it only mentions the subject in passing, for example in a URL, a domain name, a file path or a code identifier";
+    const brief = "The operator asked about the company Generation One: what it is and what it does.";
+    const fold = candidate(
+      "file",
+      "/ws/docs/fold.md:1-40",
+      "docs/fold.md:1-40: Fold runs at https://host.example.com for search.",
+    );
+    const question = buildJudgeRequest(brief, assignCandidateKeys([fold])).questions.c01;
+    expect((question.criteria as { false: string }).false).toContain(passing);
+    for (const kind of OTHER_KINDS) {
+      expect(criteria(kind).false, kind).toContain(passing);
+    }
+    for (const kind of ACTION_KINDS) {
+      expect(criteria(kind).false, kind).not.toContain(passing);
+    }
+    const prompt = buildRankingPrompt(brief, assignCandidateKeys([fold, candidate("memory", "/m.md", "t"), SKILL]));
+    expect(prompt).toContain(`memory, file: not when ${passing}.`);
+    expect(buildRankingPrompt(brief, assignCandidateKeys([SKILL]))).not.toContain(passing);
   });
 
   it("names only the action kinds present in the chat prompt's subject line, and drops it when there are none", () => {
@@ -235,7 +274,8 @@ describe("the chat-model prompt", () => {
         `skill: ${KIND_GUIDE.skill.line}`,
         `chat: ${KIND_GUIDE.chat.line}`,
         `file: ${KIND_GUIDE.file.line}`,
-        "skill: yes only when the brief asks to do something that needs it, or asks which one to use. When the brief asks about a subject (what we know, what was decided, what happened), it is not needed, even if it could help look the subject up.",
+        "skill: yes only when the brief asks to do something that needs it, or asks which one to use. When the brief asks about a subject (what we know, what was decided, what happened), it is not needed, even if it could help look the subject up. Yes also when the brief asks for this item, or asks which one to use.",
+        "chat, file: not when it only mentions the subject in passing, for example in a URL, a domain name, a file path or a code identifier.",
         "Prefer memory notes over chats and files that cover the same thing; score history (chats, jobs, commits) only as high as its specific value to this task.",
         "",
         "The agent's brief:",
@@ -399,7 +439,7 @@ describe("thresholds", () => {
 describe("an exact-phrase match (#855)", () => {
   const entry = (kind: Candidate["kind"], id: string, probability: number, exact = false): RankedCandidate => ({
     key: id,
-    candidate: { ...candidate(kind, id, id), ...(exact ? { exact: true } : {}) },
+    candidate: { ...candidate(kind, id, id), ...(exact ? { exact: "phrase" as const } : {}) },
     probability,
   });
 
@@ -458,6 +498,21 @@ describe("an exact-phrase match (#855)", () => {
         18,
       ),
     ).toBe("<0.3  file, exact phrase  /ws/a.md                      A");
+  });
+
+  it("an exact-name match is shown the same way (#868)", () => {
+    const named: RankedCandidate = {
+      key: "writing-style",
+      candidate: { ...candidate("skill", "writing-style", "t"), exact: "name" },
+      probability: 0.29,
+    };
+    const { shown } = selectShown(
+      [...[1, 2, 3, 4].map((n) => entry("skill", `skill-${n}`, 0.95 - n / 100)), entry("memory", "note", 0.77), named],
+      RANKER_THRESHOLDS.judgement,
+    );
+    // Never held back by the four-skill cap, though it counts towards it (the
+    // fourth-best skill gives way), and listed with the rows above 0.7.
+    expect(shown.map((s) => s.key)).toEqual(["skill-1", "skill-2", "skill-3", "note", "writing-style"]);
   });
 
   it("is not held back by the variety cap", () => {
@@ -701,7 +756,7 @@ describe("the drop log", () => {
   it("keeps an exact match the chat ranker left out unscored, below its floor, and shown (#855)", () => {
     const log = buildRankedSearchLog({
       outcome: "ranked",
-      shown: [{ key: "c01", candidate: { ...FILE, exact: true }, probability: 0, below: 0.3 }],
+      shown: [{ key: "c01", candidate: { ...FILE, exact: "phrase" }, probability: 0, below: 0.3 }],
     });
     expect(log.candidates).toEqual([
       {
@@ -717,7 +772,7 @@ describe("the drop log", () => {
   });
 
   it("marks an exact-phrase match (#855)", () => {
-    const exactFile = { ...FILE, exact: true };
+    const exactFile = { ...FILE, exact: "name" as const };
     const log = buildRankedSearchLog({
       outcome: "ranked",
       shown: [{ key: "c01", candidate: exactFile, probability: 0.37 }],
