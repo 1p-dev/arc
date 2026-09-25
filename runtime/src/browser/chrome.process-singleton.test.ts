@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  hasLiveChromiumProcessGroupMember,
+  isChromiumProcessAlive,
   parseChromiumProcessSingletonLockTarget,
   purgeStaleChromiumProcessSingleton,
   readLiveChromiumProcessSingletonOwner,
@@ -174,5 +178,59 @@ describe("Chromium ProcessSingleton cleanup", () => {
       }),
     ).toBe(false);
     expect(replacedFileSystem.deleted).toEqual([]);
+  });
+});
+
+// agency-agent#847: kill(pid, 0) and kill(-pgid, 0) both succeed for zombies,
+// which is what Chromium's children become under a PID 1 that never reaps.
+describe.runIf(process.platform === "linux")("zombie-aware process liveness", () => {
+  function fakeProcRoot(entries: Record<number, { state: string; pgrp: number }>): string {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-fake-proc-"));
+    for (const [pid, entry] of Object.entries(entries)) {
+      fs.mkdirSync(path.join(root, pid));
+      // Field layout of /proc/<pid>/stat: pid (comm) state ppid pgrp ...
+      fs.writeFileSync(
+        path.join(root, pid, "stat"),
+        `${pid} (chrome (renderer)) ${entry.state} 1 ${entry.pgrp} ${entry.pgrp} 0 -1 4194560`,
+      );
+    }
+    fs.mkdirSync(path.join(root, "self"));
+    return root;
+  }
+
+  it("counts a zombie as exited even though signal 0 still reaches it", () => {
+    const procRoot = fakeProcRoot({ [process.pid]: { state: "Z", pgrp: process.pid } });
+    try {
+      expect(isChromiumProcessAlive(process.pid, { procRoot })).toBe(false);
+    } finally {
+      fs.rmSync(procRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("counts a running process as alive", () => {
+    const procRoot = fakeProcRoot({ [process.pid]: { state: "S", pgrp: process.pid } });
+    try {
+      expect(isChromiumProcessAlive(process.pid, { procRoot })).toBe(true);
+    } finally {
+      fs.rmSync(procRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("sees a process group of zombies as having no live member", () => {
+    const procRoot = fakeProcRoot({
+      501: { state: "Z", pgrp: 500 },
+      502: { state: "Z", pgrp: 500 },
+      601: { state: "S", pgrp: 600 },
+    });
+    try {
+      expect(hasLiveChromiumProcessGroupMember(500, { procRoot })).toBe(false);
+      expect(hasLiveChromiumProcessGroupMember(600, { procRoot })).toBe(true);
+    } finally {
+      fs.rmSync(procRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("answers null when the process table cannot be read", () => {
+    expect(hasLiveChromiumProcessGroupMember(500, { procRoot: "/nonexistent-proc-root" })).toBeNull();
   });
 });

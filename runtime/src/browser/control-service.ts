@@ -6,6 +6,9 @@ import { createBrowserRuntimeState, stopBrowserRuntime } from "./runtime-lifecyc
 import { type BrowserServerState, createBrowserRouteContext } from "./server-context.js";
 
 let state: BrowserServerState | null = null;
+// The start in flight, so concurrent first callers share one start instead of
+// each building a runtime state, and each state's startup reaper, of its own.
+let starting: Promise<BrowserServerState | null> | null = null;
 const log = createSubsystemLogger("browser");
 const logService = log.child("service");
 
@@ -24,7 +27,16 @@ export async function startBrowserControlServiceFromConfig(): Promise<BrowserSer
   if (state) {
     return state;
   }
+  // Two first callers each ran createBrowserRuntimeState: two startup reapers,
+  // two sweepers, and the later state replaced the earlier one, dropping any
+  // browser handle recorded in it (#847).
+  starting ??= startBrowserControlService().finally(() => {
+    starting = null;
+  });
+  return await starting;
+}
 
+async function startBrowserControlService(): Promise<BrowserServerState | null> {
   const cfg = loadConfig();
   const resolved = resolveBrowserConfig(cfg.browser, cfg);
   if (!resolved.enabled) {

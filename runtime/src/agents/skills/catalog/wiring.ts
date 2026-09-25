@@ -18,7 +18,7 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
 import { bumpSkillsSnapshotVersion } from "../refresh.js";
 import { SkillCatalog, sourceKey } from "./service.js";
-import type { CatalogEntry, ResolveContext } from "./types.js";
+import type { CatalogEntry, ResolveContext, SourceId } from "./types.js";
 
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -125,6 +125,36 @@ async function registerProjectSources(catalog: SkillCatalog): Promise<void> {
   }
 }
 
+/**
+ * What a catalog change invalidates.
+ *
+ * Both counters, for any shared source: the epoch invalidates the shared list
+ * caches in `workspace.ts`; the snapshot version invalidates per-session
+ * skillsSnapshots, which is what lets the plugin's boot-time
+ * clear-every-session sweep retire (a deploy-changed tree is detected by the
+ * catalog's first sweep and bumps this globally, so stale snapshots
+ * self-invalidate).
+ *
+ * A change confined to workspace sources is scoped to those workspaces, the
+ * rule `refresh.ts` already applies to a watcher event under `<ws>/skills`.
+ * Only non-`shareable` loads read a workspace's own `skills/`, so a global
+ * bump for one bought nothing and cost every agent a synchronous re-walk of
+ * the shared roots on its next turn: the bundled root alone is 171 skills,
+ * about 110 ms of blocked loop on a hosted runner. And it happened on the
+ * turn path, since the catalog first sees an agent's workspace when a turn
+ * resolves a skill in it (#843).
+ */
+function invalidateForCatalogChange(changed: readonly SourceId[]): void {
+  if (changed.length > 0 && changed.every((source) => source.ref.kind === "workspace")) {
+    for (const workspaceDir of new Set(changed.map((source) => path.dirname(source.rootDir)))) {
+      bumpSkillsSnapshotVersion({ workspaceDir, scope: "workspace-local" });
+    }
+    return;
+  }
+  bumpSkillsInvalidationEpoch();
+  bumpSkillsSnapshotVersion();
+}
+
 /** Initialize (idempotent). Warm-boots from snapshot, logs the parity line. */
 export function ensureSkillCatalog(): Promise<SkillCatalog> {
   if (state.initPromise) return state.initPromise;
@@ -134,15 +164,7 @@ export function ensureSkillCatalog(): Promise<SkillCatalog> {
       // home, so "skills/" would land the snapshot inside the shipped
       // universal source root, which deploys wipe and skills-sync prunes.
       snapshotPath: path.join(resolveStateDir(), "skill-catalog", "catalog.json"),
-      onChange: () => {
-        // Both counters: the epoch invalidates shared list caches; the
-        // snapshot version invalidates per-session skillsSnapshots, which is
-        // what lets the plugin's boot-time clear-every-session sweep retire
-        // (a deploy-changed tree is detected by the catalog's first sweep and
-        // bumps this globally, so stale snapshots self-invalidate).
-        bumpSkillsInvalidationEpoch();
-        bumpSkillsSnapshotVersion();
-      },
+      onChange: invalidateForCatalogChange,
     });
     registerFixedSources(catalog);
     await registerWorkspaceSources(catalog);

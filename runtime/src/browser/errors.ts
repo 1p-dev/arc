@@ -126,10 +126,16 @@ export function describeUnresponsivePage(params: { pageLabel: string; waitedMs: 
  * Never says "not by Easy" and never sends the operator to reset-profile: the
  * profile data is not what is wrong, one wedged process is.
  */
-export function describeManagedUnhealthyBrowser(params: { profileName: string; cdpPort: number; pid: number }): string {
+export function describeManagedUnhealthyBrowser(params: {
+  profileName: string;
+  cdpPort: number;
+  pid: number;
+  /** What went silent: the websocket alone, or the whole devtools endpoint. */
+  silent?: "websocket" | "endpoint";
+}): string {
   return (
     `Browser for profile "${params.profileName}" is managed by Easy (pid ${params.pid} on this host, named by the ` +
-    `profile's SingletonLock) but its CDP websocket on port ${params.cdpPort} is unresponsive and the process did not ` +
+    `profile's SingletonLock) but its CDP ${params.silent ?? "websocket"} on port ${params.cdpPort} is unresponsive and the process did not ` +
     `stop when asked. state=managed-unhealthy. Stop pid ${params.pid} on this host and retry; the profile data is ` +
     "not at fault, so do not reset the profile."
   );

@@ -6,6 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
+
+// These cases fake a process group through process.kill alone. With no process
+// table to consult, the group signal decides whether the group is alive; the
+// zombie-aware /proc reading has its own coverage in chrome.process-singleton.
+vi.mock("./chrome.process-singleton.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./chrome.process-singleton.js")>()),
+  hasLiveChromiumProcessGroupMember: () => null,
+}));
+
 import {
   decorateEasyProfile,
   ensureProfileCleanExit,

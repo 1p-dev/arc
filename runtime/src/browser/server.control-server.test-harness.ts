@@ -277,7 +277,11 @@ vi.mock("./chrome.js", () => ({
       proc,
     };
   }),
+  // A profile nothing has launched owns nothing: the launch path consults the
+  // profile's durable owner before starting a browser (#847).
+  readDurableEasyChromeOwner: vi.fn(() => null),
   resolveEasyUserDataDir: vi.fn(() => chromeUserDataDir.dir),
+  stopDurableEasyChromeOwner: vi.fn(async () => false),
   stopEasyChrome: vi.fn(async () => {
     state.reachable = false;
   }),

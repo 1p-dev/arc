@@ -134,6 +134,7 @@ fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
 const { TEST_HARNESS_PROVIDER_ID } = await import("../agents/test-harness/catalog.js");
 const { ensureTestHarnessServerStarted, stopTestHarnessServer } = await import("../agents/test-harness/registry.js");
 const { runEmbeddedPiAgent } = await import("../agents/pi-embedded-runner/run.js");
+const { ensureSkillCatalog } = await import("../agents/skills/catalog/wiring.js");
 const { SessionStore } = await import("../config/sessions/session-store.js");
 const { onSessionTranscriptUpdate } = await import("../sessions/transcript-events.js");
 const { clearSessionTranscriptKeyCache, resolveSessionKeyForTranscriptFile } =
@@ -374,6 +375,16 @@ describe("one turn on a long transcript and a large session store", () => {
     harness.server.on("request", () => {
       modelRequests += 1;
     });
+
+    // The skill catalog's build, which a gateway runs at boot so that "the
+    // catalog's cold build cost never lands inside a user turn"
+    // (`server.impl.ts`). With no gateway here it used to run lazily inside
+    // the warm-up turn, AFTER that turn had filled the shared skill-list cache,
+    // and with no snapshot on disk it rescans every shared root and bumps the
+    // cache epoch. The measured turn then re-walked the bundled root (171
+    // skills, about 110 ms on a hosted runner), so the case measured a boot
+    // step rather than a turn (#843).
+    await ensureSkillCatalog();
 
     // One turn to pay the cold cost -- the module graph, the skills index, the
     // prompt build, the provider warm-up -- OUTSIDE every window measured

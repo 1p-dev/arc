@@ -112,6 +112,32 @@ describe("managed browser exit diagnostics", () => {
     expect(line?.message).not.toContain("libva error");
   });
 
+  it("keeps a death nobody asked for unexpected when its owner cleans up after it (#847)", () => {
+    const proc = createFakeChromeProcess();
+    attach(proc);
+    // The owner's exit handler (attachRunning) stops the dead browser, and that
+    // stop marks it stop-requested before the deferred exit line is written.
+    proc.once("exit", () => {
+      void stopEasyChrome({
+        pid: -1,
+        exe: { kind: "chromium", path: "/usr/bin/chromium" },
+        userDataDir: "/tmp/easy-browser-user-data-does-not-exist",
+        cdpPort: 18800,
+        startedAt: Date.now(),
+        proc: proc as unknown as Parameters<typeof stopEasyChrome>[0]["proc"],
+      });
+    });
+    proc.stderr.emit("data", Buffer.from("Check failed: renderer launch\n"));
+
+    endProcess(proc, null, "SIGABRT");
+
+    const line = lastLine();
+    expect(line?.level).toBe("warn");
+    expect(line?.message).toContain("expected=false");
+    expect(line?.message).toContain("signal=SIGABRT");
+    expect(line?.message).toContain("Check failed: renderer launch");
+  });
+
   it("keeps only a bounded tail of a chatty browser's stderr", () => {
     const proc = createFakeChromeProcess();
     const diagnostics = attach(proc);
