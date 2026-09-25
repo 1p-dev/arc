@@ -1,0 +1,75 @@
+/**
+ * The spoken-reply summariser runs on the cheap model the router picks for a
+ * background job (the operator's ruling, 2026-09-25: "summaries cheap"), at its
+ * route entry's level. A configured `messages.tts.summaryModel` still wins, and
+ * runs at the provider's own default. The router's answer is faked here; the
+ * need tier's own tests pin what it picks.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
+
+const mocks = vi.hoisted(() => ({
+  completeSimple: vi.fn(),
+  resolveModelForJob: vi.fn(),
+}));
+
+vi.mock("../agents/pi-api-registry.js", () => ({ completeSimple: mocks.completeSimple }));
+vi.mock("../agents/model-selection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/model-selection.js")>()),
+  resolveModelForJob: mocks.resolveModelForJob,
+}));
+vi.mock("../agents/pi-embedded-runner/model.js", () => ({
+  resolveModelAsync: vi.fn(async (provider: string, id: string) => ({
+    model: { provider, id, name: id, api: "openai-completions", reasoning: true, input: ["text"] },
+  })),
+}));
+vi.mock("../agents/model-auth.js", () => ({
+  getApiKeyForModel: vi.fn(async () => ({ apiKey: "test-key", source: "test", mode: "api-key" })),
+  requireApiKey: vi.fn(() => "test-key"),
+}));
+
+useFixtureCatalogue();
+
+const { _test, resolveTtsConfig } = await import("./tts.js");
+
+const MINI = fixtureModel("l7-mini");
+const FLAGSHIP = fixtureModel("l7-flagship");
+const LONG = "A reply long enough to need summarising before it is spoken. ".repeat(20);
+
+function summarise(tts: Record<string, unknown> = {}) {
+  const cfg = { messages: { tts } };
+  return _test.summarizeText({ text: LONG, targetLength: 200, cfg, config: resolveTtsConfig(cfg), timeoutMs: 5_000 });
+}
+
+beforeEach(() => {
+  mocks.completeSimple
+    .mockReset()
+    .mockResolvedValue({ content: [{ type: "text", text: "Summary" }], stopReason: "stop" });
+  mocks.resolveModelForJob.mockReset().mockReturnValue({
+    ref: { provider: MINI.provider, model: MINI.id },
+    thinking: "low",
+  });
+});
+
+describe("the spoken-reply summariser's model", () => {
+  it("is the cheap pick, at its route entry's level", async () => {
+    await summarise();
+    expect(mocks.resolveModelForJob).toHaveBeenCalledWith(expect.objectContaining({ need: "cheap" }));
+    const [model, , options] = mocks.completeSimple.mock.calls[0] ?? [];
+    expect(model).toMatchObject({ provider: MINI.provider, id: MINI.id });
+    expect(options).toMatchObject({ reasoning: "low" });
+  });
+
+  it("is the configured summaryModel when one is set, at the provider's own default", async () => {
+    await summarise({ summaryModel: FLAGSHIP.ref });
+    const [model, , options] = mocks.completeSimple.mock.calls[0] ?? [];
+    expect(model).toMatchObject({ provider: FLAGSHIP.provider, id: FLAGSHIP.id });
+    expect(options).not.toHaveProperty("reasoning");
+    expect(mocks.resolveModelForJob).not.toHaveBeenCalled();
+  });
+
+  it("is nothing when nothing is connected, and the summary is refused", async () => {
+    mocks.resolveModelForJob.mockReturnValue(undefined);
+    await expect(summarise()).rejects.toThrow("no model provider is connected");
+  });
+});

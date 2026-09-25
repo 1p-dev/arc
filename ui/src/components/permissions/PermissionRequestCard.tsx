@@ -13,7 +13,9 @@
  * same size, buttons and link, no countdown, a grey "Expires soon" in the last
  * minute, and one line once answered. Approve applies the whole change at once
  * on the gateway; when it cannot (a tool policy the Tools tab owns, say), the
- * card says why and stays open.
+ * card says why and stays open. A request to change one of the instance's
+ * model defaults shows the provider's logo, the model and the setting, and no
+ * Permissions link: it is about the instance, not an agent.
  */
 
 import {
@@ -30,7 +32,13 @@ import {
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeBadge, PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
-import { resolvePermissionRequest, type PermissionRequestDecision } from "@/gateway/permissionRequests";
+import { resolveProviderFamily } from "@/components/modelProviders";
+import { ProviderLogo } from "@/components/ProviderLogo";
+import {
+  MODEL_DEFAULT_SETTING_LABELS,
+  resolvePermissionRequest,
+  type PermissionRequestDecision,
+} from "@/gateway/permissionRequests";
 import { useGateway } from "@/gateway/hooks";
 import { isPermissionMode, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
 import { cn } from "@/lib/utils";
@@ -56,6 +64,7 @@ type Change =
   | { kind: "tools"; group?: string; allow: string[]; deny: string[] }
   | { kind: "workspaces"; share: string[]; unshare: string[] }
   | { kind: "sandbox-admin"; enabled: boolean }
+  | { kind: "model-default"; setting: string; provider: string; model: string; label: string; effort?: string }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -74,6 +83,20 @@ function readChange(value: unknown): Change {
       return { kind: "workspaces", share: names(raw.share), unshare: names(raw.unshare) };
     case "sandbox-admin":
       return { kind: "sandbox-admin", enabled: raw.enabled === true };
+    case "model-default": {
+      const field = (key: string): string | undefined => {
+        const value = raw[key];
+        return typeof value === "string" && value ? value : undefined;
+      };
+      const setting = field("setting");
+      const provider = field("provider");
+      const model = field("model");
+      const label = field("label");
+      const effort = field("effort");
+      return setting && provider && model && label
+        ? { kind: "model-default", setting, provider, model, label, ...(effort ? { effort } : {}) }
+        : { kind: "unknown" };
+    }
     default:
       return { kind: "unknown" };
   }
@@ -96,6 +119,13 @@ function useNowAt(instants: ReadonlyArray<number | undefined>): number {
 function ChangeIcon({ change }: { change: Change }) {
   if (change.kind === "mode") {
     return <PermissionModeIcon mode={change.mode} />;
+  }
+  if (change.kind === "model-default") {
+    return <ProviderLogo
+        providerId={change.provider}
+        name={resolveProviderFamily(change.provider).label}
+        className="h-5 w-5 rounded-md text-[9px]"
+      />;
   }
   const Icon: LucideIcon =
     change.kind === "tools" ? Wrench : change.kind === "workspaces" ? FolderOpen : change.kind === "sandbox-admin" ? KeyRound : Shield;
@@ -124,6 +154,30 @@ function ChangeDetail({ change }: { change: Change }) {
     return (
       <div className="mt-1.5">
         <PermissionModeBadge mode={change.mode} variant="chip" className="text-[11px] text-foreground" />
+      </div>
+    );
+  }
+  if (change.kind === "model-default") {
+    return (
+      <div className="mt-1.5 flex flex-wrap gap-1">
+        <span
+          data-permission-request-model={`${change.provider}/${change.model}`}
+          className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75"
+        >
+          {change.effort ? `${change.label} at ${change.effort}` : change.label}
+        </span>
+        <span
+          data-permission-request-provider={change.provider}
+          className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75"
+        >
+          {resolveProviderFamily(change.provider).label}
+        </span>
+        <span
+          data-permission-request-setting={change.setting}
+          className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75"
+        >
+          {MODEL_DEFAULT_SETTING_LABELS[change.setting] ?? change.setting}
+        </span>
       </div>
     );
   }
@@ -291,7 +345,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               {failure}
             </p>
           ) : null}
-          {targetId ? (
+          {targetId && change.kind !== "model-default" ? (
             <Link
               to={permissionTabPath(targetId)}
               data-permission-request-permissions-link

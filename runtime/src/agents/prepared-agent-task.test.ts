@@ -35,6 +35,27 @@ function dependencies() {
 }
 
 describe("prepared agent tasks", () => {
+  it("declares the run scope its caller names, so the router's need table and an operator rule find it", async () => {
+    const deps = dependencies();
+    const runtime = createPreparedAgentTaskRuntime(deps);
+    const base = {
+      taskId: "task-scope",
+      targetSessionKey: "agent:main:chat",
+      sourceTool: "summarise_file",
+      idempotencyKey: "prepared:task-scope",
+      prompt: "Summarise.",
+      suppressResultDelivery: true,
+    };
+    await runtime.run({ ...base, routingScope: "summarise-file" });
+    expect(deps.mocks.subagent.run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ routeRole: "passthrough", routingScope: "summarise-file" }),
+    );
+    await runtime.run({ ...base, taskId: "task-plain", idempotencyKey: "prepared:task-plain" });
+    expect(deps.mocks.subagent.run).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ routingScope: expect.anything() }),
+    );
+  });
+
   it("loads attachments separately and puts trusted task instructions last", async () => {
     const order: string[] = [];
     const entries = await buildPreparedAgentTaskEntries({

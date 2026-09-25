@@ -1,0 +1,386 @@
+/**
+ * The instance's model defaults, as `models action=set` and the operator's
+ * approval of a `model-default` request change them.
+ *
+ * Each setting is written exactly as its admin page writes it: `config.get`,
+ * then `config.patch` with the base hash, over the loopback, which is the
+ * operator's own path (never a file write). What the pages list is what this
+ * resolves against: `models.purposes` for every job it answers, and
+ * `models.list` for image generation and the cheap and fast picks. The model
+ * is resolved through the catalogue first (a replaced id becomes its
+ * successor), so the card and the result name what will be stored, and a
+ * provider this installation cannot use for the job is refused with the reason.
+ */
+
+import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import {
+  MODEL_DEFAULT_SETTINGS,
+  MODEL_DEFAULT_SETTING_PHRASES,
+  isModelDefaultSetting,
+  type ModelDefaultSetting,
+  type PermissionRequestChange,
+} from "../../canon/permission-requests.js";
+import { kindOfPurpose } from "../../catalog/catalogue-format.js";
+import {
+  curatedDispatchModelId,
+  curatedEffortSpec,
+  curatedKindDispatchId,
+  type EffortLevel,
+  pickEffort,
+} from "../../catalog/curated-models.js";
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import type {
+  ModelPurposesPayload,
+  PurposeProvider,
+  PurposeUnusableReason,
+} from "../../gateway/server-methods/model-purposes.js";
+
+export type ModelDefaultChange = Extract<PermissionRequestChange, { kind: "model-default" }>;
+
+/** A change resolved against the live lists, with what writing it needs. */
+export type ResolvedModelDefault = {
+  change: ModelDefaultChange;
+  /** The provider id as the setting spells it (memory calls Google `gemini`, web search calls xAI `grok`). */
+  settingId: string;
+  /** The id the caller asked for, when the catalogue has since moved it to `change.model`. */
+  replaced?: string;
+  /** Embedding: the vector lengths the new model can be asked for, so a length it cannot take is dropped. */
+  dimensionOptions?: number[];
+  /** Said before the write: what else the change does. */
+  warning?: string;
+  /** Said after: a choice made for the caller (the effort a pick runs at). */
+  note?: string;
+};
+
+export type ResolveResult = { ok: true; resolved: ResolvedModelDefault } | { ok: false; reason: string };
+
+/** A `models.list` row, as far as resolving a model reads it. */
+type ListedModel = {
+  id: string;
+  name?: string;
+  provider: string;
+  capabilities?: Record<string, string>;
+  connected?: boolean;
+  availability?: { state?: string };
+};
+
+/** The purposes `models.purposes` answers that are settings here, by their setting names. */
+type PurposeSetting = Exclude<ModelDefaultSetting, "image-generation" | "cheap" | "fast">;
+
+/** `agents.defaults.voiceModels` keys, as the Voice page writes them. */
+const VOICE_MODELS_KEY: Readonly<Partial<Record<ModelDefaultSetting, string>>> = {
+  speech: "speech",
+  narration: "narration",
+  "realtime-transcription": "realtimeTranscription",
+  "realtime-voice": "realtimeVoice",
+};
+
+const UNUSABLE: Readonly<Record<PurposeUnusableReason, string>> = {
+  "not-connected": "has no account on this instance",
+  "no-key": "is connected, but this job reads a key of its own (a voice or web-search key) that is not set",
+  "switched-off": "is switched off on the Providers page",
+};
+
+const EMBEDDING_WARNING =
+  "Changing the memory search model rebuilds the memory index, as the Memory Models page warns: memory search is slower and less complete until the rebuild finishes.";
+
+/**
+ * The model as the card and the answer name it: the catalogue's name for the
+ * row. The provider is not written in (a runtime display name is a brand, not
+ * always the provider: "ChatGPT" for OpenAI's API); the card shows it beside,
+ * with its logo.
+ */
+export function modelDefaultLabel(name: string): string {
+  return name.trim();
+}
+
+function splitModelRef(value: string): { provider: string; id?: string } | undefined {
+  const trimmed = value.trim();
+  const slash = trimmed.indexOf("/");
+  if (slash === 0 || slash === trimmed.length - 1) {
+    return undefined;
+  }
+  return slash < 0 ? { provider: trimmed } : { provider: trimmed.slice(0, slash), id: trimmed.slice(slash + 1) };
+}
+
+async function readPurposes(): Promise<ModelPurposesPayload | undefined> {
+  return await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {}));
+}
+
+async function readModels(): Promise<ListedModel[]> {
+  const payload = await withLoopbackGateway((client) => client.request<{ models?: ListedModel[] }>("models.list", {}));
+  return Array.isArray(payload?.models) ? payload.models : [];
+}
+
+function listHint(setting: ModelDefaultSetting): string {
+  return setting === "cheap" || setting === "fast"
+    ? "models(action=list) shows the chat models"
+    : `models(action=list, kind=${setting}) shows them`;
+}
+
+/** A purpose setting: its provider on this installation, usable, and the row. */
+async function resolvePurposeSetting(
+  setting: PurposeSetting,
+  ref: { provider: string; id?: string },
+): Promise<ResolveResult> {
+  const answer = (await readPurposes())?.purposes?.[setting];
+  const wanted = ref.provider.toLowerCase();
+  const entry: PurposeProvider | undefined = answer?.providers.find(
+    (candidate) => candidate.provider.toLowerCase() === wanted || candidate.settingId?.toLowerCase() === wanted,
+  );
+  const job = MODEL_DEFAULT_SETTING_PHRASES[setting];
+  if (!entry) {
+    return { ok: false, reason: `${ref.provider} does not offer ${job} on this instance; ${listHint(setting)}` };
+  }
+  // The provider by its id, which is what the agent names in the next call.
+  const providerName = entry.provider;
+  if (!entry.usable) {
+    return {
+      ok: false,
+      reason: `${providerName} ${UNUSABLE[entry.reason ?? "not-connected"]}, so it cannot be ${job}`,
+    };
+  }
+  const settingId = entry.settingId ?? entry.provider;
+  // Web search chooses a provider; one that runs no model has no row to name.
+  if (setting === "web-search" && entry.rows.length === 0) {
+    return {
+      ok: true,
+      resolved: {
+        change: {
+          kind: "model-default",
+          setting,
+          provider: entry.provider,
+          model: entry.provider,
+          label: entry.label ?? entry.provider,
+        },
+        settingId,
+      },
+    };
+  }
+  const asked = ref.id ?? (setting === "web-search" ? (entry.default ?? entry.rows[0]?.id) : undefined);
+  if (!asked) {
+    return { ok: false, reason: `name the model as provider/model; ${listHint(setting)}` };
+  }
+  // A spelling becomes its row's id, and a superseded id its successor's.
+  const kind = kindOfPurpose(setting);
+  const canonical = kind
+    ? curatedKindDispatchId(kind, entry.provider, asked)
+    : curatedDispatchModelId(entry.provider, asked);
+  const row = entry.rows.find((candidate) => candidate.id === canonical);
+  if (!row) {
+    return { ok: false, reason: `${asked} is not one of ${providerName}'s models for ${job}; ${listHint(setting)}` };
+  }
+  return {
+    ok: true,
+    resolved: {
+      change: {
+        kind: "model-default",
+        setting,
+        provider: entry.provider,
+        model: row.id,
+        label: modelDefaultLabel(row.name),
+      },
+      settingId,
+      ...(row.id !== asked ? { replaced: asked } : {}),
+      ...(setting === "embedding" ? { dimensionOptions: row.dimensionOptions ?? [], warning: EMBEDDING_WARNING } : {}),
+    },
+  };
+}
+
+/** Image generation and the cheap and fast picks: a `models.list` row on a connected provider. */
+async function resolveListedSetting(
+  setting: "image-generation" | "cheap" | "fast",
+  ref: { provider: string; id?: string },
+  effortAsked: string | undefined,
+): Promise<ResolveResult> {
+  if (!ref.id) {
+    return { ok: false, reason: `name the model as provider/model; ${listHint(setting)}` };
+  }
+  const job = MODEL_DEFAULT_SETTING_PHRASES[setting];
+  // A spelling becomes its row's id, and a superseded id its successor's.
+  const canonical = curatedDispatchModelId(ref.provider, ref.id);
+  const row = (await readModels()).find(
+    (candidate) => candidate.provider.toLowerCase() === ref.provider.toLowerCase() && candidate.id === canonical,
+  );
+  if (!row || (setting === "image-generation" && row.capabilities?.image !== "native")) {
+    return {
+      ok: false,
+      reason: `${ref.provider}/${ref.id} is not ${setting === "image-generation" ? "a model that generates images" : "a chat model"} in this instance's catalogue; ${listHint(setting)}`,
+    };
+  }
+  const providerName = row.provider;
+  if (row.connected !== true) {
+    return { ok: false, reason: `${providerName} has no account on this instance, so it cannot be ${job}` };
+  }
+  if (row.availability?.state === "unavailable") {
+    return {
+      ok: false,
+      reason: `${row.provider}/${row.id} cannot be used now (it is switched off), so it cannot be ${job}`,
+    };
+  }
+  const label = modelDefaultLabel(row.name ?? row.id);
+  let effort: string | undefined;
+  let note: string | undefined;
+  if (setting === "cheap" || setting === "fast") {
+    const spec = curatedEffortSpec(row.provider, row.id);
+    if (effortAsked) {
+      if (spec && !(spec.levels as readonly string[]).includes(effortAsked)) {
+        return {
+          ok: false,
+          reason: `${label} does not take '${effortAsked}'; its levels are ${spec.levels.join(", ")}`,
+        };
+      }
+      effort = effortAsked;
+    } else if (spec) {
+      effort = pickEffort(spec);
+      if (effort) {
+        note = `It runs at ${effort}, its quickest setting, as the ${setting} picks do; pass effort to choose another level.`;
+      }
+    }
+  }
+  return {
+    ok: true,
+    resolved: {
+      change: {
+        kind: "model-default",
+        setting,
+        provider: row.provider,
+        model: row.id,
+        label,
+        ...(effort ? { effort } : {}),
+      },
+      settingId: row.provider,
+      ...(row.id !== ref.id ? { replaced: ref.id } : {}),
+      ...(note ? { note } : {}),
+    },
+  };
+}
+
+/**
+ * What `models set` would change, resolved against the lists the admin pages
+ * read, or why it cannot be made. `model` is `provider/model` (a trailing
+ * `[level]` is read as the effort for cheap and fast); web search also takes a
+ * provider on its own.
+ */
+export async function resolveModelDefault(input: {
+  setting: unknown;
+  model: unknown;
+  effort?: unknown;
+}): Promise<ResolveResult> {
+  if (!isModelDefaultSetting(input.setting)) {
+    return { ok: false, reason: `setting is one of ${MODEL_DEFAULT_SETTINGS.join(", ")}` };
+  }
+  const setting = input.setting;
+  const raw = typeof input.model === "string" ? input.model.trim() : "";
+  const entry = splitTrailingThinkingLevel(raw);
+  const effortAsked =
+    (typeof input.effort === "string" && input.effort.trim() ? input.effort.trim().toLowerCase() : undefined) ??
+    entry.thinking ??
+    undefined;
+  if (entry.invalidThinking !== undefined) {
+    return { ok: false, reason: `'${entry.invalidThinking}' is not an effort level` };
+  }
+  if (effortAsked && setting !== "cheap" && setting !== "fast") {
+    return { ok: false, reason: "only the cheap and fast picks carry an effort" };
+  }
+  const ref = splitModelRef(entry.ref);
+  if (!ref) {
+    return { ok: false, reason: `name the model as provider/model; ${listHint(setting)}` };
+  }
+  if (setting === "image-generation" || setting === "cheap" || setting === "fast") {
+    return await resolveListedSetting(setting, ref, effortAsked);
+  }
+  if (!ref.id && setting !== "web-search") {
+    return { ok: false, reason: `name the model as provider/model; ${listHint(setting)}` };
+  }
+  return await resolvePurposeSetting(setting, ref);
+}
+
+/** The same change, resolved again now: a request can wait half an hour, and a provider can go meanwhile. */
+export async function resolveModelDefaultChange(change: ModelDefaultChange): Promise<ResolveResult> {
+  const model =
+    change.setting === "web-search" && change.model === change.provider
+      ? change.provider
+      : `${change.provider}/${change.model}`;
+  return await resolveModelDefault({ setting: change.setting, model, effort: change.effort });
+}
+
+type ConfigSnapshot = {
+  hash?: string;
+  config?: { agents?: { defaults?: { memorySearch?: { outputDimensionality?: number } } } };
+};
+
+/** The config patch that makes the change, written as the setting's admin page writes it. */
+export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: ConfigSnapshot): Record<string, unknown> {
+  const { change, settingId } = resolved;
+  const ref = `${change.provider}/${change.model}`;
+  switch (change.setting) {
+    case "image-generation":
+      return { agents: { defaults: { imageGenerationModel: ref } } };
+    case "image-description":
+      return { agents: { defaults: { imageModel: { primary: ref } } } };
+    case "web-search":
+      return { tools: { web: { search: { provider: settingId } } } };
+    case "embedding": {
+      // A length the new model cannot be asked for goes; one it offers stays.
+      const length = snapshot.config?.agents?.defaults?.memorySearch?.outputDimensionality;
+      const dropLength = length !== undefined && !(resolved.dimensionOptions ?? []).includes(length);
+      return {
+        agents: {
+          defaults: {
+            memorySearch: {
+              provider: settingId,
+              model: change.model,
+              ...(dropLength ? { outputDimensionality: null } : {}),
+            },
+          },
+        },
+      };
+    }
+    case "speech":
+    case "narration":
+    case "realtime-transcription":
+    case "realtime-voice":
+      return {
+        agents: {
+          defaults: { voiceModels: { [VOICE_MODELS_KEY[change.setting] as string]: { [settingId]: change.model } } },
+        },
+      };
+    case "judgement":
+      return { agents: { defaults: { judgementModel: ref } } };
+    case "cheap":
+    case "fast":
+      return {
+        agents: {
+          defaults: {
+            modelPicks: { [change.setting]: formatChainEntry(ref, change.effort as EffortLevel | undefined) },
+          },
+        },
+      };
+  }
+}
+
+/** Write a resolved change through the operator's own path: `config.get`, then `config.patch` with the base hash. */
+export async function applyResolvedModelDefault(resolved: ResolvedModelDefault): Promise<void> {
+  await withLoopbackGateway(async (client) => {
+    const snapshot = await client.request<ConfigSnapshot>("config.get", {});
+    await client.request("config.patch", {
+      raw: JSON.stringify(modelDefaultPatch(resolved, snapshot ?? {})),
+      acknowledged_skills_loaded: true,
+      ...(snapshot?.hash ? { baseHash: snapshot.hash } : {}),
+    });
+  });
+}
+
+/**
+ * The operator approved a `model-default` request: resolve it again and write
+ * it, all or nothing. Throws, with words for the card, when it can no longer
+ * be made, so the request stays open.
+ */
+export async function applyModelDefaultChange(change: ModelDefaultChange): Promise<void> {
+  const again = await resolveModelDefaultChange(change);
+  if (!again.ok) {
+    throw new Error(`This can't be made now: ${again.reason}. Nothing was changed.`);
+  }
+  await applyResolvedModelDefault(again.resolved);
+}

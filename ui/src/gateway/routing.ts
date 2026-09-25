@@ -2,6 +2,7 @@ import { useCallback, useContext, useMemo } from "react";
 import { GatewayContext } from "@/gateway/store";
 import { findAgentRule } from "./routingDisplay";
 export {
+  catalogueRouteLabel,
   findAgentRule,
   listRefModels,
   resolveAgentDisplayModel,
@@ -17,7 +18,17 @@ export type RoutingPredicate = {
   value: string | string[];
 };
 
-export type RoutingListRef = { list: string } | { models: string[] } | { role: string };
+/**
+ * A route's target, as the runtime's routing store holds it
+ * (runtime/src/config/types.model-routing.ts). `{ role }` and `{ need }` name no
+ * model: the runtime resolves them against the catalogue (a role's graded rows;
+ * a need's pick among the connected providers, on every call).
+ */
+export type RoutingListRef =
+  | { list: string }
+  | { models: string[] }
+  | { role: string; provider?: string }
+  | { need: "fast" | "cheap" };
 
 export type RoutingRule = {
   id: string;
@@ -63,7 +74,8 @@ export type ResolvedRoute = {
   primary: { provider: string; model: string };
   fallbacks: string[];
   role?: string;
-  source: "activation" | "session" | "rule" | "capability" | "default" | "platform";
+  /** Which tier decided (runtime RoutedRoute.source). `need`: a background job's pick by need (cheap or fast). */
+  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform";
   matchedRuleId?: string;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];

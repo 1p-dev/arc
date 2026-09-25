@@ -10,6 +10,7 @@ import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { preparedAgentTaskSessionKey } from "../prepared-agent-task.js";
+import { SUMMARISE_FILE_ROUTING_SCOPE } from "../routing/needs.js";
 import type { SandboxFsBridge } from "../sandbox/fs-bridge.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
@@ -616,6 +617,9 @@ async function runSummaryJob(params: {
           sourceTool: "summarise_file",
           idempotencyKey,
           agentId: "passthrough",
+          // Chunk summaries run on the cheap model (the router's need table, by this scope), each in
+          // its own hidden task session, so no chat's pin reaches them.
+          routingScope: SUMMARISE_FILE_ROUTING_SCOPE,
           prompt: buildChunkPrompt({
             chunk,
             total: params.total,

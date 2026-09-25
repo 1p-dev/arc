@@ -38,6 +38,21 @@ export const ModelChoiceSchema = Type.Object(
     recommended: Type.Optional(Type.Boolean()),
     /** Relative token cost within the provider. */
     tokenUsage: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("average"), Type.Literal("high")])),
+    /**
+     * Power, cost and speed from the curated catalogue, 0 to 10 on one scale
+     * across every provider: power at the default effort, cost from the list
+     * price (absent without one), speed at the model's quickest setting.
+     */
+    grades: Type.Optional(
+      Type.Object(
+        {
+          power: Type.Integer({ minimum: 0, maximum: 10 }),
+          cost: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
+          speed: Type.Integer({ minimum: 0, maximum: 10 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
     /** Provider auth is available, including enabled keyless runtime providers. */
     connected: Type.Optional(Type.Boolean()),
   },

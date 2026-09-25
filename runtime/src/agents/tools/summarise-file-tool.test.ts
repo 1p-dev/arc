@@ -122,6 +122,8 @@ describe("summarise_file", () => {
       targetSessionKey: "agent:main:test",
       sourceTool: "summarise_file",
       agentId: "passthrough",
+      // Its own scope, which the router's need table gives the cheap model.
+      routingScope: "summarise-file",
     });
   });
 

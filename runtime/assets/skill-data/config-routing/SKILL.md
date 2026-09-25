@@ -1,6 +1,6 @@
 ---
 name: config-routing
-description: "The Model Router: which models serve which work, at what effort, and in what fallback order. Covers routing rules, model chains, per-agent, per-surface, per-task and per-chat routes, model roles, capability warnings, and global and per-model effort defaults. Read before designing or changing a route plan, auditing old model references, choosing between connected providers, or tuning model effort or Fold passthrough."
+description: "The Model Router: which models serve which work, at what effort, and in what fallback order. Covers routing rules, model chains, per-agent, per-surface, per-task and per-chat routes, model roles, capability warnings, the power, cost and speed grades and picking a model by need (cheap, fast), and global and per-model effort defaults. Read before designing or changing a route plan, auditing old model references, choosing between connected providers, or tuning model effort or Fold passthrough."
 parent: config-safety
 metadata:
   easy:
@@ -31,6 +31,9 @@ selection; the next non-voice turn returns to that model.
 3. The chat's per-chat route (`routing.session.set`).
 4. Routing rules -- checked top to bottom, first match wins. A rule's
    conditions AND together (e.g. agent is `support` AND task is `job`).
+4b. The **need tier**: a background job that asks for a need (`cheap` or
+   `fast`) and matched no rule gets the connected providers' best graded
+   models for it (see "Grades and needs" below). No model ids are written.
 5. Built-in **capability fallback**: if no rule matched and the run's `scope`
    names a known capability role (e.g. `routingScope: "coding"` / `"reasoning"`
    declared by coding/research workers), the platform routes to that role's
@@ -46,6 +49,10 @@ selection; the next non-voice turn returns to that model.
    models are skipped), else the platform default. The simulator reports this
    too. A per-chat model the operator set ALWAYS wins over this (it only falls
    through to routing if that model is broken/unavailable).
+
+Steps 2, 3, 4 and 6 can also hold a route **by need** (`{ need: "cheap" }`)
+instead of models: it resolves on every call to the need tier's answer, so
+it follows the catalogue and the connected accounts without naming a model.
 
 Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator, or the main agent on their request, can also ignore a model persistently with the `models` tool. Ignore affects automatic routing only; explicit manual selection remains available. An entry can also be unusable at a different level: its accounts or its whole provider switched off by the operator on the Providers page -- a state with a different owner and a different fix, read from the `providers` tool, and never lifted by anything at the routing level.
 
@@ -67,7 +74,7 @@ or add a suitable subscription fallback, then simulate the result.
 | `job` | a specific job id | job id |
 | `flow` | a specific flow id | flow id |
 | `channel` | message channel | `telegram`, `whatsapp`, ... |
-| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles), `search-ranking` (the model that ranks `context_search` results; a judgement model there runs the judgement route), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs), `harness:<name>` (a coding harness's own model — see below) |
+| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles and Telegram DM topic labels), `search-ranking` (the model that ranks `context_search` results; a judgement model there runs the judgement route), `summarise-file` (`summarise_file`'s chunk summaries), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs), `harness:<name>` (a coding harness's own model — see below) |
 
 Ops: `eq` (default), `in` (any of a list), `matches` (regex).
 
@@ -194,7 +201,7 @@ autonomous, tool-using workload (plan, call tools, loop, self-correct)?
   model, or a no-thinking model. Do NOT route autonomous tool-using work at
   it. The router never picks it as an implicit default, and pickers show a red
   "Not Agentic" warning. It is fine in a deliberate, narrow chain (a coding
-  model on a pure code-gen route; Haiku on a Fold passthrough route).
+  model on a pure code-gen route; a small model on a Fold passthrough route).
 
 The other grades are the evidence/specialisation: `tool-use` (`native` =
 tool-calling standout, `limited` = sluggish with tools), `reasoning`, plus the
@@ -203,8 +210,9 @@ specialisation tags `coding` / `vision` / `chat` / `passthrough`.
 Routing a model at a role it is `limited`/`unsupported` for emits a
 `route.capability_warning`. Also surfaced: `recommended` (the provider's
 default pick -- what the implicit default leads with, and a tie-break between
-equals; it is not a quality grade) and `tokenUsage` (`low`/`average`/`high`,
-relative cost WITHIN that provider).
+equals; it is not a quality grade), the power, cost and speed grades (next
+section) and `tokenUsage` (`low`/`average`/`high`, relative cost WITHIN that
+provider; older than the grades, and being retired: prefer the cost grade).
 
 ### Driver quality floor
 
@@ -217,6 +225,51 @@ This is a hard quality floor, including when the operator asks to minimise token
 Small-tier models, anything `agentic: "limited"` or `unsupported`, and specialist-only models belong only on deliberate bounded lanes that do not drive autonomous work, such as chat titles or Fold passthrough. Never put one in an autonomous chain as a cheap fallback. If no connected model clears the driver quality floor, do not write the route; tell the operator what suitable provider or model is missing.
 
 Engram is a high-judgement autonomous driver: it uses semantic search and workspace tools through long curation and cleanup loops. Every model in its chain must be native-agentic, eligible for automatic routing, and at least comparable in capability to Claude Sonnet 5. This is a cross-provider capability floor, not a requirement to use Anthropic or to carry `recommended`. The bounded, tool-less Fold exception does not apply to Engram.
+
+## Grades and needs: models for background work
+
+Every curated chat model carries three grades, each a whole number from 0 to
+10 on ONE scale across every provider. The `models` list shows them as
+`P C S` on a compact row and as `grades` in `format: "full"`, and filters on
+them with `minPower`, `maxCost` and `minSpeed`.
+
+- **Power**: how capable the model is at its default effort. 2 does
+  classification and short rewrites from clear text, 5 is a capable mid-tier
+  model, 8 a frontier model.
+- **Cost**: its list price, each point about double the one below; 0 is free.
+  A plan-billed row (`subscription: true`) keeps its list-price grade, but it
+  costs this instance nothing per token: it spends plan quota instead.
+- **Speed**: how quickly it answers at its quickest setting (the effort a pick
+  runs it at); each point is about 1.5 times faster.
+
+A job that is not the chat itself asks the router for a **need** rather than a
+model:
+
+- `cheap`: as low as cost goes while still doing text work and categorisation
+  (power at least 2).
+- `fast`: very quick, with OK quality (power at least 4).
+
+With no rule matching, the need tier answers from the connected providers'
+graded models. Plan-served models come first, then the ranking, with each
+provider's best model before any second one, each at its quickest setting.
+It never takes a provider whose terms rule out unattended work, such as a
+coding plan or a trial. Fold's file summaries, chat titles,
+`summarise_file`, the spoken-reply summariser and the session-memory slug
+ask for `cheap`. Each runs on its own session, so a chat's pinned model never
+reaches them.
+
+- See what a job gets: `models(action=pick, need=cheap)` (or `fast`) gives the
+  chain with each model's effort and why it is there. `routing(action=simulate)`
+  takes `need` too, beside the job's own context.
+- The operator's own choice for a need is `agents.defaults.modelPicks`. It leads
+  the need's chain, and the catalogue's ranking follows as its fallbacks. It is
+  set with `models(action=set, setting=cheap)` (or `fast`): the main agent
+  writes it, and any other agent asks the operator on an approval card.
+- An operator rule that matches the job still wins over the need tier. To give
+  a rule, an agent, the default or a chat the need's answer without pinning
+  ids, route it by need: `routing(action=set_rule, ..., need: "cheap")`.
+- Never route an autonomous driver by need. `cheap` and `fast` are not agentic
+  picks, and the driver quality floor above still applies.
 
 ## Effort is part of the route plan
 
@@ -247,13 +300,13 @@ An entry's level is the way to give one lane its own effort without touching the
 When the operator asks to set up, review, optimise, or repair routing, ALWAYS take one complete live inventory before proposing or making a write:
 
 1. Use `routing` with `action: "get"` to read the current default chain, provider order, lists, agent lanes, and every rule. Existing defaults are part of the operator's intent, not disposable setup debris.
-2. Use `models` with an unfiltered `action: "list"` and `format: "full"` to inventory the whole current catalogue, including `connected`, `subscription`, `recommended`, `tokenUsage`, capability grades, supported `effort.levels`, catalogue effort defaults, and resolved `configuredEffort`. Full results are paged; raise `pageSize` (up to 200) or follow the paging note until every model has been read. Then use `action: "effort_defaults"` to read the raw global and per-model settings. Do not inspect only the current provider or the model family named in the request.
+2. Use `models` with an unfiltered `action: "list"` and `format: "full"` to inventory the whole current catalogue, including `connected`, `subscription`, `recommended`, the power, cost and speed `grades`, capability grades, supported `effort.levels`, catalogue effort defaults, and resolved `configuredEffort`. Full results are paged; raise `pageSize` (up to 200) or follow the paging note until every model has been read. Then use `action: "effort_defaults"` to read the raw global and per-model settings. Do not inspect only the current provider or the model family named in the request.
 3. Use `providers_info` to identify the accounts and plans behind the connected providers. When the `providers` tool is available, use `action: "list"` as well and account for active provider/account issues. `connected: true` means a credential exists; it does not by itself prove a provider is healthy.
 4. Reconcile every `provider/model-id` in the routing table against the live catalogue. A reference absent from the catalogue is stale and must be replaced or removed. Also flag an older family member that remains pinned while its provider now has a newer `recommended` model; preserve it only when the route is deliberately specialised or the operator chooses it.
 
 Before proposing anything, simulate and assess the common workload lanes: everyday/default work, `scope=coding`, `scope=reasoning`, `surface=fold`, and `scope=auto-title`. Also assess existing job, flow, voice, messaging, and `scope=harness:<name>` routes when the live table or setup shows they are in use. For each lane, decide whether to keep the current resolution, add or change a narrow rule, or deliberately leave it on the default. A capability-fallback simulation is not safe merely because it returns a chain: every resolved model must belong to a connected, working provider and clear the lane's quality and billing rules. Pin the lane to suitable connected models when the automatic chain includes disconnected providers.
 
-Do this complete lane assessment even when only one provider is connected. One provider prevents provider-diverse failover; it does not remove the value of routing between that provider's models. Use the provider's suitable lower-usage model for bounded background work such as Fold or chat titles, and a driver that clears the quality floor for everyday, coding, reasoning, job, and flow work. Assess low effort for those bounded lanes too; apply it only when the chosen model is confined to utility work, because a per-model effort default also affects every other use of that model. Do not add a redundant rule when the default already gives a lane the intended effective route, but record that decision in the proposal.
+Do this complete lane assessment even when only one provider is connected. One provider prevents provider-diverse failover; it does not remove the value of routing between that provider's models. Bounded background work such as Fold and chat titles asks for the `cheap` need and already gets the need tier's pick at its quickest setting; confirm it with `models(action=pick, need=cheap)`, and write a rule for it only when the operator wants something else. Everyday, coding, reasoning, job, and flow work needs a driver that clears the quality floor. Do not add a redundant rule when the default already gives a lane the intended effective route, but record that decision in the proposal.
 
 Build the proposal from all working providers and the current defaults. Apply the driver quality floor to every autonomous chain, then consider each working provider's recommended model and any newer model of theirs that also qualifies, relevant role grades, billing type, and place in existing fallbacks. Do not silently collapse a provider-diverse chain onto the provider serving the current chat, and do not discard a specialised rule while rebuilding the default. Explain any working provider you omit when it would have been a plausible primary or fallback.
 
@@ -263,13 +316,15 @@ If two or more provider families are working and plausible for the route, and th
 
 ### Protect Fold passthrough
 
-A routing setup or repair is incomplete until Fold has been audited. Preserve or create a narrow `surface=fold` rule with role `passthrough`; do not replace it with a broad `agent=passthrough` rule because that agent also serves unrelated lightweight work.
+A routing setup or repair is incomplete until Fold has been audited. Fold's file summaries ask for the `cheap` need, so with no Fold rule they get the need tier's cheap pick: plan-served models first, then the lowest cost that clears the power floor, each at its quickest setting, and a fallback on another provider where one can serve.
 
-Choose the Fold primary from the live catalogue, not from a remembered model name. Among working providers, prefer a `subscription: true` model with native reasoning (or the strongest explicit reasoning grade available), a passthrough grade that is not unsupported, and the lowest `tokenUsage` tier. Within that cheapest suitable tier, use the operator's provider preference and `recommended` metadata as tie-breakers. Fold is tool-less passthrough work, so an otherwise suitable model does not need `agentic: "native"` merely to serve this lane.
+When the operator wants Fold on something else, prefer the narrowest change that says it:
+- `agents.defaults.modelPicks.cheap` chooses the model for every cheap job, Fold included.
+- A narrow `surface=fold` rule with role `passthrough` chooses it for Fold alone. Write it with `need: "cheap"` to keep it catalogue-derived, or with models chosen from the live catalogue by their grades, never from a remembered name. Do not replace it with a broad `agent=passthrough` rule, because that agent also serves unrelated lightweight work.
 
-Keep a Fold fallback when possible, but the fallback must also be cheap. Prefer a suitable `subscription: true`, `tokenUsage: "low"` reasoning model from another working provider. A low-cost API model is still per-token spend and may be used only after the operator explicitly approves that billing. Never hide an average/high-usage flagship or an unapproved API model behind Fold as a just-in-case fallback. If no second model clears the cheap bar, use a one-model Fold route and tell the operator why.
+A Fold rule written with models keeps its fallback cheap as well. Prefer a plan-billed model from another working provider with a low cost grade. A low-cost API model is still per-token spend and may be used only after the operator explicitly approves that billing. Never hide a high-cost flagship or an unapproved API model behind Fold as a just-in-case fallback. If no second model clears the cheap bar, use a one-model Fold route and tell the operator why. Fold is tool-less passthrough work, so a model does not need `agentic: "native"` to serve it.
 
-Simulate the real Fold context, normally `{ agentId: "passthrough", surface: "fold" }`, and a non-Fold passthrough context such as `{ agentId: "passthrough", scope: "auto-title", surface: "api" }`. Confirm the Fold rule wins only for Fold and that its primary and optional fallback are current catalogue references.
+Simulate the real Fold context, normally `{ agentId: "passthrough", surface: "fold", need: "cheap" }`, and a non-Fold passthrough context such as `{ agentId: "passthrough", scope: "auto-title", surface: "api" }`. Confirm a Fold rule wins only for Fold and that its models are current catalogue references.
 
 ## ALWAYS simulate the REAL context before you confirm
 
@@ -384,7 +439,7 @@ narrow actions preserve everything you didn't touch.
 
 The `models` tool marks every row `subscription: true|false`. A subscription row uses the operator's subsidised plan quota (ChatGPT, Claude, Kimi, X Premium, or Ollama Cloud) rather than adding a per-token API bill. It is still finite paid capacity with rate limits and fair-use ceilings. A non-subscription row uses an API credential and costs real money per token, including Anthropic or xAI when connected by API key rather than OAuth.
 
-`tokenUsage` is a relative usage tier within that provider, not a cross-provider price and not a dollar quote. On a subscription it tells you which model is likely to preserve more of the plan quota; on an API provider even a `low` row still incurs per-token spend. Use live pricing material when the operator needs a monetary comparison.
+The cost grade (`C` in the `models` list) is the list price on one scale across providers, each point about double the one below. It is not what this instance pays for a plan-billed row, which costs nothing per token but spends plan quota: among plan rows, a lower cost grade usually spends the quota more slowly. On an API provider even a low cost grade is still per-token spend. `tokenUsage` is an older, relative tier within one provider and is being retired. Use live pricing material when the operator needs a monetary comparison.
 
 Subscription does NOT mean free, unlimited, or self-hosted. In particular
 `cloud-ollama` is Ollama's HOSTED cloud service on a PAID monthly plan --
@@ -401,23 +456,25 @@ verbatim and treat it as a stop unless confirmation already happened.
 ## Translating operator goals into routes (recipes)
 
 Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:
-`models` list gives the explicit grades (`agentic`, `tokenUsage`,
+`models` list gives the explicit grades (`agentic`, power, cost and speed,
 `recommended`, `subscription`, role tags) -- pick models BY THOSE GRADES,
 never by name recognition, prefer `subscription: true` rows (see the billing
 rule above), then `simulate` to prove the result. Worked translations:
 
 - **"Use fewer tokens for the coordinator"** -- do not downgrade its model or effort. A coordinator's planning and routing mistakes fan out across every worker, so give it the strongest suitable native-agentic model at a high-end supported effort. Find savings in bounded utility lanes or tighter work scope, not in the coordinator driver.
-- **"Use as few tokens as possible"** -- keep every autonomous driver on an `agentic: "native"` model that is eligible for automatic routing, with effort suited to the work. Among those eligible models, prefer the lowest suitable `tokenUsage`; use lower effort or cheaper non-drivers only for bounded tool-less lanes such as `surface=fold` or `scope=auto-title`. A weak driver or starved reasoning budget is false economy because mistakes, retries, and rework increase total tokens and elapsed time.
-- **"I want speed when appropriate"** -- keep autonomous routes on native-agentic models and use narrow tool-less rules where a cheap model is genuinely safe. `tokenUsage` is not a latency grade, and a whole channel is not necessarily simple work.
+- **"Use as few tokens as possible"** -- keep every autonomous driver on an `agentic: "native"` model that is eligible for automatic routing, with effort suited to the work. Among those eligible models, prefer the lowest suitable cost grade (a plan-billed row costs nothing per token); bounded tool-less lanes such as Fold and chat titles already run on the `cheap` need. A weak driver or starved reasoning budget is false economy because mistakes, retries, and rework increase total tokens and elapsed time.
+- **"I want speed when appropriate"** -- keep autonomous routes on native-agentic models. The speed grade is a model's latency at its quickest setting, and the `fast` need gives a bounded tool-less job a quick model (a narrow rule with `need: "fast"`). A whole channel is not necessarily simple work.
 - **"Don't burn my subscription on background work"** -- coordinators, jobs, flows, coding workers, and reasoning workers still need native-agentic drivers. Prefer a lower-usage model only when it clears that same floor; change to a per-token provider only after explicit billing approval. Never buy apparent savings with a weaker driver.
 - **"Best model for coding work"** -- the coding lane is the `scope=coding` predicate: coding workers (coordinator and inline) declare it, so one rule covers them all. Use a model that is both `coding: "native"` and `agentic: "native"`; otherwise use a native-agentic generalist. A pure coding specialist that is `agentic: "limited"` may write good code but must not drive the worker loop, including as a fallback. Note the platform ALREADY routes `scope=coding`/`scope=reasoning` runs to that capability's agentic models with no rule -- write a rule here only to pin a SPECIFIC chain. The Settings UI offers this as the "Coding" (and "Research") scenario.
 - **"This channel should feel instant"** -- `channel=telegram` (or similar) can still carry difficult, tool-using work, so keep it on a native-agentic model. Optimise a narrower bounded utility instead of downgrading the whole channel.
-- **"Don't waste money on chat titles"** -- the auto-titler declares
-  `scope=auto-title`, so one rule covers it without touching the passthrough
-  agent's other duties: `scope=auto-title` onto a `tokenUsage: "low"`
-  chat-capable model (Haiku-class), role `passthrough`. The Settings UI
-  offers this as the "Chat titles" scenario, and onboarding's model-defaults
-  step creates it (rule id `chat-titles`). NEVER use `agent=passthrough` for
+- **"Don't waste money on chat titles"** -- titles already ask for the
+  `cheap` need (scope `auto-title`, on their own session), so with no rule
+  they get the cheap pick; check it with `models(action=pick, need=cheap)`.
+  To choose their model, set `agents.defaults.modelPicks.cheap` (it moves
+  every cheap job) or add a `scope=auto-title` rule, role `passthrough`,
+  routed by `need: "cheap"` or onto a low-cost chat-capable model from the
+  live catalogue. The Settings UI offers the rule as the "Chat titles"
+  scenario; nothing creates it on its own. NEVER use `agent=passthrough` for
   this -- passthrough serves many different purposes.
 
 Always finish with `simulate` for each context you changed, and relay any
