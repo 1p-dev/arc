@@ -319,9 +319,10 @@ export const trashHandlers: GatewayRequestHandlers = {
         ...(move.alreadyAbsentKeys.length > 0
           ? {
               message:
-                "Nothing was moved: the transcript is already gone. Finish the removal with sessions.delete " +
-                '{key, sessionId, purgeTranscript: true, internalDeleteKind: "stale_absent"} for each chat in ' +
-                "alreadyAbsentItems, then trash.cleanupAbsent with those items and verifiedSessionKeys.",
+                "The chats in alreadyAbsentItems were not moved: their transcripts are already gone. " +
+                "Finish their removal with sessions.delete " +
+                '{key, sessionId, purgeTranscript: true, internalDeleteKind: "stale_absent"} for each of them, ' +
+                "then trash.cleanupAbsent with those items and verifiedSessionKeys.",
             }
           : {}),
         alreadyAbsentKeys: move.alreadyAbsentKeys,
