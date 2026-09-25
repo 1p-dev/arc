@@ -71,6 +71,10 @@ export type AcpRuntimeStatus = {
   backendSessionId?: string;
   /** Upstream harness session identifier, if known at status time. */
   agentSessionId?: string;
+  /** The model ids the agent advertises for this session, when it states them. */
+  availableModels?: string[];
+  /** The agent's current model for this session, when it states one. */
+  currentModel?: string;
   details?: Record<string, unknown>;
 };
 

@@ -788,7 +788,7 @@ export class AcpSessionManager {
             runtime = ensured.runtime;
             handle = ensured.handle;
             meta = ensured.meta;
-            await this.applyRuntimeControls({
+            const { modelNotice } = await this.applyRuntimeControls({
               cfg: input.cfg,
               sessionKey,
               runtime,
@@ -828,6 +828,11 @@ export class AcpSessionManager {
                 : internalAbortController.signal;
             const eventGate = { open: true };
             const turnPromise = (async () => {
+              // The turn's first status line names a model the harness does not
+              // offer, and the one it runs on instead (agency-agent#852).
+              if (modelNotice && input.onEvent) {
+                await input.onEvent({ type: "status", text: modelNotice });
+              }
               for await (const event of runtime.runTurn({
                 handle,
                 text: input.text,
@@ -1665,8 +1670,8 @@ export class AcpSessionManager {
     runtime: AcpRuntime;
     handle: AcpRuntimeHandle;
     meta: SessionAcpMeta;
-  }): Promise<void> {
-    await applyManagerRuntimeControls({
+  }): Promise<{ modelNotice?: string }> {
+    return await applyManagerRuntimeControls({
       ...params,
       getCachedRuntimeState: (sessionKey) => this.getCachedRuntimeState(sessionKey),
     });
