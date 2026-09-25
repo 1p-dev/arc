@@ -1442,7 +1442,6 @@ async function agentCommandInternalAdmitted(
     const { skillsSnapshot, needsPersistence: needsSkillsSnapshot } = resolveAgentSkillsSnapshotForRun({
       agentId: sessionAgentId,
       resolveOrdinarySnapshot: () => {
-        const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir);
         // A snapshot older than the skills version is stale: skill changes
         // (catalog sweeps, write paths, watchers) bump the version, and this
         // comparison is what lets stale snapshots self-invalidate instead of
@@ -1455,6 +1454,9 @@ async function agentCommandInternalAdmitted(
           sessionKey,
           agentId: sessionAgentId,
         });
+        // And a change inside the project's library moves the project's own
+        // version, which only this project's sessions read (#854).
+        const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir, projectSkills?.projectId);
         const staleSnapshot = isSkillsSnapshotStale({
           snapshot: sessionEntry?.skillsSnapshot,
           snapshotVersion: skillsSnapshotVersion,
