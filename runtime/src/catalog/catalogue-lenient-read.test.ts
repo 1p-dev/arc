@@ -183,6 +183,32 @@ describe("the lenient read of a provider file", () => {
     ]);
   });
 
+  it("sets aside grades it cannot use and keeps the row, because grades are optional", () => {
+    const file = fixtureFile(API);
+    Object.assign(row(file, flagship.id), { grades: { power: 6, speed: 7, futureGrade: 3, powerOff: "weaker" } });
+    Object.assign(row(file, mini.id), { grades: { power: 12, speed: 3 } });
+    // A cost grade another runtime computed differently: this one computes its own from the price.
+    Object.assign(row(file, thinker.id), { grades: { power: 5, speed: 5, cost: 99 } });
+
+    const read = lenient(file, API);
+    expect(read.ok ? [] : read.errors).toEqual([]);
+    if (!read.ok) {
+      return;
+    }
+    const kept = (id: string) => read.value.models.find((candidate) => candidate.id === id);
+    expect(kept(flagship.id)?.grades).toEqual({ power: 6, speed: 7 });
+    expect(kept(mini.id)).toBeDefined();
+    expect(kept(mini.id)?.grades).toBeUndefined();
+    expect(kept(thinker.id)?.grades).toEqual({ power: 5, speed: 5 });
+    expect(read.ignored).toEqual([
+      `${API}/${flagship.id}: unknown field grades.futureGrade`,
+      `${API}/${flagship.id}: grades.powerOff dropped, because it is not a whole number from 0 to 10`,
+      `${API}/${mini.id}: grades set aside, because power and speed are not both whole numbers from 0 to 10`,
+      `${API}/${thinker.id}: grades.cost dropped, because it is not the grade this runtime computes from the row's cost`,
+    ]);
+    expect(strict(file, API).ok).toBe(false);
+  });
+
   it("drops a member it does not know from a list it knows, and keeps the row", () => {
     const file = fixtureFile(API);
     const target = row(file, thinker.id);

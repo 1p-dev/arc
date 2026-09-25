@@ -68,6 +68,10 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.06, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, MiniMax M3 reasoning (no effort label) index
+      // 29.2; speed 6 at off, 4.78 s for 500 tokens on MiniMax (first token + 500 tokens at AA's speed, thinking
+      // off).
+      "grades": { "power": 5, "speed": 6 },
       "tokenizerFamily": "minimax",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -95,6 +99,10 @@
       "contextWindow": 204800,
       "maxTokens": 131072,
       "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.06, "cacheWrite": 0.375 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, MiniMax M2.7 reasoning (no effort label) index
+      // 22.8; speed 1 at its own default, 51.51 s for 500 tokens on MiniMax (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 4, "speed": 1 },
       "tokenizerFamily": "minimax",
       "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
       "effort": {
@@ -122,6 +130,12 @@
       "contextWindow": 204800,
       "maxTokens": 131072,
       "cost": { "input": 0.6, "output": 2.4, "cacheRead": 0.06, "cacheWrite": 0.375 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, MiniMax M2.7 Highspeed reasoning (no effort
+      // label) index 22.8 (a sibling); speed 2 at its own default, 51.51 s for 500 tokens on MiniMax; speed computed:
+      // MiniMax states about 100 tps for M2.7-highspeed against about 60 for M2.7
+      // (platform.minimax.io/docs/guides/text-generation); AA's first token on M2.7 (1.53 s) + AA's assumed 2,462
+      // reasoning tokens + 500 at 100 tok/s = 31.15 s.
+      "grades": { "power": 4, "speed": 2 },
       "tokenizerFamily": "minimax",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": {

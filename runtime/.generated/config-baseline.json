@@ -2868,6 +2868,48 @@
       "hasChildren": false
     },
     {
+      "path": "agents.defaults.modelPicks",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Model Picks",
+      "help": "Your own model for a need a background job asks for, instead of the catalogue's pick from the connected providers.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.modelPicks.cheap",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Cheap Model",
+      "help": "Model for background jobs that need the lowest cost that still does text work (provider/model, optionally [level]). Unset: the catalogue picks from the connected providers.",
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.modelPicks.fast",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Fast Model",
+      "help": "Model for background jobs that need a very quick answer of OK quality (provider/model, optionally [level]). Unset: the catalogue picks from the connected providers.",
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.models",
       "kind": "core",
       "type": "object",

@@ -13,7 +13,7 @@ import { CHAIN_ENTRY_THINKING_LEVELS, splitTrailingThinkingLevel } from "../cano
  * write, because the router would otherwise drop the entry as unparseable at
  * resolution and the operator would learn of the typo from a shrunken chain.
  */
-const ChainEntrySchema = z
+export const ChainEntrySchema = z
   .string()
   .min(1)
   .superRefine((value, ctx) => {

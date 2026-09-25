@@ -40,6 +40,8 @@
   },
   "account": {
     "billingNote": "NVIDIA's hosted API is a free trial: for evaluation and prototyping only, not production use, and rate-limited (about 40 requests a minute).",
+    // Its billingNote: a free trial for evaluation and prototyping only, not production use, so no pick by need may send it background work.
+    "unattended": false,
   },
   "models": [
     // https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b: 550B (55B active) LatentMoE, Specifications
@@ -55,6 +57,10 @@
       "contextWindow": 1048576,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, Nemotron 3 Ultra 550B reasoning (no effort
+      // label) index 22.9; speed 2 at its own default, 25.42 s for 500 tokens on AA median across providers (8 hosts)
+      // (AA's reasoning (no effort label) timing).
+      "grades": { "power": 4, "speed": 2 },
       "tokenizerFamily": "nvidia/nemotron-3-ultra-550b-a55b",
       "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
       "effort": {
@@ -80,6 +86,10 @@
       "contextWindow": 1048576,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Nemotron 3 Super 120B reasoning (no effort
+      // label) index 12.8; speed 3 at its own default, 16.81 s for 500 tokens on AA median across providers (3 hosts)
+      // (AA's reasoning (no effort label) timing).
+      "grades": { "power": 2, "speed": 3 },
       "tokenizerFamily": "nvidia/nemotron-3-super-120b-a12b",
       "capabilities": { "agentic": "limited", "coding": "limited", "vision": "unsupported" },
       "effort": {
@@ -106,6 +116,10 @@
       "contextWindow": 1048576,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Nemotron 3.5 Lightning 30B reasoning (no
+      // effort label) index 12.9; speed 8 at its own default, 2.5 s for 500 tokens on AA median across providers (6
+      // hosts) (first token + 500 tokens at AA's speed, thinking off).
+      "grades": { "power": 2, "speed": 8 },
       "tokenizerFamily": "nvidia/nemotron-3.5-lightning-30b-a3b",
       "capabilities": { "agentic": "limited", "vision": "unsupported", "chat": "native" },
       "effort": {
@@ -129,6 +143,10 @@
       "contextWindow": 262144,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Nemotron 3 Nano Omni 30B reasoning (no effort
+      // label) index 10.3; speed 5 at its own default, 9.66 s for 500 tokens on AA median across providers (2 hosts)
+      // (AA's reasoning (no effort label) timing).
+      "grades": { "power": 2, "speed": 5 },
       "tokenizerFamily": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "capabilities": { "agentic": "limited", "chat": "native" },
       "effort": {
@@ -155,6 +173,9 @@
       "contextWindow": 1048576,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 0 at its own
+      // default, 74.58 s for 500 tokens on Kimi (AA's max timing).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "moonshotai/kimi-k3",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -180,6 +201,9 @@
       "contextWindow": 1048576,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
+      // its own default, 11.7 s for 500 tokens on DeepSeek (AA's max timing).
+      "grades": { "power": 7, "speed": 4 },
       "tokenizerFamily": "deepseek-ai/deepseek-v4.1-flash",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -205,6 +229,9 @@
       "contextWindow": 1048576,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 1 at max, 45.22
+      // s for 500 tokens on Zai.
+      "grades": { "power": 8, "speed": 1 },
       "tokenizerFamily": "z-ai/glm-5.3",
       "capabilities": { "agentic": "native", "coding": "native", "vision": "unsupported" },
       "effort": {
@@ -229,6 +256,9 @@
       "contextWindow": 1048576,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at max,
+      // 62.12 s for 500 tokens on Zai.
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "z-ai/glm-5.3-flash",
       "capabilities": { "agentic": "limited", "coding": "limited" },
       "effort": {
@@ -254,6 +284,10 @@
       "contextWindow": 262144,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Gemma 4 31B non-reasoning index 13.9; speed 4
+      // at its own default, 11.36 s for 500 tokens on AA median across providers (9 hosts) (AA's non-reasoning
+      // timing).
+      "grades": { "power": 3, "speed": 4 },
       "tokenizerFamily": "google/gemma-4-31b-it",
       "capabilities": { "agentic": "limited", "chat": "native" },
       "effort": {

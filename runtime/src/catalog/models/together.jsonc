@@ -68,6 +68,9 @@
       // Moonshot's own cap, as moonshot.jsonc records it (Together publishes none).
       "maxTokens": 131072,
       "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 5 at off, 7.92 s
+      // for 500 tokens on Together AI (first token + 500 tokens at AA's speed, thinking off).
+      "grades": { "power": 8, "speed": 5 },
       "tokenizerFamily": "together-moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -95,6 +98,9 @@
       // Z.ai's own cap, as zai.jsonc records it (Together publishes none).
       "maxTokens": 131072,
       "cost": { "input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 5 at its own
+      // default, 9.44 s for 500 tokens on Together AI (AA's max timing).
+      "grades": { "power": 8, "speed": 5 },
       "tokenizerFamily": "together-zai",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -122,6 +128,9 @@
       // Z.ai's own cap, as zai.jsonc records it (Together publishes none).
       "maxTokens": 131072,
       "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 2 at its
+      // own default, 29.16 s for 500 tokens on Together AI (AA's max timing).
+      "grades": { "power": 8, "speed": 2 },
       "tokenizerFamily": "together-zai",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native" },
       "effort": {
@@ -150,6 +159,9 @@
       // smaller reading (Together publishes none).
       "maxTokens": 384000,
       "cost": { "input": 1.32, "output": 3.96, "cacheRead": 0.13, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 5 at
+      // off, 8.18 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
+      "grades": { "power": 5, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "together-deepseek-v4",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -177,6 +189,10 @@
       // (https://huggingface.co/Qwen/Qwen3.5-9B). Together publishes no cap.
       "maxTokens": 32768,
       "cost": { "input": 0.17, "output": 0.25, "cacheRead": 0.17, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Qwen3.5 9B reasoning (no effort label) index
+      // 13.7; speed 6 at off, 6.26 s for 500 tokens on AA median across providers (1 hosts) (AA's non-reasoning
+      // timing); powerOff 2, the non-reasoning index.
+      "grades": { "power": 2, "speed": 6, "powerOff": 2 },
       "tokenizerFamily": "together-qwen3.5",
       "capabilities": { "agentic": "limited", "tool-use": "limited", "reasoning": "limited", "chat": "native" },
       "effort": {

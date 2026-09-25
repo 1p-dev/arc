@@ -6,6 +6,7 @@ import type { ModelRoutingConfig, RoutingListRef, RoutingRule } from "../../conf
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ModelInputType } from "../model-catalog.js";
+import { NEED_CHAIN_CAP, needChainEntries } from "../model-picks.js";
 import {
   bareModelRefError,
   buildModelAliasIndex,
@@ -62,6 +63,12 @@ const log = createSubsystemLogger("model-router");
  *   2. scoped activation (e.g. live voice call; reverts on release/expiry),
  *   3. per-chat route (routing_sessions row, point query),
  *   4. rules -- ordered, first match wins, predicates AND-chained,
+ *   4b. the need tier -- a job that is not the chat itself (Fold's summaries,
+ *      a chat title) and asks for `fast` or `cheap` gets the connected
+ *      providers' best graded rows for it, each at the effort a pick runs it at,
+ *      led by the operator's `agents.defaults.modelPicks` when set
+ *      (agents/model-picks.ts). Below operator rules, above the capability
+ *      fallback,
  *   5. built-in capability fallback -- when the run's scope names a known
  *      capability role (e.g. routingScope "coding"/"reasoning"), route to that
  *      role's graded, agentic-filtered models with no seeded rule. Below
@@ -111,7 +118,7 @@ export type RoutedRoute = {
   /** Raw "provider/model" strings, ready for runWithModelFallback's fallbacksOverride. */
   fallbacks: string[];
   role?: string;
-  source: "activation" | "session" | "rule" | "capability" | "default" | "platform";
+  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform";
   matchedRuleId?: string;
   /**
    * This live-voice run matched routing that explicitly targets voice. The
@@ -923,24 +930,34 @@ function restrictToConnectedProviders(params: {
     : { refs, raw, dropped, ...(params.chain.thinking ? { thinking: params.chain.thinking } : {}) };
 }
 
-function implicitDefaultChain(
-  cfg: EasyConfig,
-  connectedIds: string[],
-  providerOrder?: string[],
-  unavailable: ReadonlySet<string> = new Set(),
-): CompiledChain {
+/**
+ * The connected providers in the order the implicit default tries them: the
+ * operator's order first, then the subscription-preferred providers, then the
+ * rest in discovery order. The need tier ranks in the same order, so a tie
+ * between two providers breaks the way the default would.
+ */
+function orderConnectedProviders(connectedIds: string[], providerOrder?: string[]): string[] {
   const connectedProviders = new Set(connectedIds);
   // The operator's order is explicit intent only for connected providers. A
   // stale order entry or a catalogue-only provider must not become routable.
   const operatorOrder = (providerOrder ?? []).filter((id) => connectedProviders.has(id));
   const remaining = (id: string) => !operatorOrder.includes(id);
-  const orderedIds = [
+  return [
     ...operatorOrder,
     ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter((id) => connectedProviders.has(id) && remaining(id)),
     ...connectedIds.filter(
       (id) => remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
     ),
   ];
+}
+
+function implicitDefaultChain(
+  cfg: EasyConfig,
+  connectedIds: string[],
+  providerOrder?: string[],
+  unavailable: ReadonlySet<string> = new Set(),
+): CompiledChain {
+  const orderedIds = orderConnectedProviders(connectedIds, providerOrder);
   const refs: ModelRef[] = [];
   for (const providerId of orderedIds) {
     if (refs.length >= IMPLICIT_DEFAULT_CHAIN_CAP) {
@@ -1047,6 +1064,48 @@ export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
 }
 
 // ── Resolution ──────────────────────────────────────────────────────────────
+
+/**
+ * A need's chain for this instance: the operator's pick (when set) and the
+ * catalogue's ranking of the connected providers' rows, compiled like any
+ * configured chain (so each entry's level rides it, and a flagged or ignored
+ * model drops out), kept to connected providers, and capped. Catalogue-derived,
+ * so its drops are expected filtering and stay unreported, as a role ref's do.
+ */
+function resolveNeedChain(params: {
+  cfg: EasyConfig;
+  need: "fast" | "cheap";
+  compiled: CompiledRoutes;
+  connected: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
+}): CompiledChain {
+  const entries = needChainEntries({
+    cfg: params.cfg,
+    need: params.need,
+    orderedProviders: orderConnectedProviders(params.connected.ids, params.compiled.providerOrder),
+  });
+  const compiled = compileChain({
+    models: entries,
+    cacheKey: params.compiled.cacheKey,
+    where: `need "${params.need}"`,
+    aliasIndex: params.compiled.aliasIndex,
+    unavailable: params.compiled.unavailable,
+    operatorIgnored: params.compiled.operatorIgnored,
+    connectedProviders: params.compiled.connectedProviders,
+    disabledProviders: params.compiled.disabledProviders,
+  });
+  const chain = restrictToConnectedProviders({
+    chain: { ...compiled, dropped: [] },
+    connected: params.connected.set,
+    disabled: params.connected.disabled,
+    report: false,
+  });
+  return {
+    refs: chain.refs.slice(0, NEED_CHAIN_CAP),
+    raw: chain.raw.slice(0, NEED_CHAIN_CAP),
+    dropped: [],
+    ...(chain.thinking ? { thinking: chain.thinking } : {}),
+  };
+}
 
 function toResolved(params: {
   /** Non-empty at every call site: each tier checks before it resolves. */
@@ -1319,6 +1378,18 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
         });
       }
       bypassed.push(...chain.dropped);
+    }
+  }
+
+  // The need tier: a job that asked for `fast` or `cheap` and matched no
+  // operator rule gets the connected providers' best graded rows for it,
+  // each carrying its effort. Computed per call like the implicit chain (it
+  // depends on who is connected, which neither compile cache key tracks);
+  // the ranking itself is memoised in the catalogue module.
+  if (ctx.need === "fast" || ctx.need === "cheap") {
+    const chain = resolveNeedChain({ cfg, need: ctx.need, compiled, connected: connected() });
+    if (chain.refs.length > 0) {
+      return toResolved({ chain: withBypassed(chain), source: "need", sessionId: ctx.sessionId });
     }
   }
 

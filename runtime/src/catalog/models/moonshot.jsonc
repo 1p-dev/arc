@@ -44,6 +44,9 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 0 at low, 69.65
+      // s for 500 tokens on Kimi.
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       // Always-on thinking; the open platform's reasoning_effort takes low/high/max, default max (verified
@@ -72,6 +75,10 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0.95, "output": 4, "cacheRead": 0.19, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
+      // index 25.8; speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label)
+      // timing).
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "moonshot",
       // Coding-focused agentic driver (always-on thinking -- info, not warning).
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -96,6 +103,12 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 1.9, "output": 8, "cacheRead": 0.38, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code HighSpeed reasoning (no effort
+      // label) index 25.8 (a sibling); speed 3 at its own default, 46.55 s for 500 tokens on Kimi; speed computed:
+      // Moonshot states the HighSpeed endpoint at about 180 tok/s
+      // (platform.kimi.ai/docs/guide/kimi-k2-7-code-quickstart); AA's first token on Kimi K2.7 Code (2.87 s) + AA's
+      // assumed 2,229 reasoning tokens + 500 at 180 tok/s = 18.03 s.
+      "grades": { "power": 5, "speed": 3 },
       "tokenizerFamily": "moonshot",
       // Same model as kimi-k2.7-code; left out of the coding route so the 2x-priced duplicate never becomes a silent
       // fallback.

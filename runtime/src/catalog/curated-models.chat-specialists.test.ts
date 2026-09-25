@@ -4,15 +4,15 @@
  * tools: curated-models.tool-use.test.ts exempts it from "a dispatchable chat
  * model keeps its tools" on the ground that no chat reaches it. This pins that
  * ground on the shipped catalogue: such a row is never a provider's implicit
- * default, never in a role chain, never in a media fallback chain and never the
- * cheapest chat pick. The chat pickers' side is ui/src/test/chat-picker-drops-specialists.test.tsx.
+ * default, never in a role chain, never in a media fallback chain and never a
+ * pick by need (cheap or fast). The chat pickers' side is ui/src/test/chat-picker-drops-specialists.test.tsx.
  */
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { MODEL_ROLES } from "./catalogue-format.js";
 import {
-  cheapestCuratedChatModelForProvider,
   curatedMediaFallbackChain,
+  curatedPicksForNeed,
   curatedModelsForRole,
   recommendedModelForProvider,
 } from "./curated-models.js";
@@ -32,11 +32,17 @@ describe("a dispatchable specialist no chat reaches", () => {
     }
   });
 
-  it("is never its provider's recommended row or cheapest chat pick", () => {
+  it("is never its provider's recommended row or a pick by need", () => {
     for (const model of specialists) {
       expect(model.row.recommended, model.ref).not.toBe(true);
       expect(recommendedModelForProvider(model.provider), model.ref).not.toBe(model.id);
-      expect(cheapestCuratedChatModelForProvider(model.provider), model.ref).not.toBe(model.id);
+      for (const need of ["cheap", "fast"] as const) {
+        const picks = curatedPicksForNeed(need, { providers: [model.provider] });
+        expect(
+          picks.some((pick) => pick.provider === model.provider && pick.id === model.id),
+          `${model.ref} ${need}`,
+        ).toBe(false);
+      }
     }
   });
 

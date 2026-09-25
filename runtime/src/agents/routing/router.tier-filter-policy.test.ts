@@ -53,6 +53,10 @@ const TIER_POLICY: Record<string, TierPolicy> = {
     filtering: "restrict-call",
     why: "Operator-written chains are filtered and the shrink is reported, unless the rule is catalogue-derived via a { role } ref.",
   },
+  need: {
+    filtering: "connection-aware-chain",
+    why: "The catalogue ranks only the connected providers it is handed (connected().ids), and resolveNeedChain also restricts the compiled chain, so an operator pick on an unconnected provider falls through.",
+  },
   capability: {
     filtering: "restrict-call",
     why: "#345 itself: the curated catalogue grades models but does not know who is connected, so this tier offered providers the tenant never connected.",
