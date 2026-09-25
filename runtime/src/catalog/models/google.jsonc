@@ -342,10 +342,10 @@
     { "idPattern": "gemini-3-pro-image-preview", "flags": "i" },
   ],
   "disabled": [],
-  // Embeddings (a kind block) for memory search, which calls Google's provider `gemini`. Read 2026-09-24 from
+  // Embeddings (a kind block), served by Google's provider `gemini`. Read 2026-09-24 from
   // ai.google.dev/gemini-api/docs: the embeddings guide, the models, pricing, deprecations and changelog pages.
   // Both rows output 3072 dimensions by default and take output_dimensionality: "Flexible, supports: 128 - 3072,
-  // Recommended: 768, 1536, 3072". The options list Google's recommended lengths, which memory search checks a
+  // Recommended: 768, 1536, 3072". The options list Google's recommended lengths, which the embedding setting checks a
   // configured length against. Moving a memory index between these models re-embeds it: "gemini-embedding-2's
   // vectors can't be compared with gemini-embedding-001's".
   "embedding": {
@@ -353,7 +353,7 @@
       // Text only, 2,048 input tokens, and every task type (embeddings guide). $0.15 per 1M input tokens: "The Gemini
       // Embedding model is priced at $0.15 per 1M input tokens" (Developers Blog, 14 Jul 2025); the pricing page no
       // longer lists it. Released 14 Jul 2025; shutdown no earlier than 14 May 2028, replacement gemini-embedding-2
-      // (deprecations page). Memory search's Gemini default, kept so no index re-embeds.
+      // (deprecations page). The Gemini embedding default, kept so nothing already embedded re-embeds.
       {
         "id": "gemini-embedding-001",
         "name": "Gemini Embedding",

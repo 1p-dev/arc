@@ -340,13 +340,13 @@
     "removed": [],
     "disabled": [],
   },
-  // Embeddings (a kind block) for memory search. Read 2026-09-24 from docs.mistral.ai.
+  // Embeddings (a kind block). Read 2026-09-24 from docs.mistral.ai.
   "embedding": {
     "models": [
       // Mistral Embed v23.12: "GA ... mistral-embed-2312 ... Context 8k Price $ 0.1 /M Tokens" (model page); "The
       // mistral-embed model generates embedding vectors of dimension 1024 for each text string" (embeddings guide).
       // Mistral states the context only as "8k", so the row takes 8,000, the lower reading, so a chunk never overruns.
-      // Memory search's Mistral default.
+      // The Mistral embedding default.
       {
         "id": "mistral-embed",
         "name": "Mistral Embed",

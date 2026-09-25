@@ -1,9 +1,9 @@
-// Voyage AI: embeddings for memory search. It serves no chat models, so `models` is empty and Voyage stays uncurated;
+// Voyage AI: text embeddings. It serves no chat models, so `models` is empty and Voyage stays uncurated;
 // its models live in the embedding block (catalogue-format.ts MODEL_KINDS). Read 2026-09-24 from
 // docs.voyageai.com/docs/embeddings and docs.voyageai.com/docs/pricing.
 //
 // Every row takes 32,000 input tokens. The 4 series and voyage-code-3 also take an output dimension of 256, 512, 1024
-// or 2048; memory search never asks for one, so no row lists options. The first 200 million tokens on the 4 series are
+// or 2048; the embedding setting never asks for one, so no row lists options. The first 200 million tokens on the 4 series are
 // free for every account, and the Batch API is 33% off; the rows carry the list rate.
 {
   "provider": "voyage",
@@ -28,7 +28,7 @@
   "embedding": {
     "models": [
       // "voyage-4-large | 32,000 | 1024 (default), 256, 512, 2048 | The best general-purpose and multilingual retrieval
-      // quality." $0.12 per 1M tokens. Memory search's Voyage default.
+      // quality." $0.12 per 1M tokens. The Voyage embedding default.
       {
         "id": "voyage-4-large",
         "name": "Voyage 4 Large",

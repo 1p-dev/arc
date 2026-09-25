@@ -173,7 +173,7 @@ export type ModelKind = (typeof MODEL_KINDS)[number];
  * - `transcription`: transcribing a file (a voice note, an audio attachment).
  * - `realtime-transcription`: transcribing a live call; the row has `realtime: true`.
  * - `realtime-voice`: a speech-to-speech live call.
- * - `embedding`: memory search's vectors.
+ * - `embedding`: text embeddings, the installation's embedding model.
  */
 export const KIND_PURPOSES = {
   speech: ["speech", "narration"],

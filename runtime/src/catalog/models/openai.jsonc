@@ -471,7 +471,7 @@
     "removed": [],
     "disabled": [],
   },
-  // Embeddings (a kind block) for memory search. Read 2026-09-24 from developers.openai.com/api/docs: the pricing
+  // Embeddings (a kind block). Read 2026-09-24 from developers.openai.com/api/docs: the pricing
   // page and its model data (batch rates), the embeddings guide and the embeddings reference: "The input must not
   // exceed the max input tokens for the model (8192 tokens for all embedding models)". The text-embedding-3 models
   // take a `dimensions` parameter (any length up to the default); nothing in Easy sends one, so no row lists options.
@@ -479,7 +479,7 @@
   "embedding": {
     "models": [
       // $0.02 per 1M tokens ($0.01 batch); "the length of the embedding vector is 1536 for text-embedding-3-small".
-      // Released 25 Jan 2024 (changelog). Memory search's OpenAI default.
+      // Released 25 Jan 2024 (changelog). The OpenAI embedding default.
       {
         "id": "text-embedding-3-small",
         "name": "Text Embedding 3 Small",
