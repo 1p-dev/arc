@@ -79,10 +79,12 @@ describe("OpenCode Go's models come from the curated catalogue", () => {
 
   it("registers every row at its wire API's URL: Messages at the root, the rest under /v1", () => {
     const known = getKnownProvider(PROVIDER)!;
+    // The entry names its wire API: only one the catalogue decides leaves it out.
+    const api = known.api ?? expect.unreachable(`${PROVIDER}'s KNOWN_PROVIDERS entry names no api`);
     const registry = capturingRegistry();
 
     registerCuratedProviders(registry as never, {
-      gatedProviders: [{ id: known.id, baseUrl: known.baseUrl, api: known.api, baseUrlByApi: known.baseUrlByApi }],
+      gatedProviders: [{ id: known.id, baseUrl: known.baseUrl, api, baseUrlByApi: known.baseUrlByApi }],
     });
 
     const registered = registry.calls.find((entry) => entry.id === PROVIDER)?.config;
