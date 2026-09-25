@@ -339,11 +339,14 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
       return origRegisterTool(factory, key);
     };
   }
-  // Every registration below goes through this, TYPED: the recorder `api` is
-  // `any` for the verbatim body's helpers, and `any` is what let a tool whose
-  // `execute` took `(params)` alone compile and then read the call id as its
-  // params in a real run (the connections tool, 2026-09-21).
-  const registerTool = (factory: CoreToolFactory): void => api.registerTool(factory);
+  // Every registration below goes through this view of the recorder, TYPED:
+  // `api` is `any` for the verbatim body's helpers, and `any` is what let a tool
+  // whose `execute` took `(params)` alone compile and then read the call id as
+  // its params in a real run (the connections tool, 2026-09-21). The same
+  // object, so the wrap above still applies, and still a `.registerTool(` call,
+  // which is what the static tool inventory reads
+  // (platform-tests/unit/agent-tool-reachability-inventory.test.ts).
+  const tools: { registerTool: (factory: CoreToolFactory) => void } = api;
 
   bootTimeSync("vault:reference-sources", () => registerEasyVaultReferenceSources(stateDir));
   // Wire the global tagged-logger sink so tools executed via the tool
@@ -497,12 +500,12 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // The agent id comes from the trusted tool context and is what an agent's
   // change to a channel's `verified` is recorded under (`agent:<id>`).
   // `sandboxed` refuses a merge even if a jailed agent's config ever named the tool.
-  registerTool((ctx) => createContactsManageToolV4("default", ctx?.agentId, ctx?.sandboxed === true));
+  tools.registerTool((ctx) => createContactsManageToolV4("default", ctx?.agentId, ctx?.sandboxed === true));
   // contact_lists_manage: top-level CRUD for the named directories
   // (main, guest lists, team rosters, etc.) that own contacts. Lives
   // alongside contacts_manage so the LLM can create a list and then
   // populate it in two tool calls.
-  registerTool((ctx) => createContactListsManageToolV4("default", ctx?.sessionKey));
+  tools.registerTool((ctx) => createContactListsManageToolV4("default", ctx?.sessionKey));
 
   // TEMPORARY-#74-RECOVERY-TOOLS -- session-recovery tools wrapping the
   // new sessions.repoint / sessions.reload / sessions.cache_status
@@ -510,49 +513,49 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // grouping. Remove once the runtime tool's enum is extended (g1 fork)
   // or a plugin RPC namespace replaces them. See runtime
   // src/agents/tools/sessions/session-recovery.ts for full context.
-  registerTool(() => createFlushModelCachesTool());
-  registerTool(() => createSessionsRepointTool());
-  registerTool(() => createSessionsReloadTool());
-  registerTool(() => createSessionsCacheStatusTool());
-  registerTool(() => createSessionsDeleteTool());
-  registerTool(() => createSessionsRestoreFromTrashTool());
-  registerTool(() => createSessionsAdoptTool());
-  registerTool(() => createSessionsBatchTool());
-  registerTool(() => createSessionsRecoverAllTool());
-  registerTool(() => createSessionsRestoreFromArchiveTool());
-  registerTool(() => createSessionsFindResetStubsTool());
+  tools.registerTool(() => createFlushModelCachesTool());
+  tools.registerTool(() => createSessionsRepointTool());
+  tools.registerTool(() => createSessionsReloadTool());
+  tools.registerTool(() => createSessionsCacheStatusTool());
+  tools.registerTool(() => createSessionsDeleteTool());
+  tools.registerTool(() => createSessionsRestoreFromTrashTool());
+  tools.registerTool(() => createSessionsAdoptTool());
+  tools.registerTool(() => createSessionsBatchTool());
+  tools.registerTool(() => createSessionsRecoverAllTool());
+  tools.registerTool(() => createSessionsRestoreFromArchiveTool());
+  tools.registerTool(() => createSessionsFindResetStubsTool());
   // Read-only view of the runtime's in-flight run set (gateway-restart
   // detection). See runtime/assets/skills/troubleshooting + skill-data/active-runs.
-  registerTool(() => createActiveRunsTool());
+  tools.registerTool(() => createActiveRunsTool());
   // Read-only view of the subagent run registry -- surfaces never-ended
   // descendant orphans that wedge cron/announce finalisers (see the
   // self-heal sweeper in runtime subagent-registry).
-  registerTool(() => createSubagentRunsTool());
+  tools.registerTool(() => createSubagentRunsTool());
   // Permanent in-process repair -- runs alongside the temp WS tools.
-  registerTool(() => createSessionIndexRepairTool());
+  tools.registerTool(() => createSessionIndexRepairTool());
   // Zero-param context-usage self-check, force-loaded for every
   // non-passthrough role via prompt-config TOOLS_DISCOVERY_KERNEL.
-  registerTool((ctx) => createContextUsageTool(ctx));
+  tools.registerTool((ctx) => createContextUsageTool(ctx));
   // Generic ACP harness smoke test -- loaded by name from the coding-harness
   // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
-  registerTool((ctx) => createAcpTestTool(ctx));
+  tools.registerTool((ctx) => createAcpTestTool(ctx));
   // Generic "enable the ACP runtime for a harness" -- safe idempotent config
   // enable (sanctioned writer) + status; loaded by the harness setup skill.
-  registerTool(() => createAcpxSetupTool());
+  tools.registerTool(() => createAcpxSetupTool());
 
   // Flow run management — exposes flow.runs.start / get as agent
   // tools so an operator can fire a v4 flow from chat and watch it.
   // Without these, an LLM trying to "run my flow" falls back to ad-hoc
   // shell or misuses Easy's `runtime` built-in (which is for
   // process management, not RPC calls).
-  registerTool((ctx) => createFlowRunsStartToolV4(ctx?.sessionKey));
-  registerTool(() => createFlowRunsGetToolV4());
-  registerTool(() => createFlowDescribeToolV4());
+  tools.registerTool((ctx) => createFlowRunsStartToolV4(ctx?.sessionKey));
+  tools.registerTool(() => createFlowRunsGetToolV4());
+  tools.registerTool(() => createFlowDescribeToolV4());
   // flow_step — the llm-stepped shape: walk a flow step by step inline, the
   // harness keeping the LLM on rails (the `scope` anti-drift). v6 Slice 4.
   // No workspace, no tool: the step resolves the flow's workspace from it. The
   // agent id feeds only the caller context's default, and that is passed.
-  registerTool((ctx) =>
+  tools.registerTool((ctx) =>
     ctx.workspaceDir === undefined
       ? null
       : createFlowStepTool(ctx.workspaceDir, ctx.agentId ?? "", ctx.sessionKey, workspaceCallerContext(ctx)),
@@ -560,31 +563,31 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // flow_response — Layer-0 common: report a result back into a run of any
   // shape, authenticated with the run key + quoting the run code (run
   // identity). v6 Slice 5.
-  registerTool(() => createFlowResponseTool());
+  tools.registerTool(() => createFlowResponseTool());
   // Read-side: list / events / tree -- agent-debug surface so the LLM
   // can answer "why did run X fail" without falling back to raw SQLite.
   // Bundled into the `flow-runs` toolset alongside flow_runs_start/get.
-  registerTool(() => createFlowRunsListToolV4());
-  registerTool(() => createFlowRunsEventsToolV4());
-  registerTool(() => createFlowRunsTreeToolV4());
-  registerTool(() => createFlowRunsClearToolV4());
+  tools.registerTool(() => createFlowRunsListToolV4());
+  tools.registerTool(() => createFlowRunsEventsToolV4());
+  tools.registerTool(() => createFlowRunsTreeToolV4());
+  tools.registerTool(() => createFlowRunsClearToolV4());
   // flow_build is the v4 build acceptance gate — workers used to hand-roll
   // a WebSocket runtime client to reach flow.build (an anti-pattern lifted
   // into flowdown-compiler-node/SKILL.md the hard way after several worker
   // sessions reinvented it). Exposing it as a plugin tool here means the
   // worker just calls it like flow_runs_start. See flowBuildTool.ts.
-  registerTool((ctx) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId));
+  tools.registerTool((ctx) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId));
 
   // flow_patch: the cheap-patch path for the review loop — edit bindings + re-
   // accept the existing artifact in seconds instead of a full recompile. See
   // flowPatchTool.ts + runFlowPatchConfig.
-  registerTool(() => createFlowPatchTool());
+  tools.registerTool(() => createFlowPatchTool());
 
   // flow_instantiate: fork a built flow to a new name with binding overrides
   // (the variant is its own first-class flow; source untouched, immutable).
   // Reuses the source artifact + the same re-accept smoke as flow_patch; no
   // compile LLM. See flowInstantiateTool.ts + runFlowInstantiate.
-  registerTool(() => createFlowInstantiateTool());
+  tools.registerTool(() => createFlowInstantiateTool());
 
   // complete_ask / fail_ask / touch / extend used to be mediator-LLM
   // verbs. Now that ask resolution doesn't route through an LLM
