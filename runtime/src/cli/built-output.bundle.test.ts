@@ -11,15 +11,19 @@ const tsdownModuleUrl = pathToFileURL(require.resolve("tsdown")).href;
 const FEISHU_SDK = "@larksuiteoapi/node-sdk";
 const FEISHU_ENTRY = "extensions/feishu/index";
 const FEISHU_SOURCE = "extensions/feishu/index.ts";
-const FEISHU_RUNTIME_ENTRY = "extensions/feishu/sdk-runtime";
-const FEISHU_RUNTIME_SOURCE = "extensions/feishu/sdk-runtime.ts";
+// A test-only entry, so a script can reach the SDK loader in the emitted
+// output. feishu's own modules import it statically as well, which is what
+// lets the bundler move it into a shared chunk at the dist root, as the real
+// build does with such modules (#833, #834).
+const FEISHU_SDK_LOADER_ENTRY = "extensions/feishu/src/sdk";
+const FEISHU_SDK_LOADER_SOURCE = "extensions/feishu/src/sdk.ts";
 
 let tempRoot = "";
 let packageRoot = "";
 let outDir = "";
 let cliEntry = "";
 let feishuEntry = "";
-let feishuRuntimeEntry = "";
+let feishuSdkLoaderEntry = "";
 let feishuSdkInstall = "";
 let testHome = "";
 let testState = "";
@@ -142,7 +146,7 @@ describe.sequential("built CLI and Feishu runtime output", () => {
       entry: {
         entry: "src/entry.ts",
         [FEISHU_ENTRY]: FEISHU_SOURCE,
-        [FEISHU_RUNTIME_ENTRY]: FEISHU_RUNTIME_SOURCE,
+        [FEISHU_SDK_LOADER_ENTRY]: FEISHU_SDK_LOADER_SOURCE,
       },
       env: { NODE_ENV: "production" },
       fixedExtension: false,
@@ -155,7 +159,7 @@ describe.sequential("built CLI and Feishu runtime output", () => {
 
     cliEntry = path.join(outDir, "entry.js");
     feishuEntry = path.join(outDir, `${FEISHU_ENTRY}.js`);
-    feishuRuntimeEntry = path.join(outDir, `${FEISHU_RUNTIME_ENTRY}.js`);
+    feishuSdkLoaderEntry = path.join(outDir, `${FEISHU_SDK_LOADER_ENTRY}.js`);
     feishuSdkInstall = path.join(outDir, "extensions", "feishu", "node_modules", ...FEISHU_SDK.split("/"));
   }, 120_000);
 
@@ -188,47 +192,46 @@ describe.sequential("built CLI and Feishu runtime output", () => {
     expect(result.stderr).not.toContain(FEISHU_SDK);
   });
 
-  it("fails the emitted Feishu entry only because its extension-local SDK is absent", async () => {
+  it("requires the emitted Feishu entry synchronously without its SDK, which loads on first use", async () => {
+    // The plugin loader requires plugin entries synchronously. A top-level
+    // await in the Feishu graph made that fail with ERR_REQUIRE_ASYNC_MODULE (#833).
     expect(await pathExists(feishuSdkInstall)).toBe(false);
-    const result = runNode([
-      "--input-type=module",
-      "--eval",
-      "await import(process.argv[1]);",
-      pathToFileURL(feishuEntry).href,
-    ]);
-
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("ERR_MODULE_NOT_FOUND");
-    expect(result.stderr).toContain(FEISHU_SDK);
-  });
-
-  it("loads the emitted Feishu entry from its extension-local SDK", async () => {
-    const emittedRuntime = await fs.readFile(feishuRuntimeEntry, "utf8");
-    expect(emittedRuntime).toContain(FEISHU_SDK);
-    expect(emittedRuntime).not.toContain("resolve(__dirname");
-
-    await stagePackageLink(FEISHU_SDK, path.join(outDir, "extensions", "feishu", "node_modules"));
-    expect(await pathExists(feishuSdkInstall)).toBe(true);
-    expect(resolveFrom(cliEntry, FEISHU_SDK)).toBeUndefined();
-    expect(resolveFrom(feishuRuntimeEntry, FEISHU_SDK)).toBeDefined();
-
     const script = [
-      "const pluginModule = await import(process.argv[1]);",
-      "const sdkModule = await import(process.argv[2]);",
+      "const pluginModule = require(process.argv[1]);",
       'if (typeof pluginModule.default?.register !== "function") {',
       '  throw new Error("Feishu entry did not expose plugin registration");',
       "}",
-      'if (typeof sdkModule.default?.Client !== "function") {',
-      '  throw new Error("Feishu SDK runtime did not expose Client");',
+      "const { loadLarkSdk } = require(process.argv[2]);",
+      "try {",
+      "  loadLarkSdk();",
+      "} catch (error) {",
+      "  console.error(String(error));",
+      "  process.exit(3);",
       "}",
     ].join("\n");
-    const result = runNode([
-      "--input-type=module",
-      "--eval",
-      script,
-      pathToFileURL(feishuEntry).href,
-      pathToFileURL(feishuRuntimeEntry).href,
-    ]);
+    const result = runNode(["--eval", script, feishuEntry, feishuSdkLoaderEntry]);
+
+    expect(result.status, commandFailure(result)).toBe(3);
+    expect(result.stderr).toContain(FEISHU_SDK);
+    expect(result.stderr).not.toContain("ERR_REQUIRE_ASYNC_MODULE");
+  });
+
+  it("loads the Feishu SDK from its extension-local install", async () => {
+    await stagePackageLink(FEISHU_SDK, path.join(outDir, "extensions", "feishu", "node_modules"));
+    expect(await pathExists(feishuSdkInstall)).toBe(true);
+    expect(resolveFrom(cliEntry, FEISHU_SDK)).toBeUndefined();
+
+    const script = [
+      "const pluginModule = require(process.argv[1]);",
+      'if (typeof pluginModule.default?.register !== "function") {',
+      '  throw new Error("Feishu entry did not expose plugin registration");',
+      "}",
+      "const sdk = require(process.argv[2]).loadLarkSdk();",
+      'if (typeof sdk.Client !== "function") {',
+      '  throw new Error("the Feishu SDK loader did not return Client");',
+      "}",
+    ].join("\n");
+    const result = runNode(["--eval", script, feishuEntry, feishuSdkLoaderEntry]);
 
     expect(result.status, commandFailure(result)).toBe(0);
     expect(result.stderr).not.toContain("__dirname is not defined");

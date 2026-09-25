@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { ChannelType, type Client, ReadyListener } from "@buape/carbon";
@@ -11,7 +10,7 @@ import { resolveTtsConfig, type ResolvedTtsConfig } from "easy/plugin-sdk/agent-
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import type { DiscordAccountConfig, TtsConfig } from "easy/plugin-sdk/config-runtime";
-import { createManagedTempDir, formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
+import { createManagedTempDir, formatErrorMessage, requireExtensionDependency } from "easy/plugin-sdk/infra-runtime";
 import { transcribeAudioFile } from "easy/plugin-sdk/media-understanding-runtime";
 import { resolveAgentRoute } from "easy/plugin-sdk/routing";
 import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
@@ -23,8 +22,6 @@ import { formatMention } from "../mentions.js";
 import { resolveDiscordOwnerAccess } from "../monitor/allow-list.js";
 import { formatDiscordUserTag } from "../monitor/format.js";
 import { loadDiscordVoiceSdk } from "./sdk-runtime.js";
-
-const require = createRequire(import.meta.url);
 
 const SAMPLE_RATE = 48_000;
 const CHANNELS = 2;
@@ -145,7 +142,8 @@ let warnedOpusMissing = false;
 
 function createOpusDecoder(): { decoder: OpusDecoder; name: string } | null {
   try {
-    const OpusScript = require("opusscript") as {
+    // Staged only in this extension's node_modules, like @discordjs/voice (#838).
+    const OpusScript = requireExtensionDependency(import.meta.url, "discord", "opusscript") as {
       new (sampleRate: number, channels: number, application: number): OpusDecoder;
       Application: { AUDIO: number };
     };

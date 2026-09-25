@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveStateDir } from "./api.js";
+import packageJson from "./package.json" with { type: "json" };
 
 type LanceDbModule = typeof import("@lancedb/lancedb");
 
@@ -35,11 +36,12 @@ type LanceDbRuntimeLoaderDeps = {
   }) => Promise<string>;
 };
 
+// The spec comes from a JSON import, which the build inlines. This module ships
+// in a shared chunk at the dist root, where a path relative to import.meta.url
+// is not this extension's directory: reading ./package.json at runtime threw
+// ENOENT on dist/package.json, so the plugin could not load from a build (#834).
 const MEMORY_LANCEDB_RUNTIME_MANIFEST: RuntimeManifest = (() => {
-  const packageJson = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
-    dependencies?: Record<string, string>;
-  };
-  const lanceDbSpec = packageJson.dependencies?.["@lancedb/lancedb"];
+  const lanceDbSpec = (packageJson as { dependencies?: Record<string, string> }).dependencies?.["@lancedb/lancedb"];
   if (!lanceDbSpec) {
     throw new Error('memory-lancedb package.json is missing "@lancedb/lancedb"');
   }

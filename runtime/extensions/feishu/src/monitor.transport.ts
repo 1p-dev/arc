@@ -18,7 +18,7 @@ import {
   recordWebhookStatus,
   wsClients,
 } from "./monitor.state.js";
-import { larkSdk } from "./sdk.js";
+import { loadLarkSdk } from "./sdk.js";
 import type { ResolvedFeishuAccount } from "./types.js";
 
 export type MonitorTransportParams = {
@@ -217,7 +217,7 @@ export async function monitorWebhook({
           return;
         }
 
-        const { isChallenge, challenge } = larkSdk.generateChallenge(bodyResult.value, {
+        const { isChallenge, challenge } = loadLarkSdk().generateChallenge(bodyResult.value, {
           encryptKey: account.encryptKey ?? "",
         });
         if (isChallenge) {
