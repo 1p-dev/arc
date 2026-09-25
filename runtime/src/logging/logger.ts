@@ -159,6 +159,16 @@ function buildLogger(settings: ResolvedSettings): TsLogger<LogObj> {
     name: "openclaw",
     minLevel: levelToTslogMinLevel(settings.level),
     type: "hidden", // no ansi formatting
+    // No caller position in `_meta.path`. tslog decides to capture one from its
+    // DEFAULT pretty template, which names the file and line, even though a
+    // `hidden` logger never renders that template: so every line paid for a
+    // `new Error()` and a parse of its stack. Measured with this transport
+    // (JSON line, appendFileSync), 79-95 us a line with the capture and 16-25 us
+    // without. And it named nothing: a subsystem logger's position is always its
+    // own `logToFile` call in `subsystem.ts`, which every captured line said. On a
+    // starved 1-CPU tenant the boot's logging bursts held the loop for seconds,
+    // and tslog's `getMeta` was a named frame in them (#824).
+    hideLogPositionForProduction: true,
   });
 
   // Silent logging does not write files; skip all filesystem setup in this path.
