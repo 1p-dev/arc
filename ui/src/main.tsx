@@ -1,9 +1,17 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
+import { AppCrashScreen } from "./components/AppCrashScreen";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
 
 const rootEl = document.getElementById("root")!;
-createRoot(rootEl).render(<App />);
+// The last boundary: without it an uncaught render error blanks the whole app,
+// which an installed PWA can only escape by restarting (see AppCrashScreen).
+createRoot(rootEl).render(
+  <ErrorBoundary label="app" fallback={<AppCrashScreen />}>
+    <App />
+  </ErrorBoundary>,
+);
 
 // Dismiss the inline boot splash (#app-loader in index.html) once the app shell
 // has mounted. This MUST live in the bundle (served under script-src 'self'),
