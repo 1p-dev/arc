@@ -3,6 +3,12 @@ import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { EasyConfig } from "../../config/config.js";
 import { createSessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
+import {
+  describeInstructionPromptCutForAgent,
+  fitInstructionToPrompt,
+  type InstructionPromptCut,
+  logInstructionPromptCut,
+} from "../../instructions/prompt-limit.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { WorkspaceBootstrapFile } from "../workspace.js";
 import type { EmbeddedContextFile } from "./types.js";
@@ -84,12 +90,11 @@ export const DEFAULT_BOOTSTRAP_MAX_CHARS = 20_000;
 export const DEFAULT_BOOTSTRAP_TOTAL_MAX_CHARS = 150_000;
 export const DEFAULT_BOOTSTRAP_PROMPT_TRUNCATION_WARNING_MODE = "once";
 const MIN_BOOTSTRAP_FILE_BUDGET_CHARS = 64;
-const BOOTSTRAP_HEAD_RATIO = 0.7;
-const BOOTSTRAP_TAIL_RATIO = 0.2;
 
 type TrimBootstrapResult = {
   content: string;
   truncated: boolean;
+  cut: InstructionPromptCut | null;
   maxChars: number;
   originalLength: number;
 };
@@ -118,32 +123,22 @@ export function resolveBootstrapPromptTruncationWarningMode(cfg?: EasyConfig): "
   return DEFAULT_BOOTSTRAP_PROMPT_TRUNCATION_WARNING_MODE;
 }
 
+/**
+ * A startup file as the prompt carries it (#865): the same budget, marker and
+ * wording as the instruction hierarchy (`instructions/prompt-limit.ts`), so a
+ * cut keeps the whole limit rather than 90% of it, and the agent is told above
+ * the text which characters are missing.
+ */
 function trimBootstrapContent(content: string, fileName: string, maxChars: number): TrimBootstrapResult {
   const trimmed = content.trimEnd();
-  if (trimmed.length <= maxChars) {
-    return {
-      content: trimmed,
-      truncated: false,
-      maxChars,
-      originalLength: trimmed.length,
-    };
+  const fitted = fitInstructionToPrompt(fileName, trimmed, maxChars);
+  if (!fitted.cut) {
+    return { content: trimmed, truncated: false, cut: null, maxChars, originalLength: trimmed.length };
   }
-
-  const headChars = Math.floor(maxChars * BOOTSTRAP_HEAD_RATIO);
-  const tailChars = Math.floor(maxChars * BOOTSTRAP_TAIL_RATIO);
-  const head = trimmed.slice(0, headChars);
-  const tail = trimmed.slice(-tailChars);
-
-  const marker = [
-    "",
-    `[...truncated, read ${fileName} for full content...]`,
-    `…(truncated ${fileName}: kept ${headChars}+${tailChars} chars of ${trimmed.length})…`,
-    "",
-  ].join("\n");
-  const contentWithMarker = [head, marker, tail].join("\n");
   return {
-    content: contentWithMarker,
+    content: `${describeInstructionPromptCutForAgent(fileName, fitted.cut)}\n\n${fitted.content}`,
     truncated: true,
+    cut: fitted.cut,
     maxChars,
     originalLength: trimmed.length,
   };
@@ -232,7 +227,11 @@ export function buildBootstrapContextFiles(
     if (!contentWithinBudget) {
       continue;
     }
-    if (trimmed.truncated || contentWithinBudget.length < trimmed.content.length) {
+    if (trimmed.cut) {
+      logInstructionPromptCut(pathValue, file.name, trimmed.cut);
+    }
+    const clampedByTotal = contentWithinBudget.length < trimmed.content.length;
+    if (trimmed.truncated || clampedByTotal) {
       opts?.warn?.(
         `workspace bootstrap file ${file.name} is ${trimmed.originalLength} chars (limit ${trimmed.maxChars}); truncating in injected context`,
       );
@@ -241,6 +240,9 @@ export function buildBootstrapContextFiles(
     result.push({
       path: pathValue,
       content: contentWithinBudget,
+      // Said outright: a cut file carries a notice and a marker, so its
+      // injected length can exceed the file's own and cannot be the evidence.
+      ...(trimmed.truncated || clampedByTotal ? { truncated: true } : {}),
     });
   }
   return result;

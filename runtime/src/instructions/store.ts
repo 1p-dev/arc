@@ -179,24 +179,20 @@ export function normalizeInstructionContent(value: unknown): string {
  * nothing per turn.
  */
 /**
+ * The file name a workspace-relative path names when it points at a file in
+ * the workspace root, or null for anything deeper.
+ */
+export function workspaceRootFileName(relativePath: string): string | null {
+  const normalized = path.posix.normalize(relativePath.replaceAll("\\", "/")).replace(/^(?:\.\/|\/)+/, "");
+  return normalized && !normalized.includes("/") ? normalized : null;
+}
+
+/**
  * Whether a workspace-relative path names the workspace's own `AGENTS.md`, the
  * instruction file its agent loads on every turn.
  */
 export function isAgentInstructionsPath(relativePath: string): boolean {
-  const normalized = path.posix.normalize(relativePath.replaceAll("\\", "/")).replace(/^(?:\.\/|\/)+/, "");
-  return normalized === AGENT_INSTRUCTIONS_FILENAME;
-}
-
-/**
- * The warning a read or a save of an agent's `AGENTS.md` carries when the file
- * is longer than a prompt carries (#859), or null for any other path. A save
- * still happens: the operator is told what every prompt will leave out, rather
- * than finding out from an agent that ignores part of its instructions.
- */
-export function agentInstructionsPromptWarning(relativePath: string, content: () => string): string | null {
-  return isAgentInstructionsPath(relativePath)
-    ? instructionPromptWarning(AGENT_INSTRUCTIONS_FILENAME, content())
-    : null;
+  return workspaceRootFileName(relativePath) === AGENT_INSTRUCTIONS_FILENAME;
 }
 
 export function hasMeaningfulInstructionContent(fileName: string, raw: string): boolean {

@@ -1,3 +1,5 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
+
 /**
  * How much of an always-on instruction file (`ALL-AGENTS.md`,
  * `PROJECT-AGENTS.md`, an agent's `AGENTS.md`) reaches the prompt, and what is
@@ -17,6 +19,8 @@
  * shell, the agent page's workspace save) can exceed it.
  */
 export const INSTRUCTION_PROMPT_MAX_CHARS = 20_000;
+
+const log = createSubsystemLogger("instructions");
 
 /**
  * The end of a file often holds its most recent rules, so a cut keeps the last
@@ -72,12 +76,29 @@ export function describeInstructionPromptCut(fileName: string, cut: InstructionP
   );
 }
 
-/** The content as the prompt carries it: whole, or its start and end with a marker where the cut is. */
+/**
+ * The line the agent reads above a cut file, so it knows before the text that
+ * the file is not whole and where the gap is.
+ */
+export function describeInstructionPromptCutForAgent(fileName: string, cut: InstructionPromptCut): string {
+  return (
+    `Shown cut: ${describeInstructionPromptCut(fileName, cut)} The cut is marked in the text below; ` +
+    "read the file when you need the part left out."
+  );
+}
+
+/**
+ * The content as the prompt carries it: whole, or its start and end with a
+ * marker where the cut is. `maxChars` is the startup-file path's configurable
+ * per-file limit (`agents.defaults.bootstrapMaxChars`); the instruction
+ * hierarchy always uses the default.
+ */
 export function fitInstructionToPrompt(
   fileName: string,
   content: string,
+  maxChars = INSTRUCTION_PROMPT_MAX_CHARS,
 ): { content: string; cut: InstructionPromptCut | null } {
-  const cut = measureInstructionPromptCut(content);
+  const cut = measureInstructionPromptCut(content, maxChars);
   if (!cut) {
     return { content, cut: null };
   }
@@ -95,7 +116,28 @@ export function fitInstructionToPrompt(
  * The warning a save or a listing gives for an always-on instruction file,
  * measured the way the prompt measures it (trimmed), or null when it fits.
  */
-export function instructionPromptWarning(fileName: string, content: string): string | null {
-  const cut = measureInstructionPromptCut(content.trim());
+export function instructionPromptWarning(
+  fileName: string,
+  content: string,
+  maxChars = INSTRUCTION_PROMPT_MAX_CHARS,
+): string | null {
+  const cut = measureInstructionPromptCut(content.trim(), maxChars);
   return cut ? describeInstructionPromptCut(fileName, cut) : null;
+}
+
+// One line per file size: the prompt is rebuilt every turn, and the same cut
+// file would otherwise log on each of them.
+const loggedCuts = new Set<string>();
+
+/** The gateway-log record of a cut file, written once per file and size (#859, #865). */
+export function logInstructionPromptCut(filePath: string, fileName: string, cut: InstructionPromptCut): void {
+  const key = `${filePath}\u0000${cut.chars}\u0000${cut.maxChars}`;
+  if (loggedCuts.has(key)) {
+    return;
+  }
+  loggedCuts.add(key);
+  log.warn(
+    `evt=instructions.cut file="${filePath}" chars=${cut.chars} limit=${cut.maxChars} ` +
+      `cutFrom=${cut.cutFromChar} cutTo=${cut.cutToChar} ${describeInstructionPromptCut(fileName, cut)}`,
+  );
 }

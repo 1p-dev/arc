@@ -148,4 +148,30 @@ describe("the agent page's Info files", () => {
       description: warning,
     });
   });
+
+  it("warns on the Role file the same way when every prompt cuts it (#865)", async () => {
+    const warning =
+      "ROLE.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
+      "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.";
+    const request = vi.fn((method: string, params?: { path?: string }) => {
+      if (method === "workspace.files.download") {
+        return Promise.resolve({
+          ok: true,
+          payload: { contentBase64: base64(`# ${params?.path}`), ...(params?.path === "ROLE.md" ? { warning } : {}) },
+        });
+      }
+      throw new Error(`Unexpected request ${method}`);
+    });
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={{ status: "connected", request } as never}>
+          <InfoTab workspaceId="ws-agent" initialSubTab="role" />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(warning);
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
 });

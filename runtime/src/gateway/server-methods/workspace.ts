@@ -28,8 +28,8 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { ENGRAM_AGENT_ID } from "../../agents/policy/system-agents.js";
+import { workspaceFilePromptWarning } from "../../agents/workspace-file-prompt-warning.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
-import { agentInstructionsPromptWarning } from "../../instructions/store.js";
 import { workspaceErrorMessage } from "../../jobs/model/coordination-context.js";
 import { isOAuthProvider } from "../../orchestration/types.js";
 import type { FormProvider, OAuthProvider, SyncDirection } from "../../orchestration/types.js";
@@ -468,9 +468,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
       const result = await readWorkspaceFileForDownload(ref, path);
-      // The agent page shows an agent's AGENTS.md through here; a file the
-      // prompt cuts says so where the operator reads it (#859).
-      const warning = agentInstructionsPromptWarning(path, () =>
+      // The agent page shows an agent's AGENTS.md and ROLE.md through here; a
+      // file the prompt cuts says so where the operator reads it (#859, #865).
+      const warning = workspaceFilePromptWarning(path, () =>
         Buffer.from(result.contentBase64, "base64").toString("utf8"),
       );
       respond(true, warning ? { ...result, warning } : result);
@@ -578,8 +578,8 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       } catch {
         /* best-effort -- never break the upload */
       }
-      // The agent page saves AGENTS.md through here (#859).
-      const warning = agentInstructionsPromptWarning(path, () => Buffer.from(contentBase64, "base64").toString("utf8"));
+      // The agent page saves AGENTS.md and ROLE.md through here (#859, #865).
+      const warning = workspaceFilePromptWarning(path, () => Buffer.from(contentBase64, "base64").toString("utf8"));
       respond(true, warning ? { ...result, warning } : result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });

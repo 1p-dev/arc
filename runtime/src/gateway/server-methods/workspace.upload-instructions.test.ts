@@ -84,6 +84,29 @@ describe("saving an agent's AGENTS.md through the workspace (#859)", () => {
     expect(readFileSync(join(ws.localPath, "AGENTS.md"), "utf8")).toBe("Be brief.");
   });
 
+  it("warns the same way for ROLE.md, which every prompt carries as a startup file (#865)", async () => {
+    const ws = await ok<{ id: string; localPath: string }>("workspace.create", { name: "Agent home" });
+
+    const role = await ok<{ warning?: string }>("workspace.files.upload", {
+      workspaceId: ws.id,
+      path: "ROLE.md",
+      contentBase64: Buffer.from("r".repeat(20_088)).toString("base64"),
+    });
+    const other = await ok<{ warning?: string }>("workspace.files.upload", {
+      workspaceId: ws.id,
+      path: "NOTES.md",
+      contentBase64: Buffer.from("r".repeat(20_088)).toString("base64"),
+    });
+    const read = await ok<{ warning?: string }>("workspace.files.download", { workspaceId: ws.id, path: "ROLE.md" });
+
+    expect(role.warning).toBe(
+      "ROLE.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
+        "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.",
+    );
+    expect(read.warning).toBe(role.warning);
+    expect(other).not.toHaveProperty("warning");
+  });
+
   it("warns where the agent page reads the file, too", async () => {
     const ws = await ok<{ id: string; localPath: string }>("workspace.create", { name: "Agent home" });
     await ok("workspace.files.upload", {

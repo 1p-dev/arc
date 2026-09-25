@@ -18,10 +18,11 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import {
-  describeInstructionPromptCut,
+  describeInstructionPromptCutForAgent,
   fitInstructionToPrompt,
   INSTRUCTION_PROMPT_MAX_CHARS,
   type InstructionPromptCut,
+  logInstructionPromptCut,
 } from "../../instructions/prompt-limit.js";
 import {
   AGENT_INSTRUCTIONS_FILENAME,
@@ -31,12 +32,9 @@ import {
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
 } from "../../instructions/store.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
-
-const log = createSubsystemLogger("instructions");
 
 /**
  * Render ceiling per scope, owned by `instructions/prompt-limit.ts`. Writes
@@ -84,10 +82,6 @@ export type PersistentInstructionsResult = {
   scopes: InstructionScopeRender[];
 };
 
-// One warning per file size: the prompt is rebuilt every turn, and the same
-// cut file would otherwise log on each of them.
-const loggedCuts = new Set<string>();
-
 /**
  * The file as the prompt carries it. A file over the limit is never cut
  * silently (#859): the gateway log says so once per file size, and the caller
@@ -96,14 +90,7 @@ const loggedCuts = new Set<string>();
 function fitForPrompt(scope: { fileName: string; filePath: string }, content: string) {
   const fitted = fitInstructionToPrompt(scope.fileName, content);
   if (fitted.cut) {
-    const key = `${scope.filePath}\u0000${fitted.cut.chars}`;
-    if (!loggedCuts.has(key)) {
-      loggedCuts.add(key);
-      log.warn(
-        `evt=instructions.cut file="${scope.filePath}" chars=${fitted.cut.chars} limit=${fitted.cut.maxChars} ` +
-          `cutFrom=${fitted.cut.cutFromChar} cutTo=${fitted.cut.cutToChar} ${describeInstructionPromptCut(scope.fileName, fitted.cut)}`,
-      );
-    }
+    logInstructionPromptCut(scope.filePath, scope.fileName, fitted.cut);
   }
   return fitted;
 }
@@ -145,10 +132,7 @@ function renderScope(
     lines.push(`File: \`${scope.filePath}\``);
     if (cut) {
       // Said before the text, so the agent reads the file knowing it is not whole.
-      lines.push(
-        `Shown cut: ${describeInstructionPromptCut(scope.fileName, cut)} The cut is marked in the text below; ` +
-          "read the file when you need the part left out.",
-      );
+      lines.push(describeInstructionPromptCutForAgent(scope.fileName, cut));
     }
     lines.push("", rendered);
     return { block: lines.join("\n"), render: { ...scope, present: true, truncated: Boolean(cut), cut } };

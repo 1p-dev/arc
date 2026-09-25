@@ -51,9 +51,10 @@ describe("buildBootstrapContextFiles", () => {
       maxChars,
       warn: (message) => warnings.push(message),
     });
-    expect(result?.content).toContain("[...truncated, read TOOLS.md for full content...]");
-    expect(result?.content.length).toBeLessThan(long.length);
-    expect(result?.content.startsWith(long.slice(0, 120))).toBe(true);
+    expect(result?.content).toContain("characters of TOOLS.md left out here");
+    expect(result?.truncated).toBe(true);
+    // The whole per-file budget: head and tail together are the limit (#865).
+    expect(result?.content).toContain(long.slice(0, maxChars - expectedTailChars));
     expect(result?.content.endsWith(long.slice(-expectedTailChars))).toBe(true);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("TOOLS.md");
@@ -64,7 +65,8 @@ describe("buildBootstrapContextFiles", () => {
     const files = [makeFile({ content: long })];
     const [result] = buildBootstrapContextFiles(files);
     expect(result?.content).toBe(long);
-    expect(result?.content).not.toContain("[...truncated, read AGENTS.md for full content...]");
+    expect(result?.content).not.toContain("Shown cut:");
+    expect(result?.truncated).toBeUndefined();
   });
 
   it("keeps total injected bootstrap characters under the new default total cap", () => {
@@ -82,7 +84,7 @@ describe("buildBootstrapContextFiles", () => {
     const totalChars = result.reduce((sum, entry) => sum + entry.content.length, 0);
     expect(totalChars).toBeLessThanOrEqual(24_000);
     expect(result).toHaveLength(3);
-    expect(result[2]?.content).toContain("[...truncated, read USER.md for full content...]");
+    expect(result[2]?.content).toContain("characters of USER.md left out here");
   });
 
   it("enforces strict total cap even when truncation markers are present", () => {

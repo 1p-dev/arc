@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { trashAgentData } from "../../agents/registry/trash-agent-data.js";
+import { workspaceFilePromptWarning } from "../../agents/workspace-file-prompt-warning.js";
 import {
   DEFAULT_AGENTS_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
@@ -29,7 +30,6 @@ import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
 import { isNotFoundPathError } from "../../infra/path-guards.js";
-import { agentInstructionsPromptWarning } from "../../instructions/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID } from "../../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
@@ -1041,7 +1041,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
     const meta = await statFileSafely(resolvedPath.ioPath);
-    const warning = agentInstructionsPromptWarning(name, () => content);
+    const warning = workspaceFilePromptWarning(name, () => content);
     respond(
       true,
       {
