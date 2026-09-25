@@ -483,13 +483,13 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     providers: deps.webSearchProviders(cfg).map((plugin) => {
       const runsModel = curatedDefaultFor(plugin.pluginId, "web-search") !== undefined;
       const credential = hasWebSearchProviderCredential(plugin, cfg);
+      // A provider connected for chat still needs its own search key, whether or
+      // not its search runs a model (Kimi's search API runs none).
       const usable = credential
         ? { usable: true }
         : {
             usable: false,
-            reason: (runsModel && deps.hasProviderAuth(plugin.pluginId)
-              ? "no-key"
-              : "not-connected") as PurposeUnusableReason,
+            reason: (deps.hasProviderAuth(plugin.pluginId) ? "no-key" : "not-connected") as PurposeUnusableReason,
           };
       if (!runsModel) {
         return { provider: plugin.id, label: plugin.label, rows: [], ...usable };

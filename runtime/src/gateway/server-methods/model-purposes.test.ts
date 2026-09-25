@@ -352,6 +352,38 @@ describe("models.purposes", () => {
       });
     });
 
+    // Brave: a search service with no chat provider behind it. Kimi: a search
+    // API that runs no model, on a provider (Moonshot) that can be connected for chat.
+    it("gives a search provider that runs no model the same reasons, with and without a key", () => {
+      const reasons = (connected: string[], keys: { brave?: string; kimi?: string }) => {
+        const payload = modelPurposesPayload(
+          deps({
+            connected,
+            webSearchProviders: () => [
+              searchPlugin("brave", "brave", { key: keys.brave }),
+              searchPlugin("kimi", "moonshot", { key: keys.kimi }),
+            ],
+          }),
+        );
+        return {
+          brave: provider(payload, "web-search", "brave"),
+          kimi: provider(payload, "web-search", "kimi"),
+        };
+      };
+
+      const withKeys = reasons(["moonshot"], { brave: "set", kimi: "set" });
+      expect(withKeys.brave).toEqual({ provider: "brave", label: "Search brave", rows: [], usable: true });
+      expect(withKeys.kimi).toEqual({ provider: "kimi", label: "Search kimi", rows: [], usable: true });
+
+      const connectedNoKeys = reasons(["moonshot"], {});
+      expect(connectedNoKeys.brave).toMatchObject({ usable: false, reason: "not-connected" });
+      expect(connectedNoKeys.kimi).toMatchObject({ rows: [], usable: false, reason: "no-key" });
+
+      const nothing = reasons([], {});
+      expect(nothing.brave).toMatchObject({ usable: false, reason: "not-connected" });
+      expect(nothing.kimi).toMatchObject({ usable: false, reason: "not-connected" });
+    });
+
     it("reads the configured provider and model, and reports the provider in effect", () => {
       const cfg = { tools: { web: { search: { provider: "fixture-search" } } } } as EasyConfig;
       const payload = modelPurposesPayload(deps({ cfg, activeWebSearchProvider: () => "fixture-search" }));
