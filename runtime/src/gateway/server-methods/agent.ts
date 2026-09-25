@@ -20,6 +20,7 @@ import {
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
+import { sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
@@ -58,6 +59,8 @@ import {
 } from "../../sessions/input-provenance.js";
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
+import { loadSessionMetaPoint } from "../../sessions/session-files.js";
+import { lineageFromEntry } from "../../sessions/session-lineage.js";
 import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../sessions/settings-change.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -133,6 +136,44 @@ function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandler
 
 function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return client?.internal?.allowRemoteAuthorAttribution === true;
+}
+
+/**
+ * Name a new chat's generation in its catalogue row as its first turn starts.
+ *
+ * The channel door gets this from `session_start` (`initSessionState`), whose
+ * hook writes the session id into the row. This door fires no `session_start`,
+ * so a chat the browser started kept the row's empty id until the turn's first
+ * `llm_output` self-healed it, and for that whole window `trash.move` found
+ * the catalogue naming no generation while the session store named one and
+ * refused the chat as `trash_chat_session_id_missing` (#839). Written the way
+ * `chat.appendMessage` and a Fast voice call (#835) write it, behind the
+ * hook's own guard: only the generation the store still names, so a reset that
+ * raced this send is never overwritten by it. Best effort, as the hook is: the
+ * next turn's `llm_output` still heals a row this could not write.
+ */
+function recordNewChatGeneration(params: {
+  sessionKey: string;
+  agentId: string;
+  sessionId: string;
+  easySessionVersion?: number;
+  warn: (message: string) => void;
+}): void {
+  try {
+    const current = loadSessionMetaPoint(params.sessionKey, params.agentId);
+    if (current?.sessionId !== params.sessionId) {
+      return;
+    }
+    sessionIndexOnStart({
+      sessionKey: params.sessionKey,
+      sessionId: params.sessionId,
+      agentId: params.agentId,
+      easySessionVersion: params.easySessionVersion,
+      lineage: lineageFromEntry(params.sessionKey, current),
+    });
+  } catch (err) {
+    params.warn(`session-index: new chat generation not recorded: ${formatForLog(err)}`);
+  }
 }
 
 function emitSessionsChanged(
@@ -1268,6 +1309,15 @@ export const agentHandlers: GatewayRequestHandlers = {
           );
           return;
         }
+      }
+      if (isNewSession && sessionEntry?.sessionId) {
+        recordNewChatGeneration({
+          sessionKey: canonicalSessionKey,
+          agentId,
+          sessionId: sessionEntry.sessionId,
+          easySessionVersion: sessionEntry.easySessionVersion,
+          warn: (message) => context.logGateway.warn(message),
+        });
       }
       if (canonicalSessionKey === mainSessionKey || canonicalSessionKey === "global") {
         context.addChatRun(idem, {
