@@ -334,18 +334,25 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
       return undefined;
     }
   };
+  /** Why no ranker was chosen, when the account's terms are the reason. */
+  let refusedReason: string | undefined;
   /** The session's own model: the last resort. A call no person watches never
    *  runs on an account whose terms rule out background use. */
   const turnModel = (): RouteRef | null => {
     const job = account();
-    if (!job?.account.model || !accountAllowsJob(job.account.provider, job.attended)) {
+    if (!job?.account.model) {
+      return null;
+    }
+    if (!accountAllowsJob(job.account.provider, job.attended)) {
+      refusedReason = `the account this agent runs on (${job.account.provider}) has terms that don't allow background use, so search ranking has no model. Add a routing rule for search ranking to choose one`;
       return null;
     }
     return { provider: job.account.provider, model: job.account.model };
   };
   return {
-    chooseRanker: () =>
-      chooseRankerModel({
+    chooseRanker: () => {
+      refusedReason = undefined;
+      return chooseRankerModel({
         // The router's answer for the job (`resolveModelForJob`), taken only
         // when the rule that chose it names the search-ranking scope.
         ruleModel: () => {
@@ -396,7 +403,9 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
           }
         },
         sessionModel: turnModel,
-      }),
+      });
+    },
+    noRankerReason: () => refusedReason,
     runRanker: (choice, brief, keyed) =>
       choice.kind === "judgement"
         ? runJudgementRanker(ctx, choice, brief, keyed)

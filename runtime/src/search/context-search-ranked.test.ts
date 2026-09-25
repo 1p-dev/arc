@@ -889,6 +889,19 @@ describe("a ranked search", () => {
     expect(recorded.logs[0]).toMatchObject({ outcome: "failed", reason: NO_RANKER_REASON });
   });
 
+  it("names why when the deps know more than that nothing is connected", async () => {
+    const reason =
+      "the account this agent runs on (easy-fixture-l7-trial) has terms that don't allow background use, so search ranking has no model. Add a routing rule for search ranking to choose one";
+    const { recorded } = fakeDeps({ chooseRanker: () => null, noRankerReason: () => reason });
+    expect(await search({ brief: BRIEF, keywords: "telegram" })).toBe(
+      [
+        `context_search: ranking failed (${reason}). Nothing ranked.`,
+        "To search without ranking: the same call with raw: true.",
+      ].join("\n"),
+    );
+    expect(recorded.logs[0]).toMatchObject({ outcome: "failed", reason });
+  });
+
   it("chat ranker: shows what it listed, and logs what it left out as below 0.3", async () => {
     const { recorded } = fakeDeps({
       chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" }),

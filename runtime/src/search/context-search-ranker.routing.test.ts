@@ -222,6 +222,12 @@ describe("the ranker's model", () => {
     // another account; the search reports the ranking failed.
     connect(TRIAL);
     expect(choose({} as EasyConfig)).toBeNull();
+    // The search names why: the account's terms, and the rule that would give ranking a model.
+    const deps = createRankedSearchDeps({ agentId: "main", config: {} as EasyConfig });
+    expect(deps.chooseRanker()).toBeNull();
+    expect(deps.noRankerReason?.()).toBe(
+      `the account this agent runs on (${TRIAL}) has terms that don't allow background use, so search ranking has no model. Add a routing rule for search ranking to choose one`,
+    );
     // Inside a turn on the same account, the turn's own model still ranks.
     expect(choose({} as EasyConfig, { modelProvider: TRIAL, modelId: "trial-free" })).toEqual({
       kind: "chat",

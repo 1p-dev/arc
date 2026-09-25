@@ -200,6 +200,12 @@ export type IndexedWorkspace = { root?: string; header: readonly string[] };
 
 export type RankedSearchDeps = {
   chooseRanker: () => RankerChoice | null;
+  /**
+   * Why `chooseRanker` found no ranker, when it knows more than "nothing is
+   * connected": an operator's tools invoke on an account whose terms rule out
+   * background use, say (agents/model-picks.ts). The failure line names it.
+   */
+  noRankerReason?: () => string | undefined;
   runRanker: (choice: RankerChoice, brief: string, keyed: readonly KeyedCandidate[]) => Promise<RankerRun>;
   /** The tools attached to the calling agent now, or null when that cannot be
    *  told cheaply (then no row is marked). */
@@ -349,16 +355,17 @@ export async function handleRankedSearch(
 
   const choice = deps.chooseRanker();
   if (!choice) {
+    const reason = deps.noRankerReason?.() ?? NO_RANKER_REASON;
     deps.log(
       buildRankedSearchLog({
         outcome: "failed",
-        reason: NO_RANKER_REASON,
+        reason,
         sentUnranked: sent,
         overBudget,
         unjudgeable,
       }),
     );
-    return renderRankingFailure(NO_RANKER_REASON);
+    return renderRankingFailure(reason);
   }
 
   const keyed = assignCandidateKeys(sent);
