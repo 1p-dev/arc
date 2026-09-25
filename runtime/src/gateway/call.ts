@@ -13,7 +13,7 @@ import {
   type GatewayClientName,
 } from "../utils/message-channel.js";
 import { VERSION } from "../version.js";
-import { withCliGatewayCredential } from "./cli-credential-file.js";
+import { readClientCliGatewayCredential } from "./cli-credential-file.js";
 import { GatewayClient, type GatewayClientOptions } from "./client.js";
 import {
   GatewaySecretRefUnavailableError,
@@ -406,14 +406,7 @@ async function resolveGatewayCredentialsWithEnv(
       password: context.explicitAuth.password,
     };
   }
-  // The local gateway only: a host shell's CLI on bare metal reads the token
-  // file the gateway writes (#786) when neither a flag nor the environment
-  // gives one. A remote or URL-override target is never sent the local token.
-  const targetsLocalGateway = !context.isRemoteMode && !context.urlOverride;
-  return resolveGatewayCredentialsFromConfigWithSecretInputs({
-    context,
-    env: targetsLocalGateway ? withCliGatewayCredential(env) : env,
-  });
+  return resolveGatewayCredentialsFromConfigWithSecretInputs({ context, env });
 }
 
 type SupportedGatewaySecretInputPath =
@@ -556,6 +549,38 @@ function gatewaySecretInputPathCanWin(params: {
   }
 }
 
+/**
+ * A configured gateway secret, resolved for this call. When the LOCAL
+ * gateway's token is a reference this process cannot resolve (a vault item on
+ * a bare-metal host), the token file the gateway writes for the host shell
+ * stands in for it (#786): it is the value the gateway resolved that same
+ * reference to. Never for a remote target or a URL override, whose calls must
+ * not carry the local token, and never inside the gateway process.
+ */
+async function resolveConfiguredGatewaySecretInputForCall(params: {
+  context: ResolvedGatewayCallContext;
+  config: EasyConfig;
+  path: SupportedGatewaySecretInputPath;
+  env: NodeJS.ProcessEnv;
+}): Promise<string | undefined> {
+  try {
+    return await resolveConfiguredGatewaySecretInput(params);
+  } catch (error) {
+    const targetsLocalGateway = !params.context.isRemoteMode && !params.context.urlOverride;
+    if (
+      targetsLocalGateway &&
+      params.path === "gateway.auth.token" &&
+      error instanceof GatewaySecretRefUnavailableError
+    ) {
+      const fileToken = readClientCliGatewayCredential(params.env); // secret-scan-ok: reads the file, not a literal
+      if (fileToken) {
+        return fileToken;
+      }
+    }
+    throw error;
+  }
+}
+
 async function resolveConfiguredGatewaySecretInput(params: {
   config: EasyConfig;
   path: SupportedGatewaySecretInputPath;
@@ -644,7 +669,8 @@ async function resolvePreferredGatewaySecretInputs(params: {
       nextConfig = structuredClone(params.config);
     }
     try {
-      const resolvedValue = await resolveConfiguredGatewaySecretInput({
+      const resolvedValue = await resolveConfiguredGatewaySecretInputForCall({
+        context: params.context,
         config: nextConfig,
         path,
         env: params.env,
@@ -693,7 +719,8 @@ async function resolveGatewayCredentialsFromConfigWithSecretInputs(params: {
       if (resolvedConfig === params.context.config) {
         resolvedConfig = structuredClone(params.context.config);
       }
-      const resolvedValue = await resolveConfiguredGatewaySecretInput({
+      const resolvedValue = await resolveConfiguredGatewaySecretInputForCall({
+        context: params.context,
         config: resolvedConfig,
         path,
         env: params.env,

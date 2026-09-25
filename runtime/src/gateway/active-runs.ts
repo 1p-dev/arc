@@ -993,6 +993,34 @@ export function markRunEnded(params: { runId: string }): void {
   }
 }
 
+/** What the gateway's run markers say about one session (#577). */
+export type SessionRunRecord =
+  | { state: "running"; startedAt: number }
+  | { state: "interrupted"; interruptedAt: number };
+
+/**
+ * The gateway's own record of the run on a session, for a caller that would
+ * otherwise infer it from the transcript's age (#577).
+ *
+ * `running`: this process has a run in flight on the session (marked at
+ * lifecycle start, cleared synchronously at its end, #549). `interrupted`: a
+ * stop or restart cut the run short, stamped by the drain or left behind by an
+ * earlier instance, and nothing has resumed it yet. Null when there is no
+ * marker: no run in flight that this gateway knows of.
+ */
+export function readSessionRunRecord(sessionKey: string): SessionRunRecord | null {
+  const wanted = sessionKey.trim().toLowerCase();
+  const markers = readActiveRuns().filter((run) => run.sessionKey.trim().toLowerCase() === wanted);
+  if (markers.length === 0) {
+    return null;
+  }
+  const live = markers.find((run) => run.instanceId === currentInstanceId && run.interruptedAt === undefined);
+  if (live) {
+    return { state: "running", startedAt: live.startedAt };
+  }
+  return { state: "interrupted", interruptedAt: markerInterruptedAt(newestRun(markers)) };
+}
+
 /** Record on a run's marker when a stop or restart cut it short. */
 function stampRunInterrupted(params: { runId: string; interruptedAt: number }): void {
   try {
