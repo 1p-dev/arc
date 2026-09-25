@@ -169,7 +169,6 @@ export type {
   ProviderLinks,
   RealtimeRow,
   SpeechRow,
-  TokenUsageTier,
   TranscriptionRow,
 } from "./catalogue-format.js";
 export {
@@ -380,7 +379,6 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
-    tokenUsage: m.tokenUsage,
     grades: effectiveGrades(m),
     tokenizerFamily: m.tokenizerFamily,
   };
@@ -403,7 +401,6 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
-    tokenUsage: m.tokenUsage,
     grades: effectiveGrades(m),
   };
 }

@@ -214,7 +214,6 @@ export function ModelInfoModal({
   useEffect(syncContentBelowFooter);
   const details = describeModelCapabilities({
     capabilities: model.capabilities,
-    tokenUsage: model.tokenUsage,
     recommended: model.recommended,
     subscription,
   });
@@ -317,7 +316,6 @@ export function ModelInfoModal({
           <div className="flex items-center gap-1.5 flex-wrap">
             <ModelCapabilityBadges
               capabilities={model.capabilities}
-              tokenUsage={model.tokenUsage}
               recommended={model.recommended}
               subscription={subscription}
             />

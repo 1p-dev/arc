@@ -202,7 +202,6 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
         provider: "google",
         name: "Gemini 3.1 Pro",
         capabilities: { agentic: "native" },
-        tokenUsage: "average",
         tagline: "Google's most advanced reasoning model",
         recommended: true,
       },
@@ -211,7 +210,6 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
         provider: "google",
         name: "Gemini 3 Flash",
         capabilities: { agentic: "limited", chat: "native" },
-        tokenUsage: "low",
       },
     ];
     __setModelCatalogAugmentForTest(async () => curatedSupplemental);
@@ -222,7 +220,6 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
       expect(pro).toHaveLength(1);
       expect(pro[0]?.name).toBe("Gemini 3.1 Pro");
       expect(pro[0]?.capabilities).toEqual({ agentic: "native" });
-      expect(pro[0]?.tokenUsage).toBe("average");
       expect(pro[0]?.recommended).toBe(true);
       // Discovery's real context window survives the overlay.
       expect(pro[0]?.contextWindow).toBe(1_000_000);
@@ -259,7 +256,6 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     // True by definition for the flagship, and the mark that proves the overlay
     // ran at all: the bare registry row carries no `recommended`.
     expect(flagship?.recommended).toBe(true);
-    expect(flagship?.tokenUsage).toBe(curated.tokenUsage);
     expect(flagship?.cost).toEqual(curated.cost);
     // The declared grades must survive the overlay. The projected set also
     // carries derived defaults (agentic), so match rather than pin the whole

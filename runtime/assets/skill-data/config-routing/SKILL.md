@@ -210,15 +210,14 @@ specialisation tags `coding` / `vision` / `chat` / `passthrough`.
 Routing a model at a role it is `limited`/`unsupported` for emits a
 `route.capability_warning`. Also surfaced: `recommended` (the provider's
 default pick -- what the implicit default leads with, and a tie-break between
-equals; it is not a quality grade), the power, cost and speed grades (next
-section) and `tokenUsage` (`low`/`average`/`high`, relative cost WITHIN that
-provider; older than the grades, and being retired: prefer the cost grade).
+equals; it is not a quality grade) and the power, cost and speed grades (next
+section).
 
 ### Driver quality floor
 
 A **driver** is any model that can own an autonomous control loop: the default or per-agent chain, a coordinator, a job or flow, or a coding/reasoning worker. Every entry in such a chain is a potential driver because a fallback can take over. Only use live catalogue rows that are connected (or subscription-served), graded `agentic: "native"`, and eligible for automatic routing (`automaticRouting.status: "eligible"`). For coding or reasoning work, also prefer the matching role at `native`; when no specialist qualifies, use a native-agentic generalist rather than a weaker specialist. Coordinators and reasoning-heavy work are never economy lanes: give them the strongest suitable qualifying driver, regardless of a request for low token usage.
 
-This is a hard quality floor, including when the operator asks to minimise tokens. `tokenUsage: "low"` describes relative usage per call within one provider; it does not establish model quality or predict the total cost of a task. Weaker drivers miss constraints, make poorer plans and tool calls, repeat work, and need correction. They can therefore consume more tokens and time than a capable driver. Optimise token use only among models that clear this floor, or by narrowing the work and routing bounded tool-less utilities separately. Never trade driver quality for a low usage label.
+This is a hard quality floor, including when the operator asks to minimise tokens. A low cost grade describes the price per token; it does not establish model quality or predict the total cost of a task. Weaker drivers miss constraints, make poorer plans and tool calls, repeat work, and need correction. They can therefore consume more tokens and time than a capable driver. Optimise token use only among models that clear this floor, or by narrowing the work and routing bounded tool-less utilities separately. Never trade driver quality for a low cost grade.
 
 `recommended` is not part of this floor. It marks the provider's default pick, the row the implicit default leads with, and it breaks a tie between models that already qualify; a provider carries exactly one, and a newer flagship is often eligible before the flag moves to it. An operator-approved model that is connected, eligible, and `agentic: "native"` may drive autonomous work when it is not `recommended`. Where two qualifying models are otherwise equal, lead with the `recommended` one, and say why when you propose the other.
 
@@ -439,7 +438,7 @@ narrow actions preserve everything you didn't touch.
 
 The `models` tool marks every row `subscription: true|false`. A subscription row uses the operator's subsidised plan quota (ChatGPT, Claude, Kimi, X Premium, or Ollama Cloud) rather than adding a per-token API bill. It is still finite paid capacity with rate limits and fair-use ceilings. A non-subscription row uses an API credential and costs real money per token, including Anthropic or xAI when connected by API key rather than OAuth.
 
-The cost grade (`C` in the `models` list) is the list price on one scale across providers, each point about double the one below. It is not what this instance pays for a plan-billed row, which costs nothing per token but spends plan quota: among plan rows, a lower cost grade usually spends the quota more slowly. On an API provider even a low cost grade is still per-token spend. `tokenUsage` is an older, relative tier within one provider and is being retired. Use live pricing material when the operator needs a monetary comparison.
+The cost grade (`C` in the `models` list) is the list price on one scale across providers, each point about double the one below. It is not what this instance pays for a plan-billed row, which costs nothing per token but spends plan quota: among plan rows, a lower cost grade usually spends the quota more slowly. On an API provider even a low cost grade is still per-token spend. Use live pricing material when the operator needs a monetary comparison.
 
 Subscription does NOT mean free, unlimited, or self-hosted. In particular
 `cloud-ollama` is Ollama's HOSTED cloud service on a PAID monthly plan --

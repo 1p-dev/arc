@@ -143,7 +143,7 @@ describe("ProvidersSection credential changes", () => {
             // they assert. The mock has to mirror the payload the contract
             // now produces.
             models: [
-              { id: "gpt-test", provider: "openai-codex", tokenUsage: "low", testModel: true },
+              { id: "gpt-test", provider: "openai-codex", testModel: true },
             ],
           },
         };

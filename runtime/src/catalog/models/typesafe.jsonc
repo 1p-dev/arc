@@ -52,7 +52,6 @@
         "default": "off",
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "low",
       "tagline": "Typed judgments with probabilities, in private preview",
       "description": "Jev 1.13 from TypeSafe answers narrow typed questions about a piece of text -- pick one option, rate against a rubric, or yes/no -- and returns probabilities in a fraction of a second. A judgment specialist: it writes no text, calls no tools, and cannot chat or drive agent loops. TypeSafe is in private preview, so a key needs an invitation.",
     },

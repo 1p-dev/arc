@@ -22,8 +22,8 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 149,
-  "news": null,
+  "revision": 150,
+  "news": "## Quicker small jobs on Ollama, and cost grades\n\n- **Small jobs on Ollama run at their pick's thinking setting.** Search ranking, titles and summaries on Ollama used to think at the model's full default, which made them slow and could leave the answer empty. They now run with thinking off or low, as their pick says.\n- **Ollama Cloud's thinking settings.** DeepSeek V4.1 Flash and V4 Pro gain a low thinking setting, and GLM 5.3 and GLM 5.3 Flash no longer offer thinking off, which Ollama Cloud does not support for them. Quick jobs on Ollama Cloud now go to MiniMax M3 first, and low-cost ones to Gemma 4 31B.\n- **Cost grades replace the usage labels.** Models no longer carry a Low, Average or High usage label, and the model picker's usage filters are gone. A model's details show its cost grade instead, from 0 to 10: 0 costs nothing per token, and a higher grade costs more.",
   // The news items published so far, newest first, at most 20, so an instance that jumps several revisions in one
   // update still shows every item it skipped. A revision that clears news moves the published item here, unchanged;
   // the publish gate refuses one that drops or edits a published item.

@@ -11,8 +11,8 @@
 // BILLING (the R3 ruling, 2026-09-24: a subscription is a plan, and a plan is its own surface at cost 0). Go is paid
 // monthly; each model has a monthly dollar limit, spent at the listed per-token price, with 20% of it available per
 // 5 hours and 50% per week. Past the limits Go refuses requests unless the account turns on "Use balance",
-// which draws on the Zen balance. So every row costs 0, and `tokenUsage` ranks how fast a model uses the plan (its
-// monthly limit and OpenCode's estimated requests per month).
+// which draws on the Zen balance. So every row costs 0. How fast each model uses the plan (its monthly limit and
+// OpenCode's estimated requests per month) differs by model; the catalogue does not record it.
 //
 // WIRE: Chat Completions and Responses sit under https://opencode.ai/zen/go/v1; the Messages API is
 // https://opencode.ai/zen/go/v1/messages, so the Messages rows dispatch at https://opencode.ai/zen/go (KNOWN_PROVIDERS
@@ -84,7 +84,6 @@
       },
       // Kimi K2.7 Code's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-06-12",
-      "tokenUsage": "average",
       "tagline": "Moonshot's coding agent on the Go plan",
       "description": "Kimi K2.7 Code on OpenCode Go: Moonshot's coding-dedicated open model with a 256K-token context and vision, tuned for end-to-end software engineering. Covered by the Go subscription, with a $60 monthly limit (about 6,750 requests a month by OpenCode's estimate).",
     },
@@ -112,7 +111,6 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship on the Go plan",
       "description": "Kimi K3 on OpenCode Go: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. Covered by the Go subscription, with a $15 monthly limit (about 490 requests a month).",
     },
@@ -140,7 +138,6 @@
       },
       // GLM-5.3's public release, as zai.jsonc records it.
       "releasedAt": "2026-08-26",
-      "tokenUsage": "high",
       "tagline": "Z.ai's GLM-5.3 flagship on the Go plan",
       "description": "GLM-5.3 on OpenCode Go: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. Covered by the Go subscription, with a $15 monthly limit (about 1,080 requests a month).",
     },
@@ -167,7 +164,6 @@
       },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 on the Go plan",
       "description": "GLM-5.3 Flash on OpenCode Go: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. Covered by the Go subscription, with a $60 monthly limit (about 31,580 requests a month).",
     },
@@ -197,7 +193,6 @@
       },
       // MiMo V2.6 Pro's public release, as xiaomi.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Xiaomi's 1M-context flagship on the Go plan",
       "description": "MiMo V2.6 Pro on OpenCode Go: Xiaomi's flagship reasoning model with a 1M-token context and image input, built for long-horizon coding and agent work. Covered by the Go subscription, with a $15 monthly limit (about 16,300 requests a month).",
     },
@@ -226,7 +221,6 @@
       },
       // MiMo V2.6 Flash's public release, as xiaomi.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "Xiaomi's low-cost reasoner on the Go plan",
       "description": "MiMo V2.6 Flash on OpenCode Go: Xiaomi's low-cost reasoning model with a 1M-token context and image input. Covered by the Go subscription, with a $60 monthly limit (about 150,400 requests a month).",
     },
@@ -256,7 +250,6 @@
       },
       // Qwen3.8 Max's public release, as modelstudio-api.jsonc records it.
       "releasedAt": "2026-08-02",
-      "tokenUsage": "high",
       "tagline": "Alibaba's Qwen3.8 flagship on the Go plan",
       "description": "Qwen3.8 Max on OpenCode Go: Alibaba's MoE flagship with a 1M-token context and image input, built for coding and long agent tasks. Covered by the Go subscription, with a $15 monthly limit (about 810 requests a month).",
     },
@@ -286,7 +279,6 @@
       },
       // Qwen3.8 Flash's public release, as modelstudio-api.jsonc records it.
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Alibaba's cost-efficient Qwen3.8 on the Go plan",
       "description": "Qwen3.8 Flash on OpenCode Go: the cost-efficient tier of the Qwen3.8 line, with a 1M-token context and image input. Covered by the Go subscription, with a $30 monthly limit (about 27,000 requests a month).",
     },
@@ -313,7 +305,6 @@
       },
       // GPT-6 Luna's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6 on the Go plan",
       "description": "GPT-6 Luna on OpenCode Go: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision. Covered by the Go subscription, with a $15 monthly limit (about 21,130 requests a month).",
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)

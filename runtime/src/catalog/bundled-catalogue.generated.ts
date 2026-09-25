@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 149,
-  "news": null,
+  "revision": 150,
+  "news": "## Quicker small jobs on Ollama, and cost grades\\n\\n- **Small jobs on Ollama run at their pick's thinking setting.** Search ranking, titles and summaries on Ollama used to think at the model's full default, which made them slow and could leave the answer empty. They now run with thinking off or low, as their pick says.\\n- **Ollama Cloud's thinking settings.** DeepSeek V4.1 Flash and V4 Pro gain a low thinking setting, and GLM 5.3 and GLM 5.3 Flash no longer offer thinking off, which Ollama Cloud does not support for them. Quick jobs on Ollama Cloud now go to MiniMax M3 first, and low-cost ones to Gemma 4 31B.\\n- **Cost grades replace the usage labels.** Models no longer carry a Low, Average or High usage label, and the model picker's usage filters are gone. A model's details show its cost grade instead, from 0 to 10: 0 costs nothing per token, and a higher grade costs more.",
   "newsHistory": [
     {
       "revision": 148,
@@ -54,163 +54,163 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "e742f7ae715fdd33042dc8b9c6f86e9667cc5fd03322e078e7d1df5978ffe65b",
-      "url": "anthropic.e742f7ae715fdd33.json"
+      "sha256": "4044ff84f0b297b7aaa1618fd0b55da171ddf111a7dd64f3b9fca6d8a4c0024d",
+      "url": "anthropic.4044ff84f0b297b7.json"
     },
     {
       "id": "openai",
-      "sha256": "5a93eb6bb4fb6b104b3baffc824cf3dd4f8222dbd9e0b66cfdcaf2515b0f8f48",
-      "url": "openai.5a93eb6bb4fb6b10.json"
+      "sha256": "56a419d9b0e14e33f1699f61a2d417548a76239ea5e11ffb2b1e021753ed6d7f",
+      "url": "openai.56a419d9b0e14e33.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "5a0622d91b1a396d5d4c36b1cc57517f4534fd97a1cf0fa2ef81989874bdf758",
-      "url": "openai-codex.5a0622d91b1a396d.json"
+      "sha256": "e2f8b693092b3cfea44c0516be7cc2d28e7d3bbf3586a89b6a1a602a883ad3ba",
+      "url": "openai-codex.e2f8b693092b3cfe.json"
     },
     {
       "id": "xai",
-      "sha256": "9a8684aed2f5e20d719e4aabb93b46d7ab7f58fc05b6e7a4ba79851f336fecf5",
-      "url": "xai.9a8684aed2f5e20d.json"
+      "sha256": "e5ad967b90ebcbfb15fd725ae2a0f622820c82b2b70b2e48cfa7920a59994f01",
+      "url": "xai.e5ad967b90ebcbfb.json"
     },
     {
       "id": "google",
-      "sha256": "8104987825af271f34dc7e6581076d29fd09a1bc2b1e47b118aabb7f7a2ff2fd",
-      "url": "google.8104987825af271f.json"
+      "sha256": "e01208469f891cacfbf9dd626cf52c6c049e384ab71cc3e2e80068f206630eb6",
+      "url": "google.e01208469f891cac.json"
     },
     {
       "id": "cloud-ollama",
-      "sha256": "d0b5f53d9e3b48166fd1c653fd9ad0863a30d262d46a58b9a8a9364b09b43633",
-      "url": "cloud-ollama.d0b5f53d9e3b4816.json"
+      "sha256": "83f489025bfd8ed089f4933a6ce8f06b29c454c36cb7dc2946bbcbf1153e7a62",
+      "url": "cloud-ollama.83f489025bfd8ed0.json"
     },
     {
       "id": "zai",
-      "sha256": "71dde499f18e26063c9c9ad0f90c827a4d00f2f9ff0de7599608e2b490502898",
-      "url": "zai.71dde499f18e2606.json"
+      "sha256": "5c8e5c348724679552819bf6c992b3ebb1e5643dd1880dc8df104108564954bd",
+      "url": "zai.5c8e5c3487246795.json"
     },
     {
       "id": "moonshot",
-      "sha256": "d6c39d763d812d6619a177444743c51244d9e3a0207c3aeb0f40f4cd218f465a",
-      "url": "moonshot.d6c39d763d812d66.json"
+      "sha256": "64b5bf9a66b622ef36c7f4b9d858c04ca5b3845f65aa8f7a595bea1fe523a9e3",
+      "url": "moonshot.64b5bf9a66b622ef.json"
     },
     {
       "id": "kimi",
-      "sha256": "a03d334ae410a183d77b858fe77e71d96ae51f29a15fe4999490deb3f5277635",
-      "url": "kimi.a03d334ae410a183.json"
+      "sha256": "4fd4972c93a96cd9ed5724fb42d60dd6fccb36411c7d4563d099a84fd4cdf902",
+      "url": "kimi.4fd4972c93a96cd9.json"
     },
     {
       "id": "fal",
-      "sha256": "952907c52f5b048f2c4d2293bbaa3bf84d6d1472dc0eb317538aecfc0b462685",
-      "url": "fal.952907c52f5b048f.json"
+      "sha256": "49e5920b517e92e9649ce6608e8effb3e14d483eebbf651191688dc5b50815a8",
+      "url": "fal.49e5920b517e92e9.json"
     },
     {
       "id": "typesafe",
-      "sha256": "cf4ff632086f2cfd9d916a3a88736c01e812e9f93186f85b29dac434d52812b4",
-      "url": "typesafe.cf4ff632086f2cfd.json"
+      "sha256": "5dbbdd3629e80a7e3bc7886575f1ae9c919c51bf24990fe010f5b90d2cf632c6",
+      "url": "typesafe.5dbbdd3629e80a7e.json"
     },
     {
       "id": "venice",
-      "sha256": "0dcdd81dc2aa40d9f302fcfd9dafa7c4fb0c7b8e95f5578240fd27398d528763",
-      "url": "venice.0dcdd81dc2aa40d9.json"
+      "sha256": "ecf34baee4ffe3cb3c4909302f7eabbcd2c33827d6fef080600d95fd85fd6fcb",
+      "url": "venice.ecf34baee4ffe3cb.json"
     },
     {
       "id": "xiaomi",
-      "sha256": "5345da5e942b42c96492ed3b014a0f5a3d20ba17f1bde1f5fd1f5d11b7f37d8e",
-      "url": "xiaomi.5345da5e942b42c9.json"
+      "sha256": "053096ee8935fa9081b9d434b0b1683e71d96ffc552ef18b5c5aef535286fa91",
+      "url": "xiaomi.053096ee8935fa90.json"
     },
     {
       "id": "xiaomi-token-plan",
-      "sha256": "cf76668c5b9140466940b2a13e559d23620a2aa1a22a74acaa220df4aee39c08",
-      "url": "xiaomi-token-plan.cf76668c5b914046.json"
+      "sha256": "1e61a234c28e56b3843593c565d584a9623580bb23e20423646d33e9fe47a894",
+      "url": "xiaomi-token-plan.1e61a234c28e56b3.json"
     },
     {
       "id": "together",
-      "sha256": "e890f397f669284ba76712ec528d9a5aea6567ccebfb8d78feddf55a763077c1",
-      "url": "together.e890f397f669284b.json"
+      "sha256": "d22a9e05c0ac98699e9298061c7e54bb48fe5dc5f864fa2deb90593574eab237",
+      "url": "together.d22a9e05c0ac9869.json"
     },
     {
       "id": "chutes",
-      "sha256": "6c135147b8978e766ee639e80098ca672c86754d600b843ab9a796e94edba8ff",
-      "url": "chutes.6c135147b8978e76.json"
+      "sha256": "9caa434b43b205aa8f91ac98268352707ff458c564baa81ee9a6189bc0be36c1",
+      "url": "chutes.9caa434b43b205aa.json"
     },
     {
       "id": "mistral",
-      "sha256": "f4a73f1ddc44c26c326f684e6c9741eab5f2cdfe711b81f2c2ac3ec630728914",
-      "url": "mistral.f4a73f1ddc44c26c.json"
+      "sha256": "e53c82afaf61bd01d7b12a7a12292ec00ee969dfe5b349d1cb4176d96d1f92cd",
+      "url": "mistral.e53c82afaf61bd01.json"
     },
     {
       "id": "deepseek",
-      "sha256": "b27d3a1fef4fb7c2a2e44c64d2c1b5da46ea190f3e9cdffc71a2bf74fd08247f",
-      "url": "deepseek.b27d3a1fef4fb7c2.json"
+      "sha256": "cdc21b1720d3d2eefaef112b2dfbf622cfdf10db4fab8b8950c9344b622b3397",
+      "url": "deepseek.cdc21b1720d3d2ee.json"
     },
     {
       "id": "modelstudio",
-      "sha256": "66844d3a2b4593ca2d441fcacbcb49b3b8653d7a0795144f0273ef5e12400848",
-      "url": "modelstudio.66844d3a2b4593ca.json"
+      "sha256": "06756bd1509b014d66a6ba821829888364942f380d806ccc27ca33b82c23557d",
+      "url": "modelstudio.06756bd1509b014d.json"
     },
     {
       "id": "modelstudio-api",
-      "sha256": "88e6a544b46e9a520b83809d91d6cee51ac195191ae02198c70d8ee4ae02896c",
-      "url": "modelstudio-api.88e6a544b46e9a52.json"
+      "sha256": "774a2a9d51dbea49a4c28d76e4ff78c3d3d65664991cc20b1957525b74d47ad9",
+      "url": "modelstudio-api.774a2a9d51dbea49.json"
     },
     {
       "id": "nvidia",
-      "sha256": "47064b65c69345c2dc907a5c3f3d39f867fc4f0ceaa5dd1e40e2f74338377089",
-      "url": "nvidia.47064b65c69345c2.json"
+      "sha256": "b33e2104c579da80f6bf39f03290a134662631ac8a1a9278ee3486dc9256759b",
+      "url": "nvidia.b33e2104c579da80.json"
     },
     {
       "id": "openrouter",
-      "sha256": "db1a50429ea0c021890b766df67fbd3ba8a914a0b62984f9864bdce2b047b76f",
-      "url": "openrouter.db1a50429ea0c021.json"
+      "sha256": "efaf894174f09287945f16157578a87338413bc1d12095bba1ac0d6d6737185f",
+      "url": "openrouter.efaf894174f09287.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "c8bf62e0dca5350c6c10d1dee1943bbf64e4876140fe2e871ef61a34e9975bdf",
-      "url": "anthropic-vertex.c8bf62e0dca5350c.json"
+      "sha256": "99618f38621d60450a277c0ec1637c7a4190814e2a980d478c6c52d99d23f5e8",
+      "url": "anthropic-vertex.99618f38621d6045.json"
     },
     {
       "id": "volcengine-plan",
-      "sha256": "7da8d4569637f4ff929e0d688371b4c4805625dd8fe50ef05b00ad609ea862fe",
-      "url": "volcengine-plan.7da8d4569637f4ff.json"
+      "sha256": "921f090587c6c5105d542f3cdd4f760568021e3e441031025e4dcf755ec8228b",
+      "url": "volcengine-plan.921f090587c6c510.json"
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "65b5432e196a638ccebf863780bd58c80c6ce5417ae041f7a869c4c8cabd947c",
-      "url": "vercel-ai-gateway.65b5432e196a638c.json"
+      "sha256": "1344f3363f78e9745e6370b9f593a00e1d00c7f3c76e8ccd52a95a71cee07369",
+      "url": "vercel-ai-gateway.1344f3363f78e974.json"
     },
     {
       "id": "minimax",
-      "sha256": "bd1e0ba331d4ee645740f7219268a1ed21ca7870e46ac9b5ae5ccdc1401b6339",
-      "url": "minimax.bd1e0ba331d4ee64.json"
+      "sha256": "af64884c9210b3f8f39e3f28470c8f958ecf67e2c438f85316e8da2e1ffe1109",
+      "url": "minimax.af64884c9210b3f8.json"
     },
     {
       "id": "minimax-portal",
-      "sha256": "e0a156ca7377caa5acfa692b02679b0f7f079b042e1f0678bd3b81a993f552b2",
-      "url": "minimax-portal.e0a156ca7377caa5.json"
+      "sha256": "919081d128d2f707bdc99eb0ab72d052a9b33f11af14aa7aeaddd0fbbbb68d66",
+      "url": "minimax-portal.919081d128d2f707.json"
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "728f55e4b319a19c530b2cc0b97a53f3bfeb18187db2bfb01a63713c1f86e810",
-      "url": "qianfan-token-plan.728f55e4b319a19c.json"
+      "sha256": "30fb55bc199212f5dde6fc62a1d439ec15e1982a955c6b67b33763aa7dce7aca",
+      "url": "qianfan-token-plan.30fb55bc199212f5.json"
     },
     {
       "id": "opencode",
-      "sha256": "aba0ff71b22007622829caad0b6729d2940989fb997e860ec8e9a660880aee9d",
-      "url": "opencode.aba0ff71b2200762.json"
+      "sha256": "12f7e782f6a37173b797986a6ae303537a1c912903d9c290202cfe20885402fd",
+      "url": "opencode.12f7e782f6a37173.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "154dd51bdf84ec7ec268c6600369af05dfacae57d655ffd8f2044abd8fa4b586",
-      "url": "opencode-go.154dd51bdf84ec7e.json"
+      "sha256": "235a7dd7f4091dcb3c0ef111d31a9e6562f580f2e62f6673d8437f6a8cd24f6e",
+      "url": "opencode-go.235a7dd7f4091dcb.json"
     },
     {
       "id": "huggingface",
-      "sha256": "28fcb8a8e2ddebde6eae957c4a3cccbe180fe48f6eb3ee5f44ae180bb71c9f08",
-      "url": "huggingface.28fcb8a8e2ddebde.json"
+      "sha256": "e7ea55ed8958805e44024ec53b77c51f5636002e8cb02dd0d8b5a3668d9aea17",
+      "url": "huggingface.e7ea55ed8958805e.json"
     },
     {
       "id": "github-copilot",
-      "sha256": "f9894d4a7b7fa601e58489de02e0954652f461e153bcac05fc1b38b7e9382b2e",
-      "url": "github-copilot.f9894d4a7b7fa601.json"
+      "sha256": "2fbd815470db3b9a0aa6ba5d6185737b1597e3ef08c9313540aad98ee4ae3551",
+      "url": "github-copilot.2fbd815470db3b9a.json"
     },
     {
       "id": "elevenlabs",
@@ -234,8 +234,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "83e344cb97863f77a053ed03fd033542201c6cc6c3e88d38a5e579e48921c256",
-      "url": "synthetic.83e344cb97863f77.json"
+      "sha256": "0b7d4f542b53b0a7d413f9a0e7da5c127db29fac8ff154275510602cb6ad9329",
+      "url": "synthetic.0b7d4f542b53b0a7.json"
     }
   ]
 }
@@ -328,7 +328,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "systemRoleMessages": true,
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
       "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
@@ -390,7 +389,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "systemRoleMessages": true,
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
-      "tokenUsage": "high",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
       "description": "Claude Fable 5.1 (1 Sep 2026): Anthropic's most capable model, the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it.",
       "docs": "https://platform.claude.com/docs/en/models/fable-5-1/overview",
@@ -458,7 +456,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
       "description": "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
       "docs": "https://platform.claude.com/docs/en/models/sonnet-5/overview",
@@ -519,7 +516,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2025-10-15",
-      "tokenUsage": "low",
       "tagline": "Fastest, cheapest Claude; near-frontier quality",
       "description": "Haiku 4.5 (15 Oct 2025): around 4-5x faster than Sonnet 4.5 at a fraction of the cost, while reaching about 90% of Sonnet 4.5's agentic-coding quality. 200k-token context, priced $1/$5. Ideal for high-volume, latency-sensitive work.",
       "docs": "https://platform.claude.com/docs/en/models/haiku-4-5/overview",
@@ -603,7 +599,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-02-17",
-      "tokenUsage": "average",
       "tagline": "Flagship-class quality at mid-tier cost",
       "description": "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context, priced from $3/$15. Often preferred over the previous Opus."
     }
@@ -674,7 +669,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true
       },
       "releasedAt": "2026-09-03",
-      "tokenUsage": "high",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price",
       "description": "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is five times GPT-6 Sol, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-astra",
@@ -733,7 +727,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Workhorse GPT-6 for coding and everyday work",
       "description": "GPT-6 Sol (22 Sep 2026): built for complex coding and agentic workflows, bringing much of GPT-6 Astra's strengths into a faster, cheaper model. OpenAI reports about half as many mistakes as GPT-5.6 Sol, with stronger factual reliability and clearer communication. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $2/$10 per 1M tokens.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-sol",
@@ -794,7 +787,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient model for high-volume work",
       "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
@@ -823,7 +815,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-04-21",
-      "tokenUsage": "average",
       "tagline": "OpenAI image generation",
       "description": "gpt-image-2: OpenAI's current image generation model, billed per token on the API ($5 text in, $8 image in, $30 out per 1M). An image-generation specialist -- it does not chat or drive agent loops.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-image-2"
@@ -879,7 +870,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "off",
         "default": "medium"
       },
-      "tokenUsage": "average",
       "tagline": "Earlier GPT-5 series model; tone-focused update",
       "description": "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed."
     }
@@ -1196,7 +1186,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true
       },
       "releasedAt": "2026-09-03",
-      "tokenUsage": "high",
       "tagline": "GPT-6 frontier tier on the ChatGPT subscription",
       "description": "GPT-6 Astra (3 Sep 2026) on the ChatGPT subscription surface: OpenAI's first GPT-6 model, a generational step above the GPT-5.6 tiers for the hardest reasoning, coding and agentic work. Plan-gated: confirmed for Pro, Business and Enterprise plans, and OpenAI's own pages disagree on Plus. The rollout is phased over days, so an eligible account may not see it immediately. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-astra",
@@ -1252,7 +1241,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Workhorse GPT-6 for coding and everyday work",
       "description": "GPT-6 Sol (22 Sep 2026) on the ChatGPT subscription surface: built for complex coding and agentic workflows, with stronger factual reliability and clearer communication than GPT-5.6 Sol. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, rolling out, and Enterprise administrators must enable it. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-sol",
@@ -1307,7 +1295,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "Most efficient GPT-6 for focused, high-volume work",
       "description": "GPT-6 Luna (22 Sep 2026) on the ChatGPT subscription surface: OpenAI's most efficient model for focused, high-volume tasks, including summarisation, extraction and focused coding. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, and in the desktop app for Free and Go. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
@@ -1336,7 +1323,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-04-21",
-      "tokenUsage": "average",
       "tagline": "ChatGPT-subscription image generation",
       "description": "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-image-2"
@@ -1430,7 +1416,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-21",
-      "tokenUsage": "average",
       "tagline": "xAI's frontier Grok for coding, agentic and knowledge work",
       "description": "Grok 4.7 (21 Sep 2026): xAI's most capable model for coding, agentic tasks and knowledge work, on a new, larger base model with a longer reinforcement-learning run. It works longer on difficult tasks and checks its own work more carefully, at Grok 4.6's price and speed: $2/$6 per 1M in/out ($0.50 cached input), doubling above a 200k long-context band. 500k-token context, text-plus-image input.",
       "docs": "https://docs.x.ai/developers/models/grok-4.7",
@@ -1473,7 +1458,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Reasoning variant; use the separate non-reasoning model to disable thinking."
       },
       "releasedAt": "2026-04-07",
-      "tokenUsage": "average",
       "tagline": "Fast, low-hallucination agentic model with fixed reasoning",
       "description": "Grok 4.20 Reasoning (7 Apr 2026): the reasoning variant of xAI's fast, prompt-adherent 1M-context model, with text-plus-image input, structured outputs and agentic function calling. This exact dated id is served to the configured EU account.",
       "docs": "https://docs.x.ai/developers/models/grok-4.20-0309-reasoning"
@@ -1515,7 +1499,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-04-07",
-      "tokenUsage": "low",
       "tagline": "Fast 1M-context Grok 4.20 without reasoning latency",
       "description": "Grok 4.20 Non-Reasoning (7 Apr 2026): the low-latency variant of xAI's prompt-adherent 1M-context model, with text-plus-image input, structured outputs and function calling but no reasoning pass.",
       "docs": "https://docs.x.ai/developers/models/grok-4.20-0309-non-reasoning"
@@ -1558,7 +1541,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always-on reasoning — not adjustable."
       },
       "releasedAt": "2026-05-29",
-      "tokenUsage": "average",
       "tagline": "xAI's coding model behind the Grok Build agent",
       "description": "grok-build-0.1 (29 May 2026): the public-beta API coding model powering xAI's Grok Build terminal agent. 256k-token context, text-plus-image input, 70.8% on SWE-Bench Verified. Tuned for software engineering and complex build tasks.",
       "docs": "https://docs.x.ai/developers/models/grok-build-0.1"
@@ -1585,7 +1567,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "off",
         "default": "off"
       },
-      "tokenUsage": "average",
       "tagline": "xAI's recommended image generation model",
       "description": "grok-imagine-image-2.0: xAI's current Grok Imagine image model and the one xAI recommends, billed $0.04 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
       "docs": "https://docs.x.ai/developers/models/grok-imagine-image-2.0"
@@ -1612,7 +1593,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "off",
         "default": "off"
       },
-      "tokenUsage": "high",
       "tagline": "Highest-quality Grok Imagine output",
       "description": "grok-imagine-image-quality: the highest-quality Grok Imagine tier, billed $0.05 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
       "docs": "https://docs.x.ai/developers/models/grok-imagine-image-quality",
@@ -1640,7 +1620,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "off",
         "default": "off"
       },
-      "tokenUsage": "low",
       "tagline": "Cheapest Grok Imagine tier",
       "description": "grok-imagine-image: the base Grok Imagine image model, billed $0.02 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
       "docs": "https://docs.x.ai/developers/models/grok-imagine-image"
@@ -2223,7 +2202,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-02",
-      "tokenUsage": "average",
       "tagline": "Google's newest Flash generation, tuned for long-horizon agents",
       "description": "Gemini 3.8 Flash (GA 2 Sep 2026): Google's newest Flash generation, tuned for long-horizon coding and autonomous agents. 1M-token context, 64K output, thinking, function calling and text, image, audio, video and PDF input. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026). Computer Use (preview). Thinking runs low, medium or high; there is no minimal tier.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash"
@@ -2271,7 +2249,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking cannot be disabled; high is dynamic."
       },
       "releasedAt": "2026-02-19",
-      "tokenUsage": "average",
       "tagline": "Google's most advanced reasoning model, natively multimodal",
       "description": "Gemini 3.1 Pro (preview, 19 Feb 2026): Google's most capable model for complex tasks, with a 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview"
@@ -2321,7 +2298,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Minimal is near-off, not guaranteed silent."
       },
       "releasedAt": "2026-07-21",
-      "tokenUsage": "low",
       "tagline": "Low-latency, low-cost Gemini for high-throughput subagent work",
       "description": "Gemini 3.5 Flash-Lite (GA 21 Jul 2026): Google's fast, cost-efficient model for high-volume automation, document extraction, structured output and autonomous subagent tasks. It has a 1M-token context, 64K output, thinking, function calling and Computer Use, at $0.30/$2.50 per 1M input/output tokens.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite"
@@ -2367,7 +2343,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking cannot be disabled; high is dynamic."
       },
       "releasedAt": "2026-02-19",
-      "tokenUsage": "average",
       "tagline": "Gemini 3.1 Pro tuned for custom tool use",
       "description": "Gemini 3.1 Pro Preview (custom tools): the 19 Feb 2026 Gemini 3.1 Pro configured for custom tool / function calling, over the same 1M-token multimodal reasoning core.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview"
@@ -2422,7 +2397,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true
       },
       "releasedAt": "2025-12-17",
-      "tokenUsage": "low",
       "tagline": "Fast Gemini 3 with near-Pro performance",
       "description": "Gemini 3 Flash (17 Dec 2025): the fast tier of the Gemini 3 generation, delivering close to Pro-level quality at much lower latency and cost. Became the default model in the Gemini app, replacing 2.5 Flash.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3-flash-preview"
@@ -2470,7 +2444,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-05-07",
-      "tokenUsage": "low",
       "tagline": "Gemini's most cost-effective, low-latency tier",
       "description": "Gemini 3.1 Flash-Lite (GA 7 May 2026; replaces the shut-down preview id): the most cost-effective model in the Gemini 3.1 line, tuned for high-volume, latency-sensitive work while keeping Gemini 3 multimodal capabilities.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite"
@@ -2506,7 +2479,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium"
       },
       "releasedAt": "2026-05-20",
-      "tokenUsage": "low",
       "tagline": "Real-time translation across 70+ languages",
       "description": "Gemini 3.5 Live Translate (preview): Google's dedicated real-time speech/text translation model covering 70+ languages. A translation specialist -- not a general chat or agent model.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.5-live-translate-preview"
@@ -2542,7 +2514,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium"
       },
       "releasedAt": "2026-05-28",
-      "tokenUsage": "low",
       "tagline": "Fast, high-volume image generation and editing",
       "description": "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2 (GA 28 May 2026): high-quality image generation and conversational editing optimized for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image"
@@ -2585,7 +2556,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium"
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "low",
       "tagline": "Ultra-low-latency image generation for interactive use",
       "description": "Gemini 3.1 Flash-Lite Image, a.k.a. Nano Banana 2 Lite (GA 30 Jun 2026): Google's ultra-low-latency, cost-efficient image generation and editing specialist for high-volume interactive work. It does not chat or drive agent loops.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite-image"
@@ -2620,7 +2590,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium"
       },
       "releasedAt": "2026-05-28",
-      "tokenUsage": "average",
       "tagline": "Professional-grade image creation and precise editing",
       "description": "Gemini 3 Pro Image, a.k.a. Nano Banana Pro (GA 28 May 2026): professional-grade image creation and editing for complex design, high-fidelity mock-ups and accurate visual text. It does not chat or drive agent loops.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3-pro-image"
@@ -2768,7 +2737,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-08-13",
-      "tokenUsage": "high",
       "tagline": "Frontier open MoE: top coding, reasoning and agents",
       "description": "DeepSeek-V4-Pro (GA 13 Aug 2026, build 0813; in preview since 24 Apr): a 1.6T-parameter Mixture-of-Experts model (49B active) with a 1M-token context and three reasoning modes; the GA release sharpens agentic tool use, code execution and multi-step workflows. Frontier open-weight coding -- 93.5% LiveCodeBench, 3206 Codeforces, 80.6% SWE-bench Verified.",
       "docs": "https://ollama.com/library/deepseek-v4-pro"
@@ -2811,7 +2779,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "low",
       "tagline": "Multimodal DeepSeek Flash with 1M context",
       "description": "DeepSeek-V4.1-Flash (10 Sep 2026): the next Flash generation, a 552B-parameter sparse MoE on DeepSeek's Causal Encoder-Decoder architecture (8B active on input, 16B on output) with native visual understanding, the first DeepSeek Flash to take image input. 1M-token context, thinking and tool use. On DeepSeek's own API it is the \`deepseek-flash\` alias.",
       "docs": "https://ollama.com/library/deepseek-v4.1-flash"
@@ -2854,7 +2821,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true
       },
       "releasedAt": "2026-06-01",
-      "tokenUsage": "average",
       "tagline": "Open frontier coding with 1M-token context",
       "description": "MiniMax M3 (1 Jun 2026): MiniMax's agentic model using a sparse-attention architecture for a 1M-token context (512k guaranteed) with native text+image input. The first open model to combine frontier coding, million-token context and multimodality -- 83.5 on BrowseComp, ahead of Opus 4.7.",
       "docs": "https://ollama.com/library/minimax-m3"
@@ -2899,7 +2865,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks — cannot be disabled."
       },
       "releasedAt": "2026-06-12",
-      "tokenUsage": "average",
       "tagline": "Moonshot's token-efficient 1T coding agent",
       "description": "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-focused 1.04T-parameter open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding -- +21.8% on Kimi Code Bench v2 and +11.0% on Program Bench.",
       "docs": "https://ollama.com/library/kimi-k2.7-code"
@@ -2942,7 +2907,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Boolean thinking only — level strings are rejected."
       },
       "releasedAt": "2026-02-16",
-      "tokenUsage": "high",
       "tagline": "Alibaba's flagship reasoning + vision model",
       "description": "Qwen3.5 397B (16 Feb 2026): Alibaba's flagship open multimodal model -- a 256k-token context with unified vision-language training and strong reasoning, coding and agentic use. Competitive with GPT-5.2 and Opus-class models; 88.6 on MathVision.",
       "docs": "https://ollama.com/library/qwen3.5"
@@ -2983,7 +2947,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2025-12-02",
-      "tokenUsage": "high",
       "tagline": "Mistral's multimodal enterprise flagship",
       "description": "Mistral Large 3 675B (2 Dec 2025): Mistral AI's general-purpose multimodal MoE for production workloads -- a 256k-token context, vision, strong multilingual support and agentic function calling, released under Apache 2.0.",
       "docs": "https://ollama.com/library/mistral-large-3"
@@ -3024,7 +2987,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-06-04",
-      "tokenUsage": "high",
       "tagline": "NVIDIA's 550B open flagship for long-horizon agents",
       "description": "NVIDIA Nemotron 3 Ultra (4 Jun 2026): a fully open 550B-parameter Mixture-of-Experts reasoning model (55B active) built for long-running agentic workflows -- agent orchestration, coding agents and deep research across hundreds of tool calls. NVFP4 4-bit optimisation delivers leading throughput at up to 30% lower cost than other open models, while leading on agent-productivity, instruction-following and long-context accuracy. 1M-token capable; served on Ollama Cloud at a 256k context.",
       "docs": "https://ollama.com/library/nemotron-3-ultra"
@@ -3065,7 +3027,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-03-11",
-      "tokenUsage": "low",
       "tagline": "NVIDIA's efficient agentic MoE",
       "description": "NVIDIA Nemotron 3 Super (11 Mar 2026): a 120B open Mixture-of-Experts model activating just 12B parameters, with a 256k-token context. Tuned for reasoning, tool use and multi-agent workflows at high computational efficiency.",
       "docs": "https://ollama.com/library/nemotron-3-super"
@@ -3108,7 +3069,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-06-03",
-      "tokenUsage": "low",
       "tagline": "Google's open multimodal model, 31B dense",
       "description": "Gemma 4 31B (3 Jun 2026): the largest dense tier of Google's Apache-2.0 Gemma 4 family -- a 256k-token context with configurable thinking and native text+image input (the smaller E2B/E4B tiers add audio). Strong for its size: 85.2% MMLU-Pro, 89.2% AIME 2026, 80.0% LiveCodeBench v6, 2150 Codeforces ELO. A capable generalist and vision model, not a frontier agentic driver.",
       "docs": "https://ollama.com/library/gemma4"
@@ -3151,7 +3111,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "max"
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 reasoning flagship, open weights",
       "description": "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 reasoning flagship for complex software engineering and long-horizon agents; open weights served on Ollama Cloud at a ~1M context with thinking and tools.",
       "docs": "https://ollama.com/library/glm-5.3"
@@ -3193,7 +3152,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "max"
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's first natively multimodal GLM-5, open weights",
       "description": "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE with text+image input, thinking and tools; open weights served on Ollama Cloud at a ~1M context.",
       "docs": "https://ollama.com/library/glm-5.3-flash"
@@ -3269,7 +3227,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort maps to reasoning_effort low/high/max (default max)."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
       "description": "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 flagship, a large-scale reasoning model for complex software engineering and long-horizon agent tasks. 1.31M-token context, 131k output, reasoning always on with low/high/max effort. $1.40/$4.40 per 1M in/out.",
       "docs": "https://docs.z.ai/guides/llm/glm-5.3"
@@ -3315,7 +3272,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort maps to reasoning_effort low/high/max (default max)."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's first natively multimodal GLM-5, at flash price",
       "description": "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE (18B active) with a 1.31M-token context, 131k output, text+image input and open weights. Beats GLM-5.2 on Z.ai's agentic and coding benchmarks (63.4 vs 46.2 DeepSWE v1.1, 48.8 vs 26.2 AutomationBench) at $0.15/$0.50 per 1M in/out ($0.03 cached). Always thinks.",
       "docs": "https://docs.z.ai/guides/vlm/glm-5.3-flash"
@@ -3396,7 +3352,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low/high/max."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 2.8T flagship: 1M context, always thinking",
       "description": "Kimi K3 (16 Jul 2026): Moonshot AI's 2.8T-parameter MoE flagship (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
       "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart"
@@ -3441,7 +3396,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks — cannot be disabled."
       },
       "releasedAt": "2026-06-12",
-      "tokenUsage": "average",
       "tagline": "Moonshot's token-efficient 1T coding agent",
       "description": "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-dedicated 1T-class open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding.",
       "docs": "https://platform.kimi.ai/docs/guide/kimi-k2-7-code-quickstart"
@@ -3482,7 +3436,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks — cannot be disabled."
       },
       "releasedAt": "2026-07-09",
-      "tokenUsage": "high",
       "tagline": "K2.7 Code served ~2x faster at 2x the price",
       "description": "Kimi K2.7 Code HighSpeed (9 Jul 2026): the same K2.7 Code model on a faster serving tier (~180 tok/s, bursts up to 260 tok/s) at double the per-token price. Pick it when wall-clock latency matters more than cost."
     }
@@ -3573,7 +3526,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks — effort is not configurable on this model."
       },
       "releasedAt": "2026-06-12",
-      "tokenUsage": "low",
       "tagline": "Kimi K2.7 Code on the coding subscription — the default",
       "description": "Kimi for Coding: Kimi K2.7 Code served on the Kimi Code subscription — plan-billed coding with a 256k-token context, vision and always-on thinking. The default Kimi Code model, available on every paid membership tier."
     },
@@ -3615,7 +3567,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low/high/max (default high)."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Kimi K3 flagship with the full 1M context",
       "description": "Kimi K3 on the Kimi Code subscription: the 2.8T flagship with the full 1M-token context, vision and configurable thinking (low/high/max, default high). Requires the Allegretto tier or higher; the 1M context draws roughly twice the quota of k3-256k."
     },
@@ -3657,7 +3608,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low/high/max (default high)."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "average",
       "tagline": "Kimi K3 capped at 256k for lighter quota use",
       "description": "Kimi K3 on the Kimi Code subscription capped at a 256k-token context: the same K3 quality within 256k at roughly half the quota of the full 1M row. Requires the Moderato tier or higher."
     },
@@ -3697,7 +3647,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks — effort is not configurable on this model."
       },
       "releasedAt": "2026-07-09",
-      "tokenUsage": "high",
       "tagline": "K2.7 Code on Kimi Code's fast serving tier",
       "description": "Kimi for Coding HighSpeed: the same K2.7 Code model on Kimi Code's fast serving tier at higher quota consumption. Requires the Allegretto tier or higher."
     }
@@ -3747,7 +3696,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2024-08-01",
-      "tokenUsage": "average",
       "tagline": "Open-weight FLUX image generation on fal",
       "description": "FLUX.1 [dev] on fal: a 12B open-weight image model for high-quality text-to-image and single-reference editing. An image-generation specialist -- it does not chat or drive agent loops.",
       "docs": "https://fal.ai/models/fal-ai/flux/dev"
@@ -3804,7 +3752,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "low",
       "tagline": "Typed judgments with probabilities, in private preview",
       "description": "Jev 1.13 from TypeSafe answers narrow typed questions about a piece of text -- pick one option, rate against a rubric, or yes/no -- and returns probabilities in a fraction of a second. A judgment specialist: it writes no text, calls no tools, and cannot chat or drive agent loops. TypeSafe is in private preview, so a key needs an invitation."
     }
@@ -3870,7 +3817,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low or high. Venice's own default is max."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, run privately by Venice",
       "description": "Kimi K3 on Venice: Moonshot AI's open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Private: Venice runs it on its own inference and does not log it. $3.75/$18.75 per 1M tokens, $0.375 cache reads.",
       "docs": "https://venice.ai/models/kimi-k3"
@@ -3914,7 +3860,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Anthropic's flagship Claude, through Venice",
       "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4.80/$24 per 1M tokens, $0.24 cache reads, $6 cache writes.",
       "docs": "https://venice.ai/models/claude-opus-5-5",
@@ -3959,7 +3904,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Near-Opus Claude at Sonnet price, through Venice",
       "description": "Claude Sonnet 5 on Venice: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3/$15 per 1M tokens, $0.30 cache reads, $3.75 cache writes.",
       "docs": "https://venice.ai/models/claude-sonnet-5",
@@ -4003,7 +3947,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Venice",
       "description": "GPT-6 Sol on Venice: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.25 cache reads; requests above 272K input tokens are billed at $5/$18.75.",
       "docs": "https://venice.ai/models/openai-gpt-6-sol",
@@ -4047,7 +3990,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6, through Venice",
       "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375.",
       "docs": "https://venice.ai/models/openai-gpt-6-luna",
@@ -4091,7 +4033,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 at flash price, run privately",
       "description": "GLM 5.3 Flash on Venice: Z.ai's first natively multimodal GLM-5, a reasoning model for coding and sustained agentic work with a 1M-token context and 131K output. Private: Venice runs it on its own inference and does not log it. $0.15/$0.50 per 1M tokens, $0.03 cache reads.",
       "docs": "https://venice.ai/models/z-ai-glm-5-3-flash"
@@ -4132,7 +4073,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low or high."
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "low",
       "tagline": "Multimodal DeepSeek Flash with 1M context, run privately",
       "description": "DeepSeek V4.1 Flash on Venice: a 552B-parameter sparse MoE (8B active on input, 16B on output) with native image input, a 1M-token context and 131K output, strong on reasoning, coding and agentic work. Private: Venice runs it on its own inference and does not log it. $0.375/$1.50 per 1M tokens, $0.0075 cache reads.",
       "docs": "https://venice.ai/models/deepseek-v4-1-flash"
@@ -4175,7 +4115,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low or high."
       },
       "releasedAt": "2026-08-13",
-      "tokenUsage": "average",
       "tagline": "DeepSeek's frontier open coder, run privately",
       "description": "DeepSeek V4 Pro 0813 on Venice: the GA build of DeepSeek's 1.6T-parameter MoE (49B active), built for reasoning, coding and long-horizon agentic work, with a 1M-token context and 32K output. Text only. Private: Venice runs it on its own inference and does not log it. $1.65/$4.95 per 1M tokens, $0.165 cache reads.",
       "docs": "https://venice.ai/models/deepseek-v4-pro-0813"
@@ -4218,7 +4157,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-06-12",
-      "tokenUsage": "average",
       "tagline": "Moonshot's coding agent, run privately by Venice",
       "description": "Kimi K2.7 Code on Venice: Moonshot AI's coding-focused 1T-parameter MoE (32B active), always in thinking mode, for long-horizon software engineering and multi-turn coding, with a 256K context and vision. Private: Venice runs it on its own inference and does not log it. $0.75/$3.50 per 1M tokens, $0.16 cache reads.",
       "docs": "https://venice.ai/models/kimi-k2-7-code"
@@ -4260,7 +4198,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-04-01",
-      "tokenUsage": "low",
       "tagline": "Venice's own uncensored model for open-ended chat",
       "description": "Venice Uncensored 1.2: Venice's own model, a Dolphin fine-tune of Mistral 24B built for creative freedom, role play and unfiltered dialogue. No reasoning; takes tools and images; 128K context, 8K output. Private: Venice runs it on its own inference and does not log it. $0.20/$0.90 per 1M tokens.",
       "docs": "https://venice.ai/models/venice-uncensored-1-2"
@@ -4346,7 +4283,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off; MiMo has no effort levels."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Xiaomi's 1T flagship: 1M context, omni-modal thinking",
       "description": "MiMo V2.6 Pro (22 Sep 2026): Xiaomi's flagship reasoning model, a 1.02T-parameter sparse MoE with 42B active, a 1M-token context and native understanding of text, images, video and audio. Built for long-horizon coding and agent work. Thinking is on by default and can be switched off; temperature and top_p are fixed while it thinks.",
       "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-pro"
@@ -4389,7 +4325,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off; MiMo has no effort levels."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "Xiaomi's low-cost omni-modal reasoner, 1M context",
       "description": "MiMo V2.6 Flash (22 Sep 2026): Xiaomi's low-cost omni-modal reasoning model, a 309B sparse MoE with 15B active and a 1M-token context, tuned for high-frequency calls. Its agent scores sit close to Pro's at about a third of the price.",
       "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-flash"
@@ -4432,7 +4367,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off; MiMo has no effort levels."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "V2.6 Pro served up to 20x faster, at 10x the price",
       "description": "MiMo V2.6 Pro UltraSpeed (22 Sep 2026): the same V2.6 Pro model on Xiaomi's fastest serving tier, with up to 20 times faster output at ten times the Pro price. Pick it when latency matters more than cost. Xiaomi publishes no standard rate limit for it.",
       "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-pro-ultraspeed"
@@ -4512,7 +4446,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off; MiMo has no effort levels."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Xiaomi's 1T flagship on your Token Plan",
       "description": "MiMo V2.6 Pro on the MiMo Token Plan: Xiaomi's flagship 1.02T-parameter reasoning model with a 1M-token context and omni-modal input, billed from the plan's monthly Credits at three times Flash's rate.",
       "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-pro"
@@ -4555,7 +4488,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off; MiMo has no effort levels."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "Xiaomi's low-cost reasoner, easy on plan Credits",
       "description": "MiMo V2.6 Flash on the MiMo Token Plan: Xiaomi's low-cost omni-modal reasoning model with a 1M-token context, using a third of Pro's Credits per token.",
       "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-flash"
@@ -4626,7 +4558,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "On thinks at Kimi K3's own default depth (max); off skips thinking."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship on Together",
       "description": "Kimi K3 on Together: Moonshot AI's 2.8T-parameter open-weight flagship with a 1M-token context and vision, built for long-horizon coding, knowledge work and deep reasoning. Together's recommended pick for chat and reasoning. $3/$15 per 1M tokens, $0.30 cached, flat across the window.",
       "docs": "https://www.together.ai/models/kimi-k3"
@@ -4669,7 +4600,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks, at the model's own depth; cannot be disabled."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, Together's coding-agent pick",
       "description": "GLM-5.3 on Together: Z.ai's flagship MoE for long-horizon coding and agentic work, with a 1M-token context, tool calling with reasoning between steps, and thinking always on. Together's recommended pick for coding agents. $1.40/$4.40 per 1M tokens, $0.26 cached.",
       "docs": "https://www.together.ai/models/glm-5-3"
@@ -4711,7 +4641,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks, at the model's own depth; cannot be disabled."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Fast, cheap GLM-5.3 for tool calls, on Together",
       "description": "GLM-5.3 Flash on Together: the fast GLM-5.3 tier, Together's recommended pick for function calling and other high-volume calls, with a 1M-token context and thinking always on. $0.15/$0.50 per 1M tokens, $0.03 cached.",
       "docs": "https://www.together.ai/models/glm-5-3-flash"
@@ -4756,7 +4685,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "On thinks at DeepSeek's default depth (high); off skips thinking."
       },
       "releasedAt": "2026-08-13",
-      "tokenUsage": "average",
       "tagline": "DeepSeek's frontier open coder on Together",
       "description": "DeepSeek V4 Pro 0813 on Together: the GA build of DeepSeek's 1.6T-parameter MoE (49B active) for reasoning, long-context and tool-using work, with a 1M-token context. Hybrid thinking, on by default. Text only. $1.32/$3.96 per 1M tokens, $0.13 cached.",
       "docs": "https://www.together.ai/models/deepseek-v4-pro-0813"
@@ -4801,7 +4729,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "binary": true,
         "note": "On thinks at the model's own depth; off skips thinking."
       },
-      "tokenUsage": "low",
       "tagline": "Small, fast Qwen with vision on Together",
       "description": "Qwen3.5 9B on Together: a small dense Qwen model with a 262K-token context, vision, function calling and hybrid thinking, on by default. Together's recommended small and fast model. $0.17/$0.25 per 1M tokens.",
       "docs": "https://www.together.ai/models/qwen3-5-9b"
@@ -4875,7 +4802,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.2 in a confidential enclave",
       "description": "GLM-5.2 on Chutes: Z.ai's reasoning MoE for coding and agentic work, with a 1M-token context and 65K output, run in a trusted execution environment. $1.25/$3.95 per 1M tokens, $0.125 cached.",
       "docs": "https://chutes.ai/app/chute/08901219-159f-55a7-87cf-9d0d02744668"
@@ -4917,7 +4843,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship in a confidential enclave",
       "description": "Kimi K3 on Chutes: Moonshot AI's open-weight flagship with a 1M-token context, image and video input and 65K output, run in a trusted execution environment. One of Chutes' two featured models. $3/$15 per 1M tokens, $0.30 cached.",
       "docs": "https://chutes.ai/app/chute/0bb5d4c2-b5da-587d-b88e-62b4839028ec"
@@ -4957,7 +4882,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
-      "tokenUsage": "low",
       "tagline": "Fast 1M-context DeepSeek in a confidential enclave",
       "description": "DeepSeek V4 Flash 0731 on Chutes: DeepSeek's fast V4 tier with a 1M-token context and 131K output, run in a trusted execution environment. One of Chutes' two featured models. Text only. $0.44/$1.32 per 1M tokens, $0.044 cached.",
       "docs": "https://chutes.ai/app/chute/b4d58772-e72b-55d1-9d73-d30dff6d2ed8"
@@ -4998,7 +4922,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
-      "tokenUsage": "low",
       "tagline": "Cheaper Kimi agent model in a confidential enclave",
       "description": "Kimi K2.6 on Chutes: Moonshot AI's previous-generation agentic MoE with a 256K-token context, image and video input and 65K output, run in a trusted execution environment. $0.50/$2.85 per 1M tokens, $0.05 cached.",
       "docs": "https://chutes.ai/app/chute/aac09863-35b4-5d9b-9b67-6e6a9d54273a"
@@ -5038,7 +4961,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
-      "tokenUsage": "low",
       "tagline": "Qwen's large Qwen3.5 MoE in a confidential enclave",
       "description": "Qwen3.5 397B A17B on Chutes: Qwen's large Qwen3.5 MoE with a 256K-token context, image input and 65K output, run in a trusted execution environment. $0.45/$3 per 1M tokens, $0.045 cached.",
       "docs": "https://chutes.ai/app/chute/51a4284a-a5a0-5e44-a9cc-6af5a2abfbcf"
@@ -5081,7 +5003,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
-      "tokenUsage": "low",
       "tagline": "Small, current Qwen with vision in a confidential enclave",
       "description": "Qwen3.8 27B on Chutes: Qwen's current dense 27B model with a 256K-token context, image input, tool calling and 65K output, run in a trusted execution environment. $0.24/$2.20 per 1M tokens, $0.024 cached.",
       "docs": "https://chutes.ai/app/chute/9ecb73cc-909b-5334-9cd8-74985945cff5"
@@ -5124,7 +5045,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
-      "tokenUsage": "low",
       "tagline": "Cheap Gemma 4 with vision in a confidential enclave",
       "description": "Gemma 4 31B Turbo on Chutes: Google's open Gemma 4 31B in an FP4 build, with a 128K-token context, image input, tool calling and 65K output, run in a trusted execution environment. $0.12/$0.37 per 1M tokens, $0.012 cached.",
       "docs": "https://chutes.ai/app/chute/42ee92ba-a537-5a73-8741-876067750db7"
@@ -5165,7 +5085,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
-      "tokenUsage": "average",
       "tagline": "Cheaper GLM tier in a confidential enclave",
       "description": "GLM-5.1 on Chutes: Z.ai's previous GLM generation with a 200K-token context and 65K output, run in a trusted execution environment. $0.98/$3.08 per 1M tokens, $0.098 cached.",
       "docs": "https://chutes.ai/app/chute/b048fe26-0352-5c46-acf7-335e527e7f3d"
@@ -5240,7 +5159,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is not requested: Mistral returns it in a shape this adapter cannot read yet."
       },
       "releasedAt": "2026-04-28",
-      "tokenUsage": "high",
       "tagline": "Mistral's frontier model for agents and coding",
       "description": "Mistral Medium 3.5 (28 Apr 2026): Mistral AI's 128B dense frontier model, open weights under a modified MIT licence, with a 256k context, vision and function calling, built for long-horizon agentic and coding work. It can reason (reasoning_effort), which Easy does not request yet.",
       "docs": "https://docs.mistral.ai/models/mistral-medium-3-5-26-04"
@@ -5283,7 +5201,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2025-12-02",
-      "tokenUsage": "average",
       "tagline": "Mistral's open multimodal generalist",
       "description": "Mistral Large 3 (2 Dec 2025): Mistral AI's 675B open-weight general-purpose multimodal model (Apache 2.0) with a 256k context, vision, function calling and strong multilingual output. No reasoning mode; priced below Medium 3.5.",
       "docs": "https://docs.mistral.ai/models/mistral-large-3-25-12"
@@ -5327,7 +5244,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is not requested: Mistral returns it in a shape this adapter cannot read yet."
       },
       "releasedAt": "2026-03-16",
-      "tokenUsage": "low",
       "tagline": "Mistral's efficient multimodal all-rounder",
       "description": "Mistral Small 4 (16 Mar 2026): Mistral AI's 119B open model (Apache 2.0) that unifies instruct, reasoning and coding, with a 256k context, vision and function calling at a low per-token price. It can reason (reasoning_effort), which Easy does not request yet.",
       "docs": "https://docs.mistral.ai/models/mistral-small-4-0-26-03"
@@ -5370,7 +5286,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2025-12-02",
-      "tokenUsage": "low",
       "tagline": "Mistral's largest small model, text and vision",
       "description": "Ministral 3 14B (2 Dec 2025): the largest of Mistral AI's open Ministral 3 edge models (Apache 2.0), with a 256k context, vision and function calling.",
       "docs": "https://docs.mistral.ai/models/ministral-3-14b-25-12"
@@ -5413,7 +5328,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2025-12-02",
-      "tokenUsage": "low",
       "tagline": "Mistral's efficient small model, text and vision",
       "description": "Ministral 3 8B (2 Dec 2025): Mistral AI's mid-size open Ministral 3 edge model (Apache 2.0), with a 256k context, vision and function calling.",
       "docs": "https://docs.mistral.ai/models/ministral-3-8b-25-12"
@@ -5456,7 +5370,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2025-12-02",
-      "tokenUsage": "low",
       "tagline": "Mistral's smallest model, text and vision",
       "description": "Ministral 3 3B (2 Dec 2025): the smallest of Mistral AI's open Ministral 3 edge models (Apache 2.0), with a 256k context, vision and function calling, for light, high-volume work.",
       "docs": "https://docs.mistral.ai/models/ministral-3-3b-25-12"
@@ -5500,7 +5413,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2025-07-30",
-      "tokenUsage": "average",
       "tagline": "Mistral's low-latency code model",
       "description": "Codestral 25.08 (30 Jul 2025): Mistral AI's low-latency coding model for high-frequency completion, fill-in-the-middle and code generation, with a 128k context. Text only.",
       "docs": "https://docs.mistral.ai/models/codestral-25-08"
@@ -5662,7 +5574,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks by default; effort is reasoning_effort low, high or max."
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "average",
       "tagline": "DeepSeek's fast multimodal agent model, 1M context",
       "description": "DeepSeek V4.1 Flash (10 Sep 2026): DeepSeek's 552B mixture-of-experts model with native vision, a 1M-token context and up to 384K output tokens, built for agentic and coding work. It thinks by default (off, low, high or max), and bills off-peak hours at half the peak rate shown."
     }
@@ -5740,7 +5651,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off here; its depth is Qwen's default."
       },
       "releasedAt": "2026-06-01",
-      "tokenUsage": "average",
       "tagline": "Qwen3.7 Plus on the Coding Plan, the recommended pick",
       "description": "Qwen3.7 Plus on Alibaba's Coding Plan: Qwen's balanced model, with a 1M-token context, image input and hybrid thinking, billed from the plan's request quota. The plan's terms restrict it to interactive use in coding tools.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus"
@@ -5781,7 +5691,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off."
       },
-      "tokenUsage": "average",
       "tagline": "Moonshot's Kimi K2.5, served on Alibaba's Coding Plan",
       "description": "Kimi K2.5 as served on Alibaba's Coding Plan: Moonshot AI's open coding model, with a 256K-token context and image input, billed from the plan's request quota.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/kimi-api"
@@ -5822,7 +5731,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off."
       },
-      "tokenUsage": "average",
       "tagline": "Z.AI's GLM-5, served on Alibaba's Coding Plan",
       "description": "GLM-5 as served on Alibaba's Coding Plan: Z.AI's open agentic model, with a 200K-token context and text input, billed from the plan's request quota.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/glm"
@@ -5863,7 +5771,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
       },
-      "tokenUsage": "average",
       "tagline": "MiniMax M2.5, served on Alibaba's Coding Plan",
       "description": "MiniMax M2.5 as served on Alibaba's Coding Plan: MiniMax's agentic coding model, with a 196K-token context and always-on thinking, billed from the plan's request quota.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/minimax-api"
@@ -5940,7 +5847,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off here; its depth is Qwen's default."
       },
       "releasedAt": "2026-08-02",
-      "tokenUsage": "high",
       "tagline": "Alibaba's 2.4T flagship: 1M context, hybrid thinking",
       "description": "Qwen3.8 Max (2 Aug 2026): Alibaba's 2.4-trillion-parameter MoE flagship, with a 1M-token context, image and video input and hybrid thinking that is on by default. Built for coding and long agent tasks. Singapore list price $2 in and $6 out per 1M tokens.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max"
@@ -5983,7 +5889,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off here; its depth is Qwen's default."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Qwen3.8's fast, low-cost tier with a 1M context",
       "description": "Qwen3.8 Flash (26 Aug 2026): the cost-efficient tier of the Qwen3.8 line, with a 1M-token context, image and video input and hybrid thinking on by default. $0.15 in and $0.47 out per 1M tokens in Singapore.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash"
@@ -6027,7 +5932,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off here; its depth is Qwen's default."
       },
       "releasedAt": "2026-06-01",
-      "tokenUsage": "average",
       "tagline": "Qwen's balanced Plus tier, 1M context with vision",
       "description": "Qwen3.7 Plus (1 Jun 2026): Qwen's balanced tier, with a 1M-token context, image and video input and hybrid thinking on by default. $0.40 in and $1.60 out per 1M tokens up to 256K input, and $1.20 / $4.80 beyond.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus"
@@ -6070,7 +5974,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off here; its depth is Qwen's default."
       },
       "releasedAt": "2026-07-21",
-      "tokenUsage": "low",
       "tagline": "Qwen's cheapest tier, tiered by prompt length",
       "description": "Qwen3.7 Flash (21 Jul 2026): Qwen's lowest-cost tier, with a 1M-token context, image and video input and hybrid thinking on by default. Priced by prompt length: $0.03 / $0.13 per 1M up to 32K input, $0.10 / $0.40 up to 256K, and $0.20 / $0.80 beyond.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash"
@@ -6140,7 +6043,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
       },
       "releasedAt": "2026-06-04",
-      "tokenUsage": "high",
       "tagline": "NVIDIA's flagship open agentic model, 1M context",
       "description": "Nemotron 3 Ultra (4 Jun 2026): NVIDIA's 550B-parameter (55B active) hybrid Mamba-Transformer mixture-of-experts, with a 1M-token context, tool calling and reasoning on by default, built for complex agentic workflows and coding. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b"
@@ -6182,7 +6084,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
       },
       "releasedAt": "2026-03-11",
-      "tokenUsage": "average",
       "tagline": "NVIDIA's efficient open agentic model",
       "description": "Nemotron 3 Super (11 Mar 2026): NVIDIA's 120B-parameter (12B active) hybrid Mamba-Transformer mixture-of-experts, with a 1M-token context, tool calling and reasoning on by default. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/nvidia/nemotron-3-super-120b-a12b"
@@ -6222,7 +6123,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-08-11",
-      "tokenUsage": "low",
       "tagline": "NVIDIA's fastest small agentic model",
       "description": "Nemotron 3.5 Lightning (11 Aug 2026): NVIDIA's fast 30B-parameter (3B active) mixture-of-experts with a 1M-token context and tool calling, for specialised agentic tasks. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b"
@@ -6264,7 +6164,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks by default; this endpoint's thinking switch is not wired yet."
       },
       "releasedAt": "2026-04-28",
-      "tokenUsage": "low",
       "tagline": "NVIDIA's small omni-modal reasoning model",
       "description": "Nemotron 3 Nano Omni (28 Apr 2026): NVIDIA's 30B-parameter (3B active) omni-modal reasoning model that reads images, video, speech and text, with a 256K-token context and tool calling. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
@@ -6306,7 +6205,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks, at the endpoint's default effort."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 2.8T multimodal flagship, free trial",
       "description": "Kimi K3 (16 Jul 2026) on NVIDIA: Moonshot AI's 2.8T-parameter multimodal mixture-of-experts for long-horizon coding and agentic tool use, with a 1M-token context and always-on thinking. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/moonshotai/kimi-k3"
@@ -6348,7 +6246,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at the endpoint's default; this endpoint's thinking switch is not wired yet."
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "average",
       "tagline": "DeepSeek's multimodal agent model, free trial",
       "description": "DeepSeek V4.1 Flash (10 Sep 2026) on NVIDIA: DeepSeek's 552B mixture-of-experts with native vision, a 1M-token context and tool calling. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/deepseek-ai/deepseek-v4.1-flash"
@@ -6389,7 +6286,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at the endpoint's default effort, max."
       },
       "releasedAt": "2026-08-27",
-      "tokenUsage": "high",
       "tagline": "Z.ai's coding and agent flagship, free trial",
       "description": "GLM-5.3 (27 Aug 2026) on NVIDIA: Z.ai's 753B-parameter text mixture-of-experts for complex coding and long-horizon agentic work, with a 1M-token context, reasoning and tool calling. Free on NVIDIA's trial API."
     },
@@ -6429,7 +6325,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at the endpoint's default effort, max."
       },
       "releasedAt": "2026-08-25",
-      "tokenUsage": "average",
       "tagline": "Z.ai's efficient multimodal model, free trial",
       "description": "GLM-5.3 Flash (25 Aug 2026) on NVIDIA: Z.ai's 320B-parameter (18B active) multimodal mixture-of-experts with a 1M-token context, reasoning and tool calling. Free on NVIDIA's trial API."
     },
@@ -6468,7 +6363,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-04-02",
-      "tokenUsage": "low",
       "tagline": "Google's open 31B multimodal model, free trial",
       "description": "Gemma 4 31B (2 Apr 2026) on NVIDIA: Google DeepMind's dense 31B open multimodal model for text, image and video understanding, coding and function calling, with a 256K-token context. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/google/gemma-4-31b-it"
@@ -6541,7 +6435,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Anthropic's flagship Claude, through OpenRouter",
       "description": "Claude Opus 5.5 through OpenRouter: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-opus-5.5",
@@ -6586,7 +6479,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is low, medium or high on OpenRouter."
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Near-Opus Claude at Sonnet price, through OpenRouter",
       "description": "Claude Sonnet 5 through OpenRouter: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-sonnet-5",
@@ -6632,7 +6524,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is low, medium or high on OpenRouter; off sends none."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "OpenAI's GPT-6 coding and agent model, through OpenRouter",
       "description": "GPT-6 Sol through OpenRouter: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
       "docs": "https://openrouter.ai/openai/gpt-6-sol",
@@ -6678,7 +6569,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is low, medium or high on OpenRouter; off sends none."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6, through OpenRouter",
       "description": "GPT-6 Luna through OpenRouter: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
       "docs": "https://openrouter.ai/openai/gpt-6-luna",
@@ -6723,7 +6613,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is low, medium or high on OpenRouter."
       },
       "releasedAt": "2026-09-02",
-      "tokenUsage": "average",
       "tagline": "Google's current Gemini Flash, through OpenRouter",
       "description": "Gemini 3.8 Flash through OpenRouter: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount.",
       "docs": "https://openrouter.ai/google/gemini-3.8-flash"
@@ -6767,7 +6656,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is low, medium or high on OpenRouter."
       },
       "releasedAt": "2026-09-21",
-      "tokenUsage": "average",
       "tagline": "xAI's current Grok, through OpenRouter",
       "description": "Grok 4.7 through OpenRouter: xAI's current flagship with a 500K-token context, 450K output, vision and always-on reasoning, served by xAI. $1.60/$4.80 per 1M tokens, $0.40 cache reads.",
       "docs": "https://openrouter.ai/x-ai/grok-4.7",
@@ -6817,7 +6705,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, from Moonshot via OpenRouter",
       "description": "Kimi K3 through OpenRouter, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
       "docs": "https://openrouter.ai/moonshotai/kimi-k3"
@@ -6867,7 +6754,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, from Z.ai via OpenRouter",
       "description": "GLM-5.3 through OpenRouter, routed to Z.ai's own endpoint: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. $1.40/$4.40 per 1M tokens, $0.26 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
       "docs": "https://openrouter.ai/z-ai/glm-5.3"
@@ -6916,7 +6802,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 at flash price, via OpenRouter",
       "description": "GLM-5.3 Flash through OpenRouter, routed to Z.ai's own endpoint: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
       "docs": "https://openrouter.ai/z-ai/glm-5.3-flash"
@@ -6964,7 +6849,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "low",
       "tagline": "Multimodal DeepSeek Flash, from DeepSeek via OpenRouter",
       "description": "DeepSeek V4.1 Flash through OpenRouter, routed to DeepSeek's own endpoint: DeepSeek's multimodal Flash generation with a 1M-token context and 384K output. $0.30/$1.20 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price.",
       "docs": "https://openrouter.ai/deepseek/deepseek-v4.1-flash"
@@ -7014,7 +6898,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-08-13",
-      "tokenUsage": "average",
       "tagline": "DeepSeek's frontier open coder, from DeepSeek via OpenRouter",
       "description": "DeepSeek V4 Pro 0813 through OpenRouter, routed to DeepSeek's own endpoint: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, with a 1M-token context and 384K output. Text only. $1.32/$3.96 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price.",
       "docs": "https://openrouter.ai/deepseek/deepseek-v4-pro-0813"
@@ -7053,7 +6936,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2025-03-07",
-      "tokenUsage": "average",
       "tagline": "Perplexity's web-grounded answers with citations, via OpenRouter",
       "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Easy's Perplexity web search runs on it when it searches through OpenRouter.",
       "docs": "https://openrouter.ai/perplexity/sonar-pro"
@@ -7083,7 +6965,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-05-28",
-      "tokenUsage": "low",
       "tagline": "Fast image generation and editing, through OpenRouter",
       "description": "Gemini 3.1 Flash Image (Nano Banana 2) through OpenRouter: Google's fast image generation and editing model. An image-generation specialist; it does not chat.",
       "docs": "https://openrouter.ai/google/gemini-3.1-flash-image"
@@ -7113,7 +6994,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "low",
       "tagline": "Cheapest Gemini image generation, through OpenRouter",
       "description": "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite) through OpenRouter: Google's lowest-cost image generation model. An image-generation specialist; it does not chat.",
       "docs": "https://openrouter.ai/google/gemini-3.1-flash-lite-image"
@@ -7143,7 +7023,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "off"
       },
       "releasedAt": "2026-05-28",
-      "tokenUsage": "high",
       "tagline": "Google's highest-quality image generation, through OpenRouter",
       "description": "Gemini 3 Pro Image (Nano Banana Pro) through OpenRouter: Google's highest-quality image generation and editing model. An image-generation specialist; it does not chat.",
       "docs": "https://openrouter.ai/google/gemini-3-pro-image"
@@ -7172,7 +7051,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "off",
         "default": "off"
       },
-      "tokenUsage": "average",
       "tagline": "OpenAI image generation, through OpenRouter",
       "description": "GPT-5.4 Image 2 through OpenRouter: OpenAI's image generation and editing model. An image-generation specialist; it does not chat.",
       "docs": "https://openrouter.ai/openai/gpt-5.4-image-2"
@@ -7257,7 +7135,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "systemRoleMessages": true,
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
       "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/opus-5-5",
@@ -7318,7 +7195,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "systemRoleMessages": true,
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
-      "tokenUsage": "high",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
       "description": "Claude Fable 5.1 (1 Sep 2026): Anthropic's most capable model, the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it.",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/fable-5-1",
@@ -7380,7 +7256,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
       "description": "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5",
@@ -7440,7 +7315,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2025-10-15",
-      "tokenUsage": "low",
       "tagline": "Fastest, cheapest Claude; near-frontier quality",
       "description": "Haiku 4.5 (15 Oct 2025): around 4-5x faster than Sonnet 4.5 at a fraction of the cost, while reaching about 90% of Sonnet 4.5's agentic-coding quality. 200k-token context, priced $1/$5. Ideal for high-volume, latency-sensitive work.",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/haiku-4-5",
@@ -7535,7 +7409,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
-      "tokenUsage": "average",
       "tagline": "Volcengine's Doubao flagship on the Coding Plan",
       "description": "Doubao Seed 2.1 Pro on Volcengine's Coding Plan: ByteDance's new flagship Doubao model for complex reasoning, deep analysis and long agent tasks, with image input, billed from the plan's quota. The plan's terms restrict it to AI coding tools."
     },
@@ -7576,7 +7449,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
-      "tokenUsage": "average",
       "tagline": "Doubao's weekly-upgraded coding and agent model",
       "description": "Doubao Seed Evolving on Volcengine's Coding Plan: a Doubao model for coding and agent work that Volcengine upgrades weekly under one id, with a 1M-token context and image input, billed from the plan's quota."
     },
@@ -7616,7 +7488,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
-      "tokenUsage": "low",
       "tagline": "Doubao's light, fast model for everyday coding",
       "description": "Doubao Seed 2.1 Lite on Volcengine's Coding Plan: a light, fast Doubao model for everyday coding and routine development, with image input, billed from the plan's quota."
     },
@@ -7656,7 +7527,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
-      "tokenUsage": "low",
       "tagline": "Doubao's quickest model, for simple coding tasks",
       "description": "Doubao Seed 2.0 Mini on Volcengine's Coding Plan: Doubao's fastest model, for simple coding tasks and code completion, with a 256K-token context, billed from the plan's quota."
     },
@@ -7696,7 +7566,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off."
       },
-      "tokenUsage": "average",
       "tagline": "MiniMax's M3, served on Volcengine's Coding Plan",
       "description": "MiniMax M3 as served on Volcengine's Coding Plan: MiniMax's agentic coding model with image input, billed from the plan's quota."
     },
@@ -7739,7 +7608,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off on this plan."
       },
-      "tokenUsage": "high",
       "tagline": "Z.AI's GLM-5.3 flagship on Volcengine's Coding Plan",
       "description": "GLM-5.3 as served on Volcengine's Coding Plan: Zhipu's flagship coding model with a 1M-token context and always-on thinking. It draws the plan's quota faster than most rows, so Volcengine suggests it for hard problems."
     },
@@ -7778,7 +7646,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off."
       },
-      "tokenUsage": "low",
       "tagline": "Z.AI's low-cost multimodal GLM on the Coding Plan",
       "description": "GLM-5.3 Flash as served on Volcengine's Coding Plan: Zhipu's first native multimodal model, low cost with image input and a 1M-token context, billed from the plan's quota."
     },
@@ -7819,7 +7686,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
-      "tokenUsage": "low",
       "tagline": "DeepSeek's light multimodal flagship on the Coding Plan",
       "description": "DeepSeek V4.1 Flash as served on Volcengine's Coding Plan: a 552B-parameter MoE with image input, a 1M-token context and thinking on by default, billed from the plan's quota."
     },
@@ -7860,7 +7726,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
-      "tokenUsage": "low",
       "tagline": "DeepSeek's fast, economical V4 on the Coding Plan",
       "description": "DeepSeek V4 Flash as served on Volcengine's Coding Plan: DeepSeek's faster, more economical V4 model with a 1M-token context and thinking on by default, billed from the plan's quota."
     },
@@ -7902,7 +7767,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
-      "tokenUsage": "high",
       "tagline": "DeepSeek's agentic V4 Pro on the Coding Plan",
       "description": "DeepSeek V4 Pro as served on Volcengine's Coding Plan: DeepSeek's stronger agent model with broad world knowledge and a 1M-token context. It draws the plan's quota faster, so Volcengine suggests it for hard problems."
     },
@@ -7942,7 +7806,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off."
       },
-      "tokenUsage": "average",
       "tagline": "Moonshot's coding model, served on the Coding Plan",
       "description": "Kimi K2.7 Code as served on Volcengine's Coding Plan: Moonshot AI's coding model, with image and video input and a 256K-token context. Its 32K output includes its reasoning."
     },
@@ -7981,7 +7844,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off."
       },
-      "tokenUsage": "average",
       "tagline": "Kimi K2.8 preview, close to K3, on the Coding Plan",
       "description": "Kimi K2.8 Preview as served on Volcengine's Coding Plan: a preview Moonshot AI model close to K3 in overall performance with more efficient thinking, image input and a 1M-token context."
     },
@@ -8021,7 +7883,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off on this plan."
       },
-      "tokenUsage": "high",
       "tagline": "Moonshot's K3 flagship, heavy on plan quota",
       "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only."
     }
@@ -8103,7 +7964,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Anthropic's flagship Claude, through Vercel AI Gateway",
       "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-opus-5.5",
@@ -8155,7 +8015,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
-      "tokenUsage": "high",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Vercel",
       "description": "Claude Fable 5.1 through Vercel AI Gateway: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output and vision, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.1",
@@ -8209,7 +8068,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "anthropicAdaptiveThinking": true
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Near-Opus Claude at Sonnet price, through Vercel",
       "description": "Claude Sonnet 5 through Vercel AI Gateway: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-sonnet-5",
@@ -8253,7 +8111,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is low, medium or high on Vercel."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Vercel",
       "description": "GPT-6 Sol through Vercel AI Gateway: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.20 cache reads.",
       "docs": "https://vercel.com/ai-gateway/models/gpt-6-sol",
@@ -8297,7 +8154,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is low, medium or high on Vercel."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6, through Vercel",
       "description": "GPT-6 Luna through Vercel AI Gateway: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
       "docs": "https://vercel.com/ai-gateway/models/gpt-6-luna",
@@ -8341,7 +8197,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is low, medium or high on Vercel."
       },
       "releasedAt": "2026-09-03",
-      "tokenUsage": "high",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Vercel",
       "description": "GPT-6 Astra through Vercel AI Gateway: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens, $1 cache reads.",
       "docs": "https://vercel.com/ai-gateway/models/gpt-6-astra",
@@ -8385,7 +8240,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is low or high on Vercel. Google's own default is medium."
       },
       "releasedAt": "2026-09-02",
-      "tokenUsage": "average",
       "tagline": "Google's current Gemini Flash, through Vercel",
       "description": "Gemini 3.8 Flash through Vercel AI Gateway: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's standard price; Google's introductory price, half that, runs to 31 Dec 2026.",
       "docs": "https://vercel.com/ai-gateway/models/gemini-3.8-flash"
@@ -8436,7 +8290,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, from Moonshot via Vercel",
       "description": "Kimi K3 through Vercel AI Gateway, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/kimi-k3"
@@ -8488,7 +8341,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, from Z.ai via Vercel",
       "description": "GLM-5.3 through Vercel AI Gateway, routed to Z.ai's own endpoint: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 128K output. Text only. $1.40/$4.40 per 1M tokens, $0.26 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/glm-5.3"
@@ -8539,7 +8391,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 at flash price, via Vercel",
       "description": "GLM-5.3 Flash through Vercel AI Gateway, routed to Z.ai's own endpoint: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/glm-5.3-flash"
@@ -8636,7 +8487,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off; MiniMax has no effort levels."
       },
       "releasedAt": "2026-06-01",
-      "tokenUsage": "average",
       "tagline": "MiniMax's multimodal coding flagship, 1M context",
       "description": "MiniMax M3 (1 Jun 2026): MiniMax's frontier multimodal coding model, with a 1M-token context and text, image and video input, built for agent reasoning, tool use and long-context work. Thinking is off by default and switched on per request. $0.30 in and $1.20 out per 1M tokens up to 512K input, and twice that beyond.",
       "docs": "https://www.minimax.io/models/text/m3"
@@ -8678,7 +8528,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
       },
       "releasedAt": "2026-03-18",
-      "tokenUsage": "average",
       "tagline": "MiniMax's text-only agentic coding model",
       "description": "MiniMax M2.7 (18 Mar 2026): MiniMax's text-only agentic model for real-world engineering and office work, with a 204.8K-token context and always-on thinking.",
       "docs": "https://www.minimax.io/models/text/m27"
@@ -8719,7 +8568,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
       },
       "releasedAt": "2026-03-18",
-      "tokenUsage": "high",
       "tagline": "M2.7 served faster, at twice the price",
       "description": "MiniMax M2.7 Highspeed (18 Mar 2026): the same M2.7 model on a faster serving tier, about 100 tokens a second against 60, at twice the per-token price. Pick it when latency matters more than cost."
     }
@@ -8801,7 +8649,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off; MiniMax has no effort levels."
       },
       "releasedAt": "2026-06-01",
-      "tokenUsage": "average",
       "tagline": "MiniMax's multimodal flagship on your Token Plan",
       "description": "MiniMax M3 on the MiniMax Token Plan: MiniMax's frontier multimodal coding model with a 1M-token context, billed from the plan's quota, and past it from purchased Credits at the list price.",
       "docs": "https://www.minimax.io/models/text/m3"
@@ -8843,7 +8690,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; MiniMax M2.x cannot turn thinking off."
       },
       "releasedAt": "2026-03-18",
-      "tokenUsage": "average",
       "tagline": "MiniMax's text-only coding model on your Token Plan",
       "description": "MiniMax M2.7 on the MiniMax Token Plan: MiniMax's text-only agentic model with a 204.8K-token context and always-on thinking, billed from the plan's quota.",
       "docs": "https://www.minimax.io/models/text/m27"
@@ -8917,7 +8763,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
       },
-      "tokenUsage": "high",
       "tagline": "DeepSeek's V4 Pro GA on Qianfan's Token Plan",
       "description": "DeepSeek V4 Pro (0813 GA) on Baidu Qianfan's Token Plan: DeepSeek's model for complex reasoning, deep analysis and multi-step agent work, with a 1M-token context, billed from the plan's quota."
     },
@@ -8956,7 +8801,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
       },
-      "tokenUsage": "low",
       "tagline": "DeepSeek's efficient V4 Flash on the Token Plan",
       "description": "DeepSeek V4 Flash (0731 GA) on Baidu Qianfan's Token Plan: DeepSeek's efficient model for everyday agent and development work, with a 1M-token context, billed from the plan's quota."
     },
@@ -8996,7 +8840,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
       },
-      "tokenUsage": "average",
       "tagline": "Z.AI's GLM-5.3 flagship on Qianfan's Token Plan",
       "description": "GLM-5.3 on Baidu Qianfan's Token Plan: Zhipu's newest flagship, strong at coding and security work, with a 1M-token context, billed from the plan's quota."
     },
@@ -9035,7 +8878,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Thinks as Qianfan serves it; the plan documents no thinking switch."
       },
-      "tokenUsage": "low",
       "tagline": "Z.AI's low-cost multimodal GLM on the Token Plan",
       "description": "GLM-5.3 Flash on Baidu Qianfan's Token Plan: the GLM-5 line's first native multimodal model, low cost with image input and a 1M-token context, billed from the plan's quota."
     }
@@ -9117,7 +8959,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Anthropic's flagship Claude, through OpenCode Zen",
       "description": "Claude Opus 5.5 through OpenCode Zen: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "knowledgeCutoff": "2026-06"
@@ -9170,7 +9011,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
-      "tokenUsage": "high",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Zen",
       "description": "Claude Fable 5.1 through OpenCode Zen: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
       "knowledgeCutoff": "2026-06"
@@ -9225,7 +9065,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "anthropicAdaptiveThinking": true
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Near-Opus Claude at Sonnet price, through Zen",
       "description": "Claude Sonnet 5 through OpenCode Zen: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
       "knowledgeCutoff": "2026-01"
@@ -9271,7 +9110,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Zen",
       "description": "GPT-6 Sol through OpenCode Zen: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above.",
       "knowledgeCutoff": "2026-04-20"
@@ -9317,7 +9155,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6, through Zen",
       "description": "GPT-6 Luna through OpenCode Zen: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens up to 272K tokens.",
       "knowledgeCutoff": "2026-05-18"
@@ -9362,7 +9199,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; reasoning cannot be switched off."
       },
       "releasedAt": "2026-09-03",
-      "tokenUsage": "high",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Zen",
       "description": "GPT-6 Astra through OpenCode Zen: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens up to 272K tokens.",
       "knowledgeCutoff": "2026-04-30"
@@ -9406,7 +9242,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-02",
-      "tokenUsage": "average",
       "tagline": "Google's current Gemini Flash, through Zen",
       "description": "Gemini 3.8 Flash through OpenCode Zen: Google's current Flash model for agentic and coding work, with a 1M-token context, 64K output, vision and PDF input. $1.50/$7.50 per 1M tokens, $0.15 cache reads."
     },
@@ -9446,7 +9281,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks at max effort on Zen."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, through Zen",
       "description": "Kimi K3 through OpenCode Zen: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. $3/$15 per 1M tokens, $0.30 cache reads."
     },
@@ -9489,7 +9323,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is low, high or max."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, through Zen",
       "description": "GLM-5.3 through OpenCode Zen: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. $1.40/$4.40 per 1M tokens, $0.26 cache reads."
     },
@@ -9531,7 +9364,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is low, high or max."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 at flash price, through Zen",
       "description": "GLM-5.3 Flash through OpenCode Zen: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads."
     }
@@ -9625,7 +9457,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is not configurable."
       },
       "releasedAt": "2026-06-12",
-      "tokenUsage": "average",
       "tagline": "Moonshot's coding agent on the Go plan",
       "description": "Kimi K2.7 Code on OpenCode Go: Moonshot's coding-dedicated open model with a 256K-token context and vision, tuned for end-to-end software engineering. Covered by the Go subscription, with a $60 monthly limit (about 6,750 requests a month by OpenCode's estimate)."
     },
@@ -9665,7 +9496,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks at max effort on Go."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship on the Go plan",
       "description": "Kimi K3 on OpenCode Go: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. Covered by the Go subscription, with a $15 monthly limit (about 490 requests a month)."
     },
@@ -9708,7 +9538,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is low, high or max."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "high",
       "tagline": "Z.ai's GLM-5.3 flagship on the Go plan",
       "description": "GLM-5.3 on OpenCode Go: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. Covered by the Go subscription, with a $15 monthly limit (about 1,080 requests a month)."
     },
@@ -9750,7 +9579,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is low, high or max."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 on the Go plan",
       "description": "GLM-5.3 Flash on OpenCode Go: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. Covered by the Go subscription, with a $60 monthly limit (about 31,580 requests a month)."
     },
@@ -9791,7 +9619,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at the model's own depth; effort is not configurable on Go."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Xiaomi's 1M-context flagship on the Go plan",
       "description": "MiMo V2.6 Pro on OpenCode Go: Xiaomi's flagship reasoning model with a 1M-token context and image input, built for long-horizon coding and agent work. Covered by the Go subscription, with a $15 monthly limit (about 16,300 requests a month)."
     },
@@ -9831,7 +9658,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at the model's own depth; effort is not configurable on Go."
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "Xiaomi's low-cost reasoner on the Go plan",
       "description": "MiMo V2.6 Flash on OpenCode Go: Xiaomi's low-cost reasoning model with a 1M-token context and image input. Covered by the Go subscription, with a $60 monthly limit (about 150,400 requests a month)."
     },
@@ -9872,7 +9698,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks on its default budget; effort is not configurable here."
       },
       "releasedAt": "2026-08-02",
-      "tokenUsage": "high",
       "tagline": "Alibaba's Qwen3.8 flagship on the Go plan",
       "description": "Qwen3.8 Max on OpenCode Go: Alibaba's MoE flagship with a 1M-token context and image input, built for coding and long agent tasks. Covered by the Go subscription, with a $15 monthly limit (about 810 requests a month)."
     },
@@ -9912,7 +9737,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks on its default budget; effort is not configurable here."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Alibaba's cost-efficient Qwen3.8 on the Go plan",
       "description": "Qwen3.8 Flash on OpenCode Go: the cost-efficient tier of the Qwen3.8 line, with a 1M-token context and image input. Covered by the Go subscription, with a $30 monthly limit (about 27,000 requests a month)."
     },
@@ -9957,7 +9781,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6 on the Go plan",
       "description": "GPT-6 Luna on OpenCode Go: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision. Covered by the Go subscription, with a $15 monthly limit (about 21,130 requests a month).",
       "knowledgeCutoff": "2026-05-18"
@@ -10034,7 +9857,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at the model's own depth; effort is not configurable on Hugging Face."
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "low",
       "tagline": "DeepSeek's multimodal Flash, served by Novita via Hugging Face",
       "description": "DeepSeek V4.1 Flash through Hugging Face, served by Novita: DeepSeek's multimodal mixture-of-experts model with a 1M-token context and up to 384K output, built for agentic and coding work. $0.30/$1.20 per 1M tokens at Novita's rate.",
       "docs": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash"
@@ -10076,7 +9898,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at the model's own depth; effort is not configurable on Hugging Face."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, served by Together via Hugging Face",
       "description": "Kimi K3 through Hugging Face, served by Together: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens.",
       "docs": "https://huggingface.co/moonshotai/Kimi-K3"
@@ -10118,7 +9939,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is not configurable."
       },
       "releasedAt": "2026-06-12",
-      "tokenUsage": "average",
       "tagline": "Moonshot's coding agent, served by Novita via Hugging Face",
       "description": "Kimi K2.7 Code through Hugging Face, served by Novita: Moonshot's coding-dedicated open model with a 256K-token context and vision, tuned for end-to-end software engineering. $0.95/$4 per 1M tokens.",
       "docs": "https://huggingface.co/moonshotai/Kimi-K2.7-Code"
@@ -10161,7 +9981,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks, at the model's own depth; effort is not configurable on Hugging Face."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, served by Novita via Hugging Face",
       "description": "GLM-5.3 through Hugging Face, served by Novita: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. $1.40/$4.40 per 1M tokens.",
       "docs": "https://huggingface.co/zai-org/GLM-5.3"
@@ -10203,7 +10022,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks, at the model's own depth; effort is not configurable on Hugging Face."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5, served by Novita via Hugging Face",
       "description": "GLM-5.3 Flash through Hugging Face, served by Novita: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens.",
       "docs": "https://huggingface.co/zai-org/GLM-5.3-Flash"
@@ -10295,7 +10113,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "anthropicAdaptiveThinking": true
       },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
       "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
       "knowledgeCutoff": "2026-01"
@@ -10347,7 +10164,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Flagship Claude for long-running agentic work, on your Copilot plan",
       "description": "Claude Opus 5.5 on GitHub Copilot: Anthropic's latest Opus, built for long-running agentic coding and knowledge work, with adaptive thinking always on. Draws your plan's AI credits at $4/$20 per 1M tokens in/out, below the older Opus models' $5/$25.",
       "knowledgeCutoff": "2026-06"
@@ -10391,7 +10207,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
-      "tokenUsage": "high",
       "tagline": "Anthropic's top tier, at 2.5x Opus 5.5's rate",
       "description": "Claude Fable 5.1 on GitHub Copilot: Anthropic's most capable model, for substantial long-running coding and research. Anthropic retains its prompts and outputs by default, unlike the other Claude models on Copilot. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, so route it at work that earns it.",
       "knowledgeCutoff": "2026-06"
@@ -10432,7 +10247,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "medium",
         "default": "high"
       },
-      "tokenUsage": "average",
       "tagline": "Copilot's base and long-term-support model",
       "description": "GPT-5.3-Codex on GitHub Copilot: OpenAI's agentic coding model, which GitHub made its base and long-term-support model for Business and Enterprise on 18 March 2026, supported for a year from then. Draws your plan's AI credits at $1.75/$14 per 1M tokens in/out.",
       "knowledgeCutoff": "2025-08-31"
@@ -10474,7 +10288,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-03",
-      "tokenUsage": "high",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's rate",
       "description": "GPT-6 Astra on GitHub Copilot: OpenAI's frontier GPT-6 model for the hardest long-horizon coding and agentic work. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, five times GPT-6 Sol, so route it at work that earns it.",
       "knowledgeCutoff": "2026-04-30"
@@ -10516,7 +10329,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Workhorse GPT-6 for coding, on your Copilot plan",
       "description": "GPT-6 Sol on GitHub Copilot: OpenAI's workhorse GPT-6 for interactive and agentic coding, with careful multistep validation. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, below every GPT-5 generation model on Copilot.",
       "knowledgeCutoff": "2026-04-20"
@@ -10558,7 +10370,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high"
       },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "The cheapest model on Copilot, for quick high-volume work",
       "description": "GPT-6 Luna on GitHub Copilot: OpenAI's most efficient GPT-6, for quick, focused tasks. Draws your plan's AI credits at $0.10/$0.50 per 1M tokens in/out, the lowest rate on Copilot.",
       "knowledgeCutoff": "2026-05-18"
@@ -10601,7 +10412,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet."
       },
       "releasedAt": "2026-09-02",
-      "tokenUsage": "average",
       "tagline": "Google's newest Flash, on your Copilot plan",
       "description": "Gemini 3.8 Flash on GitHub Copilot: Google's newest Flash generation, for fast answers and long-horizon agents. Draws your plan's AI credits at $0.75/$3.75 per 1M tokens in/out, a promotional rate through 31 December 2026."
     },
@@ -10643,7 +10453,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet."
       },
       "releasedAt": "2026-09-21",
-      "tokenUsage": "average",
       "tagline": "xAI's frontier Grok, on your Copilot plan",
       "description": "Grok 4.7 on GitHub Copilot: xAI's most capable model for agentic coding and complex multistep work. Draws your plan's AI credits at $2/$6 per 1M tokens in/out, doubling above 200K input tokens.",
       "knowledgeCutoff": "2026-05"
@@ -10685,7 +10494,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; its effort setting is not wired on this endpoint yet."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's open flagship, on your Copilot plan",
       "description": "Kimi K3 on GitHub Copilot: Moonshot AI's open-weight flagship for multi-step agent work across large codebases, always thinking. Draws your plan's AI credits at $3/$15 per 1M tokens in/out."
     }
@@ -11106,7 +10914,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low, high or max, and Kimi K3's own default is max."
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's open-weight flagship, on Synthetic",
       "description": "Kimi K3 on Synthetic: Moonshot AI's open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads."
     },
@@ -11148,7 +10955,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low, high or max, and GLM-5.3 Flash's own default is max."
       },
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Cheap, strong GLM with vision, on Synthetic",
       "description": "GLM-5.3 Flash on Synthetic: Z.ai's efficient GLM with vision and always-on reasoning, strong on coding and agentic work at a low price, served with a 512K-token context and 64K output. $0.15/$0.50 per 1M tokens, $0.04 cache reads."
     },
@@ -11191,7 +10997,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks by default; effort is reasoning_effort low, high, xhigh or max, and DeepSeek's own default is high."
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "average",
       "tagline": "DeepSeek's fast reasoning model, beta on Synthetic",
       "description": "DeepSeek V4.1 Flash on Synthetic, where it is a beta: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads."
     },
@@ -11234,7 +11039,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "xhigh",
         "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Easy starts at xhigh."
       },
-      "tokenUsage": "average",
       "tagline": "Small Qwen for coding and vision, on Synthetic",
       "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads."
     },
@@ -11274,7 +11078,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
       },
-      "tokenUsage": "low",
       "tagline": "Small, fast GLM, on Synthetic",
       "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads."
     },
@@ -11314,7 +11117,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
       },
-      "tokenUsage": "low",
       "tagline": "OpenAI's open-weight reasoning model, on Synthetic",
       "description": "GPT-OSS 120B on Synthetic: OpenAI's largest open-weight model, a text-only reasoning model with good support for agentic tasks, served with a 128K-token context and 64K output. $0.10/$0.10 per 1M tokens, $0.02 cache reads."
     },
@@ -11355,7 +11157,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
       },
       "releasedAt": "2026-03-11",
-      "tokenUsage": "low",
       "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
       "description": "Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads."
     }

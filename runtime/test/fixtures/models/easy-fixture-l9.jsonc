@@ -35,7 +35,6 @@
       "capabilities": { "agentic": "native" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-03-01",
-      "tokenUsage": "average",
       "tagline": "Fixture links default",
       "description": "The fixture's provider with a links block, and a row with a page, a shutdown date and a knowledge cutoff.",
       "docs": "https://docs.easy-fixture-l9.example/models/links-default",

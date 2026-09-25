@@ -362,7 +362,6 @@ export function ModelRoutingEditor({
                         {resolveModel(modelId) && (
                           <ModelCapabilityBadges
                             capabilities={resolveModel(modelId)?.capabilities}
-                            tokenUsage={resolveModel(modelId)?.tokenUsage}
                             onBadgeClick={() => setInfoModelId(modelId)}
                           />
                         )}

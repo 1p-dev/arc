@@ -95,7 +95,6 @@
       "forcedToolChoice": false,
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Anthropic's flagship Claude, through Vercel AI Gateway",
       "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-opus-5.5",
@@ -131,7 +130,6 @@
       "forcedToolChoice": false,
       // Claude Fable 5.1's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-01",
-      "tokenUsage": "high",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Vercel",
       "description": "Claude Fable 5.1 through Vercel AI Gateway: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output and vision, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.1",
@@ -167,7 +165,6 @@
       "compat": { "anthropicAdaptiveThinking": true },
       // Claude Sonnet 5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Near-Opus Claude at Sonnet price, through Vercel",
       "description": "Claude Sonnet 5 through Vercel AI Gateway: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-sonnet-5",
@@ -200,7 +197,6 @@
       },
       // GPT-6 Sol's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Vercel",
       "description": "GPT-6 Sol through Vercel AI Gateway: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.20 cache reads.",
       "docs": "https://vercel.com/ai-gateway/models/gpt-6-sol",
@@ -230,7 +226,6 @@
       },
       // GPT-6 Luna's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6, through Vercel",
       "description": "GPT-6 Luna through Vercel AI Gateway: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
       "docs": "https://vercel.com/ai-gateway/models/gpt-6-luna",
@@ -262,7 +257,6 @@
       },
       // GPT-6 Astra's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-03",
-      "tokenUsage": "high",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Vercel",
       "description": "GPT-6 Astra through Vercel AI Gateway: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens, $1 cache reads.",
       "docs": "https://vercel.com/ai-gateway/models/gpt-6-astra",
@@ -296,7 +290,6 @@
       },
       // Gemini 3.8 Flash's public release, as google.jsonc records it.
       "releasedAt": "2026-09-02",
-      "tokenUsage": "average",
       "tagline": "Google's current Gemini Flash, through Vercel",
       "description": "Gemini 3.8 Flash through Vercel AI Gateway: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's standard price; Google's introductory price, half that, runs to 31 Dec 2026.",
       "docs": "https://vercel.com/ai-gateway/models/gemini-3.8-flash",
@@ -327,7 +320,6 @@
       "params": { "providerOptions": { "gateway": { "order": ["moonshotai"] } } },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, from Moonshot via Vercel",
       "description": "Kimi K3 through Vercel AI Gateway, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/kimi-k3",
@@ -357,7 +349,6 @@
       "params": { "providerOptions": { "gateway": { "order": ["zai"] } } },
       // GLM-5.3's public release, as zai.jsonc records it.
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, from Z.ai via Vercel",
       "description": "GLM-5.3 through Vercel AI Gateway, routed to Z.ai's own endpoint: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 128K output. Text only. $1.40/$4.40 per 1M tokens, $0.26 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/glm-5.3",
@@ -387,7 +378,6 @@
       "params": { "providerOptions": { "gateway": { "order": ["zai"] } } },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 at flash price, via Vercel",
       "description": "GLM-5.3 Flash through Vercel AI Gateway, routed to Z.ai's own endpoint: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/glm-5.3-flash",

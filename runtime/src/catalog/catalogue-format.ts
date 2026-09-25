@@ -59,15 +59,6 @@ export const CURATED_MODEL_APIS = [
 export type CuratedModelApi = (typeof CURATED_MODEL_APIS)[number];
 
 /**
- * Relative token cost WITHIN a provider (never across providers): how
- * heavily a model eats your budget -- API dollars for key-billed providers,
- * subscription quota for the subsidised ones (Claude, ChatGPT, xAI subs,
- * Ollama Cloud). E.g. within Anthropic: Haiku low, Opus average, Fable high.
- */
-export const TOKEN_USAGE_TIERS = ["low", "average", "high"] as const;
-export type TokenUsageTier = (typeof TOKEN_USAGE_TIERS)[number];
-
-/**
  * A row's grades: whole numbers from 0 to 10 on ONE scale across every
  * provider, 10 the highest (power 10 is the most capable, cost 10 the most
  * expensive, speed 10 the fastest). Power and speed are authored from public
@@ -369,8 +360,6 @@ export interface CuratedModelMeta {
   tagline?: string;
   /** 1-3 sentences shown in the expandable detail in the model adder. */
   description?: string;
-  /** Relative token cost within this provider (see TokenUsageTier). */
-  tokenUsage?: TokenUsageTier;
   /**
    * Power, speed and cost on the catalogue-wide 0 to 10 scale (ModelGrades).
    * A provider file authors power and speed; the published file adds cost.
@@ -1082,7 +1071,6 @@ const ROW_FIELDS = [
   "systemRoleMessages",
   "forcedToolChoice",
   "releasedAt",
-  "tokenUsage",
   "grades",
   "tagline",
   "description",
@@ -1411,9 +1399,6 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
     if (!isCalendarDate(value.releasedAt)) {
       errors.push(`${label}.releasedAt must be an ISO date YYYY-MM-DD`);
     }
-  }
-  if (value.tokenUsage !== undefined) {
-    checkOneOf(value.tokenUsage, TOKEN_USAGE_TIERS, `${label}.tokenUsage`, errors);
   }
   if (value.grades !== undefined) {
     checkGrades(value, label, errors);
@@ -2350,7 +2335,7 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
 //     `defaultFor` or `effort.levels`, a kind row's `defaultFor`, an embedding
 //     row's `input`): the member is dropped;
 //   - a value it does not know in a field it knows that takes one of a fixed
-//     set (a row's `api`, `tokenUsage`, a capability grade, `effort.native` or
+//     set (a row's `api`, a capability grade, `effort.native` or
 //     `effort.default`, `fast.kind` or `fast.tier`,
 //     `compat.openAiPayloadNormalization`): the ROW is dropped, as
 //     minRuntimeVersion drops one, because it cannot be used as written. A
@@ -2403,9 +2388,6 @@ const isUnknownValue = (value: unknown, allowed: readonly string[]): value is st
 function unknownValueIn(row: Json): string | undefined {
   if (isUnknownValue(row.api, CURATED_MODEL_APIS)) {
     return `api ${JSON.stringify(row.api)}`;
-  }
-  if (isUnknownValue(row.tokenUsage, TOKEN_USAGE_TIERS)) {
-    return `tokenUsage ${JSON.stringify(row.tokenUsage)}`;
   }
   if (isObject(row.capabilities)) {
     for (const [role, grade] of Object.entries(row.capabilities)) {

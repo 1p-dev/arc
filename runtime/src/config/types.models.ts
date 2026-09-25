@@ -81,7 +81,10 @@ export type ModelDefinitionConfig = {
   description?: string;
   /** The provider's default pick (one per provider); leads the implicit routing default. */
   recommended?: boolean;
-  /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
+  /**
+   * Retired: nothing reads it. It is still accepted, so a config that sets it
+   * keeps loading; the catalogue's power, cost and speed grades replaced it.
+   */
   tokenUsage?: "low" | "average" | "high";
   /** This row's PURPOSE is failure injection; excluded from the test-model
    *  derivation. Key owned by canon test-model.ts; set only by fixture rows. */

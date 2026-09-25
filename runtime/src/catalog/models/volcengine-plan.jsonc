@@ -8,7 +8,7 @@
 // Plan: Lite 40元/月 (120元/季), Pro 200元/月 (600元/季) (https://www.volcengine.com/docs/82379/1928220). Quota refreshes
 // every 5 hours, weekly and monthly (https://www.volcengine.com/docs/82379/1925114, updated 2026-09-23). Models draw
 // on the quota at different rates ("抵扣系数"); the overview names Kimi-K3, GLM-5.3 and DeepSeek-V4-Pro as the heavy
-// ones, which is what `tokenUsage` records.
+// ones. The catalogue does not record the rates.
 //
 // Terms (1925114): "套餐额度仅在 AI 编程工具中生效，不可用于 API 调用。在非 AI 编程工具中使用方舟 Coding Plan 权益对应的
 // Base URL 和 API Key 有可能被识别为滥用/违规，会导致订阅停用或账号封禁。" (the quota works only inside AI coding tools, not
@@ -102,7 +102,6 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
-      "tokenUsage": "average",
       "tagline": "Volcengine's Doubao flagship on the Coding Plan",
       "description": "Doubao Seed 2.1 Pro on Volcengine's Coding Plan: ByteDance's new flagship Doubao model for complex reasoning, deep analysis and long agent tasks, with image input, billed from the plan's quota. The plan's terms restrict it to AI coding tools.",
     },
@@ -131,7 +130,6 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
-      "tokenUsage": "average",
       "tagline": "Doubao's weekly-upgraded coding and agent model",
       "description": "Doubao Seed Evolving on Volcengine's Coding Plan: a Doubao model for coding and agent work that Volcengine upgrades weekly under one id, with a 1M-token context and image input, billed from the plan's quota.",
     },
@@ -159,7 +157,6 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
-      "tokenUsage": "low",
       "tagline": "Doubao's light, fast model for everyday coding",
       "description": "Doubao Seed 2.1 Lite on Volcengine's Coding Plan: a light, fast Doubao model for everyday coding and routine development, with image input, billed from the plan's quota.",
     },
@@ -187,7 +184,6 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
-      "tokenUsage": "low",
       "tagline": "Doubao's quickest model, for simple coding tasks",
       "description": "Doubao Seed 2.0 Mini on Volcengine's Coding Plan: Doubao's fastest model, for simple coding tasks and code completion, with a 256K-token context, billed from the plan's quota.",
     },
@@ -216,7 +212,6 @@
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off.",
       },
-      "tokenUsage": "average",
       "tagline": "MiniMax's M3, served on Volcengine's Coding Plan",
       "description": "MiniMax M3 as served on Volcengine's Coding Plan: MiniMax's agentic coding model with image input, billed from the plan's quota.",
     },
@@ -244,7 +239,6 @@
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off on this plan.",
       },
-      "tokenUsage": "high",
       "tagline": "Z.AI's GLM-5.3 flagship on Volcengine's Coding Plan",
       "description": "GLM-5.3 as served on Volcengine's Coding Plan: Zhipu's flagship coding model with a 1M-token context and always-on thinking. It draws the plan's quota faster than most rows, so Volcengine suggests it for hard problems.",
     },
@@ -271,7 +265,6 @@
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off.",
       },
-      "tokenUsage": "low",
       "tagline": "Z.AI's low-cost multimodal GLM on the Coding Plan",
       "description": "GLM-5.3 Flash as served on Volcengine's Coding Plan: Zhipu's first native multimodal model, low cost with image input and a 1M-token context, billed from the plan's quota.",
     },
@@ -298,7 +291,6 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
-      "tokenUsage": "low",
       "tagline": "DeepSeek's light multimodal flagship on the Coding Plan",
       "description": "DeepSeek V4.1 Flash as served on Volcengine's Coding Plan: a 552B-parameter MoE with image input, a 1M-token context and thinking on by default, billed from the plan's quota.",
     },
@@ -326,7 +318,6 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
-      "tokenUsage": "low",
       "tagline": "DeepSeek's fast, economical V4 on the Coding Plan",
       "description": "DeepSeek V4 Flash as served on Volcengine's Coding Plan: DeepSeek's faster, more economical V4 model with a 1M-token context and thinking on by default, billed from the plan's quota.",
     },
@@ -353,7 +344,6 @@
         "default": "high",
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
-      "tokenUsage": "high",
       "tagline": "DeepSeek's agentic V4 Pro on the Coding Plan",
       "description": "DeepSeek V4 Pro as served on Volcengine's Coding Plan: DeepSeek's stronger agent model with broad world knowledge and a 1M-token context. It draws the plan's quota faster, so Volcengine suggests it for hard problems.",
     },
@@ -381,7 +371,6 @@
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off.",
       },
-      "tokenUsage": "average",
       "tagline": "Moonshot's coding model, served on the Coding Plan",
       "description": "Kimi K2.7 Code as served on Volcengine's Coding Plan: Moonshot AI's coding model, with image and video input and a 256K-token context. Its 32K output includes its reasoning.",
     },
@@ -409,7 +398,6 @@
         "adaptive": true,
         "note": "Thinks by default; the plan documents no way to turn it off.",
       },
-      "tokenUsage": "average",
       "tagline": "Kimi K2.8 preview, close to K3, on the Coding Plan",
       "description": "Kimi K2.8 Preview as served on Volcengine's Coding Plan: a preview Moonshot AI model close to K3 in overall performance with more efficient thinking, image input and a 1M-token context.",
     },
@@ -437,7 +425,6 @@
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off on this plan.",
       },
-      "tokenUsage": "high",
       "tagline": "Moonshot's K3 flagship, heavy on plan quota",
       "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only.",
     },

@@ -27,7 +27,6 @@
       },
       "fast": { "kind": "model-id", "id": "plan-default-fast" },
       "releasedAt": "2026-02-01",
-      "tokenUsage": "average",
       "tagline": "Fixture plan default",
       "description": "The fixture's plan-billed default, with an on/off thinking control and a faster sibling id.",
     },

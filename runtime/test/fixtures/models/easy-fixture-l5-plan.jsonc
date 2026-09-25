@@ -25,7 +25,6 @@
       "capabilities": { "agentic": "native" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-03-01",
-      "tokenUsage": "average",
       "tagline": "Fixture plan priced",
       "description": "The fixture's priced provider with a plan switch.",
     },

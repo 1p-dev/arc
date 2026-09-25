@@ -70,7 +70,6 @@
       },
       // DeepSeek V4.1 Flash's public release, as deepseek.jsonc records it.
       "releasedAt": "2026-09-10",
-      "tokenUsage": "low",
       "tagline": "DeepSeek's multimodal Flash, served by Novita via Hugging Face",
       "description": "DeepSeek V4.1 Flash through Hugging Face, served by Novita: DeepSeek's multimodal mixture-of-experts model with a 1M-token context and up to 384K output, built for agentic and coding work. $0.30/$1.20 per 1M tokens at Novita's rate.",
       "docs": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash",
@@ -100,7 +99,6 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, served by Together via Hugging Face",
       "description": "Kimi K3 through Hugging Face, served by Together: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens.",
       "docs": "https://huggingface.co/moonshotai/Kimi-K3",
@@ -131,7 +129,6 @@
       },
       // Kimi K2.7 Code's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-06-12",
-      "tokenUsage": "average",
       "tagline": "Moonshot's coding agent, served by Novita via Hugging Face",
       "description": "Kimi K2.7 Code through Hugging Face, served by Novita: Moonshot's coding-dedicated open model with a 256K-token context and vision, tuned for end-to-end software engineering. $0.95/$4 per 1M tokens.",
       "docs": "https://huggingface.co/moonshotai/Kimi-K2.7-Code",
@@ -160,7 +157,6 @@
       },
       // GLM-5.3's public release, as zai.jsonc records it.
       "releasedAt": "2026-08-26",
-      "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, served by Novita via Hugging Face",
       "description": "GLM-5.3 through Hugging Face, served by Novita: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. Text only. $1.40/$4.40 per 1M tokens.",
       "docs": "https://huggingface.co/zai-org/GLM-5.3",
@@ -189,7 +185,6 @@
       },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5, served by Novita via Hugging Face",
       "description": "GLM-5.3 Flash through Hugging Face, served by Novita: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens.",
       "docs": "https://huggingface.co/zai-org/GLM-5.3-Flash",

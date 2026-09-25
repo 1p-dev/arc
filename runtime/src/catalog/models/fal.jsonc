@@ -41,7 +41,6 @@
         "default": "off",
       },
       "releasedAt": "2024-08-01",
-      "tokenUsage": "average",
       "tagline": "Open-weight FLUX image generation on fal",
       "description": "FLUX.1 [dev] on fal: a 12B open-weight image model for high-quality text-to-image and single-reference editing. An image-generation specialist -- it does not chat or drive agent loops.",
       "docs": "https://fal.ai/models/fal-ai/flux/dev",
