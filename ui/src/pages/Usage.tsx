@@ -116,7 +116,7 @@ type Period = "Today" | "Last 7 days" | "Last 30 days" | "Last 90 days" | "All T
 type ChartTab = "Cost" | "Tokens" | "Messages";
 
 const periods: Period[] = ["Today", "Last 7 days", "Last 30 days", "Last 90 days", "All Time"];
-const chartTabs: ChartTab[] = ["Cost", "Tokens", "Messages"];
+const chartTabs: ChartTab[] = ["Tokens", "Cost", "Messages"];
 
 /** Days each rolling window covers, inclusive of today. */
 const PERIOD_DAYS: Partial<Record<Period, number>> = {
