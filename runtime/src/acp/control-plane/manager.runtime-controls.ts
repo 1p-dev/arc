@@ -1,4 +1,10 @@
-import { resolveHarnessRoute } from "../../agents/harness-model.js";
+import {
+  chooseHarnessModel,
+  type HarnessModelChoice,
+  type HarnessModelRequest,
+  type HarnessRoute,
+  resolveHarnessRoute,
+} from "../../agents/harness-model.js";
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
@@ -48,6 +54,83 @@ export async function resolveManagerRuntimeCapabilities(params: {
   };
 }
 
+/**
+ * The model a session's harness is asked for. The session's own model and an
+ * operator route on scope `harness:<agent>` are pins; otherwise the catalogue's
+ * recommended coding model for the harness's provider, never a hardcoded id.
+ * Nothing for a per-token harness (gemini) without an operator route, so it
+ * keeps its baked default rather than silently spending. The level written on
+ * a rule's chain entry (`provider/model[level]`) comes with it.
+ */
+function resolveHarnessModelRequest(params: { cfg: EasyConfig; meta: SessionAcpMeta }): {
+  request?: HarnessModelRequest;
+  thinking?: HarnessRoute["thinking"];
+} {
+  const explicit = resolveRuntimeOptionsFromMeta(params.meta).model;
+  if (explicit) {
+    return { request: { ref: explicit, source: "pin" } };
+  }
+  const routed = resolveHarnessRoute(params.meta.agent, { cfg: params.cfg });
+  if (!routed) {
+    return {};
+  }
+  return {
+    request: { ref: routed.model, source: routed.source === "rule" ? "pin" : "catalogue" },
+    ...(routed.thinking ? { thinking: routed.thinking } : {}),
+  };
+}
+
+/**
+ * The models the agent advertises for this session, and its current one, from
+ * the runtime's status. A runtime with no status, a status that names none, or
+ * a status read that fails all mean "no list": the model then goes unchecked.
+ */
+async function readAdvertisedModels(params: {
+  runtime: AcpRuntime;
+  handle: AcpRuntimeHandle;
+}): Promise<{ advertised?: string[]; agentDefault?: string }> {
+  if (!params.runtime.getStatus) {
+    return {};
+  }
+  try {
+    const status = await params.runtime.getStatus({ handle: params.handle });
+    return {
+      ...(status.availableModels ? { advertised: status.availableModels } : {}),
+      ...(status.currentModel ? { agentDefault: status.currentModel } : {}),
+    };
+  } catch (error) {
+    log.info("could not read the harness's advertised models; sending the model unchecked", {
+      backend: params.handle.backend,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {};
+  }
+}
+
+/**
+ * The model a session's harness will be sent, chosen from what its agent
+ * advertises (chooseHarnessModel), with the one-line notice when it is not the
+ * one asked for. Undefined when the harness is asked for no model. The spawn
+ * reads it once the session exists, so its first status line can name the
+ * mismatch before the first turn; the turn makes the same choice when it sends.
+ */
+export async function chooseSessionHarnessModel(params: {
+  cfg: EasyConfig;
+  runtime: AcpRuntime;
+  handle: AcpRuntimeHandle;
+  meta: SessionAcpMeta;
+}): Promise<HarnessModelChoice | undefined> {
+  if (!params.runtime.getStatus) {
+    return undefined;
+  }
+  const { request } = resolveHarnessModelRequest(params);
+  if (!request) {
+    return undefined;
+  }
+  const { advertised, agentDefault } = await readAdvertisedModels(params);
+  return chooseHarnessModel({ harness: params.meta.agent, request, advertised, agentDefault });
+}
+
 export async function applyManagerRuntimeControls(params: {
   cfg: EasyConfig;
   sessionKey: string;
@@ -57,30 +140,23 @@ export async function applyManagerRuntimeControls(params: {
   getCachedRuntimeState: (sessionKey: string) => CachedRuntimeState | null;
   /** Test seam; defaults to the host platform. */
   platform?: NodeJS.Platform;
-}): Promise<void> {
+}): Promise<{ modelNotice?: string }> {
   const platform = params.platform ?? process.platform;
   let options = resolveRuntimeOptionsFromMeta(params.meta);
-  // No explicit per-session model? Resolve the harness's model from the Model Router +
-  // curated catalogue (operator route on scope `harness:<agent>` wins; else the catalogue's
-  // recommended coding model for the harness's provider) — never a hardcoded id. Left unset
-  // for per-token harnesses (gemini) without an operator route, so the harness keeps its
-  // baked default rather than silently spending. The acpx layer normalises the ref format.
-  // The level written on that rule's chain entry (`provider/model[level]`)
-  // is the effort the harness runs at; clamped to what the model can express,
-  // the same clamp every attempt applies. Absent, the per-harness default below.
+  // The effort the harness runs at is the level on the rule's entry, clamped to
+  // what the model can express, the same clamp every attempt applies. Absent,
+  // the per-harness default below.
+  const { request: modelRequest, thinking } = resolveHarnessModelRequest(params);
   let routedThinking: string | undefined;
-  if (!options.model) {
-    const routed = resolveHarnessRoute(params.meta.agent, { cfg: params.cfg });
-    if (routed) {
-      options = { ...options, model: routed.model };
-      if (routed.thinking) {
-        const slash = routed.model.indexOf("/");
-        routedThinking = reconcileThinkLevel({
-          level: routed.thinking,
-          provider: slash > 0 ? routed.model.slice(0, slash) : undefined,
-          model: slash > 0 ? routed.model.slice(slash + 1) : routed.model,
-        }).level;
-      }
+  if (!options.model && modelRequest) {
+    options = { ...options, model: modelRequest.ref };
+    if (thinking) {
+      const slash = modelRequest.ref.indexOf("/");
+      routedThinking = reconcileThinkLevel({
+        level: thinking,
+        provider: slash > 0 ? modelRequest.ref.slice(0, slash) : undefined,
+        model: slash > 0 ? modelRequest.ref.slice(slash + 1) : modelRequest.ref,
+      }).level;
     }
   }
   // Translate the model (router/catalogue ref OR an explicit per-session id) into the
@@ -120,16 +196,33 @@ export async function applyManagerRuntimeControls(params: {
       options = { ...options, runtimeMode: "agent-full-access" };
     }
   }
+  // The signature is taken from the model ASKED for, so the advertised-model
+  // check below runs once per handle (and again only when the ask changes).
   const signature = buildRuntimeControlSignature(options);
   const cached = params.getCachedRuntimeState(params.sessionKey);
   if (cached?.appliedControlSignature === signature) {
-    return;
+    return {};
   }
 
   const capabilities = await resolveManagerRuntimeCapabilities({
     runtime: params.runtime,
     handle: params.handle,
   });
+  // Send only a model the agent advertises (agency-agent#852). A pin it lacks
+  // is dropped, so the agent keeps its own default, and a catalogue default it
+  // lacks becomes the newest catalogue row it offers; either way the notice
+  // says so. An agent that states no list gets the model as before.
+  let modelNotice: string | undefined;
+  if (modelRequest && options.model) {
+    const { advertised, agentDefault } = await readAdvertisedModels(params);
+    const choice = chooseHarnessModel({ harness: params.meta.agent, request: modelRequest, advertised, agentDefault });
+    // No model means none is sent, and the agent keeps its own default.
+    options = { ...options, model: choice.model };
+    if (choice.notice) {
+      modelNotice = choice.notice;
+      log.warn(choice.notice, { backend: params.handle.backend || params.meta.backend, sessionKey: params.sessionKey });
+    }
+  }
   const backend = params.handle.backend || params.meta.backend;
   const runtimeMode = normalizeText(options.runtimeMode);
   const configOptions = buildRuntimeConfigOptionPairs(options);
@@ -181,10 +274,10 @@ export async function applyManagerRuntimeControls(params: {
               });
             } catch (err) {
               if (key === "model") {
-                // The routed model is an optimisation: harness CLIs have their OWN model
-                // namespace, so a catalogue/operator id the harness rejects (e.g. an
-                // unmapped tier) must NOT fail the turn — fall back to the harness default.
-                log.info("harness rejected routed model; keeping its default", {
+                // The last net: the id was advertised (or no list was stated) and
+                // the harness still refused it. That must NOT fail the turn, so
+                // the harness keeps its default, and the log says so.
+                log.warn("harness rejected routed model; keeping its default", {
                   backend,
                   value,
                   error: err instanceof Error ? err.message : String(err),
@@ -220,7 +313,7 @@ export async function applyManagerRuntimeControls(params: {
         sessionKey: params.sessionKey,
         error: message,
       });
-      return;
+      return modelNotice ? { modelNotice } : {};
     }
     throw error;
   }
@@ -228,4 +321,5 @@ export async function applyManagerRuntimeControls(params: {
   if (cached) {
     cached.appliedControlSignature = signature;
   }
+  return modelNotice ? { modelNotice } : {};
 }

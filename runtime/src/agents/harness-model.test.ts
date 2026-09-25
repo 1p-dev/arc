@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // resolveHarnessModel composes the model router (resolveRoute) with the curated
 // catalogue. Mock both seams so the branches are deterministic; modelKey (the
-// ref formatter) and the logger run for real.
+// ref formatter) and the logger run for real. The model ids are fakes: both
+// seams are doubles, so no id here is read from the catalogue.
 const mocks = vi.hoisted(() => ({
   resolveRoute: vi.fn(),
   curatedModelsForRole: vi.fn(),
@@ -30,7 +31,7 @@ const ruleRoute = (provider: string, model: string) => ({
   matchedRuleId: "r",
 });
 const defaultRoute = () => ({
-  primary: { provider: "anthropic", model: "claude-opus-4-8" },
+  primary: { provider: "anthropic", model: "fake-claude-model" },
   fallbacks: [] as string[],
   source: "default" as const,
 });
@@ -42,40 +43,40 @@ describe("resolveHarnessModel", () => {
   });
 
   it("reads an operator rule from route.primary (single-model rule, empty fallbacks)", () => {
-    resolveRoute.mockReturnValue(ruleRoute("openai-codex", "gpt-5.4"));
-    expect(resolveHarnessModel("codex")).toBe("openai-codex/gpt-5.4");
+    resolveRoute.mockReturnValue(ruleRoute("openai-codex", "fake-codex-model"));
+    expect(resolveHarnessModel("codex")).toBe("openai-codex/fake-codex-model");
     expect(curatedModelsForRole).not.toHaveBeenCalled();
   });
 
   it("queries the router on the harness:<name> scope", () => {
     resolveRoute.mockReturnValue(defaultRoute());
-    curatedModelsForRole.mockReturnValue(["openai-codex/gpt-5.5"]);
+    curatedModelsForRole.mockReturnValue(["openai-codex/fake-codex-default"]);
     resolveHarnessModel("codex");
     expect(resolveRoute).toHaveBeenCalledWith(expect.objectContaining({ context: { scope: "harness:codex" } }));
   });
 
   it("codex with no rule falls back to the catalogue coding model for its provider", () => {
     resolveRoute.mockReturnValue(defaultRoute());
-    curatedModelsForRole.mockReturnValue(["anthropic/claude-opus-4-8", "openai-codex/gpt-5.5"]);
-    expect(resolveHarnessModel("codex")).toBe("openai-codex/gpt-5.5");
+    curatedModelsForRole.mockReturnValue(["anthropic/fake-claude-model", "openai-codex/fake-codex-default"]);
+    expect(resolveHarnessModel("codex")).toBe("openai-codex/fake-codex-default");
   });
 
   it("ignores a non-rule route source (does not adopt the cross-provider default)", () => {
-    // source==="default" returns anthropic/claude-opus-4-8 — codex must NOT use it.
+    // source==="default" returns anthropic/fake-claude-model, which codex must NOT use.
     resolveRoute.mockReturnValue(defaultRoute());
-    curatedModelsForRole.mockReturnValue(["openai-codex/gpt-5.5"]);
-    expect(resolveHarnessModel("codex")).toBe("openai-codex/gpt-5.5");
+    curatedModelsForRole.mockReturnValue(["openai-codex/fake-codex-default"]);
+    expect(resolveHarnessModel("codex")).toBe("openai-codex/fake-codex-default");
   });
 
   it("gemini (per-token) gets NO silent default without an operator rule", () => {
     resolveRoute.mockReturnValue(defaultRoute());
-    curatedModelsForRole.mockReturnValue(["google/gemini-3.1-pro-preview"]);
+    curatedModelsForRole.mockReturnValue(["google/fake-gemini-model"]);
     expect(resolveHarnessModel("gemini")).toBeUndefined();
   });
 
   it("gemini opts in when operator-routed (route wins over the per-token guard)", () => {
-    resolveRoute.mockReturnValue(ruleRoute("google", "gemini-3.1-pro-preview"));
-    expect(resolveHarnessModel("gemini")).toBe("google/gemini-3.1-pro-preview");
+    resolveRoute.mockReturnValue(ruleRoute("google", "fake-gemini-model"));
+    expect(resolveHarnessModel("gemini")).toBe("google/fake-gemini-model");
   });
 
   it("unknown/future harness with no rule keeps its baked default (undefined)", () => {
@@ -84,8 +85,8 @@ describe("resolveHarnessModel", () => {
   });
 
   it("unknown/future harness is routable via the generic harness:<name> path", () => {
-    resolveRoute.mockReturnValue(ruleRoute("kimi-coding", "kimi-k2-thinking"));
-    expect(resolveHarnessModel("kimi")).toBe("kimi-coding/kimi-k2-thinking");
+    resolveRoute.mockReturnValue(ruleRoute("kimi-coding", "fake-kimi-model"));
+    expect(resolveHarnessModel("kimi")).toBe("kimi-coding/fake-kimi-model");
     expect(resolveRoute).toHaveBeenCalledWith(expect.objectContaining({ context: { scope: "harness:kimi" } }));
   });
 
@@ -105,18 +106,22 @@ describe("resolveHarnessRoute", () => {
 
   it("carries the level written on the rule's chain entry for the routed model", () => {
     resolveRoute.mockReturnValue({
-      ...ruleRoute("openai-codex", "gpt-5.4"),
-      thinking: { "openai-codex/gpt-5.4": "low", "openai-codex/other": "high" },
+      ...ruleRoute("openai-codex", "fake-codex-model"),
+      thinking: { "openai-codex/fake-codex-model": "low", "openai-codex/other": "high" },
     });
-    expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/gpt-5.4", thinking: "low" });
+    expect(resolveHarnessRoute("codex")).toEqual({
+      model: "openai-codex/fake-codex-model",
+      source: "rule",
+      thinking: "low",
+    });
   });
 
   it("carries no level when the rule's entry has none, or when the catalogue default answers", () => {
-    resolveRoute.mockReturnValue(ruleRoute("openai-codex", "gpt-5.4"));
-    expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/gpt-5.4" });
+    resolveRoute.mockReturnValue(ruleRoute("openai-codex", "fake-codex-model"));
+    expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/fake-codex-model", source: "rule" });
 
     resolveRoute.mockReturnValue(defaultRoute());
-    curatedModelsForRole.mockReturnValue(["openai-codex/gpt-5.5"]);
-    expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/gpt-5.5" });
+    curatedModelsForRole.mockReturnValue(["openai-codex/fake-codex-default"]);
+    expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/fake-codex-default", source: "catalogue" });
   });
 });

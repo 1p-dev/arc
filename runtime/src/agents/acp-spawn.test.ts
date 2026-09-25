@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as acpSessionManager from "../acp/control-plane/manager.js";
+import * as acpRuntimeControls from "../acp/control-plane/manager.runtime-controls.js";
 import type { AcpInitializeSessionInput } from "../acp/control-plane/manager.types.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
 import * as sessionConfig from "../config/sessions.js";
@@ -98,8 +99,11 @@ const isLabelTakenSpy = vi.spyOn(sessionConfig.SessionStore, "isLabelTaken");
 const ensureAcpSpawnCwdSpy = vi.spyOn(acpSpawnCwd, "ensureAcpSpawnCwd");
 const inheritSessionProjectIdSpy = vi.spyOn(projectsStore, "inheritSessionProjectId");
 const ensureSessionTranscriptHeaderSpy = vi.spyOn(sessionTranscript, "ensureSessionTranscriptHeader");
+// Passes through unless a case says otherwise: the doubled runtime has no
+// status, so the real check finds no advertised list and adds nothing.
+const chooseSessionHarnessModelSpy = vi.spyOn(acpRuntimeControls, "chooseSessionHarnessModel");
 
-const { spawnAcpDirect } = await import("./acp-spawn.js");
+const { ACP_SPAWN_SESSION_ACCEPTED_NOTE, spawnAcpDirect } = await import("./acp-spawn.js");
 type SpawnRequest = Parameters<typeof spawnAcpDirect>[0];
 type SpawnContext = Parameters<typeof spawnAcpDirect>[1];
 type AgentCallParams = {
@@ -437,6 +441,40 @@ describe("spawnAcpDirect", () => {
     expect(transcriptCalls).toHaveLength(2);
     expect(transcriptCalls[0]?.threadId).toBeUndefined();
     expect(transcriptCalls[1]?.threadId).toBe("child-thread");
+  });
+
+  it("names a model the harness CLI does not offer in the accepted note (agency-agent#852)", async () => {
+    const notice = "This codex CLI doesn't offer cli-wanted-model; used its own default, cli-default-model.";
+    chooseSessionHarnessModelSpy.mockResolvedValueOnce({
+      requested: "cli-wanted-model",
+      outcome: "agent-default",
+      notice,
+    });
+
+    const result = await spawnAcpDirect(
+      { task: "Create and run a hello world program", agentId: "codex", mode: "session", thread: true },
+      { agentSessionKey: "agent:main:aa:webchat-parent", agentChannel: "webchat" },
+    );
+
+    expect(result.status).toBe("accepted");
+    expect(result.note).toContain("linked child session");
+    expect(result.note?.endsWith(notice)).toBe(true);
+    // The check reads the session the spawn just initialised.
+    const checked = chooseSessionHarnessModelSpy.mock.calls.at(-1)?.[0];
+    expect(checked?.meta.agent).toBe("codex");
+    expect(checked?.handle.sessionKey).toBe(result.childSessionKey);
+  });
+
+  it("keeps the note, and the spawn, when the advertised-model check fails", async () => {
+    chooseSessionHarnessModelSpy.mockRejectedValueOnce(new Error("status unavailable"));
+
+    const result = await spawnAcpDirect(
+      { task: "Create and run a hello world program", agentId: "codex", mode: "session", thread: true },
+      { agentSessionKey: "agent:main:aa:webchat-parent", agentChannel: "webchat" },
+    );
+
+    expect(result.status).toBe("accepted");
+    expect(result.note).toBe(ACP_SPAWN_SESSION_ACCEPTED_NOTE);
   });
 
   it("uses the linked child session instead of a channel thread binding for webchat", async () => {

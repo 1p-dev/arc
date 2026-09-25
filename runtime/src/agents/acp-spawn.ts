@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { chooseSessionHarnessModel } from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
 import { isAcpEnabledByPolicy, resolveAcpAgentPolicyError } from "../acp/policy.js";
@@ -110,6 +111,26 @@ export type SpawnAcpResult = {
 export const ACP_SPAWN_ACCEPTED_NOTE = "initial ACP task queued in an isolated one-shot session.";
 export const ACP_SPAWN_SESSION_ACCEPTED_NOTE =
   "persistent ACP session stays active after this task; continue in its linked child session or bound channel thread.";
+
+/**
+ * The line the spawner reads first when the harness's CLI does not offer the
+ * model Easy would send it (agency-agent#852): what was asked for and what the
+ * session runs on instead. Read from the agent's advertised list once the
+ * session exists; the first turn makes the same choice when it sends the
+ * model. Best effort: a failed read is no notice, never a failed spawn.
+ */
+async function spawnModelNotice(cfg: EasyConfig, initialized: AcpSpawnInitializedSession): Promise<string | undefined> {
+  try {
+    return (await chooseSessionHarnessModel({ cfg, ...initialized }))?.notice;
+  } catch (error) {
+    log.warn(`acp spawn: advertised-model check skipped: ${summarizeError(error)}`);
+    return undefined;
+  }
+}
+
+function withModelNotice(note: string, modelNotice: string | undefined): string {
+  return modelNotice ? `${note} ${modelNotice}` : note;
+}
 
 export function resolveAcpSpawnRuntimePolicyError(params: {
   cfg: EasyConfig;
@@ -894,6 +915,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let binding: SessionBindingRecord | null = null;
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
+  let modelNotice: string | undefined;
   try {
     // A session a turn that may not reach the operator's paired devices
     // starts keeps that for good, stamped with its parentage (mirrors
@@ -953,6 +975,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       cwd: spawnCwd,
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
+    modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
 
     if (preparedBinding) {
       ({ binding } = await bindPreparedAcpThread({
@@ -1063,7 +1086,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       runId: childRunId,
       mode: spawnMode,
       ...(effectiveStreamToParent && streamLogPath ? { streamLogPath } : {}),
-      note: spawnMode === "session" ? ACP_SPAWN_SESSION_ACCEPTED_NOTE : ACP_SPAWN_ACCEPTED_NOTE,
+      note: withModelNotice(
+        spawnMode === "session" ? ACP_SPAWN_SESSION_ACCEPTED_NOTE : ACP_SPAWN_ACCEPTED_NOTE,
+        modelNotice,
+      ),
     };
   }
 
@@ -1072,6 +1098,9 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     childSessionKey: sessionKey,
     runId: childRunId,
     mode: spawnMode,
-    note: spawnMode === "session" ? ACP_SPAWN_SESSION_ACCEPTED_NOTE : ACP_SPAWN_ACCEPTED_NOTE,
+    note: withModelNotice(
+      spawnMode === "session" ? ACP_SPAWN_SESSION_ACCEPTED_NOTE : ACP_SPAWN_ACCEPTED_NOTE,
+      modelNotice,
+    ),
   };
 }
