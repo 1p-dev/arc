@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withEnvAsync } from "../../test-utils/env.js";
 import {
@@ -193,6 +196,43 @@ describe("resolveAuthForTarget", () => {
     );
 
     expect(auth).toEqual({ token: "remote-token", password: undefined });
+  });
+
+  it("uses the host CLI credential file for the local gateway only (#786)", async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "gateway-status-cli-credential-"));
+    try {
+      const file = path.join(stateDir, "credentials", "gateway-cli-token");
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, "placeholder-token-from-file\n", { mode: 0o600 }); // pragma: allowlist secret
+      const cfg = {
+        secrets: { providers: { default: { source: "env" as const } } },
+        gateway: {
+          auth: {
+            mode: "token" as const,
+            token: { source: "env" as const, provider: "default", id: "MISSING_GATEWAY_TOKEN" },
+          },
+        },
+      };
+      await withEnvAsync(
+        { EASY_STATE_DIR: stateDir, MISSING_GATEWAY_TOKEN: undefined, EASY_GATEWAY_TOKEN: undefined },
+        async () => {
+          const local = await resolveAuthForTarget(
+            cfg,
+            { id: "localLoopback", kind: "localLoopback", url: "ws://127.0.0.1:18789", active: true },
+            {},
+          );
+          expect(local.token).toBe("placeholder-token-from-file");
+          const explicit = await resolveAuthForTarget(
+            cfg,
+            { id: "explicit", kind: "explicit", url: "wss://elsewhere.example", active: true },
+            {},
+          );
+          expect(explicit.token).toBeUndefined();
+        },
+      );
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 
   it("redacts resolver internals from unresolved SecretRef diagnostics", async () => {

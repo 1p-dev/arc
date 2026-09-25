@@ -131,6 +131,7 @@ import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.j
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { abortChatRunById } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
+import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark } from "./core-boot-trace.js";
@@ -1077,6 +1078,17 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   let hooksConfig = runtimeConfig.hooksConfig;
   let hookClientIpConfig = resolveHookClientIpConfig(cfgAtStart);
   const canvasHostEnabled = runtimeConfig.canvasHostEnabled;
+
+  // A bare-metal host shell's CLI cannot resolve a vault-held token (#786), so
+  // under systemd the gateway leaves it a copy only the service user can read.
+  // Anywhere else (Kubernetes, a foreground run) this does nothing.
+  try {
+    if ((await syncCliGatewayCredential({ auth: resolvedAuth })) === "written") {
+      log.info(`gateway: CLI credential refreshed at ${resolveCliGatewayCredentialPath()}`);
+    }
+  } catch (err) {
+    log.warn(`gateway: could not write the CLI credential: ${String(err)}`); // secret-scan-ok: an error message
+  }
 
   // Create auth rate limiters used by connect/auth flows.
   const rateLimitConfig = cfgAtStart.gateway?.auth?.rateLimit;
