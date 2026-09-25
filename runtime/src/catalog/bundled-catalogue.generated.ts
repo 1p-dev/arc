@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 151,
+  "revision": 152,
   "news": "## Quicker small jobs on Ollama, and cost grades\\n\\n- **Small jobs on Ollama run at their pick's thinking setting.** Search ranking, titles and summaries on Ollama used to think at the model's full default, which made them slow and could leave the answer empty. They now run with thinking off or low, as their pick says.\\n- **Ollama Cloud's thinking settings.** DeepSeek V4.1 Flash and V4 Pro gain a low thinking setting, and GLM 5.3 and GLM 5.3 Flash no longer offer thinking off, which Ollama Cloud does not support for them. Quick jobs on Ollama Cloud now go to MiniMax M3 first, and low-cost ones to Gemma 4 31B.\\n- **Cost grades replace the usage labels.** Models no longer carry a Low, Average or High usage label, and the model picker's usage filters are gone. A model's details show its cost grade instead, from 0 to 10: 0 costs nothing per token, and a higher grade costs more.",
   "newsHistory": [
     {
@@ -209,8 +209,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "2fbd815470db3b9a0aa6ba5d6185737b1597e3ef08c9313540aad98ee4ae3551",
-      "url": "github-copilot.2fbd815470db3b9a.json"
+      "sha256": "2de2c4bd99817fea65e47b14ba7ae1b8366b44117592413c148dcbbbd1a0fc1a",
+      "url": "github-copilot.2de2c4bd99817fea.json"
     },
     {
       "id": "elevenlabs",
@@ -10073,16 +10073,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
-        "cacheWrite": 0
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
       },
       "grades": {
         "power": 6,
         "speed": 5,
         "powerOff": 4,
-        "cost": 0
+        "cost": 7
       },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
@@ -10126,15 +10126,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
-        "cacheWrite": 0
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
       },
       "grades": {
         "power": 10,
         "speed": 4,
-        "cost": 0
+        "cost": 8
       },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
@@ -10177,15 +10177,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
-        "cacheWrite": 0
+        "input": 10,
+        "output": 50,
+        "cacheRead": 0.25,
+        "cacheWrite": 12.5
       },
       "grades": {
         "power": 9,
         "speed": 2,
-        "cost": 0
+        "cost": 9
       },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
@@ -10220,15 +10220,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 1.75,
+        "output": 14,
+        "cacheRead": 0.175,
         "cacheWrite": 0
       },
       "grades": {
         "power": 6,
         "speed": 1,
-        "cost": 0
+        "cost": 8
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -10260,15 +10260,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
-        "cacheWrite": 0
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5
       },
       "grades": {
         "power": 9,
         "speed": 4,
-        "cost": 0
+        "cost": 10
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -10301,15 +10301,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
-        "cacheWrite": 0
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
       },
       "grades": {
         "power": 8,
         "speed": 5,
-        "cost": 0
+        "cost": 7
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -10342,15 +10342,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
-        "cacheWrite": 0
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
       },
       "grades": {
         "power": 6,
         "speed": 6,
-        "cost": 0
+        "cost": 3
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -10383,15 +10383,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 0.75,
+        "output": 3.75,
+        "cacheRead": 0.075,
         "cacheWrite": 0
       },
       "grades": {
         "power": 7,
         "speed": 4,
-        "cost": 0
+        "cost": 6
       },
       "tokenizerFamily": "google",
       "capabilities": {
@@ -10424,15 +10424,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.5,
         "cacheWrite": 0
       },
       "grades": {
         "power": 8,
         "speed": 4,
-        "cost": 0
+        "cost": 7
       },
       "tokenizerFamily": "xai",
       "capabilities": {
@@ -10466,15 +10466,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
         "cacheWrite": 0
       },
       "grades": {
         "power": 8,
         "speed": 0,
-        "cost": 0
+        "cost": 8
       },
       "tokenizerFamily": "moonshot",
       "capabilities": {
