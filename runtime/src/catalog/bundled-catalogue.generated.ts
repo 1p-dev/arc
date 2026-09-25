@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 163,
-  "news": "## Embedding Models\\n\\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\\n\\n## Two sets of grades for every model\\n\\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\\n- **How it does on each provider.** Its power, cost and speed there stay as they were, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
+  "revision": 164,
+  "news": "## Embedding Models, and two sets of grades for every model\\n\\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\\n- **How it does on each provider.** Its power, cost and speed there stay as they were, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
   "newsHistory": [
     {
       "revision": 161,
@@ -280,6 +280,12 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "families": {
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
+      "grades": {
+        "overall": 10,
+        "reasoning": 9,
+        "agent": 10
+      },
+      "evidence": "maker-reported",
       "reference": "anthropic/claude-opus-5-5"
     },
     "claude-fable-5.1": {
@@ -287,9 +293,15 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "grades": {
         "overall": 9,
         "reasoning": 8,
-        "coding": 10
+        "coding": 10,
+        "agent": 9
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported"
+      },
       "reference": "anthropic/claude-fable-5-1"
     },
     "claude-sonnet-5": {
@@ -297,9 +309,15 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "grades": {
         "overall": 7,
         "reasoning": 6,
-        "coding": 7
+        "coding": 7,
+        "agent": 7
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported"
+      },
       "reference": "anthropic/claude-sonnet-5"
     },
     "claude-haiku-4.5": {
@@ -347,25 +365,44 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     "deepseek-v4.1-flash": {
       "name": "DeepSeek V4.1 Flash",
       "grades": {
-        "overall": 6
+        "overall": 6,
+        "reasoning": 6
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "maker-reported"
+      },
       "reference": "deepseek/deepseek-flash"
     },
     "doubao-seed-2.0-mini": {
-      "name": "Doubao Seed 2.0 Mini"
+      "name": "Doubao Seed 2.0 Mini",
+      "grades": {
+        "overall": 3,
+        "reasoning": 3
+      },
+      "evidence": "maker-reported"
     },
     "doubao-seed-2.1-lite": {
       "name": "Doubao Seed 2.1 Lite"
     },
     "doubao-seed-2.1-pro": {
-      "name": "Doubao Seed 2.1 Pro"
+      "name": "Doubao Seed 2.1 Pro",
+      "grades": {
+        "reasoning": 6
+      },
+      "evidence": "maker-reported"
     },
     "doubao-seed-evolving": {
       "name": "Doubao Seed Evolving"
     },
     "glm-4.7-flash": {
-      "name": "GLM-4.7-Flash"
+      "name": "GLM-4.7-Flash",
+      "grades": {
+        "overall": 3,
+        "reasoning": 3,
+        "coding": 3
+      },
+      "evidence": "maker-reported"
     },
     "glm-5": {
       "name": "GLM-5",
@@ -382,9 +419,15 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "grades": {
         "overall": 5,
         "reasoning": 5,
-        "coding": 5
+        "coding": 5,
+        "agent": 6
       },
-      "evidence": "independent"
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported"
+      }
     },
     "glm-5.2": {
       "name": "GLM-5.2",
@@ -469,9 +512,14 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "name": "Gemini 3.1 Flash-Lite",
       "grades": {
         "overall": 4,
-        "reasoning": 4
+        "reasoning": 4,
+        "agent": 4
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "agent": "maker-reported"
+      },
       "reference": "google/gemini-3.1-flash-lite"
     },
     "gemini-3.1-pro": {
@@ -489,9 +537,14 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "name": "Gemini 3.5 Flash-Lite",
       "grades": {
         "overall": 4,
-        "reasoning": 4
+        "reasoning": 4,
+        "agent": 6
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "agent": "maker-reported"
+      },
       "reference": "google/gemini-3.5-flash-lite"
     },
     "gemini-3.8-flash": {
@@ -549,9 +602,15 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "grades": {
         "overall": 5,
         "reasoning": 5,
-        "coding": 6
+        "coding": 6,
+        "agent": 6
       },
-      "evidence": "independent"
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported"
+      }
     },
     "kimi-k2.7-code": {
       "name": "Kimi K2.7 Code",
@@ -569,45 +628,77 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "name": "Kimi K3",
       "grades": {
         "overall": 7,
-        "reasoning": 6
+        "reasoning": 6,
+        "agent": 7
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "agent": "maker-reported"
+      },
       "reference": "moonshot/kimi-k3"
     },
     "mimo-v2.6-pro": {
       "name": "MiMo V2.6 Pro",
+      "grades": {
+        "agent": 7
+      },
+      "evidence": "maker-reported",
       "reference": "xiaomi/mimo-v2.6-pro"
     },
     "mimo-v2.6-flash": {
       "name": "MiMo V2.6 Flash",
+      "grades": {
+        "agent": 7
+      },
+      "evidence": "maker-reported",
       "reference": "xiaomi/mimo-v2.6-flash"
     },
     "minimax-m2.5": {
       "name": "MiniMax M2.5",
       "grades": {
         "overall": 4,
+        "reasoning": 4,
         "coding": 4,
         "agent": 4
       },
-      "evidence": "independent"
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "maker-reported",
+        "coding": "independent",
+        "agent": "independent"
+      }
     },
     "minimax-m2.7": {
       "name": "MiniMax M2.7",
       "grades": {
         "overall": 4,
+        "reasoning": 5,
         "coding": 4,
         "agent": 4
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "maker-reported",
+        "coding": "independent",
+        "agent": "independent"
+      },
       "reference": "minimax/MiniMax-M2.7"
     },
     "minimax-m3": {
       "name": "MiniMax M3",
       "grades": {
         "overall": 4,
-        "reasoning": 3
+        "reasoning": 3,
+        "coding": 7,
+        "agent": 6
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "maker-reported",
+        "agent": "maker-reported"
+      },
       "reference": "minimax/MiniMax-M3"
     },
     "ministral-3-14b": {
@@ -624,48 +715,91 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     "mistral-large-3": {
       "name": "Mistral Large 3",
+      "grades": {
+        "reasoning": 2
+      },
+      "evidence": "maker-reported",
       "reference": "mistral/mistral-large-2512"
     },
     "mistral-medium-3.5": {
       "name": "Mistral Medium 3.5",
       "grades": {
-        "overall": 3
+        "overall": 3,
+        "coding": 6
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "coding": "maker-reported"
+      },
       "reference": "mistral/mistral-medium-3-5"
     },
     "mistral-small-4": {
       "name": "Mistral Small 4",
+      "grades": {
+        "reasoning": 2
+      },
+      "evidence": "maker-reported",
       "reference": "mistral/mistral-small-2603"
     },
     "nemotron-3-nano-omni-30b": {
       "name": "Nemotron 3 Nano Omni 30B",
+      "grades": {
+        "reasoning": 3
+      },
+      "evidence": "maker-reported",
       "reference": "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
     },
     "nemotron-3-super-120b": {
       "name": "Nemotron 3 Super 120B",
+      "grades": {
+        "overall": 3,
+        "reasoning": 4,
+        "coding": 3,
+        "agent": 4
+      },
+      "evidence": "maker-reported",
       "reference": "nvidia/nvidia/nemotron-3-super-120b-a12b"
     },
     "nemotron-3-ultra-550b": {
       "name": "Nemotron 3 Ultra 550B",
       "grades": {
         "overall": 4,
-        "reasoning": 4
+        "reasoning": 4,
+        "coding": 5,
+        "agent": 5
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "maker-reported",
+        "agent": "maker-reported"
+      },
       "reference": "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
     },
     "nemotron-3.5-lightning-30b": {
       "name": "Nemotron 3.5 Lightning 30B",
+      "grades": {
+        "overall": 2,
+        "reasoning": 3,
+        "coding": 2
+      },
+      "evidence": "maker-reported",
       "reference": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"
     },
     "qwen3.5-397b-a17b": {
       "name": "Qwen3.5 397B A17B",
       "grades": {
         "overall": 4,
-        "reasoning": 4
+        "reasoning": 4,
+        "coding": 5,
+        "agent": 5
       },
-      "evidence": "independent"
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "maker-reported",
+        "agent": "maker-reported"
+      }
     },
     "qwen3.5-9b": {
       "name": "Qwen3.5 9B",
@@ -690,29 +824,52 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "name": "Qwen3.7 Plus",
       "grades": {
         "overall": 4,
-        "reasoning": 5
+        "reasoning": 5,
+        "coding": 6,
+        "agent": 6
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "maker-reported",
+        "agent": "maker-reported"
+      },
       "reference": "modelstudio-api/qwen3.7-plus"
     },
     "qwen3.8-27b": {
       "name": "Qwen3.8 27B",
       "grades": {
-        "overall": 5
+        "overall": 5,
+        "reasoning": 5,
+        "agent": 7
       },
-      "evidence": "independent"
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "maker-reported",
+        "agent": "maker-reported"
+      }
     },
     "qwen3.8-flash": {
       "name": "Qwen3.8 Flash",
+      "grades": {
+        "overall": 6,
+        "reasoning": 6
+      },
+      "evidence": "maker-reported",
       "reference": "modelstudio-api/qwen3.8-flash"
     },
     "qwen3.8-max": {
       "name": "Qwen3.8 Max",
       "grades": {
         "overall": 7,
-        "reasoning": 6
+        "reasoning": 6,
+        "agent": 7
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "agent": "maker-reported"
+      },
       "reference": "modelstudio-api/qwen3.8-max"
     },
     "venice-uncensored-1.2": {

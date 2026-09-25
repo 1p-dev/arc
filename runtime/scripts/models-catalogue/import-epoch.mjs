@@ -17,6 +17,9 @@
 // licence and is left out, even where Epoch has results (lanes/l15-scratch/benchmark-licences-2026-09-25.tsv in the
 // round that built this has the reading). Epoch's raw scores are never written anywhere: only the 0 to 10 grades.
 //
+// With --maker <figures.tsv> it prints instead the grades a maker's own figures give (makerFamilyGrades), on the same
+// scale, for the maker-reported entries written by hand with the maker's page cited beside them.
+//
 // What it writes, with --write, into index.jsonc: each mapped family's `grades` and `evidence` for the grades Epoch
 // has, marked "independent", and the Epoch source's `readAt`. A grade Epoch does not have is left as the file has
 // it: a maker-reported grade stays until Epoch has one, and then switches (the script names each switch). A family
@@ -222,6 +225,83 @@ export function epochFamilyGrades(dir, names = FAMILY_EPOCH_NAMES) {
   return out;
 }
 
+/**
+ * The maker's own published results a maker-reported grade reads, by the name a maker gives each benchmark: the
+ * Epoch benchmark whose difficulty and slope place it on the same scale, and the categories it counts for. A figure is
+ * read at the maker's highest stated effort, without tools; `benchmark_metadata.csv` gives each benchmark's random
+ * baseline and ceiling, as Epoch normalises its own results.
+ */
+export const MAKER_BENCHMARKS = {
+  "GPQA Diamond": { epoch: "GPQA diamond", categories: ["reasoning"] },
+  HLE: { epoch: "HLE", categories: ["reasoning"] },
+  "ARC-AGI-2": { epoch: "ARC-AGI-2", categories: ["reasoning"] },
+  "FrontierMath Tiers 1-3": { epoch: "FrontierMath-Tiers-1-3-v2-Private", categories: ["reasoning"] },
+  "SWE-bench Verified": { epoch: "SWE-Bench verified", categories: ["coding"] },
+  "Terminal-Bench 2.0": { epoch: "Terminal Bench", categories: ["coding", "agent"] },
+  "Aider Polyglot": { epoch: "Aider polyglot", categories: ["coding"] },
+  "OSWorld-Verified": { epoch: "OSWorld", categories: ["agent"] },
+  // Epoch's parameters are for its binary accuracy: a maker's strict pass rate, never its partial score.
+  "OSWorld 2.0": { epoch: "OSWorld 2.0", categories: ["agent"] },
+};
+
+/** An overall grade from a maker's own figures needs at least this many of them; one benchmark says too little. */
+const MAKER_OVERALL_MIN_FIGURES = 2;
+
+/**
+ * Grades from a maker's own figures (`{ family, benchmark, percent }`, benchmark as MAKER_BENCHMARKS names it), on
+ * the same scale as Epoch's: each figure is normalised between the benchmark's random baseline and its ceiling and
+ * placed by Epoch's difficulty and slope; each category is the mean over its figures, and overall the mean over them
+ * all, given at least MAKER_OVERALL_MIN_FIGURES. For a family's `maker-reported` grades, while Epoch has no results of
+ * its own for them. A figure on another version of a benchmark (Terminal-Bench 2.1 against Epoch's 2.0) or in other
+ * conditions (with tools, pass@k, a subset, a base checkpoint) is left out before it reaches this.
+ */
+export function makerFamilyGrades(dir, figures) {
+  const difficulty = new Map(
+    readCsv(join(dir, "epoch_capabilities_index", "edi_scores.csv")).map((row) => [
+      row.benchmark_name,
+      { edi: Number(row.edi), slope: Number(row.estimated_slope_scaled) },
+    ]),
+  );
+  const range = new Map(
+    readCsv(join(dir, "benchmark_metadata.csv")).map((row) => [
+      row.benchmark,
+      { baseline: Number(row.random_baseline) || 0, ceiling: Number(row.score_ceiling) || 1 },
+    ]),
+  );
+  const byFamily = new Map();
+  for (const { family, benchmark, percent } of figures) {
+    const known = MAKER_BENCHMARKS[benchmark];
+    const params = known ? difficulty.get(known.epoch) : undefined;
+    if (!known || !params || !Number.isFinite(percent)) {
+      continue;
+    }
+    const { baseline, ceiling } = range.get(known.epoch) ?? { baseline: 0, ceiling: 1 };
+    const normalised = (percent / 100 - baseline) / (ceiling - baseline);
+    const p = Math.min(Math.max(normalised, RESULT_MARGIN), 1 - RESULT_MARGIN);
+    const capability = params.edi + Math.log(p / (1 - p)) / params.slope;
+    const entry = byFamily.get(family) ?? { all: [], reasoning: [], coding: [], agent: [] };
+    entry.all.push(capability);
+    for (const category of known.categories) {
+      entry[category].push(capability);
+    }
+    byFamily.set(family, entry);
+  }
+  const mean = (values) => values.reduce((sum, x) => sum + x, 0) / values.length;
+  const out = new Map();
+  for (const [family, entry] of byFamily) {
+    const grades = entry.all.length >= MAKER_OVERALL_MIN_FIGURES ? { overall: gradeOfCapability(mean(entry.all)) } : {};
+    const results = entry.all.length >= MAKER_OVERALL_MIN_FIGURES ? { overall: entry.all.length } : {};
+    for (const category of ["reasoning", "coding", "agent"]) {
+      if (entry[category].length > 0) {
+        grades[category] = gradeOfCapability(mean(entry[category]));
+        results[category] = entry[category].length;
+      }
+    }
+    out.set(family, { grades, results });
+  }
+  return out;
+}
+
 /** The evidence of each grade a family entry carries, one value per grade. */
 function evidenceByGrade(entry) {
   const names = Object.keys(entry?.grades ?? {});
@@ -382,10 +462,28 @@ export function writeFamilies(text, families, readAt) {
 function main() {
   const args = process.argv.slice(2);
   const write = args.includes("--write");
-  const [dataDir, sourceDir = "src/catalog/models"] = args.filter((arg) => !arg.startsWith("--"));
+  const makerAt = args.indexOf("--maker");
+  const makerFile = makerAt >= 0 ? args[makerAt + 1] : undefined;
+  const [dataDir, sourceDir = "src/catalog/models"] = args.filter(
+    (arg, i) => !arg.startsWith("--") && !(makerAt >= 0 && i === makerAt + 1),
+  );
   if (!dataDir) {
-    console.error("usage: import-epoch.mjs <epoch data dir> [src/catalog/models] [--write]");
+    console.error("usage: import-epoch.mjs <epoch data dir> [src/catalog/models] [--write | --maker <figures.tsv>]");
     process.exit(2);
+  }
+  if (makerFile) {
+    // A maker's figures (a TSV of family, benchmark, figure_percent), kept outside the repository: prints the grades
+    // they give, for the maker-reported entries written by hand with the maker's page cited beside them.
+    const rows = readFileSync(makerFile, "utf8")
+      .split("\n")
+      .slice(1)
+      .map((line) => line.split("\t"))
+      .filter((cells) => cells.length >= 3 && cells[2] !== "")
+      .map(([family, benchmark, percent]) => ({ family, benchmark, percent: Number(percent) }));
+    for (const [family, { grades, results }] of makerFamilyGrades(dataDir, rows)) {
+      console.log(`${family}\t${JSON.stringify(grades)}\t${JSON.stringify(results)}`);
+    }
+    return;
   }
   const indexPath = join(sourceDir, "index.jsonc");
   const text = readFileSync(indexPath, "utf8");

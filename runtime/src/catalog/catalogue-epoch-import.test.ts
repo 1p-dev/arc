@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   epochFamilyGrades,
   gradeOfCapability,
+  makerFamilyGrades,
   mergeFamily,
   readCsv,
   writeFamilies,
@@ -75,6 +76,43 @@ describe("the Epoch import", () => {
       results: { overall: 1, reasoning: 2, coding: 1, agent: 1 },
     });
     expect(grades.get("fixture-small")).toEqual({ grades: { reasoning: 5 }, results: { reasoning: 1 } });
+  });
+
+  it("places a maker's own figures on the same scale, normalised between each benchmark's baseline and ceiling", () => {
+    const dir = epochDir({
+      eci: "Model,eci\n",
+      edi: [
+        "benchmark_name,edi,estimated_slope_scaled",
+        "GPQA diamond,150,0.1",
+        "SWE-Bench verified,140,0.1",
+        "Terminal Bench,146,0.2",
+      ].join("\n"),
+      processed: "Model,benchmark,performance\n",
+    });
+    fs.writeFileSync(
+      path.join(dir, "benchmark_metadata.csv"),
+      "benchmark,random_baseline,score_ceiling\nGPQA diamond,0.25,1.0\nSWE-Bench verified,0,1.0\nTerminal Bench,0,1.0\n",
+    );
+    const grades = makerFamilyGrades(dir, [
+      // 62.5% on a four-way choice is halfway between chance and a perfect score: capability 150.
+      { family: "fixture-new", benchmark: "GPQA Diamond", percent: 62.5 },
+      { family: "fixture-new", benchmark: "SWE-bench Verified", percent: 50 },
+      { family: "fixture-new", benchmark: "Terminal-Bench 2.0", percent: 50 },
+      // A benchmark the scale has no place for is not read.
+      { family: "fixture-new", benchmark: "Some Other Bench", percent: 99 },
+    ]);
+    // Reasoning 150 (5); coding (140 + 146) / 2 = 143 (3); agent 146 (4); overall the mean of all three, 145.3 (4).
+    expect(grades.get("fixture-new")).toEqual({
+      grades: { overall: 4, reasoning: 5, coding: 3, agent: 4 },
+      results: { overall: 3, reasoning: 1, coding: 2, agent: 1 },
+    });
+    // One figure grades its category, but says too little for an overall grade.
+    expect(
+      makerFamilyGrades(dir, [{ family: "fixture-one", benchmark: "GPQA Diamond", percent: 62.5 }]).get("fixture-one"),
+    ).toEqual({
+      grades: { reasoning: 5 },
+      results: { reasoning: 1 },
+    });
   });
 
   it("keeps a maker-reported grade Epoch lacks, and switches one Epoch now has", () => {

@@ -16,6 +16,11 @@ export function epochFamilyGrades(
   dir: string,
   names?: Readonly<Record<string, string>>,
 ): Map<string, { grades: FamilyGrades; results: FamilyGrades }>;
+export const MAKER_BENCHMARKS: Readonly<Record<string, { epoch: string; categories: readonly string[] }>>;
+export function makerFamilyGrades(
+  dir: string,
+  figures: ReadonlyArray<{ family: string; benchmark: string; percent: number }>,
+): Map<string, { grades: FamilyGrades; results: FamilyGrades }>;
 export function mergeFamily(
   entry: { name?: string; grades?: FamilyGrades; evidence?: FamilyEvidence } | undefined,
   epoch: { grades: FamilyGrades } | undefined,

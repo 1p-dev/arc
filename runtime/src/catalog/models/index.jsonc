@@ -22,8 +22,8 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 163,
-  "news": "## Embedding Models\n\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\n\n## Two sets of grades for every model\n\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\n- **How it does on each provider.** Its power, cost and speed there stay as they were, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
+  "revision": 164,
+  "news": "## Embedding Models, and two sets of grades for every model\n\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\n- **How it does on each provider.** Its power, cost and speed there stay as they were, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
   // The news items published so far, newest first, at most 20, so an instance that jumps several revisions in one
   // update still shows every item it skipped. A revision that clears news moves the published item here, unchanged;
   // the publish gate refuses one that drops or edits a published item.
@@ -152,20 +152,44 @@
   // that price where the maker's row is not in the catalogue. scripts/models-catalogue/import-epoch.mjs refreshes the
   // independent grades; dev-skills/models-runbook, "Global grades", has the method and the evidence rule.
   "families": {
+    // Maker-reported overall, reasoning, agent, from the maker's own published results (read 2026-09-25):
+    //   HLE 64.4: HLE without tools, max effort (system card Table 8.1.A);
+    //     https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf
+    //   OSWorld 2.0 48.7: OSWorld 2.0 strict pass rate, max effort, five runs (system card Table 8.1.A);
+    //     https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
+      "grades": { "overall": 10, "reasoning": 9, "agent": 10 },
+      "evidence": "maker-reported",
       "reference": "anthropic/claude-opus-5-5",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld 2.0 42.8: OSWorld 2.0 strict pass rate, max effort, re-run in the Opus 5.5 system card, which
+    //     supersedes its own card's 41.7;
+    //     https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf
     "claude-fable-5.1": {
       "name": "Claude Fable 5.1",
-      "grades": { "overall": 9, "reasoning": 8, "coding": 10 },
-      "evidence": "independent",
+      "grades": { "overall": 9, "reasoning": 8, "coding": 10, "agent": 9 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported",
+      },
       "reference": "anthropic/claude-fable-5-1",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 81.2: OSWorld-Verified, max effort, five runs;
+    //     https://www-cdn.anthropic.com/283ef97c476cf442c91d9a37d5b214242a55bb92/Claude%20Sonnet%205%20System%20Card.pdf
     "claude-sonnet-5": {
       "name": "Claude Sonnet 5",
-      "grades": { "overall": 7, "reasoning": 6, "coding": 7 },
-      "evidence": "independent",
+      "grades": { "overall": 7, "reasoning": 6, "coding": 7, "agent": 7 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported",
+      },
       "reference": "anthropic/claude-sonnet-5",
     },
     "claude-haiku-4.5": {
@@ -194,36 +218,67 @@
       "grades": { "overall": 6, "reasoning": 6 },
       "evidence": "independent",
     },
+    // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 90.9: GPQA Diamond, max effort; https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash
+    //   HLE 36.8: HLE without tools, full set, max effort; https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash
     "deepseek-v4.1-flash": {
       "name": "DeepSeek V4.1 Flash",
-      "grades": { "overall": 6 },
-      "evidence": "independent",
+      "grades": { "overall": 6, "reasoning": 6 },
+      "evidence": { "overall": "independent", "reasoning": "maker-reported" },
       "reference": "deepseek/deepseek-flash",
     },
+    // Maker-reported overall, reasoning, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 79.0: GPQA Diamond, Seed2.0 Mini (260215), model card Table 4;
+    //     https://lf3-static.bytednsdoc.com/obj/eden-cn/lapzild-tss/ljhwZthlaukjlkulzlp/seed2/0214/Seed2.0%20Model%20Card.pdf
+    //   ARC-AGI-2 2.3: ARC-AGI-2, model card Table 4;
+    //     https://lf3-static.bytednsdoc.com/obj/eden-cn/lapzild-tss/ljhwZthlaukjlkulzlp/seed2/0214/Seed2.0%20Model%20Card.pdf
     "doubao-seed-2.0-mini": {
       "name": "Doubao Seed 2.0 Mini",
+      "grades": { "overall": 3, "reasoning": 3 },
+      "evidence": "maker-reported",
     },
     "doubao-seed-2.1-lite": {
       "name": "Doubao Seed 2.1 Lite",
     },
+    // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
+    //   ARC-AGI-2 62.5: ARC-AGI-2, model card Table 11 (input format and effort not stated); its HLE-Verified and
+    //     plain OSWorld figures left out;
+    //     https://lf3-static.bytednsdoc.com/obj/eden-cn/lapzild-tss/ljhwZthlaukjlkulzlp/seed2.1/Seed2_1_Model_Card.pdf
     "doubao-seed-2.1-pro": {
       "name": "Doubao Seed 2.1 Pro",
+      "grades": { "reasoning": 6 },
+      "evidence": "maker-reported",
     },
     "doubao-seed-evolving": {
       "name": "Doubao Seed Evolving",
     },
+    // Maker-reported overall, reasoning, coding, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 75.2: GPQA as the card labels it (the Diamond set, as Z.ai reports it);
+    //     https://huggingface.co/zai-org/GLM-4.7-Flash
+    //   HLE 14.4: HLE, no with-tools row on the card; https://huggingface.co/zai-org/GLM-4.7-Flash
+    //   SWE-bench Verified 59.2: SWE-bench Verified; https://huggingface.co/zai-org/GLM-4.7-Flash
     "glm-4.7-flash": {
       "name": "GLM-4.7-Flash",
+      "grades": { "overall": 3, "reasoning": 3, "coding": 3 },
+      "evidence": "maker-reported",
     },
     "glm-5": {
       "name": "GLM-5",
       "grades": { "overall": 4, "reasoning": 4, "coding": 5, "agent": 5 },
       "evidence": "independent",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   Terminal-Bench 2.0 63.5: Terminal-Bench 2.0 with Terminus-2 (69.0 with Claude Code; the lower kept);
+    //     https://huggingface.co/zai-org/GLM-5.1
     "glm-5.1": {
       "name": "GLM-5.1",
-      "grades": { "overall": 5, "reasoning": 5, "coding": 5 },
-      "evidence": "independent",
+      "grades": { "overall": 5, "reasoning": 5, "coding": 5, "agent": 6 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported",
+      },
     },
     "glm-5.2": {
       "name": "GLM-5.2",
@@ -276,10 +331,13 @@
       "evidence": "independent",
       "reference": "google/gemini-3-flash-preview",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 54.3: OSWorld-Verified, from the comparison column of Google's Gemini 3.5 Flash-Lite model
+    //     card; https://deepmind.google/models/model-cards/gemini-3-5-flash-lite/
     "gemini-3.1-flash-lite": {
       "name": "Gemini 3.1 Flash-Lite",
-      "grades": { "overall": 4, "reasoning": 4 },
-      "evidence": "independent",
+      "grades": { "overall": 4, "reasoning": 4, "agent": 4 },
+      "evidence": { "overall": "independent", "reasoning": "independent", "agent": "maker-reported" },
       "reference": "google/gemini-3.1-flash-lite",
     },
     "gemini-3.1-pro": {
@@ -288,10 +346,13 @@
       "evidence": "independent",
       "reference": "google/gemini-3.1-pro-preview",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 74.0: OSWorld-Verified, high thinking, mean of five runs;
+    //     https://deepmind.google/models/model-cards/gemini-3-5-flash-lite/
     "gemini-3.5-flash-lite": {
       "name": "Gemini 3.5 Flash-Lite",
-      "grades": { "overall": 4, "reasoning": 4 },
-      "evidence": "independent",
+      "grades": { "overall": 4, "reasoning": 4, "agent": 6 },
+      "evidence": { "overall": "independent", "reasoning": "independent", "agent": "maker-reported" },
       "reference": "google/gemini-3.5-flash-lite",
     },
     "gemini-3.8-flash": {
@@ -328,10 +389,19 @@
       "grades": { "overall": 5, "reasoning": 4, "coding": 5, "agent": 4 },
       "evidence": "independent",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 73.1: OSWorld-Verified; https://huggingface.co/moonshotai/Kimi-K2.6
+    //   Terminal-Bench 2.0 66.7: Terminal-Bench 2.0, Terminus-2, thinking mode;
+    //     https://huggingface.co/moonshotai/Kimi-K2.6
     "kimi-k2.6": {
       "name": "Kimi K2.6",
-      "grades": { "overall": 5, "reasoning": 5, "coding": 6 },
-      "evidence": "independent",
+      "grades": { "overall": 5, "reasoning": 5, "coding": 6, "agent": 6 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported",
+      },
     },
     "kimi-k2.7-code": {
       "name": "Kimi K2.7 Code",
@@ -342,35 +412,72 @@
     "kimi-k2.8-preview": {
       "name": "Kimi K2.8 Preview",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 84.8: OSWorld-Verified, max effort; https://huggingface.co/moonshotai/Kimi-K3
     "kimi-k3": {
       "name": "Kimi K3",
-      "grades": { "overall": 7, "reasoning": 6 },
-      "evidence": "independent",
+      "grades": { "overall": 7, "reasoning": 6, "agent": 7 },
+      "evidence": { "overall": "independent", "reasoning": "independent", "agent": "maker-reported" },
       "reference": "moonshot/kimi-k3",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 82.0: OSWorld-Verified; https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL
     "mimo-v2.6-pro": {
       "name": "MiMo V2.6 Pro",
+      "grades": { "agent": 7 },
+      "evidence": "maker-reported",
       "reference": "xiaomi/mimo-v2.6-pro",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 80.8: OSWorld-Verified; https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-RL
     "mimo-v2.6-flash": {
       "name": "MiMo V2.6 Flash",
+      "grades": { "agent": 7 },
+      "evidence": "maker-reported",
       "reference": "xiaomi/mimo-v2.6-flash",
     },
+    // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 85.2: GPQA Diamond; https://huggingface.co/MiniMaxAI/MiniMax-M2.5
+    //   HLE 19.0: HLE without tools: the MiniMax-M2 Series technical report Table 4 (19.0), lower than the launch
+    //     card's 19.4; https://arxiv.org/html/2605.26494v2
     "minimax-m2.5": {
       "name": "MiniMax M2.5",
-      "grades": { "overall": 4, "coding": 4, "agent": 4 },
-      "evidence": "independent",
+      "grades": { "overall": 4, "reasoning": 4, "coding": 4, "agent": 4 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "maker-reported",
+        "coding": "independent",
+        "agent": "independent",
+      },
     },
+    // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 89.8: GPQA Diamond, MiniMax-M2 Series technical report; https://arxiv.org/html/2605.26494v2
+    //   HLE 28.0: HLE without tools, MiniMax-M2 Series technical report Table 4; https://arxiv.org/html/2605.26494v2
     "minimax-m2.7": {
       "name": "MiniMax M2.7",
-      "grades": { "overall": 4, "coding": 4, "agent": 4 },
-      "evidence": "independent",
+      "grades": { "overall": 4, "reasoning": 5, "coding": 4, "agent": 4 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "maker-reported",
+        "coding": "independent",
+        "agent": "independent",
+      },
       "reference": "minimax/MiniMax-M2.7",
     },
+    // Maker-reported coding, agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 70.06: OSWorld-Verified: the launch blog's table (70.06), lower than the model card's 75.2;
+    //     https://www.minimax.io/blog/minimax-m3
+    //   SWE-bench Verified 80.5: SWE-bench Verified, Claude Code scaffold, mean of four runs;
+    //     https://huggingface.co/MiniMaxAI/MiniMax-M3
     "minimax-m3": {
       "name": "MiniMax M3",
-      "grades": { "overall": 4, "reasoning": 3 },
-      "evidence": "independent",
+      "grades": { "overall": 4, "reasoning": 3, "coding": 7, "agent": 6 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "maker-reported",
+        "agent": "maker-reported",
+      },
       "reference": "minimax/MiniMax-M3",
     },
     "ministral-3-14b": {
@@ -385,42 +492,98 @@
       "name": "Ministral 3 3B",
       "reference": "mistral/ministral-3b-2512",
     },
+    // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 64.1: GPQA Diamond, the instruct model as Mistral's Small 4 launch chart compares it (the base
+    //     model's 43.9, 5-shot, left out); https://mistral.ai/news/mistral-small-4/
     "mistral-large-3": {
       "name": "Mistral Large 3",
+      "grades": { "reasoning": 2 },
+      "evidence": "maker-reported",
       "reference": "mistral/mistral-large-2512",
     },
+    // Maker-reported coding, from the maker's own published results (read 2026-09-25):
+    //   SWE-bench Verified 77.6: SWE-bench Verified, maximum reasoning;
+    //     https://huggingface.co/mistralai/Mistral-Medium-3.5-128B
     "mistral-medium-3.5": {
       "name": "Mistral Medium 3.5",
-      "grades": { "overall": 3 },
-      "evidence": "independent",
+      "grades": { "overall": 3, "coding": 6 },
+      "evidence": { "overall": "independent", "coding": "maker-reported" },
       "reference": "mistral/mistral-medium-3-5",
     },
+    // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 71.2: GPQA Diamond with reasoning (59.1 without); https://mistral.ai/news/mistral-small-4/
     "mistral-small-4": {
       "name": "Mistral Small 4",
+      "grades": { "reasoning": 2 },
+      "evidence": "maker-reported",
       "reference": "mistral/mistral-small-2603",
     },
+    // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 72.2: GPQA Diamond, no tools, reasoning on, mean of four runs;
+    //     https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Omni-report.pdf
     "nemotron-3-nano-omni-30b": {
       "name": "Nemotron 3 Nano Omni 30B",
+      "grades": { "reasoning": 3 },
+      "evidence": "maker-reported",
       "reference": "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     },
+    // Maker-reported overall, reasoning, coding, agent, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 78.6: GPQA Diamond as NVIDIA's Nemotron 3.5 Lightning card re-measures it (78.60), lower than
+    //     Super's own card (79.23); https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16
+    //   HLE 18.26: HLE without tools, Super's own card (the Lightning card's 20.30 is higher);
+    //     https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16
+    //   SWE-bench Verified 60.47: SWE-bench Verified with OpenHands, Super's own card (the Lightning card's 63.08 is
+    //     higher); https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16
+    //   Terminal-Bench 2.0 31.0: Terminal-Bench 2.0 (Core), Harbor, reasoning on;
+    //     https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16
     "nemotron-3-super-120b": {
       "name": "Nemotron 3 Super 120B",
+      "grades": { "overall": 3, "reasoning": 4, "coding": 3, "agent": 4 },
+      "evidence": "maker-reported",
       "reference": "nvidia/nvidia/nemotron-3-super-120b-a12b",
     },
+    // Maker-reported coding, agent, from the maker's own published results (read 2026-09-25):
+    //   SWE-bench Verified 70.7: SWE-bench Verified, OpenHands, the corrected card and report (build.nvidia.com still
+    //     shows the superseded 71.9); https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16
+    //   Terminal-Bench 2.0 54.0: Terminal-Bench 2.0, launch blog Table 1 (report 54.0), Terminus-2 via Harbor;
+    //     https://developer.nvidia.com/blog/nvidia-nemotron-3-ultra-powers-faster-more-efficient-reasoning-for-long-running-agents/
     "nemotron-3-ultra-550b": {
       "name": "Nemotron 3 Ultra 550B",
-      "grades": { "overall": 4, "reasoning": 4 },
-      "evidence": "independent",
+      "grades": { "overall": 4, "reasoning": 4, "coding": 5, "agent": 5 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "maker-reported",
+        "agent": "maker-reported",
+      },
       "reference": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
     },
+    // Maker-reported overall, reasoning, coding, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 75.44: GPQA Diamond, no tools, reasoning on;
+    //     https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16
+    //   SWE-bench Verified 51.56: SWE-bench Verified, OpenHands, five repeats;
+    //     https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16
     "nemotron-3.5-lightning-30b": {
       "name": "Nemotron 3.5 Lightning 30B",
+      "grades": { "overall": 2, "reasoning": 3, "coding": 2 },
+      "evidence": "maker-reported",
       "reference": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
     },
+    // Maker-reported coding, agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 62.2: OSWorld-Verified; https://huggingface.co/Qwen/Qwen3.5-397B-A17B
+    //   SWE-bench Verified 76.4: SWE-bench Verified, harness not stated;
+    //     https://huggingface.co/Qwen/Qwen3.5-397B-A17B
+    //   Terminal-Bench 2.0 52.5: Terminal-Bench 2.0 (labelled 'Terminal Bench 2'), harness not stated;
+    //     https://huggingface.co/Qwen/Qwen3.5-397B-A17B
     "qwen3.5-397b-a17b": {
       "name": "Qwen3.5 397B A17B",
-      "grades": { "overall": 4, "reasoning": 4 },
-      "evidence": "independent",
+      "grades": { "overall": 4, "reasoning": 4, "coding": 5, "agent": 5 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "maker-reported",
+        "agent": "maker-reported",
+      },
     },
     "qwen3.5-9b": {
       "name": "Qwen3.5 9B",
@@ -433,25 +596,46 @@
       "evidence": "independent",
       "reference": "modelstudio-api/qwen3.7-flash",
     },
+    // Maker-reported coding, agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 73.3: OSWorld-Verified, non-thinking; https://qwen.ai/blog?id=qwen3.7-plus
+    //   SWE-bench Verified 77.7: SWE-bench Verified; https://qwen.ai/blog?id=qwen3.7-plus
+    //   Terminal-Bench 2.0 70.3: Terminal-Bench 2.0, Terminus-2, five runs; https://qwen.ai/blog?id=qwen3.7-plus
     "qwen3.7-plus": {
       "name": "Qwen3.7 Plus",
-      "grades": { "overall": 4, "reasoning": 5 },
-      "evidence": "independent",
+      "grades": { "overall": 4, "reasoning": 5, "coding": 6, "agent": 6 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "maker-reported",
+        "agent": "maker-reported",
+      },
       "reference": "modelstudio-api/qwen3.7-plus",
     },
+    // Maker-reported reasoning, agent, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 89.2: GPQA Diamond; https://huggingface.co/Qwen/Qwen3.8-27B
+    //   HLE 30.8: HLE without tools; https://huggingface.co/Qwen/Qwen3.8-27B
+    //   OSWorld-Verified 84.3: OSWorld-Verified; https://huggingface.co/Qwen/Qwen3.8-27B
     "qwen3.8-27b": {
       "name": "Qwen3.8 27B",
-      "grades": { "overall": 5 },
-      "evidence": "independent",
+      "grades": { "overall": 5, "reasoning": 5, "agent": 7 },
+      "evidence": { "overall": "independent", "reasoning": "maker-reported", "agent": "maker-reported" },
     },
+    // Maker-reported overall, reasoning, from the maker's own published results (read 2026-09-25):
+    //   GPQA Diamond 91.7: GPQA Diamond for the open-weight Qwen3.8-Flash-Next, which Qwen says the hosted
+    //     qwen3.8-flash is based on; https://qwen.ai/blog?id=qwen3.8-flash-next
+    //   HLE 35.9: HLE without tools, Qwen3.8-Flash-Next; https://qwen.ai/blog?id=qwen3.8-flash-next
     "qwen3.8-flash": {
       "name": "Qwen3.8 Flash",
+      "grades": { "overall": 6, "reasoning": 6 },
+      "evidence": "maker-reported",
       "reference": "modelstudio-api/qwen3.8-flash",
     },
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
+    //   OSWorld-Verified 86.1: OSWorld-Verified; https://qwen.ai/blog?id=qwen3.8
     "qwen3.8-max": {
       "name": "Qwen3.8 Max",
-      "grades": { "overall": 7, "reasoning": 6 },
-      "evidence": "independent",
+      "grades": { "overall": 7, "reasoning": 6, "agent": 7 },
+      "evidence": { "overall": "independent", "reasoning": "independent", "agent": "maker-reported" },
       "reference": "modelstudio-api/qwen3.8-max",
     },
     "venice-uncensored-1.2": {
