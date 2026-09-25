@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LIMITS } from "../../instance-transfer/contract.js";
 import { a2aTransferOfferPartJson, readA2aWireTransferOffer } from "../wire/transfer-offer.js";
 import {
   A2A_TRANSFER_CLAIM_MAX_BYTES,
@@ -48,6 +49,21 @@ describe("what an offer claims about itself", () => {
     ]) {
       expect(a2aTransferOfferClaims(hostile), JSON.stringify(hostile)).toBeNull();
     }
+  });
+
+  it("reads NO claim out of a set id that only begins like one, is a character short or long, or is in capitals", () => {
+    // A SET ID'S SHAPE IS 64 LOWER-CASE HEX, WHOLE. The id keys the refused set's entry in the chat, so a
+    // peer's string that merely starts with one is no claim at all.
+    for (const setId of [`${SET_ID}/../../etc`, SET_ID.slice(1), `${SET_ID}a`, SET_ID.toUpperCase()]) {
+      expect(a2aTransferOfferClaims({ ...offer(2, 10), setId }), setId).toBeNull();
+    }
+  });
+
+  it("is bounded by the component's own limits, never by numbers of its own", () => {
+    // "The most files one set may hold" is the component's to say (`LIMITS`). Raised here alone, a claim that
+    // no set could ever be would be read, and said in a chat as a set that never began.
+    expect(A2A_TRANSFER_CLAIM_MAX_FILES).toBe(LIMITS.files);
+    expect(A2A_TRANSFER_CLAIM_MAX_BYTES).toBe(LIMITS.files * LIMITS.fileBytes);
   });
 });
 

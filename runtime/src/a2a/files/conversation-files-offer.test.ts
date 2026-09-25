@@ -17,7 +17,7 @@ import { getEasyDb } from "../../easy-db/database.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
-import { ensureA2aLocalChat } from "../conversation/local-chat.js";
+import { ensureA2aImportedChat, ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { openA2aContext } from "../store/contexts.js";
@@ -40,6 +40,8 @@ import { readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
 
 const HOST_AGENT = "files-offer-host";
 const OTHER_AGENT = "files-offer-other";
+/** An agent whose turns run on a peer, so it holds nothing on this instance. */
+const PEER_RUN_AGENT = "files-offer-peer-run";
 const PEER = createA2aTestKeys();
 const ENV_NAMES = ["EASY_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "EASY_TEST_HARNESS_PROVIDER"] as const;
 
@@ -80,7 +82,12 @@ function journal(event: string): string[] {
 beforeEach(async () => {
   records.length = 0;
   env = createA2aTestEnvironment("a2a-files-offer-");
-  env.writeAgentsConfig([{ id: "main", default: true }, { id: HOST_AGENT }, { id: OTHER_AGENT }]);
+  env.writeAgentsConfig([
+    { id: "main", default: true },
+    { id: HOST_AGENT },
+    { id: OTHER_AGENT },
+    { id: PEER_RUN_AGENT, runtime: { type: "a2a" } },
+  ]);
   getEasyDb();
   const workspaces = path.resolve(resolveEasyWorkspacesDir());
   const tempRoots = [path.resolve(os.tmpdir()), fs.realpathSync.native(os.tmpdir())];
@@ -127,14 +134,14 @@ function write(agentId: string, relativePath: string, bytes: string): { id: stri
   return { id: workspace.id, link: `workspace://${workspace.id}/${relativePath}` };
 }
 
-async function hostedConversation(): Promise<A2aContext> {
+async function hostedConversation(agentId = HOST_AGENT): Promise<A2aContext> {
   chatNumber += 1;
   const self = await ensureSelfA2aPeer();
   if (!self.ok) {
     throw new Error(`self peer unavailable: ${self.reason}`);
   }
   const peer = await upsertA2aPeer({ publicKey: PEER.publicKey, label: "importer" });
-  const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: HOST_AGENT });
+  const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: agentId });
   const grant = await createA2aGrant({
     direction: A2A_INCOMING_GRANT_DIRECTION,
     granteePeerId: peer.peerId,
@@ -142,14 +149,16 @@ async function hostedConversation(): Promise<A2aContext> {
     state: "active",
     returnOrigin: "http://127.0.0.1:9",
   });
-  const sessionKey = `agent:${HOST_AGENT}:a2a:files-offer-${chatNumber}`;
-  await ensureA2aLocalChat({ sessionKey, agentId: HOST_AGENT });
+  const sessionKey = `agent:${agentId}:a2a:files-offer-${chatNumber}`;
+  // A chat for an agent that runs on a peer is made the way an imported agent's is.
+  const create = agentId === PEER_RUN_AGENT ? ensureA2aImportedChat : ensureA2aLocalChat;
+  await create({ sessionKey, agentId });
   return await openA2aContext({
     grantId: grant.grantId,
     role: "server",
     peerContextId: `their-context-${chatNumber}`,
     localSessionKey: sessionKey,
-    localAgentId: HOST_AGENT,
+    localAgentId: agentId,
     returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
   });
 }
@@ -241,6 +250,31 @@ describe("a hosted agent's reply", () => {
       parts: [{ kind: "text", text: `Take ${theirs.link}` }],
     });
     expect(files).toEqual({ sets: [], crossing: [{ kind: "text", text: "Take secret.txt (not sent)" }] });
+    expect(await setsOf(conversation.contextKey)).toEqual([]);
+  });
+
+  it("never offers under the default agent's authority for a hosted agent that holds nothing here", async () => {
+    // THE HOSTED AGENT'S OWN AUTHORITY, NEVER THE DEFAULT AGENT'S. The chat's sending actor stands the default
+    // agent in for an agent with no local principal, which is right for a person's chat with an imported agent
+    // and wrong for a reply. Publishing refuses such an agent, so the row is written straight to the store (as
+    // the resolver's own test forges a public link's peer row): an agent re-registered to run on a peer after it
+    // was shared must still share nothing.
+    const conversation = await hostedConversation(PEER_RUN_AGENT);
+    const defaults = await workspaceCreate({
+      name: "main workspace",
+      localPath: path.join(env.directory, "workspaces", "main"),
+      agentId: "main",
+      projectLinkMode: "owner-managed",
+    });
+    fs.mkdirSync(path.join(defaults.localPath, "out"), { recursive: true });
+    fs.writeFileSync(path.join(defaults.localPath, "out", "default.pdf"), "the default agent's");
+    // THE CONTROL: for this chat, the sending actor IS the default agent, whose file this is.
+    expect(resolveA2aTransferSendingActor(conversation.localSessionKey)).toBe("main");
+    const files = await a2aOfferedFilesFor(conversation, {
+      entryId: "row-peer-run",
+      parts: [{ kind: "text", text: `Take workspace://${defaults.id}/out/default.pdf` }],
+    });
+    expect(files).toEqual({ sets: [], crossing: [{ kind: "text", text: "Take default.pdf (not sent)" }] });
     expect(await setsOf(conversation.contextKey)).toEqual([]);
   });
 
