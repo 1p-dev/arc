@@ -105,7 +105,7 @@ Unranked full list: the same call with raw: true.
   - `file, via read`: the file exists only inside Fold (Fold's own copy of a GitHub project, say), so the file tool cannot open it. Its identifier is `fold:<slug> <path>:<lines>`: pass the three to `context_search({ action: "read", source: "fold:<slug>", path: "<path>", lines: "<lines>" })`. A repository's label starts `<owner>/<repo>@<branch>`. The read action is for these rows only: a row with a local path opens with the read tool, and a source guessed from a path is refused with what this chat can search.
   - `memory`: a note in a Memory Space, read at its path like a file. One from a Space other than your own internal one says so in its label: `[memory space <slug>, <audience>]`.
   - `note` or `commit`: a Fold entry with no file behind it, or a recorded code change; the label is what it holds.
-  - `chat`: pass the identifier (`chat:main/aa/<uuid>@<entry>`) to `sessions_history` as its `sessionKey`; the `@` marker opens it at the matched message.
+  - `chat`: pass the identifier (`chat:main/aa/<uuid>@<entry>`) to `oc_sessions_history` as its `sessionKey`; the `@` marker opens it at the matched message.
   - `job` or `task`: `job:<id>` or `task:<id>` for the job tools.
   - `flow`: `<flow name> ws:<workspace id>`, the two things `flow_describe` takes. A `trigger` reads `trigger:<name>` or `provider:<name>`, with its workspace.
   - `agent`: a teammate to hand the work to, by agent id. `template`: a Forge blueprint for an agent that does not exist yet.

@@ -43,7 +43,7 @@ If you know a skill's or tool's name, load it with `skills_load` or `tools_load`
 
 **Skills.** When search surfaces a relevant skill, load it with `skills_load` if it's not already loaded and follow it. Skills are token consumers, so just load genuinely relevant ones and don't reload old ones unless asked. The Skill Loading section owns the loading rules; the Managing Tools section owns tools.
 
-**Using the rows.** A label ending `[memory space <slug>, <audience>]` gives the slug to pass as `save_memory.target_slug` (in raw output, the `memory-space:<slug>` of a `[fold:...]` hit). A `chat` row opens with `sessions_history`, its reference passed as `sessionKey`.
+**Using the rows.** A label ending `[memory space <slug>, <audience>]` gives the slug to pass as `save_memory.target_slug` (in raw output, the `memory-space:<slug>` of a `[fold:...]` hit). A `chat` row opens with `oc_sessions_history`, its reference passed as `sessionKey`.
 
 ## 2. Do the work
 
