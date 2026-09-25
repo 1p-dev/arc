@@ -263,3 +263,34 @@ describe("the { need } ref's schema", () => {
     }
   });
 });
+
+describe("the jobs that ask for a need without saying so", () => {
+  beforeEach(setup);
+  afterEach(teardown);
+
+  it("give a Fold request, a chat title and a file summary the cheap model", () => {
+    connect(API, PLAN);
+    const cheap = chainOf(resolveRoute({ cfg: {}, context: { need: "cheap" } }));
+    for (const context of [
+      { agentId: "passthrough", surface: "fold" },
+      { scope: "auto-title" },
+      { agentId: "passthrough", scope: "summarise-file" },
+    ]) {
+      const route = resolveRoute({ cfg: {}, context });
+      expect(route.source).toBe("need");
+      expect(chainOf(route)).toEqual(cheap);
+    }
+  });
+
+  it("give way to an operator rule for the same job, and to a need the caller names", () => {
+    connect(API, PLAN);
+    writeRoutingTable({
+      rules: [{ id: "fold", when: [{ provider: "surface", value: "fold" }], use: { models: [FLAGSHIP.ref] } }],
+    });
+    flushRouterCaches();
+    prime();
+    expect(resolveRoute({ cfg: {}, context: { surface: "fold" } }).source).toBe("rule");
+    const fast = resolveRoute({ cfg: {}, context: { scope: "auto-title", need: "fast" } });
+    expect(chainOf(fast)).toEqual(chainOf(resolveRoute({ cfg: {}, context: { need: "fast" } })));
+  });
+});

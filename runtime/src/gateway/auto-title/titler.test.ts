@@ -129,6 +129,27 @@ describe("scheduleAutoTitle", () => {
     expect(completeSimpleText.mock.calls[0][0].modelRef).toEqual({ provider: "easy-dev-fake", model: "echo-32k" });
   });
 
+  it("hands each model the level its route entry carries", async () => {
+    writeRoutingTable({
+      rules: [
+        {
+          id: "chat-titles",
+          when: [{ provider: "scope", value: "auto-title" }],
+          use: { models: ["easy-dev-fake/echo-32k[low]"] },
+        },
+      ],
+    });
+    flushRouterCaches();
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText.mock.calls[0][0]).toMatchObject({
+      modelRef: { provider: "easy-dev-fake", model: "echo-32k" },
+      thinking: "low",
+    });
+  });
+
   // ai.host.example.com at 0.3.248: the rule led with a model that produced no title,
   // its second would have served, and only the first was ever asked.
   describe("a rule with more than one model", () => {

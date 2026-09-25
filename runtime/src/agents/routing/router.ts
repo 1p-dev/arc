@@ -21,6 +21,7 @@ import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { emitRouteEvent } from "./events.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
+import { builtInNeed } from "./needs.js";
 import {
   type CompiledPredicate,
   compilePredicate,
@@ -64,8 +65,9 @@ const log = createSubsystemLogger("model-router");
  *   3. per-chat route (routing_sessions row, point query),
  *   4. rules -- ordered, first match wins, predicates AND-chained,
  *   4b. the need tier -- a job that is not the chat itself (Fold's summaries,
- *      a chat title) and asks for `fast` or `cheap` gets the connected
- *      providers' best graded rows for it, each at the effort a pick runs it at,
+ *      a chat title) and asks for `fast` or `cheap` (or whose surface or scope
+ *      the built-in table in needs.ts names) gets the connected providers'
+ *      best graded rows for it, each at the effort a pick runs it at,
  *      led by the operator's `agents.defaults.modelPicks` when set
  *      (agents/model-picks.ts). Below operator rules, above the capability
  *      fallback,
@@ -1433,9 +1435,12 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
   // operator rule gets the connected providers' best graded rows for it,
   // each carrying its effort. Computed per call like the implicit chain (it
   // depends on who is connected, which neither compile cache key tracks);
-  // the ranking itself is memoised in the catalogue module.
-  if (ctx.need === "fast" || ctx.need === "cheap") {
-    const chain = resolveNeedChain({ cfg, need: ctx.need, compiled, connected: connected() });
+  // the ranking itself is memoised in the catalogue module. A job whose
+  // caller cannot say its need (Fold, a chat title, a file summary) is read
+  // from the built-in table by its surface or scope (needs.ts).
+  const need = ctx.need ?? builtInNeed(ctx);
+  if (need === "fast" || need === "cheap") {
+    const chain = resolveNeedChain({ cfg, need, compiled, connected: connected() });
     if (chain.refs.length > 0) {
       return toResolved({ chain: withBypassed(chain), source: "need", sessionId: ctx.sessionId });
     }

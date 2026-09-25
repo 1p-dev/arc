@@ -1,15 +1,18 @@
 import { rmSync, statSync } from "node:fs";
-import type { TextContent } from "@earendil-works/pi-ai";
+import type { SimpleStreamOptions, TextContent } from "@earendil-works/pi-ai";
 import { EdgeTTS } from "node-edge-tts";
 import { getApiKeyForModel, requireApiKey } from "../agents/model-auth.js";
 import {
   buildModelAliasIndex,
   resolveDefaultModelForAgent,
+  resolveModelForJob,
   resolveModelRefFromString,
   type ModelRef,
+  type ThinkLevel,
 } from "../agents/model-selection.js";
 import { completeSimple } from "../agents/pi-api-registry.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
+import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
@@ -415,21 +418,29 @@ type SummarizeResult = {
 type SummaryModelSelection = {
   ref: ModelRef;
   source: "summaryModel" | "default";
+  /** The effort its route entry carries (the cheap pick's), sent as the reasoning level. */
+  thinking?: ThinkLevel;
 };
 
 /**
  * The model that summarises long text before speech: the configured
- * `summaryModel`, else the router's default. Undefined when neither names one
- * (no provider connected), and the caller then does not summarise.
+ * `summaryModel`, else the cheap model the router picks for a background job
+ * (the operator's ruling, 2026-09-25: "summaries cheap"), at its route entry's
+ * level. Undefined when neither names one (no provider connected), and the
+ * caller then does not summarise. It has no session, so no chat's pin reaches it.
  */
 function resolveSummaryModelRef(cfg: EasyConfig, config: ResolvedTtsConfig): SummaryModelSelection | undefined {
-  const defaultRef = resolveDefaultModelForAgent({ cfg });
+  const cheap = (): SummaryModelSelection | undefined => {
+    const job = resolveModelForJob({ cfg, need: "cheap" });
+    return job ? { ref: job.ref, source: "default", ...(job.thinking ? { thinking: job.thinking } : {}) } : undefined;
+  };
   const override = config.summaryModel?.trim();
   if (!override) {
-    return defaultRef ? { ref: defaultRef, source: "default" } : undefined;
+    return cheap();
   }
 
   // A bare override is read against the default's provider; with none, through the catalogue.
+  const defaultRef = resolveDefaultModelForAgent({ cfg });
   const defaultProvider = defaultRef?.provider;
   const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider });
   const resolved = resolveModelRefFromString({
@@ -439,7 +450,7 @@ function resolveSummaryModelRef(cfg: EasyConfig, config: ResolvedTtsConfig): Sum
     aliasIndex,
   });
   if (!resolved) {
-    return defaultRef ? { ref: defaultRef, source: "default" } : undefined;
+    return cheap();
   }
   return { ref: resolved.ref, source: "summaryModel" };
 }
@@ -497,6 +508,10 @@ export async function summarizeText(params: {
           apiKey,
           maxTokens: Math.ceil(targetLength / 2),
           temperature: 0.3,
+          // The cheap pick's level; none for off or a configured summaryModel (the provider's own default).
+          ...(selection.thinking && selection.thinking !== "off"
+            ? { reasoning: mapThinkingLevel(selection.thinking) as SimpleStreamOptions["reasoning"] }
+            : {}),
           signal: controller.signal,
         },
       );
