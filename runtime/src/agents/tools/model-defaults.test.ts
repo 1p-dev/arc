@@ -44,6 +44,7 @@ const { applyModelDefaultChange, applyResolvedModelDefault, modelDefaultPatch, r
 const VOICE = "easy-fixture-am";
 const MINI = fixtureModel("l7-mini");
 const IMAGE = fixtureModel("media-image");
+const JUDGE = fixtureModel("media-judge");
 
 function speechAnswer(usable = true) {
   return {
@@ -87,6 +88,9 @@ beforeEach(() => {
     "web-search": {
       providers: [{ provider: "fixture-search", label: "Fixture Search", rows: [], usable: true }],
     },
+    judgement: {
+      providers: [{ provider: JUDGE.provider, rows: [{ id: JUDGE.id, name: JUDGE.row.name }], usable: true }],
+    },
   };
 });
 
@@ -118,7 +122,7 @@ describe("resolving a model default", () => {
     for (const [input, words] of [
       [{ setting: "speech", model: `${VOICE}/am-speech-story-of-nothing` }, "not one of"],
       [{ setting: "speech", model: "easy-fixture-nobody/x" }, "does not offer"],
-      [{ setting: "judgement", model: `${VOICE}/x` }, "setting is one of"],
+      [{ setting: "video", model: `${VOICE}/x` }, "setting is one of"],
       [{ setting: "speech", model: `${VOICE}/am-speech-fast`, effort: "low" }, "only the cheap and fast picks"],
     ] as const) {
       const result = await resolveModelDefault(input);
@@ -189,6 +193,7 @@ describe("writing a model default", () => {
     expect(await patch("image-generation", IMAGE.ref)).toEqual({
       agents: { defaults: { imageGenerationModel: IMAGE.ref } },
     });
+    expect(await patch("judgement", JUDGE.ref)).toEqual({ agents: { defaults: { judgementModel: JUDGE.ref } } });
     expect(await patch("fast", `${MINI.ref}[high]`)).toEqual({
       agents: { defaults: { modelPicks: { fast: `${MINI.ref}[high]` } } },
     });

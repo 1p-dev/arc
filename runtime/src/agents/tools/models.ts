@@ -596,7 +596,7 @@ export function createModelsTool(registrationCtx?: {
           type: "string",
           enum: [...MODEL_DEFAULT_SETTINGS],
           description:
-            "set only: the instance default to change: image-generation, image-description, web-search (a provider), embedding (memory search), speech, narration, realtime-transcription, realtime-voice, or cheap and fast (the model picks for background jobs).",
+            "set only: the instance default to change: image-generation, image-description, web-search (a provider), embedding (memory search), speech, narration, realtime-transcription, realtime-voice, judgement, or cheap and fast (the model picks for background jobs).",
         },
         effort: {
           type: "string",

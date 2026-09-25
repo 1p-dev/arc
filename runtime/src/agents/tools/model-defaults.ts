@@ -346,6 +346,8 @@ export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: Conf
           defaults: { voiceModels: { [VOICE_MODELS_KEY[change.setting] as string]: { [settingId]: change.model } } },
         },
       };
+    case "judgement":
+      return { agents: { defaults: { judgementModel: ref } } };
     case "cheap":
     case "fast":
       return {

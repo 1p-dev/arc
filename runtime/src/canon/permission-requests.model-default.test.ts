@@ -60,7 +60,7 @@ describe("a model-default request", () => {
   });
 
   it.each([
-    [{ ...speech, setting: "judgement" }, "setting must be one of"],
+    [{ ...speech, setting: "video" }, "setting must be one of"],
     [{ ...speech, model: "two words" }, "catalogue provider id and model id"],
     [{ ...speech, provider: "" }, "catalogue provider id and model id"],
     [{ ...speech, label: "" }, "one short line"],

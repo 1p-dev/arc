@@ -58,8 +58,8 @@ single tool loads in the same turn.
     the instance's model defaults, the settings the admin model pages write.
     The settings are image-generation, image-description, web-search (a
     provider), embedding, speech, narration, realtime-transcription,
-    realtime-voice, and cheap or fast (`agents.defaults.modelPicks`, with an
-    optional `effort`). The model is resolved through the catalogue first (a
+    realtime-voice, judgement (`agents.defaults.judgementModel`), and cheap or
+    fast (`agents.defaults.modelPicks`, with an optional `effort`). The model is resolved through the catalogue first (a
     replaced id becomes its successor) and refused where this installation
     cannot use it. As the main agent it applies at once; an embedding change
     needs `confirm: true`, since it rebuilds the memory index. Any other
