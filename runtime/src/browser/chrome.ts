@@ -132,12 +132,11 @@ export function attachManagedBrowserProcessDiagnostics(params: {
 
   const pid = typeof proc.pid === "number" ? proc.pid : -1;
   let logged = false;
-  const logExit = (code: number | null, signal: NodeJS.Signals | null) => {
+  const logExit = (code: number | null, signal: NodeJS.Signals | null, expected: boolean) => {
     if (logged) {
       return;
     }
     logged = true;
-    const expected = stopRequestedProcesses.has(proc);
     const line = formatManagedBrowserExitLine({
       profileName,
       pid,
@@ -155,6 +154,12 @@ export function attachManagedBrowserProcessDiagnostics(params: {
   };
 
   proc.once("exit", (code, signal) => {
+    // Whether we asked for this exit is decided now, at the moment of death.
+    // The owner's exit handler cleans up the dead browser with stopEasyChrome(),
+    // which marks it stop-requested before the deferred line below is written,
+    // so a death nobody asked for was logged as an expected stop without its
+    // stderr (#847).
+    const expected = stopRequestedProcesses.has(proc);
     if (pid > 0) {
       try {
         removeOwnedChromiumProcessSingleton(userDataDir, { pid });
@@ -165,11 +170,11 @@ export function attachManagedBrowserProcessDiagnostics(params: {
     // Chromium writes its dying words just before exit, and that output can
     // still be in flight. Wait briefly for the stream to close so the tail
     // carries them, but never let a child holding the pipe delay the line.
-    const graceTimer = setTimeout(() => logExit(code, signal), CHROME_EXIT_LOG_STDERR_GRACE_MS);
+    const graceTimer = setTimeout(() => logExit(code, signal, expected), CHROME_EXIT_LOG_STDERR_GRACE_MS);
     graceTimer.unref?.();
     proc.once("close", () => {
       clearTimeout(graceTimer);
-      logExit(code, signal);
+      logExit(code, signal, expected);
     });
   });
 
