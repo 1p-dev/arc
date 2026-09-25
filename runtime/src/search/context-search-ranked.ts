@@ -325,8 +325,8 @@ export async function handleRankedSearch(
     foldRepos: fold.repos,
     localiseFoldPath: (foldPath) => fromFoldPath(foldPath),
     workspaceRoots: new Map(
-      [...workspaces].flatMap(([id, workspace]): Array<[string, string]> =>
-        workspace.root ? [[id, workspace.root]] : [],
+      [...workspaces].flatMap(
+        ([id, workspace]): Array<[string, string]> => (workspace.root ? [[id, workspace.root]] : []),
       ),
     ),
     workspaceHeaders: new Map([...workspaces].map(([id, workspace]) => [id, workspace.header])),

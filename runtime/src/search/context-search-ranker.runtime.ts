@@ -18,8 +18,8 @@ import { resolveRoute } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { completeSimpleText } from "../agents/simple-completion.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
-import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
-import { curatedJudgementModelIdsForProvider } from "../catalog/curated-models.js";
+import { isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
+import { curatedEffortSpec, curatedJudgementModelIdsForProvider, pickEffort } from "../catalog/curated-models.js";
 import { loadConfig, type EasyConfig } from "../config/config.js";
 import type { RoutingPredicate } from "../config/types.model-routing.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
@@ -108,6 +108,13 @@ async function runJudgementRanker(
   }
 }
 
+/** The level `pickEffort` runs a catalogued model at; none for a model the
+ *  catalogue does not grade, which then runs at its provider's default. */
+function pickedEffort(entry: RankerEntry): string | undefined {
+  const spec = curatedEffortSpec(entry.provider, entry.model);
+  return spec ? pickEffort(spec) : undefined;
+}
+
 /**
  * The chat ranker walks the routed chain: an entry that fails (an empty or
  * reasoning-only answer, an unreadable one, a provider error) hands over to
@@ -134,6 +141,10 @@ async function runChatRanker(
     if (index > 0 && remainingMs < CHAT_RANKER_NEXT_ENTRY_MIN_MS) {
       break;
     }
+    // The entry's own level; with none, the catalogue's quickest setting for
+    // the model (`pickEffort`, the rule a pick by need runs at).
+    const level = entry.level ?? pickedEffort(entry);
+    const tried: RankerEntry = { provider: entry.provider, model: entry.model, ...(level ? { level } : {}) };
     let usage: { input: number; output: number } | undefined;
     let reason: string;
     try {
@@ -144,7 +155,8 @@ async function runChatRanker(
           agentId: ctx.agentId,
           agentDir: ctx.agentDir,
           modelRef: { provider: entry.provider, model: entry.model },
-          maxTokens: chatRankerMaxTokens(entry.level),
+          ...(level && isChainEntryThinkingLevel(level) ? { thinking: level } : {}),
+          maxTokens: chatRankerMaxTokens(level),
           timeoutMs: remainingMs,
           throwOnProviderError: true,
           logLabel: "context_search ranker",
@@ -159,9 +171,7 @@ async function runChatRanker(
         return {
           ok: true,
           scores,
-          provider: entry.provider,
-          model: entry.model,
-          ...(entry.level ? { level: entry.level } : {}),
+          ...tried,
           latencyMs: Date.now() - started,
           ...(usage ? { inputTokens: usage.input, outputTokens: usage.output } : {}),
           ...(attempts.length > 0 ? { attempts } : {}),
@@ -175,16 +185,19 @@ async function runChatRanker(
           : "the ranker answered with nothing";
     } catch (error) {
       reason =
-        Date.now() - started >= deadlineMs ? `the ranker did not answer within ${deadlineMs / 1000} s` : reasonOf(error);
+        Date.now() - started >= deadlineMs
+          ? `the ranker did not answer within ${deadlineMs / 1000} s`
+          : reasonOf(error);
     }
-    attempts.push({ ...entry, reason });
+    attempts.push({ ...tried, reason });
   }
   const last = attempts[attempts.length - 1];
   return {
     ok: false,
     // Named when the chain had more than one entry, so the reason says which
     // entry the ranker gave up on.
-    reason: chain.length > 1 && last ? `${last.reason} (${rankerEntryName(last)})` : (last?.reason ?? "the ranker failed"),
+    reason:
+      chain.length > 1 && last ? `${last.reason} (${rankerEntryName(last)})` : (last?.reason ?? "the ranker failed"),
     latencyMs: Date.now() - started,
     attempts,
   };
@@ -296,9 +309,11 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
       chooseRankerModel({
         ruleModel: () => {
           try {
+            // The job's own context, as `resolveModelForJob` asks it; read
+            // whole here, because only the route says which rule matched.
             const route = resolveRoute({
               cfg: cfg(),
-              context: { agentId: ctx.agentId, scope: SEARCH_RANKING_ROUTING_SCOPE },
+              context: { agentId: ctx.agentId, scope: SEARCH_RANKING_ROUTING_SCOPE, need: "fast" },
             });
             if (route.source !== "rule" || !route.primary || !route.matchedRuleId) {
               return null;
@@ -339,7 +354,9 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
               (raw): RankerEntry[] => {
                 const { ref, thinking } = splitTrailingThinkingLevel(raw);
                 const parsed = splitRef(ref);
-                return parsed && parsed.provider === provider ? [{ ...parsed, ...(thinking ? { level: thinking } : {}) }] : [];
+                return parsed && parsed.provider === provider
+                  ? [{ ...parsed, ...(thinking ? { level: thinking } : {}) }]
+                  : [];
               },
             );
             const [first, ...next] = chain;

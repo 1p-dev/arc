@@ -27,11 +27,15 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   workspaceGet: doubles.workspaceGet,
 }));
 
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
+import { curatedEffortSpec, pickEffort } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { JudgementError } from "../judge/types.js";
 import type { Candidate } from "./context-search-candidates.js";
 import { createRankedSearchDeps } from "./context-search-ranker.runtime.js";
 import { assignCandidateKeys } from "./context-search-rankers.js";
+
+useFixtureCatalogue();
 
 const CONFIG = {} as EasyConfig;
 const ctx = { agentId: "main", config: CONFIG, agentDir: "/agents/main", modelProvider: "anthropic" };
@@ -147,6 +151,7 @@ describe("the chat ranker", () => {
   describe("walks the routed chain (#841)", () => {
     type Params = {
       modelRef: { provider: string; model: string };
+      thinking?: string;
       maxTokens: number;
       timeoutMs: number;
       onUsage?: (u: { input: number; output: number }) => void;
@@ -203,13 +208,15 @@ describe("the chat ranker", () => {
       });
       const calls = doubles.completeSimpleText.mock.calls.map(([params]: [Params]) => ({
         model: params.modelRef.model,
+        thinking: params.thinking,
         maxTokens: params.maxTokens,
       }));
-      // `off` keeps the plain budget; a thinking level doubles it.
+      // Each entry runs at its own level; `off` keeps the plain budget, a
+      // thinking level doubles it.
       expect(calls).toEqual([
-        { model: "minimax-m3", maxTokens: 4000 },
-        { model: "deepseek-v4.1-flash", maxTokens: 8000 },
-        { model: "glm-5.3", maxTokens: 8000 },
+        { model: "minimax-m3", thinking: "off", maxTokens: 4000 },
+        { model: "deepseek-v4.1-flash", thinking: "low", maxTokens: 8000 },
+        { model: "glm-5.3", thinking: "low", maxTokens: 8000 },
       ]);
     });
 
@@ -241,6 +248,29 @@ describe("the chat ranker", () => {
         10000, 3500,
       ]);
     });
+  });
+
+  it("runs an entry with no level at the level pickEffort gives its model, and budgets for it (#841)", async () => {
+    const row = fixtureModel("l7-mini");
+    const spec = curatedEffortSpec(row.provider, row.id);
+    const level = spec ? pickEffort(spec) : undefined;
+    // The fixture row thinks at its quickest setting, so the budget doubles.
+    expect(level).toBeDefined();
+    expect(level).not.toBe("off");
+    doubles.completeSimpleText.mockResolvedValue('{"c01": 0.8}');
+    const run = await createRankedSearchDeps(ctx).runRanker(
+      { kind: "chat", provider: row.provider, model: row.id, step: "fast" },
+      "b",
+      KEYED,
+    );
+    expect(run).toMatchObject({ ok: true, level });
+    expect(doubles.completeSimpleText.mock.calls[0]?.[0]).toMatchObject({ thinking: level, maxTokens: 8000 });
+  });
+
+  it("sends no level for a model the catalogue does not grade", async () => {
+    doubles.completeSimpleText.mockResolvedValue('{"c01": 0.8}');
+    await createRankedSearchDeps(ctx).runRanker(choice, "b", KEYED);
+    expect(doubles.completeSimpleText.mock.calls[0]?.[0]).not.toHaveProperty("thinking");
   });
 
   it("names a model that spent its answer on reasoning and wrote no text (#841)", async () => {

@@ -565,7 +565,9 @@ describe("one builder per kind", () => {
     // name, slug and description, a blank line, then the file's text.
     const HEADERS: CandidateRoots = {
       ...ROOTS,
-      workspaceHeaders: new Map([["ws-1", ["Business Brain", "business-brain", "The operator's company brain.\nKept by Mai."]]]),
+      workspaceHeaders: new Map([
+        ["ws-1", ["Business Brain", "business-brain", "The operator's company brain.\nKept by Mai."]],
+      ]),
     };
     const file = (workspacePath: string, body: string, roots: CandidateRoots = HEADERS) =>
       buildCandidates(
@@ -601,7 +603,9 @@ describe("one builder per kind", () => {
     });
 
     it("drops the file when every match was in the header", () => {
-      expect(file("notes/x.md", "notes/x.md\nBusiness <mark>Brain</mark>\nbusiness-brain\n\nNothing here.").candidates).toEqual([]);
+      expect(
+        file("notes/x.md", "notes/x.md\nBusiness <mark>Brain</mark>\nbusiness-brain\n\nNothing here.").candidates,
+      ).toEqual([]);
       expect(file("notes/y.md", "...company <mark>brain</mark>.\nKept by Mai.\n\nNothing here.").unjudgeable).toEqual([
         { kind: "file", id: "ws:ws-1 notes/y.md", source: "fts5" },
       ]);
@@ -626,7 +630,9 @@ describe("one builder per kind", () => {
         workspacePath,
       );
     const built = buildCandidates(
-      ["business-brain/SUMMARY.md", "business-brain/RECALL.md", "business-brain/notes/SUMMARY.md", "SUMMARY.md"].map(row),
+      ["business-brain/SUMMARY.md", "business-brain/RECALL.md", "business-brain/notes/SUMMARY.md", "SUMMARY.md"].map(
+        row,
+      ),
       { ...ROOTS, memorySpaceRoots: ["/data/workspaces/docs/business-brain/"] },
     );
     expect(built.candidates.map((c) => c.id)).toEqual([

@@ -630,8 +630,7 @@ export function stripIndexHeader(raw: string, workspacePath: string, header: rea
       index += index > 0 ? 1 : 0;
       break;
     }
-    const inBlock =
-      fromStart || known.some((line) => line === text || (index === 0 && cut && line.endsWith(text)));
+    const inBlock = fromStart || known.some((line) => line === text || (index === 0 && cut && line.endsWith(text)));
     if (!inBlock) {
       break;
     }

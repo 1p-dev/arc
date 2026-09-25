@@ -642,7 +642,9 @@ describe("which model ranks", () => {
   });
 
   it("is otherwise the connected judgement model", () => {
-    expect(chooseRankerModel({ ...none, judgementTarget: () => JEV, fastPick: () => ({ provider: "a", model: "b" }) })).toEqual({
+    expect(
+      chooseRankerModel({ ...none, judgementTarget: () => JEV, fastPick: () => ({ provider: "a", model: "b" }) }),
+    ).toEqual({
       kind: "judgement",
       ...JEV,
       step: "judgement",
@@ -660,7 +662,9 @@ describe("which model ranks", () => {
   });
 
   it("is otherwise the model this turn runs on", () => {
-    expect(chooseRankerModel({ ...none, sessionModel: () => ({ provider: "anthropic", model: "claude-big" }) })).toEqual({
+    expect(
+      chooseRankerModel({ ...none, sessionModel: () => ({ provider: "anthropic", model: "claude-big" }) }),
+    ).toEqual({
       kind: "chat",
       provider: "anthropic",
       model: "claude-big",
@@ -677,7 +681,9 @@ describe("which model ranks", () => {
       { provider: "ollama", model: "deepseek-v4.1-flash", level: "low" },
       { provider: "ollama", model: "glm-5.3", level: "low" },
     ];
-    expect(chooseRankerModel({ ...none, fastPick: () => ({ provider: "ollama", model: "minimax-m3", level: "off", next }) })).toEqual({
+    expect(
+      chooseRankerModel({ ...none, fastPick: () => ({ provider: "ollama", model: "minimax-m3", level: "off", next }) }),
+    ).toEqual({
       kind: "chat",
       provider: "ollama",
       model: "minimax-m3",
@@ -713,9 +719,18 @@ describe("the drop log names the step that chose the ranker", () => {
       outcome: "ranked",
       ranker: { kind: "chat", provider: "openai", model: "gpt-quick", step: "rule", ruleId: "ranker" },
     });
-    expect(log).toMatchObject({ ranker: "chat", step: "rule", ruleId: "ranker", provider: "openai", model: "gpt-quick" });
+    expect(log).toMatchObject({
+      ranker: "chat",
+      step: "rule",
+      ruleId: "ranker",
+      provider: "openai",
+      model: "gpt-quick",
+    });
     expect(
-      buildRankedSearchLog({ outcome: "ranked", ranker: { kind: "judgement", provider: "typesafe", model: "jev", step: "judgement" } }),
+      buildRankedSearchLog({
+        outcome: "ranked",
+        ranker: { kind: "judgement", provider: "typesafe", model: "jev", step: "judgement" },
+      }),
     ).not.toHaveProperty("ruleId");
   });
 
