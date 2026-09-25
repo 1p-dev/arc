@@ -16,6 +16,19 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServeFileTool, serveFileHttpHandler } from "./serve-file.js";
 
+// The served files sit in a workspace the agent may read (#864 checks that);
+// the workspace access layer is stubbed to say so for this test's folder.
+const workspace = vi.hoisted(() => ({ root: "" }));
+vi.mock("../../workspaces/access.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../workspaces/access.js")>()),
+  requireWorkspacePathAccess: async (target: string) => {
+    if (workspace.root && target.startsWith(`${workspace.root}${path.sep}`)) {
+      return { workspace: { id: "ws-test", localPath: workspace.root }, basePath: undefined, entitlement: "workspace" };
+    }
+    throw new Error("workspace_not_found_or_inaccessible");
+  },
+}));
+
 // host_site mounts share the /__files__ namespace and are asked first; none
 // exists here, so the handler falls through to the ephemeral file.
 vi.mock("./host-site.js", () => ({
@@ -72,7 +85,8 @@ function writeWorkspaceFile(name: string, bytes: Buffer): string {
 }
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "serve-file-keeps-original-"));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "serve-file-keeps-original-")));
+  workspace.root = dir;
   resetServeFileState();
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   vi.setSystemTime(new Date("2026-09-24T04:12:00.000Z"));

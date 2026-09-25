@@ -288,6 +288,7 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
               ttlMinutes: 3,
               // The QR image was written for this serve and goes with it.
               ownsFile: true,
+              servedFor: "whatsapp login QR",
             });
             _activeQrToken = entry.token;
 

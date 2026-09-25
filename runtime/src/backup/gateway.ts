@@ -99,6 +99,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
           maxTtlMinutes: BACKUP_TTL_HOURS * 60,
           // The export part was written for this download and goes with it.
           ownsFile: true,
+          servedFor: "backup export",
         });
         void bytes;
         return { serveToken: served.token };
@@ -209,6 +210,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
           maxTtlMinutes: BACKUP_TTL_HOURS * 60,
           // The export part was written for this download and goes with it.
           ownsFile: true,
+          servedFor: "backup export",
         });
         return { serveToken: served.token };
       },
