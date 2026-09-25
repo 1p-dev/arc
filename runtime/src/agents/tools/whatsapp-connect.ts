@@ -286,6 +286,8 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
               contentType: "image/png",
               filename: "whatsapp-qr.png",
               ttlMinutes: 3,
+              // The QR image was written for this serve and goes with it.
+              ownsFile: true,
             });
             _activeQrToken = entry.token;
 

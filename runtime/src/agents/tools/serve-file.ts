@@ -30,6 +30,13 @@ interface ServedFile {
   filename: string;
   createdAt: number;
   expiresAt: number;
+  /**
+   * The file was created for this serve (write_and_serve's copy, a QR image,
+   * a backup part) and goes when the serve ends. A file served where it
+   * already was is never deleted: `serve` points at the caller's own path,
+   * usually a workspace file (#856).
+   */
+  ownsFile: boolean;
 }
 
 // ── In-memory store (singleton via globalThis) ───────────────────────────
@@ -59,11 +66,18 @@ function ensureCleanupTimer() {
     for (const [token, entry] of store) {
       if (entry.expiresAt < now) {
         store.delete(token);
-        fs.unlink(entry.filePath).catch(() => {});
+        releaseServedFile(entry);
       }
     }
   }, 60_000);
   timer.unref();
+}
+
+/** End a serve: delete the file only when the serve created it (#856). */
+function releaseServedFile(entry: ServedFile): void {
+  if (entry.ownsFile) {
+    fs.unlink(entry.filePath).catch(() => {});
+  }
 }
 
 // ── Core functions (shared between tool and HTTP handler) ────────────────
@@ -76,6 +90,12 @@ export function serveFilePath(
     ttlMinutes?: number;
     /** Override the default 60-minute cap (e.g. backup exports want 24h). */
     maxTtlMinutes?: number;
+    /**
+     * The caller created this file for the serve and hands it over: it is
+     * deleted when the serve ends. Omit it for a file that exists in its own
+     * right, which the serve must never touch (#856).
+     */
+    ownsFile?: boolean;
   },
 ): ServedFile {
   ensureCleanupTimer();
@@ -93,6 +113,7 @@ export function serveFilePath(
     filename,
     createdAt: Date.now(),
     expiresAt: Date.now() + ttl,
+    ownsFile: opts?.ownsFile === true,
   };
   store.set(token, entry);
   return entry;
@@ -108,7 +129,7 @@ export function serveBase64(
   const outPath = path.join(dir, outName);
   const buf = Buffer.from(base64, "base64");
   fsSync.writeFileSync(outPath, buf);
-  return serveFilePath(outPath, opts);
+  return serveFilePath(outPath, { ...opts, ownsFile: true });
 }
 
 export function getServedFile(token: string): ServedFile | undefined {
@@ -119,7 +140,7 @@ export function getServedFile(token: string): ServedFile | undefined {
   }
   if (entry.expiresAt < Date.now()) {
     store.delete(token);
-    fs.unlink(entry.filePath).catch(() => {});
+    releaseServedFile(entry);
     return undefined;
   }
   return entry;
@@ -132,7 +153,7 @@ export function listServedFiles(): ServedFile[] {
   for (const [token, entry] of store) {
     if (entry.expiresAt < now) {
       store.delete(token);
-      fs.unlink(entry.filePath).catch(() => {});
+      releaseServedFile(entry);
     } else {
       result.push(entry);
     }
@@ -147,7 +168,7 @@ export function removeServedFile(token: string): boolean {
     return false;
   }
   store.delete(token);
-  fs.unlink(entry.filePath).catch(() => {});
+  releaseServedFile(entry);
   return true;
 }
 
