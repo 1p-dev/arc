@@ -481,7 +481,12 @@ export async function summarizeText(params: {
   if (!resolved.model) {
     throw new Error(resolved.error ?? `Unknown summary model: ${ref.provider}/${ref.model}`);
   }
-  const completionModel = prepareModelForSimpleCompletion({ model: resolved.model, cfg });
+  // The level goes to the transport too: Ollama takes it there (off sends `think: false`), not from the options.
+  const completionModel = prepareModelForSimpleCompletion({
+    model: resolved.model,
+    cfg,
+    ...(selection.thinking ? { thinking: selection.thinking } : {}),
+  });
   const apiKey = requireApiKey(await getApiKeyForModel({ model: completionModel, cfg }), ref.provider);
 
   try {

@@ -20,9 +20,13 @@ vi.mock("../agents/model-selection.js", async (importOriginal) => ({
 }));
 vi.mock("../agents/pi-embedded-runner/model.js", () => ({
   resolveModelAsync: vi.fn(async (provider: string, id: string) => ({
-    model: { provider, id, name: id, api: "openai-completions", reasoning: true, input: ["text"] },
+    model:
+      provider === "cloud-ollama"
+        ? { provider, id, name: id, api: "ollama", baseUrl: "https://ollama.com", reasoning: true, input: ["text"] }
+        : { provider, id, name: id, api: "openai-completions", reasoning: true, input: ["text"] },
   })),
 }));
+vi.mock("../agents/custom-api-registry.js", () => ({ ensureCustomApiRegistered: vi.fn() }));
 vi.mock("../agents/model-auth.js", () => ({
   getApiKeyForModel: vi.fn(async () => ({ apiKey: "test-key", source: "test", mode: "api-key" })),
   requireApiKey: vi.fn(() => "test-key"),
@@ -58,6 +62,20 @@ describe("the spoken-reply summariser's model", () => {
     const [model, , options] = mocks.completeSimple.mock.calls[0] ?? [];
     expect(model).toMatchObject({ provider: MINI.provider, id: MINI.id });
     expect(options).toMatchObject({ reasoning: "low" });
+  });
+
+  it("hands its level to the transport, so an Ollama pick at off sends think:false", async () => {
+    mocks.resolveModelForJob.mockReturnValue({
+      ref: { provider: "cloud-ollama", model: "gemma4:31b" },
+      thinking: "off",
+    });
+    await summarise();
+    const [model] = mocks.completeSimple.mock.calls[0] ?? [];
+    // The Ollama transport is registered per level; this one fixes off into it.
+    expect(model).toMatchObject({
+      provider: "cloud-ollama",
+      api: "openclaw-ollama-simple:cloud-ollama:https%3A%2F%2Follama.com:off",
+    });
   });
 
   it("is the configured summaryModel when one is set, at the provider's own default", async () => {
