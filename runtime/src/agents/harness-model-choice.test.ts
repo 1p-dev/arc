@@ -57,7 +57,7 @@ describe("chooseHarnessModel", () => {
       });
       expect(choice.model).toBe(mid().id);
       expect(choice.outcome).toBe("newest");
-      expect(choice.notice).toBe(`This codex CLI doesn't offer ${top().id}; used ${mid().id}.`);
+      expect(choice.notice).toBe(`The codex agent doesn't offer ${top().id}; used ${mid().id}.`);
     });
 
     it("ranks a dated row before an undated one", () => {
@@ -85,7 +85,7 @@ describe("chooseHarnessModel", () => {
       expect(choice.model).toBeUndefined();
       expect(choice.outcome).toBe("agent-default");
       expect(choice.notice).toBe(
-        `This codex CLI doesn't offer ${top().id}; used its own default, some-cli-only-model.`,
+        `The codex agent doesn't offer ${top().id}; used its own default, some-cli-only-model.`,
       );
     });
 
@@ -95,10 +95,10 @@ describe("chooseHarnessModel", () => {
         request: catalogue(),
         advertised: ["some-cli-only-model"],
       });
-      expect(choice.notice).toBe(`This codex CLI doesn't offer ${top().id}; used its own default.`);
+      expect(choice.notice).toBe(`The codex agent doesn't offer ${top().id}; used its own default.`);
     });
 
-    it("asks for a CLI update, naming the row, when the agent offers an id the catalogue has superseded", () => {
+    it("names no one to update when it cannot tell how the agent is launched", () => {
       const choice = chooseHarnessModel({
         harness: "codex",
         request: catalogue(),
@@ -107,10 +107,9 @@ describe("chooseHarnessModel", () => {
       });
       expect(choice.model).toBeUndefined();
       expect(choice.notice).toBe(
-        `This codex CLI doesn't offer ${top().id}; used its own default, ${supersededTop()}. Update the CLI for ${top().row.name}.`,
+        `The codex agent doesn't offer ${top().id}; used its own default, ${supersededTop()}.`,
       );
     });
-
     it("keeps the notice to one line", () => {
       const choice = chooseHarnessModel({
         harness: "codex",
@@ -142,7 +141,7 @@ describe("chooseHarnessModel", () => {
       expect(choice.model).toBeUndefined();
       expect(choice.outcome).toBe("agent-default");
       expect(choice.notice).toBe(
-        `This codex CLI doesn't offer ${low().id}, the model pinned for it; used its own default, ${top().id}.`,
+        `The codex agent doesn't offer ${low().id}, the model pinned for it; used its own default, ${top().id}.`,
       );
     });
 
@@ -154,7 +153,7 @@ describe("chooseHarnessModel", () => {
       });
       expect(choice.model).toBeUndefined();
       expect(choice.notice).toBe(
-        "This codex CLI doesn't offer operator-typed-model, the model pinned for it; used its own default.",
+        "The codex agent doesn't offer operator-typed-model, the model pinned for it; used its own default.",
       );
     });
   });
@@ -178,7 +177,87 @@ describe("chooseHarnessModel", () => {
         advertised: [low().id, midName ?? ""],
       });
       expect(choice.model).toBe(midName);
-      expect(choice.notice).toBe(`This claude CLI doesn't offer ${top().row.harnessNames?.claude}; used ${midName}.`);
+      expect(choice.notice).toBe(`The claude agent doesn't offer ${top().row.harnessNames?.claude}; used ${midName}.`);
+    });
+  });
+
+  // agency-agent#852 follow-up: the notice names what the operator can change.
+  describe("the notice names how the agent is launched", () => {
+    const bundled = { kind: "bundled" as const, package: "@easy-fixture/l17-adapter" };
+    const onPath = { kind: "path" as const, command: "l17-cli" };
+
+    it("says an adapter Easy runs doesn't offer the model yet, when it is behind the catalogue, and gives no update advice", () => {
+      const choice = chooseHarnessModel({
+        harness: "codex",
+        request: catalogue(),
+        advertised: [supersededTop()],
+        agentDefault: supersededTop(),
+        agentSource: bundled,
+      });
+      expect(choice.notice).toBe(
+        `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${top().id} yet; used its own default, ${supersededTop()}.`,
+      );
+      expect(choice.notice).not.toMatch(/[Uu]pdate/);
+    });
+
+    it("drops the 'yet' for an adapter that is not behind the catalogue", () => {
+      const choice = chooseHarnessModel({
+        harness: "codex",
+        request: catalogue(),
+        advertised: ["some-cli-only-model"],
+        agentSource: bundled,
+      });
+      expect(choice.notice).toBe(
+        `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${top().id}; used its own default.`,
+      );
+    });
+
+    it("tells the operator to update a CLI on PATH that is behind the catalogue, naming the row", () => {
+      const choice = chooseHarnessModel({
+        harness: "gemini",
+        request: catalogue(),
+        advertised: [supersededTop()],
+        agentDefault: supersededTop(),
+        agentSource: onPath,
+      });
+      expect(choice.notice).toBe(
+        `The l17-cli CLI on this machine doesn't offer ${top().id}; used its own default, ${supersededTop()}. Update your l17-cli CLI for ${top().row.name}.`,
+      );
+    });
+
+    it("gives a CLI on PATH no update advice when it is not behind the catalogue", () => {
+      const choice = chooseHarnessModel({
+        harness: "gemini",
+        request: catalogue(),
+        advertised: ["some-cli-only-model"],
+        agentSource: onPath,
+      });
+      expect(choice.notice).toBe(`The l17-cli CLI on this machine doesn't offer ${top().id}; used its own default.`);
+    });
+
+    it("keeps a pin's wording with a bundled adapter", () => {
+      const choice = chooseHarnessModel({
+        harness: "codex",
+        request: { ref: low().ref, source: "pin" },
+        advertised: [supersededTop()],
+        agentSource: bundled,
+      });
+      expect(choice.notice).toBe(
+        `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${low().id} yet, the model pinned for it; used its own default.`,
+      );
+    });
+
+    it("words a newest-row fallback the same way", () => {
+      const choice = chooseHarnessModel({
+        harness: "codex",
+        request: catalogue(),
+        advertised: [mid().id, supersededTop()],
+        agentSource: bundled,
+      });
+      expect(choice.model).toBe(mid().id);
+      expect(choice.notice).toBe(
+        `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${top().id} yet; used ${mid().id}.`,
+      );
     });
   });
 });

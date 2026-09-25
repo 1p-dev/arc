@@ -78,6 +78,14 @@ export type AcpRuntimeStatus = {
   details?: Record<string, unknown>;
 };
 
+/**
+ * How an ACP backend launches an agent, as the backend itself resolves it.
+ * `bundled`: an adapter package the backend installs or fetches for itself, so
+ * Easy decides its version. `path`: a CLI on the gateway's PATH, which the
+ * operator installs and updates.
+ */
+export type AcpAgentSource = { kind: "bundled"; package: string } | { kind: "path"; command: string };
+
 export type AcpRuntimeDoctorReport = {
   ok: boolean;
   code?: string;
@@ -131,6 +139,9 @@ export interface AcpRuntime {
   setMode?(input: { handle: AcpRuntimeHandle; mode: string }): Promise<void>;
 
   setConfigOption?(input: { handle: AcpRuntimeHandle; key: string; value: string }): Promise<void>;
+
+  /** How the backend launches `agent`, or undefined when it cannot say. */
+  describeAgent?(input: { agent: string; cwd?: string }): Promise<AcpAgentSource | undefined>;
 
   doctor?(): Promise<AcpRuntimeDoctorReport>;
 

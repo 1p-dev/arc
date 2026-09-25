@@ -2126,7 +2126,7 @@ describe("AcpSessionManager", () => {
 
     expect(events[0]).toEqual({
       type: "status",
-      text: "This codex CLI doesn't offer operator-typed-model, the model pinned for it; used its own default, some-cli-only-model.",
+      text: "The codex agent doesn't offer operator-typed-model, the model pinned for it; used its own default, some-cli-only-model.",
     });
     expect(events.map((event) => event.type)).toEqual(["status", "text_delta", "done"]);
     expect(runtimeState.setConfigOption).not.toHaveBeenCalledWith(expect.objectContaining({ key: "model" }));

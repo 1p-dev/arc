@@ -108,6 +108,45 @@ async function readAdvertisedModels(params: {
 }
 
 /**
+ * chooseHarnessModel, with the notice worded by how the backend launches the
+ * agent (an adapter Easy runs, or a CLI on PATH). The backend is asked only
+ * when there is a notice to word; a failed or absent answer keeps the neutral
+ * wording.
+ */
+async function chooseAdvertisedHarnessModel(params: {
+  runtime: AcpRuntime;
+  handle: AcpRuntimeHandle;
+  meta: SessionAcpMeta;
+  request: HarnessModelRequest;
+  advertised?: string[];
+  agentDefault?: string;
+}): Promise<HarnessModelChoice> {
+  const input = {
+    harness: params.meta.agent,
+    request: params.request,
+    advertised: params.advertised,
+    agentDefault: params.agentDefault,
+  };
+  const choice = chooseHarnessModel(input);
+  if (!choice.notice || !params.runtime.describeAgent) {
+    return choice;
+  }
+  try {
+    const agentSource = await params.runtime.describeAgent({
+      agent: params.meta.agent,
+      cwd: params.handle.cwd ?? params.meta.cwd,
+    });
+    return agentSource ? chooseHarnessModel({ ...input, agentSource }) : choice;
+  } catch (error) {
+    log.info("could not tell how the harness is launched; keeping the neutral notice", {
+      backend: params.handle.backend,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return choice;
+  }
+}
+
+/**
  * The model a session's harness will be sent, chosen from what its agent
  * advertises (chooseHarnessModel), with the one-line notice when it is not the
  * one asked for. Undefined when the harness is asked for no model. The spawn
@@ -128,7 +167,7 @@ export async function chooseSessionHarnessModel(params: {
     return undefined;
   }
   const { advertised, agentDefault } = await readAdvertisedModels(params);
-  return chooseHarnessModel({ harness: params.meta.agent, request, advertised, agentDefault });
+  return await chooseAdvertisedHarnessModel({ ...params, request, advertised, agentDefault });
 }
 
 export async function applyManagerRuntimeControls(params: {
@@ -215,7 +254,7 @@ export async function applyManagerRuntimeControls(params: {
   let modelNotice: string | undefined;
   if (modelRequest && options.model) {
     const { advertised, agentDefault } = await readAdvertisedModels(params);
-    const choice = chooseHarnessModel({ harness: params.meta.agent, request: modelRequest, advertised, agentDefault });
+    const choice = await chooseAdvertisedHarnessModel({ ...params, request: modelRequest, advertised, agentDefault });
     // No model means none is sent, and the agent keeps its own default.
     options = { ...options, model: choice.model };
     if (choice.notice) {
