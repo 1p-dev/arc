@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileX, ChevronRight } from "lucide-react";
@@ -14,9 +14,9 @@ import { MissingFileOr } from "@/components/MissingFileNotice";
 // opened, rather than riding along in the workspace route chunk. xlsx and
 // mammoth are dynamically imported inside their viewers further down for the
 // same reason.
-const AudioPlayer = lazy(() => import("./viewers/AudioPlayer"));
-const VideoPlayer = lazy(() => import("./viewers/VideoPlayer"));
-const ImageViewer = lazy(() => import("./viewers/ImageViewer"));
+const AudioPlayer = lazyWithRetry(() => import("./viewers/AudioPlayer"));
+const VideoPlayer = lazyWithRetry(() => import("./viewers/VideoPlayer"));
+const ImageViewer = lazyWithRetry(() => import("./viewers/ImageViewer"));
 // The rich markdown editor (Plate on Slate, about 1.7 MB before minification)
 // is only for editing a markdown file. The chat's markdown renderer imports this
 // viewer for inline file previews, so a static import here put the editor on

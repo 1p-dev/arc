@@ -1518,10 +1518,26 @@ function maxTranscriptSeqAcross(messages: RawChatMessage[]): number {
   return max;
 }
 
+/** The client id of a browser send this row is the durable copy of, if any.
+ *
+ * The operator's row carries the send's client id, and so does every typed
+ * system entry the runtime writes for the same turn: a new chat's Easy Rider
+ * line lands just before the operator's row, sometimes in a push of its own.
+ * Taking that entry for the echo dropped the preview (and acknowledged the
+ * send) before the operator's row existed, so the first bubble vanished for a
+ * commit and mounted again (#837), and a turn that failed between the two rows
+ * would have counted its lost message as delivered. Only the operator's own,
+ * positively sequenced row counts. */
+function durableEchoClientId(message: RawChatMessage): string | undefined {
+  if (!message.clientId || message.system) return undefined;
+  const seq = maxTranscriptSeq(message);
+  return seq != null && seq > 0 ? message.clientId : undefined;
+}
+
 /** Add normal idle-send previews to the rendered timeline without making them
  * part of canonical transcript state. The send-time sequence boundary keeps a
- * preview ahead of later assistant rows. Only the matching stable client ID on
- * a positively sequenced row can replace it. */
+ * preview ahead of later assistant rows. Only the send's own durable row (see
+ * `durableEchoClientId`) can replace it. */
 function mergeOptimisticTimelinePreviews(
   current: RawChatMessage[],
   pendingSends: PendingQueueItem[],
@@ -1537,10 +1553,7 @@ function mergeOptimisticTimelinePreviews(
     }
 
     const preview = pending.preview;
-    const durableEchoExists = current.some((message) => {
-      const seq = maxTranscriptSeq(message);
-      return seq != null && seq > 0 && message.clientId === pending.id;
-    });
+    const durableEchoExists = current.some((message) => durableEchoClientId(message) === pending.id);
     if (durableEchoExists) continue;
 
     if (next === current) next = [...current];
@@ -2961,9 +2974,9 @@ export function useChatSync(
     const hiddenInputKinds = new Set<NonNullable<RawChatMessage["coveredHiddenInputs"]>[number]>();
     const failedDeliveryIds = new Set<string>();
     for (const message of messages) {
-      const seq = maxTranscriptSeq(message);
-      if (seq != null && seq > 0 && message.clientId) {
-        clientIds.add(message.clientId);
+      const echoClientId = durableEchoClientId(message);
+      if (echoClientId) {
+        clientIds.add(echoClientId);
       }
       for (const clientId of message.coveredClientIds ?? []) {
         clientIds.add(clientId);

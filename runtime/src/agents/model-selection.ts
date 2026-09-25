@@ -4,6 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
+import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
   CURATED,
@@ -24,6 +25,7 @@ import { modelKey } from "./model-key.js";
 // Re-exported so the seven existing importers keep their path; the derivation
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
+import { needChainEntries } from "./model-picks.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
   findNormalizedProviderKey,
@@ -414,11 +416,39 @@ export function resolveDefaultModelForAgent(params: { cfg: EasyConfig; agentId?:
   }).primary;
 }
 
+/** A model a job runs on, with the level its chain entry carries. */
+export type JobModelEntry = { ref: ModelRef; thinking?: ThinkLevel };
+
+/** The answer for a job: the model and its level, the operator's rule when
+ *  one chose it, and the rest of the chain it came from. */
+export type JobModel = JobModelEntry & {
+  /** The Advanced Routing rule that chose the model (the route's
+   *  `matchedRuleId`). Absent when no rule did. */
+  ruleId?: string;
+  /** The rest of the chain the model came from, in order, each with its
+   *  level. Absent when the chain has one entry. */
+  fallbacks?: JobModelEntry[];
+};
+
 /**
  * The model a background job runs on, with the level its route entry carries:
  * the router's answer for the job's own context (its routing scope and its
  * need), so a pick by need arrives with the effort it was graded at. A job
  * that is not the chat itself asks this rather than for the agent's default.
+ * The answer names the Advanced Routing rule that chose the model (`ruleId`,
+ * the route's `matchedRuleId`), when one did, and carries the rest of the
+ * chain (`fallbacks`), each entry with its level.
+ *
+ * `provider` narrows a pick by need to one provider: with a need, the answer
+ * is the first entry of the need tier's own chain on that provider (the
+ * operator's `modelPicks` entry leads when it names that provider), below any
+ * rule, so it never carries a `ruleId`; a caller that honours the operator's
+ * rules asks without `provider` first. When that provider has no entry for the
+ * need, or is not connected, the answer is undefined, and the caller decides
+ * what runs instead rather than being handed another provider's model.
+ * Without a need, `provider` changes nothing. Without `provider`, the answer
+ * is the route's, as it has always been.
+ *
  * Undefined when the route names no model (nothing connected).
  */
 export function resolveModelForJob(params: {
@@ -426,7 +456,12 @@ export function resolveModelForJob(params: {
   agentId?: string;
   scope?: string;
   need?: RankedModelNeed;
-}): { ref: ModelRef; thinking?: ThinkLevel } | undefined {
+  provider?: string;
+}): JobModel | undefined {
+  const provider = params.provider?.trim();
+  if (provider && params.need) {
+    return needPickOnProvider({ cfg: params.cfg, need: params.need, provider });
+  }
   const route = resolveRoute({
     cfg: params.cfg,
     context: {
@@ -439,8 +474,61 @@ export function resolveModelForJob(params: {
   if (!primary) {
     return undefined;
   }
-  const thinking = route.thinking?.[modelKey(primary.provider, primary.model)];
-  return { ref: primary, ...(thinking ? { thinking } : {}) };
+  const entry = (ref: ModelRef): JobModelEntry => {
+    const thinking = route.thinking?.[modelKey(ref.provider, ref.model)];
+    return { ref, ...(thinking ? { thinking } : {}) };
+  };
+  const fallbacks = route.fallbacks.flatMap((raw) => {
+    const ref = splitProviderModel(raw);
+    return ref ? [entry(ref)] : [];
+  });
+  return {
+    ...entry(primary),
+    ...(route.matchedRuleId ? { ruleId: route.matchedRuleId } : {}),
+    ...(fallbacks.length > 0 ? { fallbacks } : {}),
+  };
+}
+
+/** `provider/model` as a reference, or null when either half is missing. */
+function splitProviderModel(raw: string): ModelRef | null {
+  const slash = raw.indexOf("/");
+  return slash > 0 && slash < raw.length - 1 ? { provider: raw.slice(0, slash), model: raw.slice(slash + 1) } : null;
+}
+
+/**
+ * The need tier's chain on one provider: `needChainEntries`, the list the
+ * router's own need tier compiles, asked about that provider alone, kept to
+ * its entries and to models the routing store has not flagged or the operator
+ * ignored. Undefined when the provider is not connected or has no entry.
+ */
+function needPickOnProvider(params: {
+  cfg: EasyConfig;
+  need: RankedModelNeed;
+  provider: string;
+}): JobModel | undefined {
+  const wanted = normalizeProviderId(params.provider);
+  const connected = resolveProviderConnectivity(params.cfg).ids.find((id) => normalizeProviderId(id) === wanted);
+  if (!connected) {
+    return undefined;
+  }
+  let flagged: ReadonlySet<string>;
+  try {
+    flagged = new Set(readUnavailableModels().map((row) => row.modelKey));
+  } catch {
+    flagged = new Set();
+  }
+  const entries = needChainEntries({ cfg: params.cfg, need: params.need, orderedProviders: [connected] }).flatMap(
+    (raw): JobModelEntry[] => {
+      const { ref: refText, thinking } = splitTrailingThinkingLevel(raw);
+      const ref = splitProviderModel(refText);
+      if (!ref || normalizeProviderId(ref.provider) !== wanted || flagged.has(modelKey(ref.provider, ref.model))) {
+        return [];
+      }
+      return [{ ref, ...(thinking ? { thinking } : {}) }];
+    },
+  );
+  const [first, ...fallbacks] = entries;
+  return first ? { ...first, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : undefined;
 }
 
 function resolveAllowedFallbacks(params: { cfg: EasyConfig; agentId?: string }): string[] {
