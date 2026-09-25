@@ -33,6 +33,12 @@
       "auth": "sign-in",
     },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "Artificial Analysis measures Vertex for Claude Haiku 4.5 only; the other rows take Anthropic's own API timing",
+  },
   "models": [
     // https://cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/opus-5-5: Claude Opus 5.5
     // (22 Sep 2026): 1,000,000 input and 128,000 output tokens, text, image and PDF in; retirement not sooner than 22
@@ -160,10 +166,9 @@
         "cacheWrite": 4,
       },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 6 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
-      // non-reasoning index; +1 speed: AA's timing is at low (adaptive); the pick runs it at minimal, which thinks
-      // less.
-      "grades": { "power": 6, "speed": 6, "powerOff": 4 },
+      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
+      // non-reasoning index; no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 6, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -218,7 +223,7 @@
       // index 16.9; speed 4 at minimal, 20.09 s for 500 tokens on Google (Vertex); powerOff 3, the non-reasoning
       // index; +1 speed: AA times Haiku 4.5's thinking only at one unlabelled budget (20.09 s on Vertex); the pick
       // runs it at minimal, a smaller budget.
-      "grades": { "power": 3, "speed": 4, "powerOff": 3 },
+      "grades": { "power": 3, "speed": 4, "powerOff": 3, "speedBasis": "measured" },
       "tokenizerFamily": "anthropic-pre-4.7",
       "capabilities": {
         "agentic": "limited",

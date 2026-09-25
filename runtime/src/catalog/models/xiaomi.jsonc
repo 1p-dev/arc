@@ -49,6 +49,14 @@
     "dataUse": "https://privacy.mi.com/XiaomiMiMoPlatformos/en_GB/",
     "modelsEndpoint": { "url": "https://api.xiaomimimo.com/v1/models", "auth": "key" },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "measured",
+    "url": "https://artificialanalysis.ai/providers/xiaomi",
+    "readAt": "2026-09-24",
+    "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here",
+  },
   "models": [
     // https://mimo.mi.com/models/en-US/mimo-v2.6-pro: "Context Window 1M tokens", "Max Output 128K tokens", input
     // "Text, Image, Video, Audio", Deep Thinking, Tool Call, Structured Output, Context Caching, "RPM 100".

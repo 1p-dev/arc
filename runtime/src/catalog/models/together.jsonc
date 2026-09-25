@@ -52,6 +52,14 @@
     "dataUse": "https://docs.together.ai/docs/privacy-and-security",
     "modelsEndpoint": { "url": "https://api.together.ai/v1/models", "auth": "key" },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "measured",
+    "url": "https://artificialanalysis.ai/providers/togetherai",
+    "readAt": "2026-09-24",
+    "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here",
+  },
   "models": [
     // Together's recommended pick for chat and reasoning, and the old onboarding default (Kimi K2.5) brought up to
     // date. https://docs.together.ai/docs/kimi-k3-quickstart: $3/$15, $0.30 cached, "flat across the full context
@@ -165,7 +173,7 @@
       "cost": { "input": 1.32, "output": 3.96, "cacheRead": 0.13, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 5 at
       // off, 8.18 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
-      "grades": { "power": 5, "speed": 5, "powerOff": 4 },
+      "grades": { "power": 5, "speed": 5, "powerOff": 4, "speedBasis": "borrowed" },
       "tokenizerFamily": "together-deepseek-v4",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -197,7 +205,7 @@
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 2, Qwen3.5 9B reasoning (no effort label) index
       // 13.7; speed 6 at off, 6.26 s for 500 tokens on AA median across providers (1 hosts) (AA's non-reasoning
       // timing); powerOff 2, the non-reasoning index.
-      "grades": { "power": 2, "speed": 6, "powerOff": 2 },
+      "grades": { "power": 2, "speed": 6, "powerOff": 2, "speedBasis": "borrowed" },
       "tokenizerFamily": "together-qwen3.5",
       "capabilities": { "agentic": "limited", "tool-use": "limited", "reasoning": "limited", "chat": "native" },
       "effort": {

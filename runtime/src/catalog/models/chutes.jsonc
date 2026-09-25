@@ -35,6 +35,12 @@
     "dataUse": "https://chutes.ai/privacy",
     "modelsEndpoint": { "url": "https://llm.chutes.ai/v1/models", "auth": "none" },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     // The old onboarding default (GLM-4.7) brought up to date: GLM-5.2 is the newest GLM Chutes hosts.
     {
@@ -102,10 +108,10 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0.44, "output": 1.32, "cacheRead": 0.044, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 5 at
-      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing); +1 speed: AA's timing is at max; it runs
-      // at its own default, DeepSeek's high, which thinks less.
-      "grades": { "power": 5, "speed": 5 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 4 at
+      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing); no allowance point: the timing is
+      // borrowed from another host.
+      "grades": { "power": 5, "speed": 4 },
       "tokenizerFamily": "chutes-deepseek-v4",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": {

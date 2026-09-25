@@ -41,6 +41,12 @@
     "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price.",
     "plan": "always",
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures the Token Plan's endpoint; each row takes MiniMax's API timing",
+  },
   "models": [
     // Image description, as on pay as you go (minimax.jsonc): M3 describes images in place of MiniMax-VL-01.
     {

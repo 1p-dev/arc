@@ -54,6 +54,12 @@
     // Its termsNote: Go is designed for coding agents and its traffic is monitored for abuse, so no pick by need may send it background work.
     "unattended": false,
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     // Recommended. It is the old onboarding default (Kimi K2.5) brought up to date, and Go gives it a $60 monthly
     // limit, about 6,750 requests a month against Kimi K3's 490, as kimi.jsonc recommends it on the Kimi Code plan.
@@ -155,10 +161,9 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 1 at low,
-      // 62.12 s for 500 tokens on Zai (AA's max timing); +1 speed: AA's timing is at max; the pick runs it at low,
-      // which thinks less.
-      "grades": { "power": 8, "speed": 1 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at low,
+      // 62.12 s for 500 tokens on Zai (AA's max timing); no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "opencode-go-zai",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

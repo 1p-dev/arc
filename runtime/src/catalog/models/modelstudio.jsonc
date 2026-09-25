@@ -65,6 +65,12 @@
     // Its termsNote: the Coding Plan is for interactive coding tools only, so no pick by need may send it background work.
     "unattended": false,
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures the Coding Plan's endpoint; each row takes its maker's API timing",
+  },
   "models": [
     // FAQ: "qwen3.7-plus | 1,000,000". OpenClaw guide: maxTokens 65536, input text and image. Hybrid thinking, on by
     // default (https://www.alibabacloud.com/help/en/model-studio/deep-thinking). Released 2026-06-01
@@ -115,7 +121,7 @@
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, Kimi K2.5 reasoning (no effort label) index
       // 23.5; speed 1 at its own default; AA has no timing for Kimi K2.5; speed from its successor Kimi K2.7 Code on
       // Kimi's API (46.55 s).
-      "grades": { "power": 4, "speed": 1 },
+      "grades": { "power": 4, "speed": 1, "speedBasis": "estimate" },
       "tokenizerFamily": "kimi-k2.5",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

@@ -33,6 +33,14 @@
     "dataUse": "https://platform.kimi.ai/docs/agreement/userprivacy",
     "modelsEndpoint": { "url": "https://api.moonshot.ai/v1/models", "auth": "key" },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "measured",
+    "url": "https://artificialanalysis.ai/providers/kimi",
+    "readAt": "2026-09-24",
+    "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here",
+  },
   "models": [
     {
       "id": "kimi-k3",
@@ -109,9 +117,10 @@
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code HighSpeed reasoning (no effort
       // label) index 25.8 (a sibling); speed 3 at its own default, 46.55 s for 500 tokens on Kimi; speed computed:
       // Moonshot states the HighSpeed endpoint at about 180 tok/s
-      // (platform.kimi.ai/docs/guide/kimi-k2-7-code-quickstart); AA's first token on Kimi K2.7 Code (2.87 s) + AA's
-      // assumed 2,229 reasoning tokens + 500 at 180 tok/s = 18.03 s.
-      "grades": { "power": 5, "speed": 3 },
+      // (https://platform.kimi.ai/docs/guide/kimi-k2-7-code-quickstart, read 2026-09-25); AA's first token on Kimi
+      // K2.7 Code (2.87 s) + AA's assumed 2,229 reasoning tokens + 500 at 180 tok/s = 18.03 s. `tokensPerSecond` is
+      // Moonshot's figure.
+      "grades": { "power": 5, "speed": 3, "tokensPerSecond": 180, "speedBasis": "claim" },
       "tokenizerFamily": "moonshot",
       // Same model as kimi-k2.7-code; left out of the coding route so the 2x-priced duplicate never becomes a silent
       // fallback.

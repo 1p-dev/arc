@@ -47,6 +47,14 @@
     // offers an opt-out; the privacy policy only rules out profiling.
     "termsNote": "MiniMax's terms let it use your inputs and generated content \"to provide, maintain, develop, and improve our Services\", and MiniMax offers no way to opt out.",
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "measured",
+    "url": "https://artificialanalysis.ai/providers/minimax",
+    "readAt": "2026-09-24",
+    "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here",
+  },
   "models": [
     // https://platform.minimax.io/docs/api-reference/text-anthropic-api: "MiniMax-M3 | 1,000,000"; "`MiniMax-M3` supports
     // text, image, video, tool use, tool result, and thinking blocks"; "Thinking is off by default for MiniMax-M3 and can
@@ -136,9 +144,9 @@
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 4, MiniMax M2.7 Highspeed reasoning (no effort
       // label) index 22.8 (a sibling); speed 2 at its own default, 51.51 s for 500 tokens on MiniMax; speed computed:
       // MiniMax states about 100 tps for M2.7-highspeed against about 60 for M2.7
-      // (platform.minimax.io/docs/guides/text-generation); AA's first token on M2.7 (1.53 s) + AA's assumed 2,462
-      // reasoning tokens + 500 at 100 tok/s = 31.15 s.
-      "grades": { "power": 4, "speed": 2 },
+      // (https://platform.minimax.io/docs/guides/text-generation, read 2026-09-25); AA's first token on M2.7 (1.53 s)
+      // + AA's assumed 2,462 reasoning tokens + 500 at 100 tok/s = 31.15 s. `tokensPerSecond` is MiniMax's figure.
+      "grades": { "power": 4, "speed": 2, "tokensPerSecond": 100, "speedBasis": "claim" },
       "tokenizerFamily": "minimax",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": {

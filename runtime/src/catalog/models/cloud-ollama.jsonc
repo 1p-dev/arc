@@ -42,6 +42,12 @@
     "plan": "always",
     "planUnlessDeclined": true,
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     {
       "id": "deepseek-v4-pro",
@@ -55,11 +61,11 @@
       "maxTokens": 32768,
       // ollama.com/pricing (read 2026-09-25), "deepseek-v4-pro": $1.32 in, $0.044 cached, $3.96 out.
       "cost": { "input": 1.32, "output": 3.96, "cacheRead": 0.044, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 2 at low,
-      // 36.48 s for 500 tokens on DeepSeek (AA's high timing, as on DeepSeek's own V4 Pro row; re-timed 2026-09-25 when
-      // the row gained low); powerOff 4, the non-reasoning index; +1 speed: AA's timing is at high; the pick runs it at
-      // low, which thinks less.
-      "grades": { "power": 5, "speed": 2, "powerOff": 4 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 1 at
+      // low, 36.48 s for 500 tokens on DeepSeek (AA's high timing, as on DeepSeek's own V4 Pro row; re-timed
+      // 2026-09-25 when the row gained low); powerOff 4, the non-reasoning index; no allowance point: the timing is
+      // borrowed from another host.
+      "grades": { "power": 5, "speed": 1, "powerOff": 4 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       // Ollama's /api/show (fetched 2026-09-25): thinking.values [false, "low", "high", "max"], default "low".
@@ -90,11 +96,13 @@
       "maxTokens": 32768,
       // ollama.com/pricing (read 2026-09-25), "deepseek-v4.1-flash": $0.30 in, $0.006 cached, $1.20 out.
       "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 5 at
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
       // low, 11.7 s for 500 tokens on DeepSeek (AA's max timing, as on DeepSeek's own V4.1 Flash row; re-timed
-      // 2026-09-25 when the row gained low); powerOff 4, the non-reasoning index; +1 speed: AA's timing is at max; the
-      // pick runs it at low, which thinks less.
-      "grades": { "power": 7, "speed": 5, "powerOff": 4 },
+      // 2026-09-25 when the row gained low); powerOff 4, the non-reasoning index; no allowance point: the timing is
+      // borrowed from another host. Measured on our instance (mai at 0ab324365,
+      // 2026-09-25, through the search ranker, about 7k input tokens and a short JSON answer, 3 calls): all three
+      // timed out at 10 s. A 500-token answer then takes more than 10 s, so this row's speed is at most 4.
+      "grades": { "power": 7, "speed": 4, "powerOff": 4 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native" },
       // Ollama's /api/show (fetched 2026-09-25): thinking.values [false, "low", "high", "max"], default "high".
@@ -354,10 +362,10 @@
       "maxTokens": 32768,
       // ollama.com/pricing (read 2026-09-25), "glm-5.3-flash": $0.15 in, $0.03 cached, $0.50 out.
       "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 1 at low,
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at low,
       // 62.12 s for 500 tokens on Zai (AA's max timing, as on Z.ai's own GLM-5.3 Flash row; re-timed 2026-09-25 when
-      // the row lost off); +1 speed: AA's timing is at max; the pick runs it at low, which thinks less.
-      "grades": { "power": 8, "speed": 1 },
+      // the row lost off); no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "coding": "native" },
       // Ollama's /api/show (fetched 2026-09-25): thinking.values ["low", "high", "max"], default "max"; no false.

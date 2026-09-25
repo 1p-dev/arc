@@ -43,6 +43,14 @@
     "dataUse": "https://openrouter.ai/docs/guides/privacy/data-collection",
     "modelsEndpoint": { "url": "https://openrouter.ai/api/v1/models", "auth": "none" },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "measured",
+    "url": "https://artificialanalysis.ai/methodology/performance-benchmarking",
+    "readAt": "2026-09-24",
+    "note": "Artificial Analysis's measurements: each row is pinned to its maker's own endpoint, which Artificial Analysis measures; graded 0 to 10, its figures not published here",
+  },
   "models": [
     // Closed: the Anthropic endpoint at Anthropic's price. Recommended, as anthropic.jsonc recommends it.
     // OpenRouter marks its reasoning mandatory, so there is no off. Like on Anthropic's own API, it refuses a forced

@@ -40,6 +40,14 @@
     "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
     "plan": "oauth",
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "measured",
+    "url": "https://artificialanalysis.ai/providers/xai",
+    "readAt": "2026-09-24",
+    "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here",
+  },
   "models": [
     // grok-4.7 (21 Sep 2026, x.ai/news/grok-4-7): "served at the same price and speed as Grok 4.6" on a new, larger
     // base model with a longer RL run, so it superseded 4.6 and 4.5 on 2026-09-23 (see `superseded`). Specs from

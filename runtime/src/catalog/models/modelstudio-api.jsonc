@@ -55,6 +55,14 @@
     "dataUse": "https://www.alibabacloud.com/help/en/model-studio/privacy-notice",
     "modelsEndpoint": { "url": "https://dashscope-intl.aliyuncs.com/api/v1/models", "auth": "key" },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "measured",
+    "url": "https://artificialanalysis.ai/models/qwen3-8-max/providers",
+    "readAt": "2026-09-24",
+    "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here",
+  },
   "models": [
     // https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max (updated 2026-09-11), Singapore: Input 2, Output 6
     // ("Non-Thinking and Thinking modes"), Input (Implicit Cache) 0.25. Function Calling, Structured Outputs and

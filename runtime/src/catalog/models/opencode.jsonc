@@ -43,6 +43,12 @@
     "dataUse": "https://opencode.ai/docs/zen/#privacy",
     "modelsEndpoint": { "url": "https://opencode.ai/zen/v1/models", "auth": "none" },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     // Claude on the Messages API. Recommended, as anthropic.jsonc recommends it; it is also the old onboarding default
     // (Claude Opus 4.6) brought up to date. $4/$20, cache reads $0.20, cache writes $5 (Zen's pricing table; the
@@ -127,10 +133,9 @@
       "maxTokens": 128000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 6 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
-      // non-reasoning index; +1 speed: AA's timing is at low (adaptive); the pick runs it at minimal, which thinks
-      // less.
-      "grades": { "power": 6, "speed": 6, "powerOff": 4 },
+      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
+      // non-reasoning index; no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 6, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "opencode-anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -251,10 +256,10 @@
       "contextWindow": 1048576,
       "maxTokens": 65536,
       "cost": { "input": 1.5, "output": 7.5, "cacheRead": 0.15, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, Gemini 3.8 Flash high index 40.9; speed 4 at
-      // low, 17.38 s for 500 tokens on Google (AI Studio); +1 speed: AA times only high (17.38 s); the pick runs it
-      // at low, which thinks less.
-      "grades": { "power": 7, "speed": 4 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, Gemini 3.8 Flash high index 40.9; speed 3 at
+      // low, 17.38 s for 500 tokens on Google (AI Studio); no allowance point: the timing is borrowed from another
+      // host.
+      "grades": { "power": 7, "speed": 3 },
       "tokenizerFamily": "opencode-google",
       "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
       "effort": {
@@ -335,10 +340,9 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 1 at low,
-      // 62.12 s for 500 tokens on Zai (AA's max timing); +1 speed: AA's timing is at max; the pick runs it at low,
-      // which thinks less.
-      "grades": { "power": 8, "speed": 1 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at low,
+      // 62.12 s for 500 tokens on Zai (AA's max timing); no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "opencode-zai",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

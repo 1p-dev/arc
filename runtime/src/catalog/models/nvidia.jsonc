@@ -43,6 +43,12 @@
     // Its billingNote: a free trial for evaluation and prototyping only, not production use, so no pick by need may send it background work.
     "unattended": false,
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     // https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b: 550B (55B active) LatentMoE, Specifications
     // "Context Length: 1,048,576 tokens", text in and out; "Best For: Frontier reasoning, complex agentic workflows,
@@ -207,10 +213,10 @@
       "contextWindow": 1048576,
       "maxTokens": 32000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 5 at
-      // its own default, 11.7 s for 500 tokens on DeepSeek (AA's max timing); +1 speed: AA's timing is at max; it runs
-      // at its own default, DeepSeek's high, which thinks less.
-      "grades": { "power": 7, "speed": 5 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
+      // its own default, 11.7 s for 500 tokens on DeepSeek (AA's max timing); no allowance point: the timing is
+      // borrowed from another host.
+      "grades": { "power": 7, "speed": 4 },
       "tokenizerFamily": "deepseek-ai/deepseek-v4.1-flash",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

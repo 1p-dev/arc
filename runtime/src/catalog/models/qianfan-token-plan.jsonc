@@ -57,6 +57,12 @@
     // Its termsNote: the Token Plan is for interactive coding and agent tools, not automated scripts, so no pick by need may send it background work.
     "unattended": false,
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     // rmh4stp0j: "DeepSeek-V4-Pro-0813 | deepseek-v4-pro-0813 | 1M | 1M | [1,393216]". Dmrabu8b6: "DeepSeek-V4-Pro 的正式
     // 版本，该版本大幅增强代理功能，并显著提升性能" (the GA of V4 Pro, with much stronger agent ability). DeepSeek-V4-Pro heads
@@ -100,10 +106,10 @@
       "contextWindow": 1000000,
       "maxTokens": 393216,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 5 at
-      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing); +1 speed: AA's timing is at max; it runs
-      // at its own default, DeepSeek's high, which thinks less.
-      "grades": { "power": 5, "speed": 5 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 4 at
+      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing); no allowance point: the timing is
+      // borrowed from another host.
+      "grades": { "power": 5, "speed": 4 },
       "tokenizerFamily": "qianfan-deepseek-v4-flash-0731",
       "capabilities": { "agentic": "limited", "vision": "unsupported" },
       "effort": {

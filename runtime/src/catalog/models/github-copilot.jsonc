@@ -96,6 +96,12 @@
     "billingNote": "Usage draws on your Copilot plan's allowance. Past it, usage is billed per token only within a budget you set, or that your admins allow; otherwise Copilot pauses until the next cycle.",
     "plan": "always",
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     // Models page: GA, 1M context and configurable reasoning. Rates: $2 in, $0.20 cached, $2.50 cache write, $10 out.
     // Task guide: "General-purpose coding and agent tasks". Recommended: the Claude generation Copilot has served
@@ -113,10 +119,9 @@
       "maxTokens": 8192,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 6 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
-      // non-reasoning index; +1 speed: AA's timing is at low (adaptive); the pick runs it at minimal, which thinks
-      // less.
-      "grades": { "power": 6, "speed": 6, "powerOff": 4 },
+      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
+      // non-reasoning index; no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 6, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -219,10 +224,9 @@
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": { "input": 1.75, "output": 14, "cacheRead": 0.175, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-5.3-Codex xhigh index 32.5; speed 1 at
-      // low, 54.61 s for 500 tokens on OpenAI; +1 speed: AA times GPT-5.3 Codex only at xhigh (54.61 s); the pick
-      // runs it at low.
-      "grades": { "power": 6, "speed": 1 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-5.3-Codex xhigh index 32.5; speed 0 at
+      // low, 54.61 s for 500 tokens on OpenAI; no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 6, "speed": 0 },
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
@@ -321,10 +325,10 @@
       // GitHub's promotional rate, "through December 31, 2026" (rates page, read 2026-09-25). Revisit then, and carry
       // the standard rate GitHub publishes in its place.
       "cost": { "input": 0.75, "output": 3.75, "cacheRead": 0.075, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, Gemini 3.8 Flash high index 40.9; speed 4 at
-      // its own default, 17.38 s for 500 tokens on Google (AI Studio); +1 speed: AA times only high (17.38 s);
-      // Copilot runs it adaptive, which thinks less on a short answer.
-      "grades": { "power": 7, "speed": 4 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, Gemini 3.8 Flash high index 40.9; speed 3 at
+      // its own default, 17.38 s for 500 tokens on Google (AI Studio); no allowance point: the timing is borrowed
+      // from another host.
+      "grades": { "power": 7, "speed": 3 },
       "tokenizerFamily": "google",
       "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
       "effort": {

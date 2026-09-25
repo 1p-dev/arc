@@ -48,6 +48,12 @@
     // Xiaomi's Token Plan page: the quota is "only available for use in programming tools" and API use in "obvious non-coding scenarios such as automated scripts and custom application backends" is prohibited ({L9}'s research, 2026-09-24), so no pick by need may send it background work.
     "unattended": false,
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures the Token Plan's endpoint; each row takes Xiaomi's API timing",
+  },
   "models": [
     {
       "id": "mimo-v2.6-pro",

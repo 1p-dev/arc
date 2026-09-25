@@ -52,6 +52,12 @@
     "dataUse": "https://docs.venice.ai/overview/privacy",
     "modelsEndpoint": { "url": "https://api.venice.ai/api/v1/models", "auth": "none" },
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     // Venice's "default_reasoning" model and the successor of the old onboarding default (kimi-k2-5): private, 1M
     // context, vision, native agentic. Its own default effort is max, which Easy cannot send on this API, so native is
@@ -234,10 +240,9 @@
       "maxTokens": 131072,
       // https://api.venice.ai/api/v1/models: $0.15 in, $0.50 out, $0.03 cache read; no cache-write price.
       "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 1 at low,
-      // 62.12 s for 500 tokens on Zai (AA's max timing); +1 speed: AA's timing is at max; the pick runs it at low,
-      // which thinks less.
-      "grades": { "power": 8, "speed": 1 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at low,
+      // 62.12 s for 500 tokens on Zai (AA's max timing); no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "venice-zai",
       "capabilities": { "agentic": "native", "coding": "native" },
       // https://api.venice.ai/api/v1/models: reasoningEffortOptions none, low, medium, high; defaultReasoningEffort high.
@@ -266,10 +271,10 @@
       "maxTokens": 131072,
       // https://api.venice.ai/api/v1/models: $0.375 in, $1.50 out, $0.0075 cache read; no cache-write price.
       "cost": { "input": 0.375, "output": 1.5, "cacheRead": 0.0075, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 5 at
-      // low, 11.7 s for 500 tokens on DeepSeek (AA's max timing); +1 speed: AA's timing is at max; the pick runs it at
-      // low, which thinks less.
-      "grades": { "power": 7, "speed": 5 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
+      // low, 11.7 s for 500 tokens on DeepSeek (AA's max timing); no allowance point: the timing is borrowed from
+      // another host.
+      "grades": { "power": 7, "speed": 4 },
       // Its own family: DeepSeek has not said whether V4.1 kept V4's tokeniser, so it shares nothing on a guess.
       "tokenizerFamily": "venice-deepseek-v4.1",
       "capabilities": { "agentic": "native" },
@@ -299,10 +304,10 @@
       "maxTokens": 32768,
       // https://api.venice.ai/api/v1/models: $1.65 in, $4.95 out, $0.165 cache read; no cache-write price.
       "cost": { "input": 1.65, "output": 4.95, "cacheRead": 0.165, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 2 at low,
-      // 36.48 s for 500 tokens on DeepSeek (AA's high timing); +1 speed: AA's timing is at high; the pick runs it at
-      // low, which thinks less.
-      "grades": { "power": 5, "speed": 2 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 1 at
+      // low, 36.48 s for 500 tokens on DeepSeek (AA's high timing); no allowance point: the timing is borrowed from
+      // another host.
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "venice-deepseek-v4",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
       // https://api.venice.ai/api/v1/models: reasoningEffortOptions none, low, high, max; defaultReasoningEffort high.
@@ -331,10 +336,10 @@
       "maxTokens": 65536,
       // https://api.venice.ai/api/v1/models: $0.75 in, $3.50 out, $0.16 cache read; no cache-write price.
       "cost": { "input": 0.75, "output": 3.5, "cacheRead": 0.16, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label) index
-      // 25.8; speed 2 at low, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label) timing); +1 speed: AA
-      // times it only at its unlabelled default (high); the pick runs it at low, which thinks less.
-      "grades": { "power": 5, "speed": 2 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
+      // index 25.8; speed 1 at low, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label) timing); no
+      // allowance point: the timing is borrowed from another host.
+      "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "venice-moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
       // https://api.venice.ai/api/v1/models: reasoningEffortOptions low, medium, high; defaultReasoningEffort high.

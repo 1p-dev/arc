@@ -74,6 +74,12 @@
     // Its termsNote: the Coding Plan quota works only inside AI coding tools, so no pick by need may send it background work.
     "unattended": false,
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
+  },
   "models": [
     // 1925114: "Doubao-Seed-2.1-pro | 新一代旗舰级模型，综合能力全面提升。1024k 上下文窗口，256k 输出" (the new flagship,
     // 1024k context, 256k output). It is not in the overview's 1M list, so 256k until a live probe shows 1M is served.
@@ -93,7 +99,7 @@
       // Seed 2.x model exists (AA measures only the older Doubao Seed Code, index 16.9, with no speed); ByteDance
       // compares Seed 2.1 Pro with Gemini 3.1 Pro, GPT-5.5 and Claude Opus 4.7 (vendor-reported), and Gemini 3.1
       // Pro's AA index is 29.7, so power 5; speed set for a mid-size model run with thinking off.
-      "grades": { "power": 5, "speed": 5 },
+      "grades": { "power": 5, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "doubao-seed-2.1-pro",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -122,7 +128,7 @@
       // Seed 2.x model exists (AA measures only the older Doubao Seed Code, index 16.9, with no speed); Volcengine
       // maps doubao-seed-code to it, so it is Seed Code's successor (index 16.9, power 3), one point up for the newer
       // generation.
-      "grades": { "power": 4, "speed": 5 },
+      "grades": { "power": 4, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "doubao-seed-evolving",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -150,7 +156,7 @@
       // Grades (2026-09-24), an estimate, not a measurement: power 3, speed 6 at off. No measurement of any Doubao
       // Seed 2.x model exists (AA measures only the older Doubao Seed Code, index 16.9, with no speed); the lighter
       // tier of Seed 2.1, below Pro.
-      "grades": { "power": 3, "speed": 6 },
+      "grades": { "power": 3, "speed": 6, "speedBasis": "estimate" },
       "tokenizerFamily": "doubao-seed-2.1-lite",
       "capabilities": { "agentic": "limited" },
       "effort": {
@@ -178,7 +184,7 @@
       // Grades (2026-09-24), an estimate, not a measurement: power 2, speed 7 at off. No measurement of any Doubao
       // Seed 2.x model exists (AA measures only the older Doubao Seed Code, index 16.9, with no speed); the smallest,
       // previous-generation tier.
-      "grades": { "power": 2, "speed": 7 },
+      "grades": { "power": 2, "speed": 7, "speedBasis": "estimate" },
       "tokenizerFamily": "doubao-seed-2.0-mini",
       "capabilities": { "agentic": "limited" },
       "effort": {

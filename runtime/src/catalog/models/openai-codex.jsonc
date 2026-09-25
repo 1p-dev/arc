@@ -57,6 +57,12 @@
     "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
     "plan": "always",
   },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
+  // in its `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures the ChatGPT sign-in's endpoint; each row takes OpenAI's API timing",
+  },
   "models": [
     // GPT-6 Astra on the ChatGPT subscription surface (operator request, 2026-09-04: the subscription is what mai
     // runs on). Deliberately NOT `recommended`: gpt-6-sol is the codex default. This tier burns subscription credit
