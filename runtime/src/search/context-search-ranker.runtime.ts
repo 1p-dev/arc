@@ -30,8 +30,10 @@ import type { RoutingPredicate } from "../config/types.model-routing.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
 import { listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { loadSessionMetaPoint } from "../sessions/session-files.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { indexedWorkspaceHeader } from "./context-search-candidates.js";
+import { takeExplanations } from "./context-search-explained.js";
 import type { IndexedWorkspace, RankedSearchDeps, RankerRun } from "./context-search-ranked.js";
 import {
   buildJudgeRequest,
@@ -410,6 +412,20 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
     attachedToolNames: () => attachedToolNames(ctx),
     workspaces: indexedWorkspaces,
     memorySpaceRoots,
+    // Once per session and again after each compaction: the count is one row
+    // read of the session's own entry, never the transcript.
+    explanations: (keys) =>
+      takeExplanations(
+        ctx.sessionKey,
+        () => {
+          try {
+            return loadSessionMetaPoint(ctx.sessionKey ?? "", ctx.agentId)?.compactionCount ?? 0;
+          } catch {
+            return undefined;
+          }
+        },
+        keys,
+      ),
     log: (entry) => {
       log.info("ranked search", { ...entry, agentId: ctx.agentId });
     },

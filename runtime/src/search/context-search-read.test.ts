@@ -176,6 +176,28 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     expect(stubs.reads).toEqual([]);
   });
 
+  it("finds the file under a folder named for the guessed source, the one the guess dropped", async () => {
+    // Live, mai: the agent read fold:engram concepts/content/last-train-to-utopia.md;
+    // the file is <fold:mai root>/engram/concepts/content/last-train-to-utopia.md.
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    fs.mkdirSync(nodePath.join(root, "engram", "concepts", "content"), { recursive: true });
+    fs.writeFileSync(
+      nodePath.join(root, "engram", "concepts", "content", "last-train-to-utopia.md"),
+      "Last Train to Utopia\nA novel.\n",
+    );
+    const out = await read({ source: "fold:engram", path: "concepts/content/last-train-to-utopia.md" });
+    expect(out).toBe(
+      [
+        "fold:engram isn't searchable from this chat; engram/concepts/content/last-train-to-utopia.md is read from fold:mai, which holds it. A row with a local path opens with the read tool.",
+        "fold:mai engram/concepts/content/last-train-to-utopia.md:1-2 (2 lines)",
+        "1  Last Train to Utopia",
+        "2  A novel.",
+      ].join("\n"),
+    );
+    expect(stubs.reads).toEqual([]);
+  });
+
   it("never follows a link out of the reachable root", async () => {
     const fs = await import("node:fs");
     const os = await import("node:os");

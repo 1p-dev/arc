@@ -11,6 +11,7 @@ const doubles = vi.hoisted(() => ({
   completeSimpleText: vi.fn(),
   workspaceGet: vi.fn(),
   listMemorySystems: vi.fn(),
+  loadSessionMetaPoint: vi.fn(),
 }));
 
 vi.mock("../judge/service.js", () => ({
@@ -22,6 +23,10 @@ vi.mock("../knowledge/memory-systems.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../knowledge/memory-systems.js")>()),
   listMemorySystems: doubles.listMemorySystems,
 }));
+vi.mock("../sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sessions/session-files.js")>()),
+  loadSessionMetaPoint: doubles.loadSessionMetaPoint,
+}));
 vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
   workspaceGet: doubles.workspaceGet,
@@ -32,6 +37,7 @@ import { curatedEffortSpec, pickEffort } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { JudgementError } from "../judge/types.js";
 import type { Candidate } from "./context-search-candidates.js";
+import { HEADER_EXPLANATION, resetExplanationsForTests } from "./context-search-explained.js";
 import { createRankedSearchDeps } from "./context-search-ranker.runtime.js";
 import { assignCandidateKeys } from "./context-search-rankers.js";
 
@@ -367,6 +373,39 @@ describe("the chat ranker", () => {
       ok: false,
       reason: "rate limited (429)",
     });
+  });
+});
+
+describe("what a session has been told (operator ruling)", () => {
+  const header = [HEADER_EXPLANATION];
+  beforeEach(() => {
+    resetExplanationsForTests();
+  });
+
+  it("tells a session once, and again when its compaction count rises, from one row read", () => {
+    const deps = createRankedSearchDeps({ ...ctx, sessionKey: "agent:main:aa:one" });
+    doubles.loadSessionMetaPoint.mockReturnValue({ compactionCount: 2 });
+    expect(deps.explanations(header)).toEqual(new Set(header));
+    expect(deps.explanations(header)).toEqual(new Set());
+    doubles.loadSessionMetaPoint.mockReturnValue({ compactionCount: 3 });
+    expect(deps.explanations(header)).toEqual(new Set(header));
+    expect(doubles.loadSessionMetaPoint).toHaveBeenCalledWith("agent:main:aa:one", "main");
+  });
+
+  it("tells a call with no session key everything, every time, and reads nothing", () => {
+    const deps = createRankedSearchDeps(ctx);
+    expect(deps.explanations(header)).toEqual(new Set(header));
+    expect(deps.explanations(header)).toEqual(new Set(header));
+    expect(doubles.loadSessionMetaPoint).not.toHaveBeenCalled();
+  });
+
+  it("tells everything when the session's row cannot be read", () => {
+    const deps = createRankedSearchDeps({ ...ctx, sessionKey: "agent:main:aa:two" });
+    doubles.loadSessionMetaPoint.mockImplementation(() => {
+      throw new Error("store unavailable");
+    });
+    expect(deps.explanations(header)).toEqual(new Set(header));
+    expect(deps.explanations(header)).toEqual(new Set(header));
   });
 });
 

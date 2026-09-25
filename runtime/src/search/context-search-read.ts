@@ -147,8 +147,8 @@ function searchableHere(ids: readonly string[]): string {
 const LOCAL_READ_MAX_BYTES = 2 * 1024 * 1024;
 
 /**
- * The file `relativePath` names under one of this chat's own local roots, and
- * its text, or null. Only sources a search from this chat reaches, only local
+ * The first of `relativePaths` that names a file under one of this chat's own
+ * local roots, and its text, or null. Only sources a search from this chat reaches, only local
  * roots (the host's own paths, never Fold's), only a regular file whose real
  * path stays inside its root's real path, so a link cannot lead out. Access
  * is never wider than the search's: these are files the caller can already
@@ -156,25 +156,27 @@ const LOCAL_READ_MAX_BYTES = 2 * 1024 * 1024;
  */
 async function findReachableCopy(
   roots: ReadonlyMap<string, FoldRootLocation>,
-  relativePath: string,
-): Promise<{ sourceId: string; text: string } | null> {
+  relativePaths: readonly string[],
+): Promise<{ sourceId: string; path: string; text: string } | null> {
   for (const [sourceId, location] of roots) {
     if (location.kind !== "local") {
       continue;
     }
-    try {
-      const root = await fs.realpath(location.path);
-      const file = await fs.realpath(path.join(root, relativePath));
-      if (!isWithin(root, file)) {
-        continue;
+    for (const relativePath of relativePaths) {
+      try {
+        const root = await fs.realpath(location.path);
+        const file = await fs.realpath(path.join(root, relativePath));
+        if (!isWithin(root, file)) {
+          continue;
+        }
+        const stat = await fs.stat(file);
+        if (!stat.isFile() || stat.size > LOCAL_READ_MAX_BYTES) {
+          continue;
+        }
+        return { sourceId, path: relativePath, text: await fs.readFile(file, "utf8") };
+      } catch {
+        // Not there, or not readable: try the next path or root.
       }
-      const stat = await fs.stat(file);
-      if (!stat.isFile() || stat.size > LOCAL_READ_MAX_BYTES) {
-        continue;
-      }
-      return { sourceId, text: await fs.readFile(file, "utf8") };
-    } catch {
-      // Not there, or not readable: try the next root.
     }
   }
   return null;
@@ -205,11 +207,15 @@ export async function handleFoldRead(
     const reach = chatSearchableFoldSources(agentId, projectId);
     // A guessed source: the path may be a file this chat reaches under one of
     // its own local roots, most often the agent's own Memory Space (#868).
-    const local = await findReachableCopy(reach.roots, filePath);
+    // The guess can also drop a folder named for the guessed source (a row
+    // at <root>/engram/concepts/... read as fold:engram concepts/...).
+    const slug = ref.replace(/^fold:/, "");
+    const underSlug = /^[A-Za-z0-9._-]+$/.test(slug) ? safeFoldPath(`${slug}/${filePath}`) : null;
+    const local = await findReachableCopy(reach.roots, underSlug ? [filePath, underSlug] : [filePath]);
     if (local) {
       return [
-        `${ref} isn't searchable from this chat; ${filePath} is read from ${local.sourceId}, which holds it. A row with a local path opens with the read tool.`,
-        renderFoldRead({ source: local.sourceId, path: filePath, text: local.text, range }),
+        `${ref} isn't searchable from this chat; ${local.path} is read from ${local.sourceId}, which holds it. A row with a local path opens with the read tool.`,
+        renderFoldRead({ source: local.sourceId, path: local.path, text: local.text, range }),
       ].join("\n");
     }
     return formatError(

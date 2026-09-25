@@ -19,6 +19,7 @@ import { resolveNestedAgentLane } from "../../agents/lanes.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
   createModelFallbackCompactionController,
+  withFallbackCompactions,
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../../agents/model-fallback-compaction.js";
@@ -781,7 +782,7 @@ export async function runCronIsolatedAgentTurn(params: {
           return result;
         },
       });
-      runResult = fallbackResult.result;
+      runResult = withFallbackCompactions(fallbackResult.result, fallbackCompaction.compactionsBeforeCandidates());
       const completedLastCallUsage = runResult.meta?.agentMeta?.lastCallUsage;
       const completedAccumulatedUsage = runResult.meta?.agentMeta?.usage;
       fallbackCompaction.completeTurn({

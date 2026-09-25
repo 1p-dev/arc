@@ -59,6 +59,7 @@ import { resolveAgentLaneDefaultTimeoutSeconds, resolveEmbeddedAgentRunTimeoutMs
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   createModelFallbackCompactionController,
+  withFallbackCompactions,
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
@@ -2216,7 +2217,7 @@ async function agentCommandInternalAdmitted(
           });
         },
       });
-      result = fallbackResult.result;
+      result = withFallbackCompactions(fallbackResult.result, fallbackCompaction.compactionsBeforeCandidates());
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
       await assertCurrentPassthroughGeneration();

@@ -3,7 +3,9 @@ import {
   createModelFallbackCompactionController,
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
+  withFallbackCompactions,
 } from "./model-fallback-compaction.js";
+import type { EmbeddedPiRunResult } from "./pi-embedded-runner/types.js";
 
 describe("resolveModelFallbackInitialInputTokens", () => {
   it("adds only the final call output to a fresh prompt snapshot", () => {
@@ -240,5 +242,36 @@ describe("createModelFallbackCompactionController", () => {
     expect(controller.getProjectedInputTokens()).toBe(Number.MAX_SAFE_INTEGER);
     controller.completeTurn({ outputTokens: Number.MAX_VALUE });
     expect(controller.getProjectedInputTokens()).toBe(Number.MAX_SAFE_INTEGER);
+  });
+});
+
+describe("compactions before a fallback candidate", () => {
+  it("are counted, so the run's accounting bumps the session's compaction count", async () => {
+    const results = [true, false, true];
+    const controller = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 100_000,
+      compact: async () => ({ ok: true, compacted: results.shift() ?? false }),
+    });
+    expect(controller.compactionsBeforeCandidates()).toBe(0);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await controller.beforeUndersizedCandidate({
+        provider: "p",
+        model: "m",
+        contextWindowTokens: 8_000,
+        projectedInputTokens: 100_000,
+      });
+    }
+    expect(controller.compactionsBeforeCandidates()).toBe(2);
+  });
+
+  it("are added to a run result's own count", () => {
+    // The real result shape, as the runners hand it over.
+    const result: EmbeddedPiRunResult = {
+      meta: { durationMs: 1, agentMeta: { sessionId: "s", provider: "p", model: "m", compactionCount: 1 } },
+    };
+    expect(withFallbackCompactions(result, 2).meta.agentMeta?.compactionCount).toBe(3);
+    expect(withFallbackCompactions(result, 0)).toBe(result);
+    const bare: EmbeddedPiRunResult = { meta: { durationMs: 1 } };
+    expect(withFallbackCompactions(bare, 2)).toBe(bare);
   });
 });

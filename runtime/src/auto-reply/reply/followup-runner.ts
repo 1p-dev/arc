@@ -377,6 +377,8 @@ export function createFollowupRunner(params: {
           },
         });
         runResult = fallbackResult.result;
+        // Compactions made before a fallback candidate ran outside every attempt.
+        autoCompactionCount += fallbackCompaction.compactionsBeforeCandidates();
         fallbackProvider = fallbackResult.provider;
         fallbackModel = fallbackResult.model;
         if (didAgentRunAnswerSuccessfully(runResult)) {

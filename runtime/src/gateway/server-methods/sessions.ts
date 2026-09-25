@@ -3191,6 +3191,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return {
         ...entry,
         ...createConservativeSessionTokenUsage(entry, transcriptBytes),
+        // A compaction like any other: whatever counts them (context_search
+        // tells a session how to read its results again after one) sees it.
+        compactionCount: (entry.compactionCount ?? 0) + 1,
         updatedAt: Date.now(),
       };
     });
