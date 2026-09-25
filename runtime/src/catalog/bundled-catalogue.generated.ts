@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 155,
-  "news": "## New chats share their agent's prompt cache on OpenAI\\n\\n- **New chats of an agent share its prompt cache on OpenAI and Codex.** Each new chat used to start with an empty cache and send the agent's whole base prompt at the full price, about 25,000 tokens on a typical agent. Every chat of one agent and model now shares one cache, so a new chat can read that base prompt from the cache.",
+  "revision": 156,
+  "news": "## New chats share the prompt cache, and default rules for background jobs\\n\\n- **New chats of an agent share its prompt cache on OpenAI and Codex.** Each new chat used to start with an empty cache and send the agent's whole base prompt at the full price, about 25,000 tokens on a typical agent. Every chat of one agent and model now shares one cache, so a new chat can read that base prompt from the cache.\\n- **Default rules for background jobs.** Admin, Agent Models, Advanced Routing lists the built-in default rules: Fold, chat titles and file summaries use the cheapest model, and search ranking the fastest. A rule of your own for the same job wins, and Override starts one.",
   "newsHistory": [
     {
       "revision": 154,
