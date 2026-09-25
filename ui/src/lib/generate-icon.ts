@@ -205,8 +205,8 @@ export async function updateAppIcons(
     setMeta('meta[name="twitter:image"]', ogImage);
 
     // The PWA manifest is intentionally NOT generated here. The server owns it:
-    // http-handler.ts (sendIndexHtml) rewrites <link rel="manifest"> in the
-    // served index.html to /__branding__/manifest.webmanifest — same-origin,
+    // index.html links /__branding__/manifest.webmanifest, which the runtime
+    // serves (runtime/src/branding/http-handler.ts) — same-origin,
     // per-instance branded, and small because it references icon URLs rather
     // than inlining them (see site-settings.ts). The old client path built a
     // manifest with base64 PNG icons inlined and pointed the link at a blob:

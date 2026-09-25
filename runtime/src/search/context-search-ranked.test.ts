@@ -249,14 +249,16 @@ function ftsHits(): Array<Record<string, unknown>> {
       workspace_id: "ws-1",
       workspace_path: "notes/telegram.md",
       title: "telegram.md",
-      _formatted: { body: "notes/telegram.md\nTeam space\nThe bot answers <mark>voice</mark> notes within a minute." },
+      _formatted: {
+        body: "notes/telegram.md\nTeam space\nteam-space\n\nThe bot answers <mark>voice</mark> notes within a minute.",
+      },
     },
     {
       type: "workspace_file",
       workspace_id: "ws-1",
       workspace_path: "archive/telegram-old.md",
       title: "telegram-old.md",
-      _formatted: { body: "archive/<mark>telegram</mark>-old.md\nTeam space" },
+      _formatted: { body: "archive/<mark>telegram</mark>-old.md\nTeam space\nteam-space" },
     },
     {
       type: "session",
@@ -416,7 +418,7 @@ type Recorded = { choice?: RankerChoice; brief?: string; keyed?: readonly KeyedC
 function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): { deps: RankedSearchDeps; recorded: Recorded } {
   const recorded: Recorded = { logs: [] };
   const deps: RankedSearchDeps = {
-    chooseRanker: () => ({ kind: "judgement", provider: "typesafe", model: "jev-1.13.0" }),
+    chooseRanker: () => ({ kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" }),
     runRanker: async (choice, brief, keyed): Promise<RankerRun> => {
       recorded.choice = choice;
       recorded.brief = brief;
@@ -431,8 +433,13 @@ function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): { deps: RankedSear
       };
     },
     attachedToolNames: async () => new Set(["transcribe"]),
-    workspaceRoots: async (ids) =>
-      new Map(ids.filter((id) => id === "ws-1").map((id) => [id, "/data/workspaces/docs"])),
+    workspaces: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => id === "ws-1")
+          .map((id) => [id, { root: "/data/workspaces/docs", header: ["Team space", "team-space"] }]),
+      ),
+    memorySpaceRoots: () => [],
     log: (entry) => recorded.logs.push(entry),
     ...overrides,
   };
@@ -700,6 +707,7 @@ describe("a ranked search", () => {
       {
         outcome: "ranked",
         ranker: "judgement",
+        step: "judgement",
         provider: "typesafe",
         model: "jev-1.13.0",
         thresholds: {
@@ -831,8 +839,12 @@ describe("a ranked search", () => {
     vi.stubEnv("FOLD_WORKSPACE_PREFIX", "/data/workspaces");
     vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.openclaw/workspaces");
     const { recorded } = fakeDeps({
-      workspaceRoots: async (ids) =>
-        new Map(ids.filter((id) => id === "ws-1").map((id) => [id, "/home/node/.openclaw/workspaces/docs"])),
+      workspaces: async (ids) =>
+        new Map(
+          ids
+            .filter((id) => id === "ws-1")
+            .map((id) => [id, { root: "/home/node/.openclaw/workspaces/docs", header: ["Team space"] }]),
+        ),
     });
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
     const ids = recorded.keyed!.map(({ candidate }) => candidate.id);
@@ -879,7 +891,7 @@ describe("a ranked search", () => {
 
   it("chat ranker: shows what it listed, and logs what it left out as below 0.3", async () => {
     const { recorded } = fakeDeps({
-      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku" }),
+      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" }),
       runRanker: async (_choice, _brief, keyed) => ({
         ok: true,
         scores: new Map(
@@ -895,7 +907,7 @@ describe("a ranked search", () => {
     ]);
     expect(out).toContain("14 candidates ranked by claude-haiku in 4.8 s. 1 shown, 13 dropped.");
     const log = recorded.logs[0];
-    expect(log).toMatchObject({ outcome: "ranked", ranker: "chat" });
+    expect(log).toMatchObject({ outcome: "ranked", ranker: "chat", step: "fast" });
     expect(log.candidates.filter((c) => c.below === 0.3)).toHaveLength(13);
     expect(log.candidates.filter((c) => c.probability === null)).toHaveLength(13);
     expect(log.candidates.some((c) => c.dropped === "unanswered")).toBe(false);
@@ -903,7 +915,7 @@ describe("a ranked search", () => {
 
   it("chat ranker: the empty answer means nothing is needed, and is not a failure", async () => {
     const { recorded } = fakeDeps({
-      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku" }),
+      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" }),
       runRanker: async () => ({ ok: true, scores: new Map(), model: "claude-haiku", latencyMs: 2100 }),
     });
     expect(await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
@@ -915,6 +927,97 @@ describe("a ranked search", () => {
       ].join("\n"),
     );
     expect(recorded.logs[0]).toMatchObject({ outcome: "ranked", ranker: "chat" });
+  });
+
+  it("reads full-text files without the indexer's header, and drops a Memory Space's scaffold (#841)", async () => {
+    const memorySpaceRoots = vi.fn(() => ["/data/workspaces/docs/brain"]);
+    const { recorded } = fakeDeps({ memorySpaceRoots });
+    stubs.querySearchIndex.mockImplementation(async (params: { q: string }) => ({
+      hits: [
+        ...ftsHits(),
+        {
+          type: "workspace_file",
+          workspace_id: "ws-1",
+          workspace_path: "brain/SUMMARY.md",
+          title: "SUMMARY.md",
+          _formatted: { body: "brain/SUMMARY.md\nTeam space\nteam-space\n\nThe <mark>telegram</mark> summary." },
+        },
+        {
+          type: "workspace_file",
+          workspace_id: "ws-1",
+          workspace_path: "brain/pricing.md",
+          title: "pricing.md",
+          // Opens inside the header: the workspace's lines come from the runtime.
+          _formatted: { body: "...space\nteam-<mark>space</mark>\n\nThe <mark>telegram</mark> price list." },
+        },
+      ],
+      query: params.q,
+      processingTimeMs: 1,
+    }));
+    await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
+    const sent = recorded.keyed!.map(({ candidate }) => candidate);
+    expect(sent.find((c) => c.id === "/data/workspaces/docs/brain/pricing.md")).toMatchObject({
+      label: "The telegram price list.",
+      text: "brain/pricing.md: The telegram price list.",
+    });
+    expect(sent.some((c) => c.id.endsWith("SUMMARY.md"))).toBe(false);
+    expect(recorded.logs[0]?.candidates).toContainEqual({
+      kind: "file",
+      id: "/data/workspaces/docs/brain/SUMMARY.md",
+      source: "fts5",
+      shown: false,
+      dropped: "unjudgeable",
+    });
+    expect(memorySpaceRoots).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs the chain entries that failed and the entry that answered (#841)", async () => {
+    const attempts = [
+      { provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" },
+    ];
+    const { recorded } = fakeDeps({
+      chooseRanker: () => ({
+        kind: "chat",
+        provider: "ollama",
+        model: "minimax-m3",
+        level: "off",
+        step: "fast",
+        next: [{ provider: "ollama", model: "glm-5.3", level: "low" }],
+      }),
+      runRanker: async () => ({
+        ok: true,
+        scores: new Map(),
+        provider: "ollama",
+        model: "glm-5.3",
+        level: "low",
+        latencyMs: 5200,
+        attempts,
+      }),
+    });
+    const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
+    expect(out).toContain("ranked by glm-5.3 in 5.2 s");
+    expect(recorded.logs[0]).toMatchObject({
+      outcome: "ranked",
+      ranker: "chat",
+      step: "fast",
+      provider: "ollama",
+      model: "glm-5.3",
+      level: "low",
+      attempts,
+    });
+    expect(recorded.logs[0]).not.toHaveProperty("next");
+  });
+
+  it("logs every entry tried when the chain fails (#841)", async () => {
+    const attempts = [
+      { provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" },
+    ];
+    const { recorded } = fakeDeps({
+      chooseRanker: () => ({ kind: "chat", provider: "ollama", model: "minimax-m3", level: "off", step: "fast" }),
+      runRanker: async () => ({ ok: false, reason: "the ranker answered with nothing", latencyMs: 8000, attempts }),
+    });
+    await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
+    expect(recorded.logs[0]).toMatchObject({ outcome: "failed", level: "off", attempts });
   });
 
   it("treats an answer made only of invented keys as a failure", async () => {

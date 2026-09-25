@@ -1,14 +1,37 @@
 import { createHash } from "node:crypto";
 
 /**
+ * One scan in document order: an HTML comment, a `<style>` block, or a script.
+ * Whichever starts first wins, so a `<script>` written inside a comment or a
+ * stylesheet is consumed as part of that text and never read as a tag, which
+ * is how the browser sees it too. Only the script alternative captures.
+ *
+ * A comment ends at `-->` or `--!>`, or at once for the empty `<!-->` and
+ * `<!--->`; one left open runs to the end of the document. A style block left
+ * open does the same.
+ */
+const INLINE_SCRIPT_SCAN =
+  /<!--(?:-?>|[^]*?(?:--!?>|$))|<style(?:\s[^>]*)?>[^]*?(?:<\/style\s*>|$)|<script(?:\s[^>]*)?>([^]*?)<\/script>/gi;
+
+/**
  * Compute SHA-256 CSP hashes for inline `<script>` blocks in an HTML string.
  * Only scripts without a `src` attribute are considered inline.
+ *
+ * Comments and style blocks are skipped rather than searched. The served
+ * index.html has a comment that mentions an inline `<script>`, and a plain
+ * `<script>...</script>` search started there: it hashed the comment's text
+ * through to the next real `</script>`, the service-worker registration was
+ * left out of the CSP, and the browser refused to run it (#846).
  */
 export function computeInlineScriptHashes(html: string): string[] {
   const hashes: string[] = [];
-  const re = /<script(?:\s[^>]*)?>([^]*?)<\/script>/gi;
+  const re = new RegExp(INLINE_SCRIPT_SCAN.source, INLINE_SCRIPT_SCAN.flags);
   let match: RegExpExecArray | null;
   while ((match = re.exec(html)) !== null) {
+    if (match[1] === undefined) {
+      // A comment or a style block: text, not markup.
+      continue;
+    }
     const openTag = match[0].slice(0, match[0].indexOf(">") + 1);
     if (/\bsrc\s*=/i.test(openTag)) {
       continue;

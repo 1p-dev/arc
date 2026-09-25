@@ -6,6 +6,8 @@
  * rather than the reload it was supposed to trigger (2026-08-23).
  */
 
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadWithRetry, type LoadWithRetryDeps } from "@/lib/lazyWithRetry";
 
@@ -130,5 +132,47 @@ describe("loadWithRetry reload guard", () => {
     } finally {
       if (original) Object.defineProperty(window, "sessionStorage", original);
     }
+  });
+});
+
+/**
+ * A component loaded with plain `React.lazy` has no recovery at all: after a
+ * deploy its chunk is gone, the import rejects, and the error unmounts the
+ * app. In a browser tab that is a reload away; in an installed PWA there is no
+ * reload button, so the operator has to restart the app. The project page's
+ * panels and the file viewer's media viewers were loaded that way. Every lazy
+ * component goes through `lazyWithRetry`, and this keeps it so.
+ */
+describe("lazy components", () => {
+  // Read from the package root rather than import.meta.url: this suite runs
+  // under jsdom, where import.meta.url is not a file: URL.
+  const srcRoot = path.join(process.cwd(), "src");
+
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === "test" ? [] : sourceFiles(full);
+      if (!/\.tsx?$/.test(entry.name) || /\.(test|spec)\.tsx?$/.test(entry.name)) return [];
+      return [full];
+    });
+  }
+
+  it("is scanning the source it means to", () => {
+    const files = sourceFiles(srcRoot).map((file) => path.relative(srcRoot, file));
+    expect(files).toContain(path.join("lib", "lazyWithRetry.ts"));
+    expect(files).toContain("App.tsx");
+  });
+
+  it("all load through lazyWithRetry, never plain React.lazy", () => {
+    const offenders = sourceFiles(srcRoot)
+      .filter((file) => path.relative(srcRoot, file) !== path.join("lib", "lazyWithRetry.ts"))
+      .flatMap((file) =>
+        readFileSync(file, "utf8")
+          .split("\n")
+          .map((line, index) => ({ line, at: `${path.relative(srcRoot, file)}:${index + 1}` }))
+          .filter(({ line }) => /(^|[^\w.])(React\.)?lazy\s*\(/.test(line) && !/^\s*(\/\/|\*)/.test(line))
+          .map(({ at }) => at),
+      );
+    expect(offenders).toEqual([]);
   });
 });

@@ -43,6 +43,7 @@ import {
   type KeyedCandidate,
   type RankedRow,
   type RankedSearchLog,
+  type RankerAttempt,
   type RankerChoice,
 } from "./context-search-rankers.js";
 import { ALL_FTS5_TYPES, type ContextSearchParams } from "./context-search-shared.js";
@@ -181,11 +182,21 @@ export type RankerRun =
       scores: ReadonlyMap<string, number>;
       /** The model that answered, as the ranker names it (`jev-1.13.0`). */
       model: string;
+      /** The chat ranker's answering entry, which is a later one in the chain
+       *  when earlier entries failed. */
+      provider?: string;
+      level?: string;
       latencyMs: number;
       inputTokens?: number;
       outputTokens?: number;
+      /** Chain entries that failed before the answer. */
+      attempts?: readonly RankerAttempt[];
     }
-  | { ok: false; reason: string; latencyMs: number };
+  | { ok: false; reason: string; latencyMs: number; attempts?: readonly RankerAttempt[] };
+
+/** A workspace as the search indexer sees it: its local root, and the lines
+ *  it writes above each file's text (name, slug, description). */
+export type IndexedWorkspace = { root?: string; header: readonly string[] };
 
 export type RankedSearchDeps = {
   chooseRanker: () => RankerChoice | null;
@@ -193,9 +204,11 @@ export type RankedSearchDeps = {
   /** The tools attached to the calling agent now, or null when that cannot be
    *  told cheaply (then no row is marked). */
   attachedToolNames: () => Promise<ReadonlySet<string> | null>;
-  /** Workspace id -> its root in Fold's path space, for the ones that resolve. */
-  /** Workspace id -> its local root, for the ones that resolve. */
-  workspaceRoots: (workspaceIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  /** Workspace id -> what the search indexer wrote about it, for the ones
+   *  that resolve. */
+  workspaces: (workspaceIds: readonly string[]) => Promise<ReadonlyMap<string, IndexedWorkspace>>;
+  /** The local system roots of the Memory Spaces on this host. */
+  memorySpaceRoots: () => readonly string[];
   log: (entry: RankedSearchLog) => void;
 };
 
@@ -304,13 +317,23 @@ export async function handleRankedSearch(
       ),
     ),
   ];
-  const workspaceRoots = workspaceIds.length > 0 ? await deps.workspaceRoots(workspaceIds) : new Map();
+  const workspaces: ReadonlyMap<string, IndexedWorkspace> =
+    workspaceIds.length > 0 ? await deps.workspaces(workspaceIds) : new Map();
   const fold = foldRootsOf(fan);
   const { candidates, unjudgeable } = buildCandidates(results, {
     foldRoots: fold.roots,
     foldRepos: fold.repos,
     localiseFoldPath: (foldPath) => fromFoldPath(foldPath),
-    workspaceRoots,
+    workspaceRoots: new Map(
+      [...workspaces].flatMap(
+        ([id, workspace]): Array<[string, string]> => (workspace.root ? [[id, workspace.root]] : []),
+      ),
+    ),
+    workspaceHeaders: new Map(
+      [...workspaces].map(([id, workspace]): [string, readonly string[]] => [id, workspace.header]),
+    ),
+    // Only full-text workspace files need them; Fold rows go by their path.
+    memorySpaceRoots: workspaceIds.length > 0 ? deps.memorySpaceRoots() : [],
     memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
   });
   const { sent, overBudget } = fillBucketBudget(
@@ -346,6 +369,7 @@ export async function handleRankedSearch(
         outcome: "failed",
         reason: run.reason,
         ranker: choice,
+        attempts: run.attempts,
         latencyMs: run.latencyMs,
         sentUnranked: sent,
         overBudget,
@@ -359,7 +383,12 @@ export async function handleRankedSearch(
   // below the floor, not unanswered, and `{}` is its answer that nothing is.
   const omittedBelow = choice.kind === "chat" ? CHAT_RANKER_FLOOR : undefined;
   const { ranked, unanswered, belowFloor, invented } = joinRankerScores(keyed, run.scores, omittedBelow);
-  const ranker = { ...choice, model: run.model };
+  const ranker = {
+    ...choice,
+    model: run.model,
+    ...(run.provider ? { provider: run.provider, level: run.level } : {}),
+  };
+  const attempts = run.attempts;
   if (ranked.length === 0 && (omittedBelow === undefined || run.scores.size > 0)) {
     const reason = "the ranker's answer named none of the candidates";
     deps.log(
@@ -367,6 +396,7 @@ export async function handleRankedSearch(
         outcome: "failed",
         reason,
         ranker,
+        attempts,
         latencyMs: run.latencyMs,
         inputTokens: run.inputTokens,
         outputTokens: run.outputTokens,
@@ -407,6 +437,7 @@ export async function handleRankedSearch(
     buildRankedSearchLog({
       outcome: "ranked",
       ranker,
+      attempts,
       latencyMs: run.latencyMs,
       inputTokens: run.inputTokens,
       outputTokens: run.outputTokens,

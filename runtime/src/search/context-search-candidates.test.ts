@@ -503,7 +503,7 @@ describe("one builder per kind", () => {
       workspace_path: "notes/telegram.md",
       title: "telegram.md",
       _formatted: {
-        body: "notes/<mark>telegram</mark>.md\nTeam space\nThe bot answers <mark>voice</mark> notes within a minute.",
+        body: "notes/<mark>telegram</mark>.md\nTeam space\nteam-space\n\nThe bot answers <mark>voice</mark> notes within a minute.",
       },
     };
     const c = one(fts("workspace_file", raw, "ws:ws-1 notes/telegram.md", "telegram.md"));
@@ -511,18 +511,18 @@ describe("one builder per kind", () => {
       kind: "file",
       // One read shape with Fold: the absolute path when the workspace root is known.
       id: "/data/workspaces/docs/notes/telegram.md",
-      text: "notes/telegram.md: Team space The bot answers voice notes within a minute.",
+      text: "notes/telegram.md: The bot answers voice notes within a minute.",
       fileKey: "/data/workspaces/docs/notes/telegram.md",
     });
     // The label is the matched text alone: no path, which the id already is.
-    expect(c.label).toBe("Team space The bot answers voice notes within a minute.");
+    expect(c.label).toBe("The bot answers voice notes within a minute.");
   });
 
   it("workspace file: keeps the workspace-relative id when the workspace root is unknown", () => {
     const raw = {
       workspace_id: "ws-9",
       workspace_path: "a.md",
-      _formatted: { body: "a.md\nthe <mark>voice</mark> file" },
+      _formatted: { body: "a.md\nDocs\n\nthe <mark>voice</mark> file" },
     };
     expect(one(fts("workspace_file", raw, "ws:ws-9 a.md", "a.md"))).toMatchObject({ id: "ws:ws-9 a.md" });
   });
@@ -532,12 +532,13 @@ describe("one builder per kind", () => {
       workspace_id: "ws-1",
       workspace_path: "notes/mai.md",
       _formatted: {
-        body: "notes/mai.md\nMain\nmain\nMai's primary workspace — notes, drafts, receipts and everything else the operator keeps here for later reading. The bot answers <mark>voice</mark> notes within a minute.",
+        body: "notes/mai.md\nMain\nmain\nMai's primary workspace\n\nNotes, drafts, receipts and everything else the operator keeps here for later reading. The bot answers <mark>voice</mark> notes within a minute.",
       },
     };
     const label = one(fts("workspace_file", raw, "ws:ws-1 notes/mai.md", "mai.md")).label;
     expect(label.startsWith("…")).toBe(true);
     expect(label).not.toContain("Mai's primary workspace");
+    expect(label).not.toContain("Notes, drafts");
     expect(label).toContain("The bot answers voice notes");
   });
 
@@ -557,6 +558,91 @@ describe("one builder per kind", () => {
     expect(
       dropped(fts("workspace_file", { workspace_id: "ws-1", workspace_path: "c.md" }, "ws:ws-1 c.md", "c.md")).kind,
     ).toBe("file");
+  });
+
+  describe("workspace file: the search indexer's header block is not the file's text (#841)", () => {
+    // The indexer writes each workspace file as its path, the workspace's
+    // name, slug and description, a blank line, then the file's text.
+    const HEADERS: CandidateRoots = {
+      ...ROOTS,
+      workspaceHeaders: new Map([
+        ["ws-1", ["Business Brain", "business-brain", "The operator's company brain.\nKept by Mai."]],
+      ]),
+    };
+    const file = (workspacePath: string, body: string, roots: CandidateRoots = HEADERS) =>
+      buildCandidates(
+        [
+          fts(
+            "workspace_file",
+            { workspace_id: "ws-1", workspace_path: workspacePath, _formatted: { body } },
+            `ws:ws-1 ${workspacePath}`,
+            workspacePath,
+          ),
+        ],
+        roots,
+      );
+
+    it("strips it from the label and the ranker's text when the snippet opens inside it", () => {
+      const { candidates } = file(
+        "notes/pricing.md",
+        "...Brain\nbusiness-brain\nThe operator's company <mark>brain</mark>.\nKept by Mai.\n\nPricing: the <mark>brain</mark> plan costs ten a month.",
+      );
+      expect(candidates[0]).toMatchObject({
+        label: "Pricing: the brain plan costs ten a month.",
+        text: "notes/pricing.md: Pricing: the brain plan costs ten a month.",
+      });
+    });
+
+    it("strips it at the document's start, even when the workspace's own lines are not known", () => {
+      const { candidates } = file(
+        "a.md",
+        "a.md\nDocs\ndocs\nShared <mark>voice</mark> docs\n\nThe <mark>voice</mark> bot.",
+        { ...ROOTS, workspaceRoots: new Map() },
+      );
+      expect(candidates[0]).toMatchObject({ label: "The voice bot.", text: "a.md: The voice bot." });
+    });
+
+    it("drops the file when every match was in the header", () => {
+      expect(
+        file("notes/x.md", "notes/x.md\nBusiness <mark>Brain</mark>\nbusiness-brain\n\nNothing here.").candidates,
+      ).toEqual([]);
+      expect(file("notes/y.md", "...company <mark>brain</mark>.\nKept by Mai.\n\nNothing here.").unjudgeable).toEqual([
+        { kind: "file", id: "ws:ws-1 notes/y.md", source: "fts5" },
+      ]);
+    });
+
+    it("leaves a snippet that opens inside the file's own text alone", () => {
+      const { candidates } = file("notes/z.md", "...kept by the team.\n\nThe <mark>brain</mark> plan.");
+      expect(candidates[0]?.text).toContain("kept by the team. The brain plan.");
+    });
+  });
+
+  it("drops a Memory Space's scaffold files at its root from full-text rows too (#841)", () => {
+    const row = (workspacePath: string) =>
+      fts(
+        "workspace_file",
+        {
+          workspace_id: "ws-1",
+          workspace_path: workspacePath,
+          _formatted: { body: `${workspacePath}\nDocs\n\nThe <mark>brain</mark> summary.` },
+        },
+        `ws:ws-1 ${workspacePath}`,
+        workspacePath,
+      );
+    const built = buildCandidates(
+      ["business-brain/SUMMARY.md", "business-brain/RECALL.md", "business-brain/notes/SUMMARY.md", "SUMMARY.md"].map(
+        row,
+      ),
+      { ...ROOTS, memorySpaceRoots: ["/data/workspaces/docs/business-brain/"] },
+    );
+    expect(built.candidates.map((c) => c.id)).toEqual([
+      "/data/workspaces/docs/business-brain/notes/SUMMARY.md",
+      "/data/workspaces/docs/SUMMARY.md",
+    ]);
+    expect(built.unjudgeable.map((u) => u.id)).toEqual([
+      "/data/workspaces/docs/business-brain/SUMMARY.md",
+      "/data/workspaces/docs/business-brain/RECALL.md",
+    ]);
   });
 
   it("full-text skill row: key and matched text", () => {

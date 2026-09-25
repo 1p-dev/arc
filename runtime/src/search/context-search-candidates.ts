@@ -15,6 +15,7 @@
  */
 
 import path from "node:path";
+import { isSamePath } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { toChatReference } from "../sessions/chat-reference.js";
 import { isA2aSessionKeyShape, isCronSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
@@ -85,8 +86,15 @@ export type UnjudgeableHit = { kind: CandidateKind; id: string; source: string }
 export type CandidateRoots = {
   /** Fold slug -> the root its relative file paths hang off (Fold's path space). */
   foldRoots: ReadonlyMap<string, string>;
-  /** Workspace id -> its local root translated into Fold's path space. */
+  /** Workspace id -> its local root, for the ones that resolve. */
   workspaceRoots: ReadonlyMap<string, string>;
+  /** Workspace id -> the lines the search indexer writes above each of its
+   *  files' text after the file's path: the workspace's name, slug and
+   *  description. */
+  workspaceHeaders?: ReadonlyMap<string, readonly string[]>;
+  /** Local Memory Space system roots: a scaffold file directly in one is the
+   *  platform's own, never an answer. */
+  memorySpaceRoots?: readonly string[];
   /** Fold slugs that are Memory Spaces: their hits are memory notes. */
   memorySpaceSlugs?: ReadonlySet<string>;
   /** A path Fold answered with, as a local path, or undefined when this host
@@ -592,22 +600,63 @@ function buildJobOrTask(result: UnifiedResult, kind: "job" | "task"): Built {
   };
 }
 
+/** The ellipsis SQLite's snippet() puts where it cut the text
+ *  (search-indexer `server.ts`). */
+const SNIPPET_ELLIPSIS = "...";
+
+/**
+ * A full-text workspace file's matched text without the search indexer's
+ * header block. The indexer writes the document as the file's path, the
+ * workspace's name, slug and description (one per line), a blank line, then
+ * the file's text (search-indexer `sources/plugin-db.ts`,
+ * `workspace-content.ts`), and its snippet can open anywhere in that. A
+ * snippet that opens at the path is inside the block up to the first blank
+ * line. One that opens further in (behind the snippet's ellipsis) loses its
+ * leading lines while they are the block's own, the first one possibly cut.
+ */
+export function stripIndexHeader(raw: string, workspacePath: string, header: readonly string[] = []): string {
+  const known = [workspacePath, ...header.flatMap((entry) => entry.split("\n"))]
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const lines = raw.split("\n");
+  const plain = lines.map((line) => line.replace(/<\/?mark>/g, "").trim());
+  const cut = plain[0]?.startsWith(SNIPPET_ELLIPSIS) ?? false;
+  const fromStart = !cut && !!workspacePath && plain[0] === workspacePath;
+  let index = 0;
+  for (; index < lines.length; index += 1) {
+    const text = index === 0 && cut ? plain[0].slice(SNIPPET_ELLIPSIS.length).trim() : plain[index];
+    if (!text) {
+      // The blank line that closes the block goes with it.
+      index += index > 0 ? 1 : 0;
+      break;
+    }
+    const inBlock = fromStart || known.some((line) => line === text || (index === 0 && cut && line.endsWith(text)));
+    if (!inBlock) {
+      break;
+    }
+  }
+  return index === 0 ? raw : lines.slice(index).join("\n");
+}
+
 function buildWorkspaceFile(result: UnifiedResult, roots: CandidateRoots): Built {
   const workspaceId = result.rank?.workspaceId;
   const workspacePath = result.rank?.workspacePath ?? "";
   const id = result.path;
-  // The indexed body opens with the file's own path; a highlight there means
-  // the name matched, not the content. What is left must carry a match.
-  const lines = (result.rank?.matchedText ?? "").split("\n");
-  if (lines.length > 0 && workspacePath && cleanCandidateText(lines[0]) === workspacePath) {
-    lines.shift();
+  const fileKey = workspaceId ? joinRoot(roots.workspaceRoots.get(workspaceId), workspacePath) : undefined;
+  if (fileKey && isMemorySpaceScaffold(fileKey, roots)) {
+    return unjudgeable(result, "file", fileKey);
   }
-  const rest = lines.join("\n");
+  // A highlight in the indexer's header means the path or the workspace
+  // matched, not the file. What is left must carry a match.
+  const rest = stripIndexHeader(
+    result.rank?.matchedText ?? "",
+    workspacePath,
+    workspaceId ? roots.workspaceHeaders?.get(workspaceId) : undefined,
+  );
   const matched = cleanCandidateText(rest);
   if (!hasHighlight(rest) || !matched) {
     return unjudgeable(result, "file", id);
   }
-  const fileKey = workspaceId ? joinRoot(roots.workspaceRoots.get(workspaceId), workspacePath) : undefined;
   return {
     candidate: candidate(result, {
       kind: "file",
@@ -620,6 +669,14 @@ function buildWorkspaceFile(result: UnifiedResult, roots: CandidateRoots): Built
       ...(fileKey ? { fileKey } : {}),
     }),
   };
+}
+
+/** A scaffold file directly in a Memory Space's system root. */
+function isMemorySpaceScaffold(file: string, roots: CandidateRoots): boolean {
+  return (
+    MEMORY_SPACE_SCAFFOLD.has(path.posix.basename(file)) &&
+    (roots.memorySpaceRoots ?? []).some((root) => isSamePath(root, path.posix.dirname(file)))
+  );
 }
 
 function buildFtsSkill(result: UnifiedResult): Built {

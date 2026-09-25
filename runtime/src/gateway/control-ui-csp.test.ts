@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildControlUiCspHeader, computeInlineScriptHashes, sanitizeFrameAncestors } from "./control-ui-csp.js";
 
@@ -120,5 +122,57 @@ describe("computeInlineScriptHashes", () => {
 
   it("skips empty inline scripts", () => {
     expect(computeInlineScriptHashes("<script></script>")).toEqual([]);
+  });
+
+  // #846: a comment mentioning an inline <script> was read as a script, and
+  // its text, up to the next real </script>, was hashed in place of the real
+  // script, which the CSP then blocked.
+  const sha = (content: string) => `sha256-${createHash("sha256").update(content, "utf8").digest("base64")}`;
+
+  it("does not read a <script> mentioned inside an HTML comment as a script", () => {
+    const html = [
+      "<body>",
+      "<!-- This used to be an inline <script> here, but the CSP blocked it. -->",
+      "<script>register()</script>",
+      "</body>",
+    ].join("\n");
+    expect(computeInlineScriptHashes(html)).toEqual([sha("register()")]);
+  });
+
+  it("skips a commented-out script entirely", () => {
+    expect(computeInlineScriptHashes("<!-- <script>old()</script> --><script>current()</script>")).toEqual([
+      sha("current()"),
+    ]);
+  });
+
+  it("treats an unclosed comment as running to the end, as the browser does", () => {
+    expect(computeInlineScriptHashes("<script>a()</script><!-- <script>b()</script>")).toEqual([sha("a()")]);
+  });
+
+  it("ends a comment at the empty and the --!> forms", () => {
+    expect(computeInlineScriptHashes("<!--><script>a()</script><!--->x<!-- y --!><script>b()</script>")).toEqual([
+      sha("a()"),
+      sha("b()"),
+    ]);
+  });
+
+  it("does not read a <script> mentioned inside a style block as a script", () => {
+    const html = "<style>/* never an inline <script> here */ .a { color: red }</style><script>ok()</script>";
+    expect(computeInlineScriptHashes(html)).toEqual([sha("ok()")]);
+  });
+
+  it("pins the served index.html's real inline scripts, and nothing from its comments", () => {
+    const html = readFileSync(fileURLToPath(new URL("../../../ui/index.html", import.meta.url)), "utf8");
+    // The service-worker registration is the file's only inline script today,
+    // cut out here by plain string search rather than by the extractor. A new
+    // inline script belongs in this expectation too.
+    const at = html.indexOf("navigator.serviceWorker.register");
+    expect(at).toBeGreaterThan(0);
+    const open = html.lastIndexOf("<script>", at) + "<script>".length;
+    const registration = html.slice(open, html.indexOf("</script>", at));
+    // The fixture this guards: the file really does mention <script> in a comment.
+    expect(html).toMatch(/<!--(?:(?!-->)[^])*<script>(?:(?!-->)[^])*-->/);
+
+    expect(computeInlineScriptHashes(html)).toEqual([sha(registration)]);
   });
 });
