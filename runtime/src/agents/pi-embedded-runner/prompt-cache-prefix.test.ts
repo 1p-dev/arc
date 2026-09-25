@@ -118,6 +118,15 @@ const SHAPES: Shape[] = [
     keyAt: { header: "x-grok-conv-id" },
   },
   {
+    // xAI on Responses (#867): prompt_cache_key routes like x-grok-conv-id.
+    label: "xai Responses",
+    provider: "xai",
+    api: "openai-responses",
+    baseUrl: "https://api.x.ai/v1",
+    apiKey: () => "xai-test",
+    keyAt: { body: "prompt_cache_key" },
+  },
+  {
     // No key: Anthropic matches on the prefix alone, per workspace.
     label: "anthropic Messages",
     provider: "anthropic",

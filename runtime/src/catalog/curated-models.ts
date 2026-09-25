@@ -1743,6 +1743,19 @@ export function curatedAnthropicAdaptiveThinking(provider: string, id: string): 
 }
 
 /**
+ * The API a provider's models are served on when an instance's config names
+ * none: its recommended row's `api` (else its first row that has one). The one
+ * owner of that default, so a provider's extension and the registry read it
+ * rather than restating it (#867). Undefined for a provider the catalogue does
+ * not hold. Read when asked, never at import.
+ */
+export function curatedProviderApi(provider: string): string | undefined {
+  const rows = curatedRowsForProvider(provider);
+  const recommended = recommendedModelForProvider(provider);
+  return (rows.find((row) => row.id === recommended && row.api) ?? rows.find((row) => row.api))?.api;
+}
+
+/**
  * True when the curated row takes OpenAI's current prompt-cache request
  * fields, `prompt_cache_options` and explicit breakpoints
  * (`compat.supportsExplicitPromptCacheMode`; dated snapshot ids resolve to

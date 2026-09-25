@@ -498,9 +498,10 @@ describe("primary model defaults", () => {
 describe("applyXaiConfig", () => {
   it("adds the xAI connection and makes the catalogue's recommended row the default", () => {
     const cfg = applyXaiConfig({});
+    // The API is the catalogue's, the one owner of xAI's default (#867).
     expect(cfg.models?.providers?.xai).toMatchObject({
       baseUrl: "https://api.x.ai/v1",
-      api: "openai-completions",
+      api: realCatalogue.recommended("xai").row.api,
     });
     expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(realCatalogue.recommended("xai").ref);
   });

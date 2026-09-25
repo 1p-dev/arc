@@ -176,23 +176,47 @@ function shouldStripResponsesStore(model: { api?: unknown; compat?: unknown }, f
   return OPENAI_RESPONSES_APIS.has(model.api) && compatDisablesStore(model.compat);
 }
 
-function shouldStripResponsesPromptCache(model: { api?: unknown; baseUrl?: unknown }): boolean {
-  if (typeof model.api !== "string" || !OPENAI_RESPONSES_APIS.has(model.api)) {
+/**
+ * xAI's Responses endpoint. It takes `prompt_cache_key`, which routes a
+ * request to the server holding its cache exactly as `x-grok-conv-id` does on
+ * Chat Completions, and documents no retention field (#867).
+ */
+function isXaiBaseUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === "api.x.ai";
+  } catch {
     return false;
+  }
+}
+
+type ResponsesPromptCacheStrip = "none" | "retention" | "all";
+
+/**
+ * Which prompt-cache fields a Responses request keeps. OpenAI's own endpoints
+ * keep both; xAI keeps the key and loses the retention it does not document;
+ * any other endpoint loses both, since an OpenAI-compatible host may reject
+ * fields it does not know.
+ */
+function responsesPromptCacheStrip(model: { api?: unknown; baseUrl?: unknown }): ResponsesPromptCacheStrip {
+  if (typeof model.api !== "string" || !OPENAI_RESPONSES_APIS.has(model.api)) {
+    return "none";
   }
   // Missing baseUrl means pi-ai will use the default OpenAI endpoint, so keep
   // prompt cache fields for that direct path.
   if (typeof model.baseUrl !== "string" || !model.baseUrl.trim()) {
-    return false;
+    return "none";
   }
-  return !isDirectOpenAIBaseUrl(model.baseUrl);
+  if (isDirectOpenAIBaseUrl(model.baseUrl)) {
+    return "none";
+  }
+  return isXaiBaseUrl(model.baseUrl) ? "retention" : "all";
 }
 
 function applyOpenAIResponsesPayloadOverrides(params: {
   payloadObj: Record<string, unknown>;
   forceStore: boolean;
   stripStore: boolean;
-  stripPromptCache: boolean;
+  stripPromptCache: ResponsesPromptCacheStrip;
   useServerCompaction: boolean;
   compactThreshold: number;
 }): void {
@@ -202,8 +226,10 @@ function applyOpenAIResponsesPayloadOverrides(params: {
   if (params.stripStore) {
     delete params.payloadObj.store;
   }
-  if (params.stripPromptCache) {
+  if (params.stripPromptCache === "all") {
     delete params.payloadObj.prompt_cache_key;
+  }
+  if (params.stripPromptCache !== "none") {
     delete params.payloadObj.prompt_cache_retention;
   }
   if (params.useServerCompaction && params.payloadObj.context_management === undefined) {
@@ -248,8 +274,8 @@ export function createOpenAIResponsesContextManagementWrapper(
     const forceStore = shouldForceResponsesStore(model);
     const useServerCompaction = shouldEnableOpenAIResponsesServerCompaction(model, extraParams);
     const stripStore = shouldStripResponsesStore(model, forceStore);
-    const stripPromptCache = shouldStripResponsesPromptCache(model);
-    if (!forceStore && !useServerCompaction && !stripStore && !stripPromptCache) {
+    const stripPromptCache = responsesPromptCacheStrip(model);
+    if (!forceStore && !useServerCompaction && !stripStore && stripPromptCache === "none") {
       return underlying(model, context, options);
     }
 

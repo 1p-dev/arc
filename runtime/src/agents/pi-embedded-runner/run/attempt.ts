@@ -203,6 +203,7 @@ import { withEphemeralModelContent } from "../trailing-model-context.js";
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
+import { createXaiResponsesFallbackWrapper } from "../xai-responses-fallback.js";
 import {
   captureTurnInputBoundary,
   messageHasText,
@@ -3007,6 +3008,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         effectiveWorkspace,
         turnToolPlan,
       );
+      // xAI on Responses falls back to Chat Completions for an account the
+      // Responses surface refuses before any output (HTTP 403), re-entering the
+      // provider stack above so the retry gets every API-specific wrapper (#867).
+      activeSession.agent.streamFunction = createXaiResponsesFallbackWrapper(activeSession.agent.streamFunction, {
+        authProfileId: params.authProfileId,
+      });
 
       // The loopback harness control plane scripts and captures by real runtime
       // session/run identifiers. Attach them out of band so test directives do

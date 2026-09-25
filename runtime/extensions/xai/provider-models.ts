@@ -1,6 +1,6 @@
 import type { ProviderResolveDynamicModelContext, ProviderRuntimeModel } from "easy/plugin-sdk/core";
 import { applyXaiModelCompat, normalizeModelCompat } from "easy/plugin-sdk/provider-models";
-import { resolveXaiCatalogEntry, XAI_BASE_URL } from "./model-definitions.js";
+import { resolveXaiCatalogEntry, XAI_BASE_URL, xaiCatalogueApi } from "./model-definitions.js";
 
 /**
  * pi 0.82 widens Model<Api>["compat"] to a union of per-API compat shapes, so
@@ -27,7 +27,7 @@ export function resolveXaiCatalogueModel(params: {
     normalizeModelCompat({
       id: definition.id,
       name: definition.name,
-      api: params.ctx.providerConfig?.api ?? "openai-completions",
+      api: params.ctx.providerConfig?.api ?? xaiCatalogueApi(),
       provider: params.providerId,
       baseUrl: params.ctx.providerConfig?.baseUrl ?? XAI_BASE_URL,
       reasoning: definition.reasoning,

@@ -4,9 +4,7 @@ import {
   withAgentModelAliases,
   type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
-import { XAI_BASE_URL, xaiDefaultModelRef } from "./model-definitions.js";
-
-type XaiApi = "openai-completions" | "openai-responses";
+import { XAI_BASE_URL, type XaiApi, xaiCatalogueApi, xaiDefaultModelRef } from "./model-definitions.js";
 
 // The connection only, never a copy of a catalogue row: an inline config row
 // wins resolution over the catalogue and would freeze its price and window
@@ -32,9 +30,9 @@ export function applyXaiResponsesApiConfig(cfg: EasyConfig): EasyConfig {
   return applyXaiConnection(cfg, "openai-responses");
 }
 
-/** The connection, plus the catalogue's recommended xAI model as the agent default. */
+/** The connection on the catalogue's API, plus the catalogue's recommended xAI model as the agent default. */
 export function applyXaiConfig(cfg: EasyConfig): EasyConfig {
-  const next = applyXaiProviderConfig(cfg);
+  const next = applyXaiConnection(cfg, xaiCatalogueApi());
   const modelRef = xaiDefaultModelRef();
   return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

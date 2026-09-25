@@ -23,7 +23,7 @@
 // healed by model-routing-check and the model-fallback chain.
 
 import type { ModelRegistry as PiModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
-import { curatedRowsForProvider, toModelDefinition, type CuratedModel } from "./curated-models.js";
+import { curatedProviderApi, curatedRowsForProvider, toModelDefinition, type CuratedModel } from "./curated-models.js";
 
 type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
 
@@ -117,13 +117,14 @@ const ZAI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
 };
 // xAI (Grok). Like zai, dispatch flows through the bundled xai provider
 // extension (OAuth subscription auth); these connection facts mirror it
-// (api.x.ai/v1, openai-completions) so registering is behaviour-neutral and
-// makes the SAME registry drive both display and registry.find dispatch. Gated
-// on a xai credential (env or the xai:default auth-profile).
-const XAI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
+// (api.x.ai/v1) so registering is behaviour-neutral and makes the SAME
+// registry drive both display and registry.find dispatch. Gated on a xai
+// credential (env or the xai:default auth-profile). The API is the
+// catalogue's (curatedProviderApi), read at registration; an instance's
+// configured `models.providers.xai.api` still wins at dispatch (#867).
+const XAI_REGISTRY_PROVIDER: Omit<CuratedRegistryProvider, "api"> = {
   id: "xai",
   baseUrl: "https://api.x.ai/v1",
-  api: "openai-completions",
 };
 // Moonshot (Kimi open platform). Like zai: the bundled moonshot extension owns
 // real dispatch (CN endpoint selection, thinking payload wrapper, auth via the
@@ -239,8 +240,9 @@ export function registerCuratedProviders(
   if (options?.registerGoogle) {
     providers.push(GOOGLE_REGISTRY_PROVIDER);
   }
-  if (options?.registerXai) {
-    providers.push(XAI_REGISTRY_PROVIDER);
+  const xaiApi = options?.registerXai ? curatedProviderApi(XAI_REGISTRY_PROVIDER.id) : undefined;
+  if (xaiApi) {
+    providers.push({ ...XAI_REGISTRY_PROVIDER, api: xaiApi });
   }
   if (options?.registerZai) {
     providers.push(ZAI_REGISTRY_PROVIDER);
