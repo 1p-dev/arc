@@ -1,6 +1,9 @@
 {
   "id": "nvidia",
   "providers": ["nvidia"],
+  "providerLabels": {
+    "nvidia": "NVIDIA"
+  },
   "providerAuthEnvVars": {
     "nvidia": ["NVIDIA_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "nvidia",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "nvidia-api-key",
       "choiceLabel": "NVIDIA API key",
       "groupId": "nvidia",

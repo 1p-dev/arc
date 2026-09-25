@@ -1,6 +1,9 @@
 {
   "id": "amazon-bedrock",
   "providers": ["amazon-bedrock"],
+  "providerLabels": {
+    "amazon-bedrock": "Amazon Bedrock"
+  },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

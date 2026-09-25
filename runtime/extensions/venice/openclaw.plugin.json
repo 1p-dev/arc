@@ -1,6 +1,9 @@
 {
   "id": "venice",
   "providers": ["venice"],
+  "providerLabels": {
+    "venice": "Venice"
+  },
   "providerAuthEnvVars": {
     "venice": ["VENICE_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "venice",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "venice-api-key",
       "choiceLabel": "Venice AI API key",
       "groupId": "venice",

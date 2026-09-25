@@ -1,6 +1,9 @@
 {
   "id": "ollama",
   "providers": ["ollama"],
+  "providerLabels": {
+    "ollama": "Ollama"
+  },
   "providerAuthEnvVars": {
     "ollama": ["OLLAMA_API_KEY"]
   },
@@ -9,6 +12,7 @@
     {
       "provider": "ollama",
       "method": "local",
+      "kind": "custom",
       "choiceId": "ollama",
       "choiceLabel": "Ollama",
       "choiceHint": "Cloud and local open models",

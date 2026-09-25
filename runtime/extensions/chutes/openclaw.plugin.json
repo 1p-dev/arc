@@ -2,6 +2,9 @@
   "id": "chutes",
   "enabledByDefault": true,
   "providers": ["chutes"],
+  "providerLabels": {
+    "chutes": "Chutes"
+  },
   "providerAuthEnvVars": {
     "chutes": ["CHUTES_API_KEY", "CHUTES_OAUTH_TOKEN"]
   },
@@ -9,6 +12,7 @@
     {
       "provider": "chutes",
       "method": "oauth",
+      "kind": "oauth",
       "choiceId": "chutes",
       "choiceLabel": "Chutes (OAuth)",
       "choiceHint": "Browser sign-in",
@@ -19,6 +23,7 @@
     {
       "provider": "chutes",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "chutes-api-key",
       "choiceLabel": "Chutes API key",
       "choiceHint": "Open-source models including Llama, DeepSeek, and more",

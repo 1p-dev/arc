@@ -1,6 +1,9 @@
 {
   "id": "xai",
   "providers": ["xai"],
+  "providerLabels": {
+    "xai": "xAI"
+  },
   "providerAuthEnvVars": {
     "xai": ["XAI_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "xai",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "xai-api-key",
       "choiceLabel": "xAI API key",
       "groupId": "xai",

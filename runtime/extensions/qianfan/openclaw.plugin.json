@@ -1,6 +1,10 @@
 {
   "id": "qianfan",
   "providers": ["qianfan", "qianfan-token-plan"],
+  "providerLabels": {
+    "qianfan": "Qianfan",
+    "qianfan-token-plan": "Qianfan Token Plan"
+  },
   "providerAuthEnvVars": {
     "qianfan": ["QIANFAN_API_KEY"],
     "qianfan-token-plan": ["QIANFAN_TOKEN_PLAN_API_KEY"]
@@ -9,6 +13,7 @@
     {
       "provider": "qianfan-token-plan",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "qianfan-token-plan-api-key",
       "choiceLabel": "Qianfan Token Plan key",
       "choiceHint": "Subscription (the plan's dedicated key)",
@@ -23,6 +28,7 @@
     {
       "provider": "qianfan",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "qianfan-api-key",
       "choiceLabel": "Qianfan API key",
       "groupId": "qianfan",

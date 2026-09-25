@@ -1,6 +1,9 @@
 {
   "id": "together",
   "providers": ["together"],
+  "providerLabels": {
+    "together": "Together"
+  },
   "providerAuthEnvVars": {
     "together": ["TOGETHER_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "together",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "together-api-key",
       "choiceLabel": "Together AI API key",
       "groupId": "together",

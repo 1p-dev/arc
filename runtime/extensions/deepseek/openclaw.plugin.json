@@ -1,6 +1,9 @@
 {
   "id": "deepseek",
   "providers": ["deepseek"],
+  "providerLabels": {
+    "deepseek": "DeepSeek"
+  },
   "providerAuthEnvVars": {
     "deepseek": ["DEEPSEEK_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "deepseek",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "deepseek-api-key",
       "choiceLabel": "DeepSeek API key",
       "groupId": "deepseek",

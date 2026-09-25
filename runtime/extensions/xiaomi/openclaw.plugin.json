@@ -1,6 +1,10 @@
 {
   "id": "xiaomi",
   "providers": ["xiaomi", "xiaomi-token-plan"],
+  "providerLabels": {
+    "xiaomi": "Xiaomi MiMo API",
+    "xiaomi-token-plan": "Xiaomi MiMo Token Plan"
+  },
   "providerAuthEnvVars": {
     "xiaomi": ["XIAOMI_API_KEY"],
     "xiaomi-token-plan": ["XIAOMI_TOKEN_PLAN_API_KEY"]
@@ -9,6 +13,7 @@
     {
       "provider": "xiaomi",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "xiaomi-api-key",
       "choiceLabel": "Xiaomi MiMo API key",
       "choiceHint": "Pay as you go (sk-...)",
@@ -23,6 +28,7 @@
     {
       "provider": "xiaomi-token-plan",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "xiaomi-token-plan-api-key",
       "choiceLabel": "Xiaomi MiMo Token Plan key",
       "choiceHint": "Subscription (tp-...)",

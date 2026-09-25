@@ -1,6 +1,9 @@
 {
   "id": "zai",
   "providers": ["zai"],
+  "providerLabels": {
+    "zai": "Z.AI"
+  },
   "providerAuthEnvVars": {
     "zai": ["ZAI_API_KEY", "Z_AI_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "zai",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "zai-api-key",
       "choiceLabel": "Z.AI API key",
       "groupId": "zai",
@@ -21,6 +25,7 @@
     {
       "provider": "zai",
       "method": "coding-global",
+      "kind": "api_key",
       "choiceId": "zai-coding-global",
       "choiceLabel": "Coding-Plan-Global",
       "choiceHint": "GLM Coding Plan Global (api.z.ai)",
@@ -35,6 +40,7 @@
     {
       "provider": "zai",
       "method": "coding-cn",
+      "kind": "api_key",
       "choiceId": "zai-coding-cn",
       "choiceLabel": "Coding-Plan-CN",
       "choiceHint": "GLM Coding Plan CN (open.bigmodel.cn)",
@@ -49,6 +55,7 @@
     {
       "provider": "zai",
       "method": "global",
+      "kind": "api_key",
       "choiceId": "zai-global",
       "choiceLabel": "Global",
       "choiceHint": "Z.AI Global (api.z.ai)",
@@ -63,6 +70,7 @@
     {
       "provider": "zai",
       "method": "cn",
+      "kind": "api_key",
       "choiceId": "zai-cn",
       "choiceLabel": "CN",
       "choiceHint": "Z.AI CN (open.bigmodel.cn)",

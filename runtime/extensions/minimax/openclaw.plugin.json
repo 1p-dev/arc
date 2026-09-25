@@ -1,6 +1,10 @@
 {
   "id": "minimax",
   "providers": ["minimax", "minimax-portal"],
+  "providerLabels": {
+    "minimax": "MiniMax API",
+    "minimax-portal": "MiniMax Token Plan"
+  },
   "providerAuthEnvVars": {
     "minimax": ["MINIMAX_API_KEY"],
     "minimax-portal": ["MINIMAX_OAUTH_TOKEN", "MINIMAX_CODE_PLAN_KEY"]
@@ -9,6 +13,7 @@
     {
       "provider": "minimax-portal",
       "method": "oauth",
+      "kind": "device_code",
       "choiceId": "minimax-global-oauth",
       "choiceLabel": "MiniMax OAuth (Global)",
       "choiceHint": "Global endpoint - api.minimax.io",
@@ -19,6 +24,7 @@
     {
       "provider": "minimax",
       "method": "api-global",
+      "kind": "api_key",
       "choiceId": "minimax-global-api",
       "choiceLabel": "MiniMax API key (Global)",
       "choiceHint": "Pay as you go - api.minimax.io",
@@ -33,6 +39,7 @@
     {
       "provider": "minimax-portal",
       "method": "token-plan-key",
+      "kind": "api_key",
       "choiceId": "minimax-token-plan-key",
       "choiceLabel": "MiniMax Token Plan key (Global)",
       "choiceHint": "Subscription Key (sk-cp-...) - api.minimax.io",
@@ -47,6 +54,7 @@
     {
       "provider": "minimax-portal",
       "method": "oauth-cn",
+      "kind": "device_code",
       "choiceId": "minimax-cn-oauth",
       "choiceLabel": "MiniMax OAuth (CN)",
       "choiceHint": "CN endpoint - api.minimax.cn",

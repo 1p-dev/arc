@@ -1,6 +1,10 @@
 {
   "id": "openai",
   "providers": ["openai", "openai-codex"],
+  "providerLabels": {
+    "openai": "OpenAI",
+    "openai-codex": "OpenAI Codex"
+  },
   "providerAuthEnvVars": {
     "openai": ["OPENAI_API_KEY"]
   },
@@ -8,6 +12,7 @@
     {
       "provider": "openai-codex",
       "method": "oauth",
+      "kind": "oauth",
       "choiceId": "openai-codex",
       "choiceLabel": "OpenAI Codex (ChatGPT OAuth)",
       "choiceHint": "Browser sign-in",
@@ -18,6 +23,7 @@
     {
       "provider": "openai",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "openai-api-key",
       "choiceLabel": "OpenAI API key",
       "groupId": "openai",

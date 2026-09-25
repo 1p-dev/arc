@@ -1,10 +1,14 @@
 {
   "id": "copilot-proxy",
   "providers": ["copilot-proxy"],
+  "providerLabels": {
+    "copilot-proxy": "Copilot Proxy"
+  },
   "providerAuthChoices": [
     {
       "provider": "copilot-proxy",
       "method": "local",
+      "kind": "custom",
       "choiceId": "copilot-proxy",
       "choiceLabel": "Copilot Proxy",
       "choiceHint": "Configure base URL + model ids",

@@ -1,6 +1,9 @@
 {
   "id": "github-copilot",
   "providers": ["github-copilot"],
+  "providerLabels": {
+    "github-copilot": "GitHub Copilot"
+  },
   "providerAuthEnvVars": {
     "github-copilot": ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "github-copilot",
       "method": "device",
+      "kind": "device_code",
       "choiceId": "github-copilot",
       "choiceLabel": "GitHub Copilot",
       "choiceHint": "Device login with your GitHub account",

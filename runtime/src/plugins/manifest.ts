@@ -3,7 +3,7 @@ import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.j
 import { MANIFEST_KEY } from "../compat/legacy-names.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isRecord } from "../utils.js";
-import type { PluginConfigUiHint, PluginKind } from "./types.js";
+import type { PluginConfigUiHint, PluginKind, ProviderAuthKind } from "./types.js";
 
 /**
  * The manifest filename pair is a canon fact
@@ -36,6 +36,13 @@ export type PluginManifest = {
    */
   providerCatalogWithoutAuth?: boolean;
   /**
+   * The label of each provider the plugin registers, keyed by provider id, and
+   * so the providers it registers. `providers.available` answers from the
+   * manifests instead of loading every provider plugin (#824);
+   * `provider-manifest-parity.contract.test.ts` pins it to the registration.
+   */
+  providerLabels?: Record<string, string>;
+  /**
    * Cheap onboarding/auth-choice metadata used by config validation, CLI help,
    * and non-runtime auth-choice routing before provider runtime loads.
    */
@@ -52,6 +59,8 @@ export type PluginManifestProviderAuthChoice = {
   provider: string;
   /** Provider auth method id that this choice should dispatch to. */
   method: string;
+  /** The auth method's kind, as the plugin registers it (read without loading the plugin). */
+  kind?: ProviderAuthKind;
   /** Stable auth-choice id used by onboarding and other CLI auth flows. */
   choiceId: string;
   /** Optional user-facing choice label/hint for grouped onboarding UI. */
@@ -105,6 +114,33 @@ function normalizeStringListRecord(value: unknown): Record<string, string[]> | u
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+const PROVIDER_AUTH_KINDS: ReadonlySet<string> = new Set<ProviderAuthKind>([
+  "oauth",
+  "api_key",
+  "token",
+  "device_code",
+  "custom",
+]);
+
+function isProviderAuthKind(value: string): value is ProviderAuthKind {
+  return PROVIDER_AUTH_KINDS.has(value);
+}
+
+function normalizeStringRecord(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const trimmedKey = key.trim();
+    const trimmedValue = typeof entry === "string" ? entry.trim() : "";
+    if (trimmedKey && trimmedValue) {
+      normalized[trimmedKey] = trimmedValue;
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
 function normalizeProviderAuthChoices(value: unknown): PluginManifestProviderAuthChoice[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -116,6 +152,7 @@ function normalizeProviderAuthChoices(value: unknown): PluginManifestProviderAut
     }
     const provider = typeof entry.provider === "string" ? entry.provider.trim() : "";
     const method = typeof entry.method === "string" ? entry.method.trim() : "";
+    const kind = typeof entry.kind === "string" && isProviderAuthKind(entry.kind) ? entry.kind : undefined;
     const choiceId = typeof entry.choiceId === "string" ? entry.choiceId.trim() : "";
     if (!provider || !method || !choiceId) {
       continue;
@@ -135,6 +172,7 @@ function normalizeProviderAuthChoices(value: unknown): PluginManifestProviderAut
     normalized.push({
       provider,
       method,
+      ...(kind ? { kind } : {}),
       choiceId,
       ...(choiceLabel ? { choiceLabel } : {}),
       ...(choiceHint ? { choiceHint } : {}),
@@ -210,6 +248,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providers = normalizeStringList(raw.providers);
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
   const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
+  const providerLabels = normalizeStringRecord(raw.providerLabels);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
   const skills = normalizeStringList(raw.skills);
 
@@ -229,6 +268,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       providers,
       providerAuthEnvVars,
       ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
+      ...(providerLabels ? { providerLabels } : {}),
       providerAuthChoices,
       skills,
       name,

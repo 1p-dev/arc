@@ -1,23 +1,30 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { withBundledPluginAllowlistCompat, withBundledPluginEnablementCompat } from "./bundled-compat.js";
+import { normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
 import { loadEasyPlugins, type PluginLoadOptions } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
+import { loadPluginManifestRegistry } from "./manifest-registry.js";
 import { resolveBundledProviderCompatPluginIds, withBundledProviderVitestCompat } from "./providers.js";
 import type { ProviderPlugin } from "./types.js";
 
 const log = createSubsystemLogger("plugins");
 
-export function resolvePluginProviders(params: {
+type ProviderCompatParams = {
   config?: PluginLoadOptions["config"];
   workspaceDir?: string;
   /** Use an explicit env when plugin roots should resolve independently from process.env. */
   env?: PluginLoadOptions["env"];
   bundledProviderAllowlistCompat?: boolean;
   bundledProviderVitestCompat?: boolean;
-  onlyPluginIds?: string[];
-  activate?: boolean;
-  cache?: boolean;
-}): ProviderPlugin[] {
+};
+
+/**
+ * The config a provider snapshot loads with: the caller's, with every bundled
+ * provider plugin allowed and enabled when the compat flags ask for it
+ * (bundled-compat.ts). One function, so the manifest answer below and the
+ * loaded answer agree on which plugins are enabled.
+ */
+function resolveProviderCompatConfig(params: ProviderCompatParams): PluginLoadOptions["config"] {
   const env = params.env ?? process.env;
   // The compat config names EVERY bundled provider plugin, whatever the scope,
   // and the scope is applied by the loader as a view (#824). A config built
@@ -47,13 +54,23 @@ export function resolvePluginProviders(params: {
         env: params.env,
       })
     : maybeAllowlistCompat;
-  const config =
-    params.bundledProviderAllowlistCompat || params.bundledProviderVitestCompat
-      ? withBundledPluginEnablementCompat({
-          config: maybeVitestCompat,
-          pluginIds: bundledProviderCompatPluginIds,
-        })
-      : maybeVitestCompat;
+  return params.bundledProviderAllowlistCompat || params.bundledProviderVitestCompat
+    ? withBundledPluginEnablementCompat({
+        config: maybeVitestCompat,
+        pluginIds: bundledProviderCompatPluginIds,
+      })
+    : maybeVitestCompat;
+}
+
+export function resolvePluginProviders(
+  params: ProviderCompatParams & {
+    onlyPluginIds?: string[];
+    activate?: boolean;
+    cache?: boolean;
+  },
+): ProviderPlugin[] {
+  const env = params.env ?? process.env;
+  const config = resolveProviderCompatConfig(params);
   const activate = params.activate ?? false;
   const registry = loadEasyPlugins({
     config,
@@ -73,4 +90,80 @@ export function resolvePluginProviders(params: {
     ...entry.provider,
     pluginId: entry.pluginId,
   }));
+}
+
+/** One connectable provider, as `providers.available` lists it. */
+export type AvailableProviderEntry = {
+  id: string;
+  label: string;
+  /** The provider's auth method kinds, in the order its manifest lists them. */
+  authKinds: string[];
+};
+
+/**
+ * Every connectable provider, answered from the plugin manifests where they
+ * can (#824). Loading every provider plugin to read its label and auth kinds
+ * cost the first Providers page open about 0.7 s on one core, and seconds on
+ * a 1-CPU tenant. A bundled plugin's manifest carries both
+ * (`providerLabels`, and each auth choice's `kind`), and
+ * `provider-manifest-parity.contract.test.ts` holds them to the plugin's own
+ * registration. A plugin that is not bundled, or a bundled id it overrides,
+ * still loads, scoped to those plugins, because only its registration knows.
+ * Enabled means what the loader would decide under the same compat config.
+ */
+export function resolveAvailableProviders(params: {
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): AvailableProviderEntry[] {
+  const env = params.env ?? process.env;
+  const compatConfig = resolveProviderCompatConfig({
+    ...params,
+    env,
+    bundledProviderAllowlistCompat: true,
+    bundledProviderVitestCompat: true,
+  });
+  const registry = loadPluginManifestRegistry({ config: params.config, workspaceDir: params.workspaceDir, env });
+  const nonBundledIds = [
+    ...new Set(registry.plugins.filter((plugin) => plugin.origin !== "bundled").map((plugin) => plugin.id)),
+  ];
+  const loaded =
+    nonBundledIds.length > 0
+      ? resolvePluginProviders({
+          ...params,
+          env,
+          onlyPluginIds: nonBundledIds,
+          bundledProviderAllowlistCompat: true,
+          bundledProviderVitestCompat: true,
+        }).map((provider) => ({
+          id: provider.id,
+          label: provider.label ?? provider.id,
+          authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
+        }))
+      : [];
+  const overridden = new Set(nonBundledIds);
+  const pluginsConfig = normalizePluginsConfig(compatConfig?.plugins);
+  const bundled: AvailableProviderEntry[] = [];
+  for (const plugin of registry.plugins) {
+    if (plugin.origin !== "bundled" || !plugin.providerLabels || overridden.has(plugin.id)) {
+      continue;
+    }
+    const enabled = resolveEffectiveEnableState({
+      id: plugin.id,
+      origin: plugin.origin,
+      config: pluginsConfig,
+      rootConfig: compatConfig,
+      enabledByDefault: plugin.enabledByDefault,
+    }).enabled;
+    if (!enabled) {
+      continue;
+    }
+    for (const [providerId, label] of Object.entries(plugin.providerLabels)) {
+      const kinds = (plugin.providerAuthChoices ?? [])
+        .filter((choice) => choice.provider === providerId && choice.kind)
+        .map((choice) => choice.kind as string);
+      bundled.push({ id: providerId, label, authKinds: [...new Set(kinds)] });
+    }
+  }
+  return [...loaded, ...bundled];
 }

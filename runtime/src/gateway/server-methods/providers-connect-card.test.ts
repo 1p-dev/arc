@@ -28,12 +28,12 @@ import { connectCardFields, providersHandlers } from "./providers.js";
  */
 
 const state = vi.hoisted(() => ({
-  plugins: [] as Array<{ id: string; label?: string; auth?: Array<{ kind: string }> }>,
+  plugins: [] as Array<{ id: string; label: string; authKinds: string[] }>,
   upserts: [] as Array<{ profileId: string; credential: { metadata?: Record<string, string> } }>,
   linked: [] as unknown[],
 }));
 
-vi.mock("../../plugins/providers.runtime.js", () => ({ resolvePluginProviders: () => state.plugins }));
+vi.mock("../../plugins/providers.runtime.js", () => ({ resolveAvailableProviders: () => state.plugins }));
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => ({}),
@@ -238,8 +238,8 @@ describe("providers.available, the connectable list", () => {
 
   it("carries each row's card and account, and leaves a row without them unchanged", async () => {
     state.plugins = [
-      { id: plan, label: "Fixture Plan (plugin)", auth: [{ kind: "api_key" }] },
-      { id: api, label: "Fixture API", auth: [{ kind: "api_key" }] },
+      { id: plan, label: "Fixture Plan (plugin)", authKinds: ["api_key"] },
+      { id: api, label: "Fixture API", authKinds: ["api_key"] },
     ];
     const [okay, payload] = await call("providers.available", {});
     expect(okay).toBe(true);

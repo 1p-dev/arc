@@ -14,6 +14,7 @@ vi.mock("./manifest-registry.js", () => ({
 let resolveOwningPluginIdsForProvider: typeof import("./providers.js").resolveOwningPluginIdsForProvider;
 let resolveCatalogueHookPluginIds: typeof import("./providers.js").resolveCatalogueHookPluginIds;
 let resolvePluginProviders: typeof import("./providers.runtime.js").resolvePluginProviders;
+let resolveAvailableProviders: typeof import("./providers.runtime.js").resolveAvailableProviders;
 
 describe("resolvePluginProviders", () => {
   beforeEach(async () => {
@@ -34,7 +35,7 @@ describe("resolvePluginProviders", () => {
       diagnostics: [],
     });
     ({ resolveOwningPluginIdsForProvider, resolveCatalogueHookPluginIds } = await import("./providers.js"));
-    ({ resolvePluginProviders } = await import("./providers.runtime.js"));
+    ({ resolvePluginProviders, resolveAvailableProviders } = await import("./providers.runtime.js"));
   });
 
   it("forwards an explicit env to plugin loading", () => {
@@ -190,5 +191,81 @@ describe("resolvePluginProviders", () => {
     });
 
     expect(resolveCatalogueHookPluginIds({})).toEqual(["easy-models", "workspace-provider", "workspace-tools"]);
+  });
+
+  // #824: the connectable list comes from the manifests, so the first
+  // Providers page open no longer loads every provider plugin.
+  describe("resolveAvailableProviders", () => {
+    function manifestPlugin(id: string, extra: Record<string, unknown> = {}) {
+      return {
+        id,
+        providers: [id],
+        origin: "bundled",
+        providerLabels: { [id]: `${id} label` },
+        providerAuthChoices: [
+          { provider: id, method: "api-key", kind: "api_key", choiceId: `${id}-key` },
+          { provider: id, method: "sign-in", kind: "oauth", choiceId: `${id}-oauth` },
+          { provider: id, method: "api-key-region", kind: "api_key", choiceId: `${id}-key-2` },
+        ],
+        ...extra,
+      };
+    }
+
+    it("answers the bundled providers from their manifests, loading no plugin", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [manifestPlugin("alpha"), manifestPlugin("beta")],
+        diagnostics: [],
+      });
+
+      expect(resolveAvailableProviders({ config: {} })).toEqual([
+        { id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] },
+        { id: "beta", label: "beta label", authKinds: ["api_key", "oauth"] },
+      ]);
+      expect(loadEasyPluginsMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves out a bundled provider plugin the operator disabled", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [manifestPlugin("alpha"), manifestPlugin("beta")],
+        diagnostics: [],
+      });
+
+      const rows = resolveAvailableProviders({ config: { plugins: { entries: { beta: { enabled: false } } } } });
+
+      expect(rows.map((row) => row.id)).toEqual(["alpha"]);
+    });
+
+    it("loads the plugins that are not bundled, scoped to them, and lets them override a bundled id", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [
+          manifestPlugin("alpha"),
+          manifestPlugin("beta"),
+          { id: "beta", providers: ["beta"], origin: "config" },
+          { id: "workspace-provider", providers: ["workspace-provider"], origin: "workspace" },
+        ],
+        diagnostics: [],
+      });
+      loadEasyPluginsMock.mockReturnValue({
+        providers: [
+          { pluginId: "beta", provider: { id: "beta", label: "Beta (config)", auth: [{ kind: "token" }] } },
+          {
+            pluginId: "workspace-provider",
+            provider: { id: "workspace-provider", label: "Workspace", auth: [{ kind: "api_key" }] },
+          },
+        ],
+      });
+
+      const rows = resolveAvailableProviders({ config: {} });
+
+      expect(loadEasyPluginsMock).toHaveBeenCalledTimes(1);
+      expect(loadEasyPluginsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ onlyPluginIds: ["beta", "workspace-provider"], activate: false }),
+      );
+      expect(rows).toEqual([
+        { id: "beta", label: "Beta (config)", authKinds: ["token"] },
+        { id: "workspace-provider", label: "Workspace", authKinds: ["api_key"] },
+        { id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] },
+      ]);
+    });
   });
 });

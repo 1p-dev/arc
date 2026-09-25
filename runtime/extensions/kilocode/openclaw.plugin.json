@@ -1,6 +1,9 @@
 {
   "id": "kilocode",
   "providers": ["kilocode"],
+  "providerLabels": {
+    "kilocode": "Kilo Gateway"
+  },
   "providerAuthEnvVars": {
     "kilocode": ["KILOCODE_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "kilocode",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "kilocode-api-key",
       "choiceLabel": "Kilo Gateway API key",
       "choiceHint": "API key (OpenRouter-compatible)",

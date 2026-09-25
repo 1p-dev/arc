@@ -1,6 +1,9 @@
 {
   "id": "sglang",
   "providers": ["sglang"],
+  "providerLabels": {
+    "sglang": "SGLang"
+  },
   "providerAuthEnvVars": {
     "sglang": ["SGLANG_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "sglang",
       "method": "custom",
+      "kind": "custom",
       "choiceId": "sglang",
       "choiceLabel": "SGLang",
       "choiceHint": "Fast self-hosted OpenAI-compatible server",

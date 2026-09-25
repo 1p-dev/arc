@@ -1,6 +1,9 @@
 {
   "id": "huggingface",
   "providers": ["huggingface"],
+  "providerLabels": {
+    "huggingface": "Hugging Face"
+  },
   "providerAuthEnvVars": {
     "huggingface": ["HUGGINGFACE_HUB_TOKEN", "HF_TOKEN"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "huggingface",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "huggingface-api-key",
       "choiceLabel": "Hugging Face API key",
       "choiceHint": "Inference API (HF token)",

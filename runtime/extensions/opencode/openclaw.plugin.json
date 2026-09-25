@@ -1,6 +1,9 @@
 {
   "id": "opencode",
   "providers": ["opencode"],
+  "providerLabels": {
+    "opencode": "OpenCode Zen"
+  },
   "providerAuthEnvVars": {
     "opencode": ["OPENCODE_API_KEY", "OPENCODE_ZEN_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "opencode",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "opencode-zen",
       "choiceLabel": "OpenCode Zen catalog",
       "groupId": "opencode",

@@ -1,6 +1,9 @@
 {
   "id": "cloudflare-ai-gateway",
   "providers": ["cloudflare-ai-gateway"],
+  "providerLabels": {
+    "cloudflare-ai-gateway": "Cloudflare AI Gateway"
+  },
   "providerAuthEnvVars": {
     "cloudflare-ai-gateway": ["CLOUDFLARE_AI_GATEWAY_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "cloudflare-ai-gateway",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "cloudflare-ai-gateway-api-key",
       "choiceLabel": "Cloudflare AI Gateway",
       "choiceHint": "Account ID + Gateway ID + API key",

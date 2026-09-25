@@ -1,6 +1,9 @@
 {
   "id": "vllm",
   "providers": ["vllm"],
+  "providerLabels": {
+    "vllm": "vLLM"
+  },
   "providerAuthEnvVars": {
     "vllm": ["VLLM_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "vllm",
       "method": "custom",
+      "kind": "custom",
       "choiceId": "vllm",
       "choiceLabel": "vLLM",
       "choiceHint": "Local/self-hosted OpenAI-compatible server",

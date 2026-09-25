@@ -58,7 +58,7 @@ import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
-import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
+import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
 import {
   deleteProviderVaultCredentials,
@@ -935,11 +935,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const plugins = resolvePluginProviders({
-        config: loadConfig(),
-        bundledProviderAllowlistCompat: true,
-        bundledProviderVitestCompat: true,
-      });
+      // From the manifests, not a load of every provider plugin: the first
+      // Providers page open used to pay for that (#824).
+      const plugins = resolveAvailableProviders({ config: loadConfig() });
       const seen = new Set<string>();
       const available: Array<Record<string, unknown>> = [];
       for (const plugin of plugins) {
@@ -954,11 +952,11 @@ export const providersHandlers: GatewayRequestHandlers = {
           continue;
         }
         seen.add(id);
-        const authKinds = Array.from(new Set((plugin.auth ?? []).map((method) => method.kind)));
+        const authKinds = plugin.authKinds;
         const known = getKnownProvider(id);
         available.push({
           id,
-          label: plugin.label ?? id,
+          label: plugin.label || id,
           authKinds,
           // The agent can link a captured ref; oauth + device_code need the browser.
           connectableByAgent: authKinds.some((kind) => kind === "api_key" || kind === "token"),

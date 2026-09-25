@@ -1,6 +1,9 @@
 {
   "id": "byteplus",
   "providers": ["byteplus", "byteplus-plan"],
+  "providerLabels": {
+    "byteplus": "BytePlus"
+  },
   "providerAuthEnvVars": {
     "byteplus": ["BYTEPLUS_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "byteplus",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "byteplus-api-key",
       "choiceLabel": "BytePlus API key",
       "groupId": "byteplus",

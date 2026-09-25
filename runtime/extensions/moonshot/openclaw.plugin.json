@@ -1,6 +1,9 @@
 {
   "id": "moonshot",
   "providers": ["moonshot"],
+  "providerLabels": {
+    "moonshot": "Kimi API"
+  },
   "providerAuthEnvVars": {
     "moonshot": ["MOONSHOT_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "moonshot",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "moonshot-api-key",
       "choiceLabel": "Kimi API key (.ai)",
       "groupId": "moonshot",
@@ -21,6 +25,7 @@
     {
       "provider": "moonshot",
       "method": "api-key-cn",
+      "kind": "api_key",
       "choiceId": "moonshot-api-key-cn",
       "choiceLabel": "Kimi API key (.cn)",
       "groupId": "moonshot",

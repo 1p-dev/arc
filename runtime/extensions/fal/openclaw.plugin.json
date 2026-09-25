@@ -1,6 +1,9 @@
 {
   "id": "fal",
   "providers": ["fal"],
+  "providerLabels": {
+    "fal": "fal"
+  },
   "providerAuthEnvVars": {
     "fal": ["FAL_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "fal",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "fal-api-key",
       "choiceLabel": "fal API key",
       "groupId": "fal",

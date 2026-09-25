@@ -1,6 +1,9 @@
 {
   "id": "openrouter",
   "providers": ["openrouter"],
+  "providerLabels": {
+    "openrouter": "OpenRouter"
+  },
   "providerAuthEnvVars": {
     "openrouter": ["OPENROUTER_API_KEY"]
   },
@@ -8,6 +11,7 @@
     {
       "provider": "openrouter",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "openrouter-api-key",
       "choiceLabel": "OpenRouter API key",
       "groupId": "openrouter",

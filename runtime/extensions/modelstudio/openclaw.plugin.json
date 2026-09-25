@@ -1,6 +1,10 @@
 {
   "id": "modelstudio",
   "providers": ["modelstudio", "modelstudio-api"],
+  "providerLabels": {
+    "modelstudio": "Alibaba Model Studio Coding Plan",
+    "modelstudio-api": "Alibaba Model Studio API"
+  },
   "providerAuthEnvVars": {
     "modelstudio": ["MODELSTUDIO_API_KEY"],
     "modelstudio-api": ["DASHSCOPE_API_KEY"]
@@ -9,6 +13,7 @@
     {
       "provider": "modelstudio-api",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "modelstudio-standard-api-key",
       "choiceLabel": "Standard API Key for Global/Intl (pay-as-you-go)",
       "choiceHint": "Endpoint: dashscope-intl.aliyuncs.com",
@@ -23,6 +28,7 @@
     {
       "provider": "modelstudio",
       "method": "api-key-cn",
+      "kind": "api_key",
       "choiceId": "modelstudio-api-key-cn",
       "choiceLabel": "Coding Plan API Key for China (subscription)",
       "choiceHint": "Endpoint: coding.dashscope.aliyuncs.com",
@@ -37,6 +43,7 @@
     {
       "provider": "modelstudio",
       "method": "api-key",
+      "kind": "api_key",
       "choiceId": "modelstudio-api-key",
       "choiceLabel": "Coding Plan API Key for Global/Intl (subscription)",
       "choiceHint": "Endpoint: coding-intl.dashscope.aliyuncs.com",
