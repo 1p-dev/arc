@@ -35,10 +35,11 @@ describe("the index's newsHistory", () => {
   });
 
   it(`holds at most ${NEWS_HISTORY_CAP} items`, () => {
-    const full = Array.from({ length: NEWS_HISTORY_CAP }, (_, i) => item(20 - i));
-    expect(errorsOf({ ...index, news: full[0].text, newsHistory: full })).toEqual([]);
-    expect(errorsOf({ ...index, newsHistory: [...full.slice(1), item(1)] })).toEqual([]);
-    expect(errorsOf({ ...index, newsHistory: [...full, item(5)] })).toContain(
+    const at40 = { ...index, revision: 40 };
+    const full = Array.from({ length: NEWS_HISTORY_CAP }, (_, i) => item(40 - i));
+    expect(errorsOf({ ...at40, news: full[0].text, newsHistory: full })).toEqual([]);
+    expect(errorsOf({ ...at40, newsHistory: [...full.slice(1), item(1)] })).toEqual([]);
+    expect(errorsOf({ ...at40, newsHistory: [...full, item(5)] })).toContain(
       `index: newsHistory holds at most ${NEWS_HISTORY_CAP} items, not ${NEWS_HISTORY_CAP + 1}`,
     );
   });

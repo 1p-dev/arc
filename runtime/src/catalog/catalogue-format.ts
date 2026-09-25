@@ -804,7 +804,7 @@ export interface NewsItem {
 }
 
 /** The most news items an index keeps; older ones are trimmed off the end. */
-export const NEWS_HISTORY_CAP = 10;
+export const NEWS_HISTORY_CAP = 20;
 
 /** The source index (`models/index.jsonc`). */
 export interface IndexSource {
