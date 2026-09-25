@@ -104,6 +104,21 @@ export type RouteEffortEntry = {
   requested?: string;
 };
 
+/**
+ * A built-in default rule (the runtime's routing/needs.ts), as routing.get
+ * answers it: a background job, the surface or scope it arrives with, the need
+ * it runs on, and the operator rule that covers it, if one does. Read-only: an
+ * operator overrides one with a rule of their own.
+ */
+export type DefaultRoutingRule = {
+  id: string;
+  job: string;
+  need: "cheap" | "fast";
+  surface?: string;
+  scope?: string;
+  overriddenBy?: string;
+};
+
 /** A routing_unavailable flag row: a model the router skips wherever it appears. */
 export type RoutingUnavailableModel = {
   modelKey: string;
@@ -176,6 +191,7 @@ export function useRoutingApi() {
     table: RoutingTable;
     unavailable: RoutingUnavailableModel[];
     diagnostics: RoutingDiagnostic[];
+    defaultRules: DefaultRoutingRule[];
   }> => {
     const res = await gw.request("routing.get", {});
     if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
@@ -183,11 +199,14 @@ export function useRoutingApi() {
       table?: RoutingTable;
       unavailable?: RoutingUnavailableModel[];
       diagnostics?: RoutingDiagnostic[];
+      defaultRules?: DefaultRoutingRule[];
     };
     return {
       table: payload.table ?? {},
       unavailable: payload.unavailable ?? [],
       diagnostics: payload.diagnostics ?? [],
+      // Older runtimes send none: the page then lists no default rules.
+      defaultRules: payload.defaultRules ?? [],
     };
   }, [gw]);
 

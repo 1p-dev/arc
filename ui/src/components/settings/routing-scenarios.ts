@@ -247,6 +247,7 @@ export const CHANNEL_LABELS: Record<string, string> = {
 export const SCOPE_LABELS: Record<string, string> = {
   "auto-title": "Chat titles",
   "search-ranking": "Search ranking",
+  "summarise-file": "File summaries",
   test: "Provider tests",
   aa: "Web chat",
   subagent: "Subagent",

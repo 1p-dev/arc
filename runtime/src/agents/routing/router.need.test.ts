@@ -292,6 +292,28 @@ describe("the jobs that ask for a need without saying so", () => {
     }
   });
 
+  it("give search ranking the fast model", () => {
+    connect(API, PLAN);
+    const route = resolveRoute({ cfg: {}, context: { scope: "search-ranking" } });
+    expect(route.source).toBe("need");
+    expect(chainOf(route)).toEqual(chainOf(resolveRoute({ cfg: {}, context: { need: "fast" } })));
+  });
+
+  it("give way to an operator rule for the search-ranking scope", () => {
+    connect(API, PLAN);
+    writeRoutingTable({
+      rules: [
+        { id: "ranker", when: [{ provider: "scope", value: "search-ranking" }], use: { models: [FLAGSHIP.ref] } },
+      ],
+    });
+    flushRouterCaches();
+    prime();
+    const route = resolveRoute({ cfg: {}, context: { scope: "search-ranking" } });
+    expect(route.source).toBe("rule");
+    expect(route.matchedRuleId).toBe("ranker");
+    expect(chainOf(route)[0]).toBe(FLAGSHIP.ref);
+  });
+
   it("give way to an operator rule for the same job, and to a need the caller names", () => {
     connect(API, PLAN);
     writeRoutingTable({

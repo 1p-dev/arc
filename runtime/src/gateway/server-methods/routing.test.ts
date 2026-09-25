@@ -71,6 +71,26 @@ describe("routing.get/set diagnostics", () => {
     );
   });
 
+  it("lists the default rules, with the operator rule that covers one", async () => {
+    writeRoutingTable({
+      rules: [{ id: "fold-pick", when: [{ provider: "surface", value: "fold" }], use: { models: ["a/b"] } }],
+    });
+
+    const request = call("routing.get", {});
+    await request.run();
+
+    const payload = response(request.respond)[1] as {
+      defaultRules?: Array<{ id: string; need: string; overriddenBy?: string }>;
+    };
+    expect(payload.defaultRules).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "surface:fold", need: "cheap", overriddenBy: "fold-pick" }),
+        expect.objectContaining({ id: "scope:search-ranking", need: "fast" }),
+      ]),
+    );
+    expect(payload.defaultRules?.find((rule) => rule.id === "scope:search-ranking")?.overriddenBy).toBeUndefined();
+  });
+
   it("rejects definite semantic errors without mutating the stored table", async () => {
     const existing: ModelRoutingConfig = { default: { role: "agentic" } };
     writeRoutingTable(existing);

@@ -252,10 +252,31 @@ With no rule matching, the need tier answers from the connected providers'
 graded models. Plan-served models come first, then the ranking, with each
 provider's best model before any second one, each at its quickest setting.
 It never takes a provider whose terms rule out unattended work, such as a
-coding plan or a trial. Fold's file summaries, chat titles,
-`summarise_file`, the spoken-reply summariser and the session-memory slug
-ask for `cheap`. Each runs on its own session, so a chat's pinned model never
-reaches them.
+coding plan or a trial. Each background job runs on its own session, so a
+chat's pinned model never reaches it.
+
+**The default rules.** The platform's built-in rules give each background job
+its need by the surface or scope it arrives with (the operator's ruling:
+"picks the cheapest for fold, and the fastest for search_context"):
+
+| Job | Condition | Need |
+| --- | --- | --- |
+| Fold's file summaries | `surface` is `fold` | `cheap` |
+| Chat titles and the Telegram DM topic label | `scope` is `auto-title` | `cheap` |
+| `summarise_file`'s chunk summaries | `scope` is `summarise-file` | `cheap` |
+| `context_search`'s result ranking | `scope` is `search-ranking` | `fast` |
+
+The spoken-reply summariser and the session-memory slug ask for `cheap`
+themselves. `routing(action=get)` lists the default rules as `defaultRules`,
+and the Agent Models routing page shows them under "Default rules". They are
+read-only and sit below every operator rule: a rule of the operator's whose
+conditions name the job's surface or scope wins ("which ofc gets overridden by
+any specific rules they have set"), and `overriddenBy` names it. To override
+one, add a rule on that condition: `routing(action=set_rule, ruleId:
+"search-ranking", when: [{provider: "scope", value: "search-ranking"}],
+models: [...])`, or keep a need
+there (`need: "cheap"`) and change only what the job asks for. The page's
+Override button starts that rule, prefilled.
 
 - See what a job gets: `models(action=pick, need=cheap)` (or `fast`) gives the
   chain with each model's effort and why it is there. `routing(action=simulate)`

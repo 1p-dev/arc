@@ -28,6 +28,7 @@ import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-
 import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { parseModelRef } from "../model-selection.js";
+import type { DefaultRule } from "../routing/needs.js";
 import { isSubscriptionServed } from "./model-billing.js";
 
 function ok(data: Record<string, unknown>) {
@@ -105,6 +106,7 @@ async function getRoutingState(): Promise<{
   unavailable: RoutingUnavailableModel[];
   diagnostics: RoutingDiagnostic[];
   roles: string[];
+  defaultRules: DefaultRule[];
 }> {
   return withLoopbackGateway(async (client) => {
     const payload = await client.request<{
@@ -112,6 +114,7 @@ async function getRoutingState(): Promise<{
       unavailable?: RoutingUnavailableModel[];
       diagnostics?: RoutingDiagnostic[];
       roles?: string[];
+      defaultRules?: DefaultRule[];
     }>("routing.get", {});
     return {
       table: payload?.table ?? {},
@@ -119,6 +122,7 @@ async function getRoutingState(): Promise<{
       diagnostics: Array.isArray(payload?.diagnostics) ? payload.diagnostics : [],
       // Older runtimes omit `roles`; an empty list simply means "not advertised".
       roles: Array.isArray(payload?.roles) ? payload.roles : [],
+      defaultRules: Array.isArray(payload?.defaultRules) ? payload.defaultRules : [],
     };
   });
 }
@@ -422,7 +426,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
       try {
         switch (action) {
           case "get": {
-            const { table, unavailable, diagnostics, roles } = await getRoutingState();
+            const { table, unavailable, diagnostics, roles, defaultRules } = await getRoutingState();
             return ok({
               table,
               diagnostics,
@@ -430,7 +434,8 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               providerOrder: table.providerOrder ?? [],
               unavailableModels: unavailable,
               roles,
-              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. Use the models tool to ignore or unignore one. `roles` is the complete set a rule's `role` may take -- a role names a model CAPABILITY, never a condition value. Saving refuses only errors your write INTRODUCES, so pre-existing errors never block repairing them. Thinking: an entry written as `provider/model[level]` runs at that level when it answers; the chat's own level beats it, it beats the per-agent, per-model and global defaults, and the model clamps last.",
+              defaultRules,
+              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. Use the models tool to ignore or unignore one. `roles` is the complete set a rule's `role` may take -- a role names a model CAPABILITY, never a condition value. `defaultRules` are the built-in background jobs (Fold, chat titles, file summaries: cheap; search ranking: fast), read-only; a rule whose conditions name a job's surface or scope overrides it, and `overriddenBy` names the one that does. Saving refuses only errors your write INTRODUCES, so pre-existing errors never block repairing them. Thinking: an entry written as `provider/model[level]` runs at that level when it answers; the chat's own level beats it, it beats the per-agent, per-model and global defaults, and the model clamps last.",
             });
           }
           case "simulate": {

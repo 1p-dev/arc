@@ -4,7 +4,14 @@
  * (2026-09-25: "fold -cheap, titles cheap, summaries cheap").
  */
 import { describe, expect, it } from "vitest";
-import { AUTO_TITLE_ROUTING_SCOPE, BUILT_IN_NEEDS, builtInNeed, SUMMARISE_FILE_ROUTING_SCOPE } from "./needs.js";
+import {
+  AUTO_TITLE_ROUTING_SCOPE,
+  BUILT_IN_NEEDS,
+  builtInNeed,
+  describeDefaultRules,
+  SEARCH_RANKING_ROUTING_SCOPE,
+  SUMMARISE_FILE_ROUTING_SCOPE,
+} from "./needs.js";
 
 describe("the built-in needs", () => {
   it("give Fold, chat titles and summarise_file's summaries the cheap model", () => {
@@ -12,12 +19,48 @@ describe("the built-in needs", () => {
     expect(builtInNeed({ scope: AUTO_TITLE_ROUTING_SCOPE })).toBe("cheap");
     expect(builtInNeed({ scope: SUMMARISE_FILE_ROUTING_SCOPE })).toBe("cheap");
     expect(builtInNeed({ surface: " FOLD " })).toBe("cheap");
-    expect(BUILT_IN_NEEDS).toHaveLength(3);
+  });
+
+  it("give context_search's ranking the fast model", () => {
+    expect(SEARCH_RANKING_ROUTING_SCOPE).toBe("search-ranking");
+    expect(builtInNeed({ scope: SEARCH_RANKING_ROUTING_SCOPE })).toBe("fast");
+    expect(BUILT_IN_NEEDS).toHaveLength(4);
   });
 
   it("name nothing for any other run", () => {
     for (const ctx of [{}, { surface: "ui" }, { surface: "api", scope: "coding" }, { scope: "telephony" }]) {
       expect(builtInNeed(ctx)).toBeUndefined();
     }
+  });
+});
+
+describe("the default rules the routing page lists", () => {
+  it("are the table, each with its job, need and condition", () => {
+    expect(describeDefaultRules(undefined)).toEqual([
+      { id: "surface:fold", job: expect.any(String), need: "cheap", surface: "fold" },
+      { id: "scope:auto-title", job: expect.any(String), need: "cheap", scope: "auto-title" },
+      { id: "scope:summarise-file", job: expect.any(String), need: "cheap", scope: "summarise-file" },
+      { id: "scope:search-ranking", job: expect.any(String), need: "fast", scope: "search-ranking" },
+    ]);
+  });
+
+  it("name the operator rule that covers a job, and only one that names its surface or scope", () => {
+    const rules = [
+      { id: "agent-wide", when: [{ provider: "agent", value: "main" }], use: { models: ["a/b"] } },
+      { id: "off", enabled: false, when: [{ provider: "surface", value: "fold" }], use: { models: ["a/b"] } },
+      { id: "fold-pick", when: [{ provider: "surface", value: "fold" }], use: { models: ["a/b"] } },
+      {
+        id: "ranker",
+        when: [{ provider: "scope", op: "in" as const, value: ["auto-title", "search-ranking"] }],
+        use: { need: "cheap" as const },
+      },
+    ];
+    const byId = Object.fromEntries(describeDefaultRules(rules).map((rule) => [rule.id, rule.overriddenBy]));
+    expect(byId).toEqual({
+      "surface:fold": "fold-pick",
+      "scope:auto-title": "ranker",
+      "scope:summarise-file": undefined,
+      "scope:search-ranking": "ranker",
+    });
   });
 });

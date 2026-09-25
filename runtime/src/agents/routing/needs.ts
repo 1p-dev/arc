@@ -6,16 +6,21 @@
  * callers pass `need` on the routing context they build. These jobs reach the
  * router through paths that already carry a surface or a scope and no more, so
  * the router reads their need from this table: an OpenAI-compatible request
- * from Fold, a chat title, a summarise_file chunk summary. The operator ruled
- * each one (2026-09-25: "fold -cheap, titles cheap, summaries cheap").
+ * from Fold, a chat title, a summarise_file chunk summary, context_search's
+ * ranking. The operator ruled each one (2026-09-25: "fold -cheap, titles
+ * cheap, summaries cheap"; "picks the cheapest for fold, and the fastest for
+ * search_context").
  *
- * An operator rule that matches the job still wins: the need tier sits below
+ * These are the default rules the routing page lists (routing.get's
+ * `defaultRules`). An operator rule that matches the job wins, "which ofc gets
+ * overridden by any specific rules they have set": the need tier sits below
  * the rules. Every job here runs on a session of its own (a throwaway session
  * per Fold request, no session at all for a title, a hidden task session per
  * chunk), so no chat's pinned model reaches it.
  */
 
 import type { RankedModelNeed } from "../../catalog/curated-models.js";
+import type { RoutingPredicate, RoutingRule } from "../../config/types.model-routing.js";
 import type { RoutingContext } from "./providers.js";
 
 /** The run scope a chat title declares (the titler, and the Telegram DM topic label: the same job). */
@@ -23,6 +28,13 @@ export const AUTO_TITLE_ROUTING_SCOPE = "auto-title";
 
 /** The run scope summarise_file's chunk summaries declare, so their need and any operator rule can find them. */
 export const SUMMARISE_FILE_ROUTING_SCOPE = "summarise-file";
+
+/**
+ * The run scope context_search's ranker resolves its model under. It lives
+ * here so the table can name it without importing the ranker's lazy-loaded
+ * runtime module, which re-exports it.
+ */
+export const SEARCH_RANKING_ROUTING_SCOPE = "search-ranking";
 
 /** One job the table names: the surface or the scope it arrives with, and its need. */
 export type BuiltInNeed = {
@@ -37,6 +49,7 @@ export const BUILT_IN_NEEDS: readonly BuiltInNeed[] = [
   { surface: "fold", need: "cheap", job: "Fold's file summaries (the OpenAI-compatible endpoint, as passthrough)" },
   { scope: AUTO_TITLE_ROUTING_SCOPE, need: "cheap", job: "chat titles and the Telegram DM topic label" },
   { scope: SUMMARISE_FILE_ROUTING_SCOPE, need: "cheap", job: "summarise_file's chunk summaries" },
+  { scope: SEARCH_RANKING_ROUTING_SCOPE, need: "fast", job: "context_search's result ranking" },
 ];
 
 /** The need a run asks for when its caller named none: the table's, by surface or scope, else none. */
@@ -48,4 +61,47 @@ export function builtInNeed(ctx: Pick<RoutingContext, "surface" | "scope">): Ran
       (entry.surface !== undefined && entry.surface === surface) ||
       (entry.scope !== undefined && entry.scope === scope),
   )?.need;
+}
+
+/** One default rule as the routing page shows it: the table's entry, and the operator rule that covers it, if one does. */
+export type DefaultRule = {
+  /** `surface:<name>` or `scope:<name>`, stable across releases. */
+  id: string;
+  job: string;
+  need: RankedModelNeed;
+  surface?: string;
+  scope?: string;
+  /** The first enabled operator rule whose conditions name this job's surface or scope: it decides instead. */
+  overriddenBy?: string;
+};
+
+function predicateNames(predicate: RoutingPredicate, provider: string, name: string): boolean {
+  if (predicate.provider !== provider) {
+    return false;
+  }
+  return Array.isArray(predicate.value)
+    ? (predicate.op ?? "in") !== "matches" && predicate.value.some((value) => value.trim().toLowerCase() === name)
+    : (predicate.op ?? "eq") === "eq" && predicate.value.trim().toLowerCase() === name;
+}
+
+/**
+ * The default rules, each with the operator rule that covers it: an enabled
+ * rule with a condition that names the job's surface or scope. A rule that
+ * only happens to match the job (every run of one agent) is that agent's
+ * route, not a choice for the job, so it is not named.
+ */
+export function describeDefaultRules(rules: readonly RoutingRule[] | undefined): DefaultRule[] {
+  return BUILT_IN_NEEDS.map((entry) => {
+    const [provider, name] = entry.surface !== undefined ? ["surface", entry.surface] : ["scope", entry.scope ?? ""];
+    const covering = (rules ?? []).find(
+      (rule) => rule.enabled !== false && rule.when.some((predicate) => predicateNames(predicate, provider, name)),
+    );
+    return {
+      id: `${provider}:${name}`,
+      job: entry.job,
+      need: entry.need,
+      ...(entry.surface !== undefined ? { surface: entry.surface } : { scope: name }),
+      ...(covering ? { overriddenBy: covering.id } : {}),
+    };
+  });
 }

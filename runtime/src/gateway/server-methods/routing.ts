@@ -2,6 +2,7 @@ import { modelKey } from "../../agents/model-key.js";
 import { parseModelRef } from "../../agents/model-selection.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
+import { describeDefaultRules } from "../../agents/routing/needs.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
 import { primeRouterCatalog, resolveProviderFlagships, resolveRoute } from "../../agents/routing/router.js";
@@ -89,6 +90,10 @@ export const routingHandlers: GatewayRequestHandlers = {
         // `routing.providers` (the agent-facing `routing` tool exposes no such
         // action) still need to know what a role may be before writing one.
         roles: MODEL_ROLES,
+        // The built-in default rules (routing/needs.ts), each with the operator
+        // rule that covers it, so the routing page lists them without a copy
+        // of its own. Additive: an older client ignores it.
+        defaultRules: describeDefaultRules(table.rules),
       },
       undefined,
     );

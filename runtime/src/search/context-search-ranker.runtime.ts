@@ -17,6 +17,7 @@ import {
 } from "../agents/model-selection.js";
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
+import { SEARCH_RANKING_ROUTING_SCOPE } from "../agents/routing/needs.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { completeSimpleText } from "../agents/simple-completion.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
@@ -278,10 +279,10 @@ function memorySpaceRoots(): readonly string[] {
 /**
  * The Model Router scope the ranker's model is resolved under. An operator's
  * Advanced Routing rule for it ("Search ranking" in the rule editor) picks the
- * ranker's model; declared here the way the auto-titler declares
- * `auto-title`.
+ * ranker's model. It is declared in routing/needs.ts, whose default rules give
+ * it the fast need, and re-exported here for the ranker's callers.
  */
-export const SEARCH_RANKING_ROUTING_SCOPE = "search-ranking";
+export { SEARCH_RANKING_ROUTING_SCOPE };
 
 type RouteRef = { provider: string; model: string };
 

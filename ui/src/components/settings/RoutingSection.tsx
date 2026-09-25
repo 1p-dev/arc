@@ -41,6 +41,7 @@ import {
   RoutingSetError,
   useRoutingApi,
   withDefaultChain,
+  type DefaultRoutingRule,
   type ResolvedRoute,
   type RouteDroppedModel,
   type RoutingPredicate,
@@ -131,6 +132,74 @@ function clone<T>(value: T): T {
 }
 
 let ruleSeq = 0;
+/**
+ * The built-in default rules (runtime routing/needs.ts, served by routing.get):
+ * background jobs that run on a model picked for what they need. Read-only.
+ * An operator rule that names the job's surface or scope wins, and Override
+ * starts one, prefilled with the job's condition and its need.
+ */
+export function DefaultRulesList({
+  defaultRules,
+  saving,
+  onOverride,
+}: {
+  defaultRules: readonly DefaultRoutingRule[];
+  saving: boolean;
+  onOverride: (rule: DefaultRoutingRule) => void;
+}) {
+  if (defaultRules.length === 0) return null;
+  return (
+    <div className="pt-4 space-y-2" data-testid="default-rules">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">Default rules</h2>
+        <p className="text-xs text-muted-foreground">
+          Background jobs run on a model picked for what they need, on the account the chat uses. Your own
+          rule for the same job always wins.
+        </p>
+      </div>
+      <div className="space-y-1.5">
+        {defaultRules.map((rule) => {
+          const condition =
+            rule.surface !== undefined
+              ? `Surface is ${predicateValueLabel("surface", rule.surface)}`
+              : `Scope is ${predicateValueLabel("scope", rule.scope ?? "")}`;
+          return (
+            <div
+              key={rule.id}
+              data-testid={`default-rule-${rule.id}`}
+              className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-dashed border-border bg-muted/20"
+            >
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-foreground truncate">{condition}</span>
+                  <span className="shrink-0 inline-flex px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-medium">
+                    {rule.need === "fast" ? "Fast" : "Cheap"}
+                  </span>
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  {rule.job}
+                  {" · "}
+                  {rule.overriddenBy
+                    ? `Overridden by your rule "${rule.overriddenBy}"`
+                    : "Your own rule for this job wins"}
+                </div>
+              </div>
+              <button
+                onClick={() => onOverride(rule)}
+                disabled={saving}
+                className="shrink-0 px-2.5 py-1 rounded-full border border-border text-xs font-medium text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                title="Start a rule of your own for this job"
+              >
+                Override
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function newRuleId(existing: RoutingRule[]): string {
   const taken = new Set(existing.map((r) => r.id));
   let id: string;
@@ -890,6 +959,8 @@ export function RoutingSection() {
   // routing_unavailable flags: models the compiler skips wherever a chain
   // names them. Drives the per-row "Ignored" pills.
   const [unavailable, setUnavailable] = useState<RoutingUnavailableModel[]>([]);
+  // The built-in default rules (runtime routing/needs.ts), from routing.get.
+  const [defaultRules, setDefaultRules] = useState<DefaultRoutingRule[]>([]);
   const [editingRuleIdx, setEditingRuleIdx] = useState<number | null>(null);
   const [confirmDeleteIdx, setConfirmDeleteIdx] = useState<number | null>(null);
   // A brand-new rule being composed in the modal. It is NOT in `draft` until
@@ -917,14 +988,13 @@ export function RoutingSection() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ table, unavailable: flags, diagnostics: findings }, info] = await Promise.all([
-        routing.getRouting(),
-        routing.providers(),
-      ]);
+      const [{ table, unavailable: flags, diagnostics: findings, defaultRules: defaults }, info] =
+        await Promise.all([routing.getRouting(), routing.providers()]);
       setServerTable(table);
       setDraft(clone(table));
       setUnavailable(flags);
       setDiagnostics(findings);
+      setDefaultRules(defaults);
       setProvidersInfo(info.providers);
       setRoles(info.roles);
     } catch (err) {
@@ -1004,9 +1074,10 @@ export function RoutingSection() {
       if (guard.dirty || guard.saving || guard.modalOpen) return;
       routing
         .getRouting()
-        .then(({ table, unavailable: flags, diagnostics: findings }) => {
+        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults }) => {
           setUnavailable(flags);
           setDiagnostics(findings);
+          setDefaultRules(defaults);
           setServerTable((prev) =>
             JSON.stringify(prev) === JSON.stringify(table) ? prev : table,
           );
@@ -1413,6 +1484,22 @@ export function RoutingSection() {
               <Plus className="w-3.5 h-3.5" />
               Add rule
             </button>
+
+            <DefaultRulesList
+              defaultRules={defaultRules}
+              saving={saving}
+              onOverride={(rule) =>
+                setNewRule({
+                  id: newRuleId(rules),
+                  when: [
+                    rule.surface !== undefined
+                      ? { provider: "surface", value: rule.surface }
+                      : { provider: "scope", value: rule.scope ?? "" },
+                  ],
+                  use: { need: rule.need },
+                })
+              }
+            />
           </div>
 
           {SHOW_NAMED_LISTS && Object.keys(draft.lists ?? {}).filter(
