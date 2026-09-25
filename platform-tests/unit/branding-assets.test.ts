@@ -109,7 +109,9 @@ describe("branding/manifest", () => {
     const icons = m.icons as Array<{ type: string }>;
     expect(icons).toHaveLength(1);
     expect(icons[0].type).toBe("image/svg+xml");
-    expect(m.theme_color).toBe("#0099ff");
+    // The header's default navy (#873), for the launch screen as well.
+    expect(m.theme_color).toBe("#232351");
+    expect(m.background_color).toBe("#232351");
   });
 });
 
@@ -173,7 +175,9 @@ describe("branding/materialise", () => {
     const src = brandSourceFromSettings({
       siteName: "Meadow",
       siteDescription: "desc",
-      accentColor: "#202451",
+      accentColor: "#5354d8",
+      // The manifest's colours follow the topbar colour, not the accent (#873).
+      topbarColor: "#202451",
       siteLogoDataUrl: PNG_DATA_URL,
       updatedAt: 7,
     });

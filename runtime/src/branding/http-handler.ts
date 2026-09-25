@@ -25,6 +25,8 @@ export interface BrandMeta {
   siteName: string;
   siteDescription: string;
   accentColor?: string;
+  /** The header's colour, which the manifest's theme and background colours follow. */
+  topbarColor?: string;
   /** Cache-busting version (brand updatedAt). */
   version: number;
   /** Whether a custom logo has been materialised. */
@@ -106,7 +108,7 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
             buildWebManifest({
               siteName: meta.siteName,
               siteDescription: meta.siteDescription,
-              themeColor: meta.accentColor,
+              themeColor: meta.topbarColor,
               version: meta.version,
               hasIconAssets: meta.hasIconAssets,
             }),

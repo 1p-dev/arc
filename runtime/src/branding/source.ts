@@ -12,6 +12,8 @@ export interface BrandSource {
   siteName: string;
   siteDescription: string;
   accentColor?: string;
+  /** The header's background colour; the manifest's theme and background colours follow it. */
+  topbarColor?: string;
   /** Decoded proportional display-logo bytes, or null when unset. */
   logo: Buffer | null;
   /** Decoded square site-icon source, or null when the generated initial is used. */
@@ -28,6 +30,7 @@ export interface BrandSettingsLike {
   siteName: string;
   siteDescription: string;
   accentColor?: string;
+  topbarColor?: string;
   siteLogoDataUrl?: string;
   siteIconDataUrl?: string;
   topbarLogoDataUrl?: string;
@@ -55,6 +58,7 @@ export function brandSourceFromSettings(s: BrandSettingsLike): BrandSource {
     siteName: s.siteName,
     siteDescription: s.siteDescription,
     accentColor: s.accentColor,
+    topbarColor: s.topbarColor,
     logo: decodeDataUrl(s.siteLogoDataUrl),
     icon: decodeDataUrl(s.siteIconDataUrl),
     topbarLogo: decodeDataUrl(s.topbarLogoDataUrl),
