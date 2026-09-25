@@ -21,7 +21,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // catalogue marks a single web-search model for each). A pick writes
 // `tools.web.search.provider`; Automatic clears it, and the tool then takes the
 // first search provider with a key. A search service that runs no model of its
-// own (Brave, Tavily and the like) is never a row; when it is the one in use,
+// own (Brave, Kimi, Tavily and the like) is never a row; when it is the one in use,
 // the page says so.
 
 const WEB_SEARCH_ASSIST_DEF = defineAssist({
@@ -35,7 +35,7 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin → Agent Models → Web Search: pick the model the web_search tool searches with, one per search " +
-    "provider that runs a model (Gemini with Google Search, Grok, Kimi), or Automatic (the first search provider " +
+    "provider that runs a model (Gemini with Google Search, Grok), or Automatic (the first search provider " +
     "with a key). A provider with no search key, or not connected, is greyed out with the reason.",
   skills: ["ui-models"],
   panel: {

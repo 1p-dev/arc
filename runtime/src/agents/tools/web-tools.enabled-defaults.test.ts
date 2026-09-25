@@ -50,7 +50,7 @@ function createBraveSearchTool(braveConfig?: { mode?: "web" | "llm-context" }) {
   });
 }
 
-function createKimiSearchTool(kimiConfig?: { apiKey?: string; baseUrl?: string; model?: string }) {
+function createKimiSearchTool(kimiConfig?: { apiKey?: string; baseUrl?: string; mode?: string }) {
   return createWebSearchTool({
     config: {
       tools: {
@@ -137,10 +137,7 @@ function createProviderSuccessPayload(provider: "brave" | "perplexity" | "grok" 
       ],
     };
   }
-  return {
-    choices: [{ finish_reason: "stop", message: { role: "assistant", content: "ok" } }],
-    search_results: [],
-  };
+  return { search_results: [] };
 }
 
 afterEach(() => {
@@ -756,74 +753,56 @@ describe("web_search kimi provider", () => {
     expect(result?.details).toMatchObject({ error: "missing_kimi_api_key" });
   });
 
-  it("runs the Kimi web_search tool flow and echoes tool results", async () => {
-    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
-      const idx = mockFetch.mock.calls.length;
-      if (idx === 1) {
-        return new Response(
+  it("makes one search call to the Pro endpoint and returns its results with citations", async () => {
+    // Pro's documented response example (https://platform.kimi.ai/docs/api/tools-search-pro, read 2026-09-25).
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Promise.resolve(
+        new Response(
           JSON.stringify({
-            choices: [
+            search_results: [
               {
-                finish_reason: "tool_calls",
-                message: {
-                  role: "assistant",
-                  content: "",
-                  reasoning_content: "searching",
-                  tool_calls: [
-                    {
-                      id: "call_1",
-                      type: "function",
-                      function: {
-                        name: "$web_search",
-                        arguments: JSON.stringify({ q: "openclaw" }),
-                      },
-                    },
-                  ],
-                },
+                authority: "S",
+                date: "2026-06-01",
+                icon: "https://platform.kimi.ai/favicon.ico",
+                mime: "text/html",
+                site_name: "Kimi API Open Platform",
+                snippet: "Documentation entry of the Kimi API open platform.",
+                title: "API Overview - Kimi API Open Platform",
+                url: "https://platform.kimi.ai/docs/api/overview",
+                chunks: [{ text: "The Kimi API provides chat completions, files, and batch endpoints.", score: 1.23 }],
               },
             ],
-            search_results: [{ title: "OpenClaw", url: "https://openclaw.ai/docs", content: "docs" }],
           }),
           { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          choices: [{ finish_reason: "stop", message: { role: "assistant", content: "final answer" } }],
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      );
-    });
+        ),
+      ),
+    );
     global.fetch = withFetchPreconnect(mockFetch);
 
     const tool = createKimiSearchTool({
       apiKey: "kimi-config-key", // pragma: allowlist secret
       baseUrl: "https://api.moonshot.ai/v1",
-      model: "moonshot-v1-128k",
     });
-    const result = await tool?.execute?.("call-1", { query: "latest openclaw release" });
+    const result = await tool?.execute?.("call-1", { query: "latest kimi api docs" });
 
-    expect(mockFetch).toHaveBeenCalledTimes(2);
-    const secondRequest = mockFetch.mock.calls[1]?.[1];
-    const secondBody = JSON.parse(typeof secondRequest?.body === "string" ? secondRequest.body : "{}") as {
-      messages?: Array<Record<string, unknown>>;
-    };
-    const toolMessage = secondBody.messages?.find((message) => message.role === "tool") as
-      | { content?: string; tool_call_id?: string }
-      | undefined;
-    expect(toolMessage?.tool_call_id).toBe("call_1");
-    expect(JSON.parse(toolMessage?.content ?? "{}")).toMatchObject({
-      search_results: [{ url: "https://openclaw.ai/docs" }],
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0]?.[0]).toBe("https://api.moonshot.ai/v1/tools/search_pro");
+    const request = mockFetch.mock.calls[0]?.[1];
+    expect(JSON.parse(typeof request?.body === "string" ? request.body : "{}")).toMatchObject({
+      text_query: "latest kimi api docs",
     });
 
     const details = result?.details as {
       citations?: string[];
-      content?: string;
+      mode?: string;
       provider?: string;
+      results?: Array<{ url?: string; snippets?: string[] }>;
     };
     expect(details.provider).toBe("kimi");
-    expect(details.citations).toEqual(["https://openclaw.ai/docs"]);
-    expect(details.content).toContain("final answer");
+    expect(details.mode).toBe("pro");
+    expect(details.citations).toEqual(["https://platform.kimi.ai/docs/api/overview"]);
+    expect(details.results?.[0]?.url).toBe("https://platform.kimi.ai/docs/api/overview");
+    expect(details.results?.[0]?.snippets?.[0]).toContain("The Kimi API provides chat completions");
   });
 });
 

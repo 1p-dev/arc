@@ -40,16 +40,20 @@
   "uiHints": {
     "webSearch.apiKey": {
       "label": "Kimi API search key",
-      "help": "Pay-as-you-go Kimi API key (fallback: MOONSHOT_API_KEY env var). Kimi Code keys are not compatible.",
+      "help": "Kimi Open Platform API key, pay as you go (fallback: MOONSHOT_API_KEY env var). Kimi Code keys are not compatible.",
       "sensitive": true
     },
     "webSearch.baseUrl": {
       "label": "Kimi Search Base URL",
-      "help": "Kimi base URL override."
+      "help": "Kimi API base URL, ending in /v1 (default https://api.moonshot.ai/v1; https://api.moonshot.cn/v1 for a China platform key)."
+    },
+    "webSearch.mode": {
+      "label": "Kimi Search Mode",
+      "help": "pro (default): results with the page passages most relevant to the query. basic: results with a snippet each, at a lower price per call (https://platform.kimi.ai/docs/pricing/websearch)."
     },
     "webSearch.model": {
-      "label": "Kimi Search Model",
-      "help": "Kimi model override."
+      "label": "Kimi Search Model (Deprecated, Ignored)",
+      "help": "Deprecated and ignored: Kimi's search API runs no model. Kept so older configs still load."
     }
   },
   "configSchema": {
@@ -65,6 +69,10 @@
           },
           "baseUrl": {
             "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["pro", "basic"]
           },
           "model": {
             "type": "string"

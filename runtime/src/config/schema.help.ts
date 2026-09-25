@@ -667,6 +667,10 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.web.search.maxResults": "Number of results to return (1-10).",
   "tools.web.search.timeoutSeconds": "Timeout in seconds for web_search requests.",
   "tools.web.search.cacheTtlMinutes": "Cache TTL in minutes for web_search results.",
+  "tools.web.search.kimi.mode":
+    'Kimi search API tier: "pro" (default) returns each result with the page passages most relevant to the query; "basic" returns a snippet per result and costs less per call (https://platform.kimi.ai/docs/pricing/websearch).',
+  "tools.web.search.kimi.model":
+    "Deprecated compatibility key. It is accepted when loading older configs but ignored: Kimi's search API runs no model.",
   "tools.web.fetch.enabled": "Enable the web_fetch tool (lightweight HTTP fetch).",
   "tools.web.fetch.maxChars": "Max characters returned by web_fetch (truncated).",
   "tools.web.fetch.maxCharsCap": "Hard cap for web_fetch maxChars (applies to config and tool calls).",

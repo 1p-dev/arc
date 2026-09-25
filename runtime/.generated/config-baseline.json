@@ -52553,7 +52553,7 @@
         "security"
       ],
       "label": "Kimi API search key",
-      "help": "Pay-as-you-go Kimi API key (fallback: MOONSHOT_API_KEY env var). Kimi Code keys are not compatible.",
+      "help": "Kimi Open Platform API key, pay as you go (fallback: MOONSHOT_API_KEY env var). Kimi Code keys are not compatible.",
       "hasChildren": false
     },
     {
@@ -52567,7 +52567,25 @@
         "advanced"
       ],
       "label": "Kimi Search Base URL",
-      "help": "Kimi base URL override.",
+      "help": "Kimi API base URL, ending in /v1 (default https://api.moonshot.ai/v1; https://api.moonshot.cn/v1 for a China platform key).",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.moonshot.config.webSearch.mode",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "pro",
+        "basic"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Kimi Search Mode",
+      "help": "pro (default): results with the page passages most relevant to the query. basic: results with a snippet each, at a lower price per call (https://platform.kimi.ai/docs/pricing/websearch).",
       "hasChildren": false
     },
     {
@@ -52580,8 +52598,8 @@
       "tags": [
         "models"
       ],
-      "label": "Kimi Search Model",
-      "help": "Kimi model override.",
+      "label": "Kimi Search Model (Deprecated, Ignored)",
+      "help": "Deprecated and ignored: Kimi's search API runs no model. Kept so older configs still load.",
       "hasChildren": false
     },
     {
@@ -66213,13 +66231,36 @@
       "hasChildren": false
     },
     {
+      "path": "tools.web.search.kimi.mode",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "pro",
+        "basic"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "tools"
+      ],
+      "label": "Kimi Search Mode",
+      "help": "Kimi search API tier: \"pro\" (default) returns each result with the page passages most relevant to the query; \"basic\" returns a snippet per result and costs less per call (https://platform.kimi.ai/docs/pricing/websearch).",
+      "hasChildren": false
+    },
+    {
       "path": "tools.web.search.kimi.model",
       "kind": "core",
       "type": "string",
       "required": false,
-      "deprecated": false,
+      "deprecated": true,
       "sensitive": false,
-      "tags": [],
+      "tags": [
+        "models",
+        "tools"
+      ],
+      "label": "Kimi Search Model (Deprecated, Ignored)",
+      "help": "Deprecated compatibility key. It is accepted when loading older configs but ignored: Kimi's search API runs no model.",
       "hasChildren": false
     },
     {

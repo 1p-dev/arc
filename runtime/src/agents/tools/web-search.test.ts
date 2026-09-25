@@ -26,7 +26,7 @@ const webSearchDefault = (provider: string) =>
     `a ${provider} row that is the web-search default`,
     (row) => row.provider === provider && (row.defaultFor ?? []).includes("web-search"),
   );
-const { resolveKimiApiKey, resolveKimiModel, resolveKimiBaseUrl, extractKimiCitations } = moonshotTesting;
+const { resolveKimiApiKey, resolveKimiMode, resolveKimiBaseUrl, extractKimiCitations } = moonshotTesting;
 
 const moonshotApiKeyEnv = ["MOONSHOT_API", "KEY"].join("_");
 const openRouterApiKeyEnv = ["OPENROUTER_API", "KEY"].join("_");
@@ -259,15 +259,10 @@ describe("web_search kimi config resolution", () => {
     });
   });
 
-  it("uses config model when provided, a superseded one as its successor", () => {
-    const current = realCatalogue.recommended("moonshot");
-    expect(resolveKimiModel({ model: current.id })).toBe(current.id);
-    const superseded = realCatalogue.superseded("moonshot");
-    expect(resolveKimiModel({ model: superseded.id })).toBe(superseded.successor.id);
-  });
-
-  it("falls back to the catalogue's Moonshot row for web search", () => {
-    expect(resolveKimiModel({})).toBe(webSearchDefault("moonshot").id);
+  it("searches with Pro unless the config asks for Basic", () => {
+    expect(resolveKimiMode({})).toBe("pro");
+    expect(resolveKimiMode({ mode: "basic" })).toBe("basic");
+    expect(resolveKimiMode({ mode: "pro" })).toBe("pro");
   });
 
   it("uses config baseUrl when provided", () => {

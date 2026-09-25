@@ -135,8 +135,9 @@ const INPUT_KINDS = ["text", "image", "document"] as const;
  * per purpose.
  * - `image-description`: describing an image; the row takes image input.
  * - `web-search`: the provider's own web search tool (Gemini grounding with
- *   Google Search, xAI's web_search tool, Kimi's $web_search); the row is one
- *   the provider documents for that tool, and it dispatches (has `api`).
+ *   Google Search, xAI's web_search tool); the row is one the provider
+ *   documents for that tool, and it dispatches (has `api`). A search API that
+ *   returns results with no model call (Kimi's, Brave's) has no such row.
  * - `audio-description` and `video-description`: media understanding's audio
  *   and video jobs where the provider runs them on a chat model (Google sends
  *   audio and video to Gemini); the row is one the provider documents for that

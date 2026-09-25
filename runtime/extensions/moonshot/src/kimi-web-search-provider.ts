@@ -1,5 +1,27 @@
+/**
+ * Kimi web search: the Kimi Open Platform's standalone search APIs, which
+ * return results with no model call.
+ *
+ * - Pro (`POST /v1/tools/search_pro`, the default): each result carries the
+ *   page passages most relevant to the query, ranked (`chunks`). Moonshot
+ *   recommends it for web-grounded Q&A, RAG and agents.
+ * - Basic (`POST /v1/tools/search`): title, URL, site, date and a snippet.
+ *   `tools.web.search.kimi.mode: "basic"` picks it.
+ *
+ * Price per call, charged only for HTTP 200 with at least one result: Basic
+ * $0.002 and Pro $0.003 on api.moonshot.ai; Basic CNY 0.01 and Pro CNY 0.015 on
+ * api.moonshot.cn (https://platform.kimi.ai/docs/pricing/websearch and
+ * https://platform.moonshot.cn/docs/pricing/websearch, read 2026-09-25). They
+ * replace the `$web_search` chat tool ($0.005 a call plus the chat tokens),
+ * which Moonshot retires on 2026-10-20
+ * (https://platform.kimi.ai/docs/guide/use-web-search).
+ *
+ * A key works only on the platform that issued it: a platform.kimi.ai key on
+ * api.moonshot.ai, a China platform key on api.moonshot.cn; any other pairing
+ * is a 401 (https://platform.kimi.ai/docs/api/errors). A Kimi Code
+ * subscription key is not a platform key.
+ */
 import { Type } from "@sinclair/typebox";
-import { curatedDefaultFor, curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
 import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
@@ -11,11 +33,13 @@ import {
   readConfiguredSecretString,
   readNumberParam,
   readProviderEnvValue,
+  readResponseText,
   readStringParam,
   resolveProviderWebSearchPluginConfig,
   resolveSearchCacheTtlMs,
   resolveSearchCount,
   resolveSearchTimeoutSeconds,
+  resolveSiteName,
   setScopedCredentialValue,
   setProviderWebSearchPluginConfigValue,
   type SearchConfigRecord,
@@ -27,43 +51,46 @@ import {
 } from "easy/plugin-sdk/provider-web-search";
 
 const DEFAULT_KIMI_BASE_URL = "https://api.moonshot.ai/v1";
-const KIMI_WEB_SEARCH_TOOL = {
-  type: "builtin_function",
-  function: { name: "$web_search" },
-} as const;
+/** Moonshot's ceiling for `timeout_seconds`. */
+const KIMI_MAX_TIMEOUT_SECONDS = 60;
+const KIMI_KEY_PAGES =
+  "https://platform.kimi.ai/console/api-keys (or https://platform.kimi.com/console/api-keys for the China platform)";
+
+type KimiSearchMode = "pro" | "basic";
+
+const KIMI_SEARCH_PATHS: Record<KimiSearchMode, string> = {
+  pro: "/tools/search_pro",
+  basic: "/tools/search",
+};
 
 type KimiConfig = {
   apiKey?: string;
   baseUrl?: string;
-  model?: string;
+  mode?: string;
+  // `model` is deprecated and ignored: the search APIs run no model.
 };
 
-type KimiToolCall = {
-  id?: string;
-  type?: string;
-  function?: {
-    name?: string;
-    arguments?: string;
-  };
-};
-
-type KimiMessage = {
-  role?: string;
-  content?: string;
-  reasoning_content?: string;
-  tool_calls?: KimiToolCall[];
+type KimiSearchResult = {
+  title?: string;
+  url?: string;
+  site_name?: string;
+  date?: string;
+  snippet?: string;
+  /** Pro only: the passages most relevant to the query. */
+  chunks?: Array<{ text?: string; score?: number }>;
 };
 
 type KimiSearchResponse = {
-  choices?: Array<{
-    finish_reason?: string;
-    message?: KimiMessage;
-  }>;
-  search_results?: Array<{
-    title?: string;
-    url?: string;
-    content?: string;
-  }>;
+  search_results?: KimiSearchResult[];
+};
+
+type KimiResultEntry = {
+  title: string;
+  url: string;
+  description: string;
+  published?: string;
+  siteName?: string;
+  snippets: string[];
 };
 
 function resolveKimiConfig(searchConfig?: SearchConfigRecord): KimiConfig {
@@ -78,20 +105,10 @@ function resolveKimiApiKey(kimi?: KimiConfig): string | undefined {
   );
 }
 
-/**
- * The model a search runs on: the configured one (as the catalogue's current
- * id), else the catalogue's Moonshot row for web search, read when asked.
- */
-function resolveKimiModel(kimi?: KimiConfig): string {
-  const model = typeof kimi?.model === "string" ? kimi.model.trim() : "";
-  if (model) {
-    return curatedDispatchModelId("moonshot", model);
-  }
-  const catalogueDefault = curatedDefaultFor("moonshot", "web-search");
-  if (!catalogueDefault) {
-    throw new Error("The model catalogue has no Moonshot model for web search; set tools.web.search.kimi.model");
-  }
-  return catalogueDefault;
+/** Pro unless the config asks for Basic. */
+function resolveKimiMode(kimi?: KimiConfig): KimiSearchMode {
+  const mode = typeof kimi?.mode === "string" ? kimi.mode.trim().toLowerCase() : "";
+  return mode === "basic" ? "basic" : "pro";
 }
 
 function resolveKimiBaseUrl(kimi?: KimiConfig): string {
@@ -99,137 +116,100 @@ function resolveKimiBaseUrl(kimi?: KimiConfig): string {
   return baseUrl || DEFAULT_KIMI_BASE_URL;
 }
 
-function extractKimiMessageText(message: KimiMessage | undefined): string | undefined {
-  const content = message?.content?.trim();
-  if (content) {
-    return content;
-  }
-  const reasoning = message?.reasoning_content?.trim();
-  return reasoning || undefined;
+function resolveKimiEndpoint(baseUrl: string, mode: KimiSearchMode): string {
+  return `${baseUrl.replace(/\/+$/, "")}${KIMI_SEARCH_PATHS[mode]}`;
 }
 
-function extractKimiCitations(data: KimiSearchResponse): string[] {
-  const citations = (data.search_results ?? [])
-    .map((entry) => entry.url?.trim())
-    .filter((url): url is string => Boolean(url));
-
-  for (const toolCall of data.choices?.[0]?.message?.tool_calls ?? []) {
-    const rawArguments = toolCall.function?.arguments;
-    if (!rawArguments) {
-      continue;
-    }
-    try {
-      const parsed = JSON.parse(rawArguments) as {
-        search_results?: Array<{ url?: string }>;
-        url?: string;
-      };
-      if (typeof parsed.url === "string" && parsed.url.trim()) {
-        citations.push(parsed.url.trim());
-      }
-      for (const result of parsed.search_results ?? []) {
-        if (typeof result.url === "string" && result.url.trim()) {
-          citations.push(result.url.trim());
-        }
-      }
-    } catch {
-      // ignore malformed tool arguments
-    }
-  }
-
-  return [...new Set(citations)];
+function buildKimiSearchBody(params: { query: string; count: number; timeoutSeconds: number }) {
+  return {
+    text_query: params.query,
+    limit: params.count,
+    timeout_seconds: Math.max(1, Math.min(KIMI_MAX_TIMEOUT_SECONDS, Math.floor(params.timeoutSeconds))),
+  };
 }
 
-function buildKimiToolResultContent(data: KimiSearchResponse): string {
-  return JSON.stringify({
-    search_results: (data.search_results ?? []).map((entry) => ({
-      title: entry.title ?? "",
-      url: entry.url ?? "",
-      content: entry.content ?? "",
-    })),
+function trimmed(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Each result as the tool returns it, before its text is wrapped; Pro's passages best first. */
+function mapKimiResults(data: KimiSearchResponse): KimiResultEntry[] {
+  const results = Array.isArray(data.search_results) ? data.search_results : [];
+  return results.map((entry) => {
+    const url = trimmed(entry.url);
+    const chunks = Array.isArray(entry.chunks) ? entry.chunks : [];
+    const snippets = chunks
+      .map((chunk, index) => ({
+        text: trimmed(chunk?.text),
+        score: typeof chunk?.score === "number" ? chunk.score : 0,
+        index,
+      }))
+      .filter((chunk) => chunk.text)
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .map((chunk) => chunk.text);
+    return {
+      title: trimmed(entry.title),
+      url,
+      description: trimmed(entry.snippet),
+      published: trimmed(entry.date) || undefined,
+      siteName: trimmed(entry.site_name) || resolveSiteName(url) || undefined,
+      snippets,
+    };
   });
+}
+
+/** The results' URLs, once each: every result is its own citation. */
+function extractKimiCitations(data: KimiSearchResponse): string[] {
+  const urls = (Array.isArray(data.search_results) ? data.search_results : [])
+    .map((entry) => trimmed(entry.url))
+    .filter(Boolean);
+  return [...new Set(urls)];
+}
+
+async function describeKimiSearchError(res: Response): Promise<string> {
+  const detail = (await readResponseText(res, { maxBytes: 64_000 })).text.trim();
+  const parts = [`Kimi search API error (${res.status}): ${detail || res.statusText || "no detail"}.`];
+  if (res.status === 401) {
+    parts.push(
+      `The key must be a Kimi Open Platform API key from the platform the base URL belongs to (api.moonshot.ai takes a platform.kimi.ai key, api.moonshot.cn a China platform key); a Kimi Code key does not work. Keys: ${KIMI_KEY_PAGES}.`,
+    );
+  }
+  const trackId = res.headers.get("x-msh-track-id")?.trim();
+  if (trackId) {
+    parts.push(`Moonshot track id: ${trackId}.`);
+  }
+  return parts.join(" ");
 }
 
 async function runKimiSearch(params: {
   query: string;
+  count: number;
   apiKey: string;
   baseUrl: string;
-  model: string;
+  mode: KimiSearchMode;
   timeoutSeconds: number;
-}): Promise<{ content: string; citations: string[] }> {
-  const endpoint = `${params.baseUrl.trim().replace(/\/$/, "")}/chat/completions`;
-  const messages: Array<Record<string, unknown>> = [{ role: "user", content: params.query }];
-  const collectedCitations = new Set<string>();
-
-  for (let round = 0; round < 3; round += 1) {
-    const next = await withTrustedWebSearchEndpoint(
-      {
-        url: endpoint,
-        timeoutSeconds: params.timeoutSeconds,
-        init: {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${params.apiKey}`,
-          },
-          body: JSON.stringify({
-            model: params.model,
-            messages,
-            tools: [KIMI_WEB_SEARCH_TOOL],
-          }),
+}): Promise<KimiSearchResponse> {
+  return withTrustedWebSearchEndpoint(
+    {
+      url: resolveKimiEndpoint(params.baseUrl, params.mode),
+      timeoutSeconds: params.timeoutSeconds,
+      init: {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${params.apiKey}`,
         },
+        body: JSON.stringify(buildKimiSearchBody(params)),
       },
-      async (res): Promise<{ done: true; content: string; citations: string[] } | { done: false }> => {
-        if (!res.ok) {
-          const detail = await res.text();
-          throw new Error(`Kimi API error (${res.status}): ${detail || res.statusText}`);
-        }
-
-        const data = (await res.json()) as KimiSearchResponse;
-        for (const citation of extractKimiCitations(data)) {
-          collectedCitations.add(citation);
-        }
-        const choice = data.choices?.[0];
-        const message = choice?.message;
-        const text = extractKimiMessageText(message);
-        const toolCalls = message?.tool_calls ?? [];
-
-        if (choice?.finish_reason !== "tool_calls" || toolCalls.length === 0) {
-          return { done: true, content: text ?? "No response", citations: [...collectedCitations] };
-        }
-
-        messages.push({
-          role: "assistant",
-          content: message?.content ?? "",
-          ...(message?.reasoning_content ? { reasoning_content: message.reasoning_content } : {}),
-          tool_calls: toolCalls,
-        });
-
-        const toolContent = buildKimiToolResultContent(data);
-        let pushed = false;
-        for (const toolCall of toolCalls) {
-          const toolCallId = toolCall.id?.trim();
-          if (!toolCallId) {
-            continue;
-          }
-          pushed = true;
-          messages.push({ role: "tool", tool_call_id: toolCallId, content: toolContent });
-        }
-        if (!pushed) {
-          return { done: true, content: text ?? "No response", citations: [...collectedCitations] };
-        }
-        return { done: false };
-      },
-    );
-
-    if (next.done) {
-      return { content: next.content, citations: next.citations };
-    }
-  }
-
-  return {
-    content: "Search completed but no final answer was produced.",
-    citations: [...collectedCitations],
-  };
+    },
+    async (res) => {
+      if (!res.ok) {
+        throw new Error(await describeKimiSearchError(res));
+      }
+      return (await res.json()) as KimiSearchResponse;
+    },
+  );
 }
 
 function createKimiSchema() {
@@ -253,7 +233,7 @@ function createKimiSchema() {
 function createKimiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   return {
     description:
-      "Search the web using Kimi API. Returns AI-synthesized answers with citations from native $web_search.",
+      "Search the web using the Kimi search API. Returns titles, URLs, sites, dates and snippets, and in Pro mode (the default) the page passages most relevant to the query.",
     parameters: createKimiSchema(),
     execute: async (args) => {
       const params = args as Record<string, unknown>;
@@ -267,40 +247,39 @@ function createKimiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchP
       if (!apiKey) {
         return {
           error: "missing_kimi_api_key",
-          message:
-            "web_search (kimi) needs a pay-as-you-go Kimi API key. Set MOONSHOT_API_KEY in the Gateway environment, or configure tools.web.search.kimi.apiKey. Kimi Code subscription keys are not compatible.",
+          message: `web_search (kimi) needs a Kimi Open Platform API key (pay as you go), from ${KIMI_KEY_PAGES}. Set MOONSHOT_API_KEY in the Gateway environment, or configure tools.web.search.kimi.apiKey. A Kimi Code subscription key does not work, and a Kimi API connection for chat does not lend its key to search.`,
           docs: "https://docs.openclaw.ai/tools/web",
         };
       }
 
       const query = readStringParam(params, "query", { required: true });
-      const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
-      const model = resolveKimiModel(kimiConfig);
+      const count = resolveSearchCount(
+        readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined,
+        DEFAULT_SEARCH_COUNT,
+      );
+      const mode = resolveKimiMode(kimiConfig);
       const baseUrl = resolveKimiBaseUrl(kimiConfig);
-      const cacheKey = buildSearchCacheKey([
-        "kimi",
-        query,
-        resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
-        baseUrl,
-        model,
-      ]);
+      const cacheKey = buildSearchCacheKey(["kimi", mode, query, count, baseUrl]);
       const cached = readCachedSearchPayload(cacheKey);
       if (cached) {
         return cached;
       }
 
       const start = Date.now();
-      const result = await runKimiSearch({
+      const data = await runKimiSearch({
         query,
+        count,
         apiKey,
         baseUrl,
-        model,
+        mode,
         timeoutSeconds: resolveSearchTimeoutSeconds(searchConfig),
       });
+      const results = mapKimiResults(data);
       const payload = {
         query,
         provider: "kimi",
-        model,
+        mode,
+        count: results.length,
         tookMs: Date.now() - start,
         externalContent: {
           untrusted: true,
@@ -308,8 +287,17 @@ function createKimiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchP
           provider: "kimi",
           wrapped: true,
         },
-        content: wrapWebContent(result.content),
-        citations: result.citations,
+        results: results.map((entry) => ({
+          title: entry.title ? wrapWebContent(entry.title, "web_search") : "",
+          url: entry.url,
+          description: entry.description ? wrapWebContent(entry.description, "web_search") : "",
+          published: entry.published,
+          siteName: entry.siteName,
+          ...(entry.snippets.length > 0
+            ? { snippets: entry.snippets.map((snippet) => wrapWebContent(snippet, "web_search")) }
+            : {}),
+        })),
+        citations: extractKimiCitations(data),
       };
       writeCachedSearchPayload(cacheKey, payload, resolveSearchCacheTtlMs(searchConfig));
       return payload;
@@ -349,7 +337,10 @@ export function createKimiWebSearchProvider(): WebSearchProviderPlugin {
 
 export const __testing = {
   resolveKimiApiKey,
-  resolveKimiModel,
+  resolveKimiMode,
   resolveKimiBaseUrl,
+  resolveKimiEndpoint,
+  buildKimiSearchBody,
+  mapKimiResults,
   extractKimiCitations,
 } as const;

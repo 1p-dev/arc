@@ -285,6 +285,38 @@ describe("web search provider config", () => {
 
     expect(res.ok).toBe(false);
   });
+
+  it("accepts the kimi search modes, on the plugin path and the legacy scoped path", () => {
+    for (const mode of ["pro", "basic"]) {
+      expect(
+        validateConfigObjectWithPlugins(buildWebSearchProviderConfig({ provider: "kimi", providerConfig: { mode } }))
+          .ok,
+      ).toBe(true);
+      expect(
+        validateConfigObjectWithPlugins({ tools: { web: { search: { provider: "kimi", kimi: { mode } } } } }).ok,
+      ).toBe(true);
+    }
+  });
+
+  // The legacy scoped block is moved under the plugin before validation and only
+  // warned about, as for every provider, so the plugin path is where a bad value is refused.
+  it("rejects an unknown kimi search mode on the plugin path", () => {
+    expect(
+      validateConfigObjectWithPlugins(
+        buildWebSearchProviderConfig({ provider: "kimi", providerConfig: { mode: "max" } }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("still loads a config that names the retired kimi search model", () => {
+    const model = "a-model-the-search-api-ignores";
+    expect(
+      validateConfigObjectWithPlugins(buildWebSearchProviderConfig({ provider: "kimi", providerConfig: { model } })).ok,
+    ).toBe(true);
+    expect(
+      validateConfigObjectWithPlugins({ tools: { web: { search: { provider: "kimi", kimi: { model } } } } }).ok,
+    ).toBe(true);
+  });
 });
 
 describe("web search provider auto-detection", () => {

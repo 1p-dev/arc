@@ -6189,7 +6189,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       baseUrl: {
                         type: "string",
                       },
+                      mode: {
+                        type: "string",
+                        enum: ["pro", "basic"],
+                      },
                       model: {
+                        deprecated: true,
                         type: "string",
                       },
                     },
@@ -14332,6 +14337,16 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Web Search Cache TTL (min)",
       help: "Cache TTL in minutes for web_search results.",
       tags: ["performance", "storage", "tools"],
+    },
+    "tools.web.search.kimi.mode": {
+      label: "Kimi Search Mode",
+      help: 'Kimi search API tier: "pro" (default) returns each result with the page passages most relevant to the query; "basic" returns a snippet per result and costs less per call (https://platform.kimi.ai/docs/pricing/websearch).',
+      tags: ["tools"],
+    },
+    "tools.web.search.kimi.model": {
+      label: "Kimi Search Model (Deprecated, Ignored)",
+      help: "Deprecated compatibility key. It is accepted when loading older configs but ignored: Kimi's search API runs no model.",
+      tags: ["models", "tools"],
     },
     "tools.web.fetch.enabled": {
       label: "Enable Web Fetch Tool",
