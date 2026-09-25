@@ -23,6 +23,7 @@ interface ServeFileOptions {
   contentType: string;
   ttlMinutes: number;
   maxTtlMinutes: number;
+  ownsFile?: boolean;
 }
 
 const serveFilePath = vi.fn((_path: string, _options: ServeFileOptions) => ({
