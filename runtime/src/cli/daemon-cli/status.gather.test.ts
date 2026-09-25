@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 import type { GatewayRestartSnapshot } from "./restart-health.js";
@@ -193,6 +196,48 @@ describe("gatherDaemonStatus", () => {
     expect(status.gateway?.probeUrl).toBe("wss://127.0.0.1:19001");
     expect(status.rpc?.url).toBe("wss://127.0.0.1:19001");
     expect(status.rpc?.ok).toBe(true);
+  });
+
+  it("probes a bare-metal gateway whose token is in the vault with the host CLI credential (#786)", async () => {
+    // What a bare-metal tenant has: the config's token is a vault reference only
+    // the gateway's broker can open, and the generated unit's environment (which
+    // this command merges over the shell's) carries EASY_SERVICE_KIND=gateway.
+    // Before the fix the probe credentials failed on the unresolved reference,
+    // the probe went out with no token, and callGateway refused its own
+    // loopback probe URL with "gateway url override requires explicit credentials".
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "status-gather-cli-credential-"));
+    try {
+      const file = path.join(stateDir, "credentials", "gateway-cli-token");
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, "placeholder-token-from-file\n", { mode: 0o600 }); // pragma: allowlist secret
+      daemonLoadedConfig = {
+        gateway: {
+          bind: "loopback",
+          auth: { mode: "token", token: { source: "vault", provider: "easy", id: "gateway-auth-token" } },
+        },
+      };
+      serviceReadCommand.mockResolvedValueOnce({
+        programArguments: ["/bin/node", "cli", "gateway", "--port", "19001"],
+        environment: {
+          EASY_STATE_DIR: stateDir,
+          EASY_CONFIG_PATH: "/tmp/openclaw-daemon/openclaw.json",
+          EASY_SERVICE_KIND: "gateway",
+          EASY_SYSTEMD_UNIT: "openclaw-gateway.service",
+        },
+      });
+
+      const status = await gatherDaemonStatus({ rpc: {}, probe: true, deep: false });
+
+      expect(callGatewayStatusProbe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "ws://127.0.0.1:19001",
+          token: "placeholder-token-from-file", // pragma: allowlist secret
+        }),
+      );
+      expect(status.rpc?.ok).toBe(true);
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 
   it("does not force local TLS fingerprint when probe URL is explicitly overridden", async () => {
