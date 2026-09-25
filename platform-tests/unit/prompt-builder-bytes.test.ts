@@ -375,6 +375,7 @@ import { WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../runtime
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
 import { setRiderPromptNodeSource } from "../../runtime/src/infra/rider-node-prompt.js";
+import { voiceTunnelSlot } from "../../runtime/src/voice/tunnel-slot.js";
 import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import {
   registerOperatorCardFacts,
@@ -657,6 +658,14 @@ const agentWorkspaceSection = (workspaceDir: string) =>
 
 const COMPONENT_VERSIONS = "## Component versions\n- Gateway: v0.3.999\n- Fold: v0.5.50\n- Search: v0.3.174";
 
+/**
+ * A model-bound tail as the builder assembles it: the component versions first
+ * (they left the cached prefix in #867; the Voice line follows the voice
+ * tunnel), then the parts given.
+ */
+// Absent parts drop out, as the builder drops them (an unset conversation mode, say).
+const tail = (...parts: Array<string | undefined>) => [COMPONENT_VERSIONS, ...parts].filter(Boolean).join("\n\n");
+
 const SYSTEM_KNOWLEDGE_ROW = "| system-knowledge | Platform facts |";
 
 const SHARED_SKILLS = [
@@ -669,6 +678,9 @@ const SHARED_SKILLS = [
 const ROLE_SKILLS = [
   joinFiles(
     skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
+    // The agent's configured heal-diskspace stays in its cached skills whatever
+    // the disk state; the safeguard does not take it out and put it back (#867).
+    skillBlock("heal-diskspace", "# Configured duplicate of heal-diskspace"),
     skillBlock("agent-router", "# Agent Router"),
     skillBlock("forge", "# Forge"),
     skillBlock("flow-router", "# Flow Router"),
@@ -725,6 +737,13 @@ const UPLOADED_FILES = [
   "",
   "  - `inbox/big.zip` (30MB, archive)",
 ].join("\n");
+
+/**
+ * The interrupts the full fixture raises, in the order they ride the tail. The
+ * safeguard's own heal-diskspace copy is not among them: the fixture's agent
+ * force-loads the skill already, in its cached skills.
+ */
+const FULL_FIXTURE_INTERRUPTS = [PENDING_ASKS, UPLOADED_FILES, DISK_DIRECTIVE];
 
 const FORGE_DIRECTIVE = [
   "## Forge session",
@@ -889,15 +908,13 @@ describe("custom mode: every section, in order, byte for byte", () => {
     const result = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     expect(warns).toEqual([]);
-    expect(result.systemPrompt).toBe(
-      // The heal skill and the shared skills are neighbouring files.
-      [DISK_DIRECTIVE, [HEAL_BLOCK, SHARED_SKILLS].join(FILE_RULE), SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
-    );
+    // Nothing that moves within a chat stays in the cached prefix: the disk
+    // safeguard and the component versions left its head for the tail, and the
+    // pending asks and the upload block left the final context (#867).
+    expect(result.systemPrompt).toBe([SHARED_SKILLS, SYSTEM_PATHS_SHARED].join("\n\n"));
     expect(result.appendFinalSystemContext).toBe(
       [
         ROLE_SKILLS,
-        PENDING_ASKS,
-        UPLOADED_FILES,
         "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
         "Prepend text.",
         FORGE_DIRECTIVE,
@@ -914,12 +931,13 @@ describe("custom mode: every section, in order, byte for byte", () => {
       ].join("\n\n"),
     );
     // The volatile members ride the model-bound tail, after the cache
-    // breakpoint: the surfaces (with the machine line of any attached window),
-    // the conversation mode, and the loop-break warning last, because it is an
-    // interrupt. Operator ruling 2026-09-11 -- in the system block each of
+    // breakpoint: the component versions, the surfaces (with the machine line
+    // of any attached window) and the conversation mode, then the interrupts
+    // (the pending asks, the upload and the disk safeguard) and the loop-break
+    // warning last. Operator ruling 2026-09-11 -- in the system block each of
     // these threw away the whole conversation's cache when it moved.
     expect(result.appendTrailingModelContext).toBe(
-      ["[Active surfaces: webchat, site-assist]", state.conversationMode, LOOP_WARNING].join("\n\n"),
+      tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
     );
     expect(result.appendSystemContext).toBeUndefined();
   });
@@ -936,7 +954,16 @@ describe("custom mode: every section, in order, byte for byte", () => {
       const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
       const cached = `${result.systemPrompt}\n\n${result.appendFinalSystemContext}`;
-      for (const volatileText of ["[Active surfaces", "[Active conversation mode", "## Tool loop detected"]) {
+      for (const volatileText of [
+        "[Active surfaces",
+        "[Active conversation mode",
+        "## Tool loop detected",
+        // #867: these four sat in the cached prefix and moved within a chat.
+        "## Component versions",
+        "## Low-disk safeguard",
+        "# PENDING_FLOW_ASKS",
+        "# UPLOADED_FILES",
+      ]) {
         expect(cached, volatileText).not.toContain(volatileText);
         expect(result.appendTrailingModelContext, volatileText).toContain(volatileText);
       }
@@ -946,6 +973,36 @@ describe("custom mode: every section, in order, byte for byte", () => {
       expect(`${cached}\n\n${result.appendTrailingModelContext}`).not.toContain("Easy Rider");
     } finally {
       setRiderPromptNodeSource(null);
+    }
+  });
+
+  it("gives two turns of one chat the same cached halves when the voice tunnel and the disk state move (#867)", async () => {
+    // A cache matches the longest shared prefix, so a section that moves
+    // between two turns of one chat cuts it where it sits. On mai, xAI reused
+    // 1,152 tokens of a 34k prompt from one turn to the next. The Voice line
+    // is read live from the voice tunnel, and the disk safeguard flips with
+    // disk state: neither may reach the cached halves.
+    fullFixture();
+    const slot = voiceTunnelSlot();
+    const previousClient = slot.client;
+    try {
+      state.diskSafeguard = null;
+      slot.client = null;
+      const calm = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+      fullFixture(); // the disk safeguard active again
+      slot.client = { status: () => ({ voiceBotVersion: "9.9.9" }) } as unknown as typeof slot.client;
+      const moved = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+      expect(moved.systemPrompt).toBe(calm.systemPrompt);
+      expect(moved.appendFinalSystemContext).toBe(calm.appendFinalSystemContext);
+      // What moved rides the tail instead.
+      expect(moved.appendTrailingModelContext).toContain("- Voice: v9.9.9");
+      expect(moved.appendTrailingModelContext).toContain(DISK_DIRECTIVE);
+      expect(calm.appendTrailingModelContext).not.toContain("- Voice:");
+      expect(calm.appendTrailingModelContext).not.toContain("## Low-disk safeguard");
+    } finally {
+      slot.client = previousClient;
     }
   });
 
@@ -960,7 +1017,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     state.hostedTurn = HOSTED;
     const ordinary = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(ordinary.appendTrailingModelContext).toBe(
-      ["[Active surfaces: webchat, site-assist]", state.conversationMode, HOSTED, LOOP_WARNING].join("\n\n"),
+      tail("[Active surfaces: webchat, site-assist]", state.conversationMode, HOSTED, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
     );
     expect(`${ordinary.systemPrompt}\n\n${ordinary.appendFinalSystemContext}`).not.toContain(HOSTED);
 
@@ -1144,14 +1201,8 @@ describe("custom mode: every section, in order, byte for byte", () => {
     }
     expect(result.systemPrompt).toBe(
       [
-        DISK_DIRECTIVE,
-        joinFiles(
-          HEAL_BLOCK,
-          skillBlock("nano-loop", "# Shared Worker Loop"),
-          skillBlock("nano-saving-memory", "# Direct Save Memory"),
-        ),
+        joinFiles(skillBlock("nano-loop", "# Shared Worker Loop"), skillBlock("nano-saving-memory", "# Direct Save Memory")),
         SYSTEM_PATHS_SHARED,
-        COMPONENT_VERSIONS,
       ].join("\n\n"),
     );
     // With the tables gone the agent skill and the READ.md are neighbouring
@@ -1177,10 +1228,10 @@ describe("custom mode: every section, in order, byte for byte", () => {
         "",
         "Config file (single source of truth, explicit override via EASY_CONFIG_PATH): `/etc/easy/openclaw.json`",
         "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
-        "",
-        COMPONENT_VERSIONS,
       ].join("\n"),
     );
+    // The paths close the cached prefix; the component versions ride the tail (#867).
+    expect(result.systemPrompt?.endsWith("preserve the old copy if recovery is uncertain.")).toBe(true);
     expect(result.systemPrompt).not.toContain("## What survives a restart");
     expect(result.systemPrompt).not.toContain("Public UI base URL");
 
@@ -1205,14 +1256,15 @@ describe("custom base, suppressed base and the legacy preload directive", () => 
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "custom", customText: "# Operator Custom Base" } });
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
+    // The disk safeguard is an interrupt that flips with disk state, so it
+    // rides the tail here too, not the cached base (#867).
     expect(result).toEqual({
       systemPrompt: [
-        DISK_DIRECTIVE,
-        HEAL_BLOCK,
         "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
         "# Operator Custom Base",
       ].join("\n\n"),
       appendFinalSystemContext: PRIMARY_MEMORY,
+      appendTrailingModelContext: [DISK_DIRECTIVE, HEAL_BLOCK].join("\n\n"),
     });
     // Nothing past the base is rendered: no skills are resolved beyond the safeguard's.
     expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace"]);
@@ -1279,6 +1331,7 @@ describe("channels and voice", () => {
     expect(result.appendFinalSystemContext).toContain(
       `${joinFiles(
         skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
+        skillBlock("heal-diskspace", "# Configured duplicate of heal-diskspace"),
         skillBlock("channel-telegram", "# Telegram Guidance"),
         skillBlock("attachment", "# Attachment Skill"),
       )}\n\n## Additional Skills`,
@@ -1300,6 +1353,7 @@ describe("channels and voice", () => {
     expect(result.appendFinalSystemContext).toContain(
       joinFiles(
         skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
+        skillBlock("heal-diskspace", "# Configured duplicate of heal-diskspace"),
         skillBlock("attachment", "# Attachment Skill"),
       ),
     );
@@ -1370,7 +1424,6 @@ describe("a sandboxed agent", () => {
       [
         joinFiles(skillBlock("sandbox-agent-core", "# Sandbox Kernel"), skillBlock("channel-webchat", "# Webchat Guidance")),
         SYSTEM_PATHS_SHARED,
-        COMPONENT_VERSIONS,
       ].join("\n\n"),
     );
     // The KNOWLEDGE block rides the static slot before the footer. Until
@@ -1390,9 +1443,7 @@ describe("a sandboxed agent", () => {
     );
     // A jailed agent gets the same tail as everyone else -- it is still on a
     // surface, and what it is talking through is not a host secret.
-    expect(result.appendTrailingModelContext).toBe(
-      ["[Active surfaces: webchat]", state.conversationMode].join("\n\n"),
-    );
+    expect(result.appendTrailingModelContext).toBe(tail("[Active surfaces: webchat]", state.conversationMode));
     expect(state.instructionCalls).toEqual([]);
     expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["channel-webchat"]);
   });
@@ -1431,7 +1482,7 @@ describe("a sandboxed agent", () => {
       ].join("\n\n"),
     );
 
-    expect(main.appendTrailingModelContext).toBeUndefined();
+    expect(main.appendTrailingModelContext).toBe(tail());
     expect(state.jobListCalls).toBe(1);
 
     const forged = await handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
@@ -1446,7 +1497,7 @@ describe("a sandboxed agent", () => {
     );
     // The control: the non-orchestration return still skips everything it
     // skipped -- no job-store read, no trailing job context.
-    expect(forged.appendTrailingModelContext).toBeUndefined();
+    expect(forged.appendTrailingModelContext).toBe(tail());
     expect(state.jobListCalls).toBe(1);
   });
 
@@ -1511,7 +1562,6 @@ describe("a sandboxed agent", () => {
       [
         skillBlock("channel-webchat", "# Webchat Guidance"), // the channel skill: role bucket, first for a sandboxed agent
         SYSTEM_PATHS_SHARED,
-        COMPONENT_VERSIONS,
         "Prepend text.",
         agentWorkspaceSection("/workspaces/jailbot"),
         "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
@@ -1519,7 +1569,7 @@ describe("a sandboxed agent", () => {
       ].join("\n\n"),
     );
     expect(result.appendFinalSystemContext).toBeUndefined();
-    expect(result.appendTrailingModelContext).toBeUndefined();
+    expect(result.appendTrailingModelContext).toBe(tail());
     expect(state.jobListCalls).toBe(0);
   });
 });
@@ -1533,13 +1583,9 @@ describe("the legacy (non-custom) builder", () => {
     expect(result.systemPrompt).toBeUndefined();
     expect(result.appendSystemContext).toBe(
       [
-        DISK_DIRECTIVE,
-        [HEAL_BLOCK, SHARED_SKILLS].join(FILE_RULE),
+        SHARED_SKILLS,
         SYSTEM_PATHS_SHARED,
-        COMPONENT_VERSIONS,
         ROLE_SKILLS,
-        PENDING_ASKS,
-        UPLOADED_FILES,
         "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
         "Prepend text.",
         TOOLS_PROMPT,
@@ -1552,7 +1598,7 @@ describe("the legacy (non-custom) builder", () => {
     // The legacy `parts` array is a different array from `sections`; the tail
     // has to ride it too, or it silently drops for every agent served here.
     expect(result.appendTrailingModelContext).toBe(
-      ["[Active surfaces: webchat, site-assist]", state.conversationMode, LOOP_WARNING].join("\n\n"),
+      tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
     );
   });
 });
@@ -1594,7 +1640,7 @@ describe("job context for orchestration agents", () => {
     jobFixture();
     const result = await installHandler().handler(FIRST_TURN, ctxFor("coordinator", COORD_SESSION));
 
-    expect(result.appendTrailingModelContext).toBe("[JOB SYSTEM PROMPT job=job-1 run=run-1 role=captain plan=PLAN TEXT]");
+    expect(result.appendTrailingModelContext).toBe(tail("[JOB SYSTEM PROMPT job=job-1 run=run-1 role=captain plan=PLAN TEXT]"));
     expect(result.systemPrompt).not.toContain("JOB SYSTEM PROMPT");
     expect(result.appendFinalSystemContext).not.toContain("JOB SYSTEM PROMPT");
     expect(state.savedJobs).toEqual([expect.objectContaining({ id: "job-1", team: expect.objectContaining({ coordinator: { agentId: "coordinator", sessionKey: COORD_SESSION } }) })]);
@@ -1606,11 +1652,13 @@ describe("job context for orchestration agents", () => {
     const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
 
     expect(result.appendTrailingModelContext).toBe(
-      [
-        '[Job "Rollout" status: 1 pending, 1 in progress, 1 done, 1 failed | Job ID: job-1] [sandbox: gateway | network: denied]',
-        "[Runs: 0 planned, 0 pending, 1 active, 0 done]",
-        "[Plan last updated: 2026-08-30T00:00:00Z. Check plan.md in workspace.]",
-      ].join("\n"),
+      tail(
+        [
+          '[Job "Rollout" status: 1 pending, 1 in progress, 1 done, 1 failed | Job ID: job-1] [sandbox: gateway | network: denied]',
+          "[Runs: 0 planned, 0 pending, 1 active, 0 done]",
+          "[Plan last updated: 2026-08-30T00:00:00Z. Check plan.md in workspace.]",
+        ].join("\n"),
+      ),
     );
   });
 
@@ -1621,16 +1669,16 @@ describe("job context for orchestration agents", () => {
     const { handler } = installHandler();
 
     const first = await handler(FIRST_TURN, ctxFor("coordinator", COORD_SESSION));
-    expect(first.appendTrailingModelContext).toBe("[COORDINATOR CONTEXT job=job-1 tasks=4 agent=coordinator]");
+    expect(first.appendTrailingModelContext).toBe(tail("[COORDINATOR CONTEXT job=job-1 tasks=4 agent=coordinator]"));
 
     const later = await handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
-    expect(later.appendTrailingModelContext).toBe('[Job "Rollout" | Tasks: 1 pending, 1 in progress, 1 done | Job ID: job-1]');
+    expect(later.appendTrailingModelContext).toBe(tail('[Job "Rollout" | Tasks: 1 pending, 1 in progress, 1 done | Job ID: job-1]'));
   });
 
   it("coordinator in a session that names another job gets no job context", async () => {
     jobFixture();
     const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", "agent:coordinator:subagent:job-other-run-9"));
-    expect(result.appendTrailingModelContext).toBeUndefined();
+    expect(result.appendTrailingModelContext).toBe(tail());
     expect(state.savedJobs).toEqual([]);
   });
 
@@ -1641,11 +1689,11 @@ describe("job context for orchestration agents", () => {
     const { handler } = installHandler();
 
     const first = await handler(FIRST_TURN, ctxFor("main", session));
-    expect(first.appendTrailingModelContext).toBe("[TASK WORKER CONTEXT job=job-1 task=t2]");
+    expect(first.appendTrailingModelContext).toBe(tail("[TASK WORKER CONTEXT job=job-1 task=t2]"));
 
     const later = await handler(LATER_TURN, ctxFor("main", session));
     expect(later.appendTrailingModelContext).toBe(
-      '[Task: "Ship it" (claimed) | Job: "Rollout" | Job ID: job-1] [sandbox: gateway | network: denied]',
+      tail('[Task: "Ship it" (claimed) | Job: "Rollout" | Job ID: job-1] [sandbox: gateway | network: denied]'),
     );
   });
 
@@ -1653,11 +1701,11 @@ describe("job context for orchestration agents", () => {
     jobFixture();
     state.promptConfig = () => promptConfig({ plugin: { jobContext: false, skillPreload: false } });
     const off = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
-    expect(off.appendTrailingModelContext).toBeUndefined();
+    expect(off.appendTrailingModelContext).toBe(tail());
 
     state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
     const other = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-    expect(other.appendTrailingModelContext).toBeUndefined();
+    expect(other.appendTrailingModelContext).toBe(tail(DISK_DIRECTIVE, HEAL_BLOCK));
   });
 
   it("legacy mode carries the job context on the tail as well", async () => {
@@ -1684,6 +1732,7 @@ describe("job context for orchestration agents", () => {
 
       expect(result.appendTrailingModelContext).toBe(
         [
+          COMPONENT_VERSIONS,
           "[Active surfaces: webchat]",
           "[Active conversation mode: Speak back]",
           [

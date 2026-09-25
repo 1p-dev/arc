@@ -131,7 +131,6 @@ async function skillsPromptFor(agentId: string, sessionKey: string): Promise<{ c
     agentId,
     sessionKey,
     workspaceDir,
-    diskSafeguardSkillEntry: null,
     promptSource: "channel",
     gatewayChannel: undefined,
     event: { messages: [] },

@@ -258,7 +258,8 @@ import {
   resetOperatorCardFactsForTests,
 } from "../../runtime/src/infra/operator-card-facts.js";
 
-type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string };
+// The halves of the hook's result these tests read, the model-bound tail included.
+type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string; appendTrailingModelContext?: string };
 type PromptHandler = (
   event: Record<string, unknown>,
   context: Record<string, unknown>,
@@ -736,12 +737,14 @@ describe("low-disk safeguard prompt", () => {
 
     const result = await installPromptHandler()(event, contextFor("owner"));
 
-    expect(result.systemPrompt).toContain("Low-disk safeguard (mandatory)");
-    expect(result.systemPrompt).toContain(
+    // The safeguard flips with disk state, so it rides the model-bound tail and
+    // the cached base stays byte-identical whatever the disk does (#867).
+    expect(result.systemPrompt).toBe("# Operator Custom Base");
+    expect(result.appendTrailingModelContext).toContain("Low-disk safeguard (mandatory)");
+    expect(result.appendTrailingModelContext).toContain(
       "Cached entry reading: state: 100 MiB free of 10 GiB (0.98% free).",
     );
-    expect(result.systemPrompt).toContain("OPERATOR-GATED RECOVERY BODY");
-    expect(result.systemPrompt).toContain("# Operator Custom Base");
+    expect(result.appendTrailingModelContext).toContain("OPERATOR-GATED RECOVERY BODY");
     expect(promptMocks.resolveSkill).toHaveBeenCalledWith(
       "heal-diskspace",
       expect.objectContaining({ agentId: "owner" }),

@@ -309,12 +309,14 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
     if (customBase) {
+      // The disk safeguard flips with disk state, so it rides the tail, not the
+      // cached base (#867; the tail's rule is spelled out below).
+      const diskSafeguardTail = [diskSafeguardDirective, diskSafeguardSkillPrompt].filter(Boolean).join("\n\n");
       return {
-        systemPrompt: [diskSafeguardDirective, diskSafeguardSkillPrompt, updateGateDirective, customBase]
-          .filter(Boolean)
-          .join("\n\n"),
+        systemPrompt: [updateGateDirective, customBase].filter(Boolean).join("\n\n"),
         appendFinalSystemContext:
           joinPromptSections([operatorTimeZoneLine, promptFileRun(primaryMemoryReadSection)]) || undefined,
+        ...(diskSafeguardTail ? { appendTrailingModelContext: diskSafeguardTail } : {}),
       };
     }
 
@@ -338,6 +340,9 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     let sharedSkillsPrompt = "";
     let roleSpecificSkillsPrompt = "";
     let agentSpecificSkillsPrompt = "";
+    // The safeguard's skill rides the tail with its directive, unless the
+    // agent already force-loads it in the cached skills.
+    let diskSafeguardSkillTail = diskSafeguardSkillPrompt;
     const tSkills = Date.now();
     if (promptConfig.plugin.skillPreload) {
       const sections = await buildSkillSections({
@@ -345,7 +350,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         agentId,
         sessionKey,
         workspaceDir,
-        diskSafeguardSkillEntry,
         promptSource,
         gatewayChannel,
         event,
@@ -354,6 +358,9 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       sharedSkillsPrompt = sections.shared;
       roleSpecificSkillsPrompt = sections.roleSpecific;
       agentSpecificSkillsPrompt = sections.agentSpecific;
+      if (sections.forceLoadedNames.includes(DISK_SAFEGUARD_SKILL)) {
+        diskSafeguardSkillTail = "";
+      }
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
     const legacyFinalSystemContext =
@@ -519,7 +526,9 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // Live component-versions block (Runtime / Orchestrator / Fold /
     // Voice / Search). Cached in-memory, refreshed in the background by
     // startComponentVersionRefresh(); returns empty string when nothing
-    // is known so the section disappears entirely.
+    // is known so the section disappears entirely. Its Voice line is read
+    // live from the voice tunnel on every build and comes and goes with the
+    // tunnel, so the block rides the tail below, not the cached prefix (#867).
     const componentVersionsSection = buildComponentVersionsSection();
 
     // --- The model-bound tail --------------------------------------------
@@ -549,13 +558,34 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // every agent served by the other (engram/events/2026/05/29.md, "the four
     // return paths"). Job context is joined in per path because only
     // orchestration agents compute one.
-    const volatileModelContext = [surfaceContext, conversationModeContext, hostedTurnContext]
+    //
+    // Four more ride here since #867. Two were near the head of the cached
+    // prefix: the component versions (the Voice line follows the voice
+    // tunnel) and the low-disk safeguard (it flips with disk state). Two opened
+    // the final system context: the pending flow asks and the large-upload
+    // block, interrupts that exist only while an ask is open or an upload is
+    // fresh. A change near the head leaves a provider almost nothing of the
+    // prefix to reuse.
+    const volatileModelContext = [componentVersionsSection, surfaceContext, conversationModeContext, hostedTurnContext]
       .filter(Boolean)
       .join("\n\n");
     const buildTrailingModelContext = (jobContextText?: string): string | undefined =>
-      // The loop-break warning goes last: it is an interrupt, and the closest
-      // thing to the model's next token is where an interrupt belongs.
-      [volatileModelContext, jobContextText, notFoundWarning].filter(Boolean).join("\n\n") || undefined;
+      // The interrupts go last, the loop-break warning last of all: the
+      // closest thing to the model's next token is where an interrupt belongs.
+      // PENDING_FLOW_ASKS and UPLOADED_FILES (the attachment skill stays
+      // force-loaded above), then the disk safeguard's directive and the skill
+      // it names.
+      [
+        volatileModelContext,
+        jobContextText,
+        pendingFlowAsksSection,
+        largeUploadSection,
+        diskSafeguardDirective,
+        diskSafeguardSkillTail,
+        notFoundWarning,
+      ]
+        .filter(Boolean)
+        .join("\n\n") || undefined;
 
     // The skills blocks are runs of file blocks; the directives and the
 
@@ -564,17 +594,11 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // separator where two runs meet.
 
     const sharedPrefixSections: PromptSection[] = [
-      diskSafeguardDirective, // final-capacity interrupt for the default agent
-
-      promptFileRun(diskSafeguardSkillPrompt),
-
       promptFileRun(sharedSkillsPrompt),
 
       sandboxed ? promptFileRun(roleSpecificSkillsPrompt) : "", // preserve the sandbox kernel before host guidance
 
       systemPathSections.shared,
-
-      componentVersionsSection,
     ];
 
     const buildSharedSystemPrompt = (): string => {
@@ -595,8 +619,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const buildFinalSystemContext = (extraStaticContext?: string): string | undefined => {
       const sections: PromptSection[] = [
         sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
-        pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
-        largeUploadSection, // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
         updateGateDirective, // main-only; empty unless platform is stale
         customPrepend,
         forgeSessionDirective,
@@ -666,8 +688,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       const combined = joinPromptSections([
         ...sharedPrefixSections,
         sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
-        pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
-        largeUploadSection,
         updateGateDirective,
         customPrepend,
         updatesDirective,

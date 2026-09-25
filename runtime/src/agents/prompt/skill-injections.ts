@@ -4,7 +4,6 @@ import { isFlowEditorSession } from "../session-directives/flow-editor.js";
 import { isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { resolveSkillVisibility } from "../skills/visibility-resolve.js";
-import { DISK_SAFEGUARD_SKILL } from "./disk-safeguard-section.js";
 /**
  * The skills half of the context phase: the resolved tiers, the disk-safeguard
  * duplicate removal, the forge, flow-editor, channel and attachment
@@ -16,36 +15,31 @@ import { DISK_SAFEGUARD_SKILL } from "./disk-safeguard-section.js";
 import { getLatestUserText, hasSiteContextMarker } from "./helpers.js";
 import { buildCacheOrderedSkillSections } from "./skills-sections.js";
 
-export type SkillSections = { shared: string; roleSpecific: string; agentSpecific: string };
+export type SkillSections = {
+  shared: string;
+  roleSpecific: string;
+  agentSpecific: string;
+  /** Every skill force-loaded into the three sections, by name. */
+  forceLoadedNames: string[];
+};
 
 export async function buildSkillSections(params: {
   promptConfig: PromptConfig;
   agentId: string;
   sessionKey: string;
   workspaceDir: string;
-  diskSafeguardSkillEntry: { name: string; content: string; path: string } | null;
   promptSource: string;
   gatewayChannel: string | undefined;
   event: { prompt?: unknown; messages?: unknown[] };
   pendingLargeUploads: unknown[];
 }): Promise<SkillSections> {
-  const {
-    promptConfig,
-    agentId,
-    sessionKey,
-    workspaceDir,
-    diskSafeguardSkillEntry,
-    promptSource,
-    gatewayChannel,
-    event,
-    pendingLargeUploads,
-  } = params;
+  const { promptConfig, agentId, sessionKey, workspaceDir, promptSource, gatewayChannel, event, pendingLargeUploads } =
+    params;
   const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey, workspaceDir);
-  if (diskSafeguardSkillEntry) {
-    // The safeguard has its own urgent prefix section. Remove a configured
-    // duplicate from the normal cache buckets while the safeguard is active.
-    skillsVisibility.forceLoaded = skillsVisibility.forceLoaded.filter((skill) => skill.name !== DISK_SAFEGUARD_SKILL);
-  }
+  // A configured heal-diskspace stays where it is while the disk safeguard is
+  // active: removing it then put it back when the disk recovered, moving the
+  // cached prompt twice (#867). The safeguard's own copy rides the tail only
+  // when no configured one is loaded (see forceLoadedNames).
   const resolveAutoSkill = (name: string) =>
     resolveSkillWithContext(name, {
       sessionKey,
@@ -173,5 +167,6 @@ export async function buildSkillSections(params: {
     shared: orderedSkills.shared,
     roleSpecific: orderedSkills.roleSpecific,
     agentSpecific: orderedSkills.agentSpecific,
+    forceLoadedNames: skillsVisibility.forceLoaded.map((skill) => skill.name),
   };
 }
