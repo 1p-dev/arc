@@ -32,6 +32,7 @@ import {
   curatedKindModel,
   curatedModelGrades,
   curatedRowsForProvider,
+  type ProjectedGrades,
 } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
@@ -43,6 +44,13 @@ import type {
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
+import {
+  compactGradeTokens,
+  type GradeBounds,
+  gradesField,
+  hasGradeBounds,
+  matchesGradeBounds,
+} from "./model-grades-view.js";
 
 /**
  * The purposes `models.purposes` answers, as it names them
@@ -122,7 +130,9 @@ export type KindListParams = {
   gender?: string;
   accent?: string;
   format: "compact" | "full";
-  gradeBounds: { minPower?: number; maxCost?: number; minSpeed?: number };
+  gradeBounds: GradeBounds;
+  /** Sorting is the chat list's; a kind list refuses it. */
+  sortBy?: unknown;
 };
 
 function ok(data: Record<string, unknown>) {
@@ -179,7 +189,8 @@ function chatPriceText(cost: ChatCost | undefined): string | undefined {
 
 type RowFacts = {
   price?: string;
-  grades?: { power: number; cost: number; speed: number };
+  /** Both groups, on a chat-model kind's row (the catalogue in hand's, as the chat list reads them). */
+  grades?: ProjectedGrades;
   retiresOn?: string;
   voices?: { id: string; gender?: VoiceGender; accent?: string; description?: string }[];
 };
@@ -188,14 +199,11 @@ type RowFacts = {
 function rowFacts(kind: OtherKind, provider: string, row: PurposeRow): RowFacts {
   if (CHAT_ROW_KINDS.has(kind)) {
     const chat = curatedRowsForProvider(provider).find((candidate) => candidate.id === row.id);
-    // The model on this provider (the provider group); a row with no price shows no grades.
-    const grades = curatedModelGrades(provider, row.id)?.provider;
+    const grades = curatedModelGrades(provider, row.id);
     const price = chatPriceText(chat?.cost);
     return {
       ...(price ? { price } : {}),
-      ...(grades?.cost !== undefined
-        ? { grades: { power: grades.power, cost: grades.cost, speed: grades.speed } }
-        : {}),
+      ...(grades && (grades.global || grades.provider) ? { grades } : {}),
       ...(chat?.retiresOn ? { retiresOn: chat.retiresOn } : {}),
     };
   }
@@ -249,9 +257,7 @@ function compactRow(
   flags: { isDefault: boolean; isCurrent: boolean; voicesFiltered: boolean },
 ): string {
   const parts = [row.name && row.name !== row.id ? `${row.id} (${row.name})` : row.id];
-  if (facts.grades) {
-    parts.push(`P${facts.grades.power} C${facts.grades.cost} S${facts.grades.speed}`);
-  }
+  parts.push(...compactGradeTokens(facts.grades));
   if (facts.price) {
     parts.push(facts.price);
   }
@@ -285,7 +291,7 @@ function fullRow(row: PurposeRow, facts: RowFacts, flags: { isDefault: boolean; 
     name: row.name,
     ...(row.tagline ? { tagline: row.tagline } : {}),
     ...(facts.price ? { price: facts.price } : {}),
-    ...(facts.grades ? { grades: facts.grades } : {}),
+    ...(gradesField(facts.grades) ? { grades: gradesField(facts.grades) } : {}),
     ...(facts.voices ? { voices: facts.voices } : {}),
     ...(row.instructions ? { instructions: true } : {}),
     ...(row.realtime !== undefined ? { realtime: row.realtime } : {}),
@@ -361,18 +367,9 @@ function matchesSearch(row: PurposeRow, needle: string): boolean {
   return `${row.id} ${row.name} ${row.tagline ?? ""} ${row.description ?? ""}`.toLowerCase().includes(needle);
 }
 
-function matchesGrades(facts: RowFacts, bounds: KindListParams["gradeBounds"]): boolean {
-  const g = facts.grades;
-  return (
-    !!g &&
-    (bounds.minPower === undefined || g.power >= bounds.minPower) &&
-    (bounds.maxCost === undefined || g.cost <= bounds.maxCost) &&
-    (bounds.minSpeed === undefined || g.speed >= bounds.minSpeed)
-  );
-}
-
 const KIND_LEGEND =
-  "Row: id (name) · P C S grades (chat-model rows only) · price · kind facts (voices with the genders the provider " +
+  "Row: id (name) · P C S rc and ov re cd ag sp grades (chat-model rows only, as in the chat list) · price · kind " +
+  "facts (voices with the genders the provider " +
   "states, streams, dims) · default = the catalogue's default on that provider · current = what this instance uses " +
   "there now · retires = the provider's announced shutdown date. A provider marked usable:false says why.";
 
@@ -391,12 +388,15 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
   if (gender && !(VOICE_GENDERS as readonly string[]).includes(gender)) {
     return err("invalid_filter", `gender is one of ${VOICE_GENDERS.join(", ")}: what the provider states for a voice.`);
   }
-  const hasGradeBounds = Object.values(params.gradeBounds).some((bound) => bound !== undefined);
-  if (hasGradeBounds && !CHAT_ROW_KINDS.has(kind)) {
+  const gradeFiltered = hasGradeBounds(params.gradeBounds);
+  if (gradeFiltered && !CHAT_ROW_KINDS.has(kind)) {
     return err(
       "invalid_filter",
-      `minPower, maxCost and minSpeed read chat-model grades; ${kind} rows are not chat models and carry none.`,
+      `The grade filters read chat-model grades; ${kind} rows are not chat models and carry none.`,
     );
+  }
+  if (params.sortBy !== undefined) {
+    return err("invalid_filter", "sortBy orders the chat list; a kind list is ordered by provider.");
   }
 
   const answer: PurposeAnswer | undefined =
@@ -414,7 +414,7 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
     ...(gender ? { gender: gender as VoiceGender } : {}),
     ...(accent ? { accent } : {}),
   };
-  const filtering = !!needle || voicesFiltered || hasGradeBounds;
+  const filtering = !!needle || voicesFiltered || gradeFiltered;
   const providers = answer.providers.flatMap((entry) => {
     if (
       providerFilter &&
@@ -428,7 +428,7 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
         return [];
       }
       const facts = rowFacts(kind, entry.provider, row);
-      if (hasGradeBounds && !matchesGrades(facts, params.gradeBounds)) {
+      if (gradeFiltered && !matchesGradeBounds(facts.grades, params.gradeBounds)) {
         return [];
       }
       if (voicesFiltered) {

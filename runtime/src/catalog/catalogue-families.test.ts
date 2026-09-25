@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { modelsHandlers } from "../gateway/server-methods/models.js";
 import {
   buildPublishedCatalogue,
   canonicalJson,
@@ -273,7 +274,9 @@ describe("the rules between families and rows", () => {
     try {
       fs.writeFileSync(path.join(dir, "index.jsonc"), JSON.stringify({ ...index(), providers: [API] }));
       fs.writeFileSync(path.join(dir, `${API}.jsonc`), JSON.stringify(apiFile()));
-      const read = readCatalogueSourceDir(dir);
+      // A test fixture's directory is read without them; the lock and the build read with them.
+      expect(readCatalogueSourceDir(dir).ok).toBe(true);
+      const read = readCatalogueSourceDir(dir, { familyRules: true });
       expect(read.ok ? [] : read.errors).toEqual([
         `${dir}: index.families.fixture-listed: no row names it; remove it or name it on its rows`,
         `${dir}: index.families.fixture-hosted: no row names it; remove it or name it on its rows`,
@@ -478,6 +481,20 @@ describe("the two groups a reader sees", () => {
       speedBasis: "borrowed",
     });
     expect(curatedModelGrades(OTHER, "hosted-a")?.provider).not.toHaveProperty("speedBasis");
+  });
+
+  it("answers the ranking sources over models.rankingSources, for the model card", async () => {
+    install();
+    const respond = vi.fn();
+    await modelsHandlers["models.rankingSources"]({
+      params: {},
+      respond: respond as never,
+      context: {} as never,
+      client: null,
+      req: { type: "req", id: "req-1", method: "models.rankingSources" },
+      isWebchatConnect: () => false,
+    });
+    expect(respond).toHaveBeenCalledWith(true, { sources: SOURCES }, undefined);
   });
 
   it("answers the ranking sources, billing and speed source", () => {

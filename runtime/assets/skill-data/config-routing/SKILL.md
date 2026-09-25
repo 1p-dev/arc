@@ -227,10 +227,30 @@ Engram is a high-judgement autonomous driver: it uses semantic search and worksp
 
 ## Grades and needs: models for background work
 
-Every curated chat model carries three grades, each a whole number from 0 to
-10 on ONE scale across every provider. The `models` list shows them as
-`P C S` on a compact row and as `grades` in `format: "full"`, and filters on
-them with `minPower`, `maxCost` and `minSpeed`.
+Every curated chat model carries grades, each a whole number from 0 to 10 on
+ONE scale across every provider, in two groups. The model ON THIS PROVIDER:
+power, cost and speed (below) and relative cost, against the provider's other
+models (0 its cheapest, one point per doubling; on a plan, from the maker's list
+price: how fast it draws the quota). The model ITSELF, across every provider:
+overall, reasoning, coding and agent, from independent benchmark results or,
+until those exist, the maker's own, plus its reference speed on the maker's own
+API. The `models` list shows them as `P C S rc` and `ov re cd ag sp` on a
+compact row and as `grades: { global, provider }` in `format: "full"`, filters
+on them with `minPower`, `maxCost`, `minSpeed`, `maxRelativeCost`,
+`minOverall`, `minReasoning`, `minCoding` and `minAgent`, and orders by one
+with `sortBy`. Each global grade is marked `independent` or `maker-reported`;
+relative cost carries its basis: the row's own `price`, a plan's `plan-rate`,
+the `maker-price` for a row a plan serves at $0, or an `estimate` from other
+providers' prices.
+
+Use each group for its own question. **The model's own grades** choose a model
+for a kind of work across providers: a coding route wants a high coding grade,
+an agent or coordinator chain a high agent grade, a reasoning-heavy lane a high
+reasoning grade. **The provider grades** say how this provider serves it: its
+speed there, what it costs there, and how it sits among that provider's other
+models. A maker-reported grade is the maker's own claim; weigh it below an
+independent one. A pick by need (below) reads only the provider group. Neither
+group is ever a reason to drop the driver quality floor above.
 
 - **Power**: how capable the model is at its default effort. 2 does
   classification and short rewrites from clear text, 5 is a capable mid-tier
@@ -487,8 +507,9 @@ verbatim and treat it as a stop unless confirmation already happened.
 ## Translating operator goals into routes (recipes)
 
 Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:
-`models` list gives the explicit grades (`agentic`, power, cost and speed,
-`recommended`, `subscription`, role tags) -- pick models BY THOSE GRADES,
+`models` list gives the explicit grades (`agentic`, the model's own overall,
+reasoning, coding and agent grades, power, cost, speed and relative cost on the
+provider, `recommended`, `subscription`, role tags) -- pick models BY THOSE GRADES,
 never by name recognition, prefer `subscription: true` rows (see the billing
 rule above), then `simulate` to prove the result. Worked translations:
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Info, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/ModelCapabilityBadges";
-import { displayModelName, formatReleaseDate } from "@/components/modelProviders";
+import { displayModelName, formatReleaseDate, resolveProviderFamily } from "@/components/modelProviders";
 import { formatContextWindow } from "@/components/ModelPickerModal";
 import { Button } from "@/components/ui/button";
 import { useProviderUsage } from "@/gateway/jobsApi";
@@ -13,7 +13,14 @@ import { useRoutingApi, type RoutingUnavailableModel } from "@/gateway/routing";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
-import type { ModelChoice, ModelProviderGrades } from "@/monitors/hooks";
+import { useGateway } from "@/gateway/hooks";
+import type {
+  GlobalGradeName,
+  ModelChoice,
+  ModelGlobalGrades,
+  ModelGrades,
+  ModelProviderGrades,
+} from "@/monitors/hooks";
 
 // The one place a model's information is shown IN FULL: identity, window,
 // release, every capability tag with its explanation, and the long
@@ -115,48 +122,227 @@ function ProviderUsageMeters({ provider }: { provider: string }) {
   );
 }
 
-/**
- * Power, cost and speed: the catalogue's grades, 0 to 10 on one scale across
- * every provider, so two providers' models compare directly. Speed is measured
- * at the model's quickest setting (the effort a background job's pick runs it
- * at), power at its default effort. Cost is the list price; on a plan this
- * installation pays nothing per token, so it reads as included.
- */
-function ModelGradesBlock({ grades, subscription }: { grades: ModelProviderGrades; subscription?: boolean }) {
-  const cost =
-    subscription === true
-      ? { value: "Included", note: "in your plan" }
-      : grades.cost === undefined
-        ? { value: "Unknown", note: "No list price" }
-        : grades.cost === 0
-          ? { value: "0", note: "No per-token price" }
-          : { value: String(grades.cost), note: "from its list price" };
-  const tiles = [
-    { key: "power", label: "Power", value: String(grades.power), outOf: true, note: "at its default effort" },
-    { key: "cost", label: "Cost", value: cost.value, outOf: /^\d+$/.test(cost.value), note: cost.note },
-    { key: "speed", label: "Speed", value: String(grades.speed), outOf: true, note: "at its quickest setting" },
-  ];
+type GradeTile = { key: string; label: string; value: string; outOf: boolean; note: string };
+
+/** A source the catalogue's grades come from, as models.rankingSources answers it. */
+type RankingSource = {
+  name: string;
+  url: string;
+  licence: string;
+  /** The credit line, as the source asks for it. */
+  credit: string;
+  /** What it grades: "global" (a model's own grades), "power" or "speed". */
+  covers: string[];
+};
+
+function GradeTiles({ tiles, group }: { tiles: GradeTile[]; group: "global" | "provider" }) {
   return (
-    <div className="space-y-1.5" data-model-grades>
-      <div className="grid grid-cols-3 gap-2">
-        {tiles.map((tile) => (
-          <div
-            key={tile.key}
-            data-model-grade={tile.key}
-            className="rounded-lg border border-border bg-muted/30 px-3 py-2"
-          >
-            <p className="text-[11px] font-medium text-muted-foreground">{tile.label}</p>
-            <p className="text-base font-semibold text-foreground">
-              {tile.value}
-              {tile.outOf && <span className="text-xs font-normal text-muted-foreground"> / 10</span>}
-            </p>
-            <p className="text-[11px] leading-snug text-muted-foreground">{tile.note}</p>
-          </div>
-        ))}
+    <div className="grid grid-cols-3 gap-2">
+      {tiles.map((tile) => (
+        <div
+          key={tile.key}
+          data-model-grade={tile.key}
+          data-model-grade-group={group}
+          className="rounded-lg border border-border bg-muted/30 px-3 py-2"
+        >
+          <p className="text-[11px] font-medium text-muted-foreground">{tile.label}</p>
+          <p className="text-base font-semibold text-foreground">
+            {tile.value}
+            {tile.outOf && <span className="text-xs font-normal text-muted-foreground"> / 10</span>}
+          </p>
+          <p className="text-[11px] leading-snug text-muted-foreground">{tile.note}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const GLOBAL_GRADE_LABELS: Array<[GlobalGradeName, string, string]> = [
+  ["overall", "Overall", "across its benchmarks"],
+  ["reasoning", "Reasoning", "maths, science and logic"],
+  ["coding", "Coding", "writing and fixing code"],
+  ["agent", "Agent", "tool-using, multi-step work"],
+];
+
+/** Where the model's own grades come from, in a sentence. */
+function evidenceSentence(global: ModelGlobalGrades): string {
+  const entries = Object.entries(global.evidence) as Array<[GlobalGradeName, string]>;
+  const makers = entries.filter(([, kind]) => kind === "maker-reported").map(([name]) => name);
+  if (makers.length === 0) {
+    return "From independent benchmark results.";
+  }
+  if (makers.length === entries.length) {
+    return "From the maker's own published results, until independent results are out.";
+  }
+  const named = makers.map((name) => GLOBAL_GRADE_LABELS.find(([key]) => key === name)?.[1] ?? name);
+  const list = named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : named[0];
+  return `${list} from the maker's own published results; the rest from independent benchmark results.`;
+}
+
+/** What the relative cost was measured from, as the tile's note. */
+const RELATIVE_COST_NOTES: Record<NonNullable<ModelProviderGrades["relativeCostBasis"]>, string> = {
+  price: "against its other models",
+  "plan-rate": "at the plan's rate, against its other models",
+  "maker-price": "from the maker's list price: how fast it uses the plan",
+  estimate: "an estimate from other providers' prices",
+};
+
+/** How fast it answers here, as a line: the figures a source states, and where they come from. */
+function speedFactsLine(grades: ModelProviderGrades): string | undefined {
+  const parts = [
+    ...(grades.tokensPerSecond !== undefined ? [`about ${Math.round(grades.tokensPerSecond)} tokens a second`] : []),
+    ...(grades.timeToFirstToken !== undefined
+      ? [`${grades.timeToFirstToken.toFixed(1)} s to the first token`]
+      : []),
+  ];
+  if (parts.length === 0) {
+    return undefined;
+  }
+  const basis = grades.speedBasis === "claim" ? " (the provider's figure)" : grades.speedBasis === "measured" ? " (measured)" : "";
+  const line = parts.join(", ");
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}${basis}.`;
+}
+
+/** The ranking sources, fetched once per page load; a failure is retried at the next card. */
+let rankingSourcesRequest: Promise<RankingSource[]> | undefined;
+
+function useRankingSources(): RankingSource[] {
+  const gateway = useGateway();
+  const [sources, setSources] = useState<RankingSource[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    rankingSourcesRequest ??= gateway.request("models.rankingSources", {}).then((response) => {
+      const listed = (response.ok ? (response.payload as { sources?: unknown } | undefined)?.sources : undefined) ?? [];
+      return Array.isArray(listed) ? (listed as RankingSource[]) : [];
+    });
+    rankingSourcesRequest.then(
+      (list) => {
+        if (!cancelled) setSources(list);
+      },
+      () => {
+        rankingSourcesRequest = undefined;
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [gateway]);
+  return sources;
+}
+
+/**
+ * The catalogue's grades, 0 to 10 on one scale, in its two groups. "This
+ * model": the model itself across every provider (overall, reasoning, coding
+ * and agent, and its speed on the maker's own API), with where the grades come
+ * from. "On <provider>": the model on this provider (power at its default
+ * effort, cost from its list price, speed at its quickest setting, relative cost
+ * against the provider's other models; on a plan this installation pays
+ * nothing per token, so cost reads as included). Then the sources, with their
+ * credits.
+ */
+function ModelGradesBlock({
+  grades,
+  provider,
+  subscription,
+}: {
+  grades: ModelGrades;
+  provider: string;
+  subscription?: boolean;
+}) {
+  const sources = useRankingSources();
+  const global = grades.global;
+  const onProvider = grades.provider;
+  const globalTiles: GradeTile[] = global
+    ? [
+        ...GLOBAL_GRADE_LABELS.flatMap(([key, label, note]): GradeTile[] => {
+          const value = global[key];
+          return value === undefined ? [] : [{ key, label, value: String(value), outOf: true, note }];
+        }),
+        ...(global.speed !== undefined
+          ? [
+              {
+                key: "reference-speed",
+                label: "Speed",
+                value: String(global.speed),
+                outOf: true,
+                note: global.reference
+                  ? `on ${resolveProviderFamily(global.reference.split("/")[0] ?? "").label}'s own API`
+                  : "on the maker's own API",
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const providerTiles: GradeTile[] = onProvider
+    ? (() => {
+        const cost =
+          subscription === true
+            ? { value: "Included", note: "in your plan" }
+            : onProvider.cost === undefined
+              ? { value: "Unknown", note: "No list price" }
+              : onProvider.cost === 0
+                ? { value: "0", note: "No per-token price" }
+                : { value: String(onProvider.cost), note: "from its list price" };
+        return [
+          { key: "power", label: "Power", value: String(onProvider.power), outOf: true, note: "at its default effort" },
+          { key: "cost", label: "Cost", value: cost.value, outOf: /^\d+$/.test(cost.value), note: cost.note },
+          { key: "speed", label: "Speed", value: String(onProvider.speed), outOf: true, note: "at its quickest setting" },
+          ...(onProvider.relativeCost !== undefined
+            ? [
+                {
+                  key: "relative-cost",
+                  label: "Relative cost",
+                  value: String(onProvider.relativeCost),
+                  outOf: true,
+                  note: RELATIVE_COST_NOTES[onProvider.relativeCostBasis ?? "price"],
+                },
+              ]
+            : []),
+        ];
+      })()
+    : [];
+  const covered = new Set([...(global ? ["global"] : []), ...(onProvider ? ["power", "speed"] : [])]);
+  const credited = sources.filter((source) => source.covers.some((cover) => covered.has(cover)));
+  const speedFacts = onProvider ? speedFactsLine(onProvider) : undefined;
+  return (
+    <div className="space-y-3" data-model-grades>
+      <div className="space-y-1.5" data-model-grades-global>
+        <p className="text-xs font-semibold text-foreground">This model</p>
+        {global && globalTiles.length > 0 ? (
+          <>
+            <GradeTiles tiles={globalTiles} group="global" />
+            {Object.keys(global.evidence).length > 0 && (
+              <p className="text-[11px] text-muted-foreground">{evidenceSentence(global)}</p>
+            )}
+          </>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">No grades for the model itself yet.</p>
+        )}
       </div>
+      {onProvider && (
+        <div className="space-y-1.5" data-model-grades-provider>
+          <p className="text-xs font-semibold text-foreground">On {resolveProviderFamily(provider).label}</p>
+          <GradeTiles tiles={providerTiles} group="provider" />
+          {speedFacts && <p className="text-[11px] text-muted-foreground">{speedFacts}</p>}
+        </div>
+      )}
       <p className="text-[11px] text-muted-foreground">
         Graded 0 to 10 on one scale across every provider: 10 is the most capable, the dearest and the fastest.
       </p>
+      {credited.length > 0 && (
+        <p className="text-[11px] text-muted-foreground" data-model-grade-sources>
+          Sources:{" "}
+          {credited.map((source, index) => (
+            <span key={source.name}>
+              {index > 0 && "; "}
+              <a href={source.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                {source.credit}
+              </a>{" "}
+              ({source.licence})
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   );
 }
@@ -342,7 +528,9 @@ export function ModelInfoModal({
             )}
           </dl>
 
-          {model.grades?.provider && <ModelGradesBlock grades={model.grades.provider} subscription={subscription} />}
+          {model.grades && (
+            <ModelGradesBlock grades={model.grades} provider={model.provider} subscription={subscription} />
+          )}
 
           {meta?.description && (
             <p className="text-[13px] leading-relaxed text-muted-foreground">{meta.description}</p>

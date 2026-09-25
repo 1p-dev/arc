@@ -187,10 +187,8 @@ describe("models list by kind", () => {
     expect(compactRows(compact)[0]).toContain(`P${g?.power} C${g?.cost} S${g?.speed}`);
     expect(compactRows(compact)[0]).toContain("per 1M tokens");
     const full = await run({ kind: "image-description", format: "full" });
-    expect(fullRows(full)[0]?.grades).toEqual({
-      power: g?.power,
-      cost: g?.cost,
-      speed: g?.speed,
+    expect(fullRows(full)[0]?.grades).toMatchObject({
+      provider: { power: g?.power, cost: g?.cost, speed: g?.speed },
     });
     expect(groups(await run({ kind: "image-description", minPower: (g?.power ?? 0) + 1 }))).toEqual([]);
   });

@@ -208,6 +208,7 @@ const ADVERTISED = [
   "models.list",
   "models.news",
   "models.purposes",
+  "models.rankingSources",
   "node.canvas.capability.refresh",
   "node.describe",
   "node.event",

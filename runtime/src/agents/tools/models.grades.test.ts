@@ -114,14 +114,16 @@ describe("models list shows the grades", () => {
     const g = grades(FLAGSHIP);
     expect(rows.find((row) => row.startsWith(`${FLAGSHIP.id} `))).toContain(`P${g.power} C${g.cost} S${g.speed}`);
     expect(rows.find((row) => row.startsWith(`${UNGRADED.id} `))).not.toMatch(/ P\d+ C\d+ S\d+/);
-    expect(String(result.legend)).toContain("P C S = power, cost and speed");
+    expect(String(result.legend)).toContain("P C S rc = power (at its default effort), cost");
   });
 
   it("gives a full entry a grades field", async () => {
     const result = await run({ provider: FLAGSHIP.provider, format: "full" });
     const rows = listedRows(result) as Record<string, unknown>[];
     const g = grades(MINI);
-    expect(rows.find((row) => row.id === MINI.id)?.grades).toEqual({ power: g.power, cost: g.cost, speed: g.speed });
+    expect(rows.find((row) => row.id === MINI.id)?.grades).toMatchObject({
+      provider: { power: g.power, cost: g.cost, speed: g.speed },
+    });
     expect(rows.find((row) => row.id === UNGRADED.id)).not.toHaveProperty("grades");
   });
 
@@ -165,7 +167,7 @@ describe("models pick", () => {
     expect(picks[0]?.name).toBe(PLAN_QUICK.row.name);
     expect(String(picks[0]?.why)).toContain("on a plan here");
     const g = grades(MINI);
-    expect(picks[1]?.grades).toEqual({ power: g.power, cost: g.cost, speed: g.speed });
+    expect(picks[1]?.grades).toMatchObject({ provider: { power: g.power, cost: g.cost, speed: g.speed } });
     expect(String(picks[1]?.why)).toBe(`billed per token, cost ${g.cost}; speed ${g.speed}, power ${g.power}`);
   });
 

@@ -3764,11 +3764,14 @@ export function cataloguePublicKeySourcePath(sourceDir: string): string {
  * Reads a catalogue source directory: its index and the parsed provider files
  * it names, each held to the rules of an authored file
  * (`checkSourceProviderFile`; `requireGrades` for the catalogue the runtime
- * ships).
+ * ships), and with `familyRules` (the catalogue the runtime ships) the rules
+ * between the index's families and the rows (`checkFamilyRules`). A test
+ * fixture is held to neither: its families may name rows in files its index
+ * does not list.
  */
 export function readCatalogueSourceDir(
   dir: string,
-  options: { requireGrades?: boolean } = {},
+  options: { requireGrades?: boolean; familyRules?: boolean } = {},
 ): FormatResult<{ index: IndexSource; files: Map<string, unknown> }> {
   const index = readIndexSource(parseJsonc(readFileSync(join(dir, "index.jsonc"), "utf8")));
   if (!index.ok) {
@@ -3781,7 +3784,11 @@ export function readCatalogueSourceDir(
     errors.push(...checkSourceProviderFile(provider, raw, options).map((error) => `${dir}: ${error}`));
     files.set(provider, raw);
   }
-  errors.push(...checkFamilyRules(relativeCostInputFromSources(index.value, files)).map((error) => `${dir}: ${error}`));
+  if (options.familyRules) {
+    errors.push(
+      ...checkFamilyRules(relativeCostInputFromSources(index.value, files)).map((error) => `${dir}: ${error}`),
+    );
+  }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { index: index.value, files } };
 }
 
@@ -3828,7 +3835,7 @@ export function bundledCatalogueModuleText(published: PublishedCatalogue, public
 /** The generated module's text for a source directory: what `lock.mjs --write` writes. */
 export function generateBundledCatalogueModule(sourceDir: string): FormatResult<string> {
   // Only the shipped catalogue is bundled, so it is held to every authored rule.
-  const sources = readCatalogueSourceDir(sourceDir, { requireGrades: true });
+  const sources = readCatalogueSourceDir(sourceDir, { requireGrades: true, familyRules: true });
   if (!sources.ok) {
     return sources;
   }

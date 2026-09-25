@@ -28,9 +28,10 @@ role lacks this surface — tell the operator, do not self-grant.
   vs API key).
 - **`models`** (action `list`) — compact rows carry billing per model: the
   `sub` flag = plan quota, otherwise per-token dollars (`cloud-ollama` is a
-  *paid* plan, not free), and the `P C S` grades, where C is the list price on
-  one scale across every provider (each point about double; 0 is free). A
-  `sub` row costs nothing per token whatever its C; it spends plan quota.
+  *paid* plan, not free), and the `P C S rc` grades, where C is the list price
+  on one scale across every provider (each point about double; 0 is free) and
+  rc the cost against the provider's other models. A `sub` row costs nothing
+  per token whatever its C; it spends plan quota, and its rc says how fast.
   `current` = what you are on. Action `pick` with `need: "cheap"` shows the
   model the background jobs run on.
 - **`oc_sessions_list`** — the core tool. Every session with `model`, `totalTokens`,

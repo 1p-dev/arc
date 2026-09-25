@@ -77,7 +77,10 @@ describe("the index's newsHistory", () => {
   });
 
   it("is published after news only when present, so an index without it publishes the bytes it always did", () => {
-    const sources = readCatalogueSources(FIXTURE_CATALOGUE_DIR);
+    const read = readCatalogueSources(FIXTURE_CATALOGUE_DIR);
+    // The history's own publishing, so without the index's other optional blocks (families, ranking sources).
+    const { families: _families, rankingSources: _sources, ...plain } = read.index;
+    const sources = { ...read, index: plain };
     const without = buildPublishedCatalogue(sources.index, sources.files);
     expect(without.indexBytes).not.toContain("newsHistory");
     expect(Object.keys(JSON.parse(without.indexBytes))).toEqual(["schemaVersion", "revision", "news", "providers"]);

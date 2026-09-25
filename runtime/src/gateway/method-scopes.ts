@@ -132,6 +132,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "models.list",
     "models.get",
     "models.news",
+    // The grades' sources and credits: catalogue facts only, a read like models.news.
+    "models.rankingSources",
     // The admin model pages' lists: catalogue rows per purpose, whether a
     // provider is usable for it, and the saved choice. Config-derived like
     // `models.list`'s `connected`, and carries no secret, so a read.

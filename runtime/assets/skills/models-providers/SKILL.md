@@ -27,12 +27,20 @@ single tool loads in the same turn.
     tier, default effort — with a legend in the reply; `format: "full"` returns
     complete per-model metadata (capability grades, accepted thinking levels,
     taglines, input modes), best combined with `provider` or `search`. Each
-    curated chat model also carries three grades, 0 to 10 on ONE scale across
-    every provider: power (capability at its default effort), cost (its list
-    price, each point about double; 0 is free, and a subscription row costs
-    this instance nothing per token) and speed (at its quickest setting). A
-    compact row shows them as `P C S`; `minPower`, `maxCost` and `minSpeed`
-    filter on them. Narrow
+    curated chat model also carries grades, 0 to 10 on ONE scale, in two
+    groups. On this provider: power (capability at its default effort), cost
+    (its list price, each point about double; 0 is free, and a subscription
+    row costs this instance nothing per token), speed (at its quickest
+    setting) and relative cost (against the provider's other models, 0 its
+    cheapest; on a plan, how fast it draws the quota), shown as `P C S rc`.
+    The model itself, across every provider: overall, reasoning, coding and
+    agent, and its reference speed on the maker's own API, shown as
+    `ov re cd ag sp` with `ind` (independent results), `mkr` (the maker's own)
+    or `mix`. `minPower`, `maxCost`, `minSpeed`, `maxRelativeCost`,
+    `minOverall`, `minReasoning`, `minCoding` and `minAgent` filter on them,
+    and `sortBy` orders by one, best first. To choose a model for a kind of
+    work yourself, read the model's own grades (coding for code, agent for
+    tool-using work) beside its grades on the provider. Narrow
     with `provider` (exact id, e.g. `anthropic`, `openai-codex`, `xai`) and/or
     `search` (substring across provider and model ids/names/taglines, e.g.
     `"opus"`, `"grok"`); any filter searches the full catalogue, including

@@ -94,6 +94,7 @@ const BASE_METHODS = [
   "models.list",
   "models.get",
   "models.news",
+  "models.rankingSources",
   "routing.get",
   "routing.set",
   "routing.model.setIgnored",

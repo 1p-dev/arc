@@ -15,4 +15,29 @@
   "revision": 1,
   "news": null,
   "providers": ["easy-fixture-api", "easy-fixture-plan", "easy-fixture-media"],
+  // The models' own grades across every provider, for easy-fixture-l15's rows (lane {L15}), and a source to credit.
+  "rankingSources": [
+    {
+      "name": "Fixture Bench",
+      "url": "https://bench.example/fixture",
+      "licence": "CC BY 4.0",
+      "credit": "Fixture Bench, published online",
+      "readAt": "2026-09-25",
+      "covers": ["global"],
+    },
+  ],
+  "families": {
+    "fixture-l15-coder": {
+      "name": "Fixture L15 Coder",
+      "grades": { "overall": 6, "reasoning": 5, "coding": 9, "agent": 5 },
+      "evidence": "independent",
+      "reference": "easy-fixture-l15/l15-coder",
+    },
+    "fixture-l15-agent": {
+      "name": "Fixture L15 Agent",
+      "grades": { "overall": 7, "coding": 5, "agent": 9 },
+      "evidence": { "overall": "independent", "coding": "maker-reported", "agent": "maker-reported" },
+      "reference": "easy-fixture-l15/l15-agent",
+    },
+  },
 }
