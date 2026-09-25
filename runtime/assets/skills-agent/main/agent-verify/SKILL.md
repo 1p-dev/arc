@@ -20,7 +20,7 @@ but the bar is fixed: **ready to work, ready to go.** The toolkit:
    CLI recreate wiping metadata (see the critical rules in `agent-create-sandboxed`). Always
    with `sudo`; without it the check cannot read agent homes and reports
    false "home dir missing" / "workspace missing" against a healthy agent.
-2. **Tools reachable.** `agents_list({ agentId, tools: true })` shows the resolved
+2. **Tools reachable.** `oc_agents_list({ agentId, tools: true })` shows the resolved
    toolset -- confirm the expected tools are there and nothing broader
    leaked in. For each `sandbox_` dynamic tool, `tool_reachable`
    proves the jail can actually call it (verified + targeted + allowed).

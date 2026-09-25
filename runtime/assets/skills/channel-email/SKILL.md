@@ -50,7 +50,7 @@ Most mail a mailbox receives is not written by a person: notifications (GitHub, 
 
 ## Replying by email
 
-Your chat text is not mailed. To answer the sender, use the `message` tool (it surfaces as `oc_message`; `tools_load` it if it is not attached):
+Your chat text is not mailed. To answer the sender, use the `oc_message` tool (`tools_load` it if it is not attached):
 
 ```
 message({ action: "send", channel: "email",

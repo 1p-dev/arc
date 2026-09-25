@@ -77,7 +77,7 @@ better.
 
 How to pick:
 
-1. Call `agents_list`. It returns every agent you can dispatch to in
+1. Call `oc_agents_list`. It returns every agent you can dispatch to in
    this Project with `id`, `name`, `role`, `domain` and a one-line
    `description`. Scan that list once; add `detail: true` only if the
    one-liners genuinely do not separate two candidates.

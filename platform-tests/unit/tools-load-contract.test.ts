@@ -164,6 +164,26 @@ describe("tools_load: arguments and context", () => {
     expect(result.message).toMatch(/Closest: zz_tlc_telegram_(send|react), zz_tlc_telegram_(send|react)[.,]/);
   });
 
+  it("loads an oc_ tool named without its prefix, and names the canonical spelling (#869)", async () => {
+    // Guidance and agents write `sessions_history`; the tool is registered and
+    // catalogued as `oc_sessions_history`. The near-miss must still attach it.
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: ["sessions_history"] }, {});
+    expect(mockedLoadTools).toHaveBeenCalledWith("main", "agent:main:x", ["oc_sessions_history"]);
+    expect(result).toMatchObject({
+      status: "ok",
+      loaded: ["oc_sessions_history"],
+      aliases: { sessions_history: "oc_sessions_history" },
+    });
+    expect(result.unknownTools).toBeUndefined();
+    expect(result.message).toContain("- oc_sessions_history:");
+    expect(result.message).toContain("NOTE: sessions_history is registered as oc_sessions_history; call it by that name.");
+    // The exact name still loads as itself, with no note.
+    const exact: Record<string, any> = await tool.execute("c", { tools: ["oc_sessions_history"] }, {});
+    expect(exact.aliases).toBeUndefined();
+    expect(exact.message).not.toContain("is registered as");
+  });
+
   it("says to check the name with tools_search when no registered tool comes close", async () => {
     const tool = createToolsLoadTool("agent:main:x", "main", true);
     const result: Record<string, any> = await tool.execute("c", { tools: ["qqqxv"] }, {});

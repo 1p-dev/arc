@@ -204,6 +204,40 @@ describe("transparent autoload", () => {
     expect(seen?.params).toEqual({ query: "cats" });
   });
 
+  it("runs a carried call named without the oc_ prefix under the registered tool (#869)", async () => {
+    // tools_load resolves `sessions_history` to `oc_sessions_history` and
+    // attaches that; the call the model carried still names the bare form.
+    const seen: unknown[] = [];
+    const realResult = { status: "ok", content: [{ type: "text", text: "history" }] };
+    const realTool: TestTool = {
+      name: "oc_sessions_history",
+      execute: (async (...args: unknown[]) => {
+        seen.push(...args);
+        return realResult;
+      }) as never,
+    };
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: (names) => (names.includes("oc_sessions_history") ? [realTool] : []),
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["oc_sessions_history"]),
+    });
+    const wrapped = attach.wrapTools([
+      {
+        name: "tools_load",
+        execute: async () => ({ status: "ok", addedToolNames: ["oc_sessions_history"], content: [] }),
+      },
+    ]);
+    attach.setAgent({ state: { tools: [] as TestTool[] } });
+
+    const result = await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
+      toolCallId: "call-869",
+      params: { tools: ["sessions_history"], call: { sessionKey: "agent:main:aa:x" } },
+    });
+
+    expect(result).toBe(realResult);
+    expect((seen[0] as { params?: unknown }).params).toEqual({ sessionKey: "agent:main:aa:x" });
+  });
+
   it("prepares once and validates the original call before replay", async () => {
     const prepareArguments = vi.fn((args: unknown) => ({
       query: (args as { q?: unknown }).q,

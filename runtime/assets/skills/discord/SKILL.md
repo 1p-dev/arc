@@ -7,9 +7,9 @@ metadata: { "easy": { "emoji": "🎮", "requires": { "config": ["channels.discor
 allowed-tools: ["message"]
 ---
 
-# Discord (Via `message`)
+# Discord (Via `oc_message`)
 
-Use the `message` tool. No provider-specific `discord` tool exposed to the agent.
+Use the `oc_message` tool. No provider-specific `discord` tool exposed to the agent.
 
 ## Musts
 

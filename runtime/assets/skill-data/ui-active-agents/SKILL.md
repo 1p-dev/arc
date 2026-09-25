@@ -43,7 +43,7 @@ Above the conversation list, a queue panel appears whenever this instance has a 
 - When background work is paused the panel says why: an operator pause, or the system holding dispatch while disk space is critical. Chat turns still run while paused.
 - **Pause background work / Resume background work** is the operator's control (runtime method `queue.pause`). Resuming lifts only the operator pause; a system hold (critical disk) clears itself when the condition does.
 
-The `resource_status` tool reports the same budget, executing counts and queue under `turns`, which is the way to check queue state from a conversation.
+The `oc_resource_status` tool reports the same budget, executing counts and queue under `turns`, which is the way to check queue state from a conversation.
 
 ## What you can do
 

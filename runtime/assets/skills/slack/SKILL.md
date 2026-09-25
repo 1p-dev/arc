@@ -7,9 +7,9 @@ metadata: { "easy": { "emoji": "💬", "requires": { "config": ["channels.slack"
 allowed-tools: ["message"]
 ---
 
-# Slack via `message`
+# Slack via `oc_message`
 
-Use the unified `message` tool. Easy does not expose a separate `slack` tool.
+Use the unified `oc_message` tool. Easy does not expose a separate `slack` tool.
 
 ## Rules
 

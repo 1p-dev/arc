@@ -124,7 +124,7 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Memory (recall, save, memory systems, access) | `memory-router` |
 | Credentials / secrets / API keys | `vault-router` (selects secure entry, connection setup, use, project/UI access or legacy repair) |
 
-**A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
+**A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `oc_cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
 
 **Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `user_prompt` secret field. Trusted server-side integrations accept the native reference; agent-controlled commands use its immutable `vault:{item-id}` form through `easy-vault`. See `vault-router`.
 
@@ -215,7 +215,7 @@ A self-contained piece of work that runs on a clock (or once at a future time), 
 - A scheduled reminder or recurring nudge
 - "Every hour, check this feed and message me anything new"
 
-**Action:** read `cron-scheduling`, then use the `cron` tool (attach it by name if it is not live: `tools_load({ tools: ["cron"] })`). The skill covers delivery modes (`none` / `announce` / `webhook`), session targets (`isolated` for output-producing runs, `main` for nudges), and the rule that bites: `announce` needs an explicit `delivery.channel` when the runtime has more than one channel. No `job_create`, no compile/accept/run lifecycle.
+**Action:** read `cron-scheduling`, then use the `oc_cron` tool (attach it by name if it is not live: `tools_load({ tools: ["cron"] })`). The skill covers delivery modes (`none` / `announce` / `webhook`), session targets (`isolated` for output-producing runs, `main` for nudges), and the rule that bites: `announce` needs an explicit `delivery.channel` when the runtime has more than one channel. No `job_create`, no compile/accept/run lifecycle.
 
 **The CRON <-> FLOW line.** Stay in CRON while the recurring work is one agent running one prompt. Cross to FLOW when either is true:
 - **Shape:** the work needs ordering (step 3 after step 2), state across steps, an approval gate, branching, or multi-party communication (message several people, collect, collate).
@@ -476,7 +476,7 @@ ORCHESTRATE is not drawn: it sits between DELEGATE and JOB. Several helpers, led
 | META path (memory) | `memory-router` |
 | META path (credentials) | `vault-router` |
 | DELEGATE path (offload a slice to a background helper) | `delegate`, then `teammate(action: "start", title)` |
-| CRON path (simple recurring task) | `cron-scheduling`, then the `cron` tool |
+| CRON path (simple recurring task) | `cron-scheduling`, then the `oc_cron` tool |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
 | FLOW path execution | `flow-select` → `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
 | FLOW path (a trigger isn't behaving) | `flow-router`, then `trigger-debugging` |
@@ -492,6 +492,6 @@ ORCHESTRATE is not drawn: it sits between DELEGATE and JOB. Several helpers, led
 - **Default to JOB for everything.** Jobs have overhead -- coordinator sessions, worker sessions, context burn. Most work is INLINE.
 - **Default to INLINE for everything.** Under-orchestrating complex work leads to missed steps, lost context, and bad results. Be honest about complexity.
 - **Create a flow for a one-off task.** Flows are for repeatable processes. A one-off is INLINE or JOB.
-- **Compile a flow for a simple, low-frequency recurring task.** A single self-contained prompt on a schedule is a CRON (the `cron` tool), not a Flowdown flow. Reserve flows for recurring work that needs state, ordering, approvals, branching, multi-party comms, or fires often enough that compiling the logic once is cheaper than re-running an agent.
+- **Compile a flow for a simple, low-frequency recurring task.** A single self-contained prompt on a schedule is a CRON (the `oc_cron` tool), not a Flowdown flow. Reserve flows for recurring work that needs state, ordering, approvals, branching, multi-party comms, or fires often enough that compiling the logic once is cheaper than re-running an agent.
 - **Hand-execute a flow without a compiled artifact.** If a `FLOW.md` exists and the operator wants it run, use the compile/accept/run lifecycle. Reading the file and doing the steps yourself bypasses tracking, runtime logs, error handling, healing, and result capture.
 - **Ask the operator to classify for you.** Make a recommendation. Present it. Let them override if they disagree. "Should I create a job or a flow?" puts the burden on them -- "I recommend a job because X; shall I proceed?" gives them a decision to make.

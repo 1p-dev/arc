@@ -157,8 +157,16 @@ type HistoryRange = { from: number; to: number; lineage?: string };
 type HistoryCursor = { direction: "before" | "after"; seq: number; lineage: string };
 type HistoryOutputFormat = "json" | "chat" | "summary";
 
+/**
+ * The name an agent calls this tool by. The factory below builds it as
+ * `sessions_history` and `createEasyTools` registers it under the `oc_` prefix,
+ * which is also the catalogue's name, so every invocation this tool hands back
+ * names the registered tool; the bare name is not one (#869).
+ */
+export const SESSIONS_HISTORY_TOOL_NAME = "oc_sessions_history";
+
 type HistoryToolInvocation = {
-  tool: "sessions_history";
+  tool: typeof SESSIONS_HISTORY_TOOL_NAME;
   arguments: Record<string, unknown>;
 };
 
@@ -186,7 +194,7 @@ type HistorySummaryRow = {
 };
 
 function historySummaryInvocation(args: Record<string, unknown>): HistoryToolInvocation {
-  return { tool: "sessions_history", arguments: args };
+  return { tool: SESSIONS_HISTORY_TOOL_NAME, arguments: args };
 }
 
 function historySummaryExpandArguments(params: {
@@ -469,7 +477,7 @@ function formatSummaryHistoryPayload(payload: {
   const lines = [
     `Session summary: ${payload.sessionKey}`,
     `${payload.rows.length} rows · ${payload.bytes} bytes · excerpts up to ${SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS} characters`,
-    "Expand any row with the exact sessions_history invocation shown beneath it.",
+    `Expand any row with the exact ${SESSIONS_HISTORY_TOOL_NAME} invocation shown beneath it.`,
   ];
   const page = payload.page;
   if (page) {

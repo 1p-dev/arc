@@ -10,18 +10,18 @@ disable-model-invocation: false
 
 # Gmail Send
 
-Sending an email from the operator's connected inbox. The *how* lives in the `message` tool's own schema once it's loaded -- this skill points you at the right surface (the obvious-looking Google Workspace CLI is a dead end for a plain send) and names the email-specific bits.
+Sending an email from the operator's connected inbox. The *how* lives in the `oc_message` tool's own schema once it's loaded -- this skill points you at the right surface (the obvious-looking Google Workspace CLI is a dead end for a plain send) and names the email-specific bits.
 
 ## Decision rule
 
-- **Plain send** -- a normal email to one or more people -> **the `message` tool**, channel `email`. Covers almost every "email me / email X" request.
+- **Plain send** -- a normal email to one or more people -> **the `oc_message` tool**, channel `email`. Covers almost every "email me / email X" request.
 - **Gmail-API feature** -- labels, threads, bulk inbox triage -> the Gmail API via `gws` (Route B). gws does the API operation, never the send.
 
 If you're unsure, it's a plain send.
 
 ## Send via the connected inbox
 
-The `message` tool (it surfaces at runtime as `oc_message`) is your standard cross-channel send tool; if it isn't already attached, `tools_load` it (its schema documents every field). Email send:
+The `oc_message` tool is your standard cross-channel send tool; if it isn't already attached, `tools_load` it (its schema documents every field). Email send:
 
 ```
 message({ action: "send", channel: "email",
@@ -52,14 +52,14 @@ Verify a send by the **actual send** (and receipt if you can), never by `operato
 
 Only for a Gmail-API feature a plain send can't give -- apply a **label**, act on a specific **thread**, bulk **triage**. Route through `google-workspace`, which names the leaf and loads `gws-shared` first.
 
-**gws cannot send Gmail as the user** -- domain-wide delegation is gone from the CLI, and `--from` only picks a verified send-as alias of the authenticated mailbox. So even here the actual *delivery* is the `message` tool; use the Gmail API only for the label/thread/triage operation.
+**gws cannot send Gmail as the user** -- domain-wide delegation is gone from the CLI, and `--from` only picks a verified send-as alias of the authenticated mailbox. So even here the actual *delivery* is the `oc_message` tool; use the Gmail API only for the label/thread/triage operation.
 
 ## Not this skill
 
 - **"Connect my email / set up my Gmail / use a sending service"** -> `email-connect`.
 - **"Notify me / ask me / where should alerts go"** (the *system* reaching the *operator*) -> `communication`.
 - **Gmail read / search / Drive / Sheets / Docs / Calendar** -> `google-workspace`.
-- **A Telegram / Slack / other-channel message** -> the `message` tool on that channel.
+- **A Telegram / Slack / other-channel message** -> the `oc_message` tool on that channel.
 
 ## What NOT to do
 

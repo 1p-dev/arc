@@ -57,7 +57,7 @@ sanctioned config writer — never hand-edit `openclaw.json`). **Read its `nextS
 Enabling acpx for the first time is a **restart-required** config change. The runtime
 schedules that restart itself and defers it while runs are in flight (up to 5 minutes).
 The result says where that stands: `backendRegistered` is whether the running runtime
-can serve `sessions_spawn runtime:"acp"` *right now*; `backendRegistered: false` with
+can serve `oc_sessions_spawn runtime:"acp"` *right now*; `backendRegistered: false` with
 `restartRequired: true` means "written, waiting for the restart", and `restart` shows
 whether it is deferred and on how many operations. Tell the user, wait for the runtime
 log line `acpx runtime backend ready` (or re-run setup until `backendRegistered: true`),
@@ -114,7 +114,7 @@ Drive Claude Code with `claude --print` (no PTY). The flags below are **confirme
 - **`--output-format stream-json` requires `--verbose`** (else the CLI errors). Add
   **`--include-partial-messages`** for live token streaming.
 - **In chat (ACP runtime), the platform picks the model for you.** On the
-  `sessions_spawn runtime:"acp"` path the runtime resolves the recommended Anthropic coding
+  `oc_sessions_spawn runtime:"acp"` path the runtime resolves the recommended Anthropic coding
   model from the catalogue and injects it as the acpx claude tier (`opus`), at high reasoning
   — operator-overridable via a `scope=harness:claude` routing rule (see `config-routing` →
   "Coding-harness model selection"). Don't set `--model` there.
