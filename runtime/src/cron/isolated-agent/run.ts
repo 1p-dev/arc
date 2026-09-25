@@ -91,6 +91,7 @@ import {
 } from "./helpers.js";
 import { resolveCronModelSelection } from "./model-selection.js";
 import { buildCronAgentDefaultsConfig } from "./run-config.js";
+import { recordCronRunGeneration } from "./run-generation.js";
 import { fileCronRunSessionsInJobProject } from "./run-project.js";
 import { resolveCronAgentSessionKey } from "./session-key.js";
 import { resolveCronSession } from "./session.js";
@@ -526,6 +527,18 @@ export async function runCronIsolatedAgentTurn(params: {
     await persistSessionEntry();
   } catch (err) {
     logWarn(`[cron:${params.job.id}] Failed to persist pre-run session entry: ${String(err)}`);
+  }
+  // The run's session is in the store now: name it in the catalogue before the
+  // first turn, not at the model's first reply (#863).
+  if (!isFastTestEnv) {
+    recordCronRunGeneration({
+      sessionKeys: [agentSessionKey, runSessionKey],
+      agentId,
+      sessionId: runSessionId,
+      easySessionVersion: cronSession.sessionEntry.easySessionVersion,
+      onError: (error) =>
+        logWarn(`cron: run session not recorded in the catalogue: jobId=${params.job.id} error=${String(error)}`),
+    });
   }
 
   // Resolve auth profile for the session, mirroring the inbound auto-reply path
