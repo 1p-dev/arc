@@ -47,7 +47,7 @@
   "account": {
     // https://opencode.ai/docs/go.md, "Where can I use it?": "OpenCode Go is designed for OpenCode and other coding
     // agents that produce similar types of requests. Traffic is monitored for abuse that degrades the experience for
-    // other users." ({f3e} ruling, 2026-09-24.)
+    // other users."
     "termsNote": "OpenCode Go is designed for OpenCode and other coding agents that send similar requests, and OpenCode monitors its traffic for abuse.",
     "billingNote": "Usage is covered by your OpenCode Go subscription, within each model's 5-hour, weekly and monthly limits. Past them, Go refuses requests unless you turn on Use balance, which bills your OpenCode Zen balance at the listed per-token price.",
     "plan": "always",

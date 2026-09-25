@@ -31,7 +31,7 @@
 //
 // Left out on purpose (2026-09-24):
 // - Grok. Venice's Grok needs the xAI wire compat (tool schema profile, HTML-entity tool arguments), which the
-//   catalogue cannot yet declare per row ({f3e} ruling, 2026-09-24).
+//   catalogue cannot yet declare per row.
 // - Gemini 3.8 Flash, GLM 5.3 and Qwen 3.8 Max. They reason, but Venice's list gives them no reasoning_effort values,
 //   and Easy sends one on every turn; whether Venice ignores it or refuses it needs a probe with a Venice key.
 // - Betas (qwen-3-8-27b) and the E2EE variants, which cap output at 8K to 32K.

@@ -348,7 +348,7 @@
       //
       // DEPRECATED: shuts down on 26 Feb 2027 (see above). It stays the default for both jobs until then: at about
       // $0.003 a minute it is the cheapest, and gpt-transcribe ($0.0045) would cost every call and voice note about
-      // half as much again, which fails the same-or-cheaper rule ({f3e} ruling, 2026-09-24). The plan: a revision
+      // half as much again, which fails the same-or-cheaper rule. The plan: a revision
       // before 26 Feb 2027 supersedes it to gpt-transcribe and moves both defaults there (agency-agent#819).
       {
         "id": "gpt-4o-mini-transcribe",
@@ -410,7 +410,7 @@
       // page). Text $4 / $0.40 cached / $24 out, audio $32 / $0.40 / $64, image $5 per 1M tokens; 128,000-token
       // context, 32,000 output; reasoning effort minimal to xhigh. No dated snapshot: "Default snapshot:
       // gpt-realtime-2.1". Released 6 Jul 2026 (changelog). OpenAI's named replacement for gpt-realtime and
-      // gpt-4o-realtime (deprecations page). The default ({f3e} ruling, 2026-09-24): it bills today's audio rates
+      // gpt-4o-realtime (deprecations page). The default: it bills today's audio rates
       // exactly, has four times gpt-realtime's context, and fast voice runs the agent's own tools.
       {
         "id": "gpt-realtime-2.1",
@@ -452,7 +452,7 @@
         "tagline": "Faster, lower-cost live voice, with reasoning",
         "docs": "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini",
       },
-      // Not rows, and why ({f3e} ruling, 2026-09-24, after the operator's Grok 4.3 rule that a row stays only if it
+      // Not rows, and why (a row stays only if it
       // serves a purpose the others don't): gpt-realtime-2 is priced as 2.1, which "updates" it; gpt-realtime-1.5
       // (text $4 / $0.40 / $16, audio $32 / $0.40 / $64, 32,000-token context, no reasoning) costs more for audio
       // than 2.1 mini and does less than 2.1. OpenAI deprecates neither, and nothing in Easy has named either.

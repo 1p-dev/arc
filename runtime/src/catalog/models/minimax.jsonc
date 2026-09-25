@@ -12,15 +12,15 @@
 // tool rounds, as that page requires.
 //
 // Pricing, per 1M tokens (https://platform.minimax.io/docs/guides/pricing-paygo, read 2026-09-24). M3's rows carry the
-// badge "Permanent 50% off", with $0.60 / $2.40 / $0.12 struck through, so the permanent price is the durable rate
-// ({f3e} ruling X1, 2026-09-24). The same page read "7-day 50% off" in the Wayback copy of 2026-06-01 and "Permanent
+// badge "Permanent 50% off", with $0.60 / $2.40 / $0.12 struck through, so the permanent price is the durable rate.
+// The same page read "7-day 50% off" in the Wayback copy of 2026-06-01 and "Permanent
 // 50% off" from 2026-06-10.
 //
 // Output caps: MiniMax says "For MiniMax-M3 the recommended value is 131072 (128K) and the maximum is 524288 (512K); for
 // other models the recommended value is 65536 (64K) and the maximum is 204800 (200K)"
 // (https://platform.minimax.io/docs/api-reference/text-chat-anthropic). The runtime sends a row's cap on every request,
 // so each row carries 131,072: M3's recommended value, and within both of MiniMax's figures for M2.x (its maximum,
-// and the 128k its legacy M2 row gives) ({f3e} ruling X2).
+// and the 128k its legacy M2 row gives).
 //
 // Tokeniser: MiniMax's M3 and M2.x tokenizer.json files differ only in special tokens; the BPE vocabulary (200,000)
 // and merges (199,744) are byte-equal, and M2.7, M2.5, M2.1 and M2 share one identical file
@@ -64,7 +64,7 @@
     // covers only the M2.x series (https://platform.minimax.io/docs/api-reference/text-prompt-caching).
     // Image description: M3 takes images on this endpoint (the "Image Understanding" example, model MiniMax-M3,
     // https://platform.minimax.io/docs/api-reference/text-chat-anthropic), so it describes images for MiniMax in place
-    // of the separate MiniMax-VL-01 image endpoint ({f3e} ruling X4).
+    // of the separate MiniMax-VL-01 image endpoint.
     {
       "id": "MiniMax-M3",
       "name": "MiniMax M3",
@@ -165,7 +165,7 @@
     // MiniMax files M2.5, M2.1 and M2 under "Legacy Models" (pricing-paygo), still served, with no deprecation date. They
     // cost $0.3 input and $1.2 output, the same as M3, but their cache read is $0.03 against M3's $0.06. M3 beats them
     // on everything else: a 1M context against 204,800, and image and video input. So they move to M3, with that
-    // cache-read step ({f3e} ruling X3, 2026-09-24).
+    // cache-read step.
     "MiniMax-M2.5": "MiniMax-M3",
     "MiniMax-M2.1": "MiniMax-M3",
     "MiniMax-M2": "MiniMax-M3",

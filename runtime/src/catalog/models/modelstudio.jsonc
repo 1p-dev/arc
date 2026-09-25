@@ -4,7 +4,7 @@
 // provider (`modelstudio-api`): "The two sets of API keys and base URLs are not interchangeable. Do not mix them."
 // (https://www.alibabacloud.com/help/en/model-studio/coding-plan, "Last Updated: Sep 11, 2026".)
 //
-// This provider id kept its name when the pay-as-you-go surface moved out ({f3e} ruling Q6, 2026-09-24), because its
+// This provider id kept its name when the pay-as-you-go surface moved out, because its
 // default endpoint and default key were always the Coding Plan's.
 //
 // Plan: Pro "$ 50/month" (China ¥200 a month). "Up to 6,000 requests per 5 hours", "Up to 45,000 requests per week",

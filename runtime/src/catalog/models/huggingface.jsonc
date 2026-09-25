@@ -9,13 +9,13 @@
 //   https://huggingface.co/docs/inference-providers/pricing ("Hugging Face charges you the same rates as the
 //     provider, with no additional fees")
 //
-// PRICE ({f3e} ruling, 2026-09-24): the router bills each request at the serving provider's rate, and one model has
+// PRICE: the router bills each request at the serving provider's rate, and one model has
 // several providers at several prices. So every row pins one provider with the `<model>:<provider>` id and carries
 // that provider's price: the first live provider in the router's list that has a price and supports tools. The
 // router lists no cache prices, so a cached token is priced as input (cacheRead equals input) and cacheWrite is 0.
 //
 // OUTPUT: the router lists no output cap, so a row takes its maker's own cap from this catalogue (deepseek.jsonc,
-// moonshot.jsonc, zai.jsonc), the smaller of that and the provider's context ({f3e} ruling, 2026-09-24).
+// moonshot.jsonc, zai.jsonc), the smaller of that and the provider's context.
 //
 // EFFORT: Hugging Face documents no reasoning control on the router, so every reasoning row has the fixed "adaptive"
 // level: the extension sends no effort and the model thinks at its own depth.

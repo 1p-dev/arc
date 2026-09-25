@@ -110,7 +110,7 @@
     },
   ],
   "superseded": {
-    // The legacy ids move as on the pay-as-you-go provider (minimax.jsonc, {f3e} ruling X3). The plan's price is level,
+    // The legacy ids move as on the pay-as-you-go provider (minimax.jsonc). The plan's price is level,
     // so the legacy highspeed ids, which are not rows here, move to M2.7 at the plan's speed. MiniMax-M2.7-highspeed
     // needs no entry: it already resolves to the M2.7 row by prefix, the same model.
     "MiniMax-M2.5": "MiniMax-M3",

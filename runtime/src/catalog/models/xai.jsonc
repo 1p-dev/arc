@@ -270,8 +270,8 @@
     // Retired 2026-05-15 (same page). xAI routes each of these slugs to grok-4.3 and bills grok-4.3's $1.25/$2.50.
     // grok-4.3 is not curated (the operator declined a row for it, 2026-09-24), so each moves to the curated Grok 4.20
     // row at exactly that price: a slug xAI serves without reasoning (grok-3; the Fast non-reasoning ids) to the
-    // non-reasoning row, and one it serves with reasoning (grok-4-0709; the Fast reasoning ids) to the reasoning row
-    // ({f3e} ruling, 2026-09-24). grok-4-fast and grok-4-1-fast are the older bare names of the Fast reasoning ids.
+    // non-reasoning row, and one it serves with reasoning (grok-4-0709; the Fast reasoning ids) to the reasoning row.
+    // grok-4-fast and grok-4-1-fast are the older bare names of the Fast reasoning ids.
     "grok-3": "grok-4.20-0309-non-reasoning",
     "grok-4-0709": "grok-4.20-0309-reasoning",
     "grok-4-fast-reasoning": "grok-4.20-0309-reasoning",

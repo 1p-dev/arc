@@ -152,7 +152,7 @@
     "moonshot-v1-128k-vision-preview": "kimi-k3",
     // Moonshot discontinued the kimi-k2-* preview series on 2026-05-25, and kimi-latest and kimi-thinking-preview
     // before it, naming kimi-k3 as the replacement. These were in `removed`; they move instead, so a pin moves rather
-    // than drops ({f3e} ruling, 2026-09-24). A superseded key is scoped to this provider, so Kimi-named models on
+    // than drops. A superseded key is scoped to this provider, so Kimi-named models on
     // other surfaces (Ollama Cloud, Venice, ModelStudio, volc) are untouched.
     "kimi-k2-0711-preview": "kimi-k3",
     "kimi-k2-0905-preview": "kimi-k3",

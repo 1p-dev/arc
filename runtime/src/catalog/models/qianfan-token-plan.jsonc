@@ -12,16 +12,16 @@
 //
 // Terms (Dmrabu8b6): "仅限在兼容的AI编程和智能体工具中交互式使用，不可用于自动化脚本或应用后端。违规使用可能导致订阅暂停或API
 // Key封禁。" (interactive use in compatible AI coding and agent tools only, not automated scripts or app backends;
-// violations can suspend the subscription or ban the key). The operator ruled to offer the plan anyway, with this note
-// shown on connect and in the provider panel ({f3e}, 2026-09-24, under billing caveats 1).
+// violations can suspend the subscription or ban the key). The plan is offered anyway, with this note shown on
+// connect and in the provider panel.
 //
 // Models: the plan's "通过 API 指定模型" (name the model in the request) list (Dmrabu8b6): deepseek-v4-pro,
 // deepseek-v4-pro-0813, deepseek-v4-flash, deepseek-v4-flash-0731, glm-5.3, glm-5.3-flash, glm-5.2, glm-5.1 and
 // kimi-k2.6. `qianfan-code-latest` is not a model: it is whatever the operator picks on the plan's console page.
 //
 // Windows: Qianfan's model list gives context, input and output per model (https://cloud.baidu.com/doc/qianfan/s/rmh4stp0j,
-// updated 2026-09-16), writing "1M" rather than a token count; it is read as 1,000,000, the lower reading ({f3e}
-// ruling V1). Output caps are the list's "最大输出" ranges.
+// updated 2026-09-16), writing "1M" rather than a token count; it is read as 1,000,000, the lower reading.
+// Output caps are the list's "最大输出" ranges.
 //
 // Effort: Qianfan documents no current thinking control for these ids (its deep-thinking page predates them), so the
 // extension sends none and every row thinks as Qianfan serves it, with no off, until a live probe shows the controls.
@@ -179,7 +179,7 @@
   ],
   "superseded": {
     // Not a model: whatever the operator picks on the plan's console page (Dmrabu8b6). A pin on it now runs the plan's
-    // recommended row, a fixed model, instead of the console's choice (the same ruling as ark-code-latest, {f3e} V2).
+    // recommended row, a fixed model, instead of the console's choice (as with ark-code-latest on Volcengine).
     "qianfan-code-latest": "deepseek-v4-pro-0813",
     // The preview ids beside their GA versions (Dmrabu8b6). deepseek-v4-flash goes offline "2026年9月29日" (29 Sep 2026).
     "deepseek-v4-pro": "deepseek-v4-pro-0813",

@@ -19,8 +19,8 @@ type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelComp
 
 // OpenRouter's vendor namespaces, not model ids. OpenRouter names every model
 // `<vendor>/<model>`, and these rules key on the vendor half only, so each
-// covers every current and future model of that vendor on OpenRouter ({f3e}
-// ruling, 2026-09-24). Which models exist is the catalogue's business: these
+// covers every current and future model of that vendor on OpenRouter. Which
+// models exist is the catalogue's business: these
 // only say how OpenRouter serves a vendor.
 //   - Cache-TTL eligible: the vendors whose OpenRouter endpoints honour cache
 //     markers.

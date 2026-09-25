@@ -5,8 +5,7 @@
 // (https://developers.cloudflare.com/ai-gateway/usage/providers/anthropic/).
 // The URL is per account and gateway, and the models are whatever the operator
 // routes there, so the provider is not curated: its models are the rows the
-// operator adds under models.providers.cloudflare-ai-gateway ({f3e} ruling,
-// 2026-09-24).
+// operator adds under models.providers.cloudflare-ai-gateway.
 
 export const CLOUDFLARE_AI_GATEWAY_PROVIDER_ID = "cloudflare-ai-gateway";
 

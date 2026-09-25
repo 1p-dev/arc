@@ -12,7 +12,7 @@
 // EFFORT: Chutes documents no reasoning control; a model's request schema (https://chutes.ai/app/chute/<id>/llms.txt)
 // lists none. pi sends `reasoning_effort` on this host for a reasoning row, as the old hand-written list did, and
 // whether Chutes honours it is undocumented. So each reasoning row offers one level, the model's own depth, and a
-// live probe with a Chutes key is an open follow-up ({f3e} ruling, 2026-09-24).
+// live probe with a Chutes key is an open follow-up.
 //
 // TOKENISER: Chutes-scoped families; nothing here shares a family with another provider.
 //

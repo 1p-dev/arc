@@ -172,7 +172,7 @@
     // https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash (updated 2026-09-11): "Currently equivalent to
     // qwen3.7-flash-2026-07-15". Singapore tiers: input <=32K 0.03 / output 0.13 / implicit 0.006; 32K to 256K 0.1 /
     // 0.4 / 0.02; 256K to 1M 0.2 / 0.8 / 0.04. The row carries the 32K to 256K tier, because an agent turn's prompt
-    // (system prompt, tools, history) is routinely above 32K ({f3e} ruling M1, 2026-09-24). Released 2026-07-21.
+    // (system prompt, tools, history) is routinely above 32K. Released 2026-07-21.
     {
       "id": "qwen3.7-flash",
       "name": "Qwen3.7 Flash",

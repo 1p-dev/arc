@@ -135,7 +135,7 @@
       "description": "GLM-5.3 Flash on Synthetic: Z.ai's efficient GLM with vision and always-on reasoning, strong on coding and agentic work at a low price, served with a 512K-token context and 64K output. $0.15/$0.50 per 1M tokens, $0.04 cache reads.",
     },
     // A beta on Synthetic: https://synthetic.new/pricing marks it `beta: true`. Kept, not recommended, because it is
-    // the served successor of the DeepSeek ids in Easy's old list ({f3e}, 2026-09-24); if Synthetic withdraws it, it
+    // the served successor of the DeepSeek ids in Easy's old list; if Synthetic withdraws it, it
     // moves to `removed`. DeepSeek's own default effort is high (deepseek.jsonc).
     {
       "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
@@ -309,7 +309,7 @@
     "hf:zai-org/GLM-4.7": "hf:zai-org/GLM-5.3-Flash",
     "hf:zai-org/GLM-5": "hf:zai-org/GLM-5.3-Flash",
     // DeepSeek's V3 and R1 lines move to DeepSeek V4.1 Flash, the DeepSeek model Synthetic serves: a served successor
-    // beats dropping the pins ({f3e}, 2026-09-24).
+    // beats dropping the pins.
     "hf:deepseek-ai/DeepSeek-R1-0528": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
     "hf:deepseek-ai/DeepSeek-V3": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
     "hf:deepseek-ai/DeepSeek-V3-0324": "hf:deepseek-ai/DeepSeek-V4.1-Flash",

@@ -117,7 +117,7 @@
     "glm-4.5-air": "glm-5.3-flash",
     // Still served (same pricing page): GLM-4.6V at $0.30/$0.90 and GLM-4.5V at $0.60/$1.80. GLM-5.3 Flash is cheaper,
     // natively multimodal (text and image in) and beats GLM-5.2, so they move there too. Z.AI publishes no vision
-    // benchmark comparing it with either ({f3e} ruling, 2026-09-24).
+    // benchmark comparing it with either.
     "glm-4.6v": "glm-5.3-flash",
     "glm-4.5v": "glm-5.3-flash",
     // Not superseded, and why: GLM-4.7-Flash and GLM-4.5-Flash are free and GLM-4.7-FlashX is $0.07/$0.40, all cheaper

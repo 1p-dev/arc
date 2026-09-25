@@ -21,7 +21,7 @@
 //
 // Windows: the overview writes each model's limits as "1024k", "256k" and so on, never as a token count. They are
 // read as decimal thousands (1024k = 1,024,000), the lower of the two readings, so a turn cannot overflow the served
-// limit ({f3e} ruling V1, 2026-09-24). The overview's table gives Doubao-Seed-2.1-pro, Doubao-Seed-2.1-lite and
+// limit. The overview's table gives Doubao-Seed-2.1-pro, Doubao-Seed-2.1-lite and
 // MiniMax-M3 a 1024k context, but its list of models that "支持 1M 上下文窗口" (support a 1M context window) omits all
 // three, so those rows carry 256k until a live probe shows the larger window is served.
 //
@@ -451,7 +451,7 @@
   "superseded": {
     // Not a model: the model the operator chose in Ark's console ("Auto" by default, 1925114). It was Easy's old
     // Volcengine default (volcengine-plan/ark-code-latest). A pin on it now runs the plan's recommended row, a fixed
-    // model, instead of the console's choice ({f3e} ruling V2, 2026-09-24).
+    // model, instead of the console's choice.
     "ark-code-latest": "doubao-seed-2.1-pro",
     // The pre-catalogue coding list's other ids, no longer on the plan's model list (1928261). Doubao's coding line
     // moved to doubao-seed-evolving: Ark migrates doubao-seed-code-preview-251028 and doubao-seed-2-0-code-preview-260215

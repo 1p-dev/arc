@@ -12,8 +12,8 @@
 // Together publishes no cache-write price; cacheWrite is 0 throughout.
 //
 // OUTPUT CAP: Together publishes none (its docs show max_tokens only in examples), so each row takes the model maker's
-// own documented cap, from the maker's row in this catalogue where there is one, never above Together's served context
-// ({f3e} ruling, 2026-09-24). The source is named above each maxTokens.
+// own documented cap, from the maker's row in this catalogue where there is one, never above Together's served context.
+// The source is named above each maxTokens.
 //
 // EFFORT: pi recognises this host and speaks Together's own reasoning shape: `reasoning: {"enabled": true|false}`,
 // and no reasoning_effort (pi turns Together's effort field off). So on a hybrid model "off" genuinely switches

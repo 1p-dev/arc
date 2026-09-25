@@ -183,7 +183,7 @@
     // mimo-v2-pro to mimo-v2.5-pro, and mimo-v2-omni and mimo-v2-flash to mimo-v2.5. Those targets are superseded
     // above, so each points one step on. mimo-v2-flash launched at "input 0.1/M tokens, output 0.3/M tokens"
     // (https://mimo.mi.com/docs/en-US/updates/model), so its successor's input costs more ($0.14) and its output
-    // less ($0.28). A withdrawn model follows its provider's named replacement even when dearer ({f3e}, 2026-09-24).
+    // less ($0.28). A withdrawn model follows its provider's named replacement even when dearer.
     "mimo-v2-pro": "mimo-v2.6-pro",
     "mimo-v2-omni": "mimo-v2.6-flash",
     "mimo-v2-flash": "mimo-v2.6-flash",

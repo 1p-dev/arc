@@ -7,7 +7,7 @@
 //   https://openrouter.ai/api/v1/models/<id>/endpoints (per provider endpoint: price, cache prices, context,
 //     max_completion_tokens, and a `discount` where a promotion applies)
 //
-// PRICE ({f3e} ruling, 2026-09-24): OpenRouter load-balances each request across the model's providers, weighted
+// PRICE: OpenRouter load-balances each request across the model's providers, weighted
 // to the cheapest (https://openrouter.ai/docs/guides/routing/provider-selection.md), so one model can bill at many
 // prices. A closed model (Claude, GPT, Gemini, Grok) is priced by its maker on every endpoint, so its row carries
 // the maker's endpoint price and needs no pin. An open model's row pins its maker's own endpoint through
@@ -491,7 +491,7 @@
   "superseded": {
     // `auto` (OpenRouter's meta-router) was the old onboarding default. It is not curated, so an old
     // openrouter/auto pin moves to the recommended row and now runs that fixed model instead of OpenRouter's
-    // router: pins move, not drop ({f3e} ruling, 2026-09-24).
+    // router: pins move, not drop.
     "auto": "anthropic/claude-opus-5.5",
   },
   "removed": [],
