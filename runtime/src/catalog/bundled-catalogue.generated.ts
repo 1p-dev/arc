@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 148,
-  "news": "## Kimi Code's two services, Ollama Cloud plans, and shutdown dates\\n\\n- **Kimi Code connects to Kimi's overseas service by default.** The connect card lets you choose Overseas or China, and the key link follows your choice, because a key works only on its own region's service. Existing connections keep the service they use.\\n- **Ollama Cloud asks whether your account is on a plan.** Every account stays on a plan, recorded at $0, unless you untick it when you connect. Ollama's models now carry its per-token prices, which apply only to an account you mark as not on a plan.\\n- **Agents see when a model is due to shut down.** When a provider has announced a shutdown date, an agent listing models sees it: xAI's Grok Imagine Image Quality on 2 November 2026, and OpenAI's GPT-4o mini Transcribe on 26 February 2027. Easy moves you to the replacement before then.",
+  "revision": 149,
+  "news": null,
   "newsHistory": [
+    {
+      "revision": 148,
+      "text": "## Kimi Code's two services, Ollama Cloud plans, and shutdown dates\\n\\n- **Kimi Code connects to Kimi's overseas service by default.** The connect card lets you choose Overseas or China, and the key link follows your choice, because a key works only on its own region's service. Existing connections keep the service they use.\\n- **Ollama Cloud asks whether your account is on a plan.** Every account stays on a plan, recorded at $0, unless you untick it when you connect. Ollama's models now carry its per-token prices, which apply only to an account you mark as not on a plan.\\n- **Agents see when a model is due to shut down.** When a provider has announced a shutdown date, an agent listing models sees it: xAI's Grok Imagine Image Quality on 2 November 2026, and OpenAI's GPT-4o mini Transcribe on 26 February 2027. Easy moves you to the replacement before then."
+    },
     {
       "revision": 145,
       "text": "## Quick models for small jobs, and faster, fixed voice\\n\\n- **Small jobs use a cheap model.** Chat titles, Telegram topic labels, Fold's file summaries, file summaries, the summary read before a long spoken reply, and memory file names now run on the cheapest suitable model your accounts can use, at its quickest setting. A plan you pay for is used first. A rule in Advanced Routing still wins.\\n- **Agents know the models.** An agent's models tool lists every kind of model with its grades and price, and can pick one by need. The main agent can change the installation's model defaults; any other agent asks you on a card, such as \\"Nova asks to make ElevenLabs Flash v2.5 the default speech model\\".\\n- **The model info card** shows each model's power, cost and speed.\\n- **Fast voice** (the speech-to-speech mode) starts without a hidden agent turn, and its chats can be deleted like any other.\\n- **Judgement** skips a provider whose accounts are all switched off.\\n- **Easy starts faster** on small servers, and the Providers page opens at once."
@@ -75,8 +79,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "cloud-ollama",
-      "sha256": "b1ac25a53761cf5e6c1f24a3c3369e28e278747a7c77ef44b7404ec66fcf02b8",
-      "url": "cloud-ollama.b1ac25a53761cf5e.json"
+      "sha256": "d0b5f53d9e3b48166fd1c653fd9ad0863a30d262d46a58b9a8a9364b09b43633",
+      "url": "cloud-ollama.d0b5f53d9e3b4816.json"
     },
     {
       "id": "zai",
@@ -2742,7 +2746,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 5,
+        "speed": 1,
         "powerOff": 4,
         "cost": 6
       },
@@ -2756,10 +2760,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "effort": {
         "levels": [
           "off",
+          "low",
           "high",
           "max"
         ],
-        "native": "high",
+        "native": "low",
         "default": "high"
       },
       "releasedAt": "2026-08-13",
@@ -2787,7 +2792,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 7,
+        "speed": 4,
         "powerOff": 4,
         "cost": 4
       },
@@ -2798,6 +2803,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "effort": {
         "levels": [
           "off",
+          "low",
           "high",
           "max"
         ],
@@ -3098,7 +3104,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "binary": true,
-        "native": "high",
+        "native": "off",
         "default": "high"
       },
       "releasedAt": "2026-06-03",
@@ -3125,7 +3131,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 5,
+        "speed": 1,
         "cost": 6
       },
       "tokenizerFamily": "cloud-ollama",
@@ -3137,7 +3143,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "off",
+          "low",
           "high",
           "max"
         ],
@@ -3169,7 +3175,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 3,
+        "speed": 0,
         "cost": 3
       },
       "tokenizerFamily": "cloud-ollama",
@@ -3179,7 +3185,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "off",
+          "low",
           "high",
           "max"
         ],

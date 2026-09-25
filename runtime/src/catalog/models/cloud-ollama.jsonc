@@ -14,8 +14,10 @@
 //
 // Effort: Ollama's chat API takes think: boolean | "low"|"medium"|"high"|"max", but which form a model accepts is PER
 // MODEL (library pages; verified in planning/models/effort-control-research.md). Boolean-thinking models present as a
-// plain on/off pair (levels off/high, binary); non-reasoning rows offer off only. DeepSeek V4's three native modes
-// are No thinking / Thinking / Max thinking (levels off/high/max).
+// plain on/off pair (levels off/high, binary); non-reasoning rows offer off only. Where Ollama's /api/show publishes
+// `thinking.values` (fetched 2026-09-25), the levels follow them: DeepSeek V4 Pro and V4.1 Flash take false, "low",
+// "high" and "max" (levels off/low/high/max), and GLM 5.3 and GLM 5.3 Flash take "low", "high" and "max" with no
+// false, so they cannot turn thinking off here (levels low/high/max; a request at off runs at low).
 {
   "provider": "cloud-ollama",
   // The provider's own pages, read 2026-09-24 (research/l9-links.md). No public `deprecations` (retirements show in a
@@ -52,14 +54,16 @@
       "maxTokens": 32768,
       // ollama.com/pricing (read 2026-09-25), "deepseek-v4-pro": $1.32 in, $0.044 cached, $3.96 out.
       "cost": { "input": 1.32, "output": 3.96, "cacheRead": 0.044, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 5 at
-      // off, 8.18 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
-      "grades": { "power": 5, "speed": 5, "powerOff": 4 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Pro high index 30.1; speed 1 at
+      // low, 36.48 s for 500 tokens on DeepSeek (AA's high timing, as on DeepSeek's own V4 Pro row; re-timed
+      // 2026-09-25 when the row gained low); powerOff 4, the non-reasoning index.
+      "grades": { "power": 5, "speed": 1, "powerOff": 4 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      // Ollama's /api/show (fetched 2026-09-25): thinking.values [false, "low", "high", "max"], default "low".
       "effort": {
-        "levels": ["off", "high", "max"],
-        "native": "high",
+        "levels": ["off", "low", "high", "max"],
+        "native": "low",
         "default": "high",
       },
       "releasedAt": "2026-08-13",
@@ -72,8 +76,8 @@
     // parameters, served context 1,048,576 and capabilities completion/thinking/tools/VISION. Vision is new against
     // V4 Flash (text only, superseded by this row on 2026-09-24), so the input takes images here. maxTokens matches
     // its siblings rather than DeepSeek's own 384K API cap, because /api/show does not report the served output limit
-    // and the smaller number is the safe error. The effort ladder reuses V4's three modes on the strength of the
-    // `thinking` capability alone; DeepSeek has not documented a change for 4.1.
+    // and the smaller number is the safe error. DeepSeek's own model card gives 552B backbone parameters (the
+    // description's figure); the 763B is the whole checkpoint, which Hugging Face reports too.
     {
       "id": "deepseek-v4.1-flash",
       "name": "DeepSeek V4.1 Flash",
@@ -84,13 +88,15 @@
       "maxTokens": 32768,
       // ollama.com/pricing (read 2026-09-25), "deepseek-v4.1-flash": $0.30 in, $0.006 cached, $1.20 out.
       "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 7 at
-      // off, 3.12 s for 500 tokens on DeepSeek (AA's non-reasoning timing); powerOff 4, the non-reasoning index.
-      "grades": { "power": 7, "speed": 7, "powerOff": 4 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
+      // low, 11.7 s for 500 tokens on DeepSeek (AA's max timing, as on DeepSeek's own V4.1 Flash row; re-timed
+      // 2026-09-25 when the row gained low); powerOff 4, the non-reasoning index.
+      "grades": { "power": 7, "speed": 4, "powerOff": 4 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native" },
+      // Ollama's /api/show (fetched 2026-09-25): thinking.values [false, "low", "high", "max"], default "high".
       "effort": {
-        "levels": ["off", "high", "max"],
+        "levels": ["off", "low", "high", "max"],
         "native": "high",
         "default": "high",
       },
@@ -294,10 +300,12 @@
       "tokenizerFamily": "cloud-ollama",
       // Small generalist + vision: capable, but not a frontier agentic driver.
       "capabilities": { "agentic": "limited", "vision": "native" },
+      // Ollama's /api/show (fetched 2026-09-25): thinking.values [false, true], default false, so a request with no
+      // `think` does not think.
       "effort": {
         "levels": ["off", "high"],
         "binary": true,
-        "native": "high",
+        "native": "off",
         "default": "high",
       },
       "releasedAt": "2026-06-03",
@@ -316,13 +324,14 @@
       "maxTokens": 32768,
       // ollama.com/pricing (read 2026-09-25), "glm-5.3": $1.40 in, $0.26 cached, $4.40 out.
       "cost": { "input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 5 at off, 9.79 s
-      // for 500 tokens on Zai (first token + 500 tokens at AA's speed, thinking off).
-      "grades": { "power": 8, "speed": 5 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 max index 44.8; speed 1 at low, 36.97
+      // s for 500 tokens on Zai (as on Z.ai's own GLM-5.3 row; re-timed 2026-09-25 when the row lost off).
+      "grades": { "power": 8, "speed": 1 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      // Ollama's /api/show (fetched 2026-09-25): thinking.values ["low", "high", "max"], default "max"; no false.
       "effort": {
-        "levels": ["off", "high", "max"],
+        "levels": ["low", "high", "max"],
         "native": "max",
         "default": "max",
       },
@@ -342,13 +351,15 @@
       "maxTokens": 32768,
       // ollama.com/pricing (read 2026-09-25), "glm-5.3-flash": $0.15 in, $0.03 cached, $0.50 out.
       "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 3 at off,
-      // 15.35 s for 500 tokens on Zai (first token + 500 tokens at AA's speed, thinking off).
-      "grades": { "power": 8, "speed": 3 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at low,
+      // 62.12 s for 500 tokens on Zai (AA's max timing, as on Z.ai's own GLM-5.3 Flash row; re-timed 2026-09-25 when
+      // the row lost off).
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "cloud-ollama",
       "capabilities": { "agentic": "native", "coding": "native" },
+      // Ollama's /api/show (fetched 2026-09-25): thinking.values ["low", "high", "max"], default "max"; no false.
       "effort": {
-        "levels": ["off", "high", "max"],
+        "levels": ["low", "high", "max"],
         "native": "max",
         "default": "max",
       },

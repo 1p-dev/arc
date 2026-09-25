@@ -4,8 +4,10 @@ import { resolveOllamaThink } from "./ollama-stream.js";
 const m = (id: string) => ({ provider: "cloud-ollama", id });
 
 describe("resolveOllamaThink", () => {
-  it("maps levels onto DeepSeek V4's three native modes", () => {
+  it("maps levels onto DeepSeek V4's native modes", () => {
     expect(resolveOllamaThink(m("deepseek-v4-pro"), "off")).toBe(false);
+    expect(resolveOllamaThink(m("deepseek-v4-pro"), "low")).toBe("low");
+    expect(resolveOllamaThink(m("deepseek-v4.1-flash"), "low")).toBe("low");
     expect(resolveOllamaThink(m("deepseek-v4-pro"), "high")).toBe("high");
     expect(resolveOllamaThink(m("deepseek-v4-pro"), "max")).toBe("max");
     // medium/xhigh clamp onto the nearest native mode.
@@ -23,10 +25,11 @@ describe("resolveOllamaThink", () => {
     expect(resolveOllamaThink(m("gemma4:31b"), "medium")).toBe(true);
   });
 
-  it("supports GLM 5.3's high/max tiers", () => {
+  it("supports GLM 5.3's low/high/max tiers, and runs off at low (Ollama takes no false for it)", () => {
     expect(resolveOllamaThink(m("glm-5.3"), "max")).toBe("max");
     expect(resolveOllamaThink(m("glm-5.3"), "high")).toBe("high");
-    expect(resolveOllamaThink(m("glm-5.3"), "off")).toBe(false);
+    expect(resolveOllamaThink(m("glm-5.3"), "low")).toBe("low");
+    expect(resolveOllamaThink(m("glm-5.3"), "off")).toBe("low");
   });
 
   it("omits the field for always-on, non-reasoning, adaptive, and unset levels", () => {
