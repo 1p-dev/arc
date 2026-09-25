@@ -39,6 +39,16 @@ describe("webhook endpoints registry (Plan 04, runtime-owned)", () => {
     expect(e.name.length).toBeGreaterThanOrEqual(20);
   });
 
+  it("has no consumer kind: a consumer is a subscription row, and /hooks never served one", () => {
+    // The registry listed `consumer` with nothing writing it and the /hooks
+    // dispatch answering 400 for it; the in-process consumers (phone lines, the
+    // A2A reply poke) are subscription rows the `/webhooks/` ingress serves.
+    const consumer = { name: "poke", kind: "consumer", target: {}, source: "runtime" } as const;
+    // @ts-expect-error -- not a registry kind
+    const input: Parameters<typeof createEndpoint>[0] = consumer;
+    expect(input.kind).toBe("consumer");
+  });
+
   it("rejects a second active row with the same name", () => {
     createEndpoint({ name: "dup", kind: "notify", target: {}, source: "agent" });
     expect(() => createEndpoint({ name: "dup", kind: "notify", target: {}, source: "agent" })).toThrow(

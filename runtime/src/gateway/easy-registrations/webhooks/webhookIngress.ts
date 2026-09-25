@@ -1,11 +1,17 @@
-// HTTP ingress for one-shot webhook deliveries.
+// HTTP ingress for the Flowdown webhook surfaces.
 //
-// Mounts ONE plugin route at `/webhooks/` (prefix match). The handler
-// pulls the path segment, looks up the live registration in
-// webhook_registrations, runs the upstream webhook-ingress middleware
-// (rate limit, in-flight cap, body read, content-type guard, IP
-// allowlist), then publishes a `webhook.fired` event onto the v4 bus
-// so the matching open wait resumes.
+// Mounts ONE core route at `/webhooks/` (prefix match). The handler pulls the
+// path segment and tries three owners in turn:
+//   1. a live one-shot registration in webhook_registrations: content-type
+//      guard, IP allowlist, bounded body read, then a `webhook.fired` event on
+//      the v4 bus so the matching open wait resumes;
+//   2. a persistent flow trigger subscription (HMAC when the flow declares it);
+//   3. generic consumer subscriptions in subscription_registrations (the phone
+//      lines, the A2A reply poke): bounded body read, then each row's consumer.
+// There is NO rate limit and NO in-flight cap on any branch, and no replay
+// protection on the consumer branch: a consumer that needs brakes carries its
+// own (the A2A reply poke does). The runtime's /hooks registry answers on the
+// same prefix first for the names it owns (`gateway/server-http.ts`).
 //
 // Capability gate: if EASY_PUBLIC_URL is unset, the route is still
 // mounted (so misdirected callbacks get a clear 404 rather than going

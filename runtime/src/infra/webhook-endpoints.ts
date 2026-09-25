@@ -1,18 +1,22 @@
 // Unified inbound-webhook registry (Plan 04) -- runtime-owned.
 //
-// One row per inbound endpoint, whatever it dispatches to (flow_trigger /
-// agent_turn / notify / one_shot / consumer). The single source of truth for
-// "what endpoints exist" + per-endpoint fire tracking, so /manage/webhooks can
-// show ALL of them -- including the runtime /hooks endpoints the Flowdown
-// webhook surfaces never saw.
+// One row per registered inbound endpoint, with per-endpoint fire tracking, so
+// /manage/webhooks can show the runtime /hooks endpoints beside the Flowdown
+// ones. The rows written today are `notify` and `agent_turn` (the config
+// mappings' reconcile and `webhook.create`), and those are the two kinds the
+// /hooks dispatch serves (`gateway/webhook-dispatch.ts`). `flow_trigger` and
+// `one_shot` are Plan 04's later phases: nothing writes them yet, and flow
+// triggers, one-shot waits and in-process consumer subscriptions are still
+// served from their own tables by the `/webhooks/` ingress
+// (`gateway/easy-registrations/webhooks/webhookIngress.ts`). There is no
+// `consumer` kind here: a consumer is a subscription row, not a registry one.
 //
-// This lives in runtime (the gateway) so the gateway /hooks handler + config
-// reconcile can call it DIRECTLY -- no cross-package bridge. The table sits in
-// the orchestration store (`easy-db/orchestration-store.ts`, the runtime's one
-// connection to `<state>/jobs/orchestration.db`); its DDL is in the store's one
-// migrator (`easy-db/orchestration-schema.ts`), and this module owns the rows.
-// The plugin's `webhook.list` reads the same rows via the plugin-sdk re-export
-// (plugin -> runtime, the allowed direction).
+// The gateway /hooks handler, the config reconcile and `webhook.list`
+// (`gateway/easy-registrations/webhooks/webhookVerbs.ts`) all call this module
+// directly. The table sits in the orchestration store
+// (`easy-db/orchestration-store.ts`, the runtime's one connection to
+// `<state>/jobs/orchestration.db`); its DDL is in the store's one migrator
+// (`easy-db/orchestration-schema.ts`), and this module owns the rows.
 //
 // Build spec: planning/scheduling-automation/04-unified-webhooks.md section 11.
 
@@ -23,7 +27,7 @@ import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration
 // Types
 // ---------------------------------------------------------------------------
 
-export type WebhookEndpointKind = "flow_trigger" | "agent_turn" | "notify" | "one_shot" | "consumer";
+export type WebhookEndpointKind = "flow_trigger" | "agent_turn" | "notify" | "one_shot";
 
 export type WebhookEndpointSource = "config" | "flow_build" | "runtime" | "agent" | "plugin";
 

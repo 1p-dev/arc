@@ -48,14 +48,12 @@ export type ConsumerCallback = (args: ConsumerCallbackArgs) => Promise<void> | v
  * moment either one moves: a subsystem calls registerSubscriptionCallback
  * wherever it happens to live, and the webhook ingress fires it.
  *
- * LATENT TODAY, and said plainly so the next reader does not go looking for
- * the live bug: nothing in the tree calls registerSubscriptionCallback outside
- * tests, so the "callback" consumer kind has no production registrar and the
- * map is empty in both graphs. It is on the slot because the failure it would
- * produce is silent -- fireConsumer answers `no callback registered for id`,
- * the ingress logs one per-row outcome nobody watches, and the subscription
- * simply stops arriving -- and because this migration is what will put a
- * registrar on the other side of the line.
+ * Two production registrars use it: the phone lines
+ * (`voice/telephony/lines.ts`) and the A2A reply poke
+ * (`a2a/conversation/reply-poke.ts`). It is on the slot because the failure a
+ * split would produce is silent -- fireConsumer answers `no callback registered
+ * for id`, the ingress logs one per-row outcome nobody watches, and the
+ * subscription simply stops arriving.
  */
 const CALLBACKS_KEY = Symbol.for("easy.flowdown.ingress.subscription-callbacks");
 
