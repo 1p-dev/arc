@@ -323,7 +323,7 @@ export default function Usage() {
   const tab = usageTabForPath(pathname);
   useAssistDefinition(tab === "calls" ? USAGE_CALLS_ASSIST_DEF : USAGE_ASSIST_DEF, "page");
   const [period, setPeriod] = useState<Period>("Last 7 days");
-  const [chartTab, setChartTab] = useState<ChartTab>("Cost");
+  const [chartTab, setChartTab] = useState<ChartTab>("Tokens");
 
   const { startDate, endDate } = useMemo(() => periodToDates(period), [period]);
   const overviewActive = tab === "overview";
