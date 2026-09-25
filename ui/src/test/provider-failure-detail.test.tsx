@@ -175,7 +175,7 @@ describe("providers: a failing account says it once", () => {
           ok: true,
           payload: {
             models: [
-              { id: "gpt-test", provider: "openai-codex", tokenUsage: "low", testModel: true },
+              { id: "gpt-test", provider: "openai-codex", testModel: true },
             ],
           },
         };
@@ -274,7 +274,7 @@ describe("providers: a failing account says it once", () => {
           ok: true,
           payload: {
             models: [
-              { id: "gpt-test", provider: "openai-codex", tokenUsage: "low", testModel: true },
+              { id: "gpt-test", provider: "openai-codex", testModel: true },
             ],
           },
         };

@@ -79,9 +79,11 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       "compat": { "supportsToolSearch": true },
       "releasedAt": "2026-09-03",
-      "tokenUsage": "high",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price",
       "description": "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is five times GPT-6 Sol, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6-astra",
+      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-astra)
+      "knowledgeCutoff": "2026-04-30",
     },
     // GPT-6 Sol and Luna (22 Sep 2026) bring Astra's advances to cheaper tiers and superseded the whole GPT-5.6 line
     // on this surface on 2026-09-23 (Sol and Terra -> gpt-6-sol, Luna -> gpt-6-luna, as Codex's own catalogue maps
@@ -116,9 +118,11 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       "compat": { "supportsToolSearch": true },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Workhorse GPT-6 for coding and everyday work",
       "description": "GPT-6 Sol (22 Sep 2026): built for complex coding and agentic workflows, bringing much of GPT-6 Astra's strengths into a faster, cheaper model. OpenAI reports about half as many mistakes as GPT-5.6 Sol, with stronger factual reliability and clearer communication. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $2/$10 per 1M tokens.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6-sol",
+      // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
+      "knowledgeCutoff": "2026-04-20",
     },
     {
       "id": "gpt-6-luna",
@@ -150,9 +154,11 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       "compat": { "supportsToolSearch": true },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "OpenAI's most efficient model for high-volume work",
       "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Image-generation specialist. Display-only like the Google image rows: NO `api`/`cost`, so toRegistryModels
     // drops it from chat dispatch and `chat: "unsupported"` gates it out of chat selection. This is the id the
@@ -179,9 +185,9 @@
         "default": "off",
       },
       "releasedAt": "2026-04-21",
-      "tokenUsage": "average",
       "tagline": "OpenAI image generation",
       "description": "gpt-image-2: OpenAI's current image generation model, billed per token on the API ($5 text in, $8 image in, $30 out per 1M). An image-generation specialist -- it does not chat or drive agent loops.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-image-2",
     },
   ],
   "superseded": {
@@ -236,7 +242,6 @@
         "native": "off",
         "default": "medium",
       },
-      "tokenUsage": "average",
       "tagline": "Earlier GPT-5 series model; tone-focused update",
       "description": "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
     },
@@ -278,6 +283,7 @@
         "price": { "textInput": 0.6, "audioOutput": 12 },
         "releasedAt": "2025-03-20",
         "tagline": "Fast, natural voices that take speaking instructions",
+        "docs": "https://developers.openai.com/api/docs/models/gpt-4o-mini-tts",
       },
       // "Cost / 1M characters $15.00" (model page). "The tts-1 and tts-1-hd models support a smaller set: alloy, ash,
       // coral, echo, fable, onyx, nova, sage, and shimmer" (guide). Released with the text-to-speech API on
@@ -289,6 +295,7 @@
         "price": { "perMillionCharacters": 15 },
         "releasedAt": "2023-11-06",
         "tagline": "Classic low-latency speech",
+        "docs": "https://developers.openai.com/api/docs/models/tts-1",
       },
       // "Cost / 1M characters $30.00" (model page); the same nine voices as tts-1. Released 6 Nov 2023.
       {
@@ -298,6 +305,7 @@
         "price": { "perMillionCharacters": 30 },
         "releasedAt": "2023-11-06",
         "tagline": "Classic higher-fidelity speech",
+        "docs": "https://developers.openai.com/api/docs/models/tts-1-hd",
       },
     ],
     "superseded": {},
@@ -332,6 +340,9 @@
         "price": { "audioInput": 1.25, "textOutput": 5 },
         "releasedAt": "2025-03-20",
         "tagline": "Low-latency transcription, live or from a file",
+        "docs": "https://developers.openai.com/api/docs/models/gpt-4o-mini-transcribe",
+        // "Feb 26, 2027 | `gpt-4o-mini-transcribe`" (developers.openai.com/api/docs/deprecations; agency-agent#819).
+        "retiresOn": "2027-02-26",
       },
       // "GPT Transcribe is a speech-to-text model for completed audio files, streamed file transcripts, and committed
       // turns in Realtime sessions over WebSocket" (model page); "Transcription audio duration | Price | $0.0045 |
@@ -349,6 +360,7 @@
         "price": { "perMinute": 0.0045 },
         "releasedAt": "2026-07-28",
         "tagline": "OpenAI's most accurate transcription, live or from a file",
+        "docs": "https://developers.openai.com/api/docs/models/gpt-transcribe",
       },
     ],
     "superseded": {
@@ -398,6 +410,7 @@
         },
         "releasedAt": "2026-07-06",
         "tagline": "OpenAI's most capable live voice, with reasoning",
+        "docs": "https://developers.openai.com/api/docs/models/gpt-realtime-2.1",
       },
       // "a distilled reasoning model for faster, lower-cost realtime voice interactions ... improves alphanumeric
       // recognition over GPT-Realtime-2" (model page). Text $0.60 / $0.06 / $2.40, audio $10 / $0.30 / $20, image
@@ -419,6 +432,7 @@
         },
         "releasedAt": "2026-07-06",
         "tagline": "Faster, lower-cost live voice, with reasoning",
+        "docs": "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini",
       },
       // Not rows, and why ({f3e} ruling, 2026-09-24, after the operator's Grok 4.3 rule that a row stays only if it
       // serves a purpose the others don't): gpt-realtime-2 is priced as 2.1, which "updates" it; gpt-realtime-1.5
@@ -470,6 +484,7 @@
         "price": { "textInput": 0.02 },
         "releasedAt": "2024-01-25",
         "tagline": "Cheap, capable text embeddings",
+        "docs": "https://developers.openai.com/api/docs/models/text-embedding-3-small",
       },
       // $0.13 per 1M tokens ($0.065 batch); "3072 for text-embedding-3-large". Released 25 Jan 2024.
       {
@@ -481,6 +496,7 @@
         "price": { "textInput": 0.13 },
         "releasedAt": "2024-01-25",
         "tagline": "OpenAI's most capable text embeddings",
+        "docs": "https://developers.openai.com/api/docs/models/text-embedding-3-large",
       },
       // $0.10 per 1M tokens ($0.05 batch); "an unshortened text-embedding-ada-002 embedding with a size of 1536". Still
       // served ("Older embedding model"). No release date on OpenAI's current pages.
@@ -492,6 +508,7 @@
         "maxInputTokens": 8192,
         "price": { "textInput": 0.1 },
         "tagline": "OpenAI's older embedding model",
+        "docs": "https://developers.openai.com/api/docs/models/text-embedding-ada-002",
       },
     ],
     "superseded": {},

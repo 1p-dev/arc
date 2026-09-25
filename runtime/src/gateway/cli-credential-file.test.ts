@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
+import { buildServiceEnvironment } from "../daemon/service-env.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import {
   CLI_GATEWAY_CREDENTIAL_FILE_MODE,
@@ -12,6 +13,7 @@ import {
   withCliGatewayCredential,
 } from "./cli-credential-file.js";
 import { resolveGatewayConnectionAuth } from "./connection-auth.js";
+import { resolveGatewayProbeAuthWithSecretInputs } from "./probe-auth.js";
 
 /**
  * #786: on a bare-metal host the gateway leaves its token where a host shell's
@@ -232,5 +234,96 @@ describe("CLI credential resolution order (#786)", () => {
       ownership.release();
     }
     expect(withCliGatewayCredential(env).EASY_GATEWAY_TOKEN).toBe(FILE_TOKEN);
+  });
+});
+
+describe("`easy gateway status` on a bare-metal host (#786 follow-up)", () => {
+  // The shape a bare-metal tenant has: the token lives in the vault, which only
+  // the gateway's broker session can open, and the unit is a generated one.
+  function vaultTokenConfig(): EasyConfig {
+    return {
+      gateway: {
+        mode: "local",
+        bind: "loopback",
+        port: 18789,
+        auth: { mode: "token", token: { source: "vault", provider: "easy", id: "gateway-auth-token" } },
+      },
+    } as EasyConfig;
+  }
+
+  /**
+   * The environment `gatherDaemonStatus` resolves the probe's credentials with:
+   * the shell's, merged with the unit's own (`loadDaemonConfigContext`). A
+   * generated unit always carries EASY_SERVICE_KIND=gateway, which makes the
+   * local token config-first, so an env-only stand-in never got a look in.
+   */
+  function statusProbeEnv(): NodeJS.ProcessEnv {
+    const unitEnv = buildServiceEnvironment({
+      env: { HOME: os.homedir(), EASY_STATE_DIR: stateDir },
+      port: 18789,
+      platform: "linux",
+    });
+    expect(unitEnv.EASY_SERVICE_KIND).toBe("gateway");
+    return { ...env, ...unitEnv } as NodeJS.ProcessEnv;
+  }
+
+  beforeEach(() => {
+    writeCredential(`${FILE_TOKEN}\n`, 0o600);
+  });
+
+  it("the daemon probe authenticates with the file when the config token is a vault reference", async () => {
+    const auth = await resolveGatewayProbeAuthWithSecretInputs({
+      cfg: vaultTokenConfig(),
+      mode: "local",
+      env: statusProbeEnv(),
+      explicitAuth: {},
+    });
+    expect(auth.token).toBe(FILE_TOKEN);
+  });
+
+  it("a flag still wins over the file", async () => {
+    const auth = await resolveGatewayProbeAuthWithSecretInputs({
+      cfg: vaultTokenConfig(),
+      mode: "local",
+      env: statusProbeEnv(),
+      explicitAuth: { token: FLAG_TOKEN },
+    });
+    expect(auth.token).toBe(FLAG_TOKEN);
+  });
+
+  it("a remote probe never gets the file's token", async () => {
+    const cfg = vaultTokenConfig();
+    const config = {
+      ...cfg,
+      gateway: { ...cfg.gateway, mode: "remote", remote: { url: "wss://remote.example" } },
+    } as EasyConfig;
+    const token = await resolveGatewayProbeAuthWithSecretInputs({
+      cfg: config,
+      mode: "remote",
+      env: statusProbeEnv(),
+      explicitAuth: {},
+    }).then(
+      (auth) => auth.token,
+      () => undefined,
+    );
+    expect(token).not.toBe(FILE_TOKEN);
+  });
+
+  it("without the file, the vault reference still fails as before", async () => {
+    fs.rmSync(credentialPath());
+    await expect(
+      resolveGatewayProbeAuthWithSecretInputs({ cfg: vaultTokenConfig(), mode: "local", env: statusProbeEnv() }),
+    ).rejects.toThrow("gateway.auth.token");
+  });
+
+  it("the gateway process never falls back to its own file", async () => {
+    const ownership = claimGatewayProcessOwnership();
+    try {
+      await expect(
+        resolveGatewayProbeAuthWithSecretInputs({ cfg: vaultTokenConfig(), mode: "local", env: statusProbeEnv() }),
+      ).rejects.toThrow("gateway.auth.token");
+    } finally {
+      ownership.release();
+    }
   });
 });

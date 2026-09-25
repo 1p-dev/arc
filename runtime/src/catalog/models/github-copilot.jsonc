@@ -115,9 +115,11 @@
       },
       "compat": { "anthropicAdaptiveThinking": true },
       "releasedAt": "2026-06-30",
-      "tokenUsage": "average",
       "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
       "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-01",
     },
     // Models page: GA, 1M context and configurable reasoning; it is GitHub's suggested alternative for every retired
     // Opus. Rates: $4 in, $0.20 cached, $5 cache write, $20 out. Task guide: "Long-running agentic coding and knowledge
@@ -146,9 +148,11 @@
       "compat": { "anthropicAdaptiveThinking": true },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tokenUsage": "high",
       "tagline": "Flagship Claude for long-running agentic work, on your Copilot plan",
       "description": "Claude Opus 5.5 on GitHub Copilot: Anthropic's latest Opus, built for long-running agentic coding and knowledge work, with adaptive thinking always on. Draws your plan's AI credits at $4/$20 per 1M tokens in/out, below the older Opus models' $5/$25.",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
     },
     // Models page: GA, 1M context and configurable reasoning. Fable is outside GitHub's data retention agreement:
     // Anthropic retains prompts and outputs by default, and Business and Enterprise must enable it. Rates: $10 in,
@@ -177,9 +181,11 @@
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
-      "tokenUsage": "high",
       "tagline": "Anthropic's top tier, at 2.5x Opus 5.5's rate",
       "description": "Claude Fable 5.1 on GitHub Copilot: Anthropic's most capable model, for substantial long-running coding and research. Anthropic retains its prompts and outputs by default, unlike the other Claude models on Copilot. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, so route it at work that earns it.",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
     },
     // Base and LTS page (https://docs.github.com/en/copilot/concepts/models/fallback-and-lts-models): "On March 18,
     // 2026, GitHub designated GPT-5.3-Codex as the base model" (the default when no other model is enabled) "and as
@@ -204,9 +210,10 @@
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
-      "tokenUsage": "average",
       "tagline": "Copilot's base and long-term-support model",
       "description": "GPT-5.3-Codex on GitHub Copilot: OpenAI's agentic coding model, which GitHub made its base and long-term-support model for Business and Enterprise on 18 March 2026, supported for a year from then. Draws your plan's AI credits at $1.75/$14 per 1M tokens in/out.",
+      // "Aug 31, 2025 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-5.3-codex)
+      "knowledgeCutoff": "2025-08-31",
     },
     // Models page: GA, 1M context and configurable reasoning. Rates (up to 272K input): $10 in, $1 cached, $12.50
     // cache write, $50 out; above 272K $20/$75. Task guide: "Long-horizon, autonomous coding and agentic tasks". Id
@@ -227,9 +234,10 @@
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
       "releasedAt": "2026-09-03",
-      "tokenUsage": "high",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's rate",
       "description": "GPT-6 Astra on GitHub Copilot: OpenAI's frontier GPT-6 model for the hardest long-horizon coding and agentic work. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, five times GPT-6 Sol, so route it at work that earns it.",
+      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-astra)
+      "knowledgeCutoff": "2026-04-30",
     },
     // Models page: GA, 1M context and configurable reasoning. Rates (up to 272K input): $2 in, $0.20 cached, $2.50
     // cache write, $10 out; above 272K $4/$15. Task guide: "Interactive and agentic coding". Id gpt-6-sol: unconfirmed,
@@ -250,9 +258,10 @@
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "average",
       "tagline": "Workhorse GPT-6 for coding, on your Copilot plan",
       "description": "GPT-6 Sol on GitHub Copilot: OpenAI's workhorse GPT-6 for interactive and agentic coding, with careful multistep validation. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, below every GPT-5 generation model on Copilot.",
+      // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
+      "knowledgeCutoff": "2026-04-20",
     },
     // Models page: GA, 1M context and configurable reasoning. Rates (up to 272K input): $0.10 in, $0.01 cached, $0.125
     // cache write, $0.50 out; above 272K $0.20/$0.75. Task guide: "Fast help with simple or repetitive tasks". Id
@@ -273,9 +282,10 @@
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "high" },
       "releasedAt": "2026-09-22",
-      "tokenUsage": "low",
       "tagline": "The cheapest model on Copilot, for quick high-volume work",
       "description": "GPT-6 Luna on GitHub Copilot: OpenAI's most efficient GPT-6, for quick, focused tasks. Draws your plan's AI credits at $0.10/$0.50 per 1M tokens in/out, the lowest rate on Copilot.",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Models page: GA; GitHub's suggested alternative for every retired Gemini. Not in the configurable-reasoning
     // table. Rates: $0.75 in, $0.075 cached, $3.75 out, a promotional rate through 31 December 2026. Task guide: "Fast
@@ -303,7 +313,6 @@
         "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet.",
       },
       "releasedAt": "2026-09-02",
-      "tokenUsage": "average",
       "tagline": "Google's newest Flash, on your Copilot plan",
       "description": "Gemini 3.8 Flash on GitHub Copilot: Google's newest Flash generation, for fast answers and long-horizon agents. Draws your plan's AI credits at $0.75/$3.75 per 1M tokens in/out, a promotional rate through 31 December 2026.",
     },
@@ -332,9 +341,10 @@
         "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet.",
       },
       "releasedAt": "2026-09-21",
-      "tokenUsage": "average",
       "tagline": "xAI's frontier Grok, on your Copilot plan",
       "description": "Grok 4.7 on GitHub Copilot: xAI's most capable model for agentic coding and complex multistep work. Draws your plan's AI credits at $2/$6 per 1M tokens in/out, doubling above 200K input tokens.",
+      // "The knowledge cut-off date of Grok 4.7 is May 2026." (docs.x.ai/developers/models)
+      "knowledgeCutoff": "2026-05",
     },
     // Models page: GA, 1M context and configurable reasoning; an open-weight model, which Business and Enterprise must
     // enable. Rates: $3 in, $0.30 cached, $15 out. Task guide: "Agentic coding and long-context work". Id kimi-k3:
@@ -361,7 +371,6 @@
         "note": "Always thinks; its effort setting is not wired on this endpoint yet.",
       },
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's open flagship, on your Copilot plan",
       "description": "Kimi K3 on GitHub Copilot: Moonshot AI's open-weight flagship for multi-step agent work across large codebases, always thinking. Draws your plan's AI credits at $3/$15 per 1M tokens in/out.",
     },

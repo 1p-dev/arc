@@ -44,10 +44,16 @@
 // curated provider's catalogue is its only model source).
 {
   "provider": "synthetic",
+  // The provider's own pages, read 2026-09-25 (research/l9-links.md). No `deprecations` (the models page says only
+  // that Synthetic rotates older models out) and no changelog (its blog is not one).
   "links": {
+    "models": "https://dev.synthetic.new/docs/api/models",
     "pricing": "https://synthetic.new/pricing",
     "docs": "https://dev.synthetic.new/docs/api/overview",
     "status": "https://status.synthetic.new/",
+    // The getting-started guide shows the account's key once signed in ("Step 1: Get Your API Key ... Log in to see
+    // your API key"), the page the connect card's key help names.
+    "keys": "https://dev.synthetic.new/docs/api/getting-started",
     "terms": "https://synthetic.new/policies/terms-of-service",
     "dataUse": "https://synthetic.new/policies/privacy",
     "modelsEndpoint": { "url": "https://api.synthetic.new/openai/v1/models", "auth": "none" },
@@ -86,7 +92,6 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tokenUsage": "high",
       "tagline": "Moonshot's open-weight flagship, on Synthetic",
       "description": "Kimi K3 on Synthetic: Moonshot AI's open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads.",
     },
@@ -118,7 +123,6 @@
       },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.
       "releasedAt": "2026-08-26",
-      "tokenUsage": "low",
       "tagline": "Cheap, strong GLM with vision, on Synthetic",
       "description": "GLM-5.3 Flash on Synthetic: Z.ai's efficient GLM with vision and always-on reasoning, strong on coding and agentic work at a low price, served with a 512K-token context and 64K output. $0.15/$0.50 per 1M tokens, $0.04 cache reads.",
     },
@@ -151,7 +155,6 @@
       },
       // DeepSeek V4.1 Flash's public release, as deepseek.jsonc records it.
       "releasedAt": "2026-09-10",
-      "tokenUsage": "average",
       "tagline": "DeepSeek's fast reasoning model, beta on Synthetic",
       "description": "DeepSeek V4.1 Flash on Synthetic, where it is a beta: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads.",
     },
@@ -181,7 +184,6 @@
         "default": "xhigh",
         "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Easy starts at xhigh.",
       },
-      "tokenUsage": "average",
       "tagline": "Small Qwen for coding and vision, on Synthetic",
       "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads.",
     },
@@ -212,7 +214,6 @@
         "default": "high",
         "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high.",
       },
-      "tokenUsage": "low",
       "tagline": "Small, fast GLM, on Synthetic",
       "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads.",
     },
@@ -243,7 +244,6 @@
         "default": "high",
         "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high.",
       },
-      "tokenUsage": "low",
       "tagline": "OpenAI's open-weight reasoning model, on Synthetic",
       "description": "GPT-OSS 120B on Synthetic: OpenAI's largest open-weight model, a text-only reasoning model with good support for agentic tasks, served with a 128K-token context and 64K output. $0.10/$0.10 per 1M tokens, $0.02 cache reads.",
     },
@@ -276,7 +276,6 @@
       },
       // Nemotron 3 Super's public release, as nvidia.jsonc records it.
       "releasedAt": "2026-03-11",
-      "tokenUsage": "low",
       "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
       "description": "Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads.",
     },

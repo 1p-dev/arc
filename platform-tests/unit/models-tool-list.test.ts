@@ -16,7 +16,6 @@ const CATALOG = [
       vision: "native",
     },
     recommended: true,
-    tokenUsage: "high",
     tagline: "Frontier coding and agentic work",
     effort: { levels: ["low", "medium", "high"], default: "high" },
   },
@@ -27,7 +26,6 @@ const CATALOG = [
     contextWindow: 1_000_000,
     reasoning: true,
     capabilities: { agentic: "native", "tool-use": "native" },
-    tokenUsage: "average",
     effort: { levels: ["low", "medium", "high"], default: "medium" },
     configuredEffort: "high",
   },
@@ -38,7 +36,6 @@ const CATALOG = [
     contextWindow: 200_000,
     reasoning: false,
     capabilities: { agentic: "limited" },
-    tokenUsage: "low",
     // #488: the operator switched the provider off -- visible, unusable.
     availability: {
       state: "unavailable",
@@ -171,7 +168,7 @@ describe("models list compact/paged", () => {
     expect(fable).toContain("(Claude Fable 5)");
     expect(fable).toContain("1m");
     expect(fable).toContain("sub rec think agentic tools code vision");
-    expect(fable).toContain("cost:high");
+    expect(fable).not.toContain("cost:");
     expect(fable).toContain("eff:high");
 
     // configuredEffort outranks the catalogue default in the eff: segment.

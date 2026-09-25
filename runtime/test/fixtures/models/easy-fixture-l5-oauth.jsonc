@@ -25,7 +25,6 @@
       "capabilities": { "agentic": "native" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-03-01",
-      "tokenUsage": "average",
       "tagline": "Fixture OAuth priced",
       "description": "The fixture's priced provider whose OAuth sign-in is a plan.",
     },

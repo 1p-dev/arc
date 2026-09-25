@@ -141,7 +141,6 @@ function toModelChoice(provider: string, row: FixtureRow): ModelChoice {
     tagline: row.tagline,
     description: row.description,
     recommended: row.recommended,
-    tokenUsage: row.tokenUsage,
     tokenizerFamily: row.tokenizerFamily,
   };
 }

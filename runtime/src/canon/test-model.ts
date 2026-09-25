@@ -34,7 +34,7 @@ export type FaultInjectionFlagged = { [FAULT_INJECTION_MODEL_FLAG]?: boolean };
 export type TestModelCandidate = FaultInjectionFlagged &
   Pick<
     ModelCatalogEntry,
-    "id" | "provider" | "cost" | "input" | "reasoning" | "contextWindow" | "tokenUsage" | "capabilities"
+    "id" | "provider" | "cost" | "input" | "reasoning" | "contextWindow" | "grades" | "capabilities"
   >;
 
 export function isFaultInjectionModel(entry: FaultInjectionFlagged): boolean {
@@ -53,19 +53,11 @@ function isTextCapable(entry: TestModelCandidate): boolean {
   return entry.input === undefined || entry.input.includes("text");
 }
 
-/** Curated relative cost WITHIN the provider. This outranks USD price because
- * USD cannot compare subscription models; absent curation ranks last. */
-function tierRank(entry: TestModelCandidate): number {
-  switch (entry.tokenUsage) {
-    case "low":
-      return 0;
-    case "average":
-      return 1;
-    case "high":
-      return 2;
-    default:
-      return 3;
-  }
+/** The catalogue's cost grade (0 to 10, from the list price, on one scale
+ * across every provider); a row the catalogue does not grade ranks last, so
+ * the probe prefers a model whose cost is a known fact. */
+function costGradeRank(entry: TestModelCandidate): number {
+  return entry.grades?.cost ?? Number.POSITIVE_INFINITY;
 }
 
 /** Combined per-token price; unknown price is NOT cheapest -- "lowest cost"
@@ -104,8 +96,8 @@ function parsedVersion(entry: TestModelCandidate): number {
 
 /**
  * The test-model derivation, every rule carrying the failure that earned it:
- * curated low tier first (provider-relative cost), then lowest known USD
- * price, then non-reasoning ("quickest"), then the OLDEST id (plan
+ * the lowest cost grade first (unknown last), then lowest known USD price,
+ * then non-reasoning ("quickest"), then the OLDEST id (plan
  * portability), then the smaller window, then id for determinism.
  * Fault-injection rows are excluded outright -- a provider with ONLY flagged
  * rows yields undefined, which callers surface as "nothing testable" rather
@@ -123,9 +115,9 @@ export function selectProviderTestModel<T extends TestModelCandidate>(
     return undefined;
   }
   return [...candidates].toSorted((a, b) => {
-    const byTier = tierRank(a) - tierRank(b);
-    if (byTier !== 0) {
-      return byTier;
+    const byGrade = costGradeRank(a) - costGradeRank(b);
+    if (byGrade !== 0 && !Number.isNaN(byGrade)) {
+      return byGrade;
     }
     const byCost = totalCost(a) - totalCost(b);
     if (byCost !== 0) {

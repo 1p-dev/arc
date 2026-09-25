@@ -68,7 +68,6 @@
         "note": "Thinks by default; effort is reasoning_effort low, high or max.",
       },
       "releasedAt": "2026-09-10",
-      "tokenUsage": "average",
       "tagline": "DeepSeek's fast multimodal agent model, 1M context",
       "description": "DeepSeek V4.1 Flash (10 Sep 2026): DeepSeek's 552B mixture-of-experts model with native vision, a 1M-token context and up to 384K output tokens, built for agentic and coding work. It thinks by default (off, low, high or max), and bills off-peak hours at half the peak rate shown.",
     },

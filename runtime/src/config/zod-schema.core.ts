@@ -261,7 +261,8 @@ export const ModelDefinitionSchema = z
     // The provider's default pick (one per provider): shown as "Recommended"
     // and leads the Model Router's implicit default.
     recommended: z.boolean().optional(),
-    // Relative token cost within the provider (low/average/high).
+    // Relative token cost within the provider (low/average/high). Retired and unread (the catalogue's
+    // grades replaced it); still accepted so an existing config that sets it loads.
     tokenUsage: z.enum(["low", "average", "high"]).optional(),
     // This row's PURPOSE is failure injection (e.g. dev-fake echo-error).
     // Excluded from the connectivity-test model derivation (canon

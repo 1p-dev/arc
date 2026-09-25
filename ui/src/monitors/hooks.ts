@@ -583,8 +583,6 @@ export interface ModelChoice {
   description?: string;
   /** The provider's default pick; routing leads with it when nothing is set. */
   recommended?: boolean;
-  /** Relative token cost within the provider (low/average/high). */
-  tokenUsage?: "low" | "average" | "high";
   /** From models.list: power, cost and speed, 0 to 10 on ONE scale across every
    *  provider (10 = most capable, dearest, fastest). Power is at the model's
    *  default effort, cost from its list price (absent without one), speed at

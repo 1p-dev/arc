@@ -61,7 +61,12 @@ export type SimpleCompletionParams = {
   onUsage?: (usage: { input: number; output: number }) => void;
 };
 
-/** A level as a simple completion sends it: none for off or unset (the provider's own default), as btw sends it. */
+/**
+ * A level as a simple completion's options carry it: none for off or unset, as
+ * btw sends it. pi-ai's formats read an absent level as their own off or
+ * default. Ollama ignores this option: its level goes into the transport
+ * (`prepareModelForSimpleCompletion`), where off sends `think: false`.
+ */
 function simpleReasoning(level: ThinkLevel | undefined): SimpleThinkingLevel | undefined {
   return level && level !== "off" ? (mapThinkingLevel(level) as SimpleThinkingLevel) : undefined;
 }
@@ -98,7 +103,11 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     logVerbose(`${logLabel}: failed to resolve model ${modelRef.provider}/${modelRef.model}`);
     return null;
   }
-  const completionModel = prepareModelForSimpleCompletion({ model: resolved.model, cfg });
+  const completionModel = prepareModelForSimpleCompletion({
+    model: resolved.model,
+    cfg,
+    ...(thinking ? { thinking } : {}),
+  });
 
   const apiKey = requireApiKey(await getApiKeyForModel({ model: completionModel, cfg, agentDir }), modelRef.provider);
 

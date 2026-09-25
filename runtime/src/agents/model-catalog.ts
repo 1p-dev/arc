@@ -36,8 +36,6 @@ export type ModelCatalogEntry = {
   description?: string;
   /** The provider's default pick (one per provider); leads the implicit routing default. */
   recommended?: boolean;
-  /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
-  tokenUsage?: "low" | "average" | "high";
   /**
    * Power, cost and speed from the curated catalogue, each a whole number from
    * 0 to 10 on ONE scale across every provider (10 = most capable, dearest,
@@ -232,9 +230,6 @@ function readConfiguredOptInProviderModels(config: EasyConfig): ModelCatalogEntr
       const description = normalizeConfiguredText((configuredModel as { description?: unknown }).description);
       const recommendedRaw = (configuredModel as { recommended?: unknown }).recommended;
       const recommended = recommendedRaw === true ? true : undefined;
-      const tokenUsageRaw = (configuredModel as { tokenUsage?: unknown }).tokenUsage;
-      const tokenUsage =
-        tokenUsageRaw === "low" || tokenUsageRaw === "average" || tokenUsageRaw === "high" ? tokenUsageRaw : undefined;
       const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const cost = normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
       const faultInjection =
@@ -252,7 +247,6 @@ function readConfiguredOptInProviderModels(config: EasyConfig): ModelCatalogEntr
         tagline,
         description,
         recommended,
-        tokenUsage,
         faultInjection,
         cost,
       });
@@ -403,7 +397,7 @@ export async function loadModelCatalog(params?: {
       // The registry projection (toModelDefinition / toRegistryModels) carries
       // only DISPATCH fields (id/name/api/cost/context/reasoning/input), so the
       // picker's display metadata -- tagline, capability grades, release date,
-      // recommended flag, token-usage tier -- comes from the curated catalogue
+      // recommended flag, the power, cost and speed grades -- comes from the curated catalogue
       // here, via the SAME toModelEntry projection the picker used to receive
       // through the (now deleted) easy-models augment hook. Two-layer overlay:
       //   1. the curated catalogue (curated-models.ts) for every curated id, and
@@ -434,7 +428,6 @@ export async function loadModelCatalog(params?: {
             tagline: projected.tagline,
             description: projected.description,
             recommended: projected.recommended,
-            tokenUsage: projected.tokenUsage,
             grades: wireGrades(projected.grades),
             cost: projected.cost,
             tokenizerFamily: projected.tokenizerFamily,
@@ -481,7 +474,6 @@ export async function loadModelCatalog(params?: {
           tagline: curated?.tagline,
           description: curated?.description,
           recommended: curated?.recommended,
-          tokenUsage: curated?.tokenUsage,
           grades: curated?.grades,
           cost: curated?.cost,
           tokenizerFamily: curated?.tokenizerFamily,
@@ -535,7 +527,7 @@ export async function loadModelCatalog(params?: {
             // pi built-ins). Don't drop the curated supplemental -- OVERLAY
             // the metadata discovery can't know, mirroring the config-row
             // overlay above. Without this, Gemini/Grok rows ship without
-            // their agentic grades, usage tiers, and descriptions.
+            // their agentic grades, power, cost and speed, and descriptions.
             existing.name = existing.name === existing.id ? (entry.name ?? existing.name) : existing.name;
             existing.capabilities ??= entry.capabilities;
             existing.api ??= entry.api;
@@ -543,7 +535,6 @@ export async function loadModelCatalog(params?: {
             existing.tagline ??= entry.tagline;
             existing.description ??= entry.description;
             existing.recommended ??= entry.recommended;
-            existing.tokenUsage ??= entry.tokenUsage;
             existing.grades ??= entry.grades;
             existing.cost ??= entry.cost;
             existing.contextWindow ??= entry.contextWindow;

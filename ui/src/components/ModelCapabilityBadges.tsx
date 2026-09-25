@@ -1,4 +1,4 @@
-import { BadgeCheck, Bot, CircleDollarSign, Code2, Star, TriangleAlert } from "lucide-react";
+import { BadgeCheck, Bot, Code2, Star, TriangleAlert } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 // Capability / usage markers shown on model rows (routing chains, rule rows,
@@ -72,18 +72,6 @@ const ROLE_TAGS: Record<string, { label: string; className: string; info: string
   },
 };
 
-const USAGE_INFO: Record<string, string> = {
-  low: "Light on your budget: comparatively few tokens' worth of cost or subscription quota, for this provider.",
-  average: "Typical cost for this provider — a balanced default.",
-  high: "Heavy on your budget: burns cost or subscription quota much faster than its siblings. Use deliberately.",
-};
-
-const USAGE_LABEL: Record<string, string> = {
-  low: "Low usage",
-  average: "Average usage",
-  high: "High usage",
-};
-
 type Capabilities = Record<string, "native" | "limited" | "unsupported"> | undefined;
 
 function stop(e: React.SyntheticEvent) {
@@ -143,13 +131,11 @@ export function hasWarningCapability(capabilities: Capabilities): boolean {
 
 export function ModelCapabilityBadges({
   capabilities,
-  tokenUsage,
   recommended,
   subscription,
   onBadgeClick,
 }: {
   capabilities: Capabilities;
-  tokenUsage?: "low" | "average" | "high";
   recommended?: boolean;
   /** Served under a connected subscription plan -- no per-token API cost. */
   subscription?: boolean;
@@ -218,21 +204,6 @@ export function ModelCapabilityBadges({
           />
         );
       })}
-      {tokenUsage && (
-        <BadgeWithInfo
-          className={
-            tokenUsage === "low"
-              ? "bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/20"
-              : tokenUsage === "high"
-                ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25"
-                : "bg-muted text-muted-foreground hover:bg-muted/80"
-          }
-          icon={<CircleDollarSign className="w-3 h-3" strokeWidth={2} />}
-          label={USAGE_LABEL[tokenUsage] ?? tokenUsage}
-          info={USAGE_INFO[tokenUsage] ?? ""}
-          onActivate={onBadgeClick}
-        />
-      )}
     </>
   );
 }
@@ -245,12 +216,10 @@ export function ModelCapabilityBadges({
  */
 export function ModelCapabilityPills({
   capabilities,
-  tokenUsage,
   subscription,
   active,
 }: {
   capabilities: Capabilities;
-  tokenUsage?: "low" | "average" | "high";
   /** Served under a connected subscription plan -- no per-token API cost. */
   subscription?: boolean;
   /** Row is highlighted (dark background) -- raise pill contrast. */
@@ -280,19 +249,6 @@ export function ModelCapabilityPills({
     if (role === "coding" && agentic === "native") continue;
     out.push(pill(role, tag.label, tag.className, tag.info));
   }
-  if (tokenUsage)
-    out.push(
-      pill(
-        "usage",
-        USAGE_LABEL[tokenUsage] ?? tokenUsage,
-        tokenUsage === "low"
-          ? "bg-emerald-600/10 text-emerald-600 dark:text-emerald-400"
-          : tokenUsage === "high"
-            ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-            : "bg-muted text-muted-foreground",
-        USAGE_INFO[tokenUsage] ?? "",
-      ),
-    );
   if (out.length === 0) return null;
   return <>{out}</>;
 }
@@ -305,7 +261,6 @@ export function ModelCapabilityPills({
  */
 export function describeModelCapabilities(params: {
   capabilities: Capabilities;
-  tokenUsage?: "low" | "average" | "high";
   recommended?: boolean;
   subscription?: boolean;
 }): { title: string; body: string }[] {
@@ -321,7 +276,5 @@ export function describeModelCapabilities(params: {
     if (role === "coding" && agentic === "native") continue;
     out.push({ title: tag.label, body: tag.info });
   }
-  if (params.tokenUsage)
-    out.push({ title: USAGE_LABEL[params.tokenUsage] ?? "Usage", body: USAGE_INFO[params.tokenUsage] ?? "" });
   return out;
 }

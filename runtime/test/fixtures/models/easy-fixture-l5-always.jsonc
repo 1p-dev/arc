@@ -25,7 +25,6 @@
       "capabilities": { "agentic": "native" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-03-01",
-      "tokenUsage": "low",
       "tagline": "Fixture always on a plan",
       "description": "The fixture's provider whose every account is on a plan.",
     },

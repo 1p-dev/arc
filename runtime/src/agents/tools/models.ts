@@ -103,8 +103,6 @@ interface CatalogModel {
   capabilities?: Record<string, "native" | "limited" | "unsupported">;
   /** The provider's default pick; routing leads with it when nothing is set. */
   recommended?: boolean;
-  /** Relative token cost WITHIN the provider (low/average/high). */
-  tokenUsage?: "low" | "average" | "high";
   releasedAt?: string;
   tagline?: string;
   description?: string;
@@ -331,9 +329,6 @@ function compactModelRow(m: CatalogModel, pid: string, routingReason?: RoutingUn
   if (grades) {
     parts.push(`P${grades.power} C${grades.cost} S${grades.speed}`);
   }
-  if (m.tokenUsage) {
-    parts.push(`cost:${m.tokenUsage === "average" ? "avg" : m.tokenUsage}`);
-  }
   const effort = m.configuredEffort ?? m.effort?.default;
   if (effort) {
     parts.push(`eff:${effort}`);
@@ -342,7 +337,7 @@ function compactModelRow(m: CatalogModel, pid: string, routingReason?: RoutingUn
 }
 
 const COMPACT_LEGEND =
-  "Row: id (name) · context · flags · P C S grades · cost:tier · eff:default-effort. P C S = power, cost and speed, " +
+  "Row: id (name) · context · flags · P C S grades · eff:default-effort. P C S = power, cost and speed, " +
   `each 0 to ${GRADE_MAX} on ONE scale across every provider (${GRADE_MAX} = most capable, dearest, fastest): power at the ` +
   "model's default effort; cost from its list price, each point about double the one below, 0 = free (a sub row " +
   "costs this instance nothing per token whatever its cost grade); speed at its quickest setting. No grades = " +
@@ -351,8 +346,7 @@ const COMPACT_LEGEND =
   "rec=provider's default pick · think=reasoning · agentic=drives tool-using agent loops " +
   "(agentic:ltd / agentic:no = do NOT route autonomous work here; no agentic flag = " +
   "uncurated, no grades) · tools/code=native tool-use/coding · vision/audio/video=accepted " +
-  "inputs · image=GENERATES images. cost=relative within the provider (usage filter values: " +
-  "low|average|high). route:ignored=operator ignore; route:quarantined=automatic routing " +
+  "inputs · image=GENERATES images. route:ignored=operator ignore; route:quarantined=automatic routing " +
   "currently skips the model after an availability failure. Both remain manually selectable. " +
   "off:provider=the operator switched this PROVIDER off (no model of it can be picked, pinned or " +
   "routed -- you cannot change that; point at Settings → Providers) · off:account=every account " +
@@ -379,13 +373,12 @@ function fullModelEntry(m: CatalogModel, pid: string, routingReason?: RoutingUna
     // skipped as an implicit default. Other capability keys grade specific
     // roles (tool-use / coding / reasoning / vision / chat / passthrough)
     // as native|limited|unsupported. recommended = the provider's default
-    // pick. tokenUsage = relative cost WITHIN the provider (low|average|high).
+    // pick.
     ...(m.capabilities ? { capabilities: m.capabilities } : {}),
     // Power, cost and speed on the catalogue-wide 0 to 10 scale (10 = most
     // capable, dearest, fastest). Absent on a row the catalogue does not grade.
     ...gradesField(m),
     ...(m.recommended ? { recommended: true } : {}),
-    ...(m.tokenUsage ? { tokenUsage: m.tokenUsage } : {}),
     ...(m.tagline ? { tagline: m.tagline } : {}),
     // Effort surface: the thinking levels this model accepts + its default,
     // so an agent can see what /think-style control is available per model.
@@ -414,7 +407,6 @@ export const MODELS_CAPABILITY_FILTERS = [
   "translate",
   "image",
 ] as const;
-export const MODELS_USAGE_FILTERS = ["low", "average", "high"] as const;
 
 function toFilterList(value: unknown): string[] {
   const raw = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
@@ -515,7 +507,7 @@ export function createModelsTool(registrationCtx?: {
     name: "models",
     label: "Models (list / switch / routing availability / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model, leave explicit manual selection available, and are the MAIN agent's alone -- every other agent is refused and told to ask. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default and is likewise the MAIN agent's alone: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Every active agent has this tool and may run list, levels, effort_defaults and switch; switch only ever changes YOUR OWN session, exactly as an operator pinning it from the dashboard would, and a model this instance's catalogue does not carry is refused by name rather than substituted. Switching is NOT the normal course: leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, AGENTS.md or team page you are following names one for this work. Do not switch because the task feels hard or a dearer model might do better; a dearer model is the operator's call. kind: list defaults to chat models; kind=image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search or judgement lists the models for that job instead, per provider: usable or why not, the catalogue default, what this instance uses now and where that is set, the price, and for voices the gender and accent the provider states (filters gender, accent). Grades: each curated chat model carries power, cost and speed, 0 to 10 on ONE scale across every provider (compact rows show them as P C S, format='full' as a grades field); minPower, maxCost and minSpeed filter on them. action=pick need=cheap|fast|default answers what a job with that need gets on this instance, each model with its effort and why it was chosen: it is the router's own answer, so use it rather than ranking rows yourself. action=set changes one of the instance's model defaults, the settings the admin model pages write (setting + model; cheap and fast also take effort): the model is resolved through the catalogue and refused where this installation cannot use it. The main agent's set is applied at once (embedding needs confirm: true, as it rebuilds the memory index); any other agent's set asks the operator on a card in this chat (give reason) and you are told the answer. Your own voice stays with voice_setup and your own model with action=switch. Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · P C S · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/grade filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model, leave explicit manual selection available, and are the MAIN agent's alone -- every other agent is refused and told to ask. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default and is likewise the MAIN agent's alone: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Every active agent has this tool and may run list, levels, effort_defaults and switch; switch only ever changes YOUR OWN session, exactly as an operator pinning it from the dashboard would, and a model this instance's catalogue does not carry is refused by name rather than substituted. Switching is NOT the normal course: leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, AGENTS.md or team page you are following names one for this work. Do not switch because the task feels hard or a dearer model might do better; a dearer model is the operator's call. kind: list defaults to chat models; kind=image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search or judgement lists the models for that job instead, per provider: usable or why not, the catalogue default, what this instance uses now and where that is set, the price, and for voices the gender and accent the provider states (filters gender, accent). Grades: each curated chat model carries power, cost and speed, 0 to 10 on ONE scale across every provider (compact rows show them as P C S, format='full' as a grades field); minPower, maxCost and minSpeed filter on them. action=pick need=cheap|fast|default answers what a job with that need gets on this instance, each model with its effort and why it was chosen: it is the router's own answer, so use it rather than ranking rows yourself. action=set changes one of the instance's model defaults, the settings the admin model pages write (setting + model; cheap and fast also take effort): the model is resolved through the catalogue and refused where this installation cannot use it. The main agent's set is applied at once (embedding needs confirm: true, as it rebuilds the memory index); any other agent's set asks the operator on a card in this chat (give reason) and you are told the answer. Your own voice stays with voice_setup and your own model with action=switch. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
@@ -617,12 +609,6 @@ export function createModelsTool(registrationCtx?: {
           enum: ["cheap", "fast", "default"],
           description:
             "pick only: cheap (as low as cost goes while still doing text work and categorisation), fast (very quick, OK quality) or default (the ordinary route).",
-        },
-        usage: {
-          type: "array",
-          items: { type: "string", enum: [...MODELS_USAGE_FILTERS] },
-          description:
-            "list only: keep only models whose tokenUsage tier is one of these (relative cost WITHIN the provider).",
         },
         models: {
           type: "array",
@@ -1250,7 +1236,6 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   const providerFilter = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
   const needle = typeof params.search === "string" ? params.search.trim().toLowerCase() : "";
   const capabilityFilters = toFilterList(params.capabilities);
-  const usageFilters = toFilterList(params.usage);
   const gradeBounds: GradeBounds = {
     minPower: readGradeBound(params.minPower),
     maxCost: readGradeBound(params.maxCost),
@@ -1276,10 +1261,9 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   // of ~40 providers / 1,000+ models the instance has no credentials for;
   // listing it blew a ~400K-char tool result (~100K tokens) into the context
   // for one "what models are available?" question. The catalogue stays
-  // reachable explicitly: any provider/search/capabilities/usage/grade filter
+  // reachable explicitly: any provider/search/capabilities/grade filter
   // lists matching models regardless of connection state.
-  const hasFilters =
-    !!providerFilter || !!needle || capabilityFilters.length > 0 || usageFilters.length > 0 || hasGradeBounds;
+  const hasFilters = !!providerFilter || !!needle || capabilityFilters.length > 0 || hasGradeBounds;
 
   // Filter first (catalogue order -- the curated ordering is deliberate),
   // page across the flat list, then group the page by provider.
@@ -1297,9 +1281,6 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       continue;
     }
     if (capabilityFilters.length > 0 && !capabilityFilters.every((k) => matchesCapability(m, pid, k))) {
-      continue;
-    }
-    if (usageFilters.length > 0 && !(m.tokenUsage && usageFilters.includes(m.tokenUsage))) {
       continue;
     }
     if (hasGradeBounds && !matchesGradeBounds(m, gradeBounds)) {

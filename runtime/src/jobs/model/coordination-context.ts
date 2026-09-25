@@ -86,6 +86,29 @@ export function makeCoordinationSessionKey(coordinatorId: string, jobId: string,
  * check share the same path-resolution rules.
  */
 export function resolveTranscriptPathForSession(sessionKey: string): string | null {
+  const found = readSessionStoreEntry(sessionKey);
+  if (!found) {
+    return null;
+  }
+  const { agentId, entry } = found;
+  const sessionFile =
+    entry.sessionFile ??
+    (entry.sessionId ? easyStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
+  if (!sessionFile) {
+    return null;
+  }
+  return sessionFile.startsWith("/") ? sessionFile : path.join(resolveEasyStateDir(), sessionFile);
+}
+
+type StoredSessionEntry = {
+  sessionFile?: string;
+  sessionId?: string;
+  status?: string;
+  endedAt?: number;
+};
+
+/** The session store row for a session key, with the agent it belongs to, or null when it cannot be read. */
+function readSessionStoreEntry(sessionKey: string): { agentId: string; entry: StoredSessionEntry } | null {
   // sessionKey shape: "agent:<agentId>:..." or bare "<agentId>"
   const m = sessionKey.match(/^agent:([^:]+)/);
   const agentId = m ? m[1] : sessionKey.includes(":") ? null : sessionKey;
@@ -94,20 +117,29 @@ export function resolveTranscriptPathForSession(sessionKey: string): string | nu
   }
   const storePath = easyStatePath("agents", agentId, "sessions", "sessions.json");
   try {
-    const entry = SessionStore.get(storePath, sessionKey) as { sessionFile?: string; sessionId?: string } | undefined;
-    if (!entry) {
-      return null;
-    }
-    const sessionFile =
-      entry.sessionFile ??
-      (entry.sessionId ? easyStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
-    if (!sessionFile) {
-      return null;
-    }
-    return sessionFile.startsWith("/") ? sessionFile : path.join(resolveEasyStateDir(), sessionFile);
+    const entry = SessionStore.get(storePath, sessionKey) as StoredSessionEntry | undefined;
+    return entry ? { agentId, entry } : null;
   } catch {
     return null;
   }
+}
+
+const ENDED_RUN_STATUSES = new Set(["done", "failed", "killed", "timeout"]);
+
+/**
+ * How the session's last run ended, as the gateway persisted it from the run's
+ * lifecycle end (#577): its terminal status and when. Null while a run is
+ * recorded as running, or when there is no such record.
+ */
+export function sessionRunEnd(sessionKey: string): { status: string; endedAt: number } | null {
+  const entry = readSessionStoreEntry(sessionKey)?.entry;
+  if (!entry?.status || !ENDED_RUN_STATUSES.has(entry.status)) {
+    return null;
+  }
+  const endedAt = entry.endedAt;
+  return typeof endedAt === "number" && Number.isFinite(endedAt) && endedAt > 0
+    ? { status: entry.status, endedAt }
+    : null;
 }
 
 /**

@@ -31,7 +31,7 @@ When you tell the user what made the image, **name the model in plain language**
 
 **Default to `image_generate` with `action="list"`.** It returns the image providers present, each with its default model, **whether it's configured with a key**, and the controls you can pass (sizes, aspect ratios, resolutions, edit + max refs). Usually all you need.
 
-For richer catalogue detail (release date, cost tier, descriptions), the `models` tool with `capabilities: ["image"]` lists image-capable models. Reach for it only when `action="list"` isn't enough.
+For richer catalogue detail (release date, grades, descriptions), the `models` tool with `capabilities: ["image"]` lists image-capable models. Reach for it only when `action="list"` isn't enough.
 
 ## Connecting a provider — use the `providers` tool, NEVER env/config
 

@@ -14,7 +14,8 @@ vi.mock("./custom-api-registry.js", () => ({
   ensureCustomApiRegistered,
 }));
 
-vi.mock("./ollama-stream.js", () => ({
+vi.mock("./ollama-stream.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ollama-stream.js")>()),
   createConfiguredOllamaStreamFn,
 }));
 
@@ -29,20 +30,21 @@ describe("prepareModelForSimpleCompletion", () => {
     createConfiguredOllamaStreamFn.mockReturnValue("ollama-stream");
   });
 
-  it("registers the configured Ollama transport and keeps the original api", () => {
-    const model: Model<"ollama"> = {
-      id: "llama3",
-      name: "Llama 3",
-      api: "ollama",
-      provider: "ollama",
-      baseUrl: "http://localhost:11434",
-      reasoning: false,
-      input: ["text"],
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 8192,
-      maxTokens: 4096,
-      headers: {},
-    };
+  const ollamaModel: Model<"ollama"> = {
+    id: "llama3",
+    name: "Llama 3",
+    api: "ollama",
+    provider: "ollama",
+    baseUrl: "http://localhost:11434",
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 8192,
+    maxTokens: 4096,
+    headers: {},
+  };
+
+  it("registers the configured Ollama transport under its own api for the provider, URL and level", () => {
     const cfg: EasyConfig = {
       models: {
         providers: {
@@ -55,16 +57,47 @@ describe("prepareModelForSimpleCompletion", () => {
     };
 
     const result = prepareModelForSimpleCompletion({
-      model,
+      model: ollamaModel,
       cfg,
     });
 
+    const api = "openclaw-ollama-simple:ollama:http%3A%2F%2Fremote-ollama%3A11434:default";
     expect(createConfiguredOllamaStreamFn).toHaveBeenCalledWith({
-      model,
+      model: ollamaModel,
       providerBaseUrl: "http://remote-ollama:11434",
     });
-    expect(ensureCustomApiRegistered).toHaveBeenCalledWith("ollama", "ollama-stream");
-    expect(result).toBe(model);
+    expect(ensureCustomApiRegistered).toHaveBeenCalledWith(api, "ollama-stream");
+    expect(result).toEqual({ ...ollamaModel, api });
+  });
+
+  it("fixes the level into the Ollama transport, one registration per level and base URL", () => {
+    const off = prepareModelForSimpleCompletion({ model: ollamaModel, thinking: "off" });
+    const max = prepareModelForSimpleCompletion({ model: ollamaModel, thinking: "max" });
+    const elsewhere = prepareModelForSimpleCompletion({
+      model: { ...ollamaModel, baseUrl: "https://ollama.com" },
+      thinking: "off",
+    });
+
+    expect(createConfiguredOllamaStreamFn).toHaveBeenNthCalledWith(1, {
+      model: ollamaModel,
+      providerBaseUrl: undefined,
+      thinkingLevel: "off",
+    });
+    expect(createConfiguredOllamaStreamFn).toHaveBeenNthCalledWith(2, {
+      model: ollamaModel,
+      providerBaseUrl: undefined,
+      thinkingLevel: "max",
+    });
+    expect([off.api, max.api, elsewhere.api]).toEqual([
+      "openclaw-ollama-simple:ollama:http%3A%2F%2Flocalhost%3A11434:off",
+      "openclaw-ollama-simple:ollama:http%3A%2F%2Flocalhost%3A11434:max",
+      "openclaw-ollama-simple:ollama:https%3A%2F%2Follama.com:off",
+    ]);
+    expect(ensureCustomApiRegistered.mock.calls.map(([registered]) => registered)).toEqual([
+      off.api,
+      max.api,
+      elsewhere.api,
+    ]);
   });
 
   it("uses a custom api alias for Anthropic Vertex simple completions", () => {

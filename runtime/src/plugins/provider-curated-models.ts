@@ -42,7 +42,6 @@ function toProviderModelDefinition(row: CuratedModel): ModelDefinitionConfig | u
     tagline: definition.tagline,
     description: definition.description,
     recommended: definition.recommended,
-    tokenUsage: definition.tokenUsage,
   };
 }
 

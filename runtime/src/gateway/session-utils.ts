@@ -37,6 +37,7 @@ import {
   resolveAgentExecutionKind,
 } from "../canon/agent-execution-kind.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
+import { sessionKeysMatchingFirstText } from "../chat-catalog/first-text-search.js";
 import { type EasyConfig, loadConfig } from "../config/config.js";
 import {
   buildGroupDisplayName,
@@ -56,6 +57,7 @@ import {
   sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import {
@@ -1486,6 +1488,8 @@ type ListSessionsFromStoreParams = {
   opts: import("./protocol/index.js").SessionsListParams;
 };
 
+const sessionListLog = createSubsystemLogger("gateway/sessions-list");
+
 // How many rows to build between yields on the cooperative path. Row building
 // is the expensive stretch (per-row transcript reads when stored usage fields
 // are stale); everything after it is cheap comparisons.
@@ -1684,6 +1688,24 @@ export async function listSessionsFromStoreCooperatively(
 }
 
 /**
+ * The catalogue keys whose stored first message matches `search` (#734).
+ *
+ * The catalogue is a projection: if easy.db cannot answer, the listing still
+ * answers on the session store's own fields, as it did before this was added,
+ * and logs the failure rather than failing the RPC.
+ */
+function firstTextSearchKeys(search: string, regex: boolean): string[] | undefined {
+  try {
+    return sessionKeysMatchingFirstText(search, { regex });
+  } catch (err) {
+    sessionListLog.warn(
+      `sessions.list: first-message search unavailable: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return undefined;
+  }
+}
+
+/**
  * `sessions.list`, served from SQL: filters, ordering and the total are the
  * database's work, and the only rows whose `data_json` is parsed are the ones
  * in the page being returned.
@@ -1707,11 +1729,11 @@ export async function listSessionsFromStoreCooperatively(
  *     incidental, same as the tie-break above, and pinned by its own test.
  *  3. **`search`.** It matches the stored fields (canonical key, the `title`
  *     authority column, `label`, `subject`, `sessionId`, `displayName`,
- *     `groupChannel`, `space`, `origin.label`) rather than the JavaScript-built
- *     `displayName` and the transcript-derived `derivedTitle`. Matching a
- *     derived title meant reading every session's transcript from disk on a
- *     path an agent hits mid-turn. A session with no stored title is no longer
- *     matched on its title; `sessions_list`'s description says so.
+ *     `groupChannel`, `space`, `origin.label`) and the chat catalogue's stored
+ *     first message (#734), rather than the JavaScript-built `displayName` and
+ *     the transcript-derived `derivedTitle`. Matching a derived title meant
+ *     reading every session's transcript from disk on a path an agent hits
+ *     mid-turn; the first message comes from easy.db, never a transcript.
  *
  * Cost shape: the page is counted once in SQL, then materialised in chunks with
  * a yield between them, and the relationship index is built ONCE for the page.
@@ -1799,6 +1821,7 @@ export async function listSessionsPageCooperatively(params: {
   const limit =
     typeof opts.limit === "number" && Number.isFinite(opts.limit) ? Math.max(1, Math.floor(opts.limit)) : undefined;
 
+  const search = typeof opts.search === "string" && opts.search.trim() ? opts.search.trim() : undefined;
   const filter = {
     includeGlobal: opts.includeGlobal === true,
     includeUnknown: opts.includeUnknown === true,
@@ -1808,8 +1831,11 @@ export async function listSessionsPageCooperatively(params: {
     updatedAfter,
     updatedBefore:
       typeof opts.updatedBefore === "number" && Number.isFinite(opts.updatedBefore) ? opts.updatedBefore : undefined,
-    search: typeof opts.search === "string" && opts.search.trim() ? opts.search.trim() : undefined,
+    search,
     regex: opts.regex === true,
+    // A chat is also found by its first message, as the catalogue stored it
+    // (#734): read from easy.db once here, matched in the same statement below.
+    searchKeys: search ? firstTextSearchKeys(search, opts.regex === true) : undefined,
   };
 
   const total = countCombinedSessionEntries({ targets, filter });

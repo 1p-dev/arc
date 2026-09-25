@@ -37,6 +37,7 @@
         "realtime": false,
         "price": { "perHour": 0.04 },
         "tagline": "Fast multilingual Whisper on Groq",
+        "docs": "https://console.groq.com/docs/model/whisper-large-v3-turbo",
       },
     ],
     "superseded": {},

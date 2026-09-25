@@ -64,17 +64,18 @@ describe("selectProviderTestModel", () => {
     expect(pick?.id).toBe("cheap");
   });
 
-  it("puts the curated low tier ahead of a cheaper USD price in a higher tier", () => {
-    // tokenUsage is the provider-relative signal; USD cost cannot compare
-    // subscription models, so the curated tier wins first.
+  it("puts the lower cost grade first, and a model the catalogue does not grade last", () => {
+    // The cost grade is the catalogue's own reading of the price, on one scale
+    // across every provider; an ungraded row's cost is not a known fact.
     const pick = selectProviderTestModel(
       [
-        candidate({ id: "cheap-but-average", cost: COST_FREE, tokenUsage: "average" }),
-        candidate({ id: "low-tier", cost: COST_CHEAP, tokenUsage: "low" }),
+        candidate({ id: "ungraded", cost: COST_FREE }),
+        candidate({ id: "dearer-grade", cost: COST_CHEAP, grades: { power: 5, cost: 4, speed: 6 } }),
+        candidate({ id: "cheaper-grade", cost: COST_CHEAP, grades: { power: 3, cost: 2, speed: 6 } }),
       ],
       "acme",
     );
-    expect(pick?.id).toBe("low-tier");
+    expect(pick?.id).toBe("cheaper-grade");
   });
 
   it("never picks a chat-unsupported specialist, even as the last resort", () => {
@@ -93,11 +94,14 @@ describe("selectProviderTestModel", () => {
     expect(pick).toBeUndefined();
   });
 
-  it("takes the OLDEST id within a tier -- the one most plans actually have", () => {
+  it("takes the OLDEST id within a cost grade -- the one most plans actually have", () => {
     // Newest ids are the ones a subscription may not have been granted yet;
     // picking them made GPT/Grok tests fail with "model does not exist".
     const pick = selectProviderTestModel(
-      [candidate({ id: "grok-4-2", tokenUsage: "low" }), candidate({ id: "grok-3-5", tokenUsage: "low" })],
+      [
+        candidate({ id: "grok-4-2", grades: { power: 5, cost: 3, speed: 6 } }),
+        candidate({ id: "grok-3-5", grades: { power: 5, cost: 3, speed: 6 } }),
+      ],
       "acme",
     );
     expect(pick?.id).toBe("grok-3-5");

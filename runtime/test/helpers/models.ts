@@ -137,7 +137,7 @@ export function fixtureCatalogue(): CatalogueSnapshot {
  * `provider/id`. Usable with or without the fixture installed. The base
  * fixture's models, by the role each plays:
  * - `api-flagship`: a per-token provider's recommended chat model; reasoning, tools, image input, the full effort ladder, a fast tier.
- * - `api-mini`: the same provider's cheap, text-only tier (`tokenUsage: "low"`, agentic limited).
+ * - `api-mini`: the same provider's cheap, text-only tier (the lower price, agentic limited).
  * - `api-thinker`: always thinks (adaptive, no off), takes system-role messages, refuses a forced tool choice, and counts tokens in a second family.
  * - `plan-default`: a plan-billed provider's default (cost zero, binary effort, a model-id fast mode, an account-plan switch).
  * - `media-image`: an image-generation specialist (display-only, never chats).

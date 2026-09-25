@@ -26,7 +26,6 @@
       "capabilities": { "agentic": "native" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-03-01",
-      "tokenUsage": "average",
       "tagline": "Fixture on a plan unless declined",
       "description": "The fixture's provider whose accounts are on a plan unless the operator unticks it.",
     },

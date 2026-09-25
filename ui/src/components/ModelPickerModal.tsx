@@ -264,11 +264,10 @@ export function ModelPickerModal({
     return () => window.clearTimeout(timer);
   });
   // Capability filter switches. Each active key requires the model to carry
-  // that EXPLICIT grade (agentic/coding/vision/tools native); usage filters
-  // OR together within the usage group. Uncurated rows (no grades) only match
-  // when no capability filter is active -- filters select facts, not guesses.
+  // that EXPLICIT grade (agentic/coding/vision/tools native). Uncurated rows
+  // (no grades) only match when no capability filter is active -- filters
+  // select facts, not guesses.
   const [capabilityFilters, setCapabilityFilters] = useState<Set<string>>(new Set());
-  const [usageFilters, setUsageFilters] = useState<Set<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
   const toggleSetEntry = (set: Set<string>, key: string): Set<string> => {
     const next = new Set(set);
@@ -290,7 +289,6 @@ export function ModelPickerModal({
       if (key === "reasoning" && m.reasoning !== true) return false;
       if (key === "recommended" && m.recommended !== true) return false;
     }
-    if (usageFilters.size > 0 && !(m.tokenUsage && usageFilters.has(m.tokenUsage))) return false;
     return true;
   };
 
@@ -353,12 +351,12 @@ export function ModelPickerModal({
       // (capabilities.chat === "unsupported") so they never appear here.
       list = list.filter((m) => m.capabilities?.chat !== "unsupported");
     }
-    if (capabilityFilters.size > 0 || usageFilters.size > 0) {
+    if (capabilityFilters.size > 0) {
       list = list.filter(matchesCapabilityFilters);
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the filter sets + providerMetaMap below
-  }, [models, search, providerFilter, capabilityFilters, usageFilters, providerMetaMap, excludeNonChat]);
+  }, [models, search, providerFilter, capabilityFilters, providerMetaMap, excludeNonChat]);
 
   // The currently-active model -- used as the cap for `currentSessionTokens`
   // in getModelFitStatus. See the comment on that function for why this
@@ -499,10 +497,10 @@ export function ModelPickerModal({
         </div>
       )}
 
-      {/* Capability / usage filter switches. These select on the EXPLICIT
-          curated grades (an "Agentic" filter shows only models graded
-          agentic:native -- never guessed), so the filter row is a working
-          tool, not decoration. Usage chips OR together; capability chips AND.
+      {/* Capability filter switches. These select on the EXPLICIT curated
+          grades (an "Agentic" filter shows only models graded agentic:native
+          -- never guessed), so the filter row is a working tool, not
+          decoration. Capability chips AND together.
           Same band treatment as the provider row above (border + backdrop +
           symmetric py-3) so the two chip rows read as two comfortable
           toolbars instead of one cramped block. */}
@@ -540,34 +538,10 @@ export function ModelPickerModal({
             {f.label}
           </button>
         ))}
-        <span className="w-px h-4 bg-border shrink-0 mx-1" />
-        {(
-          [
-            { key: "low", label: "Low usage" },
-            { key: "average", label: "Average usage" },
-            { key: "high", label: "High usage" },
-          ] as const
-        ).map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            onClick={() => setUsageFilters((prev) => toggleSetEntry(prev, f.key))}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
-              usageFilters.has(f.key)
-                ? "bg-primary text-primary-foreground shadow-sm border-transparent"
-                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-        {(capabilityFilters.size > 0 || usageFilters.size > 0) && (
+        {capabilityFilters.size > 0 && (
           <button
             type="button"
-            onClick={() => {
-              setCapabilityFilters(new Set());
-              setUsageFilters(new Set());
-            }}
+            onClick={() => setCapabilityFilters(new Set())}
             className="px-3.5 py-1.5 rounded-full text-xs font-medium text-muted-foreground hover:text-foreground transition-colors shrink-0 border border-transparent"
           >
             Clear
@@ -821,7 +795,6 @@ export function ModelPickerModal({
                                   )}
                                   <ModelCapabilityBadges
                                     capabilities={m.capabilities}
-                                    tokenUsage={m.tokenUsage}
                                     subscription={subscription}
                                     onBadgeClick={() => setInfoModel(m)}
                                   />

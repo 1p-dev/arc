@@ -16,7 +16,6 @@
         "tool-use": "unsupported",
       },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
-      "tokenUsage": "average",
       "tagline": "Fixture image generation",
     },
     {
@@ -35,7 +34,6 @@
         "tool-use": "unsupported",
       },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
-      "tokenUsage": "low",
       "tagline": "Fixture judgment model",
     },
   ],
