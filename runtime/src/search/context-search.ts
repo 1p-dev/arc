@@ -285,7 +285,7 @@ export function createContextSearchTool(
               p,
               call.brief,
               createRankedSearchDeps({ agentId, workspaceDir, sessionKey, ...options }),
-              call.ignoredNote,
+              call.ignored,
             );
           }
         }

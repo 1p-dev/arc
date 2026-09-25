@@ -576,14 +576,14 @@ describe("when nothing clears the lower threshold (#855)", () => {
       renderRankedResult({
         candidateCount: 80,
         model: "jev-1.13.0",
-        latencyMs: 600,
         rows: [{ probability: 0.37, kind: "file", id: "/ws/testing/phrase.md", label: "quartz meadow ferries" }],
         belowThreshold: 0.5,
         notes: [],
+        explain: true,
       }),
     ).toBe(
       [
-        "context_search: 80 candidates ranked by jev-1.13.0 in 0.6 s. 1 shown, 79 dropped.",
+        "Ranked by jev-1.13.0: 1 of 80 shown.",
         "Each number is the ranker's estimate that you need the item for your brief.",
         "Work down the list and stop when you have what you need.",
         "Labels are shortened; open an item for its full text.",
@@ -663,7 +663,6 @@ describe("what the agent reads", () => {
       renderRankedResult({
         candidateCount: 45,
         model: "jev-1.13.0",
-        latencyMs: 612,
         rows: [
           { probability: 0.94, kind: "skill", id: "telegram-connect", label: "Connect a Telegram bot" },
           {
@@ -675,10 +674,11 @@ describe("what the agent reads", () => {
           { probability: 0.71, kind: "tool, needs tools_load", id: "telegram_send", label: "Send a message" },
         ],
         notes: ["Not searched: [fold:broken] error: failed (500)"],
+        explain: true,
       }),
     ).toBe(
       [
-        "context_search: 45 candidates ranked by jev-1.13.0 in 0.6 s. 3 shown, 42 dropped.",
+        "Ranked by jev-1.13.0: 3 of 45 shown.",
         "Each number is the ranker's estimate that you need the item for your brief.",
         "Work down the list and stop when you have what you need.",
         "Labels are shortened; open an item for its full text.",
@@ -694,6 +694,34 @@ describe("what the agent reads", () => {
     );
   });
 
+  it("is one line and the list once the session has read the explanation, keeping what belongs to this result", () => {
+    // Operator ruling: the explanation and the raw fallback line are said once
+    // per session, and again after a compaction; the rest is this result's.
+    expect(
+      renderRankedResult({
+        candidateCount: 80,
+        model: "jev-1.13.0",
+        rows: [{ probability: 0.37, kind: "file", id: "/ws/testing/phrase.md", label: "quartz meadow ferries" }],
+        belowThreshold: 0.5,
+        notes: ["Not searched: [fold:broken] error: failed (500)"],
+        explain: false,
+      }),
+    ).toBe(
+      [
+        "Ranked by jev-1.13.0: 1 of 80 shown.",
+        "None of them cleared the ranker's threshold of 0.5; these are the best below it.",
+        "",
+        "0.37  file  /ws/testing/phrase.md         quartz meadow ferries",
+        "",
+        "Not searched: [fold:broken] error: failed (500)",
+      ].join("\n"),
+    );
+    expect(renderRankedResult({ candidateCount: 12, model: "gpt-mini", rows: [], notes: [], explain: false })).toBe(
+      ["Ranked by gpt-mini: 0 of 12 shown.", "None of them scored high enough to show."].join("\n"),
+    );
+    expect(renderNothingFound([], false)).toBe("context_search: no candidates found, so nothing was ranked.");
+  });
+
   it("prints no label that only repeats the identifier", () => {
     expect(
       formatRankedRow(
@@ -705,9 +733,9 @@ describe("what the agent reads", () => {
   });
 
   it("says so when nothing scored high enough", () => {
-    expect(renderRankedResult({ candidateCount: 12, model: "gpt-mini", latencyMs: 2400, rows: [], notes: [] })).toBe(
+    expect(renderRankedResult({ candidateCount: 12, model: "gpt-mini", rows: [], notes: [], explain: true })).toBe(
       [
-        "context_search: 12 candidates ranked by gpt-mini in 2.4 s. 0 shown, 12 dropped.",
+        "Ranked by gpt-mini: 0 of 12 shown.",
         "None of them scored high enough to show.",
         "",
         "Unranked full list: the same call with raw: true.",
@@ -716,7 +744,7 @@ describe("what the agent reads", () => {
   });
 
   it("says when there was nothing to rank", () => {
-    expect(renderNothingFound([])).toBe(
+    expect(renderNothingFound([], true)).toBe(
       [
         "context_search: no candidates found, so nothing was ranked.",
         "",

@@ -742,10 +742,6 @@ export type RankedRow = {
   label: string;
 };
 
-function seconds(ms: number): string {
-  return `${(ms / 1000).toFixed(1)} s`;
-}
-
 const ID_COLUMN = 28;
 
 /** One row: probability, kind, identifier, label. Columns are padded so the
@@ -758,25 +754,33 @@ export function formatRankedRow(row: RankedRow, kindWidth: number): string {
   return `${probability}  ${row.kind.padEnd(kindWidth)}  ${id}  ${label}`.trimEnd();
 }
 
+/**
+ * What the agent reads: one short line naming the ranker and the counts, then
+ * the list. The explanation (how to read the numbers, when to stop, that
+ * labels are shortened) and the raw fallback line come only with `explain`,
+ * which is once per session and again after each compaction (operator
+ * ruling). The below-threshold line, "none scored high enough" and `notes`
+ * belong to this result and always come.
+ */
 export function renderRankedResult(params: {
   candidateCount: number;
   model: string;
-  latencyMs: number;
   rows: readonly RankedRow[];
   /** Lines after the list: an unresolved Fold root, what was not searched. */
   notes: readonly string[];
   /** Set when the rows are the best below this threshold (#855). */
   belowThreshold?: number;
+  /** Whether this session is told how to read the list. */
+  explain: boolean;
 }): string {
   const { candidateCount, rows } = params;
-  const dropped = candidateCount - rows.length;
-  const lines = [
-    `context_search: ${candidateCount} candidates ranked by ${params.model} in ${seconds(params.latencyMs)}. ${rows.length} shown, ${dropped} dropped.`,
-  ];
+  const lines = [`Ranked by ${params.model}: ${rows.length} of ${candidateCount} shown.`];
   if (rows.length > 0) {
-    lines.push("Each number is the ranker's estimate that you need the item for your brief.");
-    lines.push("Work down the list and stop when you have what you need.");
-    lines.push(RANKED_LABELS_NOTE);
+    if (params.explain) {
+      lines.push("Each number is the ranker's estimate that you need the item for your brief.");
+      lines.push("Work down the list and stop when you have what you need.");
+      lines.push(RANKED_LABELS_NOTE);
+    }
     if (params.belowThreshold !== undefined) {
       lines.push(
         `None of them cleared the ranker's threshold of ${params.belowThreshold}; these are the best below it.`,
@@ -794,20 +798,24 @@ export function renderRankedResult(params: {
     lines.push("");
     lines.push(note);
   }
-  lines.push("");
-  lines.push(RAW_FALLBACK_LINE);
+  if (params.explain) {
+    lines.push("");
+    lines.push(RAW_FALLBACK_LINE);
+  }
   return lines.join("\n");
 }
 
 /** Nothing retrieved: there was nothing to rank. */
-export function renderNothingFound(notes: readonly string[]): string {
+export function renderNothingFound(notes: readonly string[], explain: boolean): string {
   const lines = ["context_search: no candidates found, so nothing was ranked."];
   for (const note of notes) {
     lines.push("");
     lines.push(note);
   }
-  lines.push("");
-  lines.push(RAW_FALLBACK_LINE);
+  if (explain) {
+    lines.push("");
+    lines.push(RAW_FALLBACK_LINE);
+  }
   return lines.join("\n");
 }
 

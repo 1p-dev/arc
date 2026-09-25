@@ -136,6 +136,7 @@ vi.mock("./context-search-ranker.runtime.js", () => ({
   },
 }));
 
+import { resetExplanationsForTests, takeExplanations } from "./context-search-explained.js";
 import {
   classifyContextSearchCall,
   NO_RANKER_REASON,
@@ -143,6 +144,7 @@ import {
   RAW_BRIEF_NOTE,
   RAW_CALL_SHAPE,
   rankedFanOutProfile,
+  searchedNote,
   type RankedSearchDeps,
   type RankerRun,
 } from "./context-search-ranked.js";
@@ -458,6 +460,8 @@ function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): { deps: RankedSear
           .map((id) => [id, { root: "/data/workspaces/docs", header: ["Team space", "team-space"] }]),
       ),
     memorySpaceRoots: () => [],
+    // A call with no memory of the session: everything explained.
+    explanations: (keys) => new Set(keys),
     log: (entry) => recorded.logs.push(entry),
     ...overrides,
   };
@@ -522,14 +526,14 @@ describe("which kind of call it is", () => {
     expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 5 })).toEqual({
       mode: "ranked",
       brief: "b",
-      ignoredNote: "Ignored in ranked mode: `limit`. Use raw: true for it.",
+      ignored: ["limit"],
     });
     expect(classifyContextSearchCall({ brief: "b", query: "q", verbose: false, types: ["job"] })).toMatchObject({
-      ignoredNote: "Ignored in ranked mode: `verbose` and `types`. Use raw: true for them.",
+      ignored: ["verbose", "types"],
     });
     // A name raw mode does not take either is ignored without the advice.
     expect(classifyContextSearchCall({ brief: "b", query: "q", limit: 2, bogus: 1 })).toMatchObject({
-      ignoredNote: "Ignored in ranked mode: `limit` and `bogus`. Use raw: true for `limit`.",
+      ignored: ["limit", "bogus"],
     });
   });
 
@@ -541,8 +545,8 @@ describe("which kind of call it is", () => {
       keywords: "telegram voice",
       limit: 3,
     });
-    expect(out.split("\n")[0]).toBe("Ignored in ranked mode: `limit`. Use raw: true for it.");
-    expect(out.split("\n")[1]).toMatch(/^context_search: 14 candidates ranked by jev-1\.13\.0/);
+    expect(out.split("\n")[0]).toBe("Ranked mode ignores `limit` (raw only).");
+    expect(out.split("\n")[1]).toBe("Ranked by jev-1.13.0: 9 of 14 shown.");
   });
 
   it("a brief alone has nothing to search with", () => {
@@ -601,7 +605,7 @@ describe("the tool definition", () => {
     }
     expect(classifyContextSearchCall({ brief: "b", query: "q", path: "a.md" })).toMatchObject({
       mode: "ranked",
-      ignoredNote: "Ignored in ranked mode: `path`.",
+      ignored: ["path"],
     });
   });
 });
@@ -676,7 +680,7 @@ describe("a ranked search", () => {
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
     expect(out).toBe(
       [
-        "context_search: 14 candidates ranked by jev-1.13.0 in 0.6 s. 9 shown, 5 dropped.",
+        "Ranked by jev-1.13.0: 9 of 14 shown.",
         "Each number is the ranker's estimate that you need the item for your brief.",
         "Work down the list and stop when you have what you need.",
         "Labels are shortened; open an item for its full text.",
@@ -692,6 +696,11 @@ describe("a ranked search", () => {
         "0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
         "0.60  tool                    transcribe                    Turn an audio file into text.",
         "0.55  job                     job:job-17                    Telegram onboarding [active]",
+        "",
+        // Every source searched, with the rows shown from it (operator ruling);
+        // the one that failed is on the next line and nowhere else.
+        // telegram-connect came from full text, the catalogue and Fold at once.
+        "Searched: fold:easy-docs 2, fold:agency-agent 1, fold:team-notes 1, full-text 3, catalogues 4.",
         "",
         "Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)",
         "",
@@ -977,7 +986,7 @@ describe("a ranked search", () => {
       "<0.3  skill, exact name  voice-notes                   Transcribe inbound voice notes.",
       "0.95  skill              telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
     ]);
-    expect(out).toContain("14 candidates ranked by claude-haiku in 4.8 s. 2 shown, 12 dropped.");
+    expect(out).toContain("Ranked by claude-haiku: 2 of 14 shown.");
     const log = recorded.logs[0];
     expect(log).toMatchObject({ outcome: "ranked", ranker: "chat", step: "fast" });
     expect(log.candidates.filter((c) => c.below === 0.3)).toHaveLength(13);
@@ -992,8 +1001,10 @@ describe("a ranked search", () => {
     });
     expect(await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
       [
-        "context_search: 11 candidates ranked by claude-haiku in 2.1 s. 0 shown, 11 dropped.",
+        "Ranked by claude-haiku: 0 of 11 shown.",
         "None of them scored high enough to show.",
+        "",
+        "Searched: full-text 0, catalogues 0.",
         "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
@@ -1159,7 +1170,7 @@ describe("a ranked search", () => {
       },
     });
     const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
-    expect(out).toContain("context_search: 11 candidates ranked by jev-1.13.0 in 0.6 s. 3 shown, 8 dropped.");
+    expect(out).toContain("Ranked by jev-1.13.0: 3 of 11 shown.");
     expect(out).toContain("None of them cleared the ranker's threshold of 0.5; these are the best below it.");
     expect(
       out
@@ -1182,8 +1193,10 @@ describe("a ranked search", () => {
     });
     expect(await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
       [
-        "context_search: 11 candidates ranked by jev-1.13.0 in 0.6 s. 0 shown, 11 dropped.",
+        "Ranked by jev-1.13.0: 0 of 11 shown.",
         "None of them scored high enough to show.",
+        "",
+        "Searched: full-text 0, catalogues 0.",
         "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
@@ -1317,6 +1330,51 @@ describe("a ranked search", () => {
     expect(recorded.logs[0]?.candidates.find((c) => c.id === "writing-style")).not.toHaveProperty("exact");
   });
 
+  describe("the Searched line (operator ruling)", () => {
+    it("names every source searched, one that showed nothing included, and never one that was not", async () => {
+      fakeDeps({
+        runRanker: async (_choice, _brief, keyed) => ({
+          ok: true,
+          scores: new Map(
+            keyed.map(({ key, candidate }) => [
+              key,
+              candidate.source === "fold:team-notes" ? 0.1 : (SCORES[candidate.id] ?? 0.1),
+            ]),
+          ),
+          model: "jev-1.13.0",
+          latencyMs: 612,
+        }),
+      });
+      const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+      const searched = out.split("\n").find((line) => line.startsWith("Searched:"));
+      expect(searched).toBe(
+        "Searched: fold:easy-docs 2, fold:agency-agent 1, fold:team-notes 0, full-text 3, catalogues 4.",
+      );
+      expect(searched).not.toContain("fold:broken");
+      expect(out).toContain("Not searched: [fold:broken] error:");
+    });
+
+    it("is on every result, however many times the session has searched", async () => {
+      fakeDeps({ explanations: () => new Set() });
+      const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
+      expect(out.split("\n").some((line) => line.startsWith("Searched: full-text "))).toBe(true);
+    });
+
+    it("lists only the Fold sources with hits past eight, and counts the rest", () => {
+      const fold = Array.from({ length: 11 }, (_, index) => ({
+        id: `fold:s${index}`,
+        shown: index === 2 ? 3 : index === 7 ? 1 : 0,
+      }));
+      expect(searchedNote({ fold, fullText: 2, catalogues: 0 })).toBe(
+        "Searched: fold:s2 3, fold:s7 1, and 9 more with none, full-text 2, catalogues 0.",
+      );
+      expect(searchedNote({ fold: fold.slice(0, 3), catalogues: 1 })).toBe(
+        "Searched: fold:s0 0, fold:s1 0, fold:s2 3, catalogues 1.",
+      );
+      expect(searchedNote({ fold: [] })).toBeNull();
+    });
+  });
+
   it("names the sources a keywords-only search skipped on one line, with the reason once", async () => {
     fakeDeps();
     const out = await search({ brief: BRIEF, keywords: "telegram voice" });
@@ -1324,6 +1382,76 @@ describe("a ranked search", () => {
     expect(note).toBe(
       "Not searched: fold:easy-docs, fold:agency-agent, fold:team-notes, fold:broken (no natural-language query -- semantic sources need `query`)",
     );
+  });
+
+  describe("said once per session (operator ruling)", () => {
+    const EXPLANATION = [
+      "Each number is the ranker's estimate that you need the item for your brief.",
+      "Work down the list and stop when you have what you need.",
+      "Labels are shortened; open an item for its full text.",
+    ];
+    const FALLBACK = "Unranked full list: the same call with raw: true.";
+    let compactions = 0;
+    const session = () => fakeDeps({ explanations: (keys) => takeExplanations("chat-1", () => compactions, keys) });
+    const call = { brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" };
+
+    beforeEach(() => {
+      compactions = 0;
+      resetExplanationsForTests();
+    });
+
+    it("explains the first result in full and gives the next one line and the list", async () => {
+      session();
+      const first = await search(call);
+      expect(first.split("\n")[0]).toBe("Ranked by jev-1.13.0: 9 of 14 shown.");
+      for (const line of [...EXPLANATION, FALLBACK]) {
+        expect(first).toContain(line);
+      }
+      const second = await search(call);
+      expect(second.split("\n")[0]).toBe("Ranked by jev-1.13.0: 9 of 14 shown.");
+      for (const line of [...EXPLANATION, FALLBACK]) {
+        expect(second).not.toContain(line);
+      }
+      // What belongs to this result stays on every result.
+      expect(second).toContain("Not searched: [fold:broken] error:");
+      expect(second.split("\n").filter((line) => /^\d\.\d\d {2}/.test(line))).toHaveLength(9);
+    });
+
+    it("explains in full again after the session is compacted", async () => {
+      session();
+      await search(call);
+      compactions = 1;
+      const after = await search(call);
+      for (const line of [...EXPLANATION, FALLBACK]) {
+        expect(after).toContain(line);
+      }
+    });
+
+    it("keeps the line that says the rows fell below the threshold", async () => {
+      fakeDeps({
+        explanations: (keys) => takeExplanations("chat-1", () => compactions, keys),
+        runRanker: async (_choice, _brief, keyed) => ({
+          ok: true,
+          scores: new Map(keyed.map(({ key }, index) => [key, [0.45, 0.4, 0.3][index] ?? 0.1])),
+          model: "jev-1.13.0",
+          latencyMs: 600,
+        }),
+      });
+      const plain = { brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } };
+      await search(plain);
+      const second = await search(plain);
+      expect(second).toContain("None of them cleared the ranker's threshold of 0.5; these are the best below it.");
+      expect(second).not.toContain(EXPLANATION[0]);
+    });
+
+    it("names each ignored parameter once", async () => {
+      session();
+      expect((await search({ ...call, limit: 3 })).split("\n")[0]).toBe("Ranked mode ignores `limit` (raw only).");
+      expect((await search({ ...call, limit: 3 })).split("\n")[0]).toBe("Ranked by jev-1.13.0: 9 of 14 shown.");
+      expect((await search({ ...call, limit: 3, types: ["job"] })).split("\n")[0]).toBe(
+        "Ranked mode ignores `types` (raw only).",
+      );
+    });
   });
 
   it("logs the chain entries that failed and the entry that answered (#841)", async () => {
@@ -1350,7 +1478,7 @@ describe("a ranked search", () => {
       }),
     });
     const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
-    expect(out).toContain("ranked by glm-5.3 in 5.2 s");
+    expect(out).toContain("Ranked by glm-5.3: 0 of 11 shown.");
     expect(recorded.logs[0]).toMatchObject({
       outcome: "ranked",
       ranker: "chat",
@@ -1401,6 +1529,8 @@ describe("a ranked search", () => {
       [
         "context_search: no candidates found, so nothing was ranked.",
         "",
+        "Searched: full-text 0, catalogues 0.",
+        "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
     );
@@ -1420,7 +1550,7 @@ describe("a ranked search", () => {
       const { recorded } = fakeDeps();
       const out = await search({ brief: BRIEF, query: "set up telegram voice notes", sources: ["fold:engram"] });
       expect(out.split("\n")[0]).toBe(NOTE);
-      expect(out.split("\n")[1]).toMatch(/^context_search: \d+ candidates ranked/);
+      expect(out.split("\n")[1]).toMatch(/^Ranked by jev-1\.13\.0: \d+ of \d+ shown\.$/);
       expect(recorded.keyed!.map(({ candidate }) => candidate.source)).toContain("fold:team-notes");
       // Never widened: the unreachable source is never asked, and nothing of it shows.
       expect(foldProjectsAsked()).not.toContain("project-engram");
@@ -1450,7 +1580,7 @@ describe("a ranked search", () => {
         sources: ["fold:engram"],
         limit: 3,
       });
-      expect(out.split("\n")[0]).toBe(`Ignored in ranked mode: \`limit\`. Use raw: true for it. ${NOTE}`);
+      expect(out.split("\n")[0]).toBe(`Ranked mode ignores \`limit\` (raw only). ${NOTE}`);
     });
   });
 

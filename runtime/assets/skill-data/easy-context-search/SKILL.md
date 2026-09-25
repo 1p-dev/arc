@@ -35,7 +35,7 @@ The two halves do different jobs. `query`, `query2` and `keywords` decide what i
 
 What the tool does with a call:
 
-- **`brief` plus `query` or `keywords`**: a ranked search. It takes only `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`. Anything else is ignored, and the result starts with one line naming it, as in ``Ignored in ranked mode: `limit`. Use raw: true for it.`` (`limit`, `timeout`, `types`, `verbose`, `relaxed` and `detail` need `raw: true`).
+- **`brief` plus `query` or `keywords`**: a ranked search. It takes only `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`. Anything else is ignored, and the first result that carries it starts with one line naming it, as in ``Ranked mode ignores `limit` (raw only).`` (`limit`, `timeout`, `types`, `verbose`, `relaxed` and `detail` need `raw: true`).
 - **`raw: true`**: the unranked list, whatever else the call carries. A ranked call becomes raw by adding `raw: true`; the brief can stay.
 - **`query` or `keywords` with neither `brief` nor `raw: true`**: ``context_search: error | a search needs a `brief` (ranked, the default) or `raw: true` (unranked).``, followed by both call shapes.
 - **`brief` with neither `query` nor `keywords`**: an error, because `brief` only ranks what they find.
@@ -75,12 +75,15 @@ context_search({
 
 ## Reading the ranked result
 
+The first result in a chat, and the first after each compaction:
+
 ```
-context_search: 14 candidates ranked by jev-1.13.0 in 0.6 s. 9 shown, 5 dropped.
+Ranked by jev-1.13.0: 9 of 14 shown.
 Each number is the ranker's estimate that you need the item for your brief.
 Work down the list and stop when you have what you need.
 Labels are shortened; open an item for its full text.
 
+0.52  skill, exact name       voice-notes                   Transcribe inbound voice notes.
 0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.
 0.93  file, via read          fold:agency-agent planning/models/remote.md:1-112  agency-agent/agency-agent@main · planning/models/remote.md:1-112: The model catalogue is hosted remotely as signed JSON.
 0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up
@@ -89,12 +92,15 @@ Labels are shortened; open an item for its full text.
 0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]
 0.60  tool                    transcribe                    Turn an audio file into text.
 0.55  job                     job:job-17                    Telegram onboarding [active]
-0.52  skill                   voice-notes                   Transcribe inbound voice notes.
+
+Searched: fold:easy-docs 2, fold:agency-agent 1, fold:team-notes 1, full-text 3, catalogues 4.
 
 Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)
 
 Unranked full list: the same call with raw: true.
 ```
+
+Every later result in the chat keeps the first line, the list and the lines that belong to that result (`Searched:`, `Not searched:`, a note that the rows fell below the threshold) and leaves out the explanation and the raw fallback line, which still hold.
 
 - **One list, best first, across every kind.** Each row is a probability, a kind, an identifier and a one-line label. The identifier is exactly what the next call takes.
 - **The number is the ranker's estimate that you need the item.** Read it as an order and a rough confidence. Each ranker keeps its own thresholds, so a 0.7 from one is not a 0.7 from another.
@@ -115,9 +121,10 @@ Unranked full list: the same call with raw: true.
 
 Lines that can follow the list:
 
+- `Searched: ...` names every source this search reached, with how many shown rows each gave, `0` included: do not search a source again for the same thing when it gave nothing. Full text is one entry and the built-in catalogues (skills, tools, flows, triggers, agents, templates) another.
 - `Not searched: ...` names every source that failed, timed out, was shed at capacity, was skipped (a date range skips the catalogues; semantic sources need `query`) or was past the source limit, sources skipped for one reason together with the reason once. A source listed there did not answer; it is not an empty result.
 
-A line can also come first, before the header: `Ignored in ranked mode: ...` for parameters ranked mode does not take, and `Not searchable from this chat: fold:<id> (<reason>). Searchable here: ...` for a pinned source this chat cannot reach. That source was not searched; the search ran on the rest of your `sources`, or on this chat's own sources when none were left. Pin one of the listed ids, or leave `sources` out.
+A line can also come first, before the header: `Ranked mode ignores ...` for parameters ranked mode does not take (once per parameter in a chat), and `Not searchable from this chat: fold:<id> (<reason>). Searchable here: ...` for a pinned source this chat cannot reach. That source was not searched; the search ran on the rest of your `sources`, or on this chat's own sources when none were left. Pin one of the listed ids, or leave `sources` out.
 
 When a row answers your question, open it. Search again only for a different subject, or when nothing relevant was shown.
 
