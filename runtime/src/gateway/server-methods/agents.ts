@@ -29,6 +29,7 @@ import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
 import { isNotFoundPathError } from "../../infra/path-guards.js";
+import { agentInstructionsPromptWarning } from "../../instructions/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID } from "../../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
@@ -1040,6 +1041,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
     const meta = await statFileSafely(resolvedPath.ioPath);
+    const warning = agentInstructionsPromptWarning(name, () => content);
     respond(
       true,
       {
@@ -1054,6 +1056,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
           updatedAtMs: meta?.updatedAtMs,
           content,
         },
+        ...(warning ? { warning } : {}),
       },
       undefined,
     );

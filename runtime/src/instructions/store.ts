@@ -24,6 +24,7 @@ import { writeTextAtomic } from "../infra/json-files.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { resolveProjectContentRoot } from "../projects/skills-store.js";
 import { isPathInside } from "../security/scan-paths.js";
+import { INSTRUCTION_PROMPT_MAX_CHARS, instructionPromptWarning } from "./prompt-limit.js";
 
 export const ALL_AGENTS_FILENAME = "ALL-AGENTS.md";
 export const PROJECT_AGENTS_FILENAME = "PROJECT-AGENTS.md";
@@ -34,8 +35,9 @@ export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
  *
  * This is a safety ceiling, not a writing target: every byte here is spent on
  * every turn of every agent in scope. It matches the per-file bootstrap cap
- * (`DEFAULT_BOOTSTRAP_MAX_CHARS`) so a file that passes this guard can never
- * blow the injected-context budget on its own.
+ * (`DEFAULT_BOOTSTRAP_MAX_CHARS`) and the prompt limit
+ * (`INSTRUCTION_PROMPT_MAX_CHARS`), so a file that passes this guard is never
+ * cut in a prompt.
  */
 export const INSTRUCTION_FILE_MAX_BYTES = 20_000;
 
@@ -59,6 +61,13 @@ export type InstructionFileContent = {
   /** Content hash callers pass back as `expectedRevision` on write. */
   revision: string | null;
   maxBytes: number;
+  /** How much of the file a prompt carries (`instructions/prompt-limit.ts`). */
+  promptMaxChars: number;
+  /**
+   * Set when the file on disk is longer than a prompt carries: written around
+   * this service, by an agent or a shell. Says what every prompt leaves out.
+   */
+  promptWarning: string | null;
 };
 
 export type WriteInstructionFileInput = InstructionFileTarget & {
@@ -169,6 +178,27 @@ export function normalizeInstructionContent(value: unknown): string {
  * prompt. Callers treat such a file as absent so an empty template costs
  * nothing per turn.
  */
+/**
+ * Whether a workspace-relative path names the workspace's own `AGENTS.md`, the
+ * instruction file its agent loads on every turn.
+ */
+export function isAgentInstructionsPath(relativePath: string): boolean {
+  const normalized = path.posix.normalize(relativePath.replaceAll("\\", "/")).replace(/^(?:\.\/|\/)+/, "");
+  return normalized === AGENT_INSTRUCTIONS_FILENAME;
+}
+
+/**
+ * The warning a read or a save of an agent's `AGENTS.md` carries when the file
+ * is longer than a prompt carries (#859), or null for any other path. A save
+ * still happens: the operator is told what every prompt will leave out, rather
+ * than finding out from an agent that ignores part of its instructions.
+ */
+export function agentInstructionsPromptWarning(relativePath: string, content: () => string): string | null {
+  return isAgentInstructionsPath(relativePath)
+    ? instructionPromptWarning(AGENT_INSTRUCTIONS_FILENAME, content())
+    : null;
+}
+
 export function hasMeaningfulInstructionContent(fileName: string, raw: string): boolean {
   const withoutComments = raw.replace(/<!--[\s\S]*?-->/g, "");
   const baseName = fileName.replace(/\.md$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -200,6 +230,8 @@ export async function readInstructionFile(target: InstructionFileTarget): Promis
     bytes: Buffer.byteLength(content, "utf8"),
     revision: exists ? revisionOf(content) : null,
     maxBytes: INSTRUCTION_FILE_MAX_BYTES,
+    promptMaxChars: INSTRUCTION_PROMPT_MAX_CHARS,
+    promptWarning: exists ? instructionPromptWarning(instructionFileName(scope), content) : null,
   };
 }
 

@@ -18,6 +18,12 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import {
+  describeInstructionPromptCut,
+  fitInstructionToPrompt,
+  INSTRUCTION_PROMPT_MAX_CHARS,
+  type InstructionPromptCut,
+} from "../../instructions/prompt-limit.js";
+import {
   AGENT_INSTRUCTIONS_FILENAME,
   ALL_AGENTS_FILENAME,
   PROJECT_AGENTS_FILENAME,
@@ -25,17 +31,19 @@ import {
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
 } from "../../instructions/store.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 
+const log = createSubsystemLogger("instructions");
+
 /**
- * Render ceiling per scope. Writes through the runtime service are already
- * capped at the same number of bytes; this is the backstop for a file written
- * straight to disk. It matches the per-file bootstrap cap so one instruction
- * file can never dominate the injected-context budget.
+ * Render ceiling per scope, owned by `instructions/prompt-limit.ts`. Writes
+ * through the runtime service are already capped at the same number of bytes;
+ * this is the backstop for a file written straight to disk.
  */
-export const INSTRUCTION_RENDER_MAX_CHARS = 20_000;
+export const INSTRUCTION_RENDER_MAX_CHARS = INSTRUCTION_PROMPT_MAX_CHARS;
 
 /**
  * Whether this agent gets the site → project → agent instruction hierarchy.
@@ -60,9 +68,6 @@ export function rendersInstructionHierarchy(params: { agentId: string; sandboxed
   return !params.sandboxed && params.agentId !== ENGRAM_AGENT_ID;
 }
 
-const HEAD_RATIO = 0.7;
-const TAIL_RATIO = 0.2;
-
 export type InstructionScopeRender = {
   fileName: string;
   heading: string;
@@ -70,6 +75,8 @@ export type InstructionScopeRender = {
   filePath: string;
   present: boolean;
   truncated: boolean;
+  /** What the prompt left out of this file, when it was over the limit. */
+  cut?: InstructionPromptCut | null;
 };
 
 export type PersistentInstructionsResult = {
@@ -77,23 +84,28 @@ export type PersistentInstructionsResult = {
   scopes: InstructionScopeRender[];
 };
 
-function truncateForPrompt(
-  fileName: string,
-  content: string,
-): {
-  content: string;
-  truncated: boolean;
-} {
-  if (content.length <= INSTRUCTION_RENDER_MAX_CHARS) {
-    return { content, truncated: false };
+// One warning per file size: the prompt is rebuilt every turn, and the same
+// cut file would otherwise log on each of them.
+const loggedCuts = new Set<string>();
+
+/**
+ * The file as the prompt carries it. A file over the limit is never cut
+ * silently (#859): the gateway log says so once per file size, and the caller
+ * tells the agent where the cut is.
+ */
+function fitForPrompt(scope: { fileName: string; filePath: string }, content: string) {
+  const fitted = fitInstructionToPrompt(scope.fileName, content);
+  if (fitted.cut) {
+    const key = `${scope.filePath}\u0000${fitted.cut.chars}`;
+    if (!loggedCuts.has(key)) {
+      loggedCuts.add(key);
+      log.warn(
+        `evt=instructions.cut file="${scope.filePath}" chars=${fitted.cut.chars} limit=${fitted.cut.maxChars} ` +
+          `cutFrom=${fitted.cut.cutFromChar} cutTo=${fitted.cut.cutToChar} ${describeInstructionPromptCut(scope.fileName, fitted.cut)}`,
+      );
+    }
   }
-  const headChars = Math.floor(INSTRUCTION_RENDER_MAX_CHARS * HEAD_RATIO);
-  const tailChars = Math.floor(INSTRUCTION_RENDER_MAX_CHARS * TAIL_RATIO);
-  const marker = `\n\n…(truncated ${fileName}: kept ${headChars}+${tailChars} chars of ${content.length}; shorten the file)…\n\n`;
-  return {
-    content: `${content.slice(0, headChars)}${marker}${content.slice(-tailChars)}`,
-    truncated: true,
-  };
+  return fitted;
 }
 
 /**
@@ -129,9 +141,17 @@ function renderScope(
 ): { block: string; render: InstructionScopeRender } {
   const lines = [`## ${scope.heading}`, "", scope.scopeNote];
   if (read.content) {
-    const { content: rendered, truncated } = truncateForPrompt(scope.fileName, read.content);
-    lines.push(`File: \`${scope.filePath}\``, "", rendered);
-    return { block: lines.join("\n"), render: { ...scope, present: true, truncated } };
+    const { content: rendered, cut } = fitForPrompt(scope, read.content);
+    lines.push(`File: \`${scope.filePath}\``);
+    if (cut) {
+      // Said before the text, so the agent reads the file knowing it is not whole.
+      lines.push(
+        `Shown cut: ${describeInstructionPromptCut(scope.fileName, cut)} The cut is marked in the text below; ` +
+          "read the file when you need the part left out.",
+      );
+    }
+    lines.push("", rendered);
+    return { block: lines.join("\n"), render: { ...scope, present: true, truncated: Boolean(cut), cut } };
   }
   // A file that exists but holds only comments or its own title adds nothing to
   // the prompt, so say it is empty rather than claiming it does not exist.
@@ -186,7 +206,7 @@ export async function readPresentInstructionScopes(params: {
   return specs.flatMap((spec, index) => {
     const content = contents[index]?.content;
     return content
-      ? [{ fileName: spec.fileName, heading: spec.heading, content: truncateForPrompt(spec.fileName, content).content }]
+      ? [{ fileName: spec.fileName, heading: spec.heading, content: fitForPrompt(spec, content).content }]
       : [];
   });
 }

@@ -139,6 +139,21 @@ describe("instruction file read and write", () => {
     expect(fs.existsSync(resolveAllAgentsFilePath())).toBe(false);
   });
 
+  it("reports a file written around the service that a prompt would cut (#859)", async () => {
+    const small = await writeInstructionFile({ scope: "site", content: "Use British English." });
+    expect(small.promptWarning).toBeNull();
+    expect(small.promptMaxChars).toBe(20_000);
+
+    // An agent's own edit or a shell writes past the service's size guard.
+    fs.writeFileSync(resolveAllAgentsFilePath(), "x".repeat(20_088));
+    const oversized = await readInstructionFile({ scope: "site" });
+
+    expect(oversized.promptWarning).toBe(
+      "ALL-AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
+        "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.",
+    );
+  });
+
   it("removes the file when the content is cleared", async () => {
     const written = await writeInstructionFile({ scope: "site", content: "temporary rule" });
     expect(fs.existsSync(written.filePath)).toBe(true);

@@ -1,3 +1,4 @@
+import { INSTRUCTION_PROMPT_MAX_CHARS } from "../../instructions/prompt-limit.js";
 import {
   INSTRUCTION_FILE_MAX_BYTES,
   readInstructionFile,
@@ -63,6 +64,6 @@ export const agentInstructionsHandlers: GatewayRequestHandlers = {
   },
 
   "instructions.limits": ({ respond }) => {
-    respond(true, { maxBytes: INSTRUCTION_FILE_MAX_BYTES });
+    respond(true, { maxBytes: INSTRUCTION_FILE_MAX_BYTES, promptMaxChars: INSTRUCTION_PROMPT_MAX_CHARS });
   },
 };

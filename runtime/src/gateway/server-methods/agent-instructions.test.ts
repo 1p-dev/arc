@@ -189,6 +189,7 @@ describe("instructions.limits", () => {
     const response = await call("instructions.limits", {});
 
     expect(response.ok).toBe(true);
-    expect(response.payload).toEqual({ maxBytes: INSTRUCTION_FILE_MAX_BYTES });
+    // The prompt limit comes from its one owner, so the UI never restates it (#859).
+    expect(response.payload).toEqual({ maxBytes: INSTRUCTION_FILE_MAX_BYTES, promptMaxChars: 20_000 });
   });
 });
