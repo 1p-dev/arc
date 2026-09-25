@@ -127,11 +127,17 @@ vi.mock("./context-search-scope.js", async (importOriginal) => ({
     _projectScope: unknown,
     selection: { kind: string; sourceIds?: string[] },
   ) => ({
+    // fold:engram is registered but this chat cannot reach it.
     allowedSourceIds:
       selection.kind === "explicit"
-        ? (selection.sourceIds ?? []).filter((id) => sources.some((source) => source.id === id))
-        : sources.map((source) => source.id),
-    rejected: [],
+        ? (selection.sourceIds ?? []).filter((id) => id !== "fold:engram" && sources.some((source) => source.id === id))
+        : sources.map((source) => source.id).filter((id) => id !== "fold:engram"),
+    rejected:
+      selection.kind === "explicit"
+        ? (selection.sourceIds ?? [])
+            .filter((id) => id === "fold:engram")
+            .map((sourceId) => ({ sourceId, reason: "workspace_not_in_project", projectRelations: [] }))
+        : [],
   }),
 }));
 
@@ -157,6 +163,7 @@ const SOURCES = [
   foldSource("fold:team-notes", "team-notes"),
   foldSource("fold:broken", "broken"),
   foldSource("fold:empty", "empty"),
+  foldSource("fold:engram", "engram"),
 ];
 
 function foldHit(overrides: Record<string, unknown>) {
@@ -1033,4 +1040,26 @@ describe("context_search raw: true is today's output, byte for byte", () => {
       expect(await run(params)).toBe(EXPECTED[name]);
     });
   }
+});
+
+describe("context_search raw: true with a pinned source this chat cannot search (operator ruling)", () => {
+  it("ignores it with a note, and searches the chat's own sources as a call without it would", async () => {
+    const out = await run({ query: "set up telegram voice notes", sources: ["fold:engram"] });
+    const lines = out.split("\n");
+    expect(lines[0]).toBe(
+      "Not searchable from this chat: fold:engram (backing Workspace is outside the current project). Searchable here: fold:easy-docs, fold:team-notes, fold:broken, fold:empty.",
+    );
+    expect(lines.slice(1).join("\n")).toBe(await run({ query: "set up telegram voice notes" }));
+    const asked = stubs.getClientForSource.mock.calls.map(
+      (call) => (call[0] as { config: { projectId: string } }).config.projectId,
+    );
+    expect(asked).not.toContain("project-engram");
+  });
+
+  it("searches the reachable ones of a mixed list", async () => {
+    const out = await run({ query: "set up telegram voice notes", sources: ["fold:engram", "fold:team-notes"] });
+    expect(out.split("\n")[0]).toMatch(/^Not searchable from this chat: fold:engram \(/);
+    expect(out).toContain("[fold:team-notes memory-space:team-notes]");
+    expect(out).not.toContain("[fold:easy-docs]");
+  });
 });

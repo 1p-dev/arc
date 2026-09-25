@@ -35,7 +35,7 @@ The two halves do different jobs. `query`, `query2` and `keywords` decide what i
 
 What the tool does with a call:
 
-- **`brief` plus `query` or `keywords`**: a ranked search. It takes only `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`; anything else is an error that names it (`limit`, `timeout`, `types`, `verbose`, `relaxed` and `detail` need `raw: true`).
+- **`brief` plus `query` or `keywords`**: a ranked search. It takes only `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`. Anything else is ignored, and the result starts with one line naming it, as in ``Ignored in ranked mode: `limit`. Use raw: true for it.`` (`limit`, `timeout`, `types`, `verbose`, `relaxed` and `detail` need `raw: true`).
 - **`raw: true`**: the unranked list, whatever else the call carries. A ranked call becomes raw by adding `raw: true`; the brief can stay.
 - **`query` or `keywords` with neither `brief` nor `raw: true`**: ``context_search: error | a search needs a `brief` (ranked, the default) or `raw: true` (unranked).``, followed by both call shapes.
 - **`brief` with neither `query` nor `keywords`**: an error, because `brief` only ranks what they find.
@@ -109,12 +109,17 @@ Unranked full list: the same call with raw: true.
   - `job` or `task`: `job:<id>` or `task:<id>` for the job tools.
   - `flow`: `<flow name> ws:<workspace id>`, the two things `flow_describe` takes. A `trigger` reads `trigger:<name>` or `provider:<name>`, with its workspace.
   - `agent`: a teammate to hand the work to, by agent id. `template`: a Forge blueprint for an agent that does not exist yet.
+- **`, exact name` after a kind** means your `keywords` or `query` names that skill, tool, toolset, flow, trigger, agent or template: its name, two words or more or with a separator, appears whole (`writing-style` or "writing style" both name `writing-style`). It is shown whatever it scored, like an exact phrase; a name in the brief alone does not force it. When you already know the name, load it with `skills_load` or `tools_load` rather than searching.
 - **`, exact phrase` after a kind** means your `query` or `keywords` (two words or more) appears in that item word for word. It is shown whatever the ranker scored it, with the real number, among the rows above 0.7, or `<0.3` when the ranker gave it no number: when you are looking for one known item, it is usually the one.
 - **A short list is the ranker being strict.** When something you expected is missing, sharpen the brief first: name the kind you need, add the exact term, drop the part of the task you have already covered. Add a `query2` angle when retrieval, not ranking, is the gap.
 
 Lines that can follow the list:
 
-- `Not searched: ...` names every source that failed, timed out, was shed at capacity, was skipped (a date range skips the catalogues; semantic sources need `query`) or was past the source limit. A source listed there did not answer; it is not an empty result.
+- `Not searched: ...` names every source that failed, timed out, was shed at capacity, was skipped (a date range skips the catalogues; semantic sources need `query`) or was past the source limit, sources skipped for one reason together with the reason once. A source listed there did not answer; it is not an empty result.
+
+A line can also come first, before the header: `Ignored in ranked mode: ...` for parameters ranked mode does not take, and `Not searchable from this chat: fold:<id> (<reason>). Searchable here: ...` for a pinned source this chat cannot reach. That source was not searched; the search ran on the rest of your `sources`, or on this chat's own sources when none were left. Pin one of the listed ids, or leave `sources` out.
+
+When a row answers your question, open it. Search again only for a different subject, or when nothing relevant was shown.
 
 ### When nothing is shown
 
@@ -171,7 +176,7 @@ Raw-only parameters:
 - `keywords`: pass them whenever the ask has concrete terms. The keyword backends match tokens and prose dilutes them, so two words that name the thing beat a sentence that describes it.
 - `query2`: a second angle that reaches evidence the first query cannot. The default is the capability behind the task (writing, designing, connecting, researching), because that reaches the skill and tool catalogues. A paraphrase, or the same query made wider or narrower, finds the same things again.
 - `after` / `before`: ISO dates. They restrict the search to timestamped full-text and Fold sources and skip the catalogues.
-- `sources`: specific Fold source IDs. This narrows your eligible primary, Global, project or legacy sources and never widens access. Eligible sources stay selectable even when automatic fan-out has trimmed them.
+- `sources`: specific Fold source IDs. This narrows your eligible primary, Global, project or legacy sources and never widens access. Eligible sources stay selectable even when automatic fan-out has trimmed them. One this chat cannot search is ignored, with a first line saying so; never guess a source id from a row's path, because a row from your own memory names no source.
 - `providers`: in a ranked call, `0` turns a source off (for example `providers: { agents: 0 }`) and a positive number caps that source lower than its own default cap (Fold and full-text 15, skills and tools 10, flows, triggers, agents and templates 5, toolsets 3), never higher.
 
 ### Recency

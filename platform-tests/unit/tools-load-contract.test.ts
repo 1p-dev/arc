@@ -154,6 +154,24 @@ describe("tools_load: arguments and context", () => {
     expect(noop.message).toContain("NOTE: no-such-set is not a defined toolset, so nothing was attached for it.");
   });
 
+  it("names the closest registered tools when a requested name is slightly wrong", async () => {
+    recordPluginTool({ name: "zz_tlc_telegram_send", description: "Send a Telegram message." });
+    recordPluginTool({ name: "zz_tlc_telegram_react", description: "React to a Telegram message." });
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: ["zz_tlc_telegram_sned"] }, {});
+    expect(result).toMatchObject({ status: "ok", loaded: [], unknownTools: ["zz_tlc_telegram_sned"] });
+    expect(result.message).toContain("NOTE: zz_tlc_telegram_sned is not a registered tool on this platform");
+    expect(result.message).toMatch(/Closest: zz_tlc_telegram_(send|react), zz_tlc_telegram_(send|react)[.,]/);
+  });
+
+  it("says to check the name with tools_search when no registered tool comes close", async () => {
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: ["qqqxv"] }, {});
+    expect(result.message).toContain("NOTE: qqqxv is not a registered tool on this platform");
+    expect(result.message).not.toContain("Closest:");
+    expect(result.message).toContain("Check the name with `tools_search`");
+  });
+
   it("refuses when every requested tool is outside the policy, with the one remedy phrase", async () => {
     mockedAllowlist.mockResolvedValue(new Set(["read"]));
     const tool = createToolsLoadTool("agent:worker:x", "worker", true);

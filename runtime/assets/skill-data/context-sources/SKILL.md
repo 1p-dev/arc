@@ -60,7 +60,7 @@ context_search({ action: "sources" })
 context_search({ action: "add_defaults", sourceIds: ["fold:<slug>"] })
 ```
 
-`sync` re-reads this instance's Fold; the project then lists as `(on this instance)` and connects like any other standalone source. No API key is involved: the endpoint is this instance's own and its credential is already held. `context_connections({ action: "bulk_update", source_ids: [...], membership_action: "ensure" })` makes the same connection, and is the route when the operator is working through Project Knowledge.
+`sync` re-reads this instance's Fold; the project then lists as `(on this instance)` and connects like any other standalone source. Until a project connects it, its row also reads `(not searched from this chat)`. No API key is involved: the endpoint is this instance's own and its credential is already held. `context_connections({ action: "bulk_update", source_ids: [...], membership_action: "ensure" })` makes the same connection, and is the route when the operator is working through Project Knowledge.
 
 ## Manage connections
 
@@ -87,7 +87,7 @@ The older `context_search` actions `set_defaults`, `add_defaults` and `remove_de
 - Explicit Memory selection requires effective read access through the same resolver.
 - Fold-bound Workspace sources follow canonical ownership or project/global policy.
 - A standalone source requires a direct or inherited project connection.
-- Passing `sources` to `context_search` narrows the allowed set. It never widens project scope or permissions.
+- Passing `sources` to `context_search` narrows the allowed set. It never widens project scope or permissions. A pinned source this chat cannot search is ignored, never searched: the search runs on the rest, or on the chat's own sources, under a first line naming it, why, and what is searchable here.
 - At most eight dynamic Fold sources run in one search. Automatic context is trimmed deterministically; an oversized explicit request fails before search.
 - Without a resolved project, project-only resources fail closed. Primary, global and legacy-direct Memory plus the caller's canonical Workspace remain.
 

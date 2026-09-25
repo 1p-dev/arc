@@ -11,6 +11,7 @@ import {
   cleanCandidateText,
   fillBucketBudget,
   formatCandidateDate,
+  hasExactName,
   hasExactPhrase,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
@@ -111,10 +112,55 @@ describe("an exact phrase (#855)", () => {
     ).toBe(true);
   });
 
+  it("is not a passing mention inside a URL, domain name, file path or code identifier", () => {
+    // "tell me about generation one": fold.md's only mention was its domain.
+    expect(
+      hasExactPhrase(file("Fold is served at https://host.example.com/api for search."), ["generation one"]),
+    ).toBe(false);
+    expect(hasExactPhrase(file("See src/generation_one/index.ts."), ["generation one"])).toBe(false);
+    expect(hasExactPhrase(file("Generation One is the company that builds Easy."), ["generation one"])).toBe(true);
+  });
+
   it("needs at least two words: one word is not a phrase", () => {
     expect(hasExactPhrase(file("the quartz file"), ["quartz"])).toBe(false);
     // One-character words do not count, as in the name rule.
     expect(hasExactPhrase(file("a quartz file"), ["a quartz"])).toBe(false);
+  });
+});
+
+describe("an exact name (#868)", () => {
+  const skill = (id: string, kind: Candidate["kind"] = "skill"): Candidate => ({
+    kind,
+    id,
+    label: "label",
+    text: `${id}: text`,
+    source: "skills",
+    sources: ["skills"],
+    budgetSource: "skills",
+    names: [id],
+  });
+
+  it("is a skill, tool or flow name the caller's search text gives whole, however it is joined", () => {
+    expect(hasExactName(skill("writing-style"), ["writing-style clear concise voice writing"])).toBe(true);
+    expect(
+      hasExactName(skill("writing-style"), [undefined, "Find the writing style skill used for clear answers."]),
+    ).toBe(true);
+    expect(hasExactName(skill("telegram_send", "tool"), ["send it with telegram_send"])).toBe(true);
+    expect(hasExactName(skill("voice-inbox", "flow"), ["run the voice inbox flow"])).toBe(true);
+  });
+
+  it("is the whole name, in order", () => {
+    expect(hasExactName(skill("british-writing-style"), ["writing-style"])).toBe(false);
+    expect(hasExactName(skill("writing-style"), ["style writing"])).toBe(false);
+  });
+
+  it("needs a name of two words or one with a separator: a one-word name is too common", () => {
+    expect(hasExactName(skill("transcribe", "tool"), ["transcribe the note"])).toBe(false);
+    expect(hasExactName(skill("gpt-5", "tool"), ["switch to gpt 5"])).toBe(true);
+  });
+
+  it("is for the kinds that have names: a file or note matches by phrase instead", () => {
+    expect(hasExactName({ ...skill("voice-notes", "file"), id: "/ws/voice-notes.md" }, ["voice notes"])).toBe(false);
   });
 });
 

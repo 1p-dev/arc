@@ -78,9 +78,10 @@ export type Candidate = {
   contentKey?: string;
   /** Set by `prioritiseNameMatches` when the name carries every search word. */
   nameMatch?: boolean;
-  /** The search's `query` or `keywords` appears in it as a phrase
-   *  (`hasExactPhrase`): shown whatever the ranker scores it (#855). */
-  exact?: boolean;
+  /** The caller named it (`hasExactName`, #868), or the search's `query` or
+   *  `keywords` appears in it as a phrase (`hasExactPhrase`, #855): shown
+   *  whatever the ranker scores it. */
+  exact?: "name" | "phrase";
 };
 
 /** A hit that never became a candidate, for the drop log. */
@@ -908,12 +909,35 @@ export function nameTokens(text: string): string[] {
 /** A phrase is at least this many words; one word is a keyword, not a phrase. */
 export const EXACT_PHRASE_MIN_WORDS = 2;
 
+/** Whether `words` holds `run` as consecutive entries. */
+function holdsRun(words: readonly (string | null)[], run: readonly string[]): boolean {
+  return words.some((_, start) => run.every((word, offset) => words[start + offset] === word));
+}
+
+/** Something inside a word that makes it a URL, a domain name, a file path or
+ *  a code identifier rather than prose (a hyphen does not). */
+const IDENTIFIER_JOIN = /[./\\_@:=?#&]/;
+
+/**
+ * Prose words for the phrase rule, by the name rule's tokenisation, with a
+ * break (null) where a URL, domain name, file path or code identifier stands,
+ * so a phrase never matches a passing mention such as host.example.com.
+ */
+function proseWords(text: string): (string | null)[] {
+  return text.split(/\s+/).flatMap((chunk) => {
+    const word = chunk.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    return IDENTIFIER_JOIN.test(word) ? [null] : nameTokens(word);
+  });
+}
+
 /**
  * Whether one of the search's own texts (`query`, `keywords`) appears in the
  * candidate as a phrase: its words, by the name rule's tokenisation, in order
- * and next to each other in the candidate's text, label, identifier or one of
- * its names (#855). Case, punctuation and spacing between the words do not
- * matter; a text of fewer than `EXACT_PHRASE_MIN_WORDS` words never matches.
+ * and next to each other in the candidate's text or label (as prose, never
+ * inside a URL, domain name, file path or code identifier), or in its
+ * identifier or one of its names (#855). Case, punctuation and spacing between
+ * the words do not matter; a text of fewer than `EXACT_PHRASE_MIN_WORDS` words
+ * never matches.
  */
 export function hasExactPhrase(candidate: Candidate, searchTexts: ReadonlyArray<string | undefined>): boolean {
   const phrases = searchTexts
@@ -922,12 +946,49 @@ export function hasExactPhrase(candidate: Candidate, searchTexts: ReadonlyArray<
   if (phrases.length === 0) {
     return false;
   }
-  const fields = [candidate.text, candidate.label, candidate.id, ...(candidate.names ?? [])];
-  return fields.some((field) => {
-    const words = nameTokens(field);
-    return phrases.some((phrase) =>
-      words.some((_, start) => phrase.every((word, offset) => words[start + offset] === word)),
-    );
+  const fields = [
+    ...[candidate.text, candidate.label].map(proseWords),
+    ...[candidate.id, ...(candidate.names ?? [])].map(nameTokens),
+  ];
+  return fields.some((words) => phrases.some((phrase) => holdsRun(words, phrase)));
+}
+
+/** The kinds a caller can name: what the next call takes is their name. */
+const NAMED_KINDS: ReadonlySet<CandidateKind> = new Set([
+  "skill",
+  "tool",
+  "toolset",
+  "flow",
+  "trigger",
+  "agent",
+  "template",
+]);
+
+/** Every letter and digit run, lowercased: a name's whole token sequence. */
+function nameSequence(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/**
+ * Whether the caller named this skill, tool, toolset, flow, trigger, agent or
+ * template: its identifier or one of its names appears whole, as a token
+ * sequence, in the texts given (the call's `keywords` and `query`, #868), so
+ * `writing-style` and "writing style" both name the skill `writing-style`.
+ * Only a name of two tokens or more, or one with a separator in it, counts:
+ * a one-word name is too common to be a naming.
+ */
+export function hasExactName(candidate: Candidate, callerTexts: ReadonlyArray<string | undefined>): boolean {
+  if (!NAMED_KINDS.has(candidate.kind)) {
+    return false;
+  }
+  const texts = callerTexts.map((text) => nameSequence(text ?? "")).filter((words) => words.length > 0);
+  return [candidate.id, ...(candidate.names ?? [])].some((name) => {
+    const tokens = nameSequence(name);
+    const named = tokens.length >= 2 || (tokens.length === 1 && /[^\p{L}\p{N}]/u.test(name.trim()));
+    return named && texts.some((words) => holdsRun(words, tokens));
   });
 }
 

@@ -102,10 +102,24 @@ vi.mock("../context-sources/service.js", async (importOriginal) => ({
 vi.mock("./context-search-scope.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-scope.js")>()),
   buildContextSearchResourceScope: () => ({}),
-  resolveContextSearchSources: (_agentId: string, sources: ReadonlyArray<{ id: string }>) => ({
-    allowedSourceIds: sources.map((source) => source.id),
-    rejected: [],
-  }),
+  // fold:engram is registered but this chat cannot reach it: the engram
+  // agent's own Workspace, linked to no project.
+  resolveContextSearchSources: (
+    _agentId: string,
+    sources: ReadonlyArray<{ id: string }>,
+    _projectScope: unknown,
+    selection: { kind: string; sourceIds?: string[] },
+  ) =>
+    selection.kind === "explicit"
+      ? {
+          allowedSourceIds: (selection.sourceIds ?? []).filter(
+            (id) => id !== "fold:engram" && sources.some((source) => source.id === id),
+          ),
+          rejected: (selection.sourceIds ?? [])
+            .filter((id) => id === "fold:engram")
+            .map((sourceId) => ({ sourceId, reason: "workspace_not_in_project", projectRelations: [] })),
+        }
+      : { allowedSourceIds: sources.map((source) => source.id).filter((id) => id !== "fold:engram"), rejected: [] },
 }));
 vi.mock("./context-search-sources.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-sources.js")>()),
@@ -158,6 +172,7 @@ const SOURCES = [
   }),
   foldSource("fold:team-notes", "team-notes"),
   foldSource("fold:broken", "broken"),
+  foldSource("fold:engram", "engram"),
 ];
 
 const CHAT = "agent:main:aa:6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10";
@@ -179,6 +194,9 @@ function foldHit(overrides: Record<string, unknown>) {
 }
 
 function foldAnswer(project: string) {
+  if (project === "project-engram") {
+    return [foldHit({ id: "e-1", title: "Engram secret", content: "engram secret", combined_score: 0.9 })];
+  }
   if (project === "project-broken") {
     throw new Error("Fold API POST /projects/project-broken/search failed (500)");
   }
@@ -500,20 +518,31 @@ describe("which kind of call it is", () => {
     expect(RAW_CALL_SHAPE).toContain("raw: true })");
   });
 
-  it("a ranked call with any other parameter names it", () => {
+  it("a ranked call ignores any other parameter and says so, rather than failing (operator ruling)", () => {
     expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 5 })).toEqual({
-      mode: "error",
-      message: [
-        "context_search: error | `limit` is not a ranked-search parameter. A ranked search takes `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`. Everything else needs raw: true.",
-        RANKED_CALL_SHAPE,
-        RAW_CALL_SHAPE,
-      ].join("\n"),
+      mode: "ranked",
+      brief: "b",
+      ignoredNote: "Ignored in ranked mode: `limit`. Use raw: true for it.",
     });
-    const two = classifyContextSearchCall({ brief: "b", query: "q", verbose: false, relaxed: true, bogus: 1 });
-    expect(two.mode).toBe("error");
-    expect((two as { message: string }).message).toContain(
-      "`verbose`, `relaxed` and `bogus` are not ranked-search parameters.",
-    );
+    expect(classifyContextSearchCall({ brief: "b", query: "q", verbose: false, types: ["job"] })).toMatchObject({
+      ignoredNote: "Ignored in ranked mode: `verbose` and `types`. Use raw: true for them.",
+    });
+    // A name raw mode does not take either is ignored without the advice.
+    expect(classifyContextSearchCall({ brief: "b", query: "q", limit: 2, bogus: 1 })).toMatchObject({
+      ignoredNote: "Ignored in ranked mode: `limit` and `bogus`. Use raw: true for `limit`.",
+    });
+  });
+
+  it("runs the ranked search without an ignored parameter, the note first", async () => {
+    fakeDeps();
+    const out = await search({
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      keywords: "telegram voice",
+      limit: 3,
+    });
+    expect(out.split("\n")[0]).toBe("Ignored in ranked mode: `limit`. Use raw: true for it.");
+    expect(out.split("\n")[1]).toMatch(/^context_search: 14 candidates ranked by jev-1\.13\.0/);
   });
 
   it("a brief alone has nothing to search with", () => {
@@ -537,6 +566,21 @@ describe("which kind of call it is", () => {
 describe("the tool definition", () => {
   const properties = tool.parameters.properties as Record<string, { description?: string; enum?: string[] }>;
 
+  it("says to load a named skill or tool rather than search for it, and to open a row that answers rather than search again", async () => {
+    // A turn on mai searched six times for one question, twice for a skill its
+    // own preferences note named.
+    const load = "If you know a skill's or tool's name, load it with skills_load or tools_load; never search for it.";
+    const once =
+      "When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.";
+    expect(tool.description).toContain(load);
+    expect(tool.description).toContain(once);
+    const { readFileSync } = await import("node:fs");
+    const nanoLoop = readFileSync(new URL("../../assets/skill-data/nano-loop/SKILL.md", import.meta.url), "utf8");
+    expect(nanoLoop).toContain(
+      "If you know a skill's or tool's name, load it with `skills_load` or `tools_load`; never search for it. When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.",
+    );
+  });
+
   it("tells a brief to state facts, lead with the kind needed most, say what to leave out, and carry no contact details", () => {
     const brief = properties.brief.description!;
     expect(brief).toContain("facts");
@@ -546,12 +590,15 @@ describe("the tool definition", () => {
     expect(brief).toContain("No contact details");
   });
 
-  it("offers the read action with its three parameters, and a ranked search refuses them", () => {
+  it("offers the read action with its three parameters, and a ranked search ignores them", () => {
     expect(properties.action.enum).toContain("read");
     for (const name of ["source", "path", "lines"]) {
       expect(properties[name]?.description, name).toMatch(/^read: /);
     }
-    expect(classifyContextSearchCall({ brief: "b", query: "q", path: "a.md" }).mode).toBe("error");
+    expect(classifyContextSearchCall({ brief: "b", query: "q", path: "a.md" })).toMatchObject({
+      mode: "ranked",
+      ignoredNote: "Ignored in ranked mode: `path`.",
+    });
   });
 });
 
@@ -635,10 +682,11 @@ describe("a ranked search", () => {
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
         '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
         "0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.",
+        // The query says "voice notes": it names the skill of that name (#868).
+        "0.52  skill, exact name       voice-notes                   Transcribe inbound voice notes.",
         "0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
         "0.60  tool                    transcribe                    Turn an audio file into text.",
         "0.55  job                     job:job-17                    Telegram onboarding [active]",
-        "0.52  skill                   voice-notes                   Transcribe inbound voice notes.",
         "",
         "Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)",
         "",
@@ -756,6 +804,14 @@ describe("a ranked search", () => {
             shown: true,
           },
           {
+            kind: "skill",
+            id: "voice-notes",
+            source: "skills",
+            probability: 0.52,
+            shown: true,
+            exact: true,
+          },
+          {
             kind: "memory",
             id: "/data/memory/team-notes/decisions/telegram.md:1-30",
             source: "fold:team-notes",
@@ -774,13 +830,6 @@ describe("a ranked search", () => {
             id: "job:job-17",
             source: "fts5",
             probability: 0.55,
-            shown: true,
-          },
-          {
-            kind: "skill",
-            id: "voice-notes",
-            source: "skills",
-            probability: 0.52,
             shown: true,
           },
           {
@@ -917,10 +966,13 @@ describe("a ranked search", () => {
       }),
     });
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
-    expect(out.split("\n").filter((line) => /^\d\.\d\d {2}/.test(line))).toEqual([
-      "0.95  skill  telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
+    // The query names the voice-notes skill (#868), which the sparse answer
+    // left out: shown all the same, as under the floor.
+    expect(out.split("\n").filter((line) => /^(\d\.\d\d|<0\.3) {2}/.test(line))).toEqual([
+      "0.95  skill              telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
+      "<0.3  skill, exact name  voice-notes                   Transcribe inbound voice notes.",
     ]);
-    expect(out).toContain("14 candidates ranked by claude-haiku in 4.8 s. 1 shown, 13 dropped.");
+    expect(out).toContain("14 candidates ranked by claude-haiku in 4.8 s. 2 shown, 12 dropped.");
     const log = recorded.logs[0];
     expect(log).toMatchObject({ outcome: "ranked", ranker: "chat", step: "fast" });
     expect(log.candidates.filter((c) => c.below === 0.3)).toHaveLength(13);
@@ -1133,6 +1185,92 @@ describe("a ranked search", () => {
     );
   });
 
+  it("shows a skill the brief names, though the ranker scored it under the threshold (#868)", async () => {
+    // The chat that prompted it: the agent searched twice for its
+    // writing-style skill, retrieval found it, and Jev scored it 0.29.
+    const skill = (name: string, description: string) => ({
+      name,
+      description,
+      tags: [],
+      tier: "deferred",
+      path: `/skills/${name}/SKILL.md`,
+    });
+    stubs.searchSkills.mockResolvedValue([
+      skill("writing-style", "Write clearly and directly for the operator."),
+      skill("british-writing-style", "British English spelling and punctuation."),
+      skill("american-writing-style", "American English spelling and punctuation."),
+    ]);
+    const scores: Record<string, number> = {
+      "writing-style": 0.29,
+      "british-writing-style": 0.25,
+      "american-writing-style": 0.41,
+    };
+    const { recorded } = fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(keyed.map(({ key, candidate }) => [key, scores[candidate.id] ?? 0.1])),
+        model: "jev-1.13.0",
+        latencyMs: 600,
+      }),
+    });
+    const out = await search({
+      brief:
+        "Find the writing-style skill used for clear, direct explanations to Frank. Need it before composing a substantial answer.",
+      keywords: "writing style voice",
+      providers: { fold: 0 },
+    });
+    expect(out.split("\n").filter((line) => /^\d\.\d\d {2}/.test(line))).toEqual([
+      "0.29  skill, exact name  writing-style                 Write clearly and directly for the operator.",
+    ]);
+    expect(recorded.logs[0]?.candidates).toContainEqual({
+      kind: "skill",
+      id: "writing-style",
+      source: "skills",
+      probability: 0.29,
+      shown: true,
+      exact: true,
+    });
+  });
+
+  it("does not force a skill the brief names when keywords and query do not (#868)", async () => {
+    // The brief is free prose: a common two-word skill name there would force
+    // rows in as noise. The ranker still reads it.
+    stubs.searchSkills.mockResolvedValue([
+      {
+        name: "writing-style",
+        description: "Write clearly and directly for the operator.",
+        tags: [],
+        tier: "deferred",
+        path: "/skills/writing-style/SKILL.md",
+      },
+    ]);
+    const { recorded } = fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(keyed.map(({ key, candidate }) => [key, candidate.id === "writing-style" ? 0.15 : 0.1])),
+        model: "jev-1.13.0",
+        latencyMs: 600,
+      }),
+    });
+    const out = await search({
+      brief: "Find the writing-style skill used for clear, direct explanations to Frank.",
+      keywords: "clear direct voice",
+      providers: { fold: 0 },
+    });
+    expect(out).toContain("None of them scored high enough to show.");
+    expect(out).not.toContain("exact name");
+    expect(recorded.logs[0]?.candidates.find((c) => c.id === "writing-style")).not.toHaveProperty("exact");
+  });
+
+  it("names the sources a keywords-only search skipped on one line, with the reason once", async () => {
+    fakeDeps();
+    const out = await search({ brief: BRIEF, keywords: "telegram voice" });
+    const note = out.split("\n").find((line) => line.startsWith("Not searched:"));
+    expect(note).toBe(
+      "Not searched: fold:easy-docs, fold:agency-agent, fold:team-notes, fold:broken (no natural-language query -- semantic sources need `query`)",
+    );
+  });
+
   it("logs the chain entries that failed and the entry that answered (#841)", async () => {
     const attempts = [
       { provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" },
@@ -1215,6 +1353,52 @@ describe("a ranked search", () => {
     expect(recorded.logs).toEqual([{ outcome: "empty", candidates: [] }]);
   });
 
+  describe("a pinned source this chat cannot search (operator ruling)", () => {
+    const NOTE =
+      "Not searchable from this chat: fold:engram (backing Workspace is outside the current project). Searchable here: fold:easy-docs, fold:agency-agent, fold:team-notes, fold:broken.";
+    const foldProjectsAsked = () =>
+      stubs.getClientForSource.mock.calls.map(
+        (call) => (call[0] as { config: { projectId: string } }).config.projectId,
+      );
+
+    it("is ignored with a note, and the search runs on the chat's own sources", async () => {
+      const { recorded } = fakeDeps();
+      const out = await search({ brief: BRIEF, query: "set up telegram voice notes", sources: ["fold:engram"] });
+      expect(out.split("\n")[0]).toBe(NOTE);
+      expect(out.split("\n")[1]).toMatch(/^context_search: \d+ candidates ranked/);
+      expect(recorded.keyed!.map(({ candidate }) => candidate.source)).toContain("fold:team-notes");
+      // Never widened: the unreachable source is never asked, and nothing of it shows.
+      expect(foldProjectsAsked()).not.toContain("project-engram");
+      expect(out).not.toContain("ngram secret");
+    });
+
+    it("leaves the reachable ones of a mixed list to be searched", async () => {
+      const { recorded } = fakeDeps();
+      const out = await search({
+        brief: BRIEF,
+        query: "set up telegram voice notes",
+        sources: ["fold:engram", "fold:team-notes"],
+      });
+      expect(out.split("\n")[0]).toBe(NOTE);
+      expect(foldProjectsAsked()).toEqual(["project-team-notes"]);
+      const foldSources = new Set(
+        recorded.keyed!.map(({ candidate }) => candidate.source).filter((source) => source.startsWith("fold:")),
+      );
+      expect([...foldSources]).toEqual(["fold:team-notes"]);
+    });
+
+    it("shares one line with the ignored-parameter note", async () => {
+      fakeDeps();
+      const out = await search({
+        brief: BRIEF,
+        query: "set up telegram voice notes",
+        sources: ["fold:engram"],
+        limit: 3,
+      });
+      expect(out.split("\n")[0]).toBe(`Ignored in ranked mode: \`limit\`. Use raw: true for it. ${NOTE}`);
+    });
+  });
+
   it("refuses a pinned source list over the limit as raw mode does", async () => {
     fakeDeps();
     expect(await search({ brief: BRIEF, query: "q", sources: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] })).toBe(
@@ -1225,7 +1409,7 @@ describe("a ranked search", () => {
   it("marks no tool when the attached set cannot be told", async () => {
     fakeDeps({ attachedToolNames: async () => null });
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
-    expect(out).toContain("0.71  tool            telegram_send ");
+    expect(out).toContain("0.71  tool               telegram_send ");
     expect(out).not.toContain("needs tools_load");
   });
 });

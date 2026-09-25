@@ -52,7 +52,7 @@ import {
   searchCallBudgetMs,
   withTimeout,
 } from "./context-search-shared.js";
-import { formatSourceRejections } from "./context-search-sources.js";
+import { unreachableSourcesNote } from "./context-search-sources.js";
 
 export type ContextSearchCallerPolicy = { kind: "agent" } | { kind: "operator_memory"; sourceId: string };
 
@@ -115,6 +115,13 @@ export type FanOutRan = {
   searchedSourceCount: number;
   /** Where each searched Fold source's files are (`foldRootLocations`). */
   foldRoots: Map<string, FoldRootLocation>;
+  /** Pinned `sources` this chat cannot search, ignored: never searched. */
+  ignoredSourceIds: string[];
+  /** The one line saying so, and what the chat can search instead. */
+  sourceNote?: string;
+  /** Whether the call's own pinned sources were searched (some were
+   *  reachable), rather than the chat's defaults. */
+  pinned: boolean;
   resourceSnapshot: ContextSourceResourceSnapshot;
 };
 
@@ -179,6 +186,9 @@ export async function runContextSearchFanOut(
   // Explicit `sources` only narrows the structurally available set. It never
   // bypasses project/global policy, primary ownership or legacy direct grants.
   let dynamicSourceIds: string[];
+  let ignoredSourceIds: string[] = [];
+  let sourceNote: string | undefined;
+  let pinned = !!params.sources && params.sources.length > 0;
   if (callerPolicy.kind === "operator_memory") {
     const pinned = params.sources ?? [];
     if (pinned.length !== 1 || pinned[0] !== callerPolicy.sourceId) {
@@ -204,19 +214,29 @@ export async function runContextSearchFanOut(
       params.sources ? { kind: "explicit", sourceIds: params.sources } : { kind: "automatic" },
       resourceSnapshot,
     );
-    if (params.sources && resolution.rejected.length > 0) {
-      // Return before any provider promise is constructed. A deliberate mixed
-      // request must never degrade into a misleading partial search.
-      return {
-        kind: "refused",
-        text: formatSourceRejections("explicit sources are unavailable", resolution, {
-          projectId,
-          snapshot: resourceSnapshot,
-        }),
-        unsearchedSourceIds: [...params.sources],
-      };
-    }
     dynamicSourceIds = resolution.allowedSourceIds;
+    if (params.sources && resolution.rejected.length > 0) {
+      // Operator ruling: a pinned source this chat cannot search is ignored,
+      // never fatal and never searched. The rest of the pin is searched, or
+      // the chat's own sources when none of it is reachable, and one line says
+      // which were ignored, why, and what this chat can search.
+      const automatic = resolveContextSearchSources(
+        agentId,
+        registeredSources,
+        projectScope,
+        { kind: "automatic" },
+        resourceSnapshot,
+      );
+      ignoredSourceIds = resolution.rejected.map((entry) => entry.sourceId);
+      sourceNote = unreachableSourcesNote(resolution, [...new Set([...ownSourceIds, ...automatic.allowedSourceIds])], {
+        projectId,
+        snapshot: resourceSnapshot,
+      });
+      if (resolution.allowedSourceIds.length === 0) {
+        dynamicSourceIds = automatic.allowedSourceIds;
+        pinned = false;
+      }
+    }
   }
   if (callerPolicy.kind !== "operator_memory" && ownSourceIds.length > 0) {
     // First, so the source ceiling below can never reach them. In automatic
@@ -535,6 +555,9 @@ export async function runContextSearchFanOut(
     unusableSourceIds,
     searchedSourceCount,
     foldRoots,
+    ignoredSourceIds,
+    ...(sourceNote ? { sourceNote } : {}),
+    pinned,
     resourceSnapshot,
   };
 }

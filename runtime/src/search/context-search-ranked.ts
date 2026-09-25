@@ -18,6 +18,7 @@ import {
   applyCatalogueGates,
   buildCandidates,
   fillBucketBudget,
+  hasExactName,
   hasExactPhrase,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
@@ -79,7 +80,7 @@ export const RAW_BRIEF_NOTE = "raw: true ignores the brief; drop raw to rank aga
 export type ContextSearchCall =
   | { mode: "sources" }
   | { mode: "raw" }
-  | { mode: "ranked"; brief: string }
+  | { mode: "ranked"; brief: string; ignoredNote?: string }
   | { mode: "error"; message: string };
 
 function present(value: unknown): boolean {
@@ -97,6 +98,28 @@ function quoteList(names: readonly string[]): string {
 
 function callError(message: string, ...shapes: string[]): { mode: "error"; message: string } {
   return { mode: "error", message: [`context_search: error | ${message}`, ...shapes].join("\n") };
+}
+
+/** The parameters only raw mode takes; a ranked call that carries them runs
+ *  without them and says so. */
+const RAW_ONLY_PARAMETERS = new Set(["limit", "timeout", "types", "verbose", "detail", "relaxed"]);
+
+/** The one line naming what a ranked call carried and ranked mode ignores. */
+function ignoredParametersNote(ignored: readonly string[]): string {
+  const rawOnly = ignored.filter((name) => RAW_ONLY_PARAMETERS.has(name));
+  const advice =
+    rawOnly.length === 0
+      ? ""
+      : rawOnly.length === ignored.length
+        ? ` Use raw: true for ${ignored.length === 1 ? "it" : "them"}.`
+        : ` Use raw: true for ${quoteList(rawOnly)}.`;
+  return `Ignored in ranked mode: ${quoteList(ignored)}.${advice}`;
+}
+
+/** `text` with the non-empty `notes` joined into one line in front of it. */
+export function withLead(text: string, notes: ReadonlyArray<string | undefined>): string {
+  const line = notes.filter((note): note is string => !!note).join(" ");
+  return line ? `${line}\n${text}` : text;
 }
 
 /**
@@ -118,21 +141,18 @@ export function classifyContextSearchCall(params: Record<string, unknown>): Cont
   }
   const brief = typeof params.brief === "string" ? params.brief.trim() : "";
   if (brief) {
+    // Operator ruling: a parameter ranked mode does not take is ignored and
+    // named in one line, never a failed call.
     const unknown = Object.keys(params).filter((name) => present(params[name]) && !RANKED_ACCEPTED.has(name));
-    if (unknown.length > 0) {
-      return callError(
-        `${quoteList(unknown)} ${unknown.length === 1 ? "is not a" : "are not"} ranked-search parameter${unknown.length === 1 ? "" : "s"}. A ranked search takes ${quoteList(RANKED_SEARCH_PARAMETERS)}. Everything else needs raw: true.`,
-        RANKED_CALL_SHAPE,
-        RAW_CALL_SHAPE,
-      );
-    }
     if (!retrieves) {
       return callError(
         "a ranked search needs `query` or `keywords` to search with; `brief` only ranks what they find.",
         RANKED_CALL_SHAPE,
       );
     }
-    return { mode: "ranked", brief };
+    return unknown.length > 0
+      ? { mode: "ranked", brief, ignoredNote: ignoredParametersNote(unknown) }
+      : { mode: "ranked", brief };
   }
   if (retrieves) {
     return callError(
@@ -229,7 +249,11 @@ export type RankedSearchContext = {
 export const NO_RANKER_REASON =
   "no ranker is available: no judgement provider is connected and no chat model was found";
 
-/** What the fan-out could not search, on one line. */
+/**
+ * What the fan-out could not search, on one line. Sources skipped for the
+ * same reason share it: `fold:a, fold:b (no natural-language query -- ...)`
+ * rather than the reason once per source.
+ */
 export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources">): string | null {
   const items = [
     ...new Set([
@@ -238,7 +262,18 @@ export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "tr
       ...fan.trimmedSources.map((id) => `${id} (past the source limit)`),
     ]),
   ];
-  return items.length > 0 ? `Not searched: ${items.join("; ")}` : null;
+  const grouped: Array<{ names: string[]; reason?: string }> = [];
+  for (const item of items) {
+    const match = /^(\S+) \((.+)\)$/.exec(item);
+    const same = match ? grouped.find((group) => group.reason === match[2]) : undefined;
+    if (match && same) {
+      same.names.push(match[1]);
+    } else {
+      grouped.push(match ? { names: [match[1]], reason: match[2] } : { names: [item] });
+    }
+  }
+  const parts = grouped.map(({ names, reason }) => (reason ? `${names.join(", ")} (${reason})` : names[0]));
+  return parts.length > 0 ? `Not searched: ${parts.join("; ")}` : null;
 }
 
 /**
@@ -282,6 +317,8 @@ export async function handleRankedSearch(
   params: ContextSearchParams,
   brief: string,
   deps: RankedSearchDeps,
+  /** The call's own note, when it carried parameters ranked mode ignores. */
+  ignoredNote?: string,
 ): Promise<string> {
   const fan = await runContextSearchFanOut(
     ctx.agentId,
@@ -291,8 +328,11 @@ export async function handleRankedSearch(
     ctx.projectId,
   );
   if (fan.kind === "refused") {
-    return fan.text;
+    return withLead(fan.text, [ignoredNote]);
   }
+  // One line first for what the call asked and did not get: ignored
+  // parameters, pinned sources this chat cannot search.
+  const lead = [ignoredNote, fan.sourceNote];
   const results = applyCatalogueGates(mergeRankedBuckets(fan.buckets.map((bucket) => bucket.results)));
   const workspaceIds = [
     ...new Set(
@@ -327,15 +367,22 @@ export async function handleRankedSearch(
     { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
   );
   const overBudget = budgeted.overBudget;
-  // A candidate carrying the search's own phrase is shown whatever it scores (#855).
-  const sent = budgeted.sent.map((candidate) =>
-    hasExactPhrase(candidate, [params.query, params.keywords]) ? { ...candidate, exact: true } : candidate,
-  );
+  // A candidate the caller named in its keywords or query (#868), or one
+  // carrying their phrase (#855), is shown whatever it scores. Never the
+  // brief: it is free prose, and a common two-word name there is noise.
+  const sent = budgeted.sent.map((candidate): Candidate => {
+    const exact = hasExactName(candidate, [params.keywords, params.query])
+      ? "name"
+      : hasExactPhrase(candidate, [params.query, params.keywords])
+        ? "phrase"
+        : undefined;
+    return exact ? { ...candidate, exact } : candidate;
+  });
   const notSearched = notSearchedNote(fan);
 
   if (sent.length === 0) {
     deps.log(buildRankedSearchLog({ outcome: "empty", overBudget, unjudgeable }));
-    return renderNothingFound(notSearched ? [notSearched] : []);
+    return withLead(renderNothingFound(notSearched ? [notSearched] : []), lead);
   }
 
   const choice = deps.chooseRanker();
@@ -350,7 +397,7 @@ export async function handleRankedSearch(
         unjudgeable,
       }),
     );
-    return renderRankingFailure(reason);
+    return withLead(renderRankingFailure(reason), lead);
   }
 
   const keyed = assignCandidateKeys(sent);
@@ -368,7 +415,7 @@ export async function handleRankedSearch(
         unjudgeable,
       }),
     );
-    return renderRankingFailure(run.reason);
+    return withLead(renderRankingFailure(run.reason), lead);
   }
 
   // The chat ranker lists only what reaches its floor; what it leaves out is
@@ -398,7 +445,7 @@ export async function handleRankedSearch(
         invented,
       }),
     );
-    return renderRankingFailure(reason);
+    return withLead(renderRankingFailure(reason), lead);
   }
 
   // Nothing over the lower threshold: the best few above the floor, said to
@@ -426,7 +473,7 @@ export async function handleRankedSearch(
         : candidate.foldOnly
           ? `${candidate.kind}, via read`
           : candidate.kind
-    }${candidate.exact ? ", exact phrase" : ""}`,
+    }${candidate.exact ? `, exact ${candidate.exact}` : ""}`,
     id: candidate.id,
     label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
   }));
@@ -460,12 +507,15 @@ export async function handleRankedSearch(
       invented,
     }),
   );
-  return renderRankedResult({
-    candidateCount: sent.length,
-    model: run.model,
-    latencyMs: run.latencyMs,
-    rows,
-    notes,
-    ...(shown === belowThreshold?.shown ? { belowThreshold: thresholds.lower } : {}),
-  });
+  return withLead(
+    renderRankedResult({
+      candidateCount: sent.length,
+      model: run.model,
+      latencyMs: run.latencyMs,
+      rows,
+      notes,
+      ...(shown === belowThreshold?.shown ? { belowThreshold: thresholds.lower } : {}),
+    }),
+    lead,
+  );
 }

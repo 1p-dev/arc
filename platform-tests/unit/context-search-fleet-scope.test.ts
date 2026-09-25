@@ -552,10 +552,11 @@ describe("an explicit pin of another agent's engram", () => {
       );
 
       if (row.pinOutcome === "refused") {
-        // The jail has no read on a project-scoped Space, so the whole call
-        // refuses rather than degrading into a partial search.
-        expect(result.text).toContain("explicit sources are unavailable");
-        expect(searched()).toEqual([]);
+        // The jail has no read on a project-scoped Space, so the pin is
+        // ignored with a note (operator ruling, #868 batch) and the Space is
+        // never searched: the call runs on the caller's own sources.
+        expect(result.text.split("\n")[0]).toMatch(new RegExp(`^Not searchable from this chat: fold:${row.pin} \\(`));
+        expect(searched()).not.toContain(foldProjectIdFor(row.pin));
         return;
       }
       // Allowed by name (operator ruling 2026-09-03), and the caller's own
