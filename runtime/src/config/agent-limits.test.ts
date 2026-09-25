@@ -20,14 +20,21 @@ describe("resolveMaxConcurrentTurns", () => {
   });
 
   it("fails open (null) at or above the static lane sum, and on unknown CPU limits", () => {
-    // 4 cores -> 32 >= 30: derivation would not narrow anything.
-    expect(resolveMaxConcurrentTurns(undefined, 4)).toBeNull();
+    // 4.25 cores -> 34 >= 34: derivation would not narrow anything.
+    expect(resolveMaxConcurrentTurns(undefined, 4.25)).toBeNull();
     expect(resolveMaxConcurrentTurns(undefined, 16)).toBeNull();
     expect(resolveMaxConcurrentTurns(undefined, null)).toBeNull();
     expect(resolveMaxConcurrentTurns(undefined, undefined)).toBeNull();
     expect(resolveMaxConcurrentTurns(undefined, Number.NaN)).toBeNull();
     expect(resolveMaxConcurrentTurns(undefined, 0)).toBeNull();
     expect(resolveMaxConcurrentTurns(undefined, -1)).toBeNull();
+  });
+
+  it("narrows a four-core box by the two turns its lanes could run beyond 8 per core", () => {
+    // 4 cores -> 32 < 34. Below the visitor lane's arrival the sum was 30 and
+    // this box had no budget; with default widths the budget still cannot bind
+    // unless visitors are running, because every other lane sums to 30.
+    expect(resolveMaxConcurrentTurns(undefined, 4)).toBe(32);
   });
 
   it("explicit config wins over derivation, even above the static sum", () => {
@@ -37,7 +44,10 @@ describe("resolveMaxConcurrentTurns", () => {
   });
 
   it("static sum matches the documented lane widths", () => {
-    // main 6 + subagent 15 + engram 8 + cron 1 (#223 audit trail).
-    expect(TURN_BUDGET_STATIC_SUM).toBe(30);
+    // main 6 + subagent 15 + engram 8 + cron 1 (#223 audit trail), and the
+    // public links' visitor lane 4: every lane `applyGatewayLaneConcurrency`
+    // registers, or a box whose derived budget lands between the stale sum and
+    // the true one is told the budget is moot while it could still narrow.
+    expect(TURN_BUDGET_STATIC_SUM).toBe(34);
   });
 });
