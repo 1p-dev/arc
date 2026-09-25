@@ -5,7 +5,6 @@ import { FileX, ChevronRight } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
-import { MarkdownEditor } from "@/components/MarkdownEditor";
 import CodeViewer from "@/components/workspace/CodeViewer";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
@@ -18,6 +17,13 @@ import { MissingFileOr } from "@/components/MissingFileNotice";
 const AudioPlayer = lazyWithRetry(() => import("./viewers/AudioPlayer"));
 const VideoPlayer = lazyWithRetry(() => import("./viewers/VideoPlayer"));
 const ImageViewer = lazyWithRetry(() => import("./viewers/ImageViewer"));
+// The rich markdown editor (Plate on Slate, about 1.7 MB before minification)
+// is only for editing a markdown file. The chat's markdown renderer imports this
+// viewer for inline file previews, so a static import here put the editor on
+// every chat page's first load (#845).
+const MarkdownEditor = lazyWithRetry(() =>
+  import("@/components/MarkdownEditor").then((module) => ({ default: module.MarkdownEditor })),
+);
 
 interface FileViewerProps {
   content: string;
@@ -669,13 +675,15 @@ export default function FileViewer({
     if (editable) {
       return (
         <div className={cn("h-full overflow-auto p-3", className)}>
-          <MarkdownEditor
-            value={content}
-            readOnly={false}
-            onChange={(next) => onChange?.(next)}
-            className="prose prose-base dark:prose-invert max-w-none min-h-[320px] focus:outline-none"
-            placeholder="Start writing..."
-          />
+          <Suspense fallback={<ViewerSpinner label="Loading editor..." />}>
+            <MarkdownEditor
+              value={content}
+              readOnly={false}
+              onChange={(next) => onChange?.(next)}
+              className="prose prose-base dark:prose-invert max-w-none min-h-[320px] focus:outline-none"
+              placeholder="Start writing..."
+            />
+          </Suspense>
         </div>
       );
     }
