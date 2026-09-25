@@ -410,6 +410,38 @@ export async function isChromeCdpReady(
   return await canRunCdpHealthCommand(wsUrl, handshakeTimeoutMs);
 }
 
+/**
+ * Why a launched Chromium never answered on its DevTools port, in the terms
+ * that separate the causes (#847): it died during startup, it handed the
+ * profile to another live Chromium holding the ProcessSingleton lock, or it
+ * kept running with a silent endpoint. The bare "failed to start" said none of
+ * these, so a failed launch could not be told from a slow one.
+ */
+function describeChromeStartupFailure(params: {
+  proc: ChildProcess;
+  userDataDir: string;
+  readyStartedAt: number;
+}): string {
+  const { proc } = params;
+  const pid = typeof proc.pid === "number" ? proc.pid : -1;
+  const named = pid > 0 ? `Chromium (pid ${pid})` : "Chromium";
+  const waitedMs = Math.max(0, Math.round(Date.now() - params.readyStartedAt));
+  const outcome =
+    proc.exitCode != null || proc.signalCode != null
+      ? `${named} exited during startup (code ${proc.exitCode ?? "none"}, signal ${proc.signalCode ?? "none"}).`
+      : `${named} was still running after ${waitedMs}ms, but its DevTools endpoint never answered.`;
+  let lockOwner: { pid: number } | null = null;
+  try {
+    lockOwner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
+  } catch {
+    // An unreadable lock is no evidence either way.
+  }
+  if (!lockOwner || lockOwner.pid === pid) {
+    return outcome;
+  }
+  return `${outcome} Another live process (pid ${lockOwner.pid}) holds this profile's ProcessSingleton lock, so the new browser could not take the profile.`;
+}
+
 export async function launchEasyChrome(
   resolved: ResolvedBrowserConfig,
   profile: ResolvedBrowserProfile,
@@ -535,6 +567,9 @@ export async function launchEasyChrome(
   }
 
   if (!(await isChromeReachable(profile.cdpUrl))) {
+    // Read before the stop below changes the answer.
+    const startupFailure = describeChromeStartupFailure({ proc, userDataDir, readyStartedAt });
+    log.warn(`evt=browser.launch-failed profile="${profile.name}" port=${profile.cdpPort} ${startupFailure}`);
     const stderrOutput = diagnostics.readStderrTail();
     const stderrHint = stderrOutput ? `\nChrome stderr:\n${stderrOutput.slice(0, CHROME_STDERR_HINT_MAX_CHARS)}` : "";
     const sandboxHint =
@@ -553,7 +588,7 @@ export async function launchEasyChrome(
       CHROME_STOP_TIMEOUT_MS,
     ).catch(() => {});
     throw new Error(
-      `Failed to start Chrome CDP on port ${profile.cdpPort} for profile "${profile.name}".${sandboxHint}${stderrHint}`,
+      `Failed to start Chrome CDP on port ${profile.cdpPort} for profile "${profile.name}". ${startupFailure}${sandboxHint}${stderrHint}`,
     );
   }
 
