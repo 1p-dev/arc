@@ -694,6 +694,8 @@ describe("the download token an export part is served through", () => {
       expect(options.contentType).toBe("application/zip");
       expect(options.ttlMinutes).toBe(24 * 60);
       expect(options.maxTtlMinutes).toBe(24 * 60);
+      // Runtime-created: the part goes when its serve ends (#856).
+      expect(options.ownsFile).toBe(true);
     }
   });
 });
