@@ -207,7 +207,6 @@ describe("the runtime's own Responses WebSocket stream", () => {
       on: () => {},
       off: () => {},
       close: () => {},
-      warmUp: () => {},
       onMessage: (handler: (event: unknown) => void) => {
         listeners.push(handler);
         return () => {};

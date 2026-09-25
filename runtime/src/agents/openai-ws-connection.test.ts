@@ -592,36 +592,6 @@ describe("OpenAIWebSocketManager", () => {
     });
   });
 
-  // ─── warmUp() ──────────────────────────────────────────────────────────────
-
-  describe("warmUp()", () => {
-    it("sends a response.create event with generate: false", async () => {
-      const { manager, sock } = await createConnectedManager();
-
-      manager.warmUp({ model: "gpt-5.2", instructions: "You are helpful." });
-
-      expect(sock.sentMessages).toHaveLength(1);
-      const sent = JSON.parse(sock.sentMessages[0] ?? "{}") as Record<string, unknown>;
-      expect(sent["type"]).toBe("response.create");
-      expect(sent["generate"]).toBe(false);
-      expect(sent["model"]).toBe("gpt-5.2");
-      expect(sent["instructions"]).toBe("You are helpful.");
-    });
-
-    it("includes tools when provided", async () => {
-      const { manager, sock } = await createConnectedManager();
-
-      manager.warmUp({
-        model: "gpt-5.2",
-        tools: [{ type: "function", name: "exec", description: "Run a command" }],
-      });
-
-      const sent = JSON.parse(sock.sentMessages[0] ?? "{}") as Record<string, unknown>;
-      expect(sent["tools"]).toHaveLength(1);
-      expect((sent["tools"] as Array<{ name?: string }>)[0]?.name).toBe("exec");
-    });
-  });
-
   // ─── Error handling ─────────────────────────────────────────────────────────
 
   describe("error handling", () => {

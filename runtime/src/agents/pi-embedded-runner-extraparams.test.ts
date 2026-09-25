@@ -1,7 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
 import { __testing as extraParamsTesting } from "./pi-embedded-runner/extra-params.js";
 import {
   createOpenRouterSystemCacheWrapper,
@@ -306,9 +306,9 @@ describe("resolveExtraParams", () => {
 
 describe("applyExtraParamsToAgent", () => {
   function createOptionsCaptureAgent() {
-    const calls: Array<(SimpleStreamOptions & { openaiWsWarmup?: boolean }) | undefined> = [];
+    const calls: Array<SimpleStreamOptions | undefined> = [];
     const baseStreamFn: StreamFn = (_model, _context, options) => {
-      calls.push(options as (SimpleStreamOptions & { openaiWsWarmup?: boolean }) | undefined);
+      calls.push(options);
       return {} as ReturnType<StreamFn>;
     };
     return {
@@ -1436,22 +1436,23 @@ describe("applyExtraParamsToAgent", () => {
     expect(calls[0]?.transport).toBe("auto");
   });
 
-  it("defaults OpenAI transport to auto without websocket warm-up", () => {
+  it("defaults OpenAI transport to auto, with no websocket warm-up option (#851)", () => {
     const { calls, agent } = createOptionsCaptureAgent();
+    const modelId = fixtureModel("api-flagship").id;
 
-    applyExtraParamsToAgent(agent, undefined, "openai", "gpt-5");
+    applyExtraParamsToAgent(agent, undefined, "openai", modelId);
 
     const model = {
       api: "openai-responses",
       provider: "openai",
-      id: "gpt-5",
+      id: modelId,
     } as Model<"openai-responses">;
     const context: Context = { messages: [] };
     void agent.streamFn?.(model, context, {});
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.transport).toBe("auto");
-    expect(calls[0]?.openaiWsWarmup).toBe(false);
+    expect(calls[0]).not.toHaveProperty("openaiWsWarmup");
   });
 
   it("lets runtime options override OpenAI default transport", () => {
@@ -1471,15 +1472,18 @@ describe("applyExtraParamsToAgent", () => {
     expect(calls[0]?.transport).toBe("sse");
   });
 
-  it("allows disabling OpenAI websocket warm-up via model params", () => {
+  // The warm-up is gone (#851); an `openaiWsWarmup` left in a model's params is
+  // a free-form param nobody reads, so it reaches no stream option.
+  it("ignores a retired openaiWsWarmup model param (#851)", () => {
     const { calls, agent } = createOptionsCaptureAgent();
+    const modelId = fixtureModel("api-flagship").id;
     const cfg = {
       agents: {
         defaults: {
           models: {
-            "openai/gpt-5": {
+            [`openai/${modelId}`]: {
               params: {
-                openaiWsWarmup: false,
+                openaiWsWarmup: true,
               },
             },
           },
@@ -1487,50 +1491,19 @@ describe("applyExtraParamsToAgent", () => {
       },
     };
 
-    applyExtraParamsToAgent(agent, cfg, "openai", "gpt-5");
+    applyExtraParamsToAgent(agent, cfg, "openai", modelId);
 
     const model = {
       api: "openai-responses",
       provider: "openai",
-      id: "gpt-5",
+      id: modelId,
     } as Model<"openai-responses">;
     const context: Context = { messages: [] };
     void agent.streamFn?.(model, context, {});
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.openaiWsWarmup).toBe(false);
-  });
-
-  it("lets runtime options override configured OpenAI websocket warm-up", () => {
-    const { calls, agent } = createOptionsCaptureAgent();
-    const cfg = {
-      agents: {
-        defaults: {
-          models: {
-            "openai/gpt-5": {
-              params: {
-                openaiWsWarmup: false,
-              },
-            },
-          },
-        },
-      },
-    };
-
-    applyExtraParamsToAgent(agent, cfg, "openai", "gpt-5");
-
-    const model = {
-      api: "openai-responses",
-      provider: "openai",
-      id: "gpt-5",
-    } as Model<"openai-responses">;
-    const context: Context = { messages: [] };
-    void agent.streamFn?.(model, context, {
-      openaiWsWarmup: true,
-    } as unknown as SimpleStreamOptions);
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.openaiWsWarmup).toBe(true);
+    expect(calls[0]?.transport).toBe("auto");
+    expect(calls[0]).not.toHaveProperty("openaiWsWarmup");
   });
 
   it("allows forcing Codex transport to SSE", () => {

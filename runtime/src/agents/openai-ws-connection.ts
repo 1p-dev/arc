@@ -7,7 +7,6 @@
  * Features:
  * - Auto-reconnect with exponential backoff (max 5 retries: 1s/2s/4s/8s/16s)
  * - Tracks previous_response_id per connection for incremental turns
- * - Warm-up support (generate: false) to pre-load the connection
  * - Typed WebSocket event definitions matching the Responses API SSE spec
  *
  * @see https://developers.openai.com/api/docs/guides/websocket-mode
@@ -264,12 +263,7 @@ export interface ResponseCreateEvent {
   [key: string]: unknown;
 }
 
-/** Warm-up payload: generate: false pre-loads connection without generating output */
-export interface WarmUpEvent extends ResponseCreateEvent {
-  generate: false;
-}
-
-export type ClientEvent = ResponseCreateEvent | WarmUpEvent;
+export type ClientEvent = ResponseCreateEvent;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Connection Manager
@@ -554,20 +548,5 @@ export class OpenAIWebSocketManager extends EventEmitter<InternalEvents> {
     }
 
     this.emit("message", event);
-  }
-
-  /**
-   * Sends a warm-up event to pre-load the connection and model without generating output.
-   * Pass tools/instructions to prime the connection for the upcoming session.
-   */
-  warmUp(params: { model: string; tools?: FunctionToolDefinition[]; instructions?: string }): void {
-    const event: WarmUpEvent = {
-      type: "response.create",
-      generate: false,
-      model: params.model,
-      ...(params.tools ? { tools: params.tools } : {}),
-      ...(params.instructions ? { instructions: params.instructions } : {}),
-    };
-    this.send(event);
   }
 }

@@ -108,7 +108,6 @@ export function resolveExtraParams(params: {
 
 type CacheRetentionStreamOptions = Partial<SimpleStreamOptions> & {
   cacheRetention?: "none" | "short" | "long";
-  openaiWsWarmup?: boolean;
 };
 
 function createStreamFnWithExtraParams(
@@ -133,9 +132,6 @@ function createStreamFnWithExtraParams(
   } else if (transport != null) {
     const transportSummary = typeof transport === "string" ? transport : typeof transport;
     log.warn(`ignoring invalid transport param: ${transportSummary}`);
-  }
-  if (typeof extraParams.openaiWsWarmup === "boolean") {
-    streamParams.openaiWsWarmup = extraParams.openaiWsWarmup;
   }
   const cacheRetention = resolveCacheRetention(extraParams, provider);
   if (cacheRetention) {

@@ -1,5 +1,4 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
@@ -304,15 +303,11 @@ export function createCodexDefaultTransportWrapper(baseStreamFn: StreamFn | unde
 
 export function createOpenAIDefaultTransportWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
-  return (model, context, options) => {
-    const typedOptions = options as (SimpleStreamOptions & { openaiWsWarmup?: boolean }) | undefined;
-    const mergedOptions = {
+  return (model, context, options) =>
+    underlying(model, context, {
       ...options,
       transport: options?.transport ?? "auto",
-      openaiWsWarmup: typedOptions?.openaiWsWarmup ?? false,
-    } as SimpleStreamOptions;
-    return underlying(model, context, mergedOptions);
-  };
+    });
 }
 
 export function createOpenAIAttributionHeadersWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
