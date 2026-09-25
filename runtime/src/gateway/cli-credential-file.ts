@@ -33,6 +33,14 @@
  * The CLI reads it after flags and the environment, and only for the LOCAL
  * gateway: never for `gateway.mode = remote` or a `--url` target, which must
  * not be sent the local gateway's token. The gateway never reads it.
+ *
+ * In the main client path (`gateway/call.ts`) the file stands in for the
+ * local `gateway.auth.token` reference the CLI could not resolve, not for an
+ * environment variable. That is what it is (the value the gateway resolved
+ * that reference to), and it holds under either precedence: a command
+ * resolving with the unit's environment, as `easy gateway status` does, gets
+ * EASY_SERVICE_KIND=gateway and so config-first, where an environment token
+ * is refused while the configured reference stays unresolved.
  */
 
 import fs from "node:fs";
@@ -100,11 +108,20 @@ export function readCliGatewayCredential(env: NodeJS.ProcessEnv = process.env): 
  * Never mutates the argument.
  */
 export function withCliGatewayCredential(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  if (readGatewayTokenEnv(env) || readGatewayPasswordEnv(env) || isGatewayProcess()) {
+  if (readGatewayTokenEnv(env) || readGatewayPasswordEnv(env)) {
     return env;
   }
-  const token = readCliGatewayCredential(env); // secret-scan-ok: reads the file, not a literal
+  const token = readClientCliGatewayCredential(env); // secret-scan-ok: reads the file, not a literal
   return token ? { ...env, EASY_GATEWAY_TOKEN: token } : env;
+}
+
+/**
+ * The file's token for a CLI client: undefined inside the gateway process,
+ * which must keep resolving its own reference and never fall back to a copy
+ * of it from an earlier boot.
+ */
+export function readClientCliGatewayCredential(env: NodeJS.ProcessEnv): string | undefined {
+  return isGatewayProcess() ? undefined : readCliGatewayCredential(env);
 }
 
 export type CliGatewayCredentialSync = "written" | "removed" | "skipped";
