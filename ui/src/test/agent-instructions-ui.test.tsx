@@ -115,6 +115,32 @@ describe("InstructionsEditor", () => {
     expect(state.request).toHaveBeenCalledWith("instructions.get", { scope: "site" });
   });
 
+  it("warns when the file on disk is longer than a prompt carries (#859)", async () => {
+    const warning =
+      "ALL-AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
+      "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.";
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: { ...MISSING_SITE_FILE, exists: true, content: "x".repeat(20_088), promptWarning: warning },
+    });
+    renderEditor();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(warning);
+    expect(alert).toHaveTextContent("Shorten it so every agent reads all of it.");
+  });
+
+  it("shows no warning for a file that fits", async () => {
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: { ...MISSING_SITE_FILE, exists: true, content: "Be brief.", promptWarning: null },
+    });
+    renderEditor();
+
+    expect(await screen.findByText("Be brief.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   async function clickEdit() {
     const button = await screen.findByRole("button", { name: /edit/i });
     await waitFor(() => expect(button).not.toBeDisabled());
