@@ -25,7 +25,9 @@
  */
 
 import { resolveAgentDir } from "../../agents/agent-scope.js";
-import type { ModelRef } from "../../agents/model-selection.js";
+import { modelKey } from "../../agents/model-key.js";
+import type { ModelRef, ThinkLevel } from "../../agents/model-selection.js";
+import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { resolveRoute } from "../../agents/routing/router.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import { loadConfig } from "../../config/config.js";
@@ -73,9 +75,11 @@ const COMPLETION_TIMEOUT_MS = 15_000;
  * cheap model. The browser titler reached it by running under a session key
  * whose scope segment was `auto-title`. There is no session here, so the titler
  * states the scope itself and asks the same decider every run asks. With no
- * such rule the router answers with the install's ordinary default chain.
+ * such rule a title asks for the cheap model (the router's need table,
+ * agents/routing/needs.ts, which owns the scope's name), each entry at its own
+ * level.
  */
-export const AUTO_TITLE_ROUTING_SCOPE = "auto-title";
+export { AUTO_TITLE_ROUTING_SCOPE };
 
 /**
  * Room for a title and for whatever a model spends before its first visible
@@ -268,17 +272,24 @@ function parseModelKey(key: string): ModelRef | undefined {
   return { provider: key.slice(0, slash).trim(), model: key.slice(slash + 1).trim() };
 }
 
+/** One model a title may be written with, and the level its route entry carries (a pick by need has one). */
+type TitleModel = { ref: ModelRef; thinking?: ThinkLevel };
+
 /**
  * The models the Model Router gives a title, in its order: the primary, then
- * the rule's fallbacks, without repeats, up to `MAX_MODELS_PER_ATTEMPT`.
+ * the rule's fallbacks, without repeats, up to `MAX_MODELS_PER_ATTEMPT`, each
+ * with its entry's level.
  *
  * `undefined` stands for "the agent's own default model", and is the whole list
  * when the router cannot say.
  */
-function resolveTitleModels(cfg: ReturnType<typeof loadConfig>, agentId: string | undefined): (ModelRef | undefined)[] {
+function resolveTitleModels(
+  cfg: ReturnType<typeof loadConfig>,
+  agentId: string | undefined,
+): (TitleModel | undefined)[] {
   try {
     const route = resolveRoute({ cfg, context: { ...(agentId ? { agentId } : {}), scope: AUTO_TITLE_ROUTING_SCOPE } });
-    const refs: ModelRef[] = [];
+    const models: TitleModel[] = [];
     const seen = new Set<string>();
     for (const candidate of [route.primary, ...route.fallbacks.map(parseModelKey)]) {
       if (!candidate?.provider || !candidate.model) {
@@ -289,12 +300,13 @@ function resolveTitleModels(cfg: ReturnType<typeof loadConfig>, agentId: string 
         continue;
       }
       seen.add(key);
-      refs.push({ provider: candidate.provider, model: candidate.model });
-      if (refs.length >= MAX_MODELS_PER_ATTEMPT) {
+      const thinking = route.thinking?.[modelKey(candidate.provider, candidate.model)];
+      models.push({ ref: { provider: candidate.provider, model: candidate.model }, ...(thinking ? { thinking } : {}) });
+      if (models.length >= MAX_MODELS_PER_ATTEMPT) {
         break;
       }
     }
-    return refs.length > 0 ? refs : [undefined];
+    return models.length > 0 ? models : [undefined];
   } catch (error) {
     logVerbose(`auto-title: route not resolved: ${errorText(error)}`);
     return [undefined];
@@ -337,7 +349,8 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
   const agentDir = resolveAgentDir(cfg, agentId);
   const outcomes: string[] = [];
   let title: string | null = null;
-  for (const modelRef of resolveTitleModels(cfg, agentId)) {
+  for (const titleModel of resolveTitleModels(cfg, agentId)) {
+    const modelRef = titleModel?.ref;
     const named = modelRef ? `${modelRef.provider}/${modelRef.model}` : "the agent's default model";
     try {
       const generated = await completeSimpleText({
@@ -346,6 +359,7 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
         agentId,
         agentDir,
         ...(modelRef ? { modelRef } : {}),
+        ...(titleModel?.thinking ? { thinking: titleModel.thinking } : {}),
         maxTokens: MAX_TOKENS,
         timeoutMs: COMPLETION_TIMEOUT_MS,
         throwOnProviderError: true,

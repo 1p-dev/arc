@@ -4,6 +4,7 @@ const completeSimple = vi.hoisted(() => vi.fn());
 const getApiKeyForModel = vi.hoisted(() => vi.fn());
 const requireApiKey = vi.hoisted(() => vi.fn());
 const resolveDefaultModelForAgent = vi.hoisted(() => vi.fn());
+const resolveModelForJob = vi.hoisted(() => vi.fn());
 const resolveModelAsync = vi.hoisted(() => vi.fn());
 const prepareModelForSimpleCompletion = vi.hoisted(() => vi.fn());
 
@@ -20,6 +21,7 @@ vi.mock("../../agents/model-auth.js", () => ({
 
 vi.mock("../../agents/model-selection.js", () => ({
   resolveDefaultModelForAgent,
+  resolveModelForJob,
 }));
 
 vi.mock("../../agents/pi-embedded-runner/model.js", () => ({
@@ -121,6 +123,7 @@ describe("generateTopicLabel", () => {
     prepareModelForSimpleCompletion.mockReset();
 
     resolveDefaultModelForAgent.mockReturnValue({ provider: "openai", model: "gpt-test" });
+    resolveModelForJob.mockReset().mockReturnValue({ ref: { provider: "openai", model: "gpt-test" } });
     resolveModelAsync.mockResolvedValue({
       model: { provider: "openai" },
       authStorage: {},
@@ -143,10 +146,10 @@ describe("generateTopicLabel", () => {
       agentDir: "/tmp/agents/billing/agent",
     });
 
-    expect(resolveDefaultModelForAgent).toHaveBeenCalledWith({
-      cfg: {},
-      agentId: "billing",
-    });
+    // A topic label is a title: it asks the router with the titles' scope, which a "Chat titles" rule
+    // covers and which, with none, asks for the cheap model.
+    expect(resolveModelForJob).toHaveBeenCalledWith({ cfg: {}, agentId: "billing", scope: "auto-title" });
+    expect(resolveDefaultModelForAgent).not.toHaveBeenCalled();
     expect(resolveModelAsync).toHaveBeenCalledWith("openai", "gpt-test", "/tmp/agents/billing/agent", {});
     expect(getApiKeyForModel).toHaveBeenCalledWith({
       model: { provider: "openai" },
@@ -157,5 +160,15 @@ describe("generateTopicLabel", () => {
       model: { provider: "openai" },
       cfg: {},
     });
+  });
+
+  it("runs at the level its route entry carries, and at the provider's default without one", async () => {
+    resolveModelForJob.mockReturnValue({ ref: { provider: "openai", model: "gpt-test" }, thinking: "low" });
+    await generateTopicLabel({ userMessage: "Need help with invoices", prompt: "prompt", cfg: {} });
+    expect(completeSimple.mock.calls[0]?.[2]).toMatchObject({ reasoning: "low" });
+
+    resolveModelForJob.mockReturnValue({ ref: { provider: "openai", model: "gpt-test" }, thinking: "off" });
+    await generateTopicLabel({ userMessage: "Need help with invoices", prompt: "prompt", cfg: {} });
+    expect(completeSimple.mock.calls[1]?.[2]).not.toHaveProperty("reasoning");
   });
 });

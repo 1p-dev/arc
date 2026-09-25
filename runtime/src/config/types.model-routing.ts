@@ -42,8 +42,23 @@ export type RoutingPredicate = {
  * the order is the catalogue's. A provider with no graded model for the role
  * leaves the ref with no usable models, reported and ignored exactly as an
  * empty role is.
+ *
+ * `{ need }` asks for what a job with that need gets (the catalogue's needs,
+ * `MODEL_NEEDS` in catalog/curated-models.ts): the operator's own pick for it
+ * (`agents.defaults.modelPicks`), then the catalogue's ranking of the connected
+ * providers' graded rows, each at the effort a pick runs it at. It names no
+ * model, so "telephony gets the fast model" follows the catalogue and the
+ * accounts as they change. It is resolved for every call, because it depends
+ * on which providers are connected, which the compiled table does not track.
  */
-export type RoutingListRef = { list: string } | { models: string[] } | { role: string; provider?: string };
+export type RoutingListRef =
+  | { list: string }
+  | { models: string[] }
+  | { role: string; provider?: string }
+  | { need: RoutingNeed };
+
+/** The needs a `{ need }` ref can name: the catalogue ranks these two (`default` is the route's own answer). */
+export type RoutingNeed = "fast" | "cheap";
 
 /**
  * Named, reusable ordered model chain (index 0 = primary).

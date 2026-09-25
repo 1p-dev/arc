@@ -13,7 +13,7 @@ import { useRoutingApi, type RoutingUnavailableModel } from "@/gateway/routing";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
-import type { ModelChoice } from "@/monitors/hooks";
+import type { ModelChoice, ModelGrades } from "@/monitors/hooks";
 
 // The one place a model's information is shown IN FULL: identity, window,
 // release, every capability tag with its explanation, and the long
@@ -111,6 +111,52 @@ function ProviderUsageMeters({ provider }: { provider: string }) {
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Power, cost and speed: the catalogue's grades, 0 to 10 on one scale across
+ * every provider, so two providers' models compare directly. Speed is measured
+ * at the model's quickest setting (the effort a background job's pick runs it
+ * at), power at its default effort. Cost is the list price; on a plan this
+ * installation pays nothing per token, so it reads as included.
+ */
+function ModelGradesBlock({ grades, subscription }: { grades: ModelGrades; subscription?: boolean }) {
+  const cost =
+    subscription === true
+      ? { value: "Included", note: "in your plan" }
+      : grades.cost === undefined
+        ? { value: "Unknown", note: "No list price" }
+        : grades.cost === 0
+          ? { value: "0", note: "No per-token price" }
+          : { value: String(grades.cost), note: "from its list price" };
+  const tiles = [
+    { key: "power", label: "Power", value: String(grades.power), outOf: true, note: "at its default effort" },
+    { key: "cost", label: "Cost", value: cost.value, outOf: /^\d+$/.test(cost.value), note: cost.note },
+    { key: "speed", label: "Speed", value: String(grades.speed), outOf: true, note: "at its quickest setting" },
+  ];
+  return (
+    <div className="space-y-1.5" data-model-grades>
+      <div className="grid grid-cols-3 gap-2">
+        {tiles.map((tile) => (
+          <div
+            key={tile.key}
+            data-model-grade={tile.key}
+            className="rounded-lg border border-border bg-muted/30 px-3 py-2"
+          >
+            <p className="text-[11px] font-medium text-muted-foreground">{tile.label}</p>
+            <p className="text-base font-semibold text-foreground">
+              {tile.value}
+              {tile.outOf && <span className="text-xs font-normal text-muted-foreground"> / 10</span>}
+            </p>
+            <p className="text-[11px] leading-snug text-muted-foreground">{tile.note}</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        Graded 0 to 10 on one scale across every provider: 10 is the most capable, the dearest and the fastest.
+      </p>
     </div>
   );
 }
@@ -297,6 +343,8 @@ export function ModelInfoModal({
               </>
             )}
           </dl>
+
+          {model.grades && <ModelGradesBlock grades={model.grades} subscription={subscription} />}
 
           {meta?.description && (
             <p className="text-[13px] leading-relaxed text-muted-foreground">{meta.description}</p>

@@ -41,6 +41,7 @@ const plan = fixtureModel("plan-default").provider;
 const notes = fixtureModel("notes-default").provider;
 const api = fixtureModel("api-flagship").provider;
 const linked = fixtureModel("links-default").provider;
+const declinable = fixtureModel("declinable-default").provider;
 
 const apiKey = (provider: string, metadata?: Record<string, string>) => ({
   type: "api_key",
@@ -118,6 +119,22 @@ describe("onboard.status rows, for the provider panel", () => {
     // A provider with links and no account block carries only the links.
     expect(rows.get(`${linked}:default`)).not.toHaveProperty("catalogueAccount");
     expect(rows.get(`${notes}:default`)).not.toHaveProperty("catalogueLinks");
+  });
+
+  it("say an account is on the plan until it is declined, on a provider on a plan unless declined", async () => {
+    state.store.profiles = {
+      [`${declinable}:unanswered`]: apiKey(declinable),
+      [`${declinable}:marked`]: apiKey(declinable, { accountPlan: "on" }),
+      [`${declinable}:declined`]: apiKey(declinable, { accountPlan: "off" }),
+      [`${notes}:declined`]: apiKey(notes, { accountPlan: "off" }),
+    };
+    const rows = new Map((await status()).map((row) => [row.id, row]));
+    expect(rows.get(`${declinable}:unanswered`)).toMatchObject({ accountPlan: true });
+    expect(rows.get(`${declinable}:marked`)).toMatchObject({ accountPlan: true });
+    expect(rows.get(`${declinable}:declined`)).toMatchObject({ accountPlanDeclined: true });
+    expect(rows.get(`${declinable}:declined`)).not.toHaveProperty("accountPlan");
+    // A provider without the default stays as it was: an "off" says so, and never reads as on.
+    expect(rows.get(`${notes}:declined`)).not.toHaveProperty("accountPlan");
   });
 
   it("resolve an env row by its canonical provider, not the name it was found under", () => {

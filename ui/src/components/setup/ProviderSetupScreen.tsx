@@ -166,6 +166,9 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     // Kimi Code is Moonshot AI's coding-membership product. Its key comes from
     // the Kimi Code console and spends membership allowance, not Kimi Open
     // Platform credit. The two Kimi products' credentials are not interchangeable.
+    // It runs two services, Overseas (the default) and China, each with its
+    // own console: the card offers both from the registry entry's `endpoints`,
+    // and the key link follows the region chosen.
     id: "kimi",
     name: "Kimi Code",
     description: "Subscription — uses your Kimi membership allowance",
@@ -176,9 +179,9 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     apiKeyWarning:
       "Model availability and usage allowance depend on your Kimi membership tier.",
     apiKeyHelp: {
-      url: "https://www.kimi.com/code/console",
+      url: "https://www.kimi.ai/code/console",
       linkText: "Create a Kimi Code API key",
-      hint: "Use the key from the Kimi Code console. Kimi API keys and credit are separate and will not work here.",
+      hint: "Use a key from the Kimi Code console of the region you choose. Kimi API keys and credit are separate and will not work here.",
     },
   },
 ];
@@ -513,10 +516,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     ? (selected.links ??
       linksById.get((selected.connect?.providerId ?? selected.oauthProvider ?? selected.id).toLowerCase()))
     : undefined;
-  // The key page: the catalogue's, where it has one, else the card's own.
-  const selectedKeyHelp = selected?.apiKeyHelp
-    ? { ...selected.apiKeyHelp, url: selectedLinks?.keys ?? selected.apiKeyHelp.url }
-    : undefined;
   // Surface the current selection's name to an embedding modal for its title.
   useEffect(() => {
     onSelectedNameChange?.(selected?.name ?? null);
@@ -525,7 +524,46 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   // The generic card's two questions: which regional endpoint, and whether
   // the account is on a plan (asked only where the catalogue offers it).
   const [endpointBaseUrl, setEndpointBaseUrl] = useState("");
-  const [onPlan, setOnPlan] = useState(false);
+  // The operator's answer to "this account is on a plan"; undefined until they
+  // touch the switch, which then starts where the catalogue says (on, for a
+  // provider whose accounts are on a plan unless declined).
+  const [onPlanAnswer, setOnPlan] = useState<boolean | undefined>(undefined);
+  // The regions a card offers: a generic card's own, or, for a hand-written
+  // card, those its provider's registry entry declares (Kimi Code's Overseas
+  // and China services), found by the id it connects as.
+  const endpointsById = useMemo(
+    () =>
+      new Map(
+        connectable.flatMap((row) =>
+          row.card?.endpoints
+            ? [[row.id, { endpoints: row.card.endpoints, defaultBaseUrl: defaultEndpoint(row.card.endpoints, row.baseUrl) }] as const]
+            : [],
+        ),
+      ),
+    [connectable],
+  );
+  const selectedRegions = useMemo(
+    () =>
+      selected
+        ? selected.endpoints
+          ? { endpoints: selected.endpoints, defaultBaseUrl: selected.defaultBaseUrl ?? "" }
+          : endpointsById.get((selected.connect?.providerId ?? selected.id).toLowerCase())
+        : undefined,
+    [selected, endpointsById],
+  );
+  const selectedEndpoints = selectedRegions?.endpoints;
+  // A hand-written card's regions can arrive after it was chosen (its row is
+  // read once per mount): start it on its provider's own endpoint then.
+  useEffect(() => {
+    if (selectedRegions && !endpointBaseUrl) setEndpointBaseUrl(selectedRegions.defaultBaseUrl);
+  }, [selectedRegions, endpointBaseUrl]);
+  // The key page: the chosen region's console where the regions have their
+  // own, else the catalogue's key page, else the card's own.
+  const chosenEndpoint = selectedEndpoints?.find((endpoint) => endpoint.baseUrl === endpointBaseUrl);
+  const selectedKeyHelp = selected?.apiKeyHelp
+    ? { ...selected.apiKeyHelp, url: chosenEndpoint?.keysUrl ?? selectedLinks?.keys ?? selected.apiKeyHelp.url }
+    : undefined;
+  const onPlan = onPlanAnswer ?? selectedAccount?.planUnlessDeclined === true;
   const planSwitchId = useId();
   const [tokenValue, setTokenValue] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -658,7 +696,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     setSelected(provider);
     setApiKey("");
     setEndpointBaseUrl(provider.defaultBaseUrl ?? "");
-    setOnPlan(false);
+    setOnPlan(undefined);
     setTokenValue("");
     setCallbackUrl("");
     setErrorMsg(null);
@@ -727,7 +765,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         provider: {
           id: providerId,
           type: selected.connect.type,
-          ...(selected.endpoints && endpointBaseUrl ? { baseUrl: endpointBaseUrl } : {}),
+          ...(selectedEndpoints && endpointBaseUrl ? { baseUrl: endpointBaseUrl } : {}),
         },
         credentialRef: capturedRef,
         projectId,
@@ -750,7 +788,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, onPlan, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, vault]);
+  }, [apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, onPlan, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, vault]);
 
   // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && dataTermsConfirmed;
@@ -1440,12 +1478,12 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
               <ProviderAccountNotesBox notes={selectedAccount} />
 
-              {selected.endpoints && (
+              {selectedEndpoints && (
                 <fieldset className="space-y-2">
                   <legend className="text-sm font-medium text-foreground">Region</legend>
                   <p className="text-xs text-muted-foreground">Choose the region your key was created in.</p>
                   <div className="space-y-1.5">
-                    {selected.endpoints.map((endpoint) => (
+                    {selectedEndpoints.map((endpoint) => (
                       <label key={endpoint.baseUrl} className="flex min-w-0 items-center gap-2.5 text-sm text-foreground">
                         <input
                           type="radio"

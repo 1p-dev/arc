@@ -43,7 +43,8 @@ import type { GatewayRequestHandlers } from "./types.js";
 // overrides. The UI Routing tab, the plugin `routing` tool, and the voice
 // lifecycle all drive these.
 
-function sanitizeContext(raw: Record<string, unknown> | undefined): RoutingContext {
+/** A simulation's context as `routing.test` hands it to the router: known keys, trimmed, nothing else. */
+export function sanitizeContext(raw: Record<string, unknown> | undefined): RoutingContext {
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
   return {
     agentId: str(raw?.agentId),
@@ -55,6 +56,8 @@ function sanitizeContext(raw: Record<string, unknown> | undefined): RoutingConte
     flowId: str(raw?.flowId),
     messageChannel: str(raw?.messageChannel),
     scope: str(raw?.scope),
+    // A job's need (`fast` or `cheap`), so a simulation answers what that job gets.
+    ...(raw?.need === "fast" || raw?.need === "cheap" ? { need: raw.need } : {}),
   };
 }
 

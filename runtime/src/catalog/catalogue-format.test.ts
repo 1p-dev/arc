@@ -985,3 +985,34 @@ describe("checkRetirements (the publish gate's --as-of rule)", () => {
     expect(() => checkRetirements(files, "2027-02-30")).toThrow("the as-of date must be a calendar date YYYY-MM-DD");
   });
 });
+
+describe("planUnlessDeclined", () => {
+  const account = (extra: Record<string, unknown>) => providerFile({ account: extra });
+
+  it('qualifies plan "always": on a plan unless an account declines it', () => {
+    const result = read(account({ plan: "always", planUnlessDeclined: true }));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.account).toEqual({ plan: "always", planUnlessDeclined: true });
+  });
+
+  it('is refused without plan "always", and when not true', () => {
+    expect(errorsOf(account({ planUnlessDeclined: true }))).toEqual([
+      'fixture-provider.account.planUnlessDeclined needs plan "always", the answer it lets an account decline',
+    ]);
+    expect(errorsOf(account({ plan: "oauth", planUnlessDeclined: true }))).toEqual([
+      'fixture-provider.account.planUnlessDeclined needs plan "always", the answer it lets an account decline',
+    ]);
+    expect(errorsOf(account({ plan: "always", planUnlessDeclined: false }))).toEqual([
+      "fixture-provider.account.planUnlessDeclined must be true (leave it out otherwise)",
+    ]);
+  });
+
+  it("goes with a plan kind a lenient read does not know, so the provider reads as per token", () => {
+    const result = readProviderFile(account({ plan: "future-kind", planUnlessDeclined: true }), {
+      provider: "fixture-provider",
+      lenient: true,
+    });
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value).not.toHaveProperty("account");
+  });
+});

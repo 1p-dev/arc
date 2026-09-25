@@ -425,7 +425,9 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool(() => createProvidersInfoTool());
-  api.registerTool((ctx: any) => createModelsTool({ sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: any) =>
+    createModelsTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
+  );
   api.registerTool((ctx: any) => createRoutingTool({ sessionKey: ctx?.sessionKey }));
   api.registerTool((_ctx: any) => createProvidersTool());
 

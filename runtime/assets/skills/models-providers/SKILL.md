@@ -1,6 +1,6 @@
 ---
 name: models-providers
-description: "Everything about models and providers at runtime: list or search the catalogue, which providers are connected, what model you are on and the account or plan behind it, switch this session's model, ignore or unignore a model for routing, fix a stale model view, report costs. Triggers: what models are available, which model am I on, switch to Opus / GPT / Grok / Gemini, is the provider down, model looks wrong."
+description: "Everything about models and providers at runtime: list or search the catalogue with each model's power, cost and speed, list the models for any job (speech, transcription, embedding, image, web search, judgement), see what a background job gets by need (cheap, fast), change an instance model default, which providers are connected, what model you are on and the account or plan behind it, switch this session's model, ignore or unignore a model for routing, fix a stale model view, report costs. Triggers: what models are available, which model am I on, switch to Opus / GPT / Grok / Gemini, is the provider down, model looks wrong."
 tier: core
 tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search]
 metadata:
@@ -26,13 +26,46 @@ single tool loads in the same turn.
     essentials — id, name, context window, capability/billing flags, cost
     tier, default effort — with a legend in the reply; `format: "full"` returns
     complete per-model metadata (capability grades, accepted thinking levels,
-    taglines, input modes), best combined with `provider` or `search`. Narrow
+    taglines, input modes), best combined with `provider` or `search`. Each
+    curated chat model also carries three grades, 0 to 10 on ONE scale across
+    every provider: power (capability at its default effort), cost (its list
+    price, each point about double; 0 is free, and a subscription row costs
+    this instance nothing per token) and speed (at its quickest setting). A
+    compact row shows them as `P C S`; `minPower`, `maxCost` and `minSpeed`
+    filter on them. Narrow
     with `provider` (exact id, e.g. `anthropic`, `openai-codex`, `xai`) and/or
     `search` (substring across provider and model ids/names/taglines, e.g.
     `"opus"`, `"grok"`); any filter searches the full catalogue, including
     providers without credentials. `current` shows what THIS session is on,
     with its effort level and where that level came from (`thinkingLevelSource`:
     the session's own choice, the routing chain entry, or a default).
+  - `action: "list", kind: ...`: the models for another job instead of chat,
+    as the admin model pages list them: `image-generation`,
+    `image-description`, `audio-description`, `transcription`,
+    `realtime-transcription`, `speech`, `narration`, `realtime-voice`,
+    `embedding`, `web-search` or `judgement`. Per provider: usable or why not,
+    the catalogue's default, what this instance uses now, and where that is
+    set. Each row has its price, and chat-model rows their grades. Voice rows
+    list their voices with the gender and accent the provider states, and
+    `gender` and `accent` filter on them.
+  - `action: "pick", need: "cheap" | "fast" | "default"`: what a background job
+    asking for that need gets on this instance, the router's own answer. Each
+    model comes with its effort and a line saying why it is there. `cheap` is
+    as low as cost goes while still doing text work and categorisation;
+    `fast` is very quick with OK quality. Fold's summaries and chat titles ask
+    for `cheap`.
+  - `action: "set", setting: ..., model: "provider/model-id"`: changes one of
+    the instance's model defaults, the settings the admin model pages write.
+    The settings are image-generation, image-description, web-search (a
+    provider), embedding, speech, narration, realtime-transcription,
+    realtime-voice, judgement (`agents.defaults.judgementModel`), and cheap or
+    fast (`agents.defaults.modelPicks`, with an optional `effort`). The model is resolved through the catalogue first (a
+    replaced id becomes its successor) and refused where this installation
+    cannot use it. As the main agent it applies at once; an embedding change
+    needs `confirm: true`, since it rebuilds the memory index. Any other
+    agent's set needs a `reason`, raises an approval card for the operator in
+    its chat, and changes nothing until they approve; you are told the answer.
+    Your own voice stays with `voice_setup`, and your own model with `switch`.
   - `action: "switch", model: "provider/model-id"` (or a bare id from the list,
     or `"default"` to clear the override): switches THIS session — the same
     validated path as the operator's model picker, so disallowed ids are
@@ -47,7 +80,7 @@ single tool loads in the same turn.
   - `action: "ignore", model: "provider/model-id"`: makes automatic routing skip that model instance-wide. `action: "unignore"` clears either a manual ignore or an automatic availability quarantine. Both leave the model available for explicit manual selection. Catalogue rows expose this as `route:ignored` / `route:quarantined` in compact format and `automaticRouting` in full format.
   - `action: "effort_defaults"` reads the instance-wide effort defaults; `action: "set_effort_default"` writes one, global or per model.
 
-Every active agent has this tool, and `list`, `levels`, `effort_defaults` and `switch` are open to all of them. `ignore`, `unignore` and `set_effort_default` change the whole instance, so they are the main agent's alone — any other agent is refused by name and told to ask the operator or main.
+Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults` and `switch` are open to all of them. `ignore`, `unignore` and `set_effort_default` change the whole instance, so they are the main agent's alone — any other agent is refused by name and told to ask the operator or main. `set` changes the instance too: the main agent's applies, and any other agent's becomes the operator's approval card.
 - **`whoami`** — current identity in full: live model + provider, context-window
   fullness, and the signed-in subscription account behind it (email, plan, org).
 - **`providers_info`** — every configured provider and the account behind each
@@ -160,13 +193,13 @@ service — see the `image-generation` skill.
   — and say what you changed. It is the operator's picker you are driving.
 - You can only switch your own session. Other sessions belong to their owners.
 - The switch pins your session exactly as an operator pinning it from the dashboard would, and it is strict: any model in this instance's catalogue can be named, and one that is not in it is refused BY NAME rather than substituted. An unavailable model still falls back down the usual chain.
-- **Switching is not the normal course.** Leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, `AGENTS.md` or team page you are following names one for this work. Never switch because the task feels hard or a dearer model might do better; cost is the second reason to hold off, and a dearer model is the operator's call. `models(action=list)` shows each model's cost tier and which are subscription-billed.
+- **Switching is not the normal course.** Leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, `AGENTS.md` or team page you are following names one for this work. Never switch because the task feels hard or a dearer model might do better; cost is the second reason to hold off, and a dearer model is the operator's call. `models(action=list)` shows each model's power, cost and speed and which are subscription-billed.
 - Check `current.contextPct` (or `whoami`) before moving to a model with a
   smaller context window; the tool warns if the live prompt won't fit, and a
   forced compaction on the very next run is rarely what the operator wanted.
-- Every model in the catalogue is a frontier model that can drive agentic work
-  — the differences are fit (speed, reasoning depth, window, vision), not a
-  capability floor.
+- Models differ in power, cost and speed (the grades) and in fit (window,
+  vision); the capability grades say which may drive agentic work. Weigh the
+  grades against the task, not a model's name.
 
 ## Ignoring a model
 

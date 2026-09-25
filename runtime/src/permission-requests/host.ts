@@ -9,13 +9,16 @@
  * path the operator's own controls use: a mode is the agent's entry in the
  * approvals file (the Permissions tab), tools are the stored override and its
  * reconcile (the Tools tab), shares are the sandbox share rows, and admin
- * rights are the sandbox-agent tool's sudoers rule.
+ * rights are the sandbox-agent tool's sudoers rule. A model default is
+ * written as its admin model page writes it, config.get then config.patch
+ * over the loopback (agents/tools/model-defaults.ts).
  */
 
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
 import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
+import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/tools/model-defaults.js";
 import { isKnownGroup } from "../agents/tools/policy/agent-groups.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
@@ -69,6 +72,11 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
       }
     }
   }
+  if (change.kind === "model-default") {
+    // The models tool resolved it a moment ago; asked again, so the card never names a model that cannot be set.
+    const resolved = await resolveModelDefaultChange(change);
+    return resolved.ok ? null : resolved.reason;
+  }
   return null;
 }
 
@@ -114,6 +122,14 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
         case "sandbox-admin":
           await setSandboxAdminRights(record.targetId, change.enabled);
           return;
+        case "model-default":
+          await applyModelDefaultChange(change);
+          return;
+        default: {
+          // Every kind the canon knows has its apply here; a new kind without one fails to compile.
+          const unhandled: never = change;
+          throw new Error(`This kind of request cannot be applied here: ${JSON.stringify(unhandled)}`);
+        }
       }
     },
     appendPassive: async (params) => await deps.appendSystemEntry(params),

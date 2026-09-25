@@ -45,7 +45,7 @@ describe("acp harness identity mapping", () => {
     expect(acpHarnessAvatarUrl("claude")).toBe("/claude-logo.png");
     expect(acpHarnessAvatarUrl("codex")).toBe("/chatgpt-logo.png");
     expect(acpHarnessAvatarUrl("gemini")).toBe("/google-logo.png");
-    expect(acpHarnessAvatarUrl("kimi")).toBe("/kimi-logo.svg");
+    expect(acpHarnessAvatarUrl("kimi")).toBe("/provider-logos/kimi.svg");
     expect(acpHarnessAvatarUrl("opencode")).toBeUndefined();
     expect(acpHarnessAvatarUrl("pi")).toBeUndefined();
   });
@@ -60,7 +60,7 @@ describe("avatar fallback harness mapping", () => {
   it("uses the bundled brand mark for harness ids", () => {
     expect(getAgentAvatarFallback({ id: "claude" })).toBe("/claude-logo.png");
     expect(getAgentAvatarFallback({ id: "codex" })).toBe("/chatgpt-logo.png");
-    expect(getAgentAvatarFallback({ id: "kimi" })).toBe("/kimi-logo.svg");
+    expect(getAgentAvatarFallback({ id: "kimi" })).toBe("/provider-logos/kimi.svg");
   });
 
   it("keeps the generated fallback for harnesses without a bundled asset", () => {

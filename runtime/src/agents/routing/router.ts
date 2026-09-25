@@ -2,7 +2,7 @@ import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../..
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
-import type { ModelRoutingConfig, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
+import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ModelInputType } from "../model-catalog.js";
@@ -21,6 +21,7 @@ import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { emitRouteEvent } from "./events.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
+import { builtInNeed } from "./needs.js";
 import {
   type CompiledPredicate,
   compilePredicate,
@@ -64,8 +65,9 @@ const log = createSubsystemLogger("model-router");
  *   3. per-chat route (routing_sessions row, point query),
  *   4. rules -- ordered, first match wins, predicates AND-chained,
  *   4b. the need tier -- a job that is not the chat itself (Fold's summaries,
- *      a chat title) and asks for `fast` or `cheap` gets the connected
- *      providers' best graded rows for it, each at the effort a pick runs it at,
+ *      a chat title) and asks for `fast` or `cheap` (or whose surface or scope
+ *      the built-in table in needs.ts names) gets the connected providers'
+ *      best graded rows for it, each at the effort a pick runs it at,
  *      led by the operator's `agents.defaults.modelPicks` when set
  *      (agents/model-picks.ts). Below operator rules, above the capability
  *      fallback,
@@ -80,6 +82,10 @@ const log = createSubsystemLogger("model-router");
  *   8. nothing: with no provider connected the route has NO model
  *      (`source: "none"`). No model id is written here to fall back on; a
  *      turn refuses before dispatch, and the UI shows provider setup.
+ *
+ * An activation, a per-chat route, a rule or the default chain may hold a
+ * `{ need }` ref instead of models ("this rule gets the fast model"): it
+ * resolves, for each call, to the need tier's own chain for that need.
  *
  * Resolution is sync (node:sqlite). The rule table compiles once into
  * `CompiledRoutes`, cached by store revision + catalogue signature. Models
@@ -186,6 +192,13 @@ type CompiledChain = {
    * router builds itself (the implicit default).
    */
   thinking?: ReadonlyMap<string, ThinkLevel>;
+  /**
+   * The chain came from a `{ need }` ref: it names no model, and its refs stay
+   * empty here. Each tier resolves it for the call with `liveChain`, because
+   * the need's answer depends on who is connected, which no compile cache key
+   * tracks.
+   */
+  need?: RoutingNeed;
 };
 
 type CompiledRule = {
@@ -194,8 +207,9 @@ type CompiledRule = {
   predicates: CompiledPredicate[];
   chain: CompiledChain;
   /**
-   * The rule used a `{ role }` ref, so its chain is the CATALOGUE graded for
-   * that role rather than ids the operator wrote. Drops are then expected
+   * The rule used a `{ role }` or `{ need }` ref, so its chain is the
+   * CATALOGUE graded for that role or ranked for that need rather than ids the
+   * operator wrote. Drops are then expected
    * filtering and stay unreported, exactly as resolveListRef treats a bare
    * capability route.
    */
@@ -579,6 +593,10 @@ function resolveListRef(params: {
   compiled: CompiledRoutes;
   where: string;
 }): CompiledChain | null {
+  // A need names no model: the chain is resolved for each call (liveChain).
+  if ("need" in params.use) {
+    return { refs: [], raw: [], dropped: [], need: params.use.need };
+  }
   if ("list" in params.use) {
     const chain = params.compiled.lists.get(params.use.list);
     if (!chain) {
@@ -728,6 +746,16 @@ function compileRoutes(cfg: EasyConfig): CompiledRoutes {
       continue;
     }
     const chain = resolveListRef({ use: rule.use, compiled, where: `rule "${rule.id}"` });
+    if (chain?.need) {
+      compiled.rules.push({
+        id: rule.id,
+        role: inferRuleRole(rule, predicates),
+        predicates,
+        chain,
+        catalogueDerived: true,
+      });
+      continue;
+    }
     if (!chain) {
       announceOnce(cacheKey, `rule "${rule.id}" resolves to no usable models; ignoring`, "rules");
       continue;
@@ -1041,13 +1069,27 @@ export function resolveProviderFlagships(cfg: EasyConfig): Record<string, string
 export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
   const compiled = compileRoutes(cfg);
   const keys = new Set<string>();
+  // A `{ need }` ref names no model: what it reaches is what it picks for the
+  // connected providers now, as the implicit default's flagships below are.
+  let connections: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> } | undefined;
+  const reachable = (chain: CompiledChain): string[] => {
+    if (!chain.need) {
+      return chain.raw;
+    }
+    if (!connections) {
+      const connectivity = resolveProviderConnectivity(cfg);
+      connections = { ids: connectivity.ids, set: new Set(connectivity.ids), disabled: connectivity.disabled };
+    }
+    return resolveNeedChain({ cfg, need: chain.need, compiled, connected: connections }).raw;
+  };
   for (const rule of compiled.rules) {
-    for (const key of rule.chain.raw) {
+    for (const key of reachable(rule.chain)) {
       keys.add(key);
     }
   }
-  if (compiled.defaultChain && compiled.defaultChain.refs.length > 0) {
-    for (const key of compiled.defaultChain.raw) {
+  const defaultKeys = compiled.defaultChain ? reachable(compiled.defaultChain) : [];
+  if (defaultKeys.length > 0) {
+    for (const key of defaultKeys) {
       keys.add(key);
     }
   } else {
@@ -1074,7 +1116,7 @@ export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
  */
 function resolveNeedChain(params: {
   cfg: EasyConfig;
-  need: "fast" | "cheap";
+  need: RoutingNeed;
   compiled: CompiledRoutes;
   connected: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
 }): CompiledChain {
@@ -1301,6 +1343,10 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
     }
     return connections;
   };
+  // A `{ need }` ref's chain, resolved for this call (it already keeps to the
+  // connected providers); any other chain as it was compiled.
+  const liveChain = (chain: CompiledChain | null): CompiledChain | null =>
+    chain?.need ? resolveNeedChain({ cfg, need: chain.need, compiled, connected: connected() }) : chain;
 
   const activation = getRouteActivation(ctx.sessionId);
   if (activation) {
@@ -1312,11 +1358,13 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
     if (!isLiveVoiceActivation || liveVoiceRouteHasPriority(ctx)) {
       // Activations are short-lived and never rewritten in the store, so a
       // superseded model in one is replaced in memory only.
-      const chain = resolveListRef({
-        use: supersedeListRef(activation.use) ?? activation.use,
-        compiled,
-        where: "activation",
-      });
+      const chain = liveChain(
+        resolveListRef({
+          use: supersedeListRef(activation.use) ?? activation.use,
+          compiled,
+          where: "activation",
+        }),
+      );
       if (chain && chain.refs.length > 0) {
         return toResolved({
           chain,
@@ -1342,7 +1390,7 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
       ? (persistSupersededSessionRoute(ctx.sessionId, storedSessionRoute) ?? storedSessionRoute)
       : storedSessionRoute;
   if (sessionRoute) {
-    const chain = resolveListRef({ use: sessionRoute, compiled, where: "session" });
+    const chain = liveChain(resolveListRef({ use: sessionRoute, compiled, where: "session" }));
     if (chain && chain.refs.length > 0) {
       return toResolved({
         chain: withBypassed(chain),
@@ -1361,12 +1409,14 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
       if (voiceSpecific && !liveVoiceRouteHasPriority(ctx)) {
         continue;
       }
-      const chain = restrictToConnectedProviders({
-        chain: rule.chain,
-        connected: connected().set,
-        disabled: connected().disabled,
-        report: !rule.catalogueDerived,
-      });
+      const chain =
+        liveChain(rule.chain.need ? rule.chain : null) ??
+        restrictToConnectedProviders({
+          chain: rule.chain,
+          connected: connected().set,
+          disabled: connected().disabled,
+          report: !rule.catalogueDerived,
+        });
       if (chain.refs.length > 0) {
         return toResolved({
           chain: withBypassed(chain),
@@ -1385,9 +1435,12 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
   // operator rule gets the connected providers' best graded rows for it,
   // each carrying its effort. Computed per call like the implicit chain (it
   // depends on who is connected, which neither compile cache key tracks);
-  // the ranking itself is memoised in the catalogue module.
-  if (ctx.need === "fast" || ctx.need === "cheap") {
-    const chain = resolveNeedChain({ cfg, need: ctx.need, compiled, connected: connected() });
+  // the ranking itself is memoised in the catalogue module. A job whose
+  // caller cannot say its need (Fold, a chat title, a file summary) is read
+  // from the built-in table by its surface or scope (needs.ts).
+  const need = ctx.need ?? builtInNeed(ctx);
+  if (need === "fast" || need === "cheap") {
+    const chain = resolveNeedChain({ cfg, need, compiled, connected: connected() });
     if (chain.refs.length > 0) {
       return toResolved({ chain: withBypassed(chain), source: "need", sessionId: ctx.sessionId });
     }
@@ -1425,14 +1478,16 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
     }
   }
 
-  const defaultChain = compiled.defaultChain
-    ? restrictToConnectedProviders({
-        chain: compiled.defaultChain,
-        connected: connected().set,
-        disabled: connected().disabled,
-        report: true,
-      })
-    : null;
+  const defaultChain = compiled.defaultChain?.need
+    ? liveChain(compiled.defaultChain)
+    : compiled.defaultChain
+      ? restrictToConnectedProviders({
+          chain: compiled.defaultChain,
+          connected: connected().set,
+          disabled: connected().disabled,
+          report: true,
+        })
+      : null;
   if (defaultChain && defaultChain.refs.length > 0) {
     return toResolved({
       chain: withBypassed(defaultChain),

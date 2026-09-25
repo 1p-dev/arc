@@ -28,8 +28,11 @@ role lacks this surface — tell the operator, do not self-grant.
   vs API key).
 - **`models`** (action `list`) — compact rows carry billing per model: the
   `sub` flag = plan quota, otherwise per-token dollars (`cloud-ollama` is a
-  *paid* plan, not free), and `cost:low|avg|high` (relative cost within that
-  provider). `current` = what you are on.
+  *paid* plan, not free), and the `P C S` grades, where C is the list price on
+  one scale across every provider (each point about double; 0 is free). A
+  `sub` row costs nothing per token whatever its C; it spends plan quota.
+  `current` = what you are on. Action `pick` with `need: "cheap"` shows the
+  model the background jobs run on.
 - **`sessions_list`** — the core tool. Every session with `model`, `totalTokens`,
   `contextTokens`, `updatedAt`, and **`kind`** (`main | group | cron | hook |
   node | other`). Sort by `totalTokens`, narrow with `activeMinutes`, filter by
@@ -40,7 +43,7 @@ role lacks this surface — tell the operator, do not self-grant.
 ## How to read it
 
 1. **Plan + model.** `whoami` + `models` — what plan, what default model,
-   plan-quota or real dollars, and is that model `tokenUsage: high`.
+   plan-quota or real dollars, and how high that model's cost grade is.
 2. **Where the tokens sit.** `sessions_list` sorted by `totalTokens`. The
    **`kind`** column is the fastest tell: top burners on `cron`/`hook`/`node` =
    **automated** spend (something firing on its own); on `main`/`group` =
@@ -53,16 +56,19 @@ role lacks this surface — tell the operator, do not self-grant.
 
 ## The three usual culprits
 
-- **Fold / memory on an expensive model.** Fold's indexing and memory calls
-  arrive as `surface=fold` on the `passthrough` agent; with no routing rule for
-  it they fall through to the default (flagship) model — costly background traffic
-  nobody sees. Confirm with `routing` action `simulate`
-  `{ surface: "fold", agentId: "passthrough" }` (if you have routing). The most
-  common silent burner.
+- **Background work on an expensive model.** Fold's summaries, chat titles
+  and the other summaries ask for the `cheap` need, so with no rule for them
+  they run on the cheapest suitable connected model. A routing rule that
+  matches them (`surface=fold`, `scope=auto-title`) or the operator's
+  `agents.defaults.modelPicks.cheap` can move them onto a dearer one: costly
+  background traffic nobody sees. Confirm with `models` action `pick`
+  `{ need: "cheap" }`, and with `routing` action `simulate`
+  `{ surface: "fold", agentId: "passthrough", need: "cheap" }` (if you have
+  routing).
 - **Something firing too often.** A schedule, flow, or webhook on a timer or
   trigger spends with nobody watching — find it via step 3.
 - **Too expensive a model for the plan.** A basic plan, but the default chain
-  leads with a `tokenUsage: high` flagship (from step 1).
+  leads with a flagship with a high cost grade (from step 1).
 
 ## Report — this is the deliverable
 
@@ -74,8 +80,11 @@ resolves to the default chain"*.
 The lever — only name one that can be pulled without touching code:
 
 - Routing work to a cheaper model (Fold traffic, or background jobs) is a runtime
-  change via the `routing` tool — see `config-routing`. Relay any billing warning
-  it returns and get the operator's explicit OK first; it changes what they pay.
+  change via the `routing` tool (see `config-routing`) or, for every
+  background job at once, the cheap pick (`models` action `set`,
+  `setting: "cheap"`; any agent but main raises an approval card). Relay any
+  billing warning it returns and get the operator's explicit OK first; it
+  changes what they pay.
 - An over-firing job: slow it down or disable it with the `cron` tool (see
   `ui-cron`), or pause a trigger (`flowdown-tools`).
 - If the lever is outside your tools, say plainly what needs to change and who can

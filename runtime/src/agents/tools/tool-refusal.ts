@@ -210,6 +210,18 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // of this file; it is marked at birth by `toolRefusalResult` as well, and is
   // here so a copy of the same envelope arriving unmarked reads alike.
   "main_agent_only",
+  // `models` list, pick and set: a filter that does not fit the kind
+  // (`invalid_filter`), a pick with no need (`need_required`), and a set from
+  // an agent that is not main without the reason the approval card shows
+  // (`reason_required`) are bad input, each answered with the remedy.
+  // `set_refused` is a model default that cannot be made or asked for (a
+  // provider this installation cannot use for the job, a model it does not
+  // offer, a chat that may not ask the operator), with the reason in the same
+  // result. A lookup that fails underneath throws and is `models_failed`.
+  "invalid_filter",
+  "need_required",
+  "reason_required",
+  "set_refused",
   // `contacts_manage`: the operator's own card cannot be deleted or taken out
   // of the main list; the sentence says to edit its name, description or
   // picture instead.

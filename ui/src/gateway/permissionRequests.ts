@@ -4,8 +4,9 @@ import type { GatewayClient } from "./client";
  * Permission requests: an agent asks the operator for more access, for itself
  * or for another agent (a sandboxed agent's owner asks on its behalf), and the
  * operator answers on a card (planning/exec-approvals/agent-permission-modes.md,
- * section 9). Approving applies the whole change at once; saying no changes
- * nothing. Both gateway methods are admin-scoped: no agent tool reaches them.
+ * section 9). An agent can also ask to change one of the instance's model
+ * defaults (`model-default`, raised by the models tool). Approving applies the
+ * whole change at once; saying no changes nothing. Both gateway methods are admin-scoped: no agent tool reaches them.
  */
 
 export type PermissionRequestDecision = "approve" | "deny";
@@ -13,7 +14,35 @@ export type PermissionRequestDecision = "approve" | "deny";
 export type PermissionRequestChange =
   | { kind: "mode"; mode: string }
   | { kind: "tools"; group?: string; allow: string[]; deny: string[] }
-  | { kind: "workspaces"; share: string[]; unshare: string[] };
+  | { kind: "workspaces"; share: string[]; unshare: string[] }
+  | { kind: "sandbox-admin"; enabled: boolean }
+  | {
+      /** One of the instance's model defaults (runtime canon/permission-requests.ts); it has no target agent. */
+      kind: "model-default";
+      setting: string;
+      provider: string;
+      model: string;
+      label: string;
+      effort?: string;
+    };
+
+/**
+ * The instance defaults a `model-default` request changes, named as the admin
+ * model pages name them (the runtime's MODEL_DEFAULT_SETTINGS, in the canon).
+ */
+export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
+  "image-generation": "Image generation",
+  "image-description": "Image understanding",
+  "web-search": "Web search",
+  embedding: "Memory search",
+  speech: "Speech",
+  narration: "Narration",
+  "realtime-transcription": "Live-call transcription",
+  "realtime-voice": "Fast voice calls",
+  judgement: "Judgement",
+  cheap: "Cheap model for background jobs",
+  fast: "Fast model for background jobs",
+};
 
 export type PermissionRequestSummary = {
   id: string;
