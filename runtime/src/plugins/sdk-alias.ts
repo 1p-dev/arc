@@ -331,7 +331,62 @@ export function resolvePluginRuntimeModulePath(params: LoaderModuleResolveParams
   return null;
 }
 
-export function buildPluginLoaderJitiOptions(aliasMap: Record<string, string>) {
+/**
+ * The compiled SDK modules a plugin's jiti loader is handed as already loaded,
+ * keyed by the alias specifiers (#832).
+ *
+ * A TypeScript plugin entry gets a jiti loader with tryNative off, and every
+ * module jiti loads for it inherits that: the SDK aliases lead into a built
+ * install's dist, so jiti transpiled those compiled modules and every chunk
+ * they import and evaluated them again, a second module graph with its own
+ * copy of all module-level state. jiti consults `virtualModules` by the
+ * specifier as written, before aliasing, so answering here gives the plugin
+ * Node's own instance, the one the gateway's graph imported.
+ *
+ * Only compiled targets are answered (a built install); a source target (a
+ * runtime run from src) keeps jiti's transform. A target Node refuses to load
+ * (a top-level await) is left to jiti, as before. Each module loads on the
+ * plugin's first import of it.
+ */
+function buildNativeSdkModules(
+  aliasMap: Record<string, string>,
+  requireNative: (target: string) => unknown,
+): Record<string, unknown> | undefined {
+  const targets = new Map(Object.entries(aliasMap).filter(([, target]) => shouldPreferNativeJiti(target)));
+  if (targets.size === 0) {
+    return undefined;
+  }
+  const loaded = new Map<string, { ok: true; value: unknown } | { ok: false }>();
+  const load = (specifier: string | symbol) => {
+    const target = typeof specifier === "string" ? targets.get(specifier) : undefined;
+    if (target === undefined || typeof specifier !== "string") {
+      return undefined;
+    }
+    let entry = loaded.get(specifier);
+    if (!entry) {
+      try {
+        entry = { ok: true, value: requireNative(target) };
+      } catch {
+        entry = { ok: false };
+      }
+      loaded.set(specifier, entry);
+    }
+    return entry;
+  };
+  return new Proxy({} as Record<string, unknown>, {
+    has: (_modules, specifier) => load(specifier)?.ok === true,
+    get: (_modules, specifier) => {
+      const entry = load(specifier);
+      return entry?.ok ? entry.value : undefined;
+    },
+  });
+}
+
+export function buildPluginLoaderJitiOptions(
+  aliasMap: Record<string, string>,
+  requireNative?: (target: string) => unknown,
+) {
+  const virtualModules = requireNative ? buildNativeSdkModules(aliasMap, requireNative) : undefined;
   return {
     interopDefault: true,
     // Prefer Node's native sync ESM loader for built dist/*.js modules so
@@ -349,6 +404,7 @@ export function buildPluginLoaderJitiOptions(aliasMap: Record<string, string>) {
           alias: aliasMap,
         }
       : {}),
+    ...(virtualModules ? { virtualModules } : {}),
   };
 }
 

@@ -858,7 +858,9 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       return cached;
     }
     const loader = createJiti(import.meta.url, {
-      ...buildPluginLoaderJitiOptions(aliasMap),
+      // The compiled SDK modules go in as Node's own instances, so a plugin
+      // loaded from TypeScript shares the gateway's graph (#832).
+      ...buildPluginLoaderJitiOptions(aliasMap, nativeRequire),
       // Source .ts runtime shims import sibling ".js" specifiers that only exist
       // after build. Disable native loading for source entries so Jiti rewrites
       // those imports against the source graph, while keeping native dist/*.js
