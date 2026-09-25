@@ -332,7 +332,7 @@ describe("one builder per kind", () => {
     });
   });
 
-  it("Fold hit: summary clipped at 400; relative id when the root is unknown", () => {
+  it("Fold hit: summary clipped at 400; a Fold-only id when the root has no copy here", () => {
     const c = one(
       hit({
         provider: "fold:unknown-root",
@@ -341,7 +341,7 @@ describe("one builder per kind", () => {
         rank: { title: "A", description: "y".repeat(1000) },
       }),
     );
-    expect(c.id).toBe("notes/a.md:1-9");
+    expect(c.id).toBe("fold:unknown-root notes/a.md:1-9");
     expect(c.fileKey).toBeUndefined();
     expect(c.text).toContain("… This summary is truncated at 400 characters. The original is 1000.");
   });
@@ -357,6 +357,46 @@ describe("one builder per kind", () => {
     expect(c.kind).toBe("note");
     expect(c.id).toBe("[98a44f0] runtime-v4: split the gateway");
     expect(c.label).toBe("");
+  });
+
+  it("Fold hit whose source has no copy on this host is named for the read action, with Fold's summary as its label", () => {
+    const summary =
+      "The operator decided to host the model catalogue remotely as signed JSON, refreshed every thirty minutes, with the gateway migration following.";
+    const c = one(
+      hit({
+        provider: "fold:agency-agent",
+        path: "planning/models/remote.md:1-112",
+        filePath: "planning/models/remote.md",
+        score: 0.8,
+        rank: { title: "Remote catalogue", description: summary },
+      }),
+    );
+    expect(c).toMatchObject({
+      kind: "file",
+      id: "fold:agency-agent planning/models/remote.md:1-112",
+      foldOnly: true,
+      retrievalScore: 0.8,
+    });
+    expect(c.fileKey).toBeUndefined();
+    expect(c.label.startsWith("The operator decided to host the model catalogue remotely")).toBe(true);
+    expect(c.label.length).toBeGreaterThan(100);
+    expect(c.label.length).toBeLessThanOrEqual(160);
+  });
+
+  it("drops a Memory Space's scaffold files at the space root, and keeps a file of that name deeper down", () => {
+    const fold = (filePath: string) =>
+      hit({
+        provider: "fold:easy-docs",
+        path: `${filePath}:1-5`,
+        filePath,
+        rank: { title: filePath, description: "Scaffold." },
+      });
+    const built = buildCandidates(
+      ["SUMMARY.md", "READ.md", "WRITE.md", "NOTES.md", "RECALL.md", "notes/SUMMARY.md"].map(fold),
+      ROOTS,
+    );
+    expect(built.candidates.map((c) => c.id)).toEqual(["/data/workspaces/docs/notes/SUMMARY.md:1-5"]);
+    expect(built.unjudgeable.map((u) => u.id)).toHaveLength(5);
   });
 
   it("Fold hit from a Memory Space is a memory note", () => {
@@ -571,6 +611,7 @@ describe("chats", () => {
         sources: ["fts5"],
         budgetSource: "fts5",
         names: ["Telegram setup"],
+        contentKey: "can we setup telegram\npaste the bot token for telegram.",
       },
     ]);
   });
@@ -628,6 +669,72 @@ describe("chats", () => {
     // A real title stays.
     expect(one(message("a-3", "user", "can we setup <mark>telegram</mark>", "2026-07-26T10:00:00.000Z")).label).toBe(
       '"Telegram setup" (26 Jul 2026): "can we setup telegram"',
+    );
+  });
+
+  it("drops a chat whose only matches are the platform's own system entries", () => {
+    const system = (entryId: string, role: string, body: string) =>
+      fts(
+        "session_message",
+        { session_key: CHAT, entry_id: entryId, message_role: role, _formatted: { body } },
+        `chat:x@${entryId}`,
+        body,
+        { sessionKey: CHAT, sessionTitle: "Shakedown", role, entryId },
+      );
+    const built = buildCandidates(
+      [
+        system("s-1", "system", "Work stopped: <mark>disk</mark> space critically low"),
+        system("s-2", "user", "[system] Work stopped: <mark>disk</mark> space critically low"),
+      ],
+      ROOTS,
+    );
+    expect(built.candidates).toEqual([]);
+    expect(built.unjudgeable).toEqual([
+      { kind: "chat", id: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10", source: "fts5" },
+    ]);
+  });
+
+  it("merges chats whose matched text is the same, keeping the first the index returned", () => {
+    const briefing = "<mark>Local</mark> One is a cooperative food delivery network.";
+    const rows = ["agent:eira:subagent:a2a-1", "agent:yuna:subagent:a2a-2", "agent:suki:subagent:a2a-3"].map(
+      (key, index) =>
+        fts(
+          "session_message",
+          { session_key: key, entry_id: `b-${index}`, message_role: "user", _formatted: { body: briefing } },
+          `chat:${index}`,
+          "Example Org is a cooperative food delivery network.",
+          { sessionKey: key, sessionTitle: key, role: "user", entryId: `b-${index}` },
+        ),
+    );
+    const merged = mergeDuplicateCandidates(buildCandidates(rows, ROOTS).candidates);
+    expect(merged.map((c) => c.id)).toEqual(["chat:eira/subagent/a2a-1@b-0"]);
+  });
+
+  it("leaves the title out of a subagent, cron or a2a chat's label, whatever the title says", () => {
+    const labelFor = (key: string, title: string) =>
+      one(
+        fts(
+          "session_message",
+          {
+            session_key: key,
+            entry_id: "e-1",
+            message_role: "user",
+            _formatted: { body: "the <mark>Local</mark> pilot" },
+          },
+          "chat:x@e-1",
+          "the Local pilot",
+          { sessionKey: key, sessionTitle: title, role: "user", entryId: "e-1", entryTs: 1725000000 },
+        ),
+      ).label;
+    expect(labelFor("agent:suki:subagent:9f2", "You are running as a subagent (depth 1/3)")).toBe(
+      '30 Aug 2024: "the Local pilot"',
+    );
+    expect(labelFor("agent:main:cron:daily-digest:run:7", "Reply with exactly this")).toBe(
+      '30 Aug 2024: "the Local pilot"',
+    );
+    expect(labelFor("agent:main:a2a:4c1d", "Hello from the other instance")).toBe('30 Aug 2024: "the Local pilot"');
+    expect(labelFor("agent:main:aa:6f1c2b9e", "Example Org pilot")).toBe(
+      '"Example Org pilot" (30 Aug 2024): "the Local pilot"',
     );
   });
 

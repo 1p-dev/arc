@@ -139,6 +139,18 @@ export function extractCronJobIdFromSessionKey(sessionKey: string | undefined | 
   return jobId ? jobId : undefined;
 }
 
+/**
+ * Is this the key of a chat another instance opened (`agent:<id>:a2a:<digest>`)?
+ * THE SHAPE, NOT THE STORE: only the A2A admission mints such keys, so an
+ * ordinary chat pays a string split and nothing else. Owned here, in the pure
+ * key module, so readers that only need the shape do not load the A2A stores;
+ * `a2a/conversation/hosted-turn.ts` answers through it.
+ */
+export function isA2aSessionKeyShape(sessionKey: string | undefined | null): boolean {
+  const parts = (sessionKey ?? "").split(":");
+  return parts[0] === "agent" && parts[2] === "a2a" && Boolean(parts[3]);
+}
+
 export function isSubagentSessionKey(sessionKey: string | undefined | null): boolean {
   const raw = (sessionKey ?? "").trim();
   if (!raw) {

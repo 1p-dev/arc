@@ -17,6 +17,8 @@
 import path from "node:path";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { toChatReference } from "../sessions/chat-reference.js";
+import { isA2aSessionKeyShape, isCronSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
+import { SYSTEM_EVENT_TEXT_PREFIX } from "../sessions/system-entry.js";
 import { FORGE_TEMPLATES_MIN_SCORE, firstSentence, type UnifiedResult } from "./context-search-shared.js";
 
 // ---------------------------------------------------------------------------
@@ -67,6 +69,14 @@ export type Candidate = {
   /** What the thing is called, for the name rule of the budget
    *  (`prioritiseNameMatches`): a title, a file and its folder, an id. */
   names?: string[];
+  /** A Fold file with no copy on this host: it opens with the read action. */
+  foldOnly?: boolean;
+  /** The source's own relevance score (Fold's), for the memory bucket. */
+  retrievalScore?: number;
+  /** Chats: the matched text, to merge one message copied to several chats. */
+  contentKey?: string;
+  /** Set by `prioritiseNameMatches` when the name carries every search word. */
+  nameMatch?: boolean;
 };
 
 /** A hit that never became a candidate, for the drop log. */
@@ -79,6 +89,11 @@ export type CandidateRoots = {
   workspaceRoots: ReadonlyMap<string, string>;
   /** Fold slugs that are Memory Spaces: their hits are memory notes. */
   memorySpaceSlugs?: ReadonlySet<string>;
+  /** A path Fold answered with, as a local path, or undefined when this host
+   *  has no copy (`fromFoldPath`). Used for an absolute Fold file path. */
+  localiseFoldPath?: (foldPath: string) => string | undefined;
+  /** Fold slug -> `<owner>/<repo>@<branch>` for a GitHub or GitLab source. */
+  foldRepos?: ReadonlyMap<string, string>;
 };
 
 // ---------------------------------------------------------------------------
@@ -143,9 +158,8 @@ function clip(text: string, limit: number, what: string): string {
  * row of a live result (mai, 2026-09-24). The ranker's text still goes through
  * truncateForModel, because the ranker judges what it reads.
  */
-export function candidateLabel(text: string): string {
+export function candidateLabel(text: string, limit: number = CANDIDATE_TEXT_LIMITS.label): string {
   const line = text.replace(/\s+/g, " ").trim();
-  const limit = CANDIDATE_TEXT_LIMITS.label;
   if (line.length <= limit) {
     return line;
   }
@@ -303,6 +317,7 @@ function candidate(result: UnifiedResult, fields: Omit<Candidate, "source" | "so
   const source = sourceOf(result);
   return {
     names: namesFor(result, fields.kind, fields.id),
+    ...(result.score != null ? { retrievalScore: result.score } : {}),
     ...fields,
     source,
     sources: sourcesOf(result),
@@ -479,10 +494,21 @@ function buildTemplate(result: UnifiedResult): Built {
   };
 }
 
+/** Files the platform writes at the root of every Memory Space: its own
+ *  scaffolding, never an answer (lane C's organic check, 2026-09-25). */
+const MEMORY_SPACE_SCAFFOLD = new Set(["SUMMARY.md", "READ.md", "WRITE.md", "NOTES.md", "RECALL.md"]);
+
+/** Fold-only rows get a longer label: it is the only text available here. */
+const FOLD_ONLY_LABEL = 160;
+
 /**
- * A Fold hit. Its identifier is the absolute path with its lines when the
- * source's root is known (the same root raw mode prints under "Roots"), so a
- * ranked row reads directly; otherwise the relative path Fold returned.
+ * A Fold hit. When its source's root has a copy on this host (a Memory
+ * Space, or a Fold root that `fromFoldPath` maps back), the identifier is the
+ * local absolute path with its lines. Otherwise the file exists only inside
+ * Fold, such as its own clone of a GitHub project, and the identifier is
+ * `fold:<slug> <path>:<lines>`, which is exactly what the read action takes
+ * (`context_search({ action: "read", source, path, lines })`); its label is
+ * Fold's summary, and a repository source's label names the repository.
  */
 function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
   const source = sourceOf(result);
@@ -498,9 +524,22 @@ function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
           ? "file"
           : "note";
   const filePath = result.filePath ?? "";
-  const fileKey = filePath ? joinRoot(foldSlug ? roots.foldRoots.get(foldSlug) : undefined, filePath) : undefined;
   const lines = filePath && result.path.startsWith(filePath) ? result.path.slice(filePath.length) : "";
-  const id = fileKey ? `${fileKey}${lines}` : result.path;
+  if (filePath && !filePath.includes("/") && MEMORY_SPACE_SCAFFOLD.has(filePath)) {
+    return unjudgeable(result, kind, result.path);
+  }
+  const localRoot = foldSlug ? roots.foldRoots.get(foldSlug) : undefined;
+  const fileKey = !filePath
+    ? undefined
+    : filePath.startsWith("/")
+      ? roots.localiseFoldPath
+        ? roots.localiseFoldPath(filePath)
+        : path.posix.normalize(filePath)
+      : localRoot
+        ? path.posix.join(localRoot, filePath)
+        : undefined;
+  const foldOnly = !!filePath && !fileKey && !!foldSlug;
+  const id = fileKey ? `${fileKey}${lines}` : foldOnly ? `fold:${foldSlug} ${filePath}${lines}` : result.path;
   const title = cleanCandidateText(result.rank?.title);
   const summary = cleanCandidateText(result.rank?.description ?? result.snippet);
   if (!summary && !title) {
@@ -513,15 +552,22 @@ function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
     (sections.length > 0 ? ` Sections: ${sections.join("; ")}` : "");
   const skillName =
     path.posix.basename(filePath) === "SKILL.md" ? path.posix.basename(path.posix.dirname(filePath)) : "";
+  const repo = foldSlug ? roots.foldRepos?.get(foldSlug) : undefined;
+  const label = foldOnly
+    ? candidateLabel(repo ? `${repo} · ${filePath}${lines}: ${summary || title}` : summary || title, FOLD_ONLY_LABEL)
+    : // A note's id is its title; a label repeating it would say it twice.
+      !filePath && title && id.startsWith(title)
+      ? ""
+      : candidateLabel(title || firstSentence(summary));
   return {
     candidate: candidate(result, {
       kind,
       id,
-      // A note's id is its title; a label repeating it would say it twice.
-      label: !filePath && title && id.startsWith(title) ? "" : candidateLabel(title || firstSentence(summary)),
+      label,
       text,
       ...(foldSlug ? { foldSlug } : {}),
       ...(fileKey ? { fileKey } : {}),
+      ...(foldOnly ? { foldOnly } : {}),
       ...(skillName && skillName !== "." ? { skillName } : {}),
     }),
   };
@@ -594,6 +640,22 @@ function buildFtsSkill(result: UnifiedResult): Built {
 }
 
 /**
+ * A platform system entry: indexed with role `system`, or stored as a user row
+ * behind the transcript's system prefix (`SYSTEM_EVENT_TEXT_PREFIX`, owned by
+ * `sessions/system-entry.ts`). A chat that matched only these, such as the
+ * platform's own low-disk notice, holds nothing about the search.
+ */
+function isSystemEntry(row: UnifiedResult): boolean {
+  if (row.session?.role?.toLowerCase() === "system") {
+    return true;
+  }
+  return (row.rank?.matchedText ?? "")
+    .replace(/<\/?mark>/g, "")
+    .trimStart()
+    .startsWith(SYSTEM_EVENT_TEXT_PREFIX);
+}
+
+/**
  * One chat, from every full-text row it matched: its title, the date and up
  * to two matched messages as `role: text`. A message counts only when the
  * index highlighted a match in its own text; a chat with none matched only on
@@ -607,7 +669,9 @@ function buildChat(rows: UnifiedResult[]): Built {
   const messages = rows
     .filter(
       (row) =>
-        (row.type === "session_message" || row.type === "compaction_report") && hasHighlight(row.rank?.matchedText),
+        (row.type === "session_message" || row.type === "compaction_report") &&
+        hasHighlight(row.rank?.matchedText) &&
+        !isSystemEntry(row),
     )
     .map((row) => ({
       role: row.type === "compaction_report" ? "summary" : (row.session?.role ?? "message"),
@@ -622,10 +686,17 @@ function buildChat(rows: UnifiedResult[]): Built {
   }
   const date = messages[0].date || formatCandidateDate(first.rank?.updatedAt ?? first.rank?.createdAt);
   const head = `"${title}"${date ? ` (${date})` : ""}`;
-  // A chat titled with its own session key ("agent:eira:subagent:...") says
-  // nothing in a label: the date and the matched text do.
-  const rawKeyTitle = title === sessionKey || /^agent:\S+$/.test(title);
-  const labelHead = rawKeyTitle ? date : head;
+  // A subagent, cron or a2a chat's title is its prompt or preamble, and some
+  // chats are titled with their own key: decided by the kind of session the
+  // key names, never by what the title says. The date and the matched text
+  // label those.
+  const titleSaysNothing =
+    isSubagentSessionKey(sessionKey) ||
+    isCronSessionKey(sessionKey) ||
+    isA2aSessionKeyShape(sessionKey) ||
+    title === sessionKey ||
+    /^agent:\S+$/.test(title);
+  const labelHead = titleSaysNothing ? date : head;
   const sources = [...new Set(rows.flatMap(sourcesOf))];
   return {
     candidate: {
@@ -639,6 +710,7 @@ function buildChat(rows: UnifiedResult[]): Built {
       sources,
       budgetSource: sourceOf(first),
       names: namesOf(title),
+      contentKey: messages.map((message) => message.text.toLowerCase()).join("\n"),
     },
   };
 }
@@ -888,6 +960,13 @@ export function mergeDuplicateCandidates(candidates: readonly Candidate[]): Cand
     merged,
     (candidate) => (candidate.kind === "agent" ? candidate.agentId : undefined),
     agentPriority,
+  );
+  // One message copied to several chats (an a2a briefing sent to three
+  // agents) is one candidate: the first the index returned, its best match.
+  merged = mergeGroups(
+    merged,
+    (candidate) => (candidate.kind === "chat" ? candidate.contentKey : undefined),
+    () => 0,
   );
   return merged;
 }
