@@ -66,6 +66,10 @@ function createHarness() {
     deliveryId: "model-delivery",
     status: "queued" as const,
   }));
+  const deliverWithOwnerTurnAuthorization = vi.fn(async () => ({
+    deliveryId: "owner-turn-delivery",
+    status: "queued" as const,
+  }));
   return {
     ensureTarget,
     cancel,
@@ -73,6 +77,7 @@ function createHarness() {
     deliver,
     deliverWithRunAuthority,
     deliverWithModelOverrideAuthorization,
+    deliverWithOwnerTurnAuthorization,
     runtime: createGatewayBoundSessionInputRuntime({
       ensureTarget,
       cancel,
@@ -80,6 +85,7 @@ function createHarness() {
       deliver,
       deliverWithRunAuthority,
       deliverWithModelOverrideAuthorization,
+      deliverWithOwnerTurnAuthorization,
     }),
   };
 }
@@ -451,6 +457,48 @@ describe("the owner's block at the durable queue", () => {
       status: "queued",
     });
     expect(harness.deliver).toHaveBeenCalledWith(params);
+  });
+
+  it("stamps the message of a person on an owner-bearing connection, for the turn it starts", async () => {
+    const harness = createHarness();
+    const params = ownerDelivery();
+
+    await expect(
+      withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
+        deliverA2aHostedOwnerSessionInput(params),
+      ),
+    ).resolves.toEqual({ deliveryId: "owner-turn-delivery", status: "queued" });
+    expect(harness.deliverWithOwnerTurnAuthorization).toHaveBeenCalledWith(params, undefined);
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+
+  it("carries the owner's model override on the same stamp", async () => {
+    const harness = createHarness();
+    const params = ownerDelivery({
+      input: {
+        kind: "user",
+        text: "privately: use the bigger model",
+        inputProvenance: A2A_HOSTED_OWNER_PROVENANCE,
+        sessionOverrides: { model: "openai/gpt-5.2" },
+      } as DeliverSessionInputParams["input"],
+    });
+
+    await withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
+      deliverA2aHostedOwnerSessionInput(params),
+    );
+    expect(harness.deliverWithOwnerTurnAuthorization).toHaveBeenCalledWith(params, true);
+  });
+
+  it.each([
+    ["a write-scoped operator", requestScope([WRITE_SCOPE])],
+    ["an admin-looking node", requestScope([ADMIN_SCOPE], "node")],
+  ])("stamps nothing for %s: the message is queued as before", async (_label, scope) => {
+    const harness = createHarness();
+    const params = ownerDelivery();
+
+    await withPluginRuntimeGatewayRequestScope(scope, () => deliverA2aHostedOwnerSessionInput(params));
+    expect(harness.deliver).toHaveBeenCalledWith(params);
+    expect(harness.deliverWithOwnerTurnAuthorization).not.toHaveBeenCalled();
   });
 
   it("stays shut where the chat's agent is jailed, because its answer to the owner would cross", async () => {

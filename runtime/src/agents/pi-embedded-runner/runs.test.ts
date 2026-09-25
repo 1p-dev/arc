@@ -10,6 +10,7 @@ import {
   isEmbeddedPiRunSteerEligible,
   listActiveEmbeddedRuns,
   onActiveEmbeddedRunStarted,
+  queueEmbeddedPiMessage,
   setActiveEmbeddedRun,
   steerCustomEmbeddedPiMessage,
   updateActiveEmbeddedRunSnapshot,
@@ -24,6 +25,7 @@ function createRunHandle(
     isStreaming?: boolean;
     abort?: () => void;
     origin?: RunHandle["origin"];
+    closedToSteering?: true;
   } = {},
 ): RunHandle {
   const abort = overrides.abort ?? (() => {});
@@ -34,6 +36,7 @@ function createRunHandle(
     isCompacting: () => overrides.isCompacting ?? false,
     abort,
     origin: overrides.origin,
+    ...(overrides.closedToSteering ? { closedToSteering: overrides.closedToSteering } : {}),
   };
 }
 
@@ -225,6 +228,33 @@ describe("pi-embedded runner run registry", () => {
       ),
     ).toBeNull();
     expect(onRejected).toHaveBeenCalledWith("origin_mismatch");
+  });
+
+  it("lets no message join the owner's own turn in a chat another instance opened", () => {
+    // That run holds the owner's tools for its one turn (`owner-turn`), so a
+    // guest's words must never reach it mid-turn. Refused as an authority
+    // refusal, so the steer is not armed for it and becomes a turn of its own.
+    setActiveEmbeddedRun("session-owner-turn", createRunHandle({ closedToSteering: true }), "agent:general:a2a:0123");
+    const onRejected = vi.fn();
+    expect(
+      steerCustomEmbeddedPiMessage(
+        "session-owner-turn",
+        { customType: "test", content: "a guest's message" },
+        { sessionKey: "agent:general:a2a:0123", onRejected },
+      ),
+    ).toBeNull();
+    expect(onRejected).toHaveBeenCalledWith("origin_mismatch");
+    expect(queueEmbeddedPiMessage("session-owner-turn", "a guest's message")).toBe(false);
+
+    // THE CONTROL: the same chat's ordinary run takes it.
+    setActiveEmbeddedRun("session-guest-turn", createRunHandle(), "agent:general:a2a:0123");
+    expect(
+      steerCustomEmbeddedPiMessage(
+        "session-guest-turn",
+        { customType: "test", content: "a guest's message" },
+        { sessionKey: "agent:general:a2a:0123" },
+      ),
+    ).not.toBeNull();
   });
 
   it("allows an authorized browser RPC to steer the exact canonical session", () => {

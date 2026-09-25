@@ -83,6 +83,18 @@ import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
  * another one can say, and the arm checks the harness's channel so no A2A
  * turn can reach it.
  *
+ * AND ONE TURN AT A TIME, IN A CHAT ANOTHER INSTANCE OPENED: the owner's own
+ * message there (`owner-turn`). The owner writes privately in a shared chat
+ * through `deliverA2aHostedOwnerSessionInput`; when the person wrote it on an
+ * owner-bearing connection, the gateway stamps THAT QUEUED MESSAGE with the
+ * proof (`hasTrustedOwnerTurnAuthorization`), and the turn it starts is the
+ * owner's. Never the session: the sticky stamp is not minted, because a guest
+ * writes in the same chat and a platform re-entry there must not inherit it.
+ * The run that turn starts accepts no other message mid-turn
+ * (`pi-embedded-runner/runs.ts`), so a guest's words never reach a model
+ * holding the owner's tools; the owner's message that JOINS a turn already
+ * running joins it without the authority, as any message does.
+ *
  * Fails closed: no stamp and no owner-bearing connection is `none`, and a run
  * that resolved `none` gets the owner-only tools stripped exactly as before.
  */
@@ -91,9 +103,11 @@ import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 
 /**
  * Which arm made this turn an owner turn, for the run's log line. `delegated`
- * is a harness acting for the operator under the owner switch (below).
+ * is a harness acting for the operator under the owner switch (below);
+ * `owner-turn` is the owner's own queued message in a chat another instance
+ * opened, for its one turn.
  */
-export type SessionOwnerAuthoritySource = "connection" | "session-stamp" | "delegated" | "none";
+export type SessionOwnerAuthoritySource = "connection" | "session-stamp" | "delegated" | "owner-turn" | "none";
 
 export type SessionOwnerAuthority = {
   isOwner: boolean;
@@ -160,6 +174,13 @@ export function resolveSessionOwnerAuthority(params: {
    * this pure function; only a harness turn is ever given it.
    */
   mcpOwnerDelegationLive?: boolean;
+  /**
+   * The durable queue dispatched the owner's own message in a chat another
+   * instance opened, and its row carries the gateway's proof that the person
+   * wrote it on an owner-bearing connection. A fact the `agent` method reads
+   * off the dispatch; never a caller's declaration.
+   */
+  ownerTurnAuthorized?: boolean;
 }): SessionOwnerAuthority {
   if (senderIsRemotePeer(params.senderProvenanceKind)) {
     // THE ONE ARM BEFORE THE REFUSAL: a coding harness the operator connected
@@ -175,6 +196,11 @@ export function resolveSessionOwnerAuthority(params: {
       return { isOwner: true, source: "delegated" };
     }
     return { isOwner: false, source: "none" };
+  }
+  // Before the connection arm, so this turn can never be the one that mints
+  // the session's stamp, whatever connection carried it.
+  if (params.ownerTurnAuthorized === true) {
+    return { isOwner: true, source: "owner-turn" };
   }
   if (connectionCarriesOwnerAuthority(params.connection)) {
     return { isOwner: true, source: "connection" };

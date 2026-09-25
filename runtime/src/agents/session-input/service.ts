@@ -8,6 +8,7 @@ import type { SessionInputQueueStore } from "./store.js";
 import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
+  hasTrustedOwnerTurnAuthorization,
   isSessionInputLockRetryKey,
   requestsSessionModelOverride,
   sessionInputLockRetryKey,
@@ -410,7 +411,8 @@ function validateStoredPayload(payload: unknown): payload is StoredSessionInputP
     (payload.steerMode !== "interrupt" ||
       (isInterruptEligibleInput(payload.input) && payload.consumeOnClaim === undefined)) &&
     (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload)) &&
-    (payload.modelOverrideAuthorized === undefined || hasTrustedModelOverrideAuthorization(payload))
+    (payload.modelOverrideAuthorized === undefined || hasTrustedModelOverrideAuthorization(payload)) &&
+    (payload.ownerTurnAuthorized === undefined || hasTrustedOwnerTurnAuthorization(payload))
   );
 }
 
@@ -511,9 +513,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     authorization: {
       runAuthority?: SessionInputRunAuthority;
       modelOverrideAuthorized?: true;
+      ownerTurnAuthorized?: true;
     } = {},
   ): DeliverSessionInputResult => {
-    const { runAuthority, modelOverrideAuthorized } = authorization;
+    const { runAuthority, modelOverrideAuthorized, ownerTurnAuthorized } = authorization;
     if (runAuthority && params.input.kind !== "system") {
       throw new Error("session input run authority is only available for system inputs");
     }
@@ -530,10 +533,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           }
         : params,
     );
+    // Not forced to `defer` as the two stamps above are: the owner's message
+    // keeps its door's `interrupt` and may join a running turn, and joins it
+    // WITHOUT the authority, which applies only to a turn this row starts.
     const result = deps.store.enqueue(normalized, {
       now: now(),
       ...(runAuthority ? { runAuthority } : {}),
       ...(modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
+      ...(ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
     });
     if (result.status === "queued" || result.status === "duplicate") {
       if (normalized.steerMode === "interrupt") {
@@ -1209,6 +1216,18 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     /** Runtime-only authorization seam. Public runtime callers cannot stamp rows. */
     deliverWithModelOverrideAuthorization(params: DeliverSessionInputParams): DeliverSessionInputResult {
       return deliver(params, { modelOverrideAuthorized: true });
+    },
+
+    /**
+     * Runtime-only authorization seam for the owner's own message in a chat
+     * another instance opened (`deliverA2aHostedOwnerSessionInput`, when the
+     * person wrote it on an owner-bearing connection).
+     */
+    deliverWithOwnerTurnAuthorization(
+      params: DeliverSessionInputParams,
+      options: { modelOverrideAuthorized?: true } = {},
+    ): DeliverSessionInputResult {
+      return deliver(params, { ownerTurnAuthorized: true, ...options });
     },
 
     start(): void {

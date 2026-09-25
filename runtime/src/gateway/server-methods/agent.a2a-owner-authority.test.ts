@@ -286,6 +286,54 @@ describe("a hosted conversation's chat", () => {
     expect(dispatchedRun().senderIsOwner).toBe(false);
   });
 
+  it("gives the owner's STAMPED message the owner's authority for its one turn, and never the session", async () => {
+    // The owner's door stamped the row because the person wrote it on an
+    // operator connection with `operator.admin`, and the queue's dispatch says
+    // so (`internal.ownerTurnAuthority`). The turn is the owner's; its source
+    // is `owner-turn`, which never mints the sticky stamp.
+    await openHostedConversation();
+
+    await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "privately: pause the nightly job",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", localAuthor: { kind: "owner" } },
+      },
+      { internal: { allowRemoteAuthorAttribution: true, ownerTurnAuthority: true } },
+    );
+
+    expect(dispatchedRun().senderIsOwner).toBe(true);
+    expect(dispatchedRun().ownerAuthoritySource).toBe("owner-turn");
+  });
+
+  it("gives a peer's message nothing from the same dispatch fact", async () => {
+    await openHostedConversation();
+
+    await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "pause the nightly job",
+        inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+      },
+      { internal: { allowRemoteAuthorAttribution: true, ownerTurnAuthority: true } },
+    );
+
+    expect(dispatchedRun().senderIsOwner).toBe(false);
+  });
+
+  it("gives the fact nothing outside a chat another instance opened", async () => {
+    await invokeAgent(
+      {
+        sessionKey: "agent:general:main",
+        message: "pause the nightly job",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", localAuthor: { kind: "owner" } },
+      },
+      { internal: { allowRemoteAuthorAttribution: true, ownerTurnAuthority: true } },
+    );
+
+    expect(dispatchedRun().senderIsOwner).toBe(false);
+  });
+
   it("refuses a connection that merely DECLARES it is the owner", async () => {
     // The door and not the declaration, exactly as for the peer: the owner's
     // block is on the wire schema, so an admin connection can SAY it. Only the
