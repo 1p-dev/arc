@@ -3,13 +3,14 @@
  * deadlines, pinned model and failure reasons. The judge service and the
  * chat completion are doubled; everything else is real.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const doubles = vi.hoisted(() => ({
   judge: vi.fn(),
   resolveJudgementTarget: vi.fn(),
   completeSimpleText: vi.fn(),
   workspaceGet: vi.fn(),
+  listMemorySystems: vi.fn(),
 }));
 
 vi.mock("../judge/service.js", () => ({
@@ -17,6 +18,10 @@ vi.mock("../judge/service.js", () => ({
   resolveJudgementTarget: doubles.resolveJudgementTarget,
 }));
 vi.mock("../agents/simple-completion.js", () => ({ completeSimpleText: doubles.completeSimpleText }));
+vi.mock("../knowledge/memory-systems.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../knowledge/memory-systems.js")>()),
+  listMemorySystems: doubles.listMemorySystems,
+}));
 vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
   workspaceGet: doubles.workspaceGet,
@@ -59,7 +64,7 @@ describe("the judgement ranker", () => {
       latencyMs: 480,
     });
     const run = await createRankedSearchDeps(ctx).runRanker(
-      { kind: "judgement", provider: "typesafe", model: "jev-1.13.0" },
+      { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" },
       "the brief",
       KEYED,
     );
@@ -85,7 +90,7 @@ describe("the judgement ranker", () => {
   it("turns a judgement error into a reason", async () => {
     doubles.judge.mockRejectedValue(new JudgementError("transient", "the judgment call did not finish in time"));
     const run = await createRankedSearchDeps(ctx).runRanker(
-      { kind: "judgement", provider: "typesafe", model: "jev-1.13.0" },
+      { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" },
       "b",
       KEYED,
     );
@@ -94,7 +99,7 @@ describe("the judgement ranker", () => {
 });
 
 describe("the chat ranker", () => {
-  const choice = { kind: "chat" as const, provider: "anthropic", model: "claude-cheap" };
+  const choice = { kind: "chat" as const, provider: "anthropic", model: "claude-cheap", step: "fast" as const };
 
   it("sends the ranking prompt to the chosen model with a ten-second deadline and reads its JSON", async () => {
     doubles.completeSimpleText.mockImplementation(
@@ -117,7 +122,8 @@ describe("the chat ranker", () => {
       agentId: "main",
       agentDir: "/agents/main",
       modelRef: { provider: "anthropic", model: "claude-cheap" },
-      maxTokens: 2000,
+      // Room for a model that reasons before it answers (#841); no level, no doubling.
+      maxTokens: 4000,
       timeoutMs: 10000,
       throwOnProviderError: true,
     });
@@ -138,6 +144,118 @@ describe("the chat ranker", () => {
     });
   });
 
+  describe("walks the routed chain (#841)", () => {
+    type Params = {
+      modelRef: { provider: string; model: string };
+      maxTokens: number;
+      timeoutMs: number;
+      onUsage?: (u: { input: number; output: number }) => void;
+    };
+    const chain = {
+      kind: "chat" as const,
+      provider: "ollama",
+      model: "minimax-m3",
+      level: "off",
+      step: "fast" as const,
+      next: [
+        { provider: "ollama", model: "deepseek-v4.1-flash", level: "low" },
+        { provider: "ollama", model: "glm-5.3", level: "low" },
+      ],
+    };
+    let now = 0;
+    beforeEach(() => {
+      now = 0;
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("moves past an empty or reasoning-only answer to the next entry, each at the budget its level needs", async () => {
+      doubles.completeSimpleText
+        .mockImplementationOnce(async () => null)
+        .mockImplementationOnce(async (params: Params) => {
+          params.onUsage?.({ input: 1200, output: 8000 });
+          return null;
+        })
+        .mockImplementationOnce(async (params: Params) => {
+          params.onUsage?.({ input: 1200, output: 30 });
+          return '{"c01": 0.8}';
+        });
+      const run = await createRankedSearchDeps(ctx).runRanker(chain, "b", KEYED);
+      expect(run).toMatchObject({
+        ok: true,
+        scores: new Map([["c01", 0.8]]),
+        provider: "ollama",
+        model: "glm-5.3",
+        level: "low",
+        inputTokens: 1200,
+        outputTokens: 30,
+        attempts: [
+          { provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" },
+          {
+            provider: "ollama",
+            model: "deepseek-v4.1-flash",
+            level: "low",
+            reason: "the ranker model returned only reasoning",
+          },
+        ],
+      });
+      const calls = doubles.completeSimpleText.mock.calls.map(([params]: [Params]) => ({
+        model: params.modelRef.model,
+        maxTokens: params.maxTokens,
+      }));
+      // `off` keeps the plain budget; a thinking level doubles it.
+      expect(calls).toEqual([
+        { model: "minimax-m3", maxTokens: 4000 },
+        { model: "deepseek-v4.1-flash", maxTokens: 8000 },
+        { model: "glm-5.3", maxTokens: 8000 },
+      ]);
+    });
+
+    it("tries the next entry only while three seconds of the deadline are left, and names the last one", async () => {
+      doubles.completeSimpleText.mockImplementation(async () => {
+        now += 7500;
+        return null;
+      });
+      expect(await createRankedSearchDeps(ctx).runRanker(chain, "b", KEYED)).toMatchObject({
+        ok: false,
+        reason: "the ranker answered with nothing (ollama/minimax-m3[off])",
+        attempts: [{ model: "minimax-m3", reason: "the ranker answered with nothing" }],
+      });
+      expect(doubles.completeSimpleText).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the next entry what is left of the one deadline", async () => {
+      doubles.completeSimpleText
+        .mockImplementationOnce(async () => {
+          now += 6500;
+          return null;
+        })
+        .mockImplementationOnce(async () => '{"c01": 0.8}');
+      expect(await createRankedSearchDeps(ctx).runRanker(chain, "b", KEYED)).toMatchObject({
+        ok: true,
+        model: "deepseek-v4.1-flash",
+      });
+      expect(doubles.completeSimpleText.mock.calls.map(([params]: [Params]) => params.timeoutMs)).toEqual([
+        10000, 3500,
+      ]);
+    });
+  });
+
+  it("names a model that spent its answer on reasoning and wrote no text (#841)", async () => {
+    doubles.completeSimpleText.mockImplementation(
+      async (params: { onUsage?: (u: { input: number; output: number }) => void }) => {
+        params.onUsage?.({ input: 1200, output: 8000 });
+        return null;
+      },
+    );
+    expect(await createRankedSearchDeps(ctx).runRanker(choice, "b", KEYED)).toMatchObject({
+      ok: false,
+      reason: "the ranker model returned only reasoning",
+    });
+  });
+
   it("names a provider error", async () => {
     doubles.completeSimpleText.mockRejectedValue(new Error("rate limited (429)"));
     expect(await createRankedSearchDeps(ctx).runRanker(choice, "b", KEYED)).toMatchObject({
@@ -152,12 +270,34 @@ describe("the rest of the turn", () => {
     expect(await createRankedSearchDeps(ctx).attachedToolNames()).toBeNull();
   });
 
-  it("resolves workspace roots and skips the ones that do not resolve", async () => {
+  it("resolves each workspace's root and the lines the search indexer writes for it, and skips the ones that do not resolve", async () => {
     doubles.workspaceGet.mockImplementation(async (id: string) =>
-      id === "ws-1" ? { id, localPath: "/srv/workspaces/docs" } : null,
+      id === "ws-1"
+        ? { id, localPath: "/srv/workspaces/docs", name: "Docs", slug: "docs", description: "Shared docs." }
+        : id === "ws-2"
+          ? { id, localPath: "", name: "Scratch", slug: "scratch" }
+          : null,
     );
-    expect(await createRankedSearchDeps(ctx).workspaceRoots(["ws-1", "ws-gone"])).toEqual(
-      new Map([["ws-1", "/srv/workspaces/docs"]]),
+    expect(await createRankedSearchDeps(ctx).workspaces(["ws-1", "ws-2", "ws-gone"])).toEqual(
+      new Map([
+        ["ws-1", { root: "/srv/workspaces/docs", header: ["Docs", "docs", "Shared docs."] }],
+        ["ws-2", { header: ["Scratch", "scratch"] }],
+      ]),
     );
+  });
+
+  it("lists the Memory Spaces' system roots, and none when they cannot be read (#841)", () => {
+    doubles.listMemorySystems.mockReturnValueOnce([
+      { slug: "brain", system_root: "/srv/workspaces/docs/brain" },
+      { slug: "main", system_root: "/srv/agents/main/memory" },
+    ]);
+    expect(createRankedSearchDeps(ctx).memorySpaceRoots()).toEqual([
+      "/srv/workspaces/docs/brain",
+      "/srv/agents/main/memory",
+    ]);
+    doubles.listMemorySystems.mockImplementationOnce(() => {
+      throw new Error("no database");
+    });
+    expect(createRankedSearchDeps(ctx).memorySpaceRoots()).toEqual([]);
   });
 });

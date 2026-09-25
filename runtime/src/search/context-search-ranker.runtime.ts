@@ -1,6 +1,7 @@
 /**
  * The I/O half of ranked context_search: the ranker's model, the two ranker
- * calls, the calling agent's attached tools, workspace roots and the drop log.
+ * calls, the calling agent's attached tools, the workspaces and Memory Spaces
+ * the candidates live in, and the drop log.
  *
  * A `*.runtime.ts` boundary, loaded with a dynamic import only when a ranked
  * search runs, so the judge service, the chat-completion transport and the
@@ -8,6 +9,7 @@
  * context-search.ts (runtime/AGENTS.md, lazy loading).
  */
 
+import { modelKey } from "../agents/model-key.js";
 import { needChainEntries } from "../agents/model-picks.js";
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
@@ -21,19 +23,24 @@ import { curatedJudgementModelIdsForProvider } from "../catalog/curated-models.j
 import { loadConfig, type EasyConfig } from "../config/config.js";
 import type { RoutingPredicate } from "../config/types.model-routing.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
+import { listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { workspaceGet } from "../workspaces/manager.js";
-import type { RankedSearchDeps, RankerRun } from "./context-search-ranked.js";
+import type { IndexedWorkspace, RankedSearchDeps, RankerRun } from "./context-search-ranked.js";
 import {
   buildJudgeRequest,
   buildRankingPrompt,
-  CHAT_RANKER_MAX_TOKENS,
+  CHAT_RANKER_NEXT_ENTRY_MIN_MS,
+  chatRankerMaxTokens,
   chooseRankerModel,
   parseRankingScores,
   RANKER_DEADLINE_MS,
+  rankerEntryName,
   scoresFromJudgement,
   type KeyedCandidate,
+  type RankerAttempt,
   type RankerChoice,
+  type RankerEntry,
 } from "./context-search-rankers.js";
 
 const log = createSubsystemLogger("context-search");
@@ -101,6 +108,13 @@ async function runJudgementRanker(
   }
 }
 
+/**
+ * The chat ranker walks the routed chain: an entry that fails (an empty or
+ * reasoning-only answer, an unreadable one, a provider error) hands over to
+ * the next, but only while at least `CHAT_RANKER_NEXT_ENTRY_MIN_MS` of the one
+ * deadline is left (#841). Each entry gets the token budget its level needs.
+ * Every entry that failed is returned with its reason, for the drop log.
+ */
 async function runChatRanker(
   ctx: RankedSearchRuntimeContext,
   choice: RankerChoice,
@@ -109,49 +123,71 @@ async function runChatRanker(
 ): Promise<RankerRun> {
   const started = Date.now();
   const deadlineMs = RANKER_DEADLINE_MS.chat;
-  let usage: { input: number; output: number } | undefined;
-  try {
-    const text = await withDeadline(
-      completeSimpleText({
-        message: buildRankingPrompt(brief, keyed),
-        cfg: ctx.config ?? loadConfig(),
-        agentId: ctx.agentId,
-        agentDir: ctx.agentDir,
-        modelRef: { provider: choice.provider, model: choice.model },
-        maxTokens: CHAT_RANKER_MAX_TOKENS,
-        timeoutMs: deadlineMs,
-        throwOnProviderError: true,
-        logLabel: "context_search ranker",
-        onUsage: (reported) => {
-          usage = reported;
-        },
-      }),
-      deadlineMs + 500,
-    );
-    const latencyMs = Date.now() - started;
-    const scores = parseRankingScores(text);
-    if (!scores) {
-      return {
-        ok: false,
-        reason: text ? "the ranker's answer could not be read" : "the ranker answered with nothing",
-        latencyMs,
-      };
+  const message = buildRankingPrompt(brief, keyed);
+  const chain: RankerEntry[] = [
+    { provider: choice.provider, model: choice.model, ...(choice.level ? { level: choice.level } : {}) },
+    ...(choice.next ?? []),
+  ];
+  const attempts: RankerAttempt[] = [];
+  for (const [index, entry] of chain.entries()) {
+    const remainingMs = deadlineMs - (Date.now() - started);
+    if (index > 0 && remainingMs < CHAT_RANKER_NEXT_ENTRY_MIN_MS) {
+      break;
     }
-    return {
-      ok: true,
-      scores,
-      model: choice.model,
-      latencyMs,
-      ...(usage ? { inputTokens: usage.input, outputTokens: usage.output } : {}),
-    };
-  } catch (error) {
-    const latencyMs = Date.now() - started;
-    return {
-      ok: false,
-      reason: latencyMs >= deadlineMs ? `the ranker did not answer within ${deadlineMs / 1000} s` : reasonOf(error),
-      latencyMs,
-    };
+    let usage: { input: number; output: number } | undefined;
+    let reason: string;
+    try {
+      const text = await withDeadline(
+        completeSimpleText({
+          message,
+          cfg: ctx.config ?? loadConfig(),
+          agentId: ctx.agentId,
+          agentDir: ctx.agentDir,
+          modelRef: { provider: entry.provider, model: entry.model },
+          maxTokens: chatRankerMaxTokens(entry.level),
+          timeoutMs: remainingMs,
+          throwOnProviderError: true,
+          logLabel: "context_search ranker",
+          onUsage: (reported) => {
+            usage = reported;
+          },
+        }),
+        remainingMs + 500,
+      );
+      const scores = parseRankingScores(text);
+      if (scores) {
+        return {
+          ok: true,
+          scores,
+          provider: entry.provider,
+          model: entry.model,
+          ...(entry.level ? { level: entry.level } : {}),
+          latencyMs: Date.now() - started,
+          ...(usage ? { inputTokens: usage.input, outputTokens: usage.output } : {}),
+          ...(attempts.length > 0 ? { attempts } : {}),
+        };
+      }
+      // No text but tokens spent: the model reasoned and never answered.
+      reason = text
+        ? "the ranker's answer could not be read"
+        : usage && usage.output > 0
+          ? "the ranker model returned only reasoning"
+          : "the ranker answered with nothing";
+    } catch (error) {
+      reason =
+        Date.now() - started >= deadlineMs ? `the ranker did not answer within ${deadlineMs / 1000} s` : reasonOf(error);
+    }
+    attempts.push({ ...entry, reason });
   }
+  const last = attempts[attempts.length - 1];
+  return {
+    ok: false,
+    // Named when the chain had more than one entry, so the reason says which
+    // entry the ranker gave up on.
+    reason: chain.length > 1 && last ? `${last.reason} (${rankerEntryName(last)})` : (last?.reason ?? "the ranker failed"),
+    latencyMs: Date.now() - started,
+    attempts,
+  };
 }
 
 /**
@@ -173,23 +209,39 @@ async function attachedToolNames(ctx: RankedSearchRuntimeContext): Promise<Reado
   }
 }
 
-async function workspaceRoots(workspaceIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
-  const roots = new Map<string, string>();
+async function indexedWorkspaces(workspaceIds: readonly string[]): Promise<ReadonlyMap<string, IndexedWorkspace>> {
+  const workspaces = new Map<string, IndexedWorkspace>();
   await Promise.all(
     workspaceIds.map(async (id) => {
       try {
         const workspace = await workspaceGet(id);
-        if (workspace?.localPath) {
-          // The host path: Fold's roots are mapped back to it (fromFoldPath),
-          // so identifiers and the duplicate merge share one shape.
-          roots.set(id, workspace.localPath);
+        if (workspace) {
+          workspaces.set(id, {
+            // The host path: Fold's roots are mapped back to it (fromFoldPath),
+            // so identifiers and the duplicate merge share one shape.
+            ...(workspace.localPath ? { root: workspace.localPath } : {}),
+            // What the search indexer writes after the file's path
+            // (search-indexer `sources/plugin-db.ts`).
+            header: [workspace.name, workspace.slug, workspace.description].filter(
+              (line): line is string => typeof line === "string" && line.trim() !== "",
+            ),
+          });
         }
       } catch {
         // An unresolvable workspace only means its files are not merged.
       }
     }),
   );
-  return roots;
+  return workspaces;
+}
+
+/** Local system roots of the Memory Spaces here; none when they cannot be read. */
+function memorySpaceRoots(): readonly string[] {
+  try {
+    return listMemorySystems().map((system) => system.system_root);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -219,6 +271,12 @@ export function ruleTargetsScope(when: readonly RoutingPredicate[] | undefined, 
   );
 }
 
+/** `provider/model` as a reference, or null when it has no provider. */
+function splitRef(ref: string): { provider: string; model: string } | null {
+  const slash = ref.indexOf("/");
+  return slash > 0 && slash < ref.length - 1 ? { provider: ref.slice(0, slash), model: ref.slice(slash + 1) } : null;
+}
+
 export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedSearchDeps {
   const cfg = () => ctx.config ?? loadConfig();
   /** The model the calling turn runs on; with no turn behind the call (the
@@ -245,34 +303,51 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
             if (route.source !== "rule" || !route.primary || !route.matchedRuleId) {
               return null;
             }
-            const rule = readRoutingTable().rules?.find((candidate) => candidate.id === route.matchedRuleId);
-            return rule && ruleTargetsScope(rule.when, SEARCH_RANKING_ROUTING_SCOPE) ? route.primary : null;
+            const ruleId = route.matchedRuleId;
+            const rule = readRoutingTable().rules?.find((candidate) => candidate.id === ruleId);
+            if (!rule || !ruleTargetsScope(rule.when, SEARCH_RANKING_ROUTING_SCOPE)) {
+              return null;
+            }
+            // The rule's compiled chain, each entry with the level it carries.
+            const withLevel = (ref: { provider: string; model: string }): RankerEntry => {
+              const level = route.thinking?.[modelKey(ref.provider, ref.model)];
+              return { provider: ref.provider, model: ref.model, ...(level ? { level } : {}) };
+            };
+            const next = route.fallbacks.flatMap((raw) => {
+              const ref = splitRef(raw);
+              return ref ? [withLevel(ref)] : [];
+            });
+            return { ...withLevel(route.primary), ruleId, ...(next.length > 0 ? { next } : {}) };
           } catch {
             return null;
           }
         },
         isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
         judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
-        // The need tier's fast pick for the turn's own provider (operator
+        // The need tier's fast chain for the turn's own provider (operator
         // ruling): `needChainEntries` asked about that one provider, where the
         // operator's modelPicks entry counts only when it names that provider.
+        // Each entry keeps its level; the ones after the first are what the
+        // chat ranker falls through to.
         fastPick: () => {
           const provider = turnModel()?.provider;
           if (!provider) {
             return null;
           }
           try {
-            for (const entry of needChainEntries({ cfg: cfg(), need: "fast", orderedProviders: [provider] })) {
-              const { ref } = splitTrailingThinkingLevel(entry);
-              const slash = ref.indexOf("/");
-              if (slash > 0 && ref.slice(0, slash) === provider) {
-                return { provider, model: ref.slice(slash + 1) };
-              }
-            }
+            const chain = needChainEntries({ cfg: cfg(), need: "fast", orderedProviders: [provider] }).flatMap(
+              (raw): RankerEntry[] => {
+                const { ref, thinking } = splitTrailingThinkingLevel(raw);
+                const parsed = splitRef(ref);
+                return parsed && parsed.provider === provider ? [{ ...parsed, ...(thinking ? { level: thinking } : {}) }] : [];
+              },
+            );
+            const [first, ...next] = chain;
+            return first ? { ...first, ...(next.length > 0 ? { next } : {}) } : null;
           } catch {
             // No pick: the turn's own model below.
+            return null;
           }
-          return null;
         },
         sessionModel: turnModel,
       }),
@@ -281,7 +356,8 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
         ? runJudgementRanker(ctx, choice, brief, keyed)
         : runChatRanker(ctx, choice, brief, keyed),
     attachedToolNames: () => attachedToolNames(ctx),
-    workspaceRoots,
+    workspaces: indexedWorkspaces,
+    memorySpaceRoots,
     log: (entry) => {
       log.info("ranked search", { ...entry, agentId: ctx.agentId });
     },

@@ -13,6 +13,8 @@ import {
   buildRankedSearchLog,
   buildRankingPrompt,
   CHAT_RANKER_FLOOR,
+  CHAT_RANKER_MAX_TOKENS,
+  chatRankerMaxTokens,
   chooseRankerModel,
   formatRankedRow,
   joinRankerScores,
@@ -523,7 +525,7 @@ describe("the drop log", () => {
     const { shown, notShown } = selectShown(ranked, RANKER_THRESHOLDS.judgement);
     const log = buildRankedSearchLog({
       outcome: "ranked",
-      ranker: { kind: "judgement", provider: "typesafe", model: "jev-1.13.0" },
+      ranker: { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" },
       latencyMs: 612.4,
       inputTokens: 7300,
       outputTokens: 40,
@@ -537,6 +539,7 @@ describe("the drop log", () => {
     expect(log).toEqual({
       outcome: "ranked",
       ranker: "judgement",
+      step: "judgement",
       provider: "typesafe",
       model: "jev-1.13.0",
       thresholds: { upper: 0.7, lower: 0.5 },
@@ -561,7 +564,7 @@ describe("the drop log", () => {
     const { shown, notShown } = selectShown(ranked, RANKER_THRESHOLDS.chat);
     const log = buildRankedSearchLog({
       outcome: "ranked",
-      ranker: { kind: "chat", provider: "anthropic", model: "claude-haiku" },
+      ranker: { kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" },
       shown,
       notShown,
       belowFloor,
@@ -622,52 +625,113 @@ describe("which model ranks", () => {
     expect(
       chooseRankerModel({
         ...none,
-        ruleModel: () => ({ provider: "openai", model: "gpt-quick" }),
+        ruleModel: () => ({ provider: "openai", model: "gpt-quick", ruleId: "ranker" }),
         judgementTarget: () => JEV,
       }),
-    ).toEqual({ kind: "chat", provider: "openai", model: "gpt-quick" });
+    ).toEqual({ kind: "chat", provider: "openai", model: "gpt-quick", step: "rule", ruleId: "ranker" });
   });
 
   it("and a judgement model in that rule runs the judgement route with it", () => {
     expect(
       chooseRankerModel({
         ...none,
-        ruleModel: () => ({ provider: "typesafe", model: "jev-1.12.0" }),
+        ruleModel: () => ({ provider: "typesafe", model: "jev-1.12.0", ruleId: "ranker" }),
         isJudgementModel: (provider, model) => provider === "typesafe" && model.startsWith("jev"),
       }),
-    ).toEqual({ kind: "judgement", provider: "typesafe", model: "jev-1.12.0" });
+    ).toEqual({ kind: "judgement", provider: "typesafe", model: "jev-1.12.0", step: "rule", ruleId: "ranker" });
   });
 
   it("is otherwise the connected judgement model", () => {
-    expect(
-      chooseRankerModel({ ...none, judgementTarget: () => JEV, fastPick: () => ({ provider: "a", model: "b" }) }),
-    ).toEqual({
+    expect(chooseRankerModel({ ...none, judgementTarget: () => JEV, fastPick: () => ({ provider: "a", model: "b" }) })).toEqual({
       kind: "judgement",
       ...JEV,
+      step: "judgement",
     });
   });
 
-  it("is otherwise the router's fast pick", () => {
+  it("is otherwise the fast pick", () => {
     expect(
       chooseRankerModel({
         ...none,
         fastPick: () => ({ provider: "anthropic", model: "claude-fast" }),
         sessionModel: () => ({ provider: "anthropic", model: "claude-big" }),
       }),
-    ).toEqual({ kind: "chat", provider: "anthropic", model: "claude-fast" });
+    ).toEqual({ kind: "chat", provider: "anthropic", model: "claude-fast", step: "fast" });
   });
 
   it("is otherwise the model this turn runs on", () => {
-    expect(
-      chooseRankerModel({ ...none, sessionModel: () => ({ provider: "anthropic", model: "claude-big" }) }),
-    ).toEqual({
+    expect(chooseRankerModel({ ...none, sessionModel: () => ({ provider: "anthropic", model: "claude-big" }) })).toEqual({
       kind: "chat",
       provider: "anthropic",
       model: "claude-big",
+      step: "session",
     });
   });
 
   it("is nothing when there is nothing to run on", () => {
     expect(chooseRankerModel(none)).toBeNull();
+  });
+
+  it("carries the rest of the routed chain, with each entry's level, for the chat ranker to fall through (#841)", () => {
+    const next = [
+      { provider: "ollama", model: "deepseek-v4.1-flash", level: "low" },
+      { provider: "ollama", model: "glm-5.3", level: "low" },
+    ];
+    expect(chooseRankerModel({ ...none, fastPick: () => ({ provider: "ollama", model: "minimax-m3", level: "off", next }) })).toEqual({
+      kind: "chat",
+      provider: "ollama",
+      model: "minimax-m3",
+      level: "off",
+      step: "fast",
+      next,
+    });
+    // A judgement model in a rule runs the judgement route alone.
+    expect(
+      chooseRankerModel({
+        ...none,
+        ruleModel: () => ({ provider: "typesafe", model: "jev-1.12.0", ruleId: "ranker", next }),
+        isJudgementModel: () => true,
+      }),
+    ).not.toHaveProperty("next");
+  });
+});
+
+describe("the chat ranker's token budget (#841)", () => {
+  it("doubles for an entry that runs at a thinking level, and only then", () => {
+    expect(chatRankerMaxTokens(undefined)).toBe(CHAT_RANKER_MAX_TOKENS);
+    expect(chatRankerMaxTokens("off")).toBe(CHAT_RANKER_MAX_TOKENS);
+    expect(chatRankerMaxTokens("none")).toBe(CHAT_RANKER_MAX_TOKENS);
+    expect(chatRankerMaxTokens("low")).toBe(CHAT_RANKER_MAX_TOKENS * 2);
+    expect(chatRankerMaxTokens("adaptive")).toBe(CHAT_RANKER_MAX_TOKENS * 2);
+    expect(CHAT_RANKER_MAX_TOKENS * 2).toBeLessThanOrEqual(8000);
+  });
+});
+
+describe("the drop log names the step that chose the ranker", () => {
+  it("with the matched rule's id when a rule chose it", () => {
+    const log = buildRankedSearchLog({
+      outcome: "ranked",
+      ranker: { kind: "chat", provider: "openai", model: "gpt-quick", step: "rule", ruleId: "ranker" },
+    });
+    expect(log).toMatchObject({ ranker: "chat", step: "rule", ruleId: "ranker", provider: "openai", model: "gpt-quick" });
+    expect(
+      buildRankedSearchLog({ outcome: "ranked", ranker: { kind: "judgement", provider: "typesafe", model: "jev", step: "judgement" } }),
+    ).not.toHaveProperty("ruleId");
+  });
+
+  it("with each chain entry that failed, its level and why, and the level of the one that answered (#841)", () => {
+    const log = buildRankedSearchLog({
+      outcome: "ranked",
+      ranker: { kind: "chat", provider: "ollama", model: "deepseek-v4.1-flash", level: "low", step: "fast" },
+      attempts: [{ provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" }],
+    });
+    expect(log).toMatchObject({
+      ranker: "chat",
+      step: "fast",
+      model: "deepseek-v4.1-flash",
+      level: "low",
+      attempts: [{ provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" }],
+    });
+    expect(buildRankedSearchLog({ outcome: "ranked", attempts: [] })).not.toHaveProperty("attempts");
   });
 });
