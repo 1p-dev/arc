@@ -195,6 +195,56 @@ describe("raw Roots block prints what the agent can open (#827)", () => {
   });
 });
 
+describe("raw Roots block lists only the roots of shown Fold paths (#862)", () => {
+  const CHAT = "agent:main:aa:6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10";
+  const foldRoots = new Map<string, FoldRootLocation>([
+    ["mai", { kind: "local", path: "/srv/memory/mai" }],
+    ["docs", { kind: "local", path: "/srv/ws/docs" }],
+    ["abs", { kind: "local", path: "/srv/abs" }],
+  ]);
+
+  it("is left out when every Fold row was trimmed and only full-text and chat rows are shown", () => {
+    // The live case: the Fold strands were all cut by the result cap. A chat
+    // row that also names a Fold source (a merged duplicate) shows no Fold
+    // path, so there is nothing for a root to resolve.
+    const job = fts(
+      "job",
+      { source_id: "job-3", title: "Copper lantern", _formatted: { body: "copper <mark>lantern</mark> orchards" } },
+      "job:job-3",
+    );
+    const chat: UnifiedResult = {
+      provider: "fts5+fold:mai",
+      type: "session_message",
+      path: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10",
+      snippet: "copper lantern orchards hum quietly",
+      filePath: "notes/copper.md",
+      session: { sessionKey: CHAT, role: "user", entryId: "e-1" },
+    };
+    const out = render([job, chat], { foldRoots });
+    expect(out).not.toContain("Roots (Fold file paths above are relative):");
+    expect(out.trimEnd().endsWith("  copper lantern orchards hum quietly")).toBe(true);
+  });
+
+  it("names only the sources whose rows are shown with a path relative to their root", () => {
+    const relative: UnifiedResult = {
+      provider: "fold:docs",
+      path: "guide/a.md:1-5",
+      filePath: "guide/a.md",
+      snippet: "A summary.",
+    };
+    const absolute: UnifiedResult = {
+      provider: "fold:abs",
+      path: "/srv/abs/notes/b.md:1-5",
+      filePath: "/srv/abs/notes/b.md",
+      snippet: "Another summary.",
+    };
+    const out = render([relative, absolute], { foldRoots });
+    expect(out.slice(out.indexOf("Roots"))).toBe(
+      "Roots (Fold file paths above are relative):\n  [fold:docs] /srv/ws/docs",
+    );
+  });
+});
+
 describe("foldRootLocations", () => {
   it("maps a root under the workspace prefix to the host path, a repository to repo@branch, and the rest to Fold alone", () => {
     vi.stubEnv("FOLD_WORKSPACE_PREFIX", "/data/workspaces");
