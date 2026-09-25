@@ -6,10 +6,11 @@
 // the gates read each other's outcomes in order.
 
 import { randomUUID } from "crypto";
+import { readSessionRunRecord } from "../../gateway/active-runs.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, Task } from "../../orchestration/types.js";
 import { isOperatorEngaged, wasSessionInterruptedByOperator } from "../../sessions/operator-engagement.js";
-import { transcriptAgeMs } from "../model/coordination-context.js";
+import { sessionRunEnd, transcriptAgeMs } from "../model/coordination-context.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
 import {
   classifyTerminal,
@@ -190,6 +191,30 @@ async function reapZombieRuns(
     return true;
   }
   return false;
+}
+
+/**
+ * What the gateway's own records say about a coordinator session (#577).
+ *
+ * `running`: a run is in flight on the session in this process and the
+ * session has not recorded an end since it started. `stopped`: a stop or
+ * restart cut the run short, or the session recorded its last run's end after
+ * this job run began (the coordinator session key carries the run id, so that
+ * end is this run's). Null when neither record says anything, and the
+ * transcript's age decides as it did before.
+ */
+export function coordinatorRunState(sessionKey: string, runCreatedAtMs: number): "running" | "stopped" | null {
+  const marker = readSessionRunRecord(sessionKey);
+  const ended = sessionRunEnd(sessionKey);
+  if (marker?.state === "running") {
+    // A marker whose run the session has since recorded as ended is one the
+    // best-effort clear missed; the recorded end is the later fact.
+    return ended && ended.endedAt >= marker.startedAt ? "stopped" : "running";
+  }
+  if (marker?.state === "interrupted") {
+    return "stopped";
+  }
+  return ended && Number.isFinite(runCreatedAtMs) && ended.endedAt >= runCreatedAtMs ? "stopped" : null;
 }
 
 export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: SubagentRun): Promise<void> {
@@ -726,10 +751,28 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
         continue;
       }
 
-      // A transcript written recently means the coordinator is mid-turn.
-      // Planning writes to the transcript on every tool call while the task
-      // board stays empty, so this is the signal that separates "thinking"
-      // from "stopped". A null age is the zombie reaper's case, not ours.
+      // The gateway's own record comes first (#577): it knows within seconds
+      // whether the coordinator's run is in flight, was cut short, or ended,
+      // where the transcript's age can only be waited on. A coordinator inside
+      // a long provider retry writes nothing and is still running; one killed
+      // by a restart may have a fresh transcript, because the interruption
+      // notice lands in it.
+      const recorded = run.coordinatorSessionKey
+        ? coordinatorRunState(run.coordinatorSessionKey, new Date(run.createdAt).getTime())
+        : null;
+      if (recorded === "running") {
+        log.infoDedup(
+          { evt: "taskless-run-coordinator-running", job: job.id, run: run.id, sig: run.id },
+          "the gateway has the coordinator's run in flight; deferring taskless-run recovery",
+        );
+        continue;
+      }
+
+      // With no record, the transcript's age decides, as before. A transcript
+      // written recently means the coordinator is mid-turn. Planning writes to
+      // the transcript on every tool call while the task board stays empty, so
+      // this is the signal that separates "thinking" from "stopped". A null
+      // age is the zombie reaper's case, not ours.
       const tAge = run.coordinatorSessionKey ? transcriptAgeMs(run.coordinatorSessionKey) : null;
 
       // The grace exists because planning looks exactly like a stall from out
@@ -741,7 +784,8 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       // carries the run id, so a transcript on it belongs to THIS run and
       // cannot predate it; a reading that says otherwise is not evidence of a
       // stall and must not be treated as one.
-      const coordinatorSilent = tAge !== null && tAge >= WORKER_LIVENESS_MS && tAge <= ageMs;
+      const coordinatorSilent =
+        recorded === "stopped" || (recorded === null && tAge !== null && tAge >= WORKER_LIVENESS_MS && tAge <= ageMs);
       if (ageMs < TASKLESS_RUN_GRACE_MS && !coordinatorSilent) {
         continue;
       }
@@ -764,7 +808,7 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       }
 
       if (run.coordinatorSessionKey) {
-        if (tAge !== null && tAge < WORKER_LIVENESS_MS) {
+        if (recorded === null && tAge !== null && tAge < WORKER_LIVENESS_MS) {
           log.infoDedup(
             { evt: "taskless-run-coordinator-alive", job: job.id, run: run.id, sig: run.id },
             "coordinator transcript fresh; deferring taskless-run recovery",
