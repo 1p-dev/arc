@@ -7,6 +7,10 @@
 // kimi-k2.5 and the moonshot-v1 series were discontinued on 2026-08-31, and the retired kimi-k2-* preview ids before
 // them; each is a superseded key that moves to kimi-k3, the replacement Moonshot names.
 //
+// Web search runs no model here: Kimi web search calls Moonshot's search API (Web Search Pro or Basic, #812), which
+// returns results with no chat call, so no row carries `web-search`. The $web_search chat builtin it replaced retires
+// on 2026-10-20 (https://platform.kimi.ai/docs/guide/use-web-search, read 2026-09-25).
+//
 // Effort: Moonshot thinking is {type:"enabled"|"disabled"} (see moonshot-stream-wrappers.ts). K2.6 is a plain on/off
 // pair -- it thinks on every turn while enabled, so the pair is off/high, not off/adaptive. K2.7 Code: thinking is
 // always on; sending disabled errors upstream. Open Platform K3 takes reasoning_effort low/high/max (see its effort).
@@ -34,10 +38,6 @@
       "id": "kimi-k3",
       "name": "Kimi K3",
       "recommended": true,
-      // "$web_search works directly with each model's reasoning behavior: kimi-k3 always reasons", and the guide's
-      // examples send kimi-k3 (https://platform.kimi.ai/docs/guide/use-web-search, read 2026-09-24). The same page says
-      // the $web_search builtin retires on 2026-10-20 in favour of standalone REST search APIs.
-      "defaultFor": ["web-search"],
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

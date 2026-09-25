@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 150,
+  "revision": 151,
   "news": "## Quicker small jobs on Ollama, and cost grades\\n\\n- **Small jobs on Ollama run at their pick's thinking setting.** Search ranking, titles and summaries on Ollama used to think at the model's full default, which made them slow and could leave the answer empty. They now run with thinking off or low, as their pick says.\\n- **Ollama Cloud's thinking settings.** DeepSeek V4.1 Flash and V4 Pro gain a low thinking setting, and GLM 5.3 and GLM 5.3 Flash no longer offer thinking off, which Ollama Cloud does not support for them. Quick jobs on Ollama Cloud now go to MiniMax M3 first, and low-cost ones to Gemma 4 31B.\\n- **Cost grades replace the usage labels.** Models no longer carry a Low, Average or High usage label, and the model picker's usage filters are gone. A model's details show its cost grade instead, from 0 to 10: 0 costs nothing per token, and a higher grade costs more.",
   "newsHistory": [
     {
@@ -89,8 +89,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "moonshot",
-      "sha256": "64b5bf9a66b622ef36c7f4b9d858c04ca5b3845f65aa8f7a595bea1fe523a9e3",
-      "url": "moonshot.64b5bf9a66b622ef.json"
+      "sha256": "af3acada21f6b10f50f4dde04f76df075c313c04a97184353be619bd8cf4b0a2",
+      "url": "moonshot.af3acada21f6b10f.json"
     },
     {
       "id": "kimi",
@@ -3314,9 +3314,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "kimi-k3",
       "name": "Kimi K3",
       "recommended": true,
-      "defaultFor": [
-        "web-search"
-      ],
       "api": "openai-completions",
       "reasoning": true,
       "input": [
