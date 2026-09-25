@@ -1695,15 +1695,21 @@ function checkGrades(row: Record<string, unknown>, label: string, errors: string
  * The rules only a provider file AS AUTHORED must meet, beyond the schema that
  * both forms share: its rows never write `grades.cost`, which the published
  * form computes from the price; its `billing` agrees with its `account.plan`
- * (billingAgreesWithAccount); and,
- * with `requireGrades` (the catalogue the
- * runtime ships), every row that dispatches and can chat, current or
- * disabled, carries its power and speed, so a pick by need can rank every
- * model it may take. A specialist that never chats (a web-search model) needs
- * none: no pick takes it. The publish gate,
- * the lock and the build's check run it on the JSONC; a published or cached
- * file is never held to it, and neither is a test fixture, whose rows carry
- * grades only where a test needs them.
+ * (billingAgreesWithAccount); and, with `requireGrades` (the catalogue the
+ * runtime ships):
+ *   - every row that dispatches and can chat, current or disabled, carries its
+ *     power and speed, so a pick by need can rank every model it may take. A
+ *     specialist that never chats (a web-search model) needs none: no pick
+ *     takes it;
+ *   - every graded row names its `family`, so it has the model's own grades
+ *     beside its provider grades;
+ *   - a provider with such a row (a chat provider) says how it bills
+ *     (`billing`, which its chat rows' relative cost reads) and where its
+ *     speeds come from (`speedSource`). A provider with only kind models
+ *     carries neither.
+ * The publish gate, the lock and the build's check run it on the JSONC; a
+ * published or cached file is never held to it, and neither is a test fixture,
+ * whose rows carry grades only where a test needs them.
  */
 export function checkSourceProviderFile(
   provider: string,
@@ -1714,6 +1720,7 @@ export function checkSourceProviderFile(
     return [];
   }
   const errors: string[] = [];
+  let chatProvider = false;
   for (const field of ["models", "disabled"] as const) {
     const rows = raw[field];
     if (!Array.isArray(rows)) {
@@ -1730,13 +1737,34 @@ export function checkSourceProviderFile(
           `${label}.grades.cost is computed from the row's cost when the catalogue is published; leave it out`,
         );
       }
-      const chats = !(isObject(row.capabilities) && row.capabilities.chat === "unsupported");
-      if (options.requireGrades && row.api !== undefined && chats && row.grades === undefined) {
+      const chats = row.api !== undefined && !(isObject(row.capabilities) && row.capabilities.chat === "unsupported");
+      chatProvider ||= chats;
+      if (!options.requireGrades) {
+        return;
+      }
+      if (chats && row.grades === undefined) {
         errors.push(
-          `${label} dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Grades")`,
+          `${label} dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Provider grades")`,
+        );
+      }
+      if (row.grades !== undefined && row.family === undefined) {
+        errors.push(
+          `${label} carries grades but no family: name the model's family from index.jsonc (dev-skills/models-runbook, "Global grades")`,
         );
       }
     });
+  }
+  if (options.requireGrades && chatProvider) {
+    if (raw.billing === undefined) {
+      errors.push(
+        `${provider} serves chat models but has no billing: say how it bills, per token, by plan or both, as its account block does (dev-skills/models-runbook, "Billing")`,
+      );
+    }
+    if (raw.speedSource === undefined) {
+      errors.push(
+        `${provider} serves chat models but has no speedSource: say where its rows' speeds come from (dev-skills/models-runbook, "Speed")`,
+      );
+    }
   }
   errors.push(...billingAgreesWithAccount(provider, raw));
   return errors;

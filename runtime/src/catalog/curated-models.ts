@@ -829,7 +829,7 @@ export const NEED_POWER_FLOOR: Readonly<Record<RankedModelNeed, number>> = { che
  * The least speed a need accepts (the speed grade, at the effort the pick runs
  * the row). Only cheap has one: cheap ranks by price, and without it would
  * take a row that answers in about a minute, which a title or a spoken summary
- * cannot wait for. 1 turns away only speed 0, a 500-token answer over 48 s.
+ * cannot wait for. 1 turns away only speed 0, a 500-token answer over 52 s.
  * fast needs none, because it ranks by speed.
  */
 export const NEED_SPEED_FLOOR: Readonly<Partial<Record<RankedModelNeed, number>>> = { cheap: 1 };

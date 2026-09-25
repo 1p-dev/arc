@@ -1,56 +1,56 @@
-// A per-token provider whose rows name families (lane {L15}, 2026-09-25), so the models tool's two groups of
-// grades, its global filters and its sort have something to read: fixture-l15-coder (coding 9, independent),
-// fixture-l15-agent (agent 9, its coding and agent grades the maker's), and one row with no family. The families
-// are in index.jsonc. Blended prices per 1M: l15-plain 0.77, l15-coder 1.54, l15-agent 6.16, so relative costs 0,
-// 1 and 3.
+// A per-token provider whose rows name families, so the models tool's two groups of grades, its global filters and
+// its sort have something to read: families-coder (coding 9, independent), families-agent (agent 9, its coding and
+// agent grades the maker's), and one row with no family. The families are in index.jsonc. Blended prices per 1M:
+// families-plain 0.77, families-coder 1.54, families-agent 6.16, so relative costs 0, 1 and 3. It also says how it
+// bills and where its speeds come from, as every shipped chat provider must.
 //
 // Every id here is fake, like the rest of the fixture.
 {
-  "provider": "easy-fixture-l15",
+  "provider": "easy-fixture-families",
   "billing": { "perToken": true, "plan": false },
-  "speedSource": { "basis": "measured", "url": "https://speeds.example/fixture-l15", "readAt": "2026-09-25" },
+  "speedSource": { "basis": "measured", "url": "https://speeds.example/fixture-families", "readAt": "2026-09-25" },
   "models": [
     {
-      "id": "l15-coder",
-      "name": "Fixture L15 Coder",
+      "id": "families-coder",
+      "name": "Fixture Coder",
       "recommended": true,
-      "family": "fixture-l15-coder",
+      "family": "fixture-coder",
       "api": "openai-completions",
       "reasoning": false,
       "input": ["text"],
       "contextWindow": 128000,
       "maxTokens": 8000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 0 },
-      "tokenizerFamily": "easy-fixture-l15",
+      "tokenizerFamily": "easy-fixture-families",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "grades": { "power": 6, "speed": 5, "tokensPerSecond": 120 },
     },
     {
-      "id": "l15-agent",
-      "name": "Fixture L15 Agent",
-      "family": "fixture-l15-agent",
+      "id": "families-agent",
+      "name": "Fixture Agent",
+      "family": "fixture-agent",
       "api": "openai-completions",
       "reasoning": false,
       "input": ["text"],
       "contextWindow": 128000,
       "maxTokens": 8000,
       "cost": { "input": 8, "output": 40, "cacheRead": 0.8, "cacheWrite": 0 },
-      "tokenizerFamily": "easy-fixture-l15",
+      "tokenizerFamily": "easy-fixture-families",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "grades": { "power": 8, "speed": 3 },
     },
     {
-      "id": "l15-plain",
-      "name": "Fixture L15 Plain",
+      "id": "families-plain",
+      "name": "Fixture Plain",
       "api": "openai-completions",
       "reasoning": false,
       "input": ["text"],
       "contextWindow": 128000,
       "maxTokens": 8000,
       "cost": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 0 },
-      "tokenizerFamily": "easy-fixture-l15",
+      "tokenizerFamily": "easy-fixture-families",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "grades": { "power": 4, "speed": 7 },

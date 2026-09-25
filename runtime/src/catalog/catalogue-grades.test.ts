@@ -57,6 +57,20 @@ const errorsOf = (raw: unknown) => {
 
 const withRow = (row: Record<string, unknown>) => providerFile({ models: [{ ...row, recommended: true }] });
 
+/** A provider file as the shipped catalogue has it: how it bills, where its speeds come from, and each graded row's family. */
+const SHIPPED = {
+  billing: { perToken: true, plan: false },
+  speedSource: { basis: "borrowed", note: "fixture" },
+};
+const withFamilies = (rows: unknown) =>
+  (rows as Array<Record<string, unknown>>).map((row) =>
+    row.grades ? { family: `fixture-${String(row.id)}`, ...row } : row,
+  );
+const shippedFile = (overrides: Record<string, unknown> = {}) => {
+  const file = providerFile({ ...SHIPPED, ...overrides });
+  return { ...file, models: withFamilies(file.models), disabled: withFamilies(file.disabled) };
+};
+
 describe("the cost grade", () => {
   it("blends the price as Artificial Analysis does: 7 parts cached input, 2 input, 1 output", () => {
     // AA publishes $0.77 for a $1 / $5 model whose cached input is $0.10.
@@ -185,12 +199,12 @@ describe("the authored form", () => {
   });
 
   it("asks grades of every row that dispatches and can chat, current or disabled, when the catalogue ships", () => {
-    const file = providerFile();
+    const file = shippedFile();
     expect(checkSourceProviderFile(PROVIDER, file, { requireGrades: true })).toEqual([
-      `${PROVIDER}.models[1] (ungraded) dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Grades")`,
+      `${PROVIDER}.models[1] (ungraded) dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Provider grades")`,
     ]);
     // A test fixture is not held to it: its rows carry grades only where a test needs them.
-    expect(checkSourceProviderFile(PROVIDER, file)).toEqual([]);
+    expect(checkSourceProviderFile(PROVIDER, providerFile())).toEqual([]);
     const specialist = chatRow("search-only", {
       capabilities: { agentic: "limited", chat: "unsupported", vision: "unsupported" },
     });
@@ -201,15 +215,38 @@ describe("the authored form", () => {
     expect(
       checkSourceProviderFile(
         PROVIDER,
-        providerFile({
+        shippedFile({
           models: [chatRow("graded", { recommended: true, grades: { power: 6, speed: 7 } }), specialist, display],
           disabled: [pausedUngraded],
         }),
         { requireGrades: true },
       ),
     ).toEqual([
-      `${PROVIDER}.disabled[0] (paused-ungraded) dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Grades")`,
+      `${PROVIDER}.disabled[0] (paused-ungraded) dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Provider grades")`,
     ]);
+  });
+
+  it("asks a family of every graded row, and billing and a speed source of every chat provider, when the catalogue ships", () => {
+    // No billing, no speed source, and a disabled row with grades but no family.
+    const unnamed = providerFile({
+      models: withFamilies([chatRow("graded", { recommended: true, grades: { power: 6, speed: 7 } })]),
+      disabled: [chatRow("paused", { grades: { power: 2, speed: 8 } })],
+    });
+    expect(checkSourceProviderFile(PROVIDER, unnamed, { requireGrades: true })).toEqual([
+      `${PROVIDER}.disabled[0] (paused) carries grades but no family: name the model's family from index.jsonc (dev-skills/models-runbook, "Global grades")`,
+      `${PROVIDER} serves chat models but has no billing: say how it bills, per token, by plan or both, as its account block does (dev-skills/models-runbook, "Billing")`,
+      `${PROVIDER} serves chat models but has no speedSource: say where its rows' speeds come from (dev-skills/models-runbook, "Speed")`,
+    ]);
+    expect(checkSourceProviderFile(PROVIDER, shippedFile(), { requireGrades: false })).toEqual([]);
+    expect(checkSourceProviderFile(PROVIDER, unnamed)).toEqual([]);
+    // A provider with only kind models, or only rows that never chat, carries neither.
+    const display = chatRow("display-only") as Record<string, unknown>;
+    delete display.api;
+    delete display.cost;
+    const kindsOnly = providerFile({ models: [], disabled: [] });
+    const displayOnly = providerFile({ models: [{ ...display, recommended: true }], disabled: [] });
+    expect(checkSourceProviderFile(PROVIDER, kindsOnly, { requireGrades: true })).toEqual([]);
+    expect(checkSourceProviderFile(PROVIDER, displayOnly, { requireGrades: true })).toEqual([]);
   });
 
   it("is held to that where a source directory is read, so the build and the lock refuse it too", () => {

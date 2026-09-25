@@ -2,7 +2,7 @@
  * The models tool shows both groups of a chat model's grades (the model
  * itself across every provider, and the model on this provider), filters on
  * the global grades and relative cost, and sorts by any grade. Fixture rows
- * throughout (easy-fixture-l15 names families in the fixture's index), so no
+ * throughout (easy-fixture-families names families in the fixture's index), so no
  * real model is named; the loopback gateway is faked.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,9 +46,9 @@ useFixtureCatalogue();
 
 const { createModelsTool } = await import("./models.js");
 
-const CODER = fixtureModel("l15-coder");
-const AGENT = fixtureModel("l15-agent");
-const PLAIN = fixtureModel("l15-plain");
+const CODER = fixtureModel("families-coder");
+const AGENT = fixtureModel("families-agent");
+const PLAIN = fixtureModel("families-plain");
 const PROVIDER = CODER.provider;
 
 const CATALOG = [CODER, AGENT, PLAIN].map((m) => ({ id: m.id, name: m.row.name, provider: m.provider }));
@@ -95,8 +95,8 @@ describe("models list shows both groups of grades", () => {
     const rows = listedRows(await run({ provider: PROVIDER, format: "full" })) as Record<string, unknown>[];
     const agent = rows.find((row) => row.id === AGENT.id)?.grades as Record<string, Record<string, unknown>>;
     expect(agent.global).toEqual({
-      family: "fixture-l15-agent",
-      name: "Fixture L15 Agent",
+      family: "fixture-agent",
+      name: "Fixture Agent",
       overall: 7,
       coding: 5,
       agent: 9,
