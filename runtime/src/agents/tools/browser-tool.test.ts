@@ -546,6 +546,38 @@ describe("browser tool snapshot maxChars", () => {
     );
   });
 
+  it("leads a snapshot with the note that this call relaunched the browser (#853)", async () => {
+    const notice =
+      'The browser for profile "easy" was restarted before this call because its settings changed (headless).';
+    browserClientMocks.browserSnapshot.mockResolvedValueOnce({
+      ok: true,
+      format: "ai",
+      targetId: "t1",
+      url: "https://example.com",
+      snapshot: "page text",
+      browserRelaunched: notice,
+    });
+
+    const result = await createBrowserTool().execute?.("call-1", {
+      action: "snapshot",
+      target: "host",
+      snapshotFormat: "ai",
+    });
+
+    expect(result?.content[0]).toEqual({ type: "text", text: notice });
+    expect(JSON.stringify(result?.content.slice(1))).toContain("page text");
+  });
+
+  it("carries a start's relaunch note into the status it returns (#853)", async () => {
+    const notice =
+      'The browser for profile "easy" was restarted before this call because its settings changed (noSandbox).';
+    browserClientMocks.browserStart.mockResolvedValueOnce({ ok: true, profile: "easy", browserRelaunched: notice });
+
+    const result = await createBrowserTool().execute?.("call-1", { action: "start", target: "host" });
+
+    expect(result?.details).toEqual(expect.objectContaining({ running: true, browserRelaunched: notice }));
+  });
+
   it("skips the default when maxChars is explicitly zero", async () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {

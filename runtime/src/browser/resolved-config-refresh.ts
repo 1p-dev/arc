@@ -25,18 +25,58 @@ function changedProfileInvariants(current: ResolvedBrowserProfile, next: Resolve
   return changed;
 }
 
-function applyResolvedConfig(current: BrowserServerState, freshResolved: BrowserServerState["resolved"]) {
+function sameArgs(current: readonly string[] | undefined, next: readonly string[] | undefined): boolean {
+  const left = current ?? [];
+  const right = next ?? [];
+  return left.length === right.length && left.every((arg, index) => arg === right[index]);
+}
+
+/**
+ * The browser-wide settings a managed Chromium is launched with. A running
+ * browser keeps the ones it started with, so a change to any of them means a
+ * relaunch; nothing else in the browser config does (#853).
+ */
+function changedLaunchSettings(
+  current: BrowserServerState["resolved"],
+  next: BrowserServerState["resolved"],
+): string[] {
+  const changed: string[] = [];
+  if (current.headless !== next.headless) {
+    changed.push("headless");
+  }
+  if (current.noSandbox !== next.noSandbox) {
+    changed.push("noSandbox");
+  }
+  if ((current.executablePath ?? "") !== (next.executablePath ?? "")) {
+    changed.push("executablePath");
+  }
+  if (!sameArgs(current.extraArgs, next.extraArgs)) {
+    changed.push("extraArgs");
+  }
+  return changed;
+}
+
+function applyResolvedConfig(
+  current: BrowserServerState,
+  freshResolved: BrowserServerState["resolved"],
+  options: { reloadEvaluateGate: boolean } = { reloadEvaluateGate: false },
+) {
+  const launchChanged = changedLaunchSettings(current.resolved, freshResolved);
   current.resolved = {
     ...freshResolved,
     // Keep the runtime evaluate gate stable across request-time profile refreshes.
     // Security-sensitive behavior should only change via full runtime config reload,
     // not as a side effect of resolving profiles/tabs during a request.
-    evaluateEnabled: current.resolved.evaluateEnabled,
+    evaluateEnabled: options.reloadEvaluateGate ? freshResolved.evaluateEnabled : current.resolved.evaluateEnabled,
   };
   for (const [name, runtime] of current.profiles) {
     const nextProfile = resolveProfile(freshResolved, name);
     if (nextProfile) {
       const changed = changedProfileInvariants(runtime.profile, nextProfile);
+      // Only a browser that is running was launched with the old settings.
+      if (runtime.running) {
+        changed.push(...launchChanged);
+      }
       if (changed.length > 0) {
         runtime.reconcile = {
           previousProfile: runtime.profile,
@@ -56,6 +96,19 @@ function applyResolvedConfig(current: BrowserServerState, freshResolved: Browser
       current.profiles.delete(name);
     }
   }
+}
+
+/**
+ * A browser config reload applied in place (#853). Everything the runtime
+ * reads per request takes the new values, the evaluate gate included, and
+ * running browsers keep running. A profile whose own launch settings changed is
+ * marked for reconcile, so its next call relaunches it and says so.
+ */
+export function reloadResolvedBrowserConfig(
+  current: BrowserServerState,
+  freshResolved: BrowserServerState["resolved"],
+): void {
+  applyResolvedConfig(current, freshResolved, { reloadEvaluateGate: true });
 }
 
 export function refreshResolvedBrowserConfigFromDisk(params: {

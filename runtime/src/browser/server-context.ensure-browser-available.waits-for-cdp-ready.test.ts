@@ -238,6 +238,31 @@ describe("browser server-context ensureBrowserAvailable", () => {
     expect(stopEasyChrome).toHaveBeenCalledWith(expect.objectContaining({ pid: 123 }));
   });
 
+  it("relaunches a browser whose settings changed and records why (#853)", async () => {
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile, state } = setupEnsureBrowserAvailableHarness();
+    isChromeCdpReady.mockResolvedValue(true);
+    mockLaunchedChrome(launchEasyChrome, 123);
+    await profile.ensureBrowserAvailable();
+    const runtime = state.profiles.get("openclaw");
+    runtime!.reconcile = {
+      previousProfile: runtime!.profile,
+      reason: "profile invariants changed: headless",
+    };
+    mockLaunchedChrome(launchEasyChrome, 456);
+
+    await profile.ensureBrowserAvailable();
+
+    expect(stopEasyChrome).toHaveBeenCalledWith(expect.objectContaining({ pid: 123 }));
+    expect(launchEasyChrome).toHaveBeenCalledTimes(2);
+    expect(runtime?.running?.pid).toBe(456);
+    expect(runtime?.lastReplacedRunning).toEqual({
+      atMs: expect.any(Number),
+      pid: 123,
+      reason: "profile invariants changed: headless",
+      cause: "settings-changed",
+    });
+  });
+
   it("retains browser ownership and reconciliation state when cleanup fails", async () => {
     const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile, state } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);

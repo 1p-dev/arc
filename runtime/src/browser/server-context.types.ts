@@ -35,9 +35,16 @@ export type ProfileRuntimeState = {
   /**
    * The last time ensureBrowserAvailable stopped a running browser and launched
    * another in its place, and why (#625). Read by ensureTabAvailable so a
-   * targetId that died with the old browser is refused with the cause.
+   * targetId that died with the old browser is refused with the cause. A
+   * `settings-changed` replacement is one a config change asked for (#853): the
+   * call that performs it says so in its result.
    */
-  lastReplacedRunning?: { atMs: number; pid: number; reason: string } | null;
+  lastReplacedRunning?: {
+    atMs: number;
+    pid: number;
+    reason: string;
+    cause?: "unresponsive" | "settings-changed";
+  } | null;
 };
 
 /**

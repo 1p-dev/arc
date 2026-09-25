@@ -1408,23 +1408,35 @@ export function createBrowserTool(opts?: {
             );
           }
           return jsonResult(await browserToolDeps.browserStatus(baseUrl, { profile }));
-        case "start":
+        case "start": {
+          // The start's own answer says whether it relaunched the browser for a
+          // settings change (#853); the status read after it cannot know.
+          const withStartNotice = (started: unknown, status: unknown) => {
+            const notice = (started as { browserRelaunched?: unknown } | null | undefined)?.browserRelaunched;
+            return typeof notice === "string" && status && typeof status === "object"
+              ? { ...(status as Record<string, unknown>), browserRelaunched: notice }
+              : status;
+          };
           if (proxyRequest) {
-            await proxyRequest({
+            const started = await proxyRequest({
               method: "POST",
               path: "/start",
               profile,
             });
             return jsonResult(
-              await proxyRequest({
-                method: "GET",
-                path: "/",
-                profile,
-              }),
+              withStartNotice(
+                started,
+                await proxyRequest({
+                  method: "GET",
+                  path: "/",
+                  profile,
+                }),
+              ),
             );
           }
-          await browserToolDeps.browserStart(baseUrl, { profile });
-          return jsonResult(await browserToolDeps.browserStatus(baseUrl, { profile }));
+          const started = await browserToolDeps.browserStart(baseUrl, { profile });
+          return jsonResult(withStartNotice(started, await browserToolDeps.browserStatus(baseUrl, { profile })));
+        }
         case "stop":
           if (proxyRequest) {
             await proxyRequest({

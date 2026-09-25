@@ -8,7 +8,8 @@ import {
   type BrowserWatchdogPolicy,
   type BrowserWatchdogRecovery,
 } from "../action-watchdog.js";
-import { DEFAULT_BROWSER_WATCHDOG_POLICY } from "../config.js";
+import { DEFAULT_BROWSER_WATCHDOG_POLICY, resolveProfile } from "../config.js";
+import { describeSettingsRelaunch } from "../errors.js";
 import type { BrowserRouteContext } from "../server-context.js";
 import { registerBrowserAgentRoutes } from "./agent.js";
 import { registerBrowserBasicRoutes } from "./basic.js";
@@ -200,11 +201,65 @@ function withActionWatchdog(app: BrowserRouteRegistrar, ctx: BrowserRouteContext
   };
 }
 
+/**
+ * The relaunch a request performed because a config change asked for it
+ * (#853), as the sentence its result carries, or null.
+ */
+function settingsRelaunchDuring(req: BrowserRequest, ctx: BrowserRouteContext, sinceMs: number): string | null {
+  try {
+    const current = ctx.state();
+    const requested = requestedProfileName(req) ?? current.resolved.defaultProfile;
+    const name = resolveProfile(current.resolved, requested)?.name ?? requested;
+    const replaced = current.profiles.get(name)?.lastReplacedRunning;
+    if (replaced?.cause !== "settings-changed" || replaced.atMs < sinceMs) {
+      return null;
+    }
+    return describeSettingsRelaunch({ profileName: name, reason: replaced.reason });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every route's JSON result says so when the request relaunched the profile's
+ * browser for a settings change, whatever the route, so the agent learns why
+ * its tabs are gone from the call that closed them.
+ */
+function withRelaunchNotice(app: BrowserRouteRegistrar, ctx: BrowserRouteContext): BrowserRouteRegistrar {
+  const wrap =
+    (register: (path: string, handler: BrowserRouteHandler) => void) =>
+    (path: string, handler: BrowserRouteHandler) => {
+      register(path, async (req, res) => {
+        const startedAtMs = Date.now();
+        const noticed: BrowserResponse = {
+          status(code) {
+            res.status(code);
+            return noticed;
+          },
+          json(body) {
+            const notice = settingsRelaunchDuring(req, ctx, startedAtMs);
+            res.json(
+              notice && body && typeof body === "object" && !Array.isArray(body)
+                ? { ...(body as Record<string, unknown>), browserRelaunched: notice }
+                : body,
+            );
+          },
+        };
+        await handler(req, noticed);
+      });
+    };
+  return {
+    get: wrap(app.get.bind(app)),
+    post: wrap(app.post.bind(app)),
+    delete: wrap(app.delete.bind(app)),
+  };
+}
+
 export function registerBrowserRoutes(app: BrowserRouteRegistrar, ctx: BrowserRouteContext) {
-  const watched = withActionWatchdog(app, ctx);
+  const watched = withActionWatchdog(withRelaunchNotice(app, ctx), ctx);
   registerBrowserBasicRoutes(watched, ctx);
   registerBrowserTabRoutes(watched, ctx);
   registerBrowserAgentRoutes(watched, ctx);
 }
 
-export const __testing = { isWatchedPath, describeAction, withActionWatchdog };
+export const __testing = { isWatchedPath, describeAction, withActionWatchdog, withRelaunchNotice };
