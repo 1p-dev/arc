@@ -90,8 +90,8 @@ Expected result: after a restart, the Fold tools stop answering `fold_not_config
 | `SEARCH_INDEXER_GATEWAY_URL` | `http://gateway:18789` | the runtime, defaulting to `http://127.0.0.1:18789` |
 | `SEARCH_INDEXER_GATEWAY_API_KEY_FILE` | the mounted credential file | see below |
 | `SEARCH_INDEXER_GATEWAY_HEALTH_URL` | `http://gateway:18789/health` | optional, and it changes the start sequence |
-| `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH` | the runtime's config file | required; agents and skills are read from it |
-| `SEARCH_INDEXER_OPENCLAW_STATE_DIR` | the runtime's state directory | required; sessions and agent state |
+| `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH` | `/openclaw/openclaw.json` | required; agents and skills are read from it. Read at exactly this path, with no fallback. In a container deploy it is the link the runtime's setup keeps in the config home onto the real file in the state dir (`easy.json` on a fresh install), so it resolves only where the state dir is mounted at the runtime's own path |
+| `SEARCH_INDEXER_OPENCLAW_STATE_DIR` | `/data/state` | required; sessions and agent state. The runtime's own path, which the config link above points into |
 | `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME` | the runtime's config home | required; skills live under `<config home>/skills`, NOT under the state dir |
 | `SEARCH_INDEXER_PLUGIN_DB_PATH` | `orchestration.db` | required; jobs, tasks and workspace scopes |
 | `SEARCH_INDEXER_WORKSPACE_BASE_PATH` | the workspace root | required; crawled for file documents |
