@@ -5,7 +5,29 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { classifyAgentCommand, parseAcpxStatusAgentCommand } from "./agent-source.js";
+import {
+  classifyAgentCommand,
+  describeAdapterFetchFailure,
+  parseAcpxStatusAgentCommand,
+  parseNpmFetchFailure,
+} from "./agent-source.js";
+import { CODEX_ACP_VERSION } from "./mcp-agent-command.js";
+
+// What acpx reported when npx could not fetch an adapter, captured from acpx
+// 0.12.1 and npm 10 on 2026-09-25 (an unreachable registry, and a version the
+// registry lacks), with the log path and stack trimmed.
+const ACPX_ECONNREFUSED =
+  "ACP agent exited before initialize completed (exit=1, signal=null): npm error code ECONNREFUSED npm error syscall " +
+  "connect npm error errno ECONNREFUSED npm error FetchError: request to http://127.0.0.1:9/@agentclientprotocol%2fcodex-acp " +
+  "failed, reason: connect ECONNREFUSED 127.0.0.1:9 npm error at ClientRequest.<anonymous> " +
+  "(/usr/lib/node_modules/npm/node_modules/minipass-fetch/lib/index.js:130:14) npm error at ClientRequest.emit " +
+  "(node:events:519:28) { npm error code: 'ECONNREFUSED', npm error errno: 'ECONNREFUSED' npm error } npm error " +
+  "npm error If you are behind a proxy, please make sure that the npm error 'proxy' config is set properly.";
+const ACPX_ETARGET =
+  "ACP agent exited before initialize completed (exit=1, signal=null): npm error code ETARGET npm error notarget No " +
+  "matching version found for @agentclientprotocol/codex-acp@99.0.0. npm error notarget In most cases you or one of " +
+  "your dependencies are requesting npm error notarget a package version that doesn't exist. npm notice npm notice " +
+  "New major version of npm available!";
 
 describe("classifyAgentCommand", () => {
   it.each([
@@ -40,6 +62,52 @@ describe("parseAcpxStatusAgentCommand", () => {
   it("is undefined without an agent line, or with an empty one", () => {
     expect(parseAcpxStatusAgentCommand('{"status":"no-session"}\n')).toBeUndefined();
     expect(parseAcpxStatusAgentCommand("agent: -\n")).toBeUndefined();
+  });
+});
+
+describe("parseNpmFetchFailure", () => {
+  it("reads a network failure's reason", () => {
+    expect(parseNpmFetchFailure(ACPX_ECONNREFUSED)).toEqual({
+      code: "ECONNREFUSED",
+      reason: "connect ECONNREFUSED 127.0.0.1:9",
+    });
+  });
+
+  it("reads a missing version's detail", () => {
+    expect(parseNpmFetchFailure(ACPX_ETARGET)).toEqual({
+      code: "ETARGET",
+      reason: "No matching version found for @agentclientprotocol/codex-acp@99.0.0.",
+    });
+  });
+
+  it("reads a 404's detail, and npm's older ERR! spelling", () => {
+    expect(
+      parseNpmFetchFailure(
+        "npm ERR! code E404 npm ERR! 404 Not Found - GET https://registry.npmjs.org/@easy-fixture%2fl17 - Not found npm ERR! 404",
+      ),
+    ).toEqual({ code: "E404", reason: "Not Found - GET https://registry.npmjs.org/@easy-fixture%2fl17 - Not found" });
+  });
+
+  it("falls back to the code, and is undefined without one", () => {
+    expect(parseNpmFetchFailure("npm error code EAI_AGAIN")).toEqual({ code: "EAI_AGAIN", reason: "npm EAI_AGAIN" });
+    expect(parseNpmFetchFailure("Authentication required (code -32000)")).toBeUndefined();
+  });
+});
+
+describe("describeAdapterFetchFailure", () => {
+  const pinned = `npx -y @agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`;
+
+  it("names the adapter and the version Easy tried to fetch, and the reason", () => {
+    expect(describeAdapterFetchFailure({ harness: "codex", command: pinned, text: ACPX_ECONNREFUSED })).toBe(
+      `Easy couldn't fetch its codex adapter (@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}): connect ECONNREFUSED 127.0.0.1:9`,
+    );
+  });
+
+  it("never blames a CLI on PATH, and ignores other failures", () => {
+    expect(describeAdapterFetchFailure({ harness: "gemini", command: "gemini --acp", text: ACPX_ECONNREFUSED })).toBe(
+      undefined,
+    );
+    expect(describeAdapterFetchFailure({ harness: "codex", command: pinned, text: "spawn ENOENT" })).toBeUndefined();
   });
 });
 
@@ -87,5 +155,13 @@ describe("the shipped acpx's resolved agent commands", () => {
     const command = statusAgentLine([agent, "status"]);
     expect(command).toBeDefined();
     expect(classifyAgentCommand(command ?? "")).toEqual(expected);
+  });
+
+  it("runs Easy's pinned codex adapter as given, at its exact version", () => {
+    const pinned = `npx -y @agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`;
+    const command = statusAgentLine(["--agent", pinned, "status"]);
+    expect(command).toBe(pinned);
+    expect(command).toMatch(/@agentclientprotocol\/codex-acp@\d+\.\d+\.\d+$/);
+    expect(classifyAgentCommand(command ?? "")).toEqual({ kind: "bundled", package: "@agentclientprotocol/codex-acp" });
   });
 });

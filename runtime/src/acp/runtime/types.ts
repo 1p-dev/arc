@@ -143,6 +143,21 @@ export interface AcpRuntime {
   /** How the backend launches `agent`, or undefined when it cannot say. */
   describeAgent?(input: { agent: string; cwd?: string }): Promise<AcpAgentSource | undefined>;
 
+  /**
+   * The command the backend hands its CLI for `agent` (an adapter version Easy
+   * pins, or an operator's override), for a caller that drives the CLI itself
+   * and must run what a session runs; undefined when the CLI resolves the
+   * agent by name.
+   */
+  agentCommand?(input: { agent: string; cwd?: string }): Promise<string | undefined>;
+
+  /**
+   * A plain account of an agent that failed to start because the backend
+   * could not fetch its adapter, from the failure's `message`; undefined when
+   * the message is not that.
+   */
+  explainAgentStartFailure?(input: { agent: string; cwd?: string; message: string }): Promise<string | undefined>;
+
   doctor?(): Promise<AcpRuntimeDoctorReport>;
 
   cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void>;
