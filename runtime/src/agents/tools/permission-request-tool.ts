@@ -15,7 +15,7 @@
 
 import { Type } from "@sinclair/typebox";
 import { PERMISSION_MODES } from "../../canon/exec-permission-modes.js";
-import { PERMISSION_REQUEST_KINDS, PERMISSION_REQUEST_PENDING_TEXT } from "../../canon/permission-requests.js";
+import { PERMISSION_REQUEST_PENDING_TEXT, PERMISSION_TOOL_REQUEST_KINDS } from "../../canon/permission-requests.js";
 import { raisePermissionRequest } from "../../permission-requests/registry.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
@@ -82,7 +82,7 @@ const PermissionRequestToolSchema = Type.Object({
   agentId: Type.Optional(
     Type.String({ description: "The agent the access is for. Leave it out to ask for yourself." }),
   ),
-  kind: stringEnum(PERMISSION_REQUEST_KINDS, {
+  kind: stringEnum(PERMISSION_TOOL_REQUEST_KINDS, {
     description:
       "mode: a permission mode. tools: tools to allow or deny. workspaces: named workspaces a sandboxed agent may read. sandbox-admin: a sandboxed agent's admin rights over other sandboxes.",
   }),
@@ -124,6 +124,13 @@ export function createPermissionRequestTool(options: {
         return text("Refused: give a reason, one sentence the operator reads on the card.", { status: "refused" });
       }
       const { agentId, reason: _reason, ...change } = params;
+      // A model default is asked for through the models tool, which resolves the model first.
+      if (change.kind === "model-default") {
+        return text(
+          "Refused: this tool asks for a permission mode, tools, workspaces or sandbox admin rights. To change one of the instance's model defaults, use models(action=set).",
+          { status: "refused" },
+        );
+      }
       const asked = await askForAccess({
         requesterId,
         targetId: typeof agentId === "string" ? agentId : undefined,

@@ -28,6 +28,18 @@ export function authProfileOnPlan(
 }
 
 /**
+ * True when the operator unticked "this account is on a plan" for this
+ * account (a stored "off"). On a provider whose accounts are on a plan unless
+ * declined (`account.planUnlessDeclined`), only this takes an account off it:
+ * an account never answered stays on.
+ */
+export function authProfileDeclinedPlan(
+  credential: { metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): boolean {
+  return credential?.metadata?.[ACCOUNT_PLAN_METADATA_KEY] === "off";
+}
+
+/**
  * The metadata entry a connect writes for the operator's answer. An answer of
  * no is written as "off", never by deleting the key: under the carry rule an
  * absent key is filled in from the previous credential, so a deleted key would

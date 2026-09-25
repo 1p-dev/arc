@@ -9,19 +9,24 @@
  * how the model resolution, the transport preparation and the key lookup drift
  * apart.
  *
- * Which model: the caller's `modelRef` when it gives one, else the agent's own
- * default (`resolveDefaultModelForAgent`), so a caller with nothing to say
- * needs nothing set up. This helper does not consult the Model Router itself,
- * because only the caller knows whether the operator has a rule for the work
- * (the chat titler does: the "Chat titles" rule; the topic labeller does not).
+ * Which model: the caller's `modelRef` when it gives one; else, for a job that
+ * names its routing scope or need, the router's answer for that job
+ * (`resolveModelForJob`: the topic labeller is a title, scope `auto-title`,
+ * which asks for the cheap model); else the agent's own default
+ * (`resolveDefaultModelForAgent`), so a caller with nothing to say needs
+ * nothing set up. The effort is the route entry's own level (a pick by need
+ * carries one), or the caller's `thinking`; with neither, the provider's own
+ * default.
  */
-import type { TextContent } from "@earendil-works/pi-ai";
+import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendil-works/pi-ai";
+import type { RankedModelNeed } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
-import { type ModelRef, resolveDefaultModelForAgent } from "./model-selection.js";
+import { type ModelRef, resolveDefaultModelForAgent, resolveModelForJob, type ThinkLevel } from "./model-selection.js";
 import { completeSimple } from "./pi-api-registry.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
+import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 export type SimpleCompletionParams = {
@@ -32,8 +37,14 @@ export type SimpleCompletionParams = {
   agentId?: string;
   /** Routed agent directory for model/auth resolution. */
   agentDir?: string;
-  /** The model to use. Absent, the agent's default model is used. */
+  /** The model to use. Absent, the router's model for the job (`routingScope`, `need`), else the agent's default. */
   modelRef?: ModelRef;
+  /** The job's routing scope, so an operator rule and the need table can find it (e.g. `auto-title`). */
+  routingScope?: string;
+  /** What the job needs from its model, when it is not the chat itself. */
+  need?: RankedModelNeed;
+  /** The effort to run at; absent, the route entry's own level, else the provider's default. */
+  thinking?: ThinkLevel;
   maxTokens: number;
   /** Left out, none is sent: some models refuse the whole request over it. */
   temperature?: number;
@@ -50,6 +61,11 @@ export type SimpleCompletionParams = {
   onUsage?: (usage: { input: number; output: number }) => void;
 };
 
+/** A level as a simple completion sends it: none for off or unset (the provider's own default), as btw sends it. */
+function simpleReasoning(level: ThinkLevel | undefined): SimpleThinkingLevel | undefined {
+  return level && level !== "off" ? (mapThinkingLevel(level) as SimpleThinkingLevel) : undefined;
+}
+
 function isTextContentBlock(block: { type: string }): block is TextContent {
   return block.type === "text";
 }
@@ -62,7 +78,16 @@ function isTextContentBlock(block: { type: string }): block is TextContent {
  */
 export async function completeSimpleText(params: SimpleCompletionParams): Promise<string | null> {
   const { message, cfg, agentId, agentDir, maxTokens, temperature, timeoutMs, logLabel } = params;
-  const modelRef = params.modelRef ?? resolveDefaultModelForAgent({ cfg, agentId });
+  const job: { ref: ModelRef; thinking?: ThinkLevel } | undefined = params.modelRef
+    ? { ref: params.modelRef }
+    : params.routingScope || params.need
+      ? resolveModelForJob({ cfg, agentId, scope: params.routingScope, need: params.need })
+      : (() => {
+          const ref = resolveDefaultModelForAgent({ cfg, agentId });
+          return ref ? { ref } : undefined;
+        })();
+  const modelRef = job?.ref;
+  const thinking = params.thinking ?? job?.thinking;
   if (!modelRef) {
     // No model to complete with: nothing routed, no provider connected.
     logVerbose(`${logLabel}: no model to complete with (no provider connected)`);
@@ -95,6 +120,7 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         apiKey,
         maxTokens,
         ...(temperature !== undefined ? { temperature } : {}),
+        ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
         signal: controller.signal,
       },
     );

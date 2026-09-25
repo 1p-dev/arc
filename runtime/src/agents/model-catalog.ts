@@ -38,6 +38,14 @@ export type ModelCatalogEntry = {
   recommended?: boolean;
   /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
   tokenUsage?: "low" | "average" | "high";
+  /**
+   * Power, cost and speed from the curated catalogue, each a whole number from
+   * 0 to 10 on ONE scale across every provider (10 = most capable, dearest,
+   * fastest): power at the model's default effort, cost from its list price
+   * (absent when the row has no price), speed at its quickest setting. Absent on
+   * a model the catalogue does not grade.
+   */
+  grades?: { power: number; cost?: number; speed: number };
   /** This row's PURPOSE is failure injection (fixture models like dev-fake
    *  echo-error); the test-model derivation excludes it. Key owned by canon
    *  test-model.ts; carried from the model definition in config. */
@@ -403,6 +411,12 @@ export async function loadModelCatalog(params?: {
       //      so a hand-authored row still wins over a curated default.
       // A discovered registry row that matches neither stays as-is (e.g. a custom
       // z.ai endpoint's models -- shown with their discovered name + context).
+      // The grades a picker and the info card show: the pick's own input
+      // (`powerOff`) stays in the catalogue.
+      const wireGrades = (grades: ReturnType<typeof toModelEntry>["grades"]): ModelCatalogEntry["grades"] =>
+        grades
+          ? { power: grades.power, ...(grades.cost !== undefined ? { cost: grades.cost } : {}), speed: grades.speed }
+          : undefined;
       const metaByKey = new Map<string, ModelCatalogEntry>();
       for (const rows of Object.values(CURATED)) {
         for (const model of rows) {
@@ -421,6 +435,7 @@ export async function loadModelCatalog(params?: {
             description: projected.description,
             recommended: projected.recommended,
             tokenUsage: projected.tokenUsage,
+            grades: wireGrades(projected.grades),
             cost: projected.cost,
             tokenizerFamily: projected.tokenizerFamily,
           });
@@ -467,6 +482,7 @@ export async function loadModelCatalog(params?: {
           description: curated?.description,
           recommended: curated?.recommended,
           tokenUsage: curated?.tokenUsage,
+          grades: curated?.grades,
           cost: curated?.cost,
           tokenizerFamily: curated?.tokenizerFamily,
         });
@@ -528,6 +544,7 @@ export async function loadModelCatalog(params?: {
             existing.description ??= entry.description;
             existing.recommended ??= entry.recommended;
             existing.tokenUsage ??= entry.tokenUsage;
+            existing.grades ??= entry.grades;
             existing.cost ??= entry.cost;
             existing.contextWindow ??= entry.contextWindow;
             continue;

@@ -14,6 +14,7 @@ import {
   curatedSuccessor,
   isCuratedModel,
   isCuratedProvider,
+  type RankedModelNeed,
 } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
@@ -411,6 +412,35 @@ export function resolveDefaultModelForAgent(params: { cfg: EasyConfig; agentId?:
     cfg: params.cfg,
     context: { agentId: params.agentId },
   }).primary;
+}
+
+/**
+ * The model a background job runs on, with the level its route entry carries:
+ * the router's answer for the job's own context (its routing scope and its
+ * need), so a pick by need arrives with the effort it was graded at. A job
+ * that is not the chat itself asks this rather than for the agent's default.
+ * Undefined when the route names no model (nothing connected).
+ */
+export function resolveModelForJob(params: {
+  cfg: EasyConfig;
+  agentId?: string;
+  scope?: string;
+  need?: RankedModelNeed;
+}): { ref: ModelRef; thinking?: ThinkLevel } | undefined {
+  const route = resolveRoute({
+    cfg: params.cfg,
+    context: {
+      ...(params.agentId ? { agentId: params.agentId } : {}),
+      ...(params.scope ? { scope: params.scope } : {}),
+      ...(params.need ? { need: params.need } : {}),
+    },
+  });
+  const primary = route.primary;
+  if (!primary) {
+    return undefined;
+  }
+  const thinking = route.thinking?.[modelKey(primary.provider, primary.model)];
+  return { ref: primary, ...(thinking ? { thinking } : {}) };
 }
 
 function resolveAllowedFallbacks(params: { cfg: EasyConfig; agentId?: string }): string[] {

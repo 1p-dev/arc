@@ -99,6 +99,7 @@
       "tokenUsage": "average",
       "tagline": "Qwen3.7 Plus on the Coding Plan, the recommended pick",
       "description": "Qwen3.7 Plus on Alibaba's Coding Plan: Qwen's balanced model, with a 1M-token context, image input and hybrid thinking, billed from the plan's request quota. The plan's terms restrict it to interactive use in coding tools.",
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
     },
     // FAQ: "kimi-k2.5 | 262,144". OpenClaw guide: maxTokens 16384, input text and image.
     {
@@ -126,6 +127,7 @@
       "tokenUsage": "average",
       "tagline": "Moonshot's Kimi K2.5, served on Alibaba's Coding Plan",
       "description": "Kimi K2.5 as served on Alibaba's Coding Plan: Moonshot AI's open coding model, with a 256K-token context and image input, billed from the plan's request quota.",
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/kimi-api",
     },
     // FAQ: "glm-5 | 202,752". OpenClaw guide: maxTokens 16384, input text.
     {
@@ -153,6 +155,7 @@
       "tokenUsage": "average",
       "tagline": "Z.AI's GLM-5, served on Alibaba's Coding Plan",
       "description": "GLM-5 as served on Alibaba's Coding Plan: Z.AI's open agentic model, with a 200K-token context and text input, billed from the plan's request quota.",
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/glm",
     },
     // FAQ: "MiniMax-M2.5 | 196,608" (Alibaba's OpenClaw guide configures 204800; the FAQ's served figure is used).
     // OpenClaw guide: maxTokens 131072, input text. MiniMax's own docs: "Thinking cannot be disabled for M2.x models"
@@ -182,6 +185,7 @@
       "tokenUsage": "average",
       "tagline": "MiniMax M2.5, served on Alibaba's Coding Plan",
       "description": "MiniMax M2.5 as served on Alibaba's Coding Plan: MiniMax's agentic coding model, with a 196K-token context and always-on thinking, billed from the plan's request quota.",
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/minimax-api",
     },
   ],
   "superseded": {

@@ -73,6 +73,9 @@
       "tokenUsage": "average",
       "tagline": "xAI's frontier Grok for coding, agentic and knowledge work",
       "description": "Grok 4.7 (21 Sep 2026): xAI's most capable model for coding, agentic tasks and knowledge work, on a new, larger base model with a longer reinforcement-learning run. It works longer on difficult tasks and checks its own work more carefully, at Grok 4.6's price and speed: $2/$6 per 1M in/out ($0.50 cached input), doubling above a 200k long-context band. 500k-token context, text-plus-image input.",
+      "docs": "https://docs.x.ai/developers/models/grok-4.7",
+      // "The knowledge cut-off date of Grok 4.7 is May 2026." (docs.x.ai/developers/models)
+      "knowledgeCutoff": "2026-05",
     },
     {
       "id": "grok-4.20-0309-reasoning",
@@ -100,6 +103,7 @@
       "tokenUsage": "average",
       "tagline": "Fast, low-hallucination agentic model with fixed reasoning",
       "description": "Grok 4.20 Reasoning (7 Apr 2026): the reasoning variant of xAI's fast, prompt-adherent 1M-context model, with text-plus-image input, structured outputs and agentic function calling. This exact dated id is served to the configured EU account.",
+      "docs": "https://docs.x.ai/developers/models/grok-4.20-0309-reasoning",
     },
     {
       "id": "grok-4.20-0309-non-reasoning",
@@ -124,6 +128,7 @@
       "tokenUsage": "low",
       "tagline": "Fast 1M-context Grok 4.20 without reasoning latency",
       "description": "Grok 4.20 Non-Reasoning (7 Apr 2026): the low-latency variant of xAI's prompt-adherent 1M-context model, with text-plus-image input, structured outputs and function calling but no reasoning pass.",
+      "docs": "https://docs.x.ai/developers/models/grok-4.20-0309-non-reasoning",
     },
     {
       "id": "grok-build-0.1",
@@ -155,6 +160,7 @@
       "tokenUsage": "average",
       "tagline": "xAI's coding model behind the Grok Build agent",
       "description": "grok-build-0.1 (29 May 2026): the public-beta API coding model powering xAI's Grok Build terminal agent. 256k-token context, text-plus-image input, 70.8% on SWE-Bench Verified. Tuned for software engineering and complex build tasks.",
+      "docs": "https://docs.x.ai/developers/models/grok-build-0.1",
     },
     // Image rows: NO `api`/`cost` (same shape as openai/gpt-image-2), so they never enter chat dispatch and `chat:
     // "unsupported"` gates them out of chat selection. These are the ids the image_generate xai adapter
@@ -183,6 +189,7 @@
       "tokenUsage": "average",
       "tagline": "xAI's recommended image generation model",
       "description": "grok-imagine-image-2.0: xAI's current Grok Imagine image model and the one xAI recommends, billed $0.04 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+      "docs": "https://docs.x.ai/developers/models/grok-imagine-image-2.0",
     },
     {
       "id": "grok-imagine-image-quality",
@@ -205,6 +212,11 @@
       "tokenUsage": "high",
       "tagline": "Highest-quality Grok Imagine output",
       "description": "grok-imagine-image-quality: the highest-quality Grok Imagine tier, billed $0.05 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+      "docs": "https://docs.x.ai/developers/models/grok-imagine-image-quality",
+      // "Effective November 2, 2026, the grok-imagine-image-quality model slug is retired from the xAI API"
+      // (docs.x.ai/developers/migration/imagine-image-quality-nov-2); requests then go to grok-imagine-image-2.0 at
+      // quality "low".
+      "retiresOn": "2026-11-02",
     },
     {
       "id": "grok-imagine-image",
@@ -227,6 +239,7 @@
       "tokenUsage": "low",
       "tagline": "Cheapest Grok Imagine tier",
       "description": "grok-imagine-image: the base Grok Imagine image model, billed $0.02 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+      "docs": "https://docs.x.ai/developers/models/grok-imagine-image",
     },
   ],
   "superseded": {
@@ -372,6 +385,7 @@
         },
         "price": { "perMillionCharacters": 15 },
         "tagline": "Expressive speech with inline speech tags",
+        "docs": "https://docs.x.ai/developers/models/grok-tts",
       },
     ],
     "superseded": {},
@@ -394,6 +408,7 @@
         "realtime": true,
         "price": { "perHour": 0.2 },
         "tagline": "Files and live calls, 25 languages",
+        "docs": "https://docs.x.ai/developers/models/grok-voice-transcribe-2.0",
       },
     ],
     "superseded": {
@@ -506,6 +521,7 @@
         "price": { "perMinute": 0.08 },
         "releasedAt": "2026-07-29",
         "tagline": "Grok live voice, reasoning while it speaks",
+        "docs": "https://docs.x.ai/developers/models/grok-voice-think-fast-2.0",
       },
     ],
     "superseded": {

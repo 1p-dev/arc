@@ -26,11 +26,11 @@ const GOOGLE = { src: "/google-logo.png" };
 const OLLAMA = { src: "/ollama-logo.png" };
 const GROK = { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" };
 const ZAI = { src: "/zai-logo.svg" };
-const KIMI = { src: "/kimi-logo.svg" };
 
 /** A file under `/provider-logos/`. */
 const file = (name: string): ProviderLogoAsset => ({ src: `/provider-logos/${name}` });
 
+const KIMI = file("kimi.svg");
 const XIAOMI = file("xiaomi.png");
 const MODEL_STUDIO = file("modelstudio.svg");
 const MINIMAX = file("minimax.svg");

@@ -42,8 +42,8 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // Kimi is deliberately TWO families, mirroring the OpenAI split: Kimi Code
   // (`kimi`, membership allowance) and Kimi API (`moonshot`, pay as you go) are
   // separate products with non-interchangeable credentials and balances.
-  { id: "kimi", label: "Kimi Code", providers: ["kimi", "kimi-code", "kimi-coding"], logo: "/kimi-logo.svg" },
-  { id: "moonshot", label: "Kimi API", providers: ["moonshot"], logo: "/kimi-logo.svg" },
+  { id: "kimi", label: "Kimi Code", providers: ["kimi", "kimi-code", "kimi-coding"], logo: "/provider-logos/kimi.svg" },
+  { id: "moonshot", label: "Kimi API", providers: ["moonshot"], logo: "/provider-logos/kimi.svg" },
   // Xiaomi MiMo is two families for the same reason: the Token Plan
   // (`xiaomi-token-plan`, monthly Credits) and the pay-as-you-go API
   // (`xiaomi`, per token) take separate keys and serve the same model ids.
@@ -149,7 +149,9 @@ export function groupModelsByFamily<T extends { provider: string }>(
 // connected credential, not of the model row itself. The catalogue says which,
 // in the provider file's `account` block, which the gateway attaches to every
 // onboard.status row as `catalogueAccount`:
-//   - `plan: "always"`: every account of the provider is on a plan;
+//   - `plan: "always"`: every account of the provider is on a plan; with
+//     `planUnlessDeclined`, every account but one the operator unticked (the
+//     row's own `accountPlanDeclined`);
 //   - `plan: "oauth"`: a sign-in is a plan, an API key is per token; a
 //     sign-in is an OAuth credential or a static sign-in token (`token`, such
 //     as a Claude setup token);
@@ -175,23 +177,36 @@ export interface BillingEvidence {
   type?: string;
   /** The operator marked this account on a plan when connecting it. */
   accountPlan?: boolean;
+  /** The operator unticked "this account is on a plan" for this account. */
+  accountPlanDeclined?: boolean;
   /** The provider's catalogue account block, as the gateway attaches it; read defensively. */
   catalogueAccount?: unknown;
 }
 
 /** The plan fields of a catalogue account block off the wire. */
-function catalogueBilling(account: unknown): { plan?: "always" | "oauth"; accountPlan: boolean } {
-  if (!account || typeof account !== "object" || Array.isArray(account)) return { accountPlan: false };
-  const { plan, accountPlan } = account as { plan?: unknown; accountPlan?: unknown };
+function catalogueBilling(account: unknown): {
+  plan?: "always" | "oauth";
+  accountPlan: boolean;
+  planUnlessDeclined: boolean;
+} {
+  if (!account || typeof account !== "object" || Array.isArray(account)) {
+    return { accountPlan: false, planUnlessDeclined: false };
+  }
+  const { plan, accountPlan, planUnlessDeclined } = account as {
+    plan?: unknown;
+    accountPlan?: unknown;
+    planUnlessDeclined?: unknown;
+  };
   return {
     ...(plan === "always" || plan === "oauth" ? { plan } : {}),
     accountPlan: accountPlan === true,
+    planUnlessDeclined: planUnlessDeclined === true,
   };
 }
 
 export function isSubscriptionServed(evidence: BillingEvidence | undefined): boolean {
   const billing = catalogueBilling(evidence?.catalogueAccount);
-  if (billing.plan === "always") return true;
+  if (billing.plan === "always") return !(billing.planUnlessDeclined && evidence?.accountPlanDeclined === true);
   if (billing.plan === "oauth" && SIGN_IN_CREDENTIAL_TYPES.includes(evidence?.type ?? "")) return true;
   return billing.accountPlan && evidence?.accountPlan === true;
 }

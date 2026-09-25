@@ -2,7 +2,12 @@ import { buildUsageErrorSnapshot, buildUsageHttpErrorSnapshot, fetchJson } from 
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageBalance, ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
 
-const KIMI_CODE_USAGE_URL = "https://api.kimi.com/coding/v1/usages";
+// Kimi Code's two services (China, the default for a connection that names no
+// host, and Overseas), each answering usage for its own accounts only.
+const KIMI_CODE_USAGE_URLS: Readonly<Record<string, string>> = {
+  "https://api.kimi.com": "https://api.kimi.com/coding/v1/usages",
+  "https://api.kimi.ai": "https://api.kimi.ai/coding/v1/usages",
+};
 const FIXED_POINT_CENTS = 1_000_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -14,8 +19,9 @@ export function resolveKimiCodeUsageEndpoint(configuredBaseUrl?: string): string
   try {
     const url = new URL(candidate);
     const path = url.pathname.replace(/\/+$/, "");
-    if (url.origin.toLowerCase() === "https://api.kimi.com" && (path === "/coding" || path === "/coding/v1")) {
-      return KIMI_CODE_USAGE_URL;
+    const usageUrl = KIMI_CODE_USAGE_URLS[url.origin.toLowerCase()];
+    if (usageUrl && (path === "/coding" || path === "/coding/v1")) {
+      return usageUrl;
     }
   } catch {
     // Invalid and custom endpoints deliberately do not receive a usage probe.

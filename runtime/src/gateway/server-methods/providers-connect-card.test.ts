@@ -286,6 +286,19 @@ describe("providers.connect, answering whether the account is on a plan", () => 
     }
   });
 
+  it("stores the answer for a provider on a plan unless declined, whose card asks too", async () => {
+    const declinable = fixtureModel("declinable-default").provider;
+    for (const [accountPlan, label, expected] of [
+      [false, "declined", "off"],
+      [true, "kept", "on"],
+    ] as const) {
+      const [okay] = await connect({ id: declinable, type: "openai_compat" }, { profileLabel: label, accountPlan });
+      expect(okay).toBe(true);
+      const upsert = state.upserts.find((entry) => entry.profileId === `${declinable}:${label}`);
+      expect(upsert?.credential.metadata?.accountPlan).toBe(expected);
+    }
+  });
+
   it("refuses an answer for a provider whose catalogue offers no plan switch, before linking anything", async () => {
     const [okay, , error] = await connect({ id: notes, type: "openai_compat" }, { accountPlan: true });
     expect(okay).toBe(false);

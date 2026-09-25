@@ -5,7 +5,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveDefaultAgentId, resolveAgentWorkspaceDir, resolveAgentDir } from "../agents/agent-scope.js";
-import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
+import { resolveModelForJob } from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import type { EasyConfig } from "../config/config.js";
 import { createAgentRunLifecycleOwner } from "../infra/agent-events.js";
@@ -24,12 +24,16 @@ export async function generateSlugViaLLM(params: { sessionContent: string; cfg: 
 
   try {
     const agentId = resolveDefaultAgentId(params.cfg);
-    // The model the router gives this agent. With none (no provider
-    // connected) there is nothing to ask, and the caller keeps its own slug.
-    const modelRef = resolveDefaultModelForAgent({ cfg: params.cfg, agentId });
-    if (!modelRef) {
+    // One or two words: the cheap model the router picks for a background
+    // job (the operator's ruling, 2026-09-25), at its route entry's level. It
+    // runs on its own temporary session, so no chat's pin reaches it. With
+    // none (no provider connected) there is nothing to ask, and the caller
+    // keeps its own slug.
+    const job = resolveModelForJob({ cfg: params.cfg, agentId, need: "cheap" });
+    if (!job) {
       return null;
     }
+    const modelRef = job.ref;
     const workspaceDir = resolveAgentWorkspaceDir(params.cfg, agentId);
     const agentDir = resolveAgentDir(params.cfg, agentId);
 
@@ -57,6 +61,7 @@ Reply with ONLY the slug, nothing else. Examples: "vendor-pitch", "api-design", 
       prompt,
       provider,
       model,
+      ...(job.thinking ? { thinkLevel: job.thinking } : {}),
       timeoutMs: 15_000, // 15 second timeout
       runId,
       onAgentEvent: lifecycleOwner.observe,

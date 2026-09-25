@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CURATED, recommendedModelForProvider } from "../catalog/curated-models.js";
+import { CURATED, curatedModelGrades, recommendedModelForProvider } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
@@ -265,6 +265,11 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     // carries derived defaults (agentic), so match rather than pin the whole
     // object.
     expect(flagship?.capabilities).toMatchObject(curated.capabilities ?? {});
+    // Power, cost and speed reach the picker and the info card, without the
+    // pick's own input (powerOff).
+    const grades = curatedModelGrades("zai", flagshipId);
+    expect(grades).toBeDefined();
+    expect(flagship?.grades).toEqual({ power: grades?.power, cost: grades?.cost, speed: grades?.speed });
   });
 
   it("surfaces capabilities and display metadata from configured provider models", async () => {

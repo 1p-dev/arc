@@ -85,6 +85,7 @@
       "tokenUsage": "average",
       "tagline": "Xiaomi's 1T flagship: 1M context, omni-modal thinking",
       "description": "MiMo V2.6 Pro (22 Sep 2026): Xiaomi's flagship reasoning model, a 1.02T-parameter sparse MoE with 42B active, a 1M-token context and native understanding of text, images, video and audio. Built for long-horizon coding and agent work. Thinking is on by default and can be switched off; temperature and top_p are fixed while it thinks.",
+      "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-pro",
     },
     // https://mimo.mi.com/models/en-US/mimo-v2.6-flash: "Context Window 1M tokens", "Max Output 128K tokens", input
     // "Text, Image, Video, Audio", "RPM 100". Released 2026-09-22 (https://mimo.mi.com/docs/en-US/updates/model):
@@ -120,6 +121,7 @@
       "tokenUsage": "low",
       "tagline": "Xiaomi's low-cost omni-modal reasoner, 1M context",
       "description": "MiMo V2.6 Flash (22 Sep 2026): Xiaomi's low-cost omni-modal reasoning model, a 309B sparse MoE with 15B active and a 1M-token context, tuned for high-frequency calls. Its agent scores sit close to Pro's at about a third of the price.",
+      "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-flash",
     },
     // https://mimo.mi.com/models/en-US/mimo-v2.6-pro-ultraspeed: "Context Window 1M tokens", "Max Output 128K
     // tokens", input "Text, Image, Video, Audio", "up to 20x faster output speed than V2.6-Pro"; rate limits "For
@@ -157,6 +159,7 @@
       "tokenUsage": "high",
       "tagline": "V2.6 Pro served up to 20x faster, at 10x the price",
       "description": "MiMo V2.6 Pro UltraSpeed (22 Sep 2026): the same V2.6 Pro model on Xiaomi's fastest serving tier, with up to 20 times faster output at ten times the Pro price. Pick it when latency matters more than cost. Xiaomi publishes no standard rate limit for it.",
+      "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-pro-ultraspeed",
     },
   ],
   "superseded": {

@@ -245,3 +245,34 @@ describe("isSubscriptionServedByStore: the same answer from the auth store alrea
     expect(vi.mocked(resolveAuthStorePathForDisplay)).not.toHaveBeenCalled();
   });
 });
+
+describe("a provider on a plan unless declined, from the file and from the store in hand", () => {
+  useFixtureCatalogue();
+  const provider = () => fixtureModel("declinable-default").provider;
+  const account = (plan: "on" | "off" | undefined) => ({
+    type: "api_key",
+    provider: provider(),
+    ...(plan ? { metadata: { accountPlan: plan } } : {}),
+  });
+
+  it("is plan-billed with no stored account (an env key), and with any account not declined", () => {
+    expect(isSubscriptionServed(provider())).toBe(true);
+    expect(isSubscriptionServedByStore(provider(), undefined)).toBe(true);
+    for (const profiles of [
+      { [`${provider()}:a`]: account(undefined) },
+      { [`${provider()}:a`]: account("on") },
+      { [`${provider()}:a`]: account("off"), [`${provider()}:b`]: account(undefined) },
+    ]) {
+      writeStore(profiles);
+      expect(isSubscriptionServed(provider())).toBe(true);
+      expect(isSubscriptionServedByStore(provider(), { profiles })).toBe(true);
+    }
+  });
+
+  it("is per token once every stored account declined the plan", () => {
+    const profiles = { [`${provider()}:a`]: account("off"), [`${provider()}:b`]: account("off") };
+    writeStore(profiles);
+    expect(isSubscriptionServed(provider())).toBe(false);
+    expect(isSubscriptionServedByStore(provider(), { profiles })).toBe(false);
+  });
+});

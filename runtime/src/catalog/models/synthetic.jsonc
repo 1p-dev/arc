@@ -44,10 +44,16 @@
 // curated provider's catalogue is its only model source).
 {
   "provider": "synthetic",
+  // The provider's own pages, read 2026-09-25 (research/l9-links.md). No `deprecations` (the models page says only
+  // that Synthetic rotates older models out) and no changelog (its blog is not one).
   "links": {
+    "models": "https://dev.synthetic.new/docs/api/models",
     "pricing": "https://synthetic.new/pricing",
     "docs": "https://dev.synthetic.new/docs/api/overview",
     "status": "https://status.synthetic.new/",
+    // The getting-started guide shows the account's key once signed in ("Step 1: Get Your API Key ... Log in to see
+    // your API key"), the page the connect card's key help names.
+    "keys": "https://dev.synthetic.new/docs/api/getting-started",
     "terms": "https://synthetic.new/policies/terms-of-service",
     "dataUse": "https://synthetic.new/policies/privacy",
     "modelsEndpoint": { "url": "https://api.synthetic.new/openai/v1/models", "auth": "none" },

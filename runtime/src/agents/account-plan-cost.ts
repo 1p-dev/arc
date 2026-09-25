@@ -1,5 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { authProfileOnPlan, isSignInCredentialType } from "../canon/account-plan.js";
+import { authProfileDeclinedPlan, authProfileOnPlan, isSignInCredentialType } from "../canon/account-plan.js";
 import type { ProviderAccount } from "../catalog/catalogue-format.js";
 import { curatedProviderAccount } from "../catalog/curated-models.js";
 import { type AuthProfileStore, ensureAuthProfileStore } from "./auth-profiles.js";
@@ -12,7 +12,8 @@ import { type AuthProfileStore, ensureAuthProfileStore } from "./auth-profiles.j
  * `account` block:
  *
  *   - `plan: "always"`: every account is (ChatGPT Codex, the coding and token
- *     plans);
+ *     plans); with `planUnlessDeclined`, every account but one the operator
+ *     unticked (Ollama Cloud, where an account can also pay per token);
  *   - `plan: "oauth"`: a sign-in is a plan, an API key is per token (Claude
  *     Pro or Max, SuperGrok). A sign-in is an OAuth credential or a static
  *     sign-in token (`type: "token"`, such as a Claude setup token);
@@ -60,7 +61,7 @@ export function accountPlanZeroesCost(
 ): boolean {
   const account = curatedProviderAccount(provider);
   if (account?.plan === "always") {
-    return true;
+    return !(account.planUnlessDeclined === true && authProfileDeclinedPlan(credential));
   }
   if (account?.plan === "oauth" && isSignInCredentialType(credential?.type)) {
     return true;
@@ -70,7 +71,7 @@ export function accountPlanZeroesCost(
 
 /** True when the answer for this provider depends on which account serves it. */
 function planDependsOnAccount(account: ProviderAccount | undefined): boolean {
-  return account?.plan === "oauth" || account?.accountPlan === true;
+  return account?.plan === "oauth" || account?.accountPlan === true || account?.planUnlessDeclined === true;
 }
 
 /**
@@ -89,12 +90,14 @@ export function accountServesOnPlan(
   source: { store?: AuthProfileStore; agentDir?: string } = {},
 ): boolean {
   const account = curatedProviderAccount(provider);
-  if (account?.plan === "always") {
+  if (account?.plan === "always" && account.planUnlessDeclined !== true) {
     return true;
   }
   const profileId = auth?.profileId;
   if (!profileId || !planDependsOnAccount(account)) {
-    return false;
+    // With no stored account to have declined (an env key), a provider on a
+    // plan unless declined stays on it.
+    return account?.plan === "always";
   }
   const store = source.store ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
   return accountPlanZeroesCost(provider, store?.profiles?.[profileId]);

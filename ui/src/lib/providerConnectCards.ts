@@ -20,12 +20,20 @@ export interface ProviderAccountNotes {
   billingNote?: string;
   /** The connect card asks whether this account is on a plan. */
   accountPlan?: boolean;
+  /**
+   * The answer starts on: every account of the provider is on a plan unless
+   * the operator unticks it (the catalogue's `planUnlessDeclined`). Set with
+   * `accountPlan`, since the card asks the same question.
+   */
+  planUnlessDeclined?: boolean;
 }
 
 /** A regional endpoint the card offers when the provider's keys are bound to a region. */
 export interface ConnectEndpoint {
   label: string;
   baseUrl: string;
+  /** Where a key for this region is made, when the regions have separate consoles. */
+  keysUrl?: string;
 }
 
 /** What the generic connect card shows (runtime `KnownProviderCard`). */
@@ -65,12 +73,14 @@ export function parseAccountNotes(value: unknown): ProviderAccountNotes | undefi
   if (!isRecord(value)) return undefined;
   const termsNote = text(value.termsNote);
   const billingNote = text(value.billingNote);
-  const accountPlan = value.accountPlan === true;
+  const planUnlessDeclined = value.planUnlessDeclined === true && value.plan === "always";
+  const accountPlan = value.accountPlan === true || planUnlessDeclined;
   if (!termsNote && !billingNote && !accountPlan) return undefined;
   return {
     ...(termsNote ? { termsNote } : {}),
     ...(billingNote ? { billingNote } : {}),
     ...(accountPlan ? { accountPlan } : {}),
+    ...(planUnlessDeclined ? { planUnlessDeclined } : {}),
   };
 }
 
@@ -80,7 +90,8 @@ function parseEndpoints(value: unknown): ConnectEndpoint[] | undefined {
     if (!isRecord(entry)) return [];
     const label = text(entry.label);
     const baseUrl = text(entry.baseUrl);
-    return label && baseUrl ? [{ label, baseUrl }] : [];
+    const keysUrl = safeExternalUrl(text(entry.keysUrl));
+    return label && baseUrl ? [{ label, baseUrl, ...(keysUrl ? { keysUrl } : {}) }] : [];
   });
   // One endpoint is not a choice.
   return endpoints.length > 1 ? endpoints : undefined;

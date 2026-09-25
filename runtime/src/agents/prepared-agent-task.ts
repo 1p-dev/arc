@@ -202,6 +202,7 @@ export function createPreparedAgentTaskRuntime(
         sessionKey: hiddenSessionKey,
         agentId,
         routeRole: params.routeRole ?? (agentId === "passthrough" ? "passthrough" : undefined),
+        ...(params.routingScope ? { routingScope: params.routingScope } : {}),
         message: ".",
         inputSystemEntries,
         deliver: false,

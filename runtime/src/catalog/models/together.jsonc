@@ -85,6 +85,7 @@
       "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship on Together",
       "description": "Kimi K3 on Together: Moonshot AI's 2.8T-parameter open-weight flagship with a 1M-token context and vision, built for long-horizon coding, knowledge work and deep reasoning. Together's recommended pick for chat and reasoning. $3/$15 per 1M tokens, $0.30 cached, flat across the window.",
+      "docs": "https://www.together.ai/models/kimi-k3",
     },
     // Together's recommended pick for coding agents. https://docs.together.ai/docs/glm-5.3-quickstart: "Thinking
     // cannot be disabled entirely on GLM-5.3"; reasoning_effort exists but is not sent on this host.
@@ -115,6 +116,7 @@
       "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, Together's coding-agent pick",
       "description": "GLM-5.3 on Together: Z.ai's flagship MoE for long-horizon coding and agentic work, with a 1M-token context, tool calling with reasoning between steps, and thinking always on. Together's recommended pick for coding agents. $1.40/$4.40 per 1M tokens, $0.26 cached.",
+      "docs": "https://www.together.ai/models/glm-5-3",
     },
     // Together's recommended pick for function calling. Same quickstart as GLM-5.3 ("Swap in zai-org/GLM-5.3-Flash"),
     // so the same always-on thinking. Not in Together's vision list, so text only here.
@@ -145,6 +147,7 @@
       "tokenUsage": "low",
       "tagline": "Fast, cheap GLM-5.3 for tool calls, on Together",
       "description": "GLM-5.3 Flash on Together: the fast GLM-5.3 tier, Together's recommended pick for function calling and other high-volume calls, with a 1M-token context and thinking always on. $0.15/$0.50 per 1M tokens, $0.03 cached.",
+      "docs": "https://www.together.ai/models/glm-5-3-flash",
     },
     // https://docs.together.ai/docs/deepseek-v4-quickstart: $1.32/$3.96, $0.13 cached; a thinking-by-default hybrid
     // at reasoning_effort "high"; `reasoning={"enabled": False}` disables it.
@@ -176,6 +179,7 @@
       "tokenUsage": "average",
       "tagline": "DeepSeek's frontier open coder on Together",
       "description": "DeepSeek V4 Pro 0813 on Together: the GA build of DeepSeek's 1.6T-parameter MoE (49B active) for reasoning, long-context and tool-using work, with a 1M-token context. Hybrid thinking, on by default. Text only. $1.32/$3.96 per 1M tokens, $0.13 cached.",
+      "docs": "https://www.together.ai/models/deepseek-v4-pro-0813",
     },
     // Together's recommended small and fast model, and its first pick for vision. Hybrid, on by default.
     {
@@ -205,6 +209,7 @@
       "tokenUsage": "low",
       "tagline": "Small, fast Qwen with vision on Together",
       "description": "Qwen3.5 9B on Together: a small dense Qwen model with a 262K-token context, vision, function calling and hybrid thinking, on by default. Together's recommended small and fast model. $0.17/$0.25 per 1M tokens.",
+      "docs": "https://www.together.ai/models/qwen3-5-9b",
     },
   ],
   "superseded": {

@@ -4,8 +4,11 @@ import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js"
 
 const mocks = vi.hoisted(() => ({
   runEmbeddedPiAgent: vi.fn(),
-  // The router's default for the agent: a fixture model, or none (no provider connected).
+  // The router's model for the job: a fixture model, or none (no provider connected).
   defaultModel: undefined as { provider: string; model: string } | undefined,
+  // The level its route entry carries, when it carries one.
+  thinking: undefined as string | undefined,
+  resolveModelForJob: vi.fn(),
 }));
 
 vi.mock("../agents/agent-scope.js", () => ({
@@ -14,7 +17,12 @@ vi.mock("../agents/agent-scope.js", () => ({
   resolveAgentDir: () => "agent",
 }));
 vi.mock("../agents/model-selection.js", () => ({
-  resolveDefaultModelForAgent: () => mocks.defaultModel,
+  resolveModelForJob: (params: unknown) => {
+    mocks.resolveModelForJob(params);
+    return mocks.defaultModel
+      ? { ref: mocks.defaultModel, ...(mocks.thinking ? { thinking: mocks.thinking } : {}) }
+      : undefined;
+  },
 }));
 vi.mock("../agents/pi-embedded.js", () => ({
   runEmbeddedPiAgent: mocks.runEmbeddedPiAgent,
@@ -28,6 +36,8 @@ import { generateSlugViaLLM } from "./llm-slug-generator.js";
 beforeEach(() => {
   resetAgentEventsForTest();
   mocks.runEmbeddedPiAgent.mockReset();
+  mocks.resolveModelForJob.mockReset();
+  mocks.thinking = undefined;
   const model = fixtureModel("api-flagship");
   mocks.defaultModel = { provider: model.provider, model: model.id };
 });
@@ -59,14 +69,25 @@ describe("generateSlugViaLLM lifecycle", () => {
     expect(mocks.runEmbeddedPiAgent).not.toHaveBeenCalled();
   });
 
-  it("runs on the router's default model for the agent", async () => {
+  it("runs on the cheap model the router picks for the job, on its own temporary session", async () => {
     const model = fixtureModel("api-flagship");
     mocks.runEmbeddedPiAgent.mockResolvedValue({ payloads: [{ text: "vendor-pitch" }] });
 
     await expect(generateSlugViaLLM({ sessionContent: "hello", cfg: {} })).resolves.toBe("vendor-pitch");
 
+    expect(mocks.resolveModelForJob).toHaveBeenCalledWith({ cfg: {}, agentId: "main", need: "cheap" });
     expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: model.provider, model: model.id }),
+      expect.objectContaining({ provider: model.provider, model: model.id, sessionKey: "temp:slug-generator" }),
     );
+    expect(mocks.runEmbeddedPiAgent.mock.calls[0]?.[0]).not.toHaveProperty("thinkLevel");
+  });
+
+  it("runs at the level the pick's route entry carries", async () => {
+    mocks.thinking = "low";
+    mocks.runEmbeddedPiAgent.mockResolvedValue({ payloads: [{ text: "vendor-pitch" }] });
+
+    await generateSlugViaLLM({ sessionContent: "hello", cfg: {} });
+
+    expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(expect.objectContaining({ thinkLevel: "low" }));
   });
 });

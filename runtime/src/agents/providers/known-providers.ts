@@ -87,8 +87,10 @@ export interface KnownProviderCard {
    * card then asks which one, and the chosen `baseUrl` is what connects. One of
    * them is the entry's own `baseUrl`, which the card chooses by default.
    * Left out, the card asks nothing and the entry's `baseUrl` connects.
+   * `keysUrl` is the page where a key for that region is made, where the
+   * regions have separate consoles: the card's key link follows the choice.
    */
-  endpoints?: ReadonlyArray<{ label: string; baseUrl: string }>;
+  endpoints?: ReadonlyArray<{ label: string; baseUrl: string; keysUrl?: string }>;
 }
 
 export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
@@ -182,14 +184,37 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // the curated rows dispatch via anthropic-messages). curated:true keeps
   // discovery off: the coding endpoint enforces a coding-agent client
   // whitelist, so a /models scan is neither needed nor reliable.
+  // Kimi Code runs two separate services, with separate accounts and consoles:
+  // Overseas (kimi.ai) and China (kimi.com). A key works only on its own
+  // region's host (Moonshot's own client keeps a login per region:
+  // github.com/MoonshotAI/kimi-code packages/oauth/src/region.ts). A new
+  // connection defaults to Overseas (operator ruling, 2026-09-25); a stored
+  // connection keeps the host it was made with, and a key with no stored
+  // connection (an env var) stays on China, the kimi-coding plugin's default.
+  // The card is hand-written in the UI; this entry gives it the regions.
   kimi: {
     id: "kimi",
     displayName: "Kimi Code",
     type: "anthropic_compat",
     api: "anthropic-messages",
-    baseUrl: "https://api.kimi.com/coding/",
+    baseUrl: "https://api.kimi.ai/coding/",
     curated: true,
     envVars: ["KIMI_API_KEY", "KIMICODE_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Subscription, using your Kimi membership allowance",
+      keyPlaceholder: "Kimi Code API key",
+      keyHelp: {
+        url: "https://www.kimi.ai/code/console",
+        linkText: "Create a Kimi Code API key",
+        hint: "in the Kimi Code console for your region. Kimi API keys and credit are separate and will not work here.",
+      },
+      endpoints: [
+        { label: "Overseas", baseUrl: "https://api.kimi.ai/coding/", keysUrl: "https://www.kimi.ai/code/console" },
+        { label: "China", baseUrl: "https://api.kimi.com/coding/", keysUrl: "https://www.kimi.com/code/console" },
+      ],
+      logo: "kimi.svg",
+    },
   },
   // Xiaomi MiMo, pay as you go: an `sk-` key billed per token. The Token Plan
   // below is a separate product with its own key, so it is its own provider.
@@ -794,6 +819,9 @@ export function knownProviderCardProblems(known: KnownProvider): string[] {
   for (const endpoint of endpoints) {
     if (!endpoint.baseUrl.startsWith("https://")) {
       problems.push(`${known.id}: endpoint "${endpoint.label}" is not https (${endpoint.baseUrl})`);
+    }
+    if (endpoint.keysUrl !== undefined && !endpoint.keysUrl.startsWith("https://")) {
+      problems.push(`${known.id}: endpoint "${endpoint.label}" key page is not https (${endpoint.keysUrl})`);
     }
   }
   const labels = endpoints.map((endpoint) => endpoint.label.trim().toLowerCase());

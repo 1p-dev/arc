@@ -878,7 +878,7 @@ function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }) {
   if (family === "Kimi Code" || family === "Kimi API") {
     return (
       <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-neutral-950">
-        <img src="/kimi-logo.svg" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
+        <img src="/provider-logos/kimi.svg" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
       </span>
     );
   }

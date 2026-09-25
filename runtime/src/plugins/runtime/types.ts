@@ -248,6 +248,8 @@ export type PreparedAgentTaskParams = {
   taskId?: string;
   agentId?: string;
   routeRole?: string;
+  /** The run scope the task declares (e.g. `summarise-file`), so its need and an operator rule can find it. Wins over the scope `routeRole` derives. */
+  routingScope?: string;
   prompt: string;
   attachments?: PreparedAgentTaskAttachment[];
   /** Run and clean up the prepared task without waking the target session. */

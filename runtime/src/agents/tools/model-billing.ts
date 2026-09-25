@@ -4,8 +4,9 @@
 // costs plan quota, not per-token dollars) is a property of the provider AND
 // the connected credential, not of the model row. The catalogue says which, in
 // the provider file's `account` block (curatedProviderAccount):
-//   - `plan: "always"`: every account is on a plan (ChatGPT Codex, Ollama Cloud,
-//     Kimi Code, the coding and token plans, GitHub Copilot);
+//   - `plan: "always"`: every account is on a plan (ChatGPT Codex, Kimi Code,
+//     the coding and token plans, GitHub Copilot); with `planUnlessDeclined`
+//     (Ollama Cloud), every account but one the operator unticked;
 //   - `plan: "oauth"`: a sign-in is a plan (Claude Pro or Max, SuperGrok),
 //     an API key is per token. A sign-in is an OAuth credential or a static
 //     sign-in token (a Claude setup token);
@@ -26,7 +27,7 @@
 // account still proves the instance HAS the subscription.
 
 import * as fs from "node:fs";
-import { authProfileOnPlan, isSignInCredentialType } from "../../canon/account-plan.js";
+import { authProfileDeclinedPlan, authProfileOnPlan, isSignInCredentialType } from "../../canon/account-plan.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 
@@ -82,13 +83,20 @@ function hasStoredCredential(provider: string, proves: (credential: StoredCreden
 const isStoredSignIn = (credential: StoredCredentialShape) =>
   isSignInCredentialType(normalizeProviderKey(credential.type));
 const isMarkedOnPlan = (credential: StoredCredentialShape) => authProfileOnPlan(credential);
+const isNotDeclined = (credential: StoredCredentialShape) => !authProfileDeclinedPlan(credential);
 
 /** True when models of this provider are plan-billed on this instance. */
 export function isSubscriptionServed(provider: string): boolean {
   const normalized = normalizeProviderKey(provider);
   const account = curatedProviderAccount(normalized);
   if (account?.plan === "always") {
-    return true;
+    // On a plan unless declined: until every stored account of the provider
+    // has declined it (an env key cannot decline).
+    return (
+      account.planUnlessDeclined !== true ||
+      !hasStoredCredential(normalized, () => true) ||
+      hasStoredCredential(normalized, isNotDeclined)
+    );
   }
   if (account?.plan === "oauth" && hasStoredCredential(normalized, isStoredSignIn)) {
     return true;

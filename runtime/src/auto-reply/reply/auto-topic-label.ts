@@ -7,8 +7,12 @@
  *
  * The completion itself lives in `agents/simple-completion.ts`, shared with the
  * gateway's chat auto-titler: both want one answer out of a model with no agent
- * session behind it, and only the prompt and the length cap differ.
+ * session behind it, and only the prompt and the length cap differ. A topic
+ * label is a title, so it declares the titles' routing scope: an operator's
+ * "Chat titles" rule covers it, and with none it runs on the cheap model, at
+ * its route entry's level (agents/routing/needs.ts).
  */
+import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import type { EasyConfig } from "../../config/config.js";
 
@@ -48,6 +52,7 @@ export async function generateTopicLabel(params: {
     cfg,
     agentId,
     agentDir,
+    routingScope: AUTO_TITLE_ROUTING_SCOPE,
     maxTokens: 100,
     temperature: 0.3,
     timeoutMs: TIMEOUT_MS,

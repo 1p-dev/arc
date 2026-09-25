@@ -41,10 +41,18 @@ const RoutingPredicateSchema = z
   })
   .strict();
 
+/**
+ * The needs a `{ need }` ref names (types.model-routing.ts `RoutingNeed`): the
+ * catalogue's ranked needs, spelled here so the config schema does not load
+ * the catalogue module. A test pins them to `MODEL_NEEDS`.
+ */
+export const ROUTING_NEEDS = ["fast", "cheap"] as const;
+
 const RoutingListRefSchema = z.union([
   z.object({ list: z.string().min(1) }).strict(),
   z.object({ models: z.array(ChainEntrySchema) }).strict(),
   z.object({ role: z.string().min(1), provider: z.string().min(1).optional() }).strict(),
+  z.object({ need: z.enum(ROUTING_NEEDS) }).strict(),
 ]);
 
 const RoutingListSchema = z

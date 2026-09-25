@@ -12,7 +12,7 @@ const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string
   claude: { displayName: "Claude Code", avatarUrl: "/claude-logo.png" },
   codex: { displayName: "Codex", avatarUrl: "/chatgpt-logo.png" },
   gemini: { displayName: "Gemini CLI", avatarUrl: "/google-logo.png" },
-  kimi: { displayName: "Kimi Code", avatarUrl: "/kimi-logo.svg" },
+  kimi: { displayName: "Kimi Code", avatarUrl: "/provider-logos/kimi.svg" },
   opencode: { displayName: "OpenCode" },
   pi: { displayName: "Pi" },
 };

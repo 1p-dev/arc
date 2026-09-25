@@ -792,10 +792,15 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     // Whether the account is on a plan is asked only where the provider's
-    // catalogue file offers the question (`account.accountPlan`), and is
-    // checked before anything is linked, so a refused answer leaves nothing
-    // half-connected.
-    if (credentialInput.accountPlan !== undefined && curatedProviderAccount(parsed.value.id)?.accountPlan !== true) {
+    // catalogue file offers the question (`account.accountPlan`, or
+    // `planUnlessDeclined`, where the answer starts on), and is checked before
+    // anything is linked, so a refused answer leaves nothing half-connected.
+    const planQuestion = curatedProviderAccount(parsed.value.id);
+    if (
+      credentialInput.accountPlan !== undefined &&
+      planQuestion?.accountPlan !== true &&
+      planQuestion?.planUnlessDeclined !== true
+    ) {
       respond(
         false,
         undefined,

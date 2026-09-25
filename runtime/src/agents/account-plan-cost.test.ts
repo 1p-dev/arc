@@ -199,3 +199,47 @@ describe("a provider's plan kind prices its turns at $0 (operator ruling: record
     expect(storeLoads.calls).toBe(1);
   });
 });
+
+describe("a provider on a plan unless declined (Ollama Cloud's shape, operator ruling 2026-09-25)", () => {
+  useFixtureCatalogue();
+  beforeEach(() => {
+    storeLoads.calls = 0;
+    storeLoads.store = undefined;
+  });
+  const DECLINABLE = () => fixtureModel("declinable-default");
+
+  it("keeps every account on the plan until the operator unticks it", () => {
+    const model = modelFor(DECLINABLE());
+    const provider = model.provider;
+    storeLoads.store = storeWith(provider, { unanswered: undefined, marked: "on", declined: "off" });
+    // Never asked (an older connection), or answered on: on the plan, at $0.
+    expect(applyAccountPlanCost(model, { profileId: `${provider}:unanswered` }, { agentDir: "/x" }).cost.input).toBe(0);
+    expect(applyAccountPlanCost(model, { profileId: `${provider}:marked` }, { agentDir: "/x" }).cost.input).toBe(0);
+    // Unticked: priced at the row's rate.
+    expect(applyAccountPlanCost(model, { profileId: `${provider}:declined` }, { agentDir: "/x" })).toBe(model);
+    expect(accountPlanZeroesCost(provider, { metadata: accountPlanMetadata(false) })).toBe(false);
+    expect(accountPlanZeroesCost(provider, undefined)).toBe(true);
+  });
+
+  it("keeps a key with no stored account (an env key) on the plan, with no store read", () => {
+    const model = modelFor(DECLINABLE());
+    expect(accountServesOnPlan(model.provider, { profileId: undefined }, { agentDir: "/x" })).toBe(true);
+    expect(applyAccountPlanCost(model, { profileId: undefined }, { agentDir: "/x" }).cost.output).toBe(0);
+    expect(storeLoads.calls).toBe(0);
+  });
+
+  it("prices one account as declined and the next as on the plan, across a failover", () => {
+    const model = modelFor(DECLINABLE());
+    const store = storeWith(model.provider, { declined: "off", other: undefined });
+    const declined = calculateCost(
+      applyAccountPlanCost(model, { profileId: `${model.provider}:declined` }, { store }),
+      usage(),
+    );
+    const other = calculateCost(
+      applyAccountPlanCost(model, { profileId: `${model.provider}:other` }, { store }),
+      usage(),
+    );
+    expect(declined.total).toBeGreaterThan(0);
+    expect(other.total).toBe(0);
+  });
+});

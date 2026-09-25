@@ -583,6 +583,15 @@ export interface ProviderAccount {
    */
   plan?: ProviderPlan;
   /**
+   * With `plan: "always"` only: every account is on a plan unless the
+   * operator unticked "this account is on a plan" for it. The connect card
+   * asks, starting on; an account whose stored answer is "off" is priced per
+   * token, and one never answered (an older connection, an env key) stays on
+   * the plan. An older runtime drops the field and keeps `plan: "always"`, so
+   * nothing it prices changes.
+   */
+  planUnlessDeclined?: true;
+  /**
    * `false` when the provider's terms or limits rule out unattended work
    * (background jobs no person is watching): a coding plan whose terms allow
    * only interactive coding tools, a free trial for evaluation only. A pick by
@@ -795,7 +804,7 @@ export interface NewsItem {
 }
 
 /** The most news items an index keeps; older ones are trimmed off the end. */
-export const NEWS_HISTORY_CAP = 10;
+export const NEWS_HISTORY_CAP = 20;
 
 /** The source index (`models/index.jsonc`). */
 export interface IndexSource {
@@ -1090,7 +1099,7 @@ const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
 const FAST_KINDS = ["service-tier", "model-id"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
-const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan", "plan", "unattended"] as const;
+const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan", "plan", "planUnlessDeclined", "unattended"] as const;
 const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
 const MODELS_ENDPOINT_FIELDS = ["url", "auth"] as const;
 /** The longest link a provider file may carry. */
@@ -1705,6 +1714,13 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
     checkOneOf(value.plan, PROVIDER_PLANS, `${at}.plan`, errors);
     if (value.plan === "always" && value.accountPlan === true) {
       errors.push(`${at}.accountPlan asks a question plan "always" already answers; leave it out`);
+    }
+  }
+  if (value.planUnlessDeclined !== undefined) {
+    if (value.planUnlessDeclined !== true) {
+      errors.push(`${at}.planUnlessDeclined must be true (leave it out otherwise)`);
+    } else if (value.plan !== "always") {
+      errors.push(`${at}.planUnlessDeclined needs plan "always", the answer it lets an account decline`);
     }
   }
   if (value.unattended !== undefined && value.unattended !== false) {
@@ -2555,6 +2571,8 @@ function relaxProviderFile(
     if (isUnknownValue(raw.account.plan, PROVIDER_PLANS)) {
       ignored.push(`${provider}: unknown account.plan ${JSON.stringify(raw.account.plan)}`);
       delete raw.account.plan;
+      // It qualifies the plan just dropped, so it goes with it.
+      delete raw.account.planUnlessDeclined;
     }
   }
   // A block that held only what this runtime does not know is left out, as an

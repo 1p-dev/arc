@@ -108,5 +108,13 @@ describe("fetchKimiCodeUsage", () => {
     ).resolves.toMatchObject({ provider: "kimi", windows: [] });
     expect(mockFetch).not.toHaveBeenCalled();
     expect(resolveKimiCodeUsageEndpoint("https://api.kimi.com.evil.example/coding")).toBeUndefined();
+    expect(resolveKimiCodeUsageEndpoint("https://api.kimi.ai.evil.example/coding")).toBeUndefined();
+  });
+
+  it("asks each Kimi Code service for its own accounts' usage, and China where no host is named", () => {
+    expect(resolveKimiCodeUsageEndpoint("https://api.kimi.ai/coding/")).toBe("https://api.kimi.ai/coding/v1/usages");
+    expect(resolveKimiCodeUsageEndpoint("https://api.kimi.ai/coding/v1")).toBe("https://api.kimi.ai/coding/v1/usages");
+    expect(resolveKimiCodeUsageEndpoint("https://api.kimi.com/coding/")).toBe("https://api.kimi.com/coding/v1/usages");
+    expect(resolveKimiCodeUsageEndpoint(undefined)).toBe("https://api.kimi.com/coding/v1/usages");
   });
 });

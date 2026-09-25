@@ -7,6 +7,7 @@ import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsCo
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { invalidateProviderAccounts, loadProviderAccounts } from "@/gateway/providerAccounts";
 import type { GatewayClient } from "@/gateway/client";
+import { isSubscriptionServed } from "@/components/modelProviders";
 import { parseAccountNotes, parseConnectableProviders } from "@/lib/providerConnectCards";
 import { dataTermsLinks, parseProviderLinks } from "@/lib/provider-links";
 import { fixtureModel, fixtureProviderAccount, fixtureProviderLinks } from "@/test/helpers/models";
@@ -235,6 +236,51 @@ describe("the generic connect card", () => {
   });
 });
 
+describe("a provider on a plan unless declined (Ollama Cloud's shape)", () => {
+  const declinable = fixtureModel("declinable-default").provider;
+  const declinableAccount = fixtureProviderAccount(declinable);
+  const declinableRow = () => ({
+    id: declinable,
+    label: "Fixture Declinable",
+    authKinds: ["api_key"],
+    card: card({ description: "The fixture's provider on a plan unless declined" }),
+    account: declinableAccount,
+  });
+
+  it("reads the default as a switch the card asks, starting on", () => {
+    expect(parseAccountNotes(declinableAccount)).toMatchObject({ accountPlan: true, planUnlessDeclined: true });
+    // Without plan "always" the default means nothing, so it is not read.
+    expect(parseAccountNotes({ planUnlessDeclined: true })).toBeUndefined();
+  });
+
+  it("starts the switch on, and sends yes unless the operator unticks it", async () => {
+    mocks.rows = [declinableRow()];
+    await openCard(/Fixture Declinable/);
+    const onPlan = screen.getByRole("switch", { name: "This account is on a plan" });
+    expect(onPlan).toHaveAttribute("aria-checked", "true");
+    typeKeyAndConsent();
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    await waitFor(() => expect(connectParams()).toMatchObject({ accountPlan: true }));
+  });
+
+  it("sends a no when the operator unticks it", async () => {
+    mocks.rows = [declinableRow()];
+    await openCard(/Fixture Declinable/);
+    fireEvent.click(screen.getByRole("switch", { name: "This account is on a plan" }));
+    typeKeyAndConsent();
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    await waitFor(() => expect(connectParams()).toMatchObject({ accountPlan: false }));
+  });
+
+  it("is subscription-served unless the account declined, and for an env key", () => {
+    expect(isSubscriptionServed({ type: "api_key", accountPlan: true, catalogueAccount: declinableAccount })).toBe(true);
+    expect(isSubscriptionServed({ catalogueAccount: declinableAccount })).toBe(true);
+    expect(isSubscriptionServed({ type: "api_key", accountPlanDeclined: true, catalogueAccount: declinableAccount })).toBe(
+      false,
+    );
+  });
+});
+
 describe("a card whose catalogue offers the plan switch, with regional endpoints", () => {
   it("starts on the provider's own endpoint, with the plan switch off", async () => {
     await openCard(/Fixture Plan/);
@@ -287,6 +333,56 @@ describe("a hand-written card", () => {
     render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
     expect(await screen.findByRole("link", { name: "Open your Z.AI API keys" })).toHaveAttribute("href", "https://z.ai");
     expect(document.querySelector("[data-provider-data-terms-links]")).toBeNull();
+  });
+});
+
+describe("a hand-written card whose provider's registry entry names regions (Kimi Code)", () => {
+  const OVERSEAS = "https://api.kimi.ai/coding/";
+  const CHINA = "https://api.kimi.com/coding/";
+  const kimiRow = () => ({
+    id: "kimi",
+    label: "Kimi Code",
+    authKinds: ["api_key"],
+    baseUrl: OVERSEAS,
+    card: card({
+      endpoints: [
+        { label: "Overseas", baseUrl: OVERSEAS, keysUrl: "https://www.kimi.ai/code/console" },
+        { label: "China", baseUrl: CHINA, keysUrl: "https://www.kimi.com/code/console" },
+      ],
+    }),
+  });
+
+  it("starts on the Overseas service, with that service's key console", async () => {
+    mocks.rows = [kimiRow()];
+    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    expect(await screen.findByRole("radio", { name: /Overseas/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /China/ })).not.toBeChecked();
+    expect(screen.getByRole("link", { name: "Create a Kimi Code API key" })).toHaveAttribute(
+      "href",
+      "https://www.kimi.ai/code/console",
+    );
+  });
+
+  it("moves the key link with the region, and connects to the region chosen", async () => {
+    mocks.rows = [kimiRow()];
+    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    fireEvent.click(await screen.findByRole("radio", { name: /China/ }));
+    expect(screen.getByRole("link", { name: "Create a Kimi Code API key" })).toHaveAttribute(
+      "href",
+      "https://www.kimi.com/code/console",
+    );
+    typeKeyAndConsent();
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    await waitFor(() => expect(connectParams().provider).toMatchObject({ id: "kimi", baseUrl: CHINA }));
+  });
+
+  it("sends the Overseas service when the operator keeps the default", async () => {
+    mocks.rows = [kimiRow()];
+    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    await screen.findByRole("radio", { name: /Overseas/ });
+    typeKeyAndConsent();
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    await waitFor(() => expect(connectParams().provider).toMatchObject({ id: "kimi", baseUrl: OVERSEAS }));
   });
 });
 

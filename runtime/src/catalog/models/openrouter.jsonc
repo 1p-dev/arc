@@ -75,6 +75,10 @@
       "tokenUsage": "high",
       "tagline": "Anthropic's flagship Claude, through OpenRouter",
       "description": "Claude Opus 5.5 through OpenRouter: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "docs": "https://openrouter.ai/anthropic/claude-opus-5.5",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
     },
     // Closed: the Anthropic endpoint at Anthropic's price. Reasoning is optional on OpenRouter, but "none" is not
     // among its efforts, so off is not offered.
@@ -103,6 +107,10 @@
       "tokenUsage": "average",
       "tagline": "Near-Opus Claude at Sonnet price, through OpenRouter",
       "description": "Claude Sonnet 5 through OpenRouter: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      "docs": "https://openrouter.ai/anthropic/claude-sonnet-5",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-01",
     },
     // Closed: the OpenAI endpoint at OpenAI's price. "none" is among its efforts, so off is genuine.
     {
@@ -130,6 +138,9 @@
       "tokenUsage": "average",
       "tagline": "OpenAI's GPT-6 coding and agent model, through OpenRouter",
       "description": "GPT-6 Sol through OpenRouter: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      "docs": "https://openrouter.ai/openai/gpt-6-sol",
+      // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
+      "knowledgeCutoff": "2026-04-20",
     },
     // Closed: the OpenAI endpoint at OpenAI's price.
     {
@@ -157,6 +168,9 @@
       "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6, through OpenRouter",
       "description": "GPT-6 Luna through OpenRouter: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
+      "docs": "https://openrouter.ai/openai/gpt-6-luna",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Closed: Google's endpoints. OpenRouter lists $0.75/$3.75 with a 0.5 `discount` on every Google endpoint, a
     // promotion; the row carries the durable rate, $1.50/$7.50 ($0.15 cache reads, $0.083 cache writes), which is
@@ -187,6 +201,7 @@
       "tokenUsage": "average",
       "tagline": "Google's current Gemini Flash, through OpenRouter",
       "description": "Gemini 3.8 Flash through OpenRouter: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount.",
+      "docs": "https://openrouter.ai/google/gemini-3.8-flash",
     },
     // Closed: xAI is its only provider on OpenRouter. The extension applies the xAI wire compat to every `x-ai/`
     // model. Reasoning is mandatory.
@@ -215,6 +230,9 @@
       "tokenUsage": "average",
       "tagline": "xAI's current Grok, through OpenRouter",
       "description": "Grok 4.7 through OpenRouter: xAI's current flagship with a 500K-token context, 450K output, vision and always-on reasoning, served by xAI. $1.60/$4.80 per 1M tokens, $0.40 cache reads.",
+      "docs": "https://openrouter.ai/x-ai/grok-4.7",
+      // "The knowledge cut-off date of Grok 4.7 is May 2026." (docs.x.ai/developers/models)
+      "knowledgeCutoff": "2026-05",
     },
     // Open: pinned to Moonshot AI's own endpoint (moonshotai/mxfp4), at its price. Its default effort is max, which
     // pi cannot send on this API.
@@ -244,6 +262,7 @@
       "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, from Moonshot via OpenRouter",
       "description": "Kimi K3 through OpenRouter, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
+      "docs": "https://openrouter.ai/moonshotai/kimi-k3",
     },
     // Open: pinned to Z.AI's own endpoint (z-ai/fp8), at its price, which is Z.ai's list price (zai.jsonc). Reasoning
     // is mandatory; its default effort is max.
@@ -273,6 +292,7 @@
       "tokenUsage": "average",
       "tagline": "Z.ai's GLM-5.3 flagship, from Z.ai via OpenRouter",
       "description": "GLM-5.3 through OpenRouter, routed to Z.ai's own endpoint: Z.ai's reasoning flagship for software engineering and long-horizon agent work, with a 1M-token context and 131K output. $1.40/$4.40 per 1M tokens, $0.26 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
+      "docs": "https://openrouter.ai/z-ai/glm-5.3",
     },
     // Open: pinned to Z.AI's own endpoint (z-ai/fp8), at Z.ai's list price (zai.jsonc).
     {
@@ -301,6 +321,7 @@
       "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 at flash price, via OpenRouter",
       "description": "GLM-5.3 Flash through OpenRouter, routed to Z.ai's own endpoint: Z.ai's first natively multimodal GLM-5, with a 1M-token context and 131K output. $0.15/$0.50 per 1M tokens, $0.03 cache reads; if Z.ai's endpoint is down another provider serves it at its own price.",
+      "docs": "https://openrouter.ai/z-ai/glm-5.3-flash",
     },
     // Open: pinned to DeepSeek's own endpoint, at its standard (peak) price; DeepSeek bills half that off-peak
     // (https://api-docs.deepseek.com/quick_start/pricing). Reasoning is optional, but "none" is not among its
@@ -331,6 +352,7 @@
       "tokenUsage": "low",
       "tagline": "Multimodal DeepSeek Flash, from DeepSeek via OpenRouter",
       "description": "DeepSeek V4.1 Flash through OpenRouter, routed to DeepSeek's own endpoint: DeepSeek's multimodal Flash generation with a 1M-token context and 384K output. $0.30/$1.20 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price.",
+      "docs": "https://openrouter.ai/deepseek/deepseek-v4.1-flash",
     },
     // Open: pinned to DeepSeek's own endpoint, at its standard (peak) price.
     {
@@ -359,6 +381,7 @@
       "tokenUsage": "average",
       "tagline": "DeepSeek's frontier open coder, from DeepSeek via OpenRouter",
       "description": "DeepSeek V4 Pro 0813 through OpenRouter, routed to DeepSeek's own endpoint: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, with a 1M-token context and 384K output. Text only. $1.32/$3.96 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price.",
+      "docs": "https://openrouter.ai/deepseek/deepseek-v4-pro-0813",
     },
     // Perplexity Sonar Pro, the model the Perplexity web-search provider runs on when it searches through
     // chat completions (an OpenRouter key, or a base URL or model override; extensions/perplexity), so it carries
@@ -386,6 +409,7 @@
       "tokenUsage": "average",
       "tagline": "Perplexity's web-grounded answers with citations, via OpenRouter",
       "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Easy's Perplexity web search runs on it when it searches through OpenRouter.",
+      "docs": "https://openrouter.ai/perplexity/sonar-pro",
     },
     // Image-generation specialists, for the extension's image provider (the first is its default). Display-only:
     // no api or cost, because they never chat; the image provider prices its own requests. Windows are the smaller
@@ -405,6 +429,7 @@
       "tokenUsage": "low",
       "tagline": "Fast image generation and editing, through OpenRouter",
       "description": "Gemini 3.1 Flash Image (Nano Banana 2) through OpenRouter: Google's fast image generation and editing model. An image-generation specialist; it does not chat.",
+      "docs": "https://openrouter.ai/google/gemini-3.1-flash-image",
     },
     {
       "id": "google/gemini-3.1-flash-lite-image",
@@ -421,6 +446,7 @@
       "tokenUsage": "low",
       "tagline": "Cheapest Gemini image generation, through OpenRouter",
       "description": "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite) through OpenRouter: Google's lowest-cost image generation model. An image-generation specialist; it does not chat.",
+      "docs": "https://openrouter.ai/google/gemini-3.1-flash-lite-image",
     },
     {
       "id": "google/gemini-3-pro-image",
@@ -437,6 +463,7 @@
       "tokenUsage": "high",
       "tagline": "Google's highest-quality image generation, through OpenRouter",
       "description": "Gemini 3 Pro Image (Nano Banana Pro) through OpenRouter: Google's highest-quality image generation and editing model. An image-generation specialist; it does not chat.",
+      "docs": "https://openrouter.ai/google/gemini-3-pro-image",
     },
     {
       "id": "openai/gpt-5.4-image-2",
@@ -451,6 +478,7 @@
       "tokenUsage": "average",
       "tagline": "OpenAI image generation, through OpenRouter",
       "description": "GPT-5.4 Image 2 through OpenRouter: OpenAI's image generation and editing model. An image-generation specialist; it does not chat.",
+      "docs": "https://openrouter.ai/openai/gpt-5.4-image-2",
     },
   ],
   "superseded": {
