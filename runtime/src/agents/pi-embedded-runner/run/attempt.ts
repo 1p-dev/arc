@@ -121,6 +121,7 @@ import { applyPiAutoCompactionGuard, isEasyManagedCompactionMode } from "../../p
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createEasyCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
+import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { riderEntriesHiddenFrom } from "../../prompt/rider-lines.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -2905,6 +2906,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Force the stable runtime-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;
       }
+
+      // EASY_DEBUG_PROMPT_SHAPE=1: each OpenAI-style request's shape (lengths
+      // and hashes, never content), so a cache that stops early shows where
+      // the prompt moved (#867). Innermost, so it sees the final payload and
+      // headers. A no-op when the flag is off.
+      activeSession.agent.streamFunction = wrapStreamFnPromptShapeLog(activeSession.agent.streamFunction, {
+        sessionKey: params.sessionKey,
+      });
 
       // The model-bound messages of a chat the operator has named
       // (EASY_TELEPHONY_MODEL_CAPTURE=<sessionKey>, or 1 for every run),
