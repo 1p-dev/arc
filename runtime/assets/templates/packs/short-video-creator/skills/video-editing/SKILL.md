@@ -30,7 +30,7 @@ video-core owns hook, structure, retention-as-product. This is the craft below t
 - **Master loud.** Streaming normalizes to −14 LUFS; TikTok/Reels effectively want **louder, ~−9 to −12 LUFS** integrated — a −14 master sounds limp next to native content. Make a separate "social" master with extra limiting. Keep **true peak ≤ −1 dBTP** or AAC re-encode distorts.
 - **Voice over everything.** For talking-head, dialog −6 to −12 dB, BGM ducked to −18 to −24 dB. SFX never above voice. One precise SFX on the key beat beats wall-to-wall layering.
 - **Don't over-denoise.** Maxed noise reduction = "underwater" artifacts; leave 10–20% room tone. High-pass at 80–120Hz to kill rumble/wind first.
-
+- **Mixkit** A great source to pickup royalty free music if the user prefers?
 ## Export
 
 - **Spec:** 1080×1920, 9:16, **H.264** (not HEVC — platforms re-encode H.265 and lose quality; H.264 passes cleaner), MP4, 30fps (60 only for true high-motion), AAC 48kHz at 192–256kbps.
