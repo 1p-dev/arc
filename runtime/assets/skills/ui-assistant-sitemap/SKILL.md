@@ -25,7 +25,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin > Runtime (`/admin/gateway`) | The running runtime: connection and live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime, and read-only component versions | partial | `ui-gateway` |
 | Admin > Providers (`/admin/providers`) | Connected AI services, signed-in accounts, provider order | partial | `ui-providers` |
 | Admin > Agent Models (`/admin/models`) | Model routing: Default, Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`), each its own route | full | `ui-models` |
-| Admin > Image Models (`/admin/images`) | The image-generation model and the image-understanding model | partial | `ui-images` |
+| Admin > Image Models (`/admin/images`) | Generation, the image-generation model; Vision (`/admin/images/vision`), the model that describes images agents are sent | partial | `ui-images` |
 | Admin > Memory Models (`/admin/memory-models`) | The model memory search embeds with; a change rebuilds every agent's memory index | partial | `ui-memory-models` |
 | Admin > Voice (`/admin/voice`) | The installation's voice models, one pick per voice provider; Health and agents (`/admin/voice/health`) holds the voice checks and each agent's voice, which is set on the agent's page | partial | `ui-voice` |
 | Admin > Large Judgement Models (`/admin/judgement-models`) | The model the judge tool answers with when a call names none | partial | `ui-judgement-models` |

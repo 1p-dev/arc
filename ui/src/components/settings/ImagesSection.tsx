@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -17,16 +17,19 @@ import {
   savedProvider,
   selectedChoice,
 } from "@/components/settings/model-lists/purposes";
+import { imagesTabPath, IMAGES_PAGE_LABEL, type ImagesTab } from "@/components/settings/image-tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Image Models has two lists, each writing the setting the runtime reads:
-// - generation: `agents.defaults.imageGenerationModel` (a `provider/model`
+// Image Models has two tabs, one list each, and each list writes the setting
+// the runtime reads:
+// - Generation: `agents.defaults.imageGenerationModel` (a `provider/model`
 //   ref), which the image_generate tool reads;
-// - understanding: `agents.defaults.imageModel`, the model the image tool and
-//   images sent to a chat model that cannot see are described with. Its rows,
-//   default and saved choice are the runtime's (`models.purposes`,
-//   `image-description`).
+// - Vision (image understanding): `agents.defaults.imageModel`, the model the
+//   image tool and images sent to a chat model that cannot see are described
+//   with. Its rows, default and saved choice are the runtime's
+//   (`models.purposes`, `image-description`).
 interface ConfigPayload {
   config?: {
     agents?: {
@@ -49,27 +52,28 @@ function splitRef(ref: string | null): { provider: string; id: string } | null {
   return slash > 0 ? { provider: ref.slice(0, slash), id: ref.slice(slash + 1) } : null;
 }
 
-const IMAGES_ASSIST_DEF = defineAssist({
+// One definition per tab, each registered by the list it describes, so the
+// assistant answers about the tab that is open.
+const PANEL = { autoOpen: true, title: IMAGES_PAGE_LABEL, placeholder: "Ask about image models…" } as const;
+
+const GENERATION_ASSIST_DEF = defineAssist({
   id: "settings-images",
-  title: "Image Models",
+  title: `${IMAGES_PAGE_LABEL}: Generation`,
   coverage: {
     level: "partial",
     notes:
-      "The assistant generates and describes images and can recommend image models; choosing the defaults " +
-      "on this page is the operator's pick (two config settings). Generating and describing are tools, not this page.",
+      "The assistant generates images and can recommend image models; choosing the default on this tab is the " +
+      "operator's pick (one config setting). Generating is a tool, not this page.",
   },
   summary:
-    "Admin → Image Models: two lists. Image generation picks the default model the image-generation tool uses " +
-    "(plus an Automatic option); image understanding picks the model that describes an image an agent is sent " +
-    "when its chat model cannot see it, and that the image tool uses. Providers not connected are greyed out " +
-    "with the reason. The assistant generates images and recommends models with its tools; setting the " +
-    "defaults here is the operator's pick.",
+    "Admin → Image Models → Generation: the default model the image-generation tool creates images with, plus " +
+    "an Automatic option. Providers not connected are greyed out with the reason. The model that describes " +
+    `images an agent is sent is on the Vision tab (${imagesTabPath("vision")}). The assistant generates images and ` +
+    "recommends models with its tools; setting the default here is the operator's pick.",
   skills: ["ui-images"],
   panel: {
-    autoOpen: true,
-    title: "Image Models",
-    placeholder: "Ask about image models…",
-    greeting: "I can generate or describe an image, or help you pick which models do it by default.",
+    ...PANEL,
+    greeting: "I can generate an image, or help you pick which model creates them by default.",
   },
   prompts: [
     {
@@ -80,13 +84,6 @@ const IMAGES_ASSIST_DEF = defineAssist({
         "good at, and the cost trade-off.",
     },
     {
-      id: "pick-image-understanding-model",
-      label: "Which model should describe images?",
-      prompt:
-        "Help me choose the model that describes images my agents are sent, from the ones I have connected, " +
-        "and explain when my chat model reads an image itself instead.",
-    },
-    {
       id: "generate-image",
       label: "Generate an image",
       mode: "draft",
@@ -95,24 +92,53 @@ const IMAGES_ASSIST_DEF = defineAssist({
   ],
 });
 
-export function ImagesSection() {
-  useAssistDefinition(IMAGES_ASSIST_DEF, "tab");
-  return (
-    <div className="space-y-10">
-      <ImageGenerationList />
-      <ImageUnderstandingList />
-    </div>
-  );
-}
+const VISION_ASSIST_DEF = defineAssist({
+  id: "settings-images-vision",
+  title: `${IMAGES_PAGE_LABEL}: Vision`,
+  coverage: {
+    level: "partial",
+    notes:
+      "The assistant describes images and can recommend a model for it; choosing the default on this tab is the " +
+      "operator's pick (one config setting). Describing is a tool, not this page.",
+  },
+  summary:
+    "Admin → Image Models → Vision: the model that describes an image an agent is sent when its chat model " +
+    "cannot see it, and that the image tool uses, plus an Automatic option. Providers not connected are greyed " +
+    `out with the reason. The model that creates images is on the Generation tab (${imagesTabPath("generation")}). ` +
+    "The assistant describes images and recommends models with its tools; setting the default here is the " +
+    "operator's pick.",
+  skills: ["ui-images"],
+  panel: {
+    ...PANEL,
+    greeting: "I can describe an image, or help you pick which model describes them by default.",
+  },
+  prompts: [
+    {
+      id: "pick-image-understanding-model",
+      label: "Which model should describe images?",
+      prompt:
+        "Help me choose the model that describes images my agents are sent, from the ones I have connected, " +
+        "and explain when my chat model reads an image itself instead.",
+    },
+  ],
+});
 
-function ListHeader({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+/**
+ * The open tab's list. The page (`pages/admin/AdminImages.tsx`) owns the
+ * address, the strip and the header, whose description is the tab's
+ * explanation, so the lists carry no heading of their own. Only the open tab
+ * is mounted.
+ */
+export function ImagesSection({ tab }: { tab: ImagesTab }) {
   return (
-    <div>
-      <h2 id={id} className="text-lg font-semibold">
-        {title}
-      </h2>
-      <p className="text-sm text-muted-foreground mt-1">{children}</p>
-    </div>
+    <Tabs value={tab} className="w-full">
+      <TabsContent value="generation" className="mt-0">
+        <ImageGenerationList />
+      </TabsContent>
+      <TabsContent value="vision" className="mt-0">
+        <ImageUnderstandingList />
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -125,13 +151,14 @@ function Loading() {
 }
 
 /**
- * Image generation: the catalogue's image-generation rows of every provider,
+ * Generation: the catalogue's image-generation rows of every provider,
  * greyed out where the provider is not connected, plus the rows of a connected
  * provider the catalogue does not curate (a custom or discovered endpoint, whose
  * models carry no capabilities), all shown and marked imported so the operator
  * can pick the one that creates images.
  */
 function ImageGenerationList() {
+  useAssistDefinition(GENERATION_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const { models, loading: modelsLoading } = useModelList();
@@ -205,11 +232,7 @@ function ImageGenerationList() {
   );
 
   return (
-    <section className="space-y-4" aria-labelledby="image-generation-heading">
-      <ListHeader id="image-generation-heading" title="Image generation">
-        The model that creates new images, the default the image generation tool uses. Image generation is billed per image and
-        always uses a connected provider's credentials.
-      </ListHeader>
+    <section className="space-y-4" aria-label="Image generation">
       {modelsLoading || loadingConfig ? (
         <Loading />
       ) : (
@@ -233,11 +256,12 @@ function ImageGenerationList() {
 }
 
 /**
- * Image understanding: the rows `models.purposes` offers for `image-description`
+ * Vision (image understanding): the rows `models.purposes` offers for `image-description`
  * (chat models that take images, from providers the runtime can describe
  * images with), the catalogue's default per provider, and the saved choice.
  */
 function ImageUnderstandingList() {
+  useAssistDefinition(VISION_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
   const [saving, setSaving] = useState<string | null>(null);
@@ -269,11 +293,7 @@ function ImageUnderstandingList() {
   );
 
   return (
-    <section className="space-y-4" aria-labelledby="image-understanding-heading">
-      <ListHeader id="image-understanding-heading" title="Image understanding">
-        The model that describes an image your agent is sent when its chat model cannot see images, and
-        the model the image tool uses. A chat model that sees images reads them itself.
-      </ListHeader>
+    <section className="space-y-4" aria-label="Vision">
       {answer?.custom ? (
         <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
           This installation lists its own image models in its config (tools.media.image). Those describe images

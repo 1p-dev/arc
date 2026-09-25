@@ -6,7 +6,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
-import { Brain, Bug, Globe, Image as ImageIcon, Plug, Scale, Wrench } from "lucide-react";
+import { Brain, Bug, Globe, Plug, Scale, Wrench } from "lucide-react";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
 import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
@@ -16,7 +16,6 @@ import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
-import { ImagesSection } from "@/components/settings/ImagesSection";
 import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
 import { JudgementModelsSection } from "@/components/settings/JudgementModelsSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
@@ -173,7 +172,6 @@ const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Runtime: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
-  Images: "Explain image models: which model creates new images, which one describes the images my agents are sent, how they differ from the models my agents chat with, and when to change them.",
   Memory: "Explain memory models: what the embedding model does for my agents' memory search, what changing it rebuilds, and when I would change it.",
   Judgement: "Explain large judgement models: what the judge tool asks them, when an agent or a flow would use one instead of reasoning itself, and which one my installation uses.",
   Search: "Explain the chat index: what it makes searchable, and when I would rebuild it.",
@@ -199,11 +197,6 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
     icon: Plug,
     title: "Agent Models",
     description: "Model routing for agents.",
-  },
-  Images: {
-    icon: ImageIcon,
-    title: "Image Models",
-    description: "Image generation, the model that creates new images, and image understanding, the model that describes the images your agents are sent. Both are separate from the agent model chain.",
   },
   Memory: {
     icon: Brain,
@@ -492,8 +485,6 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
         {activeTab === "Models" ? (
           <RoutingSection />
         ) : null}
-
-        {activeTab === "Images" ? <ImagesSection /> : null}
 
         {activeTab === "Memory" ? <MemoryModelsSection /> : null}
 

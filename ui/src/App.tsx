@@ -292,6 +292,7 @@ const App = () => (
                     <Route path="/admin/models/simulate" element={<AdminModels />} />
                     <Route path="/admin/models/web-search" element={<AdminModels />} />
                     <Route path="/admin/images" element={<AdminImages />} />
+                    <Route path="/admin/images/vision" element={<AdminImages />} />
                     <Route path="/admin/memory-models" element={<AdminMemoryModels />} />
                     <Route path="/admin/voice" element={<AdminVoice />} />
                     <Route path="/admin/voice/health" element={<AdminVoice />} />

@@ -29,7 +29,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
 | Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
 | Agent Models (`/admin/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate, and the web search model |
-| Image Models (`/admin/images`) | the `ui-images` skill | the default image-generation model, and the model that describes images agents are sent |
+| Image Models (`/admin/images`) | the `ui-images` skill | two tabs: **Generation** (the default image-generation model) and **Vision** (`/admin/images/vision`, the model that describes images agents are sent) |
 | Memory Models (`/admin/memory-models`) | the `ui-memory-models` skill | the model memory search embeds agents' memory notes with; a change rebuilds every agent's memory index |
 | Voice (`/admin/voice`) | the `ui-voice` skill | the installation's voice models (spoken replies, narration, file and live-call transcription, Fast voice), and on Health and agents (`/admin/voice/health`) the voice checks and each agent's voice; an agent's own voice is set on its page |
 | Large Judgement Models (`/admin/judgement-models`) | the `ui-judgement-models` skill | the model the judge tool answers typed questions with when a call names none |

@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Agent Models (the Model Router UI)
 
-The tab bar labels this **Agent Models** -- the models the operator's AGENTS run on (chat, jobs, flows), at `/admin/models`. Image-generation models have their own **Image Models** tab (Admin → Images); the `ui-images` skill covers those, not this one.
+The tab bar labels this **Agent Models** -- the models the operator's AGENTS run on (chat, jobs, flows), at `/admin/models`. Image models have their own page, **Image Models** (Admin → Image Models, with Generation and Vision tabs); the `ui-images` skill covers those, not this one.
 
 This page IS the model router, plus the web search model. Five tabs, each its own route -- a marker for one of these surfaces means the operator is on that tab, not the page as a whole:
 
@@ -47,7 +47,8 @@ Common destinations from here, with the routes to build links from -- the route 
 - Routing simulator -- `/admin/models/simulate`
 - Web search model -- `/admin/models/web-search`
 - Provider sign-in and auth order -- `/admin/providers`
-- Image generation and understanding models -- `/admin/images`
+- Image generation model -- `/admin/images`
+- The model that describes images agents are sent -- `/admin/images/vision`
 - Token and cost usage -- `/admin/usage`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

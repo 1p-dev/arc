@@ -28,6 +28,9 @@ describe("active nav route", () => {
     // Voice's Health and agents tab is Voice's own route.
     expect(activeNavRoute(ADMIN_NAV, "/admin/voice/health")).toBe("/admin/voice");
     expect(openGroupForPath(ADMIN_NAV, "/admin/voice/health")).toBe("admin-models");
+    // So is Image Models' Vision tab.
+    expect(activeNavRoute(ADMIN_NAV, "/admin/images/vision")).toBe("/admin/images");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/images/vision")).toBe("admin-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/judgement-models")).toBe("admin-models");
   });
 
