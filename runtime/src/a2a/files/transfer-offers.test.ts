@@ -299,13 +299,33 @@ describe("offering a set out of a conversation", () => {
     const conversation = await hostedConversation();
     const transfer = await adapter();
     const file = shared("kb/a.txt", "a");
+    const setIds: string[] = [];
     for (let index = 0; index <= A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION; index += 1) {
       const made = await transfer.offer({ contextKey: conversation.contextKey, files: [file] });
-      expect(made.ok).toBe(true);
+      if (!made.ok) {
+        throw new Error(`refused: ${made.reason}`);
+      }
+      setIds.push(made.offer.setId);
     }
-    expect(transfer.unansweredOffers(conversation.contextKey)).toHaveLength(
-      A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION,
-    );
+    const sets = transfer.unansweredOffers(conversation.contextKey);
+    expect(sets).toHaveLength(A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION);
+    expect(sets.every((set) => setIds.includes(set.artifactId))).toBe(true);
+  });
+
+  it("offers an unanswered set again after a restart, from the component's own record", async () => {
+    const conversation = await hostedConversation();
+    const before = await adapter();
+    const made = await before.offer({ contextKey: conversation.contextKey, files: [shared("kb/a.txt", "a")] });
+    if (!made.ok) {
+      throw new Error(`refused: ${made.reason}`);
+    }
+    before.stop();
+    // A second adapter over the same database is what a restart leaves: nothing of the first one's memory.
+    const after = await adapter();
+    const sets = after.unansweredOffers(conversation.contextKey);
+    expect(sets.map((set) => set.artifactId)).toEqual([made.offer.setId]);
+    expect(sets[0].part).toEqual(before.unansweredOffers(conversation.contextKey)[0].part);
+    expect(sets[0].part).toMatchObject({ metadata: { "easy.a2a": { transfer: made.offer } } });
   });
 });
 
