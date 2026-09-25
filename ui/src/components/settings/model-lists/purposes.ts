@@ -20,6 +20,8 @@ export function unusableText(reason: PurposeUnusableReason | undefined, noKeyTex
       return noKeyText;
     case "switched-off":
       return "Switched off.";
+    case "unavailable":
+      return "Its accounts can't be used right now.";
     default:
       return "Not connected.";
   }

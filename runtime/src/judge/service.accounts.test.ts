@@ -1,0 +1,174 @@
+/**
+ * #836: the judge honours an account the operator switched off. Which account
+ * a judgement call uses is the rule chat dispatch uses (selectAuthProfile over
+ * the canon availability verdict), read from the real auth store here; the
+ * judge's order on top of it runs on test seams. Fixture provider ids only.
+ */
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
+import type { JudgementQuestions } from "../canon/judgement-contract.js";
+import type { EasyConfig } from "../config/config.js";
+import {
+  judge,
+  judgementAccountFor,
+  resolveJudgementTarget,
+  type JudgeServiceDeps,
+  type JudgementAccount,
+} from "./service.js";
+import { JudgementError, type JudgementAdapter } from "./types.js";
+
+const LEAD = "easy-fixture-judge-a";
+const OTHER = "easy-fixture-judge-b";
+
+describe("the account a judgement call uses (the chat dispatch rule, on the real store)", () => {
+  let root: string;
+  let agentDir: string;
+  let previousSingleStore: string | undefined;
+
+  function writeAuthStore(store: Record<string, unknown>): void {
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, ...store }), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+  }
+
+  beforeEach(() => {
+    previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+    process.env.EASY_AUTH_SINGLE_STORE = "0";
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "judge-accounts-"));
+    agentDir = path.join(root, "agent");
+    fs.mkdirSync(agentDir, { recursive: true });
+  });
+
+  afterEach(() => {
+    clearRuntimeAuthProfileStoreSnapshots();
+    if (previousSingleStore === undefined) {
+      delete process.env.EASY_AUTH_SINGLE_STORE;
+    } else {
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const account = (id: string) => ({ type: "api_key", provider: LEAD, key: `fixture-key-${id}` });
+
+  it("uses the provider's account while it can serve", () => {
+    writeAuthStore({ profiles: { [`${LEAD}:default`]: account("default") } });
+    expect(judgementAccountFor(LEAD, { agentDir })).toEqual({ usable: true, profileId: `${LEAD}:default` });
+  });
+
+  it("never uses an account the operator switched off, for a while or for good", () => {
+    const now = Date.now();
+    writeAuthStore({
+      profiles: { [`${LEAD}:default`]: account("default") },
+      operatorDisabled: { [`${LEAD}:default`]: { setAt: now - 1_000, until: now + 3_600_000 } },
+    });
+    expect(judgementAccountFor(LEAD, { agentDir })).toEqual({ usable: false, reason: "accounts-off" });
+
+    writeAuthStore({
+      profiles: { [`${LEAD}:default`]: account("default") },
+      operatorDisabled: { [`${LEAD}:default`]: { setAt: now - 1_000 } },
+    });
+    expect(judgementAccountFor(LEAD, { agentDir })).toEqual({ usable: false, reason: "accounts-off" });
+  });
+
+  it("serves again once a timed switch-off has run out", () => {
+    const now = Date.now();
+    writeAuthStore({
+      profiles: { [`${LEAD}:default`]: account("default") },
+      operatorDisabled: { [`${LEAD}:default`]: { setAt: now - 10_000, until: now - 1 } },
+    });
+    expect(judgementAccountFor(LEAD, { agentDir })).toEqual({ usable: true, profileId: `${LEAD}:default` });
+  });
+
+  it("uses a sibling account the operator left on", () => {
+    writeAuthStore({
+      profiles: { [`${LEAD}:default`]: account("default"), [`${LEAD}:second`]: account("second") },
+      operatorDisabled: { [`${LEAD}:default`]: { setAt: Date.now() - 1_000 } },
+    });
+    expect(judgementAccountFor(LEAD, { agentDir })).toEqual({ usable: true, profileId: `${LEAD}:second` });
+  });
+
+  it("says when no account can serve for a reason other than the operator's", () => {
+    writeAuthStore({
+      profiles: { [`${LEAD}:default`]: account("default") },
+      usageStats: { [`${LEAD}:default`]: { cooldownUntil: Date.now() + 60_000, errorCount: 1 } },
+    });
+    expect(judgementAccountFor(LEAD, { agentDir })).toEqual({ usable: false, reason: "accounts-unavailable" });
+  });
+
+  it("knows nothing against a provider with no stored account", () => {
+    writeAuthStore({ profiles: {} });
+    expect(judgementAccountFor(LEAD, { agentDir })).toEqual({ usable: true });
+  });
+});
+
+describe("the judge with an account switched off", () => {
+  const questions: JudgementQuestions = { refund: { type: "noul", instructions: "Refund asked?" } };
+  const state = { text: "I want my money back." };
+
+  function adapter(provider: string): JudgementAdapter {
+    return {
+      provider,
+      supports: ["choice", "score", "noul"],
+      judge: vi.fn(async ({ model }) => ({ model, answers: { refund: { type: "noul" as const, noul: 0.9 } } })),
+    };
+  }
+
+  function deps(
+    accounts: Record<string, JudgementAccount>,
+    overrides: Partial<JudgeServiceDeps> = {},
+  ): JudgeServiceDeps {
+    return {
+      chain: () => [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`],
+      adapters: [adapter(LEAD), adapter(OTHER)],
+      isConnected: () => true,
+      isSwitchedOff: () => false,
+      account: (provider) => accounts[provider] ?? { usable: true },
+      resolveApiKey: async () => "k",
+      resolveBaseUrl: () => undefined,
+      sleep: async () => {},
+      now: () => 0,
+      ...overrides,
+    };
+  }
+  const off: JudgementAccount = { usable: false, reason: "accounts-off" };
+  const chosen = (ref: string): EasyConfig => ({ agents: { defaults: { judgementModel: ref } } });
+
+  it("passes over a provider whose only account is off, and the chain moves on", () => {
+    expect(resolveJudgementTarget({}, deps({ [LEAD]: off }))).toEqual({ provider: OTHER, model: "judge-b-lead" });
+  });
+
+  it("passes over the installation's choice when its provider's accounts are off", () => {
+    expect(resolveJudgementTarget({ cfg: chosen(`${LEAD}/judge-a-other`) }, deps({ [LEAD]: off }))).toEqual({
+      provider: OTHER,
+      model: "judge-b-lead",
+    });
+  });
+
+  it("refuses a pin on a provider whose accounts are off", () => {
+    expect(resolveJudgementTarget({ model: `${LEAD}/judge-a-pinned` }, deps({ [LEAD]: off }))).toBeNull();
+  });
+
+  it("refuses when nothing else can answer, saying why and naming the setting", async () => {
+    const none = deps({ [LEAD]: off, [OTHER]: { usable: false, reason: "accounts-unavailable" } });
+    const refusal = judge({ state, questions, cfg: chosen(`${LEAD}/judge-a-other`) }, none);
+    await expect(refusal).rejects.toBeInstanceOf(JudgementError);
+    await expect(refusal).rejects.toMatchObject({
+      kind: "not_connected",
+      message:
+        `no judgement provider can be used: ${LEAD} has every account switched off; ` +
+        `${OTHER} has no account that can serve now (agents.defaults.judgementModel names ${LEAD}/judge-a-other)`,
+    });
+  });
+
+  it("reads only the chosen account's key", async () => {
+    const resolveApiKey = vi.fn(async (_provider: string, _profileId?: string) => "k");
+    await judge(
+      { state, questions },
+      deps({ [LEAD]: { usable: true, profileId: `${LEAD}:second` } }, { resolveApiKey }),
+    );
+    expect(resolveApiKey).toHaveBeenCalledWith(LEAD, `${LEAD}:second`);
+  });
+});

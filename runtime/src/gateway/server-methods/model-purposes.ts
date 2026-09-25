@@ -22,7 +22,7 @@ import {
 import { type EasyConfig, loadConfig } from "../../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
-import { judgementAdapterProviders } from "../../judge/service.js";
+import { type JudgementAccount, judgementAccountFor, judgementAdapterProviders } from "../../judge/service.js";
 import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
 import { resolveModelEntries } from "../../media-understanding/resolve.js";
@@ -98,8 +98,10 @@ export type PurposeUnusableReason =
   | "not-connected"
   /** The provider is connected, but this use reads a key of its own (a voice key, a web-search key). */
   | "no-key"
-  /** The operator switched the provider off on the Providers page, and this use honours that. */
-  | "switched-off";
+  /** The operator switched the provider, or every account it has, off on the Providers page, and this use honours that. */
+  | "switched-off"
+  /** Connected, but none of its accounts can serve right now (cooling down or failed). */
+  | "unavailable";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime
@@ -154,6 +156,8 @@ export type ModelPurposesDeps = {
   voiceProviders: () => readonly string[];
   memoryEmbeddingProviders: () => readonly string[];
   judgementProviders: () => string[];
+  /** The account the judge would use on a provider (judge/service.ts). Absent: nothing is known against any account. */
+  judgementAccount?: (provider: string) => JudgementAccount;
   webSearchProviders: (cfg: EasyConfig) => ReturnType<typeof listWebSearchProviders>;
   activeWebSearchProvider: (cfg: EasyConfig) => string | undefined;
 };
@@ -189,6 +193,7 @@ function productionDeps(): ModelPurposesDeps {
     voiceProviders: () => VOICE_CALL_PROVIDERS,
     memoryEmbeddingProviders: () => MEMORY_REMOTE_EMBEDDING_PROVIDERS,
     judgementProviders: judgementAdapterProviders,
+    judgementAccount: (provider) => judgementAccountFor(provider, { cfg, agentDir }),
     webSearchProviders: (config) => listWebSearchProviders({ config }),
     activeWebSearchProvider: (config) => {
       const selected = getActiveRuntimeWebToolsMetadata()?.search.selectedProvider;
@@ -341,6 +346,17 @@ function entry(
     ...(usable.reason ? { reason: usable.reason } : {}),
     ...extra,
   };
+}
+
+/** A judgement provider's accounts as the page says it: every one switched off reads as switched off. */
+function judgementAccountState(account: JudgementAccount | undefined): {
+  usable: boolean;
+  reason?: PurposeUnusableReason;
+} {
+  if (!account || account.usable) {
+    return { usable: true };
+  }
+  return { usable: false, reason: account.reason === "accounts-off" ? "switched-off" : "unavailable" };
 }
 
 /** The catalogue's provider order, then anything the catalogue has no file for. */
@@ -504,8 +520,9 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     webSearch.active = active;
   }
 
-  // Judgement: the providers the judge has an adapter for, honouring the Providers page switch,
-  // and the installation's choice (agents.defaults.judgementModel) on the provider it names.
+  // Judgement: the providers the judge has an adapter for, usable by the judge's own rule
+  // (connected, not switched off, an account that can serve), and the installation's
+  // choice (agents.defaults.judgementModel) on the provider it names.
   const judgementChoice = splitRef(cfg.agents?.defaults?.judgementModel);
   const judgement: PurposeAnswer = {
     providers: inCatalogueOrder(deps.judgementProviders())
@@ -517,7 +534,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
             ? { usable: false, reason: "not-connected" }
             : deps.isSwitchedOff(provider)
               ? { usable: false, reason: "switched-off" }
-              : { usable: true },
+              : judgementAccountState(deps.judgementAccount?.(provider)),
         ),
       )
       .filter((provider) => provider.rows.length > 0)
