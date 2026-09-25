@@ -15,6 +15,7 @@ const processMocks = vi.hoisted(() => ({
   methods: [] as string[],
   readOwner: vi.fn(),
   isAlive: vi.fn(),
+  groupHasLive: vi.fn(),
 }));
 
 vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
@@ -23,6 +24,7 @@ vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
     ...original,
     readLiveChromiumProcessSingletonOwner: processMocks.readOwner,
     isChromiumProcessAlive: processMocks.isAlive,
+    hasLiveChromiumProcessGroupMember: processMocks.groupHasLive,
   };
 });
 
@@ -124,6 +126,9 @@ beforeEach(async () => {
   processMocks.readOwner.mockReturnValue({ hostname: "test-host", pid: 42 });
   processMocks.isAlive.mockReset();
   processMocks.isAlive.mockImplementation((pid: number) => processMocks.alivePids.has(pid));
+  processMocks.groupHasLive.mockReset();
+  // No process table by default: the group signal alone decides, as off Linux.
+  processMocks.groupHasLive.mockReturnValue(null);
 });
 
 afterEach(() => {
@@ -225,6 +230,98 @@ describe("owned Chromium recovery", () => {
       });
 
       expect(killSpy).toHaveBeenCalledWith(-processMocks.ownerPid, "SIGTERM");
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
+  });
+
+  it("never closes the profile's current owner when stopping an out-of-date handle (#847)", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    const stalePid = 77;
+    let staleGroupAlive = true;
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (pid !== -stalePid) {
+        return true;
+      }
+      if (signal === "SIGTERM") {
+        staleGroupAlive = false;
+        return true;
+      }
+      if (signal === 0 && staleGroupAlive) {
+        return true;
+      }
+      const err = new Error("process group exited") as NodeJS.ErrnoException;
+      err.code = "ESRCH";
+      throw err;
+    }) as typeof process.kill);
+    let closeCalls = 0;
+
+    try {
+      await withOwnedChromeCdpServer({
+        // The lock, the CDP browser row and the command line all prove pid 42
+        // owns this profile; the handle being stopped is pid 77.
+        onClose: () => {
+          closeCalls += 1;
+        },
+        run: async (baseUrl) => {
+          const running: RunningChrome = {
+            pid: stalePid,
+            exe: { kind: "chromium", path: "/usr/bin/chromium" },
+            userDataDir: "/tmp/owned-profile",
+            cdpPort: Number(new URL(baseUrl).port),
+            startedAt: Date.now(),
+            proc: {
+              exitCode: 0,
+              signalCode: null,
+              kill: vi.fn(),
+            } as unknown as RunningChrome["proc"],
+          };
+
+          await stopEasyChrome(running, 500);
+        },
+      });
+
+      expect(closeCalls).toBe(0);
+      expect(processMocks.methods).not.toContain("Browser.close");
+      expect(killSpy).toHaveBeenCalledWith(-stalePid, "SIGTERM");
+      expect(killSpy).not.toHaveBeenCalledWith(-processMocks.ownerPid, expect.anything());
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
+  });
+
+  it("treats a process group of zombies as exited instead of failing the stop (#847)", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    const rootPid = 88;
+    // Chromium's children outlived the root and were never reaped: the group
+    // signal still answers, and no signal will ever make it stop answering.
+    const killSpy = vi.spyOn(process, "kill").mockImplementation((() => true) as typeof process.kill);
+    processMocks.groupHasLive.mockReturnValue(false);
+    processMocks.readOwner.mockReturnValue(null);
+
+    try {
+      await expect(
+        stopEasyChrome(
+          {
+            pid: rootPid,
+            exe: { kind: "chromium", path: "/usr/bin/chromium" },
+            userDataDir: "/tmp/owned-profile",
+            cdpPort: 18800,
+            startedAt: Date.now(),
+            proc: { exitCode: 0, signalCode: null, kill: vi.fn() } as unknown as RunningChrome["proc"],
+          },
+          300,
+        ),
+      ).resolves.toBeUndefined();
+
+      expect(processMocks.groupHasLive).toHaveBeenCalledWith(rootPid);
+      expect(killSpy).not.toHaveBeenCalledWith(-rootPid, "SIGKILL");
     } finally {
       if (platformDescriptor) {
         Object.defineProperty(process, "platform", platformDescriptor);

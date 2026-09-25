@@ -31,6 +31,7 @@ import {
 import { normalizeCdpWsUrl } from "./cdp.js";
 import { type BrowserExecutable, resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
+  hasLiveChromiumProcessGroupMember,
   isChromiumProcessAlive,
   purgeStaleChromiumProcessSingleton,
   readLiveChromiumProcessSingletonOwner,
@@ -132,12 +133,11 @@ export function attachManagedBrowserProcessDiagnostics(params: {
 
   const pid = typeof proc.pid === "number" ? proc.pid : -1;
   let logged = false;
-  const logExit = (code: number | null, signal: NodeJS.Signals | null) => {
+  const logExit = (code: number | null, signal: NodeJS.Signals | null, expected: boolean) => {
     if (logged) {
       return;
     }
     logged = true;
-    const expected = stopRequestedProcesses.has(proc);
     const line = formatManagedBrowserExitLine({
       profileName,
       pid,
@@ -155,6 +155,12 @@ export function attachManagedBrowserProcessDiagnostics(params: {
   };
 
   proc.once("exit", (code, signal) => {
+    // Whether we asked for this exit is decided now, at the moment of death.
+    // The owner's exit handler cleans up the dead browser with stopEasyChrome(),
+    // which marks it stop-requested before the deferred line below is written,
+    // so a death nobody asked for was logged as an expected stop without its
+    // stderr (#847).
+    const expected = stopRequestedProcesses.has(proc);
     if (pid > 0) {
       try {
         removeOwnedChromiumProcessSingleton(userDataDir, { pid });
@@ -165,11 +171,11 @@ export function attachManagedBrowserProcessDiagnostics(params: {
     // Chromium writes its dying words just before exit, and that output can
     // still be in flight. Wait briefly for the stream to close so the tail
     // carries them, but never let a child holding the pipe delay the line.
-    const graceTimer = setTimeout(() => logExit(code, signal), CHROME_EXIT_LOG_STDERR_GRACE_MS);
+    const graceTimer = setTimeout(() => logExit(code, signal, expected), CHROME_EXIT_LOG_STDERR_GRACE_MS);
     graceTimer.unref?.();
     proc.once("close", () => {
       clearTimeout(graceTimer);
-      logExit(code, signal);
+      logExit(code, signal, expected);
     });
   });
 
@@ -405,6 +411,38 @@ export async function isChromeCdpReady(
   return await canRunCdpHealthCommand(wsUrl, handshakeTimeoutMs);
 }
 
+/**
+ * Why a launched Chromium never answered on its DevTools port, in the terms
+ * that separate the causes (#847): it died during startup, it handed the
+ * profile to another live Chromium holding the ProcessSingleton lock, or it
+ * kept running with a silent endpoint. The bare "failed to start" said none of
+ * these, so a failed launch could not be told from a slow one.
+ */
+function describeChromeStartupFailure(params: {
+  proc: ChildProcess;
+  userDataDir: string;
+  readyStartedAt: number;
+}): string {
+  const { proc } = params;
+  const pid = typeof proc.pid === "number" ? proc.pid : -1;
+  const named = pid > 0 ? `Chromium (pid ${pid})` : "Chromium";
+  const waitedMs = Math.max(0, Math.round(Date.now() - params.readyStartedAt));
+  const outcome =
+    proc.exitCode != null || proc.signalCode != null
+      ? `${named} exited during startup (code ${proc.exitCode ?? "none"}, signal ${proc.signalCode ?? "none"}).`
+      : `${named} was still running after ${waitedMs}ms, but its DevTools endpoint never answered.`;
+  let lockOwner: { pid: number } | null = null;
+  try {
+    lockOwner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
+  } catch {
+    // An unreadable lock is no evidence either way.
+  }
+  if (!lockOwner || lockOwner.pid === pid) {
+    return outcome;
+  }
+  return `${outcome} Another live process (pid ${lockOwner.pid}) holds this profile's ProcessSingleton lock, so the new browser could not take the profile.`;
+}
+
 export async function launchEasyChrome(
   resolved: ResolvedBrowserConfig,
   profile: ResolvedBrowserProfile,
@@ -530,6 +568,9 @@ export async function launchEasyChrome(
   }
 
   if (!(await isChromeReachable(profile.cdpUrl))) {
+    // Read before the stop below changes the answer.
+    const startupFailure = describeChromeStartupFailure({ proc, userDataDir, readyStartedAt });
+    log.warn(`evt=browser.launch-failed profile="${profile.name}" port=${profile.cdpPort} ${startupFailure}`);
     const stderrOutput = diagnostics.readStderrTail();
     const stderrHint = stderrOutput ? `\nChrome stderr:\n${stderrOutput.slice(0, CHROME_STDERR_HINT_MAX_CHARS)}` : "";
     const sandboxHint =
@@ -548,7 +589,7 @@ export async function launchEasyChrome(
       CHROME_STOP_TIMEOUT_MS,
     ).catch(() => {});
     throw new Error(
-      `Failed to start Chrome CDP on port ${profile.cdpPort} for profile "${profile.name}".${sandboxHint}${stderrHint}`,
+      `Failed to start Chrome CDP on port ${profile.cdpPort} for profile "${profile.name}". ${startupFailure}${sandboxHint}${stderrHint}`,
     );
   }
 
@@ -579,6 +620,11 @@ export async function stopEasyChrome(running: RunningChrome, timeoutMs = CHROME_
     cdpPort: running.cdpPort,
     userDataDir: running.userDataDir,
     timeoutMs,
+    // The profile's owner is only this handle's to close while it is this
+    // handle's browser. An out-of-date handle (a launch that handed the profile
+    // to another Chromium, a root that already died) otherwise sent
+    // Browser.close to whichever browser held the profile now (#847).
+    ...(running.pid > 0 ? { expectedPid: running.pid } : {}),
   });
 
   if (hasRunningChromeExited(running)) {
@@ -617,7 +663,12 @@ function hasRunningChromeExited(running: RunningChrome): boolean {
   if (process.platform !== "win32" && running.pid > 0) {
     try {
       process.kill(-running.pid, 0);
-      return false;
+      // The group answers while it holds only zombies: Chromium children that
+      // outlived the root and were never reaped. A group of the dead has
+      // exited, and waiting on it only ends in "Failed to stop" (#847).
+      if (hasLiveChromiumProcessGroupMember(running.pid) !== false) {
+        return false;
+      }
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "EPERM") {
@@ -717,6 +768,11 @@ type OwnedChromeByCdpParams = {
   userDataDir: string;
   timeoutMs?: number;
   ssrfPolicy?: SsrFPolicy;
+  /**
+   * The browser pid the caller holds a handle for. When set, a browser that
+   * owns the profile under any other pid is not the caller's to touch.
+   */
+  expectedPid?: number;
 };
 
 async function useOwnedChromeByCdp(
@@ -725,7 +781,7 @@ async function useOwnedChromeByCdp(
 ): Promise<number[] | null> {
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
-  if (!owner) {
+  if (!owner || (params.expectedPid !== undefined && owner.pid !== params.expectedPid)) {
     return null;
   }
   const deadline = Date.now() + Math.max(1, timeoutMs);
