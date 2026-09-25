@@ -140,7 +140,7 @@ describe("an exact name (#868)", () => {
     names: [id],
   });
 
-  it("is a skill, tool or flow name the caller gives whole, in keywords, query or brief, however it is joined", () => {
+  it("is a skill, tool or flow name the caller's search text gives whole, however it is joined", () => {
     expect(hasExactName(skill("writing-style"), ["writing-style clear concise voice writing"])).toBe(true);
     expect(
       hasExactName(skill("writing-style"), [undefined, "Find the writing style skill used for clear answers."]),

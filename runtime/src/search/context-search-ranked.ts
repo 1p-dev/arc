@@ -367,10 +367,11 @@ export async function handleRankedSearch(
     { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
   );
   const overBudget = budgeted.overBudget;
-  // A candidate the caller named (#868), or one carrying the search's own
-  // phrase (#855), is shown whatever it scores.
+  // A candidate the caller named in its keywords or query (#868), or one
+  // carrying their phrase (#855), is shown whatever it scores. Never the
+  // brief: it is free prose, and a common two-word name there is noise.
   const sent = budgeted.sent.map((candidate): Candidate => {
-    const exact = hasExactName(candidate, [params.keywords, params.query, brief])
+    const exact = hasExactName(candidate, [params.keywords, params.query])
       ? "name"
       : hasExactPhrase(candidate, [params.query, params.keywords])
         ? "phrase"

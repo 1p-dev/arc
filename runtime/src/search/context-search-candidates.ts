@@ -975,7 +975,7 @@ function nameSequence(text: string): string[] {
 /**
  * Whether the caller named this skill, tool, toolset, flow, trigger, agent or
  * template: its identifier or one of its names appears whole, as a token
- * sequence, in the call's `keywords`, `query` or `brief` (#868), so
+ * sequence, in the texts given (the call's `keywords` and `query`, #868), so
  * `writing-style` and "writing style" both name the skill `writing-style`.
  * Only a name of two tokens or more, or one with a separator in it, counts:
  * a one-word name is too common to be a naming.

@@ -465,11 +465,6 @@ function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): { deps: RankedSear
   return { deps, recorded };
 }
 
-/** The same task without naming any candidate, for the tests about what the
- *  scores alone show. */
-const PLAIN_BRIEF =
-  "Setting up Telegram so audio messages are transcribed. Need the skill or tool to connect the bot, past chats or decisions about it, and the channel code.";
-
 const BRIEF =
   "Setting up Telegram so voice notes are transcribed. Need the skill or tool to connect the bot, past chats or decisions about it, and the channel code.";
 
@@ -687,7 +682,7 @@ describe("a ranked search", () => {
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
         '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
         "0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.",
-        // The brief says "voice notes": the skill of that name is named (#868).
+        // The query says "voice notes": it names the skill of that name (#868).
         "0.52  skill, exact name       voice-notes                   Transcribe inbound voice notes.",
         "0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
         "0.60  tool                    transcribe                    Turn an audio file into text.",
@@ -971,7 +966,7 @@ describe("a ranked search", () => {
       }),
     });
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
-    // The brief names the voice-notes skill (#868), which the sparse answer
+    // The query names the voice-notes skill (#868), which the sparse answer
     // left out: shown all the same, as under the floor.
     expect(out.split("\n").filter((line) => /^(\d\.\d\d|<0\.3) {2}/.test(line))).toEqual([
       "0.95  skill              telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
@@ -990,7 +985,7 @@ describe("a ranked search", () => {
       chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" }),
       runRanker: async () => ({ ok: true, scores: new Map(), model: "claude-haiku", latencyMs: 2100 }),
     });
-    expect(await search({ brief: PLAIN_BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
+    expect(await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
       [
         "context_search: 11 candidates ranked by claude-haiku in 2.1 s. 0 shown, 11 dropped.",
         "None of them scored high enough to show.",
@@ -1158,7 +1153,7 @@ describe("a ranked search", () => {
         };
       },
     });
-    const out = await search({ brief: PLAIN_BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
+    const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
     expect(out).toContain("context_search: 11 candidates ranked by jev-1.13.0 in 0.6 s. 3 shown, 8 dropped.");
     expect(out).toContain("None of them cleared the ranker's threshold of 0.5; these are the best below it.");
     expect(
@@ -1180,7 +1175,7 @@ describe("a ranked search", () => {
         latencyMs: 600,
       }),
     });
-    expect(await search({ brief: PLAIN_BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
+    expect(await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
       [
         "context_search: 11 candidates ranked by jev-1.13.0 in 0.6 s. 0 shown, 11 dropped.",
         "None of them scored high enough to show.",
@@ -1235,6 +1230,36 @@ describe("a ranked search", () => {
       shown: true,
       exact: true,
     });
+  });
+
+  it("does not force a skill the brief names when keywords and query do not (#868)", async () => {
+    // The brief is free prose: a common two-word skill name there would force
+    // rows in as noise. The ranker still reads it.
+    stubs.searchSkills.mockResolvedValue([
+      {
+        name: "writing-style",
+        description: "Write clearly and directly for the operator.",
+        tags: [],
+        tier: "deferred",
+        path: "/skills/writing-style/SKILL.md",
+      },
+    ]);
+    const { recorded } = fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(keyed.map(({ key, candidate }) => [key, candidate.id === "writing-style" ? 0.15 : 0.1])),
+        model: "jev-1.13.0",
+        latencyMs: 600,
+      }),
+    });
+    const out = await search({
+      brief: "Find the writing-style skill used for clear, direct explanations to Frank.",
+      keywords: "clear direct voice",
+      providers: { fold: 0 },
+    });
+    expect(out).toContain("None of them scored high enough to show.");
+    expect(out).not.toContain("exact name");
+    expect(recorded.logs[0]?.candidates.find((c) => c.id === "writing-style")).not.toHaveProperty("exact");
   });
 
   it("names the sources a keywords-only search skipped on one line, with the reason once", async () => {
