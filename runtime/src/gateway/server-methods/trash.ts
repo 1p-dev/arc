@@ -211,6 +211,13 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
       "Nothing was moved. Repair the catalogue with oc_session_index_repair, or delete through oc_sessions_delete.",
     trash_chat_tree_runtime_missing:
       "The gateway does not know that chat, so its linked tree cannot be read. Nothing was moved.",
+    // The one step of the already-absent route a caller can skip: the store
+    // row goes first, then this. Without the step named, a shakedown read the
+    // bare code as "no public path removes this chat" (#870).
+    trash_chat_absent_runtime_remaining:
+      "The chat's transcript is gone but its session is still in the session store, so nothing was cleaned. " +
+      'Remove it first with sessions.delete {key, sessionId, purgeTranscript: true, internalDeleteKind: "stale_absent"}, ' +
+      "then call trash.cleanupAbsent again.",
   };
   const message = messages[code] ?? (raw || fallback);
   // The tree codes carry the keys that settle the retry (missing=, extra=,
@@ -306,6 +313,17 @@ export const trashHandlers: GatewayRequestHandlers = {
         ok: true,
         moved: sessionKeys.length > 0,
         alreadyAbsent: move.alreadyAbsentKeys.length > 0,
+        // A chat whose transcript is already gone (a cron run's chat after its
+        // job's chat purged the session they share, #870) is not put in Trash:
+        // it is finalised instead, and the answer says how.
+        ...(move.alreadyAbsentKeys.length > 0
+          ? {
+              message:
+                "Nothing was moved: the transcript is already gone. Finish the removal with sessions.delete " +
+                '{key, sessionId, purgeTranscript: true, internalDeleteKind: "stale_absent"} for each chat in ' +
+                "alreadyAbsentItems, then trash.cleanupAbsent with those items and verifiedSessionKeys.",
+            }
+          : {}),
         alreadyAbsentKeys: move.alreadyAbsentKeys,
         alreadyAbsentItems: move.alreadyAbsentItems,
         items,

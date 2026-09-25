@@ -129,7 +129,9 @@ export function preparePermanentChatDelete(params: {
     return {
       ok: false,
       code: "trash_item_missing",
-      message: "The chat is no longer in Trash, so permanent deletion was refused.",
+      message:
+        "The chat is no longer in Trash, so permanent deletion was refused. A chat trash.move answered " +
+        'alreadyAbsent for was never put in Trash: remove it with internalDeleteKind: "stale_absent" instead.',
     };
   }
 
