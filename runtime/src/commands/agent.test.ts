@@ -105,9 +105,14 @@ vi.mock("../agents/auth-profiles.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../agents/workspace.js", () => {
+vi.mock("../agents/workspace.js", async (importOriginal) => {
+  // The real module's constants (file names such as DEFAULT_ROLE_FILENAME)
+  // stay, so a module that imports one more of them still loads; only the
+  // directory and its creation are stubbed.
+  const actual = await importOriginal<typeof import("../agents/workspace.js")>();
   const resolveDefaultAgentWorkspaceDir = () => "/tmp/openclaw-workspace";
   return {
+    ...actual,
     DEFAULT_AGENT_WORKSPACE_DIR: "/tmp/openclaw-workspace",
     DEFAULT_AGENTS_FILENAME: "AGENTS.md",
     resolveDefaultAgentWorkspaceDir,
