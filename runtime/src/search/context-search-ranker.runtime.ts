@@ -31,6 +31,7 @@ import { judge, resolveJudgementTarget } from "../judge/service.js";
 import { listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { workspaceGet } from "../workspaces/manager.js";
+import { indexedWorkspaceHeader } from "./context-search-candidates.js";
 import type { IndexedWorkspace, RankedSearchDeps, RankerRun } from "./context-search-ranked.js";
 import {
   buildJudgeRequest,
@@ -254,11 +255,7 @@ async function indexedWorkspaces(workspaceIds: readonly string[]): Promise<Reado
             // The host path: Fold's roots are mapped back to it (fromFoldPath),
             // so identifiers and the duplicate merge share one shape.
             ...(workspace.localPath ? { root: workspace.localPath } : {}),
-            // What the search indexer writes after the file's path
-            // (search-indexer `sources/plugin-db.ts`).
-            header: [workspace.name, workspace.slug, workspace.description].filter(
-              (line): line is string => typeof line === "string" && line.trim() !== "",
-            ),
+            header: indexedWorkspaceHeader(workspace),
           });
         }
       } catch {

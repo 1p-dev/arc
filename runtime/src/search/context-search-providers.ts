@@ -27,7 +27,8 @@ import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
 import { type GateRunOptions } from "../infra/request-gate.js";
 import { type FoldSearchResult } from "../knowledge/fold-client.js";
 import { toChatReference } from "../sessions/chat-reference.js";
-import { getAgentWorkspaceIdSync, workspaceGetDefault } from "../workspaces/manager.js";
+import { getAgentWorkspaceIdSync, workspaceGet, workspaceGetDefault } from "../workspaces/manager.js";
+import { indexedWorkspaceHeader } from "./context-search-candidates.js";
 import { allocateGroupedSessionResults } from "./context-search-rank.js";
 import {
   filterProjectSkillShadows,
@@ -761,11 +762,13 @@ export function buildFts5RankFacts(hit: Record<string, unknown>, docType: string
   const updatedAt = nonEmptyHitString(hit.updated_at);
   const workspaceId = nonEmptyHitString(hit.workspace_id);
   const workspacePath = nonEmptyHitString(hit.workspace_path);
+  const assignee = docType === "task" ? nonEmptyHitString(hit.agent_id) : undefined;
   return {
     ...(name ? { name } : {}),
     ...(matchedText ? { matchedText } : {}),
     ...(title ? { title } : {}),
     ...(status ? { status } : {}),
+    ...(assignee ? { assignee } : {}),
     ...(createdAt ? { createdAt } : {}),
     ...(updatedAt ? { updatedAt } : {}),
     ...(workspaceId ? { workspaceId } : {}),
@@ -831,6 +834,36 @@ export function buildFts5Path(hit: Record<string, unknown>, docType: string): st
     default:
       return title || ((hit.source_id as string) ?? "");
   }
+}
+
+/**
+ * Workspace id -> the lines the search indexer writes above its files' text,
+ * for the full-text workspace file rows among `results` (raw mode's display,
+ * #827). A workspace that does not resolve is left out; its rows are read
+ * with the path alone.
+ */
+export async function fullTextWorkspaceHeaders(
+  results: readonly UnifiedResult[],
+): Promise<Map<string, readonly string[]>> {
+  const ids = new Set(
+    results.flatMap((result) =>
+      result.type === "workspace_file" && result.rank?.workspaceId ? [result.rank.workspaceId] : [],
+    ),
+  );
+  const headers = new Map<string, readonly string[]>();
+  await Promise.all(
+    [...ids].map(async (id) => {
+      try {
+        const workspace = await workspaceGet(id);
+        if (workspace) {
+          headers.set(id, indexedWorkspaceHeader(workspace));
+        }
+      } catch {
+        // Unresolvable: the row is read with its path alone.
+      }
+    }),
+  );
+  return headers;
 }
 
 export function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string {

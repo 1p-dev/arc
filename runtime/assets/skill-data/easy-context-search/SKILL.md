@@ -109,6 +109,7 @@ Unranked full list: the same call with raw: true.
   - `job` or `task`: `job:<id>` or `task:<id>` for the job tools.
   - `flow`: `<flow name> ws:<workspace id>`, the two things `flow_describe` takes. A `trigger` reads `trigger:<name>` or `provider:<name>`, with its workspace.
   - `agent`: a teammate to hand the work to, by agent id. `template`: a Forge blueprint for an agent that does not exist yet.
+- **`, exact phrase` after a kind** means your `query` or `keywords` (two words or more) appears in that item word for word. It is shown whatever the ranker scored it, with the real number, among the rows above 0.7, or `<0.3` when the ranker gave it no number: when you are looking for one known item, it is usually the one.
 - **A short list is the ranker being strict.** When something you expected is missing, sharpen the brief first: name the kind you need, add the exact term, drop the part of the task you have already covered. Add a `query2` angle when retrieval, not ranking, is the gap.
 
 Lines that can follow the list:
@@ -126,6 +127,8 @@ Nothing is returned and nothing falls back by itself. Decide: call again with `r
 
 Two other answers carry no rows. `context_search: no candidates found, so nothing was ranked.` means retrieval found nothing to rank: change `query` or `keywords`. `None of them scored high enough to show.`, under the usual header, means the ranker judged every candidate unneeded for this brief: sharpen the brief, or search again with `raw: true` to see the whole list.
 
+When nothing clears the ranker's threshold but some candidates reach 0.2, the best three are listed under `None of them cleared the ranker's threshold of 0.5; these are the best below it.` Treat them as guesses: check each before relying on it, and sharpen the brief if none is right.
+
 ## Raw mode
 
 `raw: true` returns the unranked list grouped by source, as before ranking: every hit with its provider's own score. It needs no `brief`, takes every parameter, and costs far more context than a ranked list, all of which stays in the transcript. Use it for:
@@ -139,7 +142,8 @@ Reading a raw result:
 - Compare scores only within one provider. Hits below roughly 0.35 times that provider's top score are usually noise; tightly bunched scores need checking at the source.
 - Fold keeps similarly scored hits together (score banding) rather than cutting a band in half, and groups the other matching spans of the same file under its best hit. That file counts as one result against the cap. Read a span directly with the file tool rather than searching the file again.
 - Errors and timeouts from any source are shown inline; the sources that answered in time still return their hits.
-- `Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.` Relative Fold paths resolve against the `Roots (Fold file paths above are relative):` block at the end. A root outside this machine's workspaces, such as `/data/repos/...` (Fold's own copy of a GitHub project), cannot be opened with the file tool: read those files with `context_search({ action: "read", source: "fold:<slug>", path, lines })`.
+- `Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.` Relative Fold paths resolve against the `Roots (Fold file paths above are relative):` block at the end. A root there is either a path on this machine, which the file tool opens, or, for files only Fold holds, the call that opens them: a GitHub or GitLab project shows as `owner/repo@branch: files open with context_search({ action: "read", source: "fold:<slug>", path, lines })`, and any other root with no copy here shows that note alone.
+- Full-text job and task rows show the title and the text that matched (`<title>: <matched text>`), a task with its agent after it. A workspace file row shows the matched text alone, since its path already names the file. With no matched text of its own, a row shows its title alone.
 
 ```
 [fold:agency-agent] 0.68 | crates/.../memory.rs:1249-1648

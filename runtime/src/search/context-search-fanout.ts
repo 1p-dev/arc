@@ -22,7 +22,7 @@ import {
 } from "../context-sources/service.js";
 import { memoryBindingOwnedByCaller } from "../knowledge/context-source-resolver.js";
 import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-store.js";
-import { formatError } from "./context-search-format.js";
+import { foldRootLocations, formatError } from "./context-search-format.js";
 import {
   foldSourceSlug,
   searchAgentsProvider,
@@ -46,6 +46,7 @@ import {
   DEFAULT_FOLD_TIMEOUT_MS,
   DEFAULT_FTS5_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  type FoldRootLocation,
   UnifiedResult,
   describeStrandFailure,
   searchCallBudgetMs,
@@ -112,7 +113,8 @@ export type FanOutRan = {
   trimmedSources: string[];
   unusableSourceIds: string[];
   searchedSourceCount: number;
-  foldRootPathBySlug: Map<string, string>;
+  /** Where each searched Fold source's files are (`foldRootLocations`). */
+  foldRoots: Map<string, FoldRootLocation>;
   resourceSnapshot: ContextSourceResourceSnapshot;
 };
 
@@ -254,15 +256,10 @@ export async function runContextSearchFanOut(
     trimmedSources = foldSources.splice(sourceCeiling).map((s) => s.id);
   }
   const searchedSourceCount = foldSources.length;
-  const foldRootPathBySlug = new Map<string, string>();
-  for (const source of foldSources) {
-    const config = source.config as { rootPath?: string };
-    const slug = foldSourceSlug(source);
-    const rootPath = config.rootPath?.trim();
-    if (slug && rootPath) {
-      foldRootPathBySlug.set(slug, rootPath);
-    }
-  }
+  const foldRoots = foldRootLocations(
+    foldSources.map((source) => ({ slug: foldSourceSlug(source), config: source.config })),
+    resourceSnapshot.memoryProvenanceByFoldSlug,
+  );
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
   const projectSkillNames = projectId
@@ -537,7 +534,7 @@ export async function runContextSearchFanOut(
     trimmedSources,
     unusableSourceIds,
     searchedSourceCount,
-    foldRootPathBySlug,
+    foldRoots,
     resourceSnapshot,
   };
 }

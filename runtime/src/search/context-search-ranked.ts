@@ -18,6 +18,7 @@ import {
   applyCatalogueGates,
   buildCandidates,
   fillBucketBudget,
+  hasExactPhrase,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
   prioritiseNameMatches,
@@ -25,7 +26,6 @@ import {
 } from "./context-search-candidates.js";
 import { runContextSearchFanOut, type FanOutProfile, type FanOutRan } from "./context-search-fanout.js";
 import { foldProjectSlugFromProvider } from "./context-search-format.js";
-import { foldSourceSlug } from "./context-search-providers.js";
 import {
   assignCandidateKeys,
   buildRankedSearchLog,
@@ -36,11 +36,13 @@ import {
   RANKED_TOTAL_BUDGET,
   rankedSourceCap,
   RANKER_THRESHOLDS,
+  selectBelowThreshold,
   renderNothingFound,
   renderRankedResult,
   renderRankingFailure,
   selectShown,
   type KeyedCandidate,
+  type RankedCandidate,
   type RankedRow,
   type RankedSearchLog,
   type RankerAttempt,
@@ -240,41 +242,19 @@ export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "tr
 }
 
 /**
- * Where each Fold source's files are on THIS host, and which sources have no
- * copy here. A Memory Space's indexed root is the runtime's own path. A GitHub
- * or GitLab project's root is Fold's clone inside its container, never a path
- * here: its rows name the repository and open with the read action. Any other
- * root is Fold's view of a directory, mapped back through the canon's
- * `fromFoldPath`, never by statting (AGENTS.md: a path from another service is
- * not ours to stat).
+ * Where each Fold source's files are on THIS host (a Memory Space's indexed
+ * root, or a Fold root `fromFoldPath` maps back), and which are GitHub or
+ * GitLab repositories whose rows name the repository and open with the read
+ * action: the fan-out's `foldRoots`, shared with raw mode's Roots block.
  */
 function foldRootsOf(fan: FanOutRan): { roots: Map<string, string>; repos: Map<string, string> } {
   const roots = new Map<string, string>();
   const repos = new Map<string, string>();
-  for (const source of fan.foldSources) {
-    const slug = foldSourceSlug(source);
-    const config = source.config as {
-      provider?: string;
-      rootPath?: string;
-      remoteOwner?: string;
-      remoteRepo?: string;
-      remoteBranch?: string;
-    };
-    const provenance = fan.resourceSnapshot.memoryProvenanceByFoldSlug.get(slug);
-    if (provenance?.indexedRoot) {
-      roots.set(slug, provenance.indexedRoot);
-    } else if (config.provider === "github" || config.provider === "gitlab") {
-      if (config.remoteOwner && config.remoteRepo) {
-        repos.set(
-          slug,
-          `${config.remoteOwner}/${config.remoteRepo}${config.remoteBranch ? `@${config.remoteBranch}` : ""}`,
-        );
-      }
-    } else if (config.rootPath?.trim()) {
-      const local = fromFoldPath(config.rootPath.trim());
-      if (local) {
-        roots.set(slug, local);
-      }
+  for (const [slug, location] of fan.foldRoots) {
+    if (location.kind === "local") {
+      roots.set(slug, location.path);
+    } else if (location.kind === "repo") {
+      repos.set(slug, location.repo);
     }
   }
   return { roots, repos };
@@ -342,9 +322,14 @@ export async function handleRankedSearch(
     memorySpaceRoots: workspaceIds.length > 0 ? deps.memorySpaceRoots() : [],
     memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
   });
-  const { sent, overBudget } = fillBucketBudget(
+  const budgeted = fillBucketBudget(
     prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
     { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
+  );
+  const overBudget = budgeted.overBudget;
+  // A candidate carrying the search's own phrase is shown whatever it scores (#855).
+  const sent = budgeted.sent.map((candidate) =>
+    hasExactPhrase(candidate, [params.query, params.keywords]) ? { ...candidate, exact: true } : candidate,
   );
   const notSearched = notSearchedNote(fan);
 
@@ -416,16 +401,32 @@ export async function handleRankedSearch(
     return renderRankingFailure(reason);
   }
 
-  const { shown, notShown } = selectShown(ranked, RANKER_THRESHOLDS[choice.kind]);
+  // Nothing over the lower threshold: the best few above the floor, said to
+  // be below it, rather than nothing (#855).
+  const thresholds = RANKER_THRESHOLDS[choice.kind];
+  // An exact-phrase match the chat ranker left out is shown all the same,
+  // unscored, after the scored exact matches (#855).
+  const unscoredExact: RankedCandidate[] =
+    omittedBelow === undefined
+      ? []
+      : belowFloor
+          .filter(({ candidate }) => candidate.exact)
+          .map((entry) => ({ ...entry, probability: 0, below: omittedBelow }));
+  const selectable = [...ranked, ...unscoredExact];
+  const regular = selectShown(selectable, thresholds);
+  const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(selectable, thresholds) : undefined;
+  const { shown, notShown } = belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : regular;
   const attached = shown.some(({ candidate }) => candidate.kind === "tool") ? await deps.attachedToolNames() : null;
-  const rows: RankedRow[] = shown.map(({ candidate, probability }) => ({
+  const rows: RankedRow[] = shown.map(({ candidate, probability, below }) => ({
     probability,
-    kind:
+    ...(below !== undefined ? { below } : {}),
+    kind: `${
       candidate.kind === "tool" && attached && !attached.has(candidate.id)
         ? "tool, needs tools_load"
         : candidate.foldOnly
           ? `${candidate.kind}, via read`
-          : candidate.kind,
+          : candidate.kind
+    }${candidate.exact ? ", exact phrase" : ""}`,
     id: candidate.id,
     label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
   }));
@@ -451,7 +452,8 @@ export async function handleRankedSearch(
       shown,
       notShown,
       unanswered,
-      belowFloor,
+      // The exact matches among them are logged with the rows they joined.
+      belowFloor: belowFloor.filter(({ candidate }) => !candidate.exact),
       belowFloorLimit: omittedBelow,
       overBudget,
       unjudgeable,
@@ -464,5 +466,6 @@ export async function handleRankedSearch(
     latencyMs: run.latencyMs,
     rows,
     notes,
+    ...(shown === belowThreshold?.shown ? { belowThreshold: thresholds.lower } : {}),
   });
 }

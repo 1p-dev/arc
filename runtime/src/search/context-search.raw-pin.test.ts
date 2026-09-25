@@ -7,7 +7,10 @@
  * mode then came in beside it; this file must pass unchanged, which is how
  * "raw is today's behaviour" stays a fact rather than an intention. A failure
  * here is never fixed by editing an expected string unless the raw output was
- * meant to change, and that is an operator decision.
+ * meant to change, and that is an operator decision. The one such change so
+ * far is #827 (operator ruling "fix 827"): full-text job, task and workspace
+ * file rows show the matched text, and the Roots block prints host paths or
+ * the read action instead of Fold's container paths.
  *
  * Every backend is stubbed at its lowest seam (the index client, the skill and
  * tool catalogues, the flow searches, the Forge gallery, the agent registry,
@@ -84,6 +87,11 @@ vi.mock("../projects/store.js", async (importOriginal) => ({
 vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
   workspaceGetDefault: async () => ({ id: "ws-global", localPath: "/ws/global" }),
+  // The lines the search indexer writes above ws-1's files (#827).
+  workspaceGet: async (id: string) =>
+    id === "ws-1"
+      ? { id, name: "Team space", slug: "team-space", localPath: "/home/node/.openclaw/workspaces/docs" }
+      : null,
   getAgentWorkspaceIdSync: () => "ws-agent",
 }));
 vi.mock("../context-sources/service.js", async (importOriginal) => ({
@@ -312,9 +320,11 @@ function ftsHits(q: string): Array<Record<string, unknown>> {
       workspace_id: "ws-1",
       workspace_path: "notes/telegram.md",
       title: "telegram.md",
-      body: "notes/telegram.md\nTeam space\nThe bot answers voice notes within a minute.",
+      // The indexer's document: path, workspace name and slug, a blank line,
+      // then the file's text (#827 reads past the header).
+      body: "notes/telegram.md\nTeam space\nteam-space\n\nThe bot answers voice notes within a minute.",
       _formatted: {
-        body: "notes/<mark>telegram</mark>.md\nTeam space\nThe bot answers <mark>voice</mark> notes within a minute.",
+        body: "notes/<mark>telegram</mark>.md\nTeam space\nteam-space\n\nThe bot answers <mark>voice</mark> notes within a minute.",
       },
     },
     {
@@ -461,6 +471,10 @@ function template(id: string, overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.spyOn(performance, "now").mockReturnValue(1000);
+  // A container's shape: Fold mounts the workspaces under its own prefix, so
+  // a root there prints as the host path (#827).
+  vi.stubEnv("FOLD_WORKSPACE_PREFIX", "/data/workspaces");
+  vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.openclaw/workspaces");
   stubs.listSources.mockReset().mockReturnValue(SOURCES);
   stubs.getClientForSource.mockReset().mockImplementation(async (source: { config: { projectId: string } }) => ({
     search: async (project: string, params: { query: string }) => ({
@@ -590,6 +604,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const tool = createContextSearchTool("main", "/ws/agent", "agent:main:aa:raw-pin");
@@ -660,7 +675,7 @@ const EXPECTED: Record<string, string> = {
     "",
     "[fts5:job]",
     "- job:job-17",
-    "  Telegram onboarding",
+    "  Telegram onboarding: …operator through BotFather and test a voice note.",
     "",
     "[skills]",
     "- telegram-connect",
@@ -723,11 +738,11 @@ const EXPECTED: Record<string, string> = {
     "",
     "[fts5:task]",
     "- task:task-4 (job:job-17)",
-    "  Transcribe the test voice note (agent: worker-1)",
+    "  Transcribe the test voice note: Run the voice note through transcription and post the text. (agent: worker-1)",
     "",
     "[fts5:workspace_file]",
     "- ws:ws-1 notes/telegram.md",
-    "  telegram.md",
+    "  The bot answers voice notes within a minute.",
     "",
     "[toolsets]",
     "  A toolset attaches every tool it holds for the rest of the chat: load one when the work ahead needs most of them, otherwise load the one tool by name.",
@@ -752,7 +767,7 @@ const EXPECTED: Record<string, string> = {
     "No matches: fold:empty (fold project project-empty)",
     "",
     "Roots (Fold file paths above are relative):",
-    "  [fold:easy-docs] /data/workspaces/docs",
+    "  [fold:easy-docs] /home/node/.openclaw/workspaces/docs",
     "  [fold:team-notes memory-space:team-notes] /data/memory/team-notes",
   ].join("\n"),
   twoQueries: [
@@ -768,7 +783,7 @@ const EXPECTED: Record<string, string> = {
     "",
     "[fts5:job]",
     "- job:job-17",
-    "  Telegram onboarding",
+    "  Telegram onboarding: …operator through BotFather and test a voice note.",
     "",
     "[fts5:skill]",
     "- skill:channel-files",
@@ -834,7 +849,7 @@ const EXPECTED: Record<string, string> = {
     "",
     "[fts5:task]",
     "- task:task-4 (job:job-17)",
-    "  Transcribe the test voice note (agent: worker-1)",
+    "  Transcribe the test voice note: Run the voice note through transcription and post the text. (agent: worker-1)",
     "",
     "[toolsets]",
     "  A toolset attaches every tool it holds for the rest of the chat: load one when the work ahead needs most of them, otherwise load the one tool by name.",
@@ -843,7 +858,7 @@ const EXPECTED: Record<string, string> = {
     "",
     "[fts5:workspace_file]",
     "- ws:ws-1 notes/telegram.md",
-    "  telegram.md",
+    "  The bot answers voice notes within a minute.",
     "",
     "[query 1] [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)",
     "",
@@ -854,7 +869,7 @@ const EXPECTED: Record<string, string> = {
     "No matches: fold:empty (fold project project-empty)",
     "",
     "Roots (Fold file paths above are relative):",
-    "  [fold:easy-docs] /data/workspaces/docs",
+    "  [fold:easy-docs] /home/node/.openclaw/workspaces/docs",
     "  [fold:team-notes memory-space:team-notes] /data/memory/team-notes",
   ].join("\n"),
   forgeVerbose: [
@@ -919,7 +934,7 @@ const EXPECTED: Record<string, string> = {
     "",
     "[fts5:job]",
     "- job:job-17",
-    "  Telegram onboarding",
+    "  Telegram onboarding: Walk the operator through BotFather for telegram.",
     "",
     "Skipped: skills (no timestamp support), tools (no timestamp support), flows (no timestamp support), triggers (no timestamp support), agents (no timestamp support), fold:easy-docs (no natural-language query -- semantic sources need `query`), fold:team-notes (no natural-language query -- semantic sources need `query`), fold:broken (no natural-language query -- semantic sources need `query`), fold:empty (no natural-language query -- semantic sources need `query`)",
   ].join("\n"),
@@ -930,7 +945,7 @@ const EXPECTED: Record<string, string> = {
     "",
     "[fts5:job]",
     "- job:job-17",
-    "  Telegram onboarding",
+    "  Telegram onboarding: …operator through BotFather and test a voice note.",
     "",
     "[skills]",
     "- telegram-connect",
@@ -955,15 +970,15 @@ const EXPECTED: Record<string, string> = {
     "",
     "[fts5:job]",
     "- job:job-17",
-    "  Telegram onboarding",
+    "  Telegram onboarding: …operator through BotFather and test a voice note.",
     "",
     "[fts5:task]",
     "- task:task-4 (job:job-17)",
-    "  Transcribe the test voice note (agent: worker-1)",
+    "  Transcribe the test voice note: Run the voice note through transcription and post the text. (agent: worker-1)",
     "",
     "[fts5:workspace_file]",
     "- ws:ws-1 notes/telegram.md",
-    "  telegram.md",
+    "  The bot answers voice notes within a minute.",
     "",
     "[fts5:sessions]",
     "- Telegram setup (main)",
