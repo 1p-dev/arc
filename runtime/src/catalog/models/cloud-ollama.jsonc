@@ -42,6 +42,11 @@
     "plan": "always",
     "planUnlessDeclined": true,
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // Past the plan's included credits, usage draws on purchased credits at each model's rates (ollama.com/pricing,
+  // above), so the overage is per token.
+  "billing": { "perToken": true, "plan": true, "overage": "per-token" },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

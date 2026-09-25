@@ -65,6 +65,12 @@
     // Its termsNote: the Coding Plan is for interactive coding tools only, so no pick by need may send it background work.
     "unattended": false,
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // Past the quota nothing more is served: "When any limit is reached, calls are paused"
+  // (https://www.alibabacloud.com/help/en/model-studio/coding-plan, Quota, "Last Updated: Sep 11, 2026", read
+  // 2026-09-25).
+  "billing": { "perToken": false, "plan": true, "overage": "none" },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 166,
+  "revision": 167,
   "news": "## Embedding Models, and two sets of grades for every model\\n\\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\\n- **How it does on each provider.** Its power, cost and speed there carry on, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\\n- **Speeds say where they come from.** Each provider's speeds are now marked as measured there, the provider's own figures, or borrowed from another host. A borrowed speed no longer gains a point for the lighter effort Easy runs a model at, so 25 models on hosts other than their maker's own read one point slower. GLM-5.3 Flash's borrowed timing on those hosts is too slow for the cheap default, so chat titles and other cheap jobs pick another model there.\\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
   "newsHistory": [
     {
@@ -70,48 +70,48 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "a8265bfefb556ffcc7bd74c0a91f93b01c0baba669140d259a859e69af67b414",
-      "url": "anthropic.a8265bfefb556ffc.json"
+      "sha256": "9ac4ae5598806d6518c231fad0550433f9e4ff746b67f4cd32051978a7719c0d",
+      "url": "anthropic.9ac4ae5598806d65.json"
     },
     {
       "id": "openai",
-      "sha256": "85d01da295988daec5b31c575fb148a78cf84de5e93ca77198a9cbf703bcd0dc",
-      "url": "openai.85d01da295988dae.json"
+      "sha256": "16b0a89d6fdca7ab0e3f684045d4175a81bb29c5497f1bd0ceacd9be9f448b4c",
+      "url": "openai.16b0a89d6fdca7ab.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "bc7b69321dde3ff94b17bffbc7149498ec8d3774c93e9d3c844c0dfcd21bdc72",
-      "url": "openai-codex.bc7b69321dde3ff9.json"
+      "sha256": "b7ac0ced3456f984574cc6047539d5f5257325aa429a2fa839ee77a2efc54cd9",
+      "url": "openai-codex.b7ac0ced3456f984.json"
     },
     {
       "id": "xai",
-      "sha256": "2cf71820f775254bd97b467bbe5b9c8fda450cbe4b0b715f6c54e617946dad78",
-      "url": "xai.2cf71820f775254b.json"
+      "sha256": "9f711e386416bd8b13581286fb894bba1a4d46482b777922855e0c8db2701196",
+      "url": "xai.9f711e386416bd8b.json"
     },
     {
       "id": "google",
-      "sha256": "9e015eab90f0830e898998174ef6b157145fba570757208959a12ea527ce9c23",
-      "url": "google.9e015eab90f0830e.json"
+      "sha256": "dc6765fdb20f0592e0cf99a2e1cef142b231f2c60c7ec15200a61a93e00106fc",
+      "url": "google.dc6765fdb20f0592.json"
     },
     {
       "id": "cloud-ollama",
-      "sha256": "d674e22252a0f731dfc0323a1771f3a7f0ec93f394639f791f2a2ef3330263b2",
-      "url": "cloud-ollama.d674e22252a0f731.json"
+      "sha256": "ebfb568d3340cfff393366b8a1e59734dd46fd65351d965c63547fb23d78c530",
+      "url": "cloud-ollama.ebfb568d3340cfff.json"
     },
     {
       "id": "zai",
-      "sha256": "990e81f7142a3c1ec77b87913fbc4ada88440cd52827007ad6a6bba5fac2549b",
-      "url": "zai.990e81f7142a3c1e.json"
+      "sha256": "64b8349e6b698ca9ef87871a06c8c837931dfd17417a225be182a0ba7c793045",
+      "url": "zai.64b8349e6b698ca9.json"
     },
     {
       "id": "moonshot",
-      "sha256": "29232ad8a0f4cc8f246f535c65b200f098833c1a0e601594c5be5e18d1377b4d",
-      "url": "moonshot.29232ad8a0f4cc8f.json"
+      "sha256": "0edb8eecdf76801e52a553e0982b3f19f181c8fee8e332e3960dba0a60b70ca7",
+      "url": "moonshot.0edb8eecdf76801e.json"
     },
     {
       "id": "kimi",
-      "sha256": "8b9630f1ee8acdd7d074b29c118c8646274e5d81befc2ef5e90e11f1f677dd4c",
-      "url": "kimi.8b9630f1ee8acdd7.json"
+      "sha256": "5bd1ef978e631b87f7d143c6f2a7cd56fe014b10f943839a4e4f530bf486fb83",
+      "url": "kimi.5bd1ef978e631b87.json"
     },
     {
       "id": "fal",
@@ -125,108 +125,108 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "500424fdd32d0e1d9ac3238605143cd8df1d1a2abd1f47a7e427186dddae8685",
-      "url": "venice.500424fdd32d0e1d.json"
+      "sha256": "2e632223c793e594aabe47223f17f373c57d1c356ba7e4d1d394ab599e2c8ea7",
+      "url": "venice.2e632223c793e594.json"
     },
     {
       "id": "xiaomi",
-      "sha256": "2e90c152d6e8001010338e0130217d7bd19084df0ba7263d028c8c9bcad96688",
-      "url": "xiaomi.2e90c152d6e80010.json"
+      "sha256": "c8526f6b82925b35b116d04dfb341ff761e756b60a4d6ccf9d8c88cd5cada92d",
+      "url": "xiaomi.c8526f6b82925b35.json"
     },
     {
       "id": "xiaomi-token-plan",
-      "sha256": "e80eb20c9d6c254b896f6f329d61d9a03ca775fbbdf5e911242876e953267220",
-      "url": "xiaomi-token-plan.e80eb20c9d6c254b.json"
+      "sha256": "6f5b30f2642a435e28043cc1be155a3641365c04be849508f58fb43a249eea74",
+      "url": "xiaomi-token-plan.6f5b30f2642a435e.json"
     },
     {
       "id": "together",
-      "sha256": "66688fc2af1d13f06b4051ee09cdc9094c83134b20b625cd35b4d22b690b848d",
-      "url": "together.66688fc2af1d13f0.json"
+      "sha256": "9d7ec8e5954a8a3ff8791e0a40ade8e66718cbdcdb04750935866f29dc61ae4a",
+      "url": "together.9d7ec8e5954a8a3f.json"
     },
     {
       "id": "chutes",
-      "sha256": "a91b87657b826ae3d0bdd31347842952c48b45ff9cb73850829898621ac3a12b",
-      "url": "chutes.a91b87657b826ae3.json"
+      "sha256": "fa40fb8547fb2307fb67f25ecdecccf3116cde649604f428e269c3e5ad5eeb6c",
+      "url": "chutes.fa40fb8547fb2307.json"
     },
     {
       "id": "mistral",
-      "sha256": "5243b8c1aaa328eaf56a11faddb8d49e49afc2160ea4210d0adf067352abaff3",
-      "url": "mistral.5243b8c1aaa328ea.json"
+      "sha256": "fd5666eb368911568796924796b18ee8a919d2f5414bbe5c37c15236bc3fcd47",
+      "url": "mistral.fd5666eb36891156.json"
     },
     {
       "id": "deepseek",
-      "sha256": "ae94d006f6559f1a7f96b42880f4aef74b42ab945b6e5214dd8648904b1fcbf7",
-      "url": "deepseek.ae94d006f6559f1a.json"
+      "sha256": "4b5560c1c039f8cdc1c27b72458719eb97d39adf413771a3c47207198e4cb936",
+      "url": "deepseek.4b5560c1c039f8cd.json"
     },
     {
       "id": "modelstudio",
-      "sha256": "753da2c9891ec78573aaa1909065eb44715a56317b1ad9ee7b513e354c0f83fc",
-      "url": "modelstudio.753da2c9891ec785.json"
+      "sha256": "c0152fd8b9af855291e7ee7055fc46e93749aeace53d7328a59937fbb637f1e8",
+      "url": "modelstudio.c0152fd8b9af8552.json"
     },
     {
       "id": "modelstudio-api",
-      "sha256": "2fac4d87e72f96cbba3930cfe2217db234a6713237bec783f1eb2a7ba080adc8",
-      "url": "modelstudio-api.2fac4d87e72f96cb.json"
+      "sha256": "c17c70c57ca01ff7f56cdfdbe73d591fb918ef00f3fe0601ca05e4f7a7580753",
+      "url": "modelstudio-api.c17c70c57ca01ff7.json"
     },
     {
       "id": "nvidia",
-      "sha256": "382a4ed86e5273df764591f2b1f854f94c2e6d9f20b10796869f9a246ef60506",
-      "url": "nvidia.382a4ed86e5273df.json"
+      "sha256": "73d37a942322e395a8da2c39f2e8f22e720fc8172da7228e9dc2da3757d3cad7",
+      "url": "nvidia.73d37a942322e395.json"
     },
     {
       "id": "openrouter",
-      "sha256": "329e2eef7439bad3e913a583abedf39cad216df3b14f2fd5367a2170a6d17921",
-      "url": "openrouter.329e2eef7439bad3.json"
+      "sha256": "564ea66bc3c1817b24f623ec3dc7ba85eb012bfbff355f664e33c8de106f0639",
+      "url": "openrouter.564ea66bc3c1817b.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "9e0797a91d79479910bca798a6e0ca1b3be80677fd76a0211b1acbc20f7eb175",
-      "url": "anthropic-vertex.9e0797a91d794799.json"
+      "sha256": "f3856268ef88130700a10207e99419fcd3e683b1643a4967f100e3d840dec436",
+      "url": "anthropic-vertex.f3856268ef881307.json"
     },
     {
       "id": "volcengine-plan",
-      "sha256": "d0c71913d8c90b9d7183b2e2ab0c4d2cb03dd401c98b885383b82d84989757c0",
-      "url": "volcengine-plan.d0c71913d8c90b9d.json"
+      "sha256": "05a92553371315b1396e416d51137c5e6a08ce415e8ec9602268afec820692ae",
+      "url": "volcengine-plan.05a92553371315b1.json"
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "5409ea6c861dea3e9fbc7eedd2217fbc15555781c87c17136e909e4bc880bd54",
-      "url": "vercel-ai-gateway.5409ea6c861dea3e.json"
+      "sha256": "7a7f59b2f32a23cddcff859dcad470872f19f028f25e212784b46ed458b914f7",
+      "url": "vercel-ai-gateway.7a7f59b2f32a23cd.json"
     },
     {
       "id": "minimax",
-      "sha256": "6aea12f1e443a2114739fe75cea1f9b1e24c84a62649f4874b97c3171a859554",
-      "url": "minimax.6aea12f1e443a211.json"
+      "sha256": "16c656e0866f4da8203d8866714a3766861001aed63ce167af434f34fbfd1b3d",
+      "url": "minimax.16c656e0866f4da8.json"
     },
     {
       "id": "minimax-portal",
-      "sha256": "d0274c7b65ab083bf44abc9dc145adfffdf0e007746f2e375bba77c4bfc61fa8",
-      "url": "minimax-portal.d0274c7b65ab083b.json"
+      "sha256": "43a58d6f53aca3e02565ad065c967e25ec69a87c04d5502e67994c65fd62dc66",
+      "url": "minimax-portal.43a58d6f53aca3e0.json"
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "8530786cabebe5a1cbab2706c89523567a956aacda6ca211d91f65ce4ca50b48",
-      "url": "qianfan-token-plan.8530786cabebe5a1.json"
+      "sha256": "9310e516956ea66f8e030692734d7e65591ca512b23ae25e2aaa6eb9ede0d1eb",
+      "url": "qianfan-token-plan.9310e516956ea66f.json"
     },
     {
       "id": "opencode",
-      "sha256": "de66d354a85fddc3db3d418174a4ba4b15d85721b0b3b4d7471288feb6201fb0",
-      "url": "opencode.de66d354a85fddc3.json"
+      "sha256": "96178ca391c83dcd46d4876ee8e56a4f1d1137b927b82c424cfca612234c5c7b",
+      "url": "opencode.96178ca391c83dcd.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "e8cdd4cbd431865dcc7a56b09702721250718a84836c987ad377826c68de4b19",
-      "url": "opencode-go.e8cdd4cbd431865d.json"
+      "sha256": "5f790e3edd2b3bf0fb0ede8b8a2ec334d71e65f2965cdbd6fad3574118f989c6",
+      "url": "opencode-go.5f790e3edd2b3bf0.json"
     },
     {
       "id": "huggingface",
-      "sha256": "0e8c11f0d18237b357af07168d80dc8b0e36a8454b37ea55aae1d2fb1a5021d7",
-      "url": "huggingface.0e8c11f0d18237b3.json"
+      "sha256": "25bffc0829729d5f27969d4cb7840bc646d3bc954e36c31b85f0cd7e7c89c785",
+      "url": "huggingface.25bffc0829729d5f.json"
     },
     {
       "id": "github-copilot",
-      "sha256": "abe6cd464d223e0150d375e05e130ab58ed4392bea91f8d4af28ae3137927e65",
-      "url": "github-copilot.abe6cd464d223e01.json"
+      "sha256": "cfd0fe630ace1ae55d4aa046e8e9b5e2029918fc9c7bc02e6d5104b860c373f4",
+      "url": "github-copilot.cfd0fe630ace1ae5.json"
     },
     {
       "id": "elevenlabs",
@@ -250,8 +250,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "154ba754f30c7735a085989d6cc431b6e59adce344dfe7a4d80385604d0a592a",
-      "url": "synthetic.154ba754f30c7735.json"
+      "sha256": "c2159dabbf6fe044fec888f2432a0cd700f33d1d343465b72da4b28b72ad967c",
+      "url": "synthetic.c2159dabbf6fe044.json"
     }
   ],
   "rankingSources": [
@@ -934,6 +934,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
     "plan": "oauth"
   },
+  "billing": {
+    "perToken": true,
+    "plan": true
+  },
   "speedSource": {
     "basis": "measured",
     "url": "https://artificialanalysis.ai/providers/anthropic",
@@ -1301,6 +1305,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://api.openai.com/v1/models",
       "auth": "key"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "measured",
@@ -1832,6 +1840,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
     "plan": "always"
   },
+  "billing": {
+    "perToken": false,
+    "plan": true
+  },
   "speedSource": {
     "basis": "borrowed",
     "note": "nothing measures the ChatGPT sign-in's endpoint; each row takes OpenAI's API timing"
@@ -2071,6 +2083,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
     "plan": "oauth"
+  },
+  "billing": {
+    "perToken": true,
+    "plan": true
   },
   "speedSource": {
     "basis": "measured",
@@ -2867,6 +2883,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "key"
     }
   },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
   "speedSource": {
     "basis": "measured",
     "url": "https://artificialanalysis.ai/providers/google",
@@ -3417,6 +3437,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "plan": "always",
     "planUnlessDeclined": true
   },
+  "billing": {
+    "perToken": true,
+    "plan": true,
+    "overage": "per-token"
+  },
   "speedSource": {
     "basis": "borrowed",
     "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model"
@@ -3923,6 +3948,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "key"
     }
   },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
   "speedSource": {
     "basis": "measured",
     "url": "https://artificialanalysis.ai/providers/zai",
@@ -4053,6 +4082,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://api.moonshot.ai/v1/models",
       "auth": "key"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "measured",
@@ -4235,6 +4268,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "unattended": false,
     "billingNote": "Usage draws on your Kimi Code plan's quota, which refreshes on a rolling window across all your keys and devices. Extra Usage, if you turn it on, is billed per use.",
     "plan": "always"
+  },
+  "billing": {
+    "perToken": false,
+    "plan": true
   },
   "speedSource": {
     "basis": "borrowed",
@@ -4538,6 +4575,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://api.venice.ai/api/v1/models",
       "auth": "none"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "borrowed",
@@ -5017,6 +5058,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "key"
     }
   },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
   "speedSource": {
     "basis": "measured",
     "url": "https://artificialanalysis.ai/providers/xiaomi",
@@ -5189,6 +5234,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "plan": "always",
     "unattended": false
   },
+  "billing": {
+    "perToken": false,
+    "plan": true,
+    "overage": "none"
+  },
   "speedSource": {
     "basis": "borrowed",
     "note": "nothing measures the Token Plan's endpoint; each row takes Xiaomi's API timing"
@@ -5307,6 +5357,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://api.together.ai/v1/models",
       "auth": "key"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "measured",
@@ -5566,6 +5620,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://llm.chutes.ai/v1/models",
       "auth": "none"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "borrowed",
@@ -5931,6 +5989,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://api.mistral.ai/v1/models",
       "auth": "key"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "measured",
@@ -6360,6 +6422,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "key"
     }
   },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
   "speedSource": {
     "basis": "measured",
     "url": "https://artificialanalysis.ai/providers/deepseek",
@@ -6444,6 +6510,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked. On the China region, the plan's terms also let Alibaba use your inputs and outputs to improve its models.",
     "plan": "always",
     "unattended": false
+  },
+  "billing": {
+    "perToken": false,
+    "plan": true,
+    "overage": "none"
   },
   "speedSource": {
     "basis": "borrowed",
@@ -6649,6 +6720,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://dashscope-intl.aliyuncs.com/api/v1/models",
       "auth": "key"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "measured",
@@ -6857,6 +6932,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "NVIDIA's hosted API is a free trial: for evaluation and prototyping only, not production use, and rate-limited (about 40 requests a minute).",
     "unattended": false
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "borrowed",
@@ -7259,6 +7338,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://openrouter.ai/api/v1/models",
       "auth": "none"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "measured",
@@ -7962,6 +8045,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "sign-in"
     }
   },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
   "speedSource": {
     "basis": "borrowed",
     "note": "Artificial Analysis measures Vertex for Claude Haiku 4.5 only; the other rows take Anthropic's own API timing"
@@ -8262,6 +8349,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "billingNote": "Usage draws on your Coding Plan's quota, which has 5-hour, weekly and monthly limits. When it runs out, Volcengine waits for the next period to refill it; it never draws on your other packages or account balance.",
     "plan": "always",
     "unattended": false
+  },
+  "billing": {
+    "perToken": false,
+    "plan": true,
+    "overage": "none"
   },
   "speedSource": {
     "basis": "borrowed",
@@ -8829,6 +8921,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "none"
     }
   },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
   "speedSource": {
     "basis": "borrowed",
     "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model"
@@ -9371,6 +9467,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "termsNote": "MiniMax's terms let it use your inputs and generated content \\"to provide, maintain, develop, and improve our Services\\", and MiniMax offers no way to opt out."
   },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
   "speedSource": {
     "basis": "measured",
     "url": "https://artificialanalysis.ai/providers/minimax",
@@ -9544,6 +9644,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price.",
     "plan": "always"
   },
+  "billing": {
+    "perToken": false,
+    "plan": true,
+    "overage": "per-token"
+  },
   "speedSource": {
     "basis": "borrowed",
     "note": "nothing measures the Token Plan's endpoint; each row takes MiniMax's API timing"
@@ -9669,6 +9774,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "billingNote": "Usage draws on your Token Plan's monthly quota first, then on any credit packs you have bought, which work only while the plan is active. When they run out, Qianfan waits for the next period to refill the quota; it never charges your account balance.",
     "plan": "always",
     "unattended": false
+  },
+  "billing": {
+    "perToken": false,
+    "plan": true,
+    "overage": "none"
   },
   "speedSource": {
     "basis": "borrowed",
@@ -9861,6 +9971,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "url": "https://opencode.ai/zen/v1/models",
       "auth": "none"
     }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
   },
   "speedSource": {
     "basis": "borrowed",
@@ -10385,6 +10499,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "plan": "always",
     "unattended": false
   },
+  "billing": {
+    "perToken": false,
+    "plan": true
+  },
   "speedSource": {
     "basis": "borrowed",
     "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model"
@@ -10798,6 +10916,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "none"
     }
   },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
   "speedSource": {
     "basis": "measured",
     "url": "https://artificialanalysis.ai/methodology/performance-benchmarking",
@@ -11052,6 +11174,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "termsNote": "Since 24 April 2026, GitHub may train AI models on your Copilot Free, Pro, Pro+ and Max interactions (inputs, outputs and code context) unless you opt out in your GitHub Copilot settings. It doesn't train on Copilot Business or Enterprise data.",
     "billingNote": "Usage draws on your Copilot plan's allowance. Past it, usage is billed per token only within a budget you set, or that your admins allow; otherwise Copilot pauses until the next cycle.",
     "plan": "always"
+  },
+  "billing": {
+    "perToken": false,
+    "plan": true
   },
   "speedSource": {
     "basis": "borrowed",
@@ -11878,6 +12004,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "Billed per token at the listed rates, unless the account has a Subscription Pack, which covers every model here for a flat monthly price within its rate limits. Mark the account as on a plan when you connect it if it has a pack.",
     "accountPlan": true
+  },
+  "billing": {
+    "perToken": true,
+    "plan": true
   },
   "speedSource": {
     "basis": "borrowed",

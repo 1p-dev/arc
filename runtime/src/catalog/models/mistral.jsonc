@@ -54,6 +54,9 @@
     "dataUse": "https://help.mistral.ai/en/articles/347617-do-you-use-my-user-data-to-train-your-artificial-intelligence-models",
     "modelsEndpoint": { "url": "https://api.mistral.ai/v1/models", "auth": "key" },
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  "billing": { "perToken": true, "plan": false },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

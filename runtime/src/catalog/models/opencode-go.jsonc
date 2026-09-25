@@ -54,6 +54,11 @@
     // Its termsNote: Go is designed for coding agents and its traffic is monitored for abuse, so no pick by need may send it background work.
     "unattended": false,
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // No `overage`: past the limits Go refuses requests unless the account turns on Use balance (above),
+  // so it depends on the account.
+  "billing": { "perToken": false, "plan": true },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

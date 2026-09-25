@@ -96,6 +96,11 @@
     "billingNote": "Usage draws on your Copilot plan's allowance. Past it, usage is billed per token only within a budget you set, or that your admins allow; otherwise Copilot pauses until the next cycle.",
     "plan": "always",
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // No `overage`: past the allowance, Copilot bills per token only within a budget the account sets or
+  // its admins allow, and otherwise pauses (above), so it depends on the account.
+  "billing": { "perToken": false, "plan": true },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

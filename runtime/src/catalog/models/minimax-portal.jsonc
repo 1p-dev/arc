@@ -41,6 +41,11 @@
     "billingNote": "Usage within your Token Plan quota costs nothing extra. Past the quota, MiniMax bills purchased Credits at the pay-as-you-go list price.",
     "plan": "always",
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // Past the quota, purchased Credits cover the overflow at the pay-as-you-go list price (the header's page), so the
+  // overage is per token.
+  "billing": { "perToken": false, "plan": true, "overage": "per-token" },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

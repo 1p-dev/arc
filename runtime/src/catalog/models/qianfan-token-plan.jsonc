@@ -57,6 +57,11 @@
     // Its termsNote: the Token Plan is for interactive coding and agent tools, not automated scripts, so no pick by need may send it background work.
     "unattended": false,
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // Past the quota and any credit packs (which work only with the plan), Qianfan waits for the next period and never
+  // draws the account balance (Dmrabu8b6, above), so nothing more is served.
+  "billing": { "perToken": false, "plan": true, "overage": "none" },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

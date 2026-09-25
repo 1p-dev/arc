@@ -41,6 +41,10 @@
     "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
     "plan": "oauth",
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // No `overage`: the page cited above does not say what happens past a Pro or Max plan's limits.
+  "billing": { "perToken": true, "plan": true },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

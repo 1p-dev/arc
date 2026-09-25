@@ -62,6 +62,11 @@
     "billingNote": "Billed per token at the listed rates, unless the account has a Subscription Pack, which covers every model here for a flat monthly price within its rate limits. Mark the account as on a plan when you connect it if it has a pack.",
     "accountPlan": true,
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // No `overage`: https://synthetic.new/pricing and https://synthetic.new/rate-limits (read 2026-09-25)
+  // do not say what happens past a Subscription Pack's limits.
+  "billing": { "perToken": true, "plan": true },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

@@ -74,6 +74,11 @@
     // Its termsNote: the Coding Plan quota works only inside AI coding tools, so no pick by need may send it background work.
     "unattended": false,
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  // A used-up quota refills next period, and no other package or the balance is drawn (the overview, above), so
+  // nothing more is served.
+  "billing": { "perToken": false, "plan": true, "overage": "none" },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {

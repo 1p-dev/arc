@@ -49,6 +49,9 @@
     "dataUse": "https://privacy.mi.com/XiaomiMiMoPlatformos/en_GB/",
     "modelsEndpoint": { "url": "https://api.xiaomimimo.com/v1/models", "auth": "key" },
   },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  "billing": { "perToken": true, "plan": false },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
   "speedSource": {
