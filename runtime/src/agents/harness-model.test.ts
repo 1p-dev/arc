@@ -19,7 +19,7 @@ vi.mock("../catalog/curated-models.js", async (orig) => ({
   curatedModelsForRole: mocks.curatedModelsForRole,
 }));
 
-const { resolveHarnessModel, resolveHarnessRoute } = await import("./harness-model.js");
+const { harnessRunsOnPlan, resolveHarnessModel, resolveHarnessRoute } = await import("./harness-model.js");
 const { resolveRoute, curatedModelsForRole } = mocks;
 
 const ruleRoute = (provider: string, model: string) => ({
@@ -123,5 +123,19 @@ describe("resolveHarnessRoute", () => {
     resolveRoute.mockReturnValue(defaultRoute());
     curatedModelsForRole.mockReturnValue(["openai-codex/fake-codex-default"]);
     expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/fake-codex-default", source: "catalogue" });
+  });
+});
+
+describe("harnessRunsOnPlan, from the catalogue's account block", () => {
+  // The same answers the hand-kept subscription flags gave before the account
+  // block carried them: claude and codex run on a plan (claude through its
+  // sign-in), gemini bills per token, and a harness with no provider is on none.
+  it.each([
+    ["claude", true],
+    ["codex", true],
+    ["gemini", false],
+    ["kimi", false],
+  ])("%s runs on a plan: %s", (harness, onPlan) => {
+    expect(harnessRunsOnPlan(harness)).toBe(onPlan);
   });
 });

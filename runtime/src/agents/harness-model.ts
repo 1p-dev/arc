@@ -1,5 +1,6 @@
 import {
   curatedModelsForRole,
+  curatedProviderAccount,
   curatedRowsForProvider,
   curatedSuccessor,
   harnessModelIdFor,
@@ -7,24 +8,35 @@ import {
 } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveCanonicalCliHarness } from "./claude-cli-provision.js";
 import { modelKey, type ThinkLevel } from "./model-selection.js";
 import { resolveRoute } from "./routing/router.js";
 
 const log = createSubsystemLogger("agents/harness-model");
 
 /**
- * Per coding-harness: the provider its models come from, and whether that account is
- * subscription-billed (plan quota) vs per-token (real $). Subscription harnesses get a
- * silent catalogue default; per-token ones do NOT (no silent spend) unless an operator
- * explicitly routes them. This mirrors the harness auth modes: claude/codex run on the
- * OAuth subscription accounts the credential bridge projects; gemini runs on the `google`
- * API key (per-token), so it must not auto-pick a paid model without operator opt-in.
+ * Per coding harness: the provider its models come from. Whether that account draws on
+ * a plan or bills per token is the catalogue's answer (harnessRunsOnPlan), never a list
+ * kept here.
  */
-const HARNESS_MODEL_SPEC: Record<string, { provider: string; subscription: boolean }> = {
-  claude: { provider: "anthropic", subscription: true },
-  codex: { provider: "openai-codex", subscription: true },
-  gemini: { provider: "google", subscription: false },
+const HARNESS_PROVIDER: Record<string, string> = {
+  claude: "anthropic",
+  codex: "openai-codex",
+  gemini: "google",
 };
+
+/**
+ * True when a harness's turns draw on a plan rather than bill per token: its provider's
+ * account is a plan for every account (`account.plan: "always"`), or a sign-in is a plan
+ * (`"oauth"`) and the harness runs on Easy's canonical sign-in (the credential bridge
+ * projects it). A plan harness gets a silent catalogue default; a per-token one does NOT
+ * (no silent spend) unless an operator routes it. Read from the catalogue in hand.
+ */
+export function harnessRunsOnPlan(harness: string): boolean {
+  const provider = HARNESS_PROVIDER[harness];
+  const plan = provider ? curatedProviderAccount(provider)?.plan : undefined;
+  return plan === "always" || (plan === "oauth" && resolveCanonicalCliHarness(harness) !== undefined);
+}
 
 /**
  * Resolve, from the MODEL ROUTER + CURATED CATALOGUE (never a hardcoded id), the model a
@@ -37,8 +49,8 @@ const HARNESS_MODEL_SPEC: Record<string, { provider: string; subscription: boole
  *      opt-in). Operators set it with `routing set_rule when:[{provider:"scope",
  *      value:"harness:codex"}] models:[...]`.
  *   2. Else the catalogue's recommended coding model for the harness's OWN provider
- *      (`curatedModelsForRole("coding")` filtered to that provider, flagship-first) —
- *      subscription harnesses only.
+ *      (`curatedModelsForRole("coding")` filtered to that provider, flagship-first),
+ *      for a harness on a plan only (harnessRunsOnPlan).
  *   3. Else undefined → the harness keeps its own baked default (don't override).
  *
  * Returns a `<provider>/<id>` ref; `harnessModelIdFor` translates it into the harness
@@ -87,21 +99,20 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: EasyConfig }
     // 2. Catalogue auto-default — only for KNOWN harnesses, where we know the provider
     //    AND whether it's plan-billed. An unknown/future harness with no operator route
     //    falls through here to keep its own baked default (no guessing its provider).
-    const spec = HARNESS_MODEL_SPEC[harness];
-    if (!spec) {
+    const provider = HARNESS_PROVIDER[harness];
+    if (!provider) {
       return undefined;
     }
-    // Subscription-billed harnesses (claude/codex run on plan-quota OAuth accounts) get a
-    // silent catalogue default; per-token ones (gemini on the google API key) do NOT —
-    // they must be operator-routed (step 1) to opt into the spend.
-    if (!spec.subscription) {
+    // A harness on a plan gets a silent catalogue default; a per-token one does not, and
+    // must be operator-routed (step 1) to opt into the spend.
+    if (!harnessRunsOnPlan(harness)) {
       log.info("harness model: no silent default for per-token harness (route to opt in)", {
         harness,
-        provider: spec.provider,
+        provider,
       });
       return undefined;
     }
-    const recommended = curatedModelsForRole("coding").find((ref) => ref.startsWith(`${spec.provider}/`));
+    const recommended = curatedModelsForRole("coding").find((ref) => ref.startsWith(`${provider}/`));
     if (recommended) {
       log.info("harness model: catalogue-recommended default", { harness, model: recommended });
       return { model: recommended, source: "catalogue" };
