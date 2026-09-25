@@ -18,6 +18,7 @@ import {
   applyCatalogueGates,
   buildCandidates,
   fillBucketBudget,
+  hasExactPhrase,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
   prioritiseNameMatches,
@@ -35,6 +36,7 @@ import {
   RANKED_TOTAL_BUDGET,
   rankedSourceCap,
   RANKER_THRESHOLDS,
+  selectBelowThreshold,
   renderNothingFound,
   renderRankedResult,
   renderRankingFailure,
@@ -319,9 +321,14 @@ export async function handleRankedSearch(
     memorySpaceRoots: workspaceIds.length > 0 ? deps.memorySpaceRoots() : [],
     memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
   });
-  const { sent, overBudget } = fillBucketBudget(
+  const budgeted = fillBucketBudget(
     prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
     { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
+  );
+  const overBudget = budgeted.overBudget;
+  // A candidate carrying the search's own phrase is shown whatever it scores (#855).
+  const sent = budgeted.sent.map((candidate) =>
+    hasExactPhrase(candidate, [params.query, params.keywords]) ? { ...candidate, exact: true } : candidate,
   );
   const notSearched = notSearchedNote(fan);
 
@@ -393,16 +400,22 @@ export async function handleRankedSearch(
     return renderRankingFailure(reason);
   }
 
-  const { shown, notShown } = selectShown(ranked, RANKER_THRESHOLDS[choice.kind]);
+  // Nothing over the lower threshold: the best few above the floor, said to
+  // be below it, rather than nothing (#855).
+  const thresholds = RANKER_THRESHOLDS[choice.kind];
+  const regular = selectShown(ranked, thresholds);
+  const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(ranked, thresholds) : undefined;
+  const { shown, notShown } = belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : regular;
   const attached = shown.some(({ candidate }) => candidate.kind === "tool") ? await deps.attachedToolNames() : null;
   const rows: RankedRow[] = shown.map(({ candidate, probability }) => ({
     probability,
-    kind:
+    kind: `${
       candidate.kind === "tool" && attached && !attached.has(candidate.id)
         ? "tool, needs tools_load"
         : candidate.foldOnly
           ? `${candidate.kind}, via read`
-          : candidate.kind,
+          : candidate.kind
+    }${candidate.exact ? ", exact phrase" : ""}`,
     id: candidate.id,
     label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
   }));
@@ -441,5 +454,6 @@ export async function handleRankedSearch(
     latencyMs: run.latencyMs,
     rows,
     notes,
+    ...(shown === belowThreshold?.shown ? { belowThreshold: thresholds.lower } : {}),
   });
 }

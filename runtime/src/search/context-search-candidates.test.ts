@@ -11,6 +11,7 @@ import {
   cleanCandidateText,
   fillBucketBudget,
   formatCandidateDate,
+  hasExactPhrase,
   mergeDuplicateCandidates,
   mergeRankedBuckets,
   prioritiseNameMatches,
@@ -72,6 +73,50 @@ function fts(
     ...(session ? { session } : {}),
   });
 }
+
+describe("an exact phrase (#855)", () => {
+  const file = (text: string, extra: Partial<Candidate> = {}): Candidate => ({
+    kind: "file",
+    id: "/ws/testing/notes.md",
+    label: "notes",
+    text,
+    source: "fts5",
+    sources: ["fts5"],
+    budgetSource: "fts5",
+    ...extra,
+  });
+
+  it("is the search's words, in order and next to each other, whatever the case and punctuation between them", () => {
+    const planted = file("testing/notes.md: The line reads: Quartz-meadow ferries, drift softly.");
+    expect(hasExactPhrase(planted, ["quartz meadow ferries drift softly"])).toBe(true);
+    expect(hasExactPhrase(planted, [undefined, "ferries drift"])).toBe(true);
+    // The same words, not next to each other, or out of order.
+    expect(
+      hasExactPhrase(file("quartz meadow and the ferries drift softly"), ["quartz meadow ferries drift softly"]),
+    ).toBe(false);
+    expect(hasExactPhrase(planted, ["softly drift"])).toBe(false);
+  });
+
+  it("reads letters and digits in any script", () => {
+    expect(hasExactPhrase(file("Die Fähre über den Fluss, Baujahr 1998."), ["fähre über den fluss"])).toBe(true);
+    expect(hasExactPhrase(file("Die Fahre uber den Fluss."), ["fähre über"])).toBe(false);
+  });
+
+  it("is found in the title or the path as well as the matched text", () => {
+    expect(hasExactPhrase(file("nothing here", { label: "Quartz meadow ferries" }), ["quartz meadow ferries"])).toBe(
+      true,
+    );
+    expect(
+      hasExactPhrase(file("nothing here", { id: "/ws/testing/quartz-meadow-ferries.md" }), ["quartz meadow ferries"]),
+    ).toBe(true);
+  });
+
+  it("needs at least two words: one word is not a phrase", () => {
+    expect(hasExactPhrase(file("the quartz file"), ["quartz"])).toBe(false);
+    // One-character words do not count, as in the name rule.
+    expect(hasExactPhrase(file("a quartz file"), ["a quartz"])).toBe(false);
+  });
+});
 
 describe("cleanCandidateText", () => {
   it("removes highlights, comments, attachment manifests and locator fields", () => {

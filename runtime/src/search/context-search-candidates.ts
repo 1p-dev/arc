@@ -78,6 +78,9 @@ export type Candidate = {
   contentKey?: string;
   /** Set by `prioritiseNameMatches` when the name carries every search word. */
   nameMatch?: boolean;
+  /** The search's `query` or `keywords` appears in it as a phrase
+   *  (`hasExactPhrase`): shown whatever the ranker scores it (#855). */
+  exact?: boolean;
 };
 
 /** A hit that never became a candidate, for the drop log. */
@@ -900,6 +903,32 @@ export function nameTokens(text: string): string[] {
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter((token) => token.length >= 2);
+}
+
+/** A phrase is at least this many words; one word is a keyword, not a phrase. */
+export const EXACT_PHRASE_MIN_WORDS = 2;
+
+/**
+ * Whether one of the search's own texts (`query`, `keywords`) appears in the
+ * candidate as a phrase: its words, by the name rule's tokenisation, in order
+ * and next to each other in the candidate's text, label, identifier or one of
+ * its names (#855). Case, punctuation and spacing between the words do not
+ * matter; a text of fewer than `EXACT_PHRASE_MIN_WORDS` words never matches.
+ */
+export function hasExactPhrase(candidate: Candidate, searchTexts: ReadonlyArray<string | undefined>): boolean {
+  const phrases = searchTexts
+    .map((text) => nameTokens(text ?? ""))
+    .filter((words) => words.length >= EXACT_PHRASE_MIN_WORDS);
+  if (phrases.length === 0) {
+    return false;
+  }
+  const fields = [candidate.text, candidate.label, candidate.id, ...(candidate.names ?? [])];
+  return fields.some((field) => {
+    const words = nameTokens(field);
+    return phrases.some((phrase) =>
+      words.some((_, start) => phrase.every((word, offset) => words[start + offset] === word)),
+    );
+  });
 }
 
 /**

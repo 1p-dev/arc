@@ -713,6 +713,8 @@ describe("a ranked search", () => {
         thresholds: {
           upper: 0.7,
           lower: 0.5,
+          floor: 0.2,
+          floorRows: 3,
         },
         latencyMs: 612,
         inputTokens: 8000,
@@ -982,6 +984,103 @@ describe("a ranked search", () => {
       dropped: "unjudgeable",
     });
     expect(memorySpaceRoots).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the planted file a lookup asks for, though the ranker scored it under the threshold (#855)", async () => {
+    // The shakedown: Jev put the planted file first at 0.37 and the rest at
+    // 0.25 and below, and the 0.5 threshold hid it.
+    const phrase = "quartz meadow ferries drift softly";
+    const planted = "/data/workspaces/docs/testing/phrase.md";
+    stubs.querySearchIndex.mockImplementation(async (params: { q: string }) => ({
+      hits: [
+        ...ftsHits(),
+        {
+          type: "workspace_file",
+          workspace_id: "ws-1",
+          workspace_path: "testing/phrase.md",
+          title: "phrase.md",
+          _formatted: {
+            body: "testing/phrase.md\nTeam space\nteam-space\n\nThe planted line: <mark>quartz</mark> <mark>meadow</mark> <mark>ferries</mark> <mark>drift</mark> <mark>softly</mark>.",
+          },
+        },
+      ],
+      query: params.q,
+      processingTimeMs: 1,
+    }));
+    const { recorded } = fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(
+          keyed.map(({ key, candidate }, index) => [
+            key,
+            candidate.id === planted ? 0.37 : Math.max(0.25 - index / 100, 0),
+          ]),
+        ),
+        model: "jev-1.13.0",
+        latencyMs: 600,
+      }),
+    });
+    const out = await search({
+      brief: `Find the Testing workspace file containing the exact phrase "${phrase}" and return that file`,
+      query: phrase,
+    });
+    const rows = out.split("\n").filter((line) => /^\d\.\d\d {2}/.test(line));
+    expect(rows).toEqual([
+      `0.37  file, exact phrase  ${planted}  The planted line: quartz meadow ferries drift softly.`,
+    ]);
+    expect(recorded.logs[0]?.candidates).toContainEqual({
+      kind: "file",
+      id: planted,
+      source: "fts5",
+      probability: 0.37,
+      shown: true,
+      exact: true,
+    });
+  });
+
+  it("shows the best three under the threshold, and says so, when nothing clears it (#855)", async () => {
+    let sentIds: string[] = [];
+    fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => {
+        sentIds = keyed.map(({ candidate }) => candidate.id);
+        return {
+          ok: true,
+          scores: new Map(keyed.map(({ key }, index) => [key, [0.45, 0.4, 0.3, 0.25][index] ?? 0.1])),
+          model: "jev-1.13.0",
+          latencyMs: 600,
+        };
+      },
+    });
+    const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
+    expect(out).toContain("context_search: 11 candidates ranked by jev-1.13.0 in 0.6 s. 3 shown, 8 dropped.");
+    expect(out).toContain("None of them cleared the ranker's threshold of 0.5; these are the best below it.");
+    expect(
+      out
+        .split("\n")
+        .filter((line) => /^\d\.\d\d {2}/.test(line))
+        .map((line) => line.slice(0, 4)),
+    ).toEqual(["0.45", "0.40", "0.30"]);
+    // The best of them heads the list.
+    expect(out).toContain(sentIds[0]);
+  });
+
+  it("still shows nothing when every score is under the floor of 0.2 (#855)", async () => {
+    fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(keyed.map(({ key }) => [key, 0.19])),
+        model: "jev-1.13.0",
+        latencyMs: 600,
+      }),
+    });
+    expect(await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
+      [
+        "context_search: 11 candidates ranked by jev-1.13.0 in 0.6 s. 0 shown, 11 dropped.",
+        "None of them scored high enough to show.",
+        "",
+        "Unranked full list: the same call with raw: true.",
+      ].join("\n"),
+    );
   });
 
   it("logs the chain entries that failed and the entry that answered (#841)", async () => {

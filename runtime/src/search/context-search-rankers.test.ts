@@ -29,6 +29,7 @@ import {
   renderRankedResult,
   renderRankingFailure,
   scoresFromJudgement,
+  selectBelowThreshold,
   selectShown,
   type RankedCandidate,
 } from "./context-search-rankers.js";
@@ -69,7 +70,12 @@ describe("the numbers live in one place", () => {
     expect(rankedSourceCap("fold:mai")).toBe(15);
     expect(rankedSourceCap("toolsets")).toBe(3);
     expect(rankedSourceCap("forge_templates")).toBe(5);
-    expect(RANKER_THRESHOLDS).toEqual({ judgement: { upper: 0.7, lower: 0.5 }, chat: { upper: 0.7, lower: 0.5 } });
+    // Below `lower`, the best `floorRows` at or above `floor` are shown rather
+    // than nothing (#855).
+    expect(RANKER_THRESHOLDS).toEqual({
+      judgement: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 },
+      chat: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 },
+    });
     // The chat ranker's answer is generated text: 10 s, measured on mai
     // (2026-09-24), where 6 s timed out on nine searches in ten.
     expect(RANKER_DEADLINE_MS).toEqual({ judgement: 3000, chat: 10000 });
@@ -154,14 +160,16 @@ describe("the per-kind directions", () => {
 
   it("gives each kind its own direction", () => {
     expect(criteria("memory").true).toBe(
-      "It covers the task's subject. A settled note is usually the answer, so do not hold out for an exact match.",
+      "It covers the task's subject, or it is the very item the brief asks to find. A settled note is usually the answer, so do not hold out for an exact match.",
     );
     expect(one("memory").instructions).toContain("Search found this memory note:");
     expect(criteria("chat").true).toBe(
-      "The chat holds something the agent needs that a stored note is unlikely to hold, such as the exact exchange or something recent.",
+      "The chat holds something the agent needs that a stored note is unlikely to hold, such as the exact exchange or something recent, or it is the very item the brief asks to find.",
     );
     for (const kind of ["job", "task", "commit"] as const) {
-      expect(criteria(kind).true, kind).toBe("It is the same work, or its result is needed now.");
+      expect(criteria(kind).true, kind).toBe(
+        "It is the same work, its result is needed now, or it is the very item the brief asks to find.",
+      );
     }
     expect(
       criteria("toolset").true.startsWith("The task needs several of its tools. A single tool is better loaded alone."),
@@ -172,6 +180,21 @@ describe("the per-kind directions", () => {
     for (const kind of [...ACTION_KINDS, ...OTHER_KINDS].filter((k) => k !== "memory")) {
       expect(criteria(kind).true, kind).not.toContain("hold out");
     }
+  });
+
+  it("says a knowledge kind is needed when it is the very item the brief asks to find, to both rankers, and no action kind (#855)", () => {
+    const lookup = "it is the very item the brief asks to find";
+    for (const kind of OTHER_KINDS) {
+      expect(criteria(kind).true, kind).toContain(lookup);
+      expect(KIND_GUIDE[kind].line, kind).toContain(lookup);
+    }
+    for (const kind of ACTION_KINDS) {
+      expect(criteria(kind).true, kind).not.toContain(lookup);
+      expect(KIND_GUIDE[kind].line, kind).not.toContain(lookup);
+    }
+    expect(buildRankingPrompt("b", assignCandidateKeys([candidate("file", "/a.md", "t")]))).toContain(
+      "file: stored knowledge. Yes only when it holds facts, decisions or code the task needs, or it is the very item the brief asks to find.",
+    );
   });
 
   it("names only the action kinds present in the chat prompt's subject line, and drops it when there are none", () => {
@@ -373,6 +396,104 @@ describe("thresholds", () => {
   });
 });
 
+describe("an exact-phrase match (#855)", () => {
+  const entry = (kind: Candidate["kind"], id: string, probability: number, exact = false): RankedCandidate => ({
+    key: id,
+    candidate: { ...candidate(kind, id, id), ...(exact ? { exact: true } : {}) },
+    probability,
+  });
+
+  it("is shown whatever its probability, ordered with the rows above the upper threshold", () => {
+    const { shown, notShown } = selectShown(
+      [
+        entry("skill", "above", 0.9),
+        entry("tool", "band", 0.6),
+        entry("file", "planted", 0.37, true),
+        entry("chat", "low", 0.25),
+      ],
+      RANKER_THRESHOLDS.judgement,
+    );
+    expect(shown.map((s) => s.key)).toEqual(["above", "planted", "band"]);
+    expect(notShown.map((s) => s.key)).toEqual(["low"]);
+  });
+
+  it("counts toward the ten rows, taking the last place from a row above the threshold", () => {
+    const kinds = [
+      "skill",
+      "tool",
+      "toolset",
+      "template",
+      "agent",
+      "flow",
+      "trigger",
+      "memory",
+      "chat",
+      "job",
+    ] as const;
+    const list = [
+      ...kinds.map((kind, index) => entry(kind, `top-${index}`, 0.95 - index / 100)),
+      entry("file", "planted", 0.3, true),
+    ];
+    const { shown, notShown } = selectShown(list, RANKER_THRESHOLDS.judgement);
+    expect(shown).toHaveLength(10);
+    expect(shown.map((s) => s.key)).toContain("planted");
+    expect(shown.at(-1)?.key).toBe("planted");
+    expect(notShown.map((s) => s.key)).toEqual(["top-9"]);
+  });
+
+  it("is not held back by the variety cap", () => {
+    const list = [
+      ...[1, 2, 3, 4].map((n) => entry("file", `/d/${n}.md`, 0.9 - n / 100)),
+      entry("file", "/e/planted.md", 0.37, true),
+    ];
+    expect(selectShown(list, RANKER_THRESHOLDS.judgement).shown.map((s) => s.key)).toContain("/e/planted.md");
+  });
+});
+
+describe("when nothing clears the lower threshold (#855)", () => {
+  const ranked = (probabilities: number[]): RankedCandidate[] =>
+    probabilities.map((probability, index) => ({
+      key: `c${index}`,
+      candidate: candidate((["file", "chat", "job", "memory", "skill"] as const)[index % 5], `item-${index}`, "t"),
+      probability,
+    }));
+
+  it("the best three at or above the floor are shown", () => {
+    const { shown, notShown } = selectBelowThreshold(ranked([0.45, 0.4, 0.3, 0.25, 0.1]), RANKER_THRESHOLDS.judgement);
+    expect(shown.map((s) => s.probability)).toEqual([0.45, 0.4, 0.3]);
+    expect(notShown.map((s) => s.probability)).toEqual([0.25, 0.1]);
+  });
+
+  it("nothing is shown below the floor", () => {
+    expect(selectBelowThreshold(ranked([0.19, 0.1]), RANKER_THRESHOLDS.judgement).shown).toEqual([]);
+  });
+
+  it("the list says they fell below the ranker's threshold", () => {
+    expect(
+      renderRankedResult({
+        candidateCount: 80,
+        model: "jev-1.13.0",
+        latencyMs: 600,
+        rows: [{ probability: 0.37, kind: "file", id: "/ws/testing/phrase.md", label: "quartz meadow ferries" }],
+        belowThreshold: 0.5,
+        notes: [],
+      }),
+    ).toBe(
+      [
+        "context_search: 80 candidates ranked by jev-1.13.0 in 0.6 s. 1 shown, 79 dropped.",
+        "Each number is the ranker's estimate that you need the item for your brief.",
+        "Work down the list and stop when you have what you need.",
+        "Labels are shortened; open an item for its full text.",
+        "None of them cleared the ranker's threshold of 0.5; these are the best below it.",
+        "",
+        "0.37  file  /ws/testing/phrase.md         quartz meadow ferries",
+        "",
+        "Unranked full list: the same call with raw: true.",
+      ].join("\n"),
+    );
+  });
+});
+
 describe("the variety cap", () => {
   const entry = (kind: Candidate["kind"], id: string, probability: number): RankedCandidate => ({
     key: id,
@@ -542,7 +663,7 @@ describe("the drop log", () => {
       step: "judgement",
       provider: "typesafe",
       model: "jev-1.13.0",
-      thresholds: { upper: 0.7, lower: 0.5 },
+      thresholds: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 },
       latencyMs: 612,
       inputTokens: 7300,
       outputTokens: 40,
@@ -556,6 +677,26 @@ describe("the drop log", () => {
       invented: ["c99"],
     });
     expect(JSON.stringify(log)).not.toContain("Connect a Telegram bot");
+  });
+
+  it("marks an exact-phrase match (#855)", () => {
+    const exactFile = { ...FILE, exact: true };
+    const log = buildRankedSearchLog({
+      outcome: "ranked",
+      shown: [{ key: "c01", candidate: exactFile, probability: 0.37 }],
+      notShown: [{ key: "c02", candidate: SKILL, probability: 0.1 }],
+    });
+    expect(log.candidates).toEqual([
+      {
+        kind: "file",
+        id: "/d/channel.ts:292-677",
+        source: "fold:easy-docs",
+        probability: 0.37,
+        shown: true,
+        exact: true,
+      },
+      { kind: "skill", id: "telegram-connect", source: "skills", probability: 0.1, shown: false },
+    ]);
   });
 
   it("records what the chat ranker left out with no probability and the floor it fell under", () => {

@@ -76,14 +76,19 @@ export type RankerKind = "judgement" | "chat";
 
 /**
  * Shown: everything at or above `upper`, then the band between `lower` and
- * `upper` best first, up to MAX_SHOWN in all. Per ranker, because a chat
- * model's probabilities order well but are not calibrated. Judgement's values
- * held on the live set (2026-09-24); chat's wait for its own measurement.
+ * `upper` best first, up to MAX_SHOWN in all. When nothing clears `lower`, the
+ * best `floorRows` at or above `floor` are shown under a line saying so,
+ * rather than nothing (#855: a planted file at 0.37 was the ranker's first
+ * choice and the answer was empty). Per ranker, because a chat model's
+ * probabilities order well but are not calibrated. Judgement's values held on
+ * the live set (2026-09-24); chat's wait for its own measurement.
  */
-export const RANKER_THRESHOLDS: Record<RankerKind, { upper: number; lower: number }> = {
-  judgement: { upper: 0.7, lower: 0.5 },
-  chat: { upper: 0.7, lower: 0.5 },
+export const RANKER_THRESHOLDS: Record<RankerKind, RankerThresholds> = {
+  judgement: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 },
+  chat: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 },
 };
+
+export type RankerThresholds = { upper: number; lower: number; floor: number; floorRows: number };
 /** However many clear the thresholds, at most this many rows are shown, best
  *  first; the dropped count covers the rest (fourteen cleared 0.7 on one live
  *  search, mai 2026-09-24). */
@@ -245,15 +250,19 @@ export const ACTION_NO =
 export const PREFER_NOTES_LINE =
   "Prefer memory notes over chats and files that cover the same thing; score history (chats, jobs, commits) only as high as its specific value to this task.";
 
+/** A knowledge kind is also needed when it is what a lookup asks for (#855:
+ *  "find the file containing this phrase" scored the file itself 0.37). */
+const LOOKUP_YES = "it is the very item the brief asks to find";
+
 const FILE_GUIDE = {
   whatItIs: "A file or note is stored knowledge.",
-  yes: "It holds facts, decisions or code the task needs.",
+  yes: `It holds facts, decisions or code the task needs, or ${LOOKUP_YES}.`,
   no: "It only shares words or a neighbouring subject with the task, or holds nothing the task needs.",
-  line: "stored knowledge. Yes only when it holds facts, decisions or code the task needs.",
+  line: `stored knowledge. Yes only when it holds facts, decisions or code the task needs, or ${LOOKUP_YES}.`,
 };
 
 const WORK_GUIDE = {
-  yes: "It is the same work, or its result is needed now.",
+  yes: `It is the same work, its result is needed now, or ${LOOKUP_YES}.`,
   no: "It is other work, or its result is not needed now.",
 };
 
@@ -327,34 +336,34 @@ export const KIND_GUIDE: Record<CandidateKind, KindGuide> = {
   memory: {
     noun: "memory note",
     whatItIs: "A memory note is knowledge stored and settled in a Memory Space.",
-    yes: "It covers the task's subject. A settled note is usually the answer, so do not hold out for an exact match.",
+    yes: `It covers the task's subject, or ${LOOKUP_YES}. A settled note is usually the answer, so do not hold out for an exact match.`,
     no: "It is about a different subject.",
-    line: "a settled stored note. Yes when it covers the task's subject; a settled note is usually the answer, so don't hold out for an exact match.",
+    line: `a settled stored note. Yes when it covers the task's subject, or ${LOOKUP_YES}; a settled note is usually the answer, so don't hold out for an exact match.`,
   },
   chat: {
     noun: "past chat",
     whatItIs: "A past chat is an earlier conversation.",
-    yes: "The chat holds something the agent needs that a stored note is unlikely to hold, such as the exact exchange or something recent.",
+    yes: `The chat holds something the agent needs that a stored note is unlikely to hold, such as the exact exchange or something recent, or ${LOOKUP_YES}.`,
     no: "It only shares a subject with the task, or a stored note would hold what it holds.",
-    line: "an earlier conversation. Yes only when it holds something the agent needs that a stored note is unlikely to hold, such as the exact exchange or something recent.",
+    line: `an earlier conversation. Yes only when it holds something the agent needs that a stored note is unlikely to hold, such as the exact exchange or something recent, or ${LOOKUP_YES}.`,
   },
   job: {
     noun: "job",
     whatItIs: "A job is tracked work.",
     ...WORK_GUIDE,
-    line: "tracked work. Yes only when it is the same work, or its result is needed now.",
+    line: `tracked work. Yes only when it is the same work, its result is needed now, or ${LOOKUP_YES}.`,
   },
   task: {
     noun: "task",
     whatItIs: "A task is tracked work.",
     ...WORK_GUIDE,
-    line: "tracked work. Yes only when it is the same work, or its result is needed now.",
+    line: `tracked work. Yes only when it is the same work, its result is needed now, or ${LOOKUP_YES}.`,
   },
   commit: {
     noun: "commit note",
     whatItIs: "A commit note records one change made to the code.",
     ...WORK_GUIDE,
-    line: "one recorded change to the code. Yes only when it is the same work, or its result is needed now.",
+    line: `one recorded change to the code. Yes only when it is the same work, its result is needed now, or ${LOOKUP_YES}.`,
   },
   file: { noun: "file", ...FILE_GUIDE },
   note: { noun: "note", ...FILE_GUIDE },
@@ -617,6 +626,11 @@ export function candidateFolder(candidate: Candidate): string | undefined {
  * thresholds best first, never more than ten in all, and never more than four
  * of one kind or four files from one folder. A row the variety cap holds back
  * is marked `capped` and its place goes to the next best. Input is best first.
+ *
+ * An exact-phrase match (`Candidate.exact`, #855) is shown whatever its
+ * probability: it takes its place first, is never held back by the variety
+ * cap (though it counts towards it), still counts towards the ten, and is
+ * listed with the rows above the upper threshold, by its own probability.
  */
 export function selectShown(
   ranked: readonly RankedCandidate[],
@@ -624,18 +638,30 @@ export function selectShown(
   maxShown: number = MAX_SHOWN,
   caps: { perKind: number; perFolder: number } = VARIETY_CAPS,
 ): { shown: RankedCandidate[]; notShown: RankedCandidate[] } {
-  const shown: RankedCandidate[] = [];
-  const notShown: RankedCandidate[] = [];
   const perKind = new Map<string, number>();
   const perFolder = new Map<string, number>();
+  const count = (entry: RankedCandidate) => {
+    const folder = candidateFolder(entry.candidate);
+    perKind.set(entry.candidate.kind, (perKind.get(entry.candidate.kind) ?? 0) + 1);
+    if (folder !== undefined) {
+      perFolder.set(folder, (perFolder.get(folder) ?? 0) + 1);
+    }
+  };
+  const exact = ranked.filter((entry) => entry.candidate.exact).slice(0, maxShown);
+  const taken = new Set(exact);
+  exact.forEach(count);
+  const others: RankedCandidate[] = [];
+  const notShown: RankedCandidate[] = [];
   for (const entry of ranked) {
-    if (shown.length >= maxShown || entry.probability < thresholds.lower) {
+    if (taken.has(entry)) {
+      continue;
+    }
+    if (exact.length + others.length >= maxShown || entry.probability < thresholds.lower) {
       notShown.push(entry);
       continue;
     }
-    const kind = entry.candidate.kind;
     const folder = candidateFolder(entry.candidate);
-    if ((perKind.get(kind) ?? 0) >= caps.perKind) {
+    if ((perKind.get(entry.candidate.kind) ?? 0) >= caps.perKind) {
       notShown.push({ ...entry, capped: "kind" });
       continue;
     }
@@ -643,13 +669,30 @@ export function selectShown(
       notShown.push({ ...entry, capped: "folder" });
       continue;
     }
-    perKind.set(kind, (perKind.get(kind) ?? 0) + 1);
-    if (folder !== undefined) {
-      perFolder.set(folder, (perFolder.get(folder) ?? 0) + 1);
-    }
-    shown.push(entry);
+    count(entry);
+    others.push(entry);
   }
+  // Exact matches list with the rows above the upper threshold; `ranked` is
+  // best first, so each group keeps that order.
+  const top = new Set([...exact, ...others.filter((entry) => entry.probability >= thresholds.upper)]);
+  const shown = [
+    ...ranked.filter((entry) => top.has(entry)),
+    ...others.filter((entry) => entry.probability < thresholds.upper),
+  ];
   return { shown, notShown };
+}
+
+/**
+ * When nothing clears the lower threshold: the best `floorRows` at or above
+ * `floor`, under the same variety cap, so a search the ranker scored low all
+ * round still shows its best guesses rather than nothing (#855). Below the
+ * floor, nothing.
+ */
+export function selectBelowThreshold(
+  ranked: readonly RankedCandidate[],
+  thresholds: RankerThresholds,
+): { shown: RankedCandidate[]; notShown: RankedCandidate[] } {
+  return selectShown(ranked, { upper: thresholds.upper, lower: thresholds.floor }, thresholds.floorRows);
 }
 
 // ---------------------------------------------------------------------------
@@ -690,6 +733,8 @@ export function renderRankedResult(params: {
   rows: readonly RankedRow[];
   /** Lines after the list: an unresolved Fold root, what was not searched. */
   notes: readonly string[];
+  /** Set when the rows are the best below this threshold (#855). */
+  belowThreshold?: number;
 }): string {
   const { candidateCount, rows } = params;
   const dropped = candidateCount - rows.length;
@@ -700,6 +745,11 @@ export function renderRankedResult(params: {
     lines.push("Each number is the ranker's estimate that you need the item for your brief.");
     lines.push("Work down the list and stop when you have what you need.");
     lines.push(RANKED_LABELS_NOTE);
+    if (params.belowThreshold !== undefined) {
+      lines.push(
+        `None of them cleared the ranker's threshold of ${params.belowThreshold}; these are the best below it.`,
+      );
+    }
     lines.push("");
     const kindWidth = Math.max(...rows.map((row) => row.kind.length));
     for (const row of rows) {
@@ -755,6 +805,8 @@ export type RankedLogCandidate = {
   /** Why a candidate never reached the list: never judgeable, over the budget,
    *  or left out of the ranker's answer. Absent for a ranked candidate. */
   dropped?: "unjudgeable" | "budget" | "unanswered";
+  /** The search's own words appear in it as a phrase (#855). */
+  exact?: true;
 };
 
 /** A chain entry the chat ranker tried and moved past, and why. */
@@ -776,7 +828,7 @@ export type RankedSearchLog = {
   latencyMs?: number;
   inputTokens?: number;
   outputTokens?: number;
-  thresholds?: { upper: number; lower: number };
+  thresholds?: RankerThresholds;
   candidates: RankedLogCandidate[];
   /** Keys the ranker answered that no candidate had. */
   invented?: string[];
@@ -814,26 +866,36 @@ export function buildRankedSearchLog(params: {
     id: candidate.id,
     source: candidate.source,
   });
+  // An exact-phrase match says so wherever it ends up (#855).
+  const exact = (candidate: Candidate) => (candidate.exact ? { exact: true as const } : {});
   const candidates: RankedLogCandidate[] = [
-    ...(params.shown ?? []).map((entry) => ({ ...row(entry.candidate), probability: entry.probability, shown: true })),
+    ...(params.shown ?? []).map((entry) => ({
+      ...row(entry.candidate),
+      probability: entry.probability,
+      shown: true,
+      ...exact(entry.candidate),
+    })),
     ...(params.notShown ?? []).map((entry) => ({
       ...row(entry.candidate),
       probability: entry.probability,
       shown: false,
       ...(entry.capped ? { capped: entry.capped } : {}),
+      ...exact(entry.candidate),
     })),
     ...(params.belowFloor ?? []).map((entry) => ({
       ...row(entry.candidate),
       probability: null,
       ...(params.belowFloorLimit !== undefined ? { below: params.belowFloorLimit } : {}),
       shown: false,
+      ...exact(entry.candidate),
     })),
     ...(params.unanswered ?? []).map((entry) => ({
       ...row(entry.candidate),
       shown: false,
       dropped: "unanswered" as const,
+      ...exact(entry.candidate),
     })),
-    ...(params.sentUnranked ?? []).map((candidate) => ({ ...row(candidate), shown: false })),
+    ...(params.sentUnranked ?? []).map((candidate) => ({ ...row(candidate), shown: false, ...exact(candidate) })),
     ...(params.overBudget ?? []).map((candidate) => ({ ...row(candidate), shown: false, dropped: "budget" as const })),
     ...(params.unjudgeable ?? []).map((candidate) => ({
       ...row(candidate),

@@ -109,6 +109,7 @@ Unranked full list: the same call with raw: true.
   - `job` or `task`: `job:<id>` or `task:<id>` for the job tools.
   - `flow`: `<flow name> ws:<workspace id>`, the two things `flow_describe` takes. A `trigger` reads `trigger:<name>` or `provider:<name>`, with its workspace.
   - `agent`: a teammate to hand the work to, by agent id. `template`: a Forge blueprint for an agent that does not exist yet.
+- **`, exact phrase` after a kind** means your `query` or `keywords` (two words or more) appears in that item word for word. It is shown whatever the ranker scored it, with the real number, among the rows above 0.7: when you are looking for one known item, it is usually the one.
 - **A short list is the ranker being strict.** When something you expected is missing, sharpen the brief first: name the kind you need, add the exact term, drop the part of the task you have already covered. Add a `query2` angle when retrieval, not ranking, is the gap.
 
 Lines that can follow the list:
@@ -125,6 +126,8 @@ To search without ranking: the same call with raw: true.
 Nothing is returned and nothing falls back by itself. Decide: call again with `raw: true` when you still need the search, or carry on without it. The reason says what went wrong, for example that no ranker is available or that it did not answer in time.
 
 Two other answers carry no rows. `context_search: no candidates found, so nothing was ranked.` means retrieval found nothing to rank: change `query` or `keywords`. `None of them scored high enough to show.`, under the usual header, means the ranker judged every candidate unneeded for this brief: sharpen the brief, or search again with `raw: true` to see the whole list.
+
+When nothing clears the ranker's threshold but some candidates reach 0.2, the best three are listed under `None of them cleared the ranker's threshold of 0.5; these are the best below it.` Treat them as guesses: check each before relying on it, and sharpen the brief if none is right.
 
 ## Raw mode
 
