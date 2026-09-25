@@ -49,6 +49,7 @@ import {
   RECENT_ACTIVITY_MS,
   STALE_RUN_GRACE_MS,
   TASKLESS_RUN_GRACE_MS,
+  TASKLESS_RUN_RUNNING_SILENCE_CEILING_MS,
   UNHANDLED_FAILURE_GRACE_MS,
   WORKER_LIVENESS_MS,
 } from "./timings.js";
@@ -757,16 +758,9 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       // a long provider retry writes nothing and is still running; one killed
       // by a restart may have a fresh transcript, because the interruption
       // notice lands in it.
-      const recorded = run.coordinatorSessionKey
+      let recorded = run.coordinatorSessionKey
         ? coordinatorRunState(run.coordinatorSessionKey, new Date(run.createdAt).getTime())
         : null;
-      if (recorded === "running") {
-        log.infoDedup(
-          { evt: "taskless-run-coordinator-running", job: job.id, run: run.id, sig: run.id },
-          "the gateway has the coordinator's run in flight; deferring taskless-run recovery",
-        );
-        continue;
-      }
 
       // With no record, the transcript's age decides, as before. A transcript
       // written recently means the coordinator is mid-turn. Planning writes to
@@ -774,6 +768,25 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       // this is the signal that separates "thinking" from "stopped". A null
       // age is the zombie reaper's case, not ours.
       const tAge = run.coordinatorSessionKey ? transcriptAgeMs(run.coordinatorSessionKey) : null;
+
+      // A turn hung inside the gateway keeps its marker, so "running" alone
+      // could hold the watchdog off for as long as the turn hangs. Past the
+      // ceiling of silence the transcript's verdict applies again.
+      if (recorded === "running" && tAge !== null && tAge >= TASKLESS_RUN_RUNNING_SILENCE_CEILING_MS) {
+        log.infoDedup(
+          { evt: "taskless-run-running-marker-silent", job: job.id, run: run.id, sig: run.id },
+          `the gateway still has the coordinator's run in flight, but its transcript has been silent for ` +
+            `${Math.round(tAge / 60_000)}m; judging from the transcript instead`,
+        );
+        recorded = null;
+      }
+      if (recorded === "running") {
+        log.infoDedup(
+          { evt: "taskless-run-coordinator-running", job: job.id, run: run.id, sig: run.id },
+          "the gateway has the coordinator's run in flight; deferring taskless-run recovery",
+        );
+        continue;
+      }
 
       // The grace exists because planning looks exactly like a stall from out
       // here. It does not need serving once the coordinator is KNOWN to have

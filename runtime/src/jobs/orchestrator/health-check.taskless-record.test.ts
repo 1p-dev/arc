@@ -22,6 +22,7 @@ import { getJob, saveJob } from "../store/jobs.js";
 import { listMessages } from "../store/mailbox.js";
 import { saveRuns } from "../store/runs.js";
 import { saveTasks } from "../store/tasks.js";
+import { TASKLESS_RUN_RUNNING_SILENCE_CEILING_MS } from "./timings.js";
 import type { SubagentRun } from "./timings.js";
 
 const records = vi.hoisted(() => ({
@@ -151,6 +152,16 @@ describe("the taskless-run watchdog with the gateway's record", () => {
 
     expect(flagged).toBe(false);
     expect(job.orchestrator?.needsResume).toBeFalsy();
+  });
+});
+
+describe("the taskless-run watchdog with a record it stops trusting", () => {
+  it("flags a coordinator still marked in flight once its transcript is silent past the ceiling", async () => {
+    // A turn hung inside the gateway: the marker stays, nothing is written.
+    records.marker = { state: "running", startedAt: T0.getTime() - 60 * MINUTE };
+    records.transcriptAgeMs = TASKLESS_RUN_RUNNING_SILENCE_CEILING_MS + MINUTE;
+
+    expect((await tickTasklessRun(60 * MINUTE)).flagged).toBe(true);
   });
 });
 
