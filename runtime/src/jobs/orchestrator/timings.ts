@@ -49,6 +49,14 @@ export const STALE_RUN_GRACE_MS = 90_000;
  * the very turn that was about to create the first task.
  */
 export const TASKLESS_RUN_GRACE_MS = 15 * 60 * 1000;
+/**
+ * How long a coordinator the gateway still has in flight may stay silent
+ * before the taskless-run watchdog stops trusting that record and judges from
+ * the transcript again (#577): three graces. A turn hung inside the gateway
+ * keeps its run marker, and without this it would hold the watchdog off for
+ * as long as it hangs.
+ */
+export const TASKLESS_RUN_RUNNING_SILENCE_CEILING_MS = 3 * TASKLESS_RUN_GRACE_MS;
 // A failed-task event wakes the coordinator immediately. Give that live turn
 // time to inspect, retry or escalate the failure before the watchdog labels it
 // unhandled and queues a second, already-obsolete recovery turn.
