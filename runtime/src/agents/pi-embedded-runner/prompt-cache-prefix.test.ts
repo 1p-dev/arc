@@ -1,13 +1,18 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { CODEX_SESSION_HEADER_PATCH, piAiPatchApplied } from "../pi-ai-patch-state.test-support.js";
 import { streamSimple } from "../pi-api-registry.js";
+import { validateAnthropicTurns, validateGeminiTurns } from "../pi-embedded-helpers.js";
 import { __testing as providerCapabilitiesTesting } from "../provider-capabilities.js";
+import { resolveTranscriptPolicy, type TranscriptPolicy } from "../transcript-policy.js";
 import { __testing as extraParamsTesting, applyExtraParamsToAgent } from "./extra-params.js";
+import { sanitizeSessionHistory } from "./google.js";
 import { agentPromptCacheKey } from "./prompt-cache-key.js";
+import { wrapStreamFnSanitizeMalformedToolCalls } from "./run/attempt.js";
 import { withTrailingModelContext } from "./trailing-model-context.js";
 
 /**
@@ -185,13 +190,40 @@ function secondTurn(shape: Shape, opening: string): AgentMessage[] {
   return [...firstTurn(opening), assistantText(shape, "Here is my answer."), userText("And a follow-up.")];
 }
 
-/** The provider-facing half of the stack attempt.ts builds: extra params, then the trailing tail. */
-function buildStack(shape: Shape, agentId: string, modelId: string): StreamFn {
+type Sanitiser = Pick<TranscriptPolicy, "validateGeminiTurns" | "validateAnthropicTurns">;
+
+/**
+ * The provider-facing half of the stack attempt.ts builds: extra params, the
+ * per-request transcript sanitiser when a policy is given, then the trailing
+ * tail outermost.
+ */
+function buildStack(shape: Shape, agentId: string, modelId: string, sanitiser?: Sanitiser): StreamFn {
   const agent = { streamFn: streamSimple as unknown as StreamFn };
   applyExtraParamsToAgent(agent, undefined, shape.provider, modelId, undefined, "high", agentId);
-  const inner = agent.streamFn;
+  const inner = sanitiser
+    ? wrapStreamFnSanitizeMalformedToolCalls(agent.streamFn, new Set(TOOLS.map((tool) => tool.name)), sanitiser)
+    : agent.streamFn;
   return (model, context, options) =>
     inner(model, withTrailingModelContext(context as unknown as Context, TRAILING_CONTEXT) as never, options);
+}
+
+/**
+ * What `run/attempt.ts` hands pi at attempt start from the session file:
+ * `sanitizeSessionHistory`'s output, turn-validated. pi appends the prompt to
+ * it afterwards.
+ */
+async function historyAtAttemptStart(shape: Shape, persisted: AgentMessage[], policy: TranscriptPolicy) {
+  const prior = await sanitizeSessionHistory({
+    messages: persisted,
+    modelApi: shape.api,
+    modelId: MODEL_ID,
+    provider: shape.provider,
+    sessionManager: SessionManager.inMemory(),
+    sessionId: "chat-a",
+    policy,
+  });
+  const validatedGemini = policy.validateGeminiTurns ? validateGeminiTurns(prior) : prior;
+  return policy.validateAnthropicTurns ? validateAnthropicTurns(validatedGemini) : validatedGemini;
 }
 
 type Capture = { payload: Payload; headers: Record<string, string> };
@@ -205,9 +237,10 @@ async function capture(params: {
   agentId?: string;
   modelId?: string;
   options?: Record<string, unknown>;
+  sanitiser?: Sanitiser;
 }): Promise<Capture> {
   const modelId = params.modelId ?? MODEL_ID;
-  const stack = buildStack(params.shape, params.agentId ?? "main", modelId);
+  const stack = buildStack(params.shape, params.agentId ?? "main", modelId, params.sanitiser);
   let payload: Payload | undefined;
   lastHeaders = {};
   try {
@@ -410,6 +443,48 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
         expect(cacheKeyOf(shape, mini)).not.toBe(cacheKeyOf(shape, main));
       });
     }
+  });
+
+  // #867. At attempt start the history merges a chat's consecutive user
+  // entries for a provider whose policy asks for it (every OpenAI-compatible
+  // Chat Completions provider but OpenAI, and Anthropic), and pi appends the
+  // prompt only after that. So a first turn's time entry and opening message
+  // went as two messages, which every later turn replays as one: xAI on Chat
+  // Completions matched nothing after the system prompt on turn 2. Each turn
+  // here goes through the history pipeline and the per-request sanitiser as
+  // the run does.
+  describe.each(SHAPES)("$label, through the history pipeline and the per-request sanitiser", (shape) => {
+    it("sends turn 1's messages, less the ephemeral tail, at the start of turn 2", async () => {
+      const policy = resolveTranscriptPolicy({ modelApi: shape.api, provider: shape.provider, modelId: MODEL_ID });
+      const [timeEntry, opening] = firstTurn("Summarise the report.");
+      const reply = assistantText(shape, "Here is my answer.");
+
+      const turn1 = await capture({
+        shape,
+        sessionId: "chat-a",
+        sanitiser: policy,
+        messages: [...(await historyAtAttemptStart(shape, [timeEntry], policy)), opening],
+      });
+      const turn2 = await capture({
+        shape,
+        sessionId: "chat-a",
+        sanitiser: policy,
+        messages: [
+          ...(await historyAtAttemptStart(shape, [timeEntry, opening, reply], policy)),
+          userText("And a follow-up."),
+        ],
+      });
+
+      const stable = stableSegmentCount(turn1.payload);
+      const difference = prefixSegments(turn1.payload)[keptSegments(turn1.payload, turn2.payload)];
+      expect(keptSegments(turn1.payload, turn2.payload), `turn 2 left turn 1 at ${difference?.name}`).toBe(stable);
+      // The opening message is inside what turn 2 keeps.
+      const openingAt = prefixSegments(turn1.payload).findIndex((segment) =>
+        segment.text.includes("Summarise the report."),
+      );
+      expect(openingAt).toBeGreaterThan(-1);
+      expect(openingAt).toBeLessThan(stable);
+    });
   });
 
   it("names each Codex chat in x-client-request-id: pi-ai keys the connection and its continuation on the chat", async () => {

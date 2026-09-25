@@ -324,23 +324,56 @@ function isTeamChatGuidanceBoundary(message: AgentMessage): boolean {
   );
 }
 
+export type UserTurnMergeOptions = {
+  /**
+   * A message that must stay a message of its own: model-only content the
+   * request appends after the stable history (`trailing-model-context.ts`),
+   * which is gone next turn and so must not become part of a message that is not.
+   */
+  keepApart?: (message: AgentMessage) => boolean;
+};
+
+/**
+ * Merges consecutive user messages into one, the user-turn half of
+ * `validateAnthropicTurns`, except across a team-chat-guidance entry or a
+ * message `keepApart` names. Returns the input itself when nothing merges.
+ *
+ * The history merges this way at attempt start, and every request of a
+ * provider that does must merge the same way (#867): the prompt joins pi's
+ * messages only after that, so on the first turn a chat's time entry and its
+ * opening message went as two messages, which every later turn replays as one,
+ * and the prompt cache matched nothing after the system prompt.
+ */
+export function mergeConsecutiveUserMessages(
+  messages: AgentMessage[],
+  options: UserTurnMergeOptions = {},
+): AgentMessage[] {
+  const { keepApart } = options;
+  const merged = validateTurnsWithConsecutiveMerge({
+    messages,
+    role: "user",
+    merge: mergeConsecutiveUserTurns,
+    // The provider adapter may promote this exact entry to Anthropic's
+    // mid-conversation system role. Merging it with teammate speech would
+    // incorrectly promote both and destroy the durable two-entry boundary.
+    shouldMerge: (previous, current) =>
+      !isTeamChatGuidanceBoundary(previous) &&
+      !isTeamChatGuidanceBoundary(current) &&
+      !keepApart?.(previous) &&
+      !keepApart?.(current),
+  });
+  return merged.length === messages.length ? messages : merged;
+}
+
 /**
  * Validates and fixes conversation turn sequences for Anthropic API.
  * Anthropic requires strict alternating user→assistant pattern.
  * Merges consecutive user messages together.
  * Also strips dangling tool_use blocks that lack corresponding tool_result blocks.
  */
-export function validateAnthropicTurns(messages: AgentMessage[]): AgentMessage[] {
+export function validateAnthropicTurns(messages: AgentMessage[], options: UserTurnMergeOptions = {}): AgentMessage[] {
   // First, strip dangling tool_use blocks from assistant messages
   const stripped = stripDanglingAnthropicToolUses(messages);
 
-  return validateTurnsWithConsecutiveMerge({
-    messages: stripped,
-    role: "user",
-    merge: mergeConsecutiveUserTurns,
-    // The provider adapter may promote this exact entry to Anthropic's
-    // mid-conversation system role. Merging it with teammate speech would
-    // incorrectly promote both and destroy the durable two-entry boundary.
-    shouldMerge: (previous, current) => !isTeamChatGuidanceBoundary(previous) && !isTeamChatGuidanceBoundary(current),
-  });
+  return mergeConsecutiveUserMessages(stripped, options);
 }

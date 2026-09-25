@@ -97,6 +97,21 @@ export function getEphemeralModelContent(context: Context): readonly string[] | 
   return (context as ContextWithEphemeralModelContent)[EPHEMERAL_MODEL_CONTENT];
 }
 
+/** True when a message's text carries any of the turn's ephemeral wire texts. */
+export function carriesEphemeralModelContent(message: unknown, ephemeralTexts: readonly string[]): boolean {
+  const content = (message as { content?: unknown } | null)?.content;
+  const texts =
+    typeof content === "string"
+      ? [content]
+      : Array.isArray(content)
+        ? content.flatMap((block) => {
+            const text = (block as { text?: unknown } | null)?.text;
+            return typeof text === "string" ? [text] : [];
+          })
+        : [];
+  return ephemeralTexts.some((ephemeral) => texts.some((text) => text.includes(ephemeral)));
+}
+
 /**
  * Append per-turn context to the model-bound message array as a typed hidden
  * system entry, and register it as ephemeral so the cache marker stays off it.

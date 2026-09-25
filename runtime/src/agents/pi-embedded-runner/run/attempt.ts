@@ -107,6 +107,7 @@ import { createBundleMcpToolRuntime } from "../../pi-bundle-mcp-tools.js";
 import {
   downgradeOpenAIFunctionCallReasoningPairs,
   isCloudCodeAssistFormatError,
+  mergeConsecutiveUserMessages,
   resolveBootstrapMaxChars,
   resolveBootstrapPromptTruncationWarningMode,
   resolveBootstrapTotalMaxChars,
@@ -199,7 +200,11 @@ import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
-import { withEphemeralModelContent } from "../trailing-model-context.js";
+import {
+  carriesEphemeralModelContent,
+  getEphemeralModelContent,
+  withEphemeralModelContent,
+} from "../trailing-model-context.js";
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
@@ -1162,6 +1167,13 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
       return baseFn(model, context, streamOptions);
     }
     const messages = dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages;
+    // This turn's model-only tail stays a message of its own whatever merges:
+    // it is gone next turn, so it must not become part of one that is not.
+    const ephemeralTexts = getEphemeralModelContent(context) ?? [];
+    const keepApart =
+      ephemeralTexts.length > 0
+        ? (message: AgentMessage) => carriesEphemeralModelContent(message, ephemeralTexts)
+        : undefined;
     // #510: a failed attempt leaves a partial generation in the transcript. It is
     // kept there deliberately for diagnosis and for the UI, but it must never be
     // replayed to the provider, where the model reads it as its own prior speech
@@ -1187,7 +1199,7 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
           nextMessages = validateGeminiTurns(nextMessages);
         }
         if (transcriptPolicy?.validateAnthropicTurns) {
-          nextMessages = validateAnthropicTurns(nextMessages);
+          nextMessages = validateAnthropicTurns(nextMessages, { keepApart });
         }
       }
     }
@@ -1198,6 +1210,12 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // error tool result carrying images or loaded-tool markers: the illegal
     // shape is already in the transcript and replays untouched (#324).
     if (transcriptPolicy?.validateAnthropicTurns) {
+      // The history merged its consecutive user entries at attempt start, and
+      // the prompt joined them only after that, so the request merges the
+      // same way: every turn then sends the shape the next one replays, and a
+      // chat's first turn is not the one request whose prefix no later turn
+      // matches (#867).
+      nextMessages = mergeConsecutiveUserMessages(nextMessages, { keepApart });
       nextMessages = sanitizeAnthropicErrorToolResults(nextMessages);
       nextMessages = stripTrailingAssistantPrefillTurns(nextMessages);
     }
