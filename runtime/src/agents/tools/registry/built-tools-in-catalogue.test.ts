@@ -28,13 +28,25 @@ function builtNames(): string[] {
 }
 
 /**
- * Built for main and not in the catalogue, measured 2026-09-25. Cataloguing
- * one changes what agents are told they can load, so each is its own ruling:
- * `oc_sessions_send` and `oc_agent_chat` were superseded by `teammate`
- * (9cf84f83d); `oc_sessions_yield` and `call_say` are not offered through
- * discovery. A new name here is a new drift, not an addition to this list.
+ * Built for main and deliberately not in the catalogue, so `tools_search` and
+ * `tools_load` never offer them. Each stays callable where it is meant to be
+ * and nowhere else; cataloguing one would widen who can find and load it. A
+ * name missing from the catalogue that is not listed here is a drift.
  */
-const BUILT_NOT_CATALOGUED = ["call_say", "oc_agent_chat", "oc_sessions_send", "oc_sessions_yield"];
+const BUILT_NOT_CATALOGUED: Record<string, string> = {
+  // Sandbox jail-floor voice reply, attached only by the sandbox floor
+  // (SANDBOX_BUILTINS); ordinary agents speak through phone_line, and a
+  // sandboxed agent has no tools_load to find it with.
+  call_say: "sandbox jail floor only",
+  // Deprecated wrapper for teammate(action=start|send) (9cf84f83d), kept
+  // callable for old transcripts, notes and stored policy, not advertised.
+  oc_agent_chat: "deprecated alias of teammate",
+  // Same: the other pre-teammate send, kept callable, not advertised.
+  oc_sessions_send: "deprecated alias of teammate",
+  // Legacy turn-based wait: implemented for old transcripts and explicit stored
+  // policy only, no longer advertised or granted (agent-tool-groups.ts).
+  oc_sessions_yield: "legacy wait, not granted by default",
+};
 
 function markdownFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -51,7 +63,7 @@ describe("tool names agree across the build, the catalogue and the guidance (#86
     const missing = builtNames()
       .filter((name) => !getTool(name))
       .toSorted();
-    expect(missing).toEqual(BUILT_NOT_CATALOGUED);
+    expect(missing).toEqual(Object.keys(BUILT_NOT_CATALOGUED).toSorted());
   });
 
   it("resolves every oc_ tool from its bare name, and leaves a registered name as itself", () => {
