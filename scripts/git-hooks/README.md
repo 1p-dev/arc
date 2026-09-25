@@ -38,9 +38,12 @@ embedded credentials; a generic `keyword = high-entropy-value` rule; and emails
 Run it by hand:
 
 ```sh
-node scripts/secret-scan.mjs           # scan staged changes
-node scripts/secret-scan.mjs --all     # audit every tracked file
+node scripts/secret-scan.mjs                      # scan staged changes
+node scripts/secret-scan.mjs --range main..HEAD   # the lines each commit in a range adds
+node scripts/secret-scan.mjs --all                # audit every tracked file
 ```
+
+CI runs the `--range` form on every push to main and every pull request ([`secret-scan.yml`](../../.github/workflows/secret-scan.yml)), with the same allowlist, so a commit made with the hook off is still read.
 
 ## Whitelisting a false positive
 
@@ -62,7 +65,7 @@ set `scanEmails` to `false` to turn off email detection entirely.
 
 ## Bypass in an emergency
 
-Hooks are advisory and can be skipped, so the same scan should also run in CI:
+Hooks are advisory and can be skipped, which is why the same scan also runs in CI (above):
 
 ```sh
 SECRET_SCAN_DISABLE=1 git commit ...

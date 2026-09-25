@@ -6,6 +6,13 @@
 // it finds any. Because it only looks at the lines you are adding, the existing
 // codebase never triggers it, so there is no baseline file to maintain.
 //
+// --range does the same for the lines ADDED by each commit in a range, which is
+// what CI runs on a push and a pull request (.github/workflows/secret-scan.yml).
+// Each commit is read on its own, so a secret added in one commit and removed in
+// the next is still found: it is in the history either way. Merge commits are
+// skipped (their parents' commits are in the range) and so are lines a rename
+// only moved.
+//
 // Whitelisting (four layers, see .secret-scan.json):
 //   1. allowFiles      glob paths that are never scanned
 //   2. allowedEmails / allowedEmailDomains
@@ -13,8 +20,9 @@
 //   4. inline pragma   add `secret-scan-ok` or `pii-ok` to the offending line
 //
 // Usage:
-//   node scripts/secret-scan.mjs            scan staged changes (hook default)
-//   node scripts/secret-scan.mjs --all      audit every tracked file
+//   node scripts/secret-scan.mjs                     scan staged changes (hook default)
+//   node scripts/secret-scan.mjs --range <a>..<b>    scan the lines each commit in a range adds
+//   node scripts/secret-scan.mjs --all               audit every tracked file
 //   node scripts/secret-scan.mjs --help
 
 import { execFileSync } from "node:child_process";
@@ -22,14 +30,25 @@ import { readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 
-const args = new Set(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const args = new Set(argv);
 if (args.has("--help") || args.has("-h")) {
   console.log(
     "secret-scan: block commits that contain secrets, keys or emails.\n" +
-      "  --all   audit every tracked file instead of staged changes\n" +
+      "  --all             audit every tracked file instead of staged changes\n" +
+      "  --range <a>..<b>  scan the lines each commit in a git range adds (CI)\n" +
       "  bypass: SECRET_SCAN_DISABLE=1 git commit ...  (or git commit --no-verify)",
   );
   process.exit(0);
+}
+// `--range <spec>` or `--range=<spec>`. A range that git cannot read is an
+// error, never an empty scan: CI must not pass a push it did not look at.
+const rangeAt = argv.findIndex((arg) => arg === "--range" || arg.startsWith("--range="));
+const range =
+  rangeAt === -1 ? null : argv[rangeAt].startsWith("--range=") ? argv[rangeAt].slice(8) : (argv[rangeAt + 1] ?? "");
+if (range !== null && (!range || range.startsWith("-"))) {
+  console.error("secret-scan: --range needs a git range, e.g. --range origin/main..HEAD");
+  process.exit(2);
 }
 
 function git(a) {
@@ -238,7 +257,36 @@ function scanLine(rel, lineNo, text) {
 // sources: staged diff (default) or every tracked file (--all)
 // ---------------------------------------------------------------------------
 function scanStaged() {
-  const diff = git(["diff", "--cached", "-U0", "--no-color", "--diff-filter=ACMR"]);
+  return scanDiff(git(["diff", "--cached", "-U0", "--no-color", "--diff-filter=ACMR"]));
+}
+
+/**
+ * The added lines of every non-merge commit in `spec`, one commit at a time.
+ * Each commit's header is a NUL-marked line, so a diff line can never be read
+ * as one, and every finding carries the commit that added it.
+ */
+function scanRange(spec) {
+  let log;
+  try {
+    log = git(["log", "--no-merges", "-p", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", "--format=%x00%H", spec, "--"]);
+  } catch (err) {
+    console.error(`secret-scan: git cannot read the range ${spec}: ${err.message.split("\n")[0]}`);
+    process.exit(2);
+  }
+  const findings = [];
+  const commits = log.split("\0").filter(Boolean);
+  for (const chunk of commits) {
+    const newline = chunk.indexOf("\n");
+    const sha = (newline === -1 ? chunk : chunk.slice(0, newline)).trim();
+    for (const finding of scanDiff(newline === -1 ? "" : chunk.slice(newline + 1))) {
+      findings.push({ ...finding, commit: sha.slice(0, 12) });
+    }
+  }
+  console.log(`secret-scan: ${commits.length} commit(s) in ${spec}`);
+  return findings;
+}
+
+function scanDiff(diff) {
   const findings = [];
   let rel = null;
   let newLine = 0;
@@ -285,16 +333,16 @@ function scanAll() {
 // ---------------------------------------------------------------------------
 // report
 // ---------------------------------------------------------------------------
-const findings = args.has("--all") ? scanAll() : scanStaged();
+const findings = args.has("--all") ? scanAll() : range !== null ? scanRange(range) : scanStaged();
 
 if (findings.length === 0) {
   process.exit(0);
 }
 
-console.error("\nX  secret-scan blocked this commit\n");
+console.error(range !== null ? `\nX  secret-scan found these in ${range}\n` : "\nX  secret-scan blocked this commit\n");
 for (const f of findings) {
   const shown = f.isEmail ? maskEmail(f.value) : mask(f.value);
-  console.error(`  ${f.rel}:${f.lineNo}  [${f.label}]`);
+  console.error(`  ${f.commit ? `${f.commit} ` : ""}${f.rel}:${f.lineNo}  [${f.label}]`);
   console.error(`      ${shown}   fingerprint=${f.fp}`);
 }
 console.error(`\n${findings.length} finding(s). To allow a real false positive, pick one:`);
