@@ -11,6 +11,8 @@ import { resolvePluginSkillDirs } from "./plugin-skills.js";
 
 type SkillsChangeEvent = {
   workspaceDir?: string;
+  /** Set for a change in one project's skill libraries (#854). */
+  projectId?: string;
   reason: "watch" | "manual" | "remote-node";
   changedPath?: string;
 };
@@ -29,6 +31,7 @@ type SkillsWatchState = {
 const log = createSubsystemLogger("gateway/skills");
 const listeners = new Set<(event: SkillsChangeEvent) => void>();
 const workspaceVersions = new Map<string, number>();
+const projectVersions = new Map<string, number>();
 const watchers = new Map<string, SkillsWatchState>();
 let globalVersion = 0;
 
@@ -187,12 +190,29 @@ export function bumpSkillsSnapshotVersion(params?: {
   return globalVersion;
 }
 
-export function getSkillsSnapshotVersion(workspaceDir?: string): number {
+/**
+ * A change in one project's skill libraries (#854). Those libraries load
+ * uncached and only for sessions in that project, so the change moves that
+ * project's snapshot version and nothing shared: no epoch bump, no global one.
+ */
+export function bumpProjectSkillsSnapshotVersion(projectId: string): number {
+  const next = bumpVersion(projectVersions.get(projectId) ?? 0);
+  projectVersions.set(projectId, next);
+  emit({ projectId, reason: "manual" });
+  return next;
+}
+
+/**
+ * The version a session's skills snapshot must be at least: the global one,
+ * its workspace's, and, for a session in a project, that project's (#854).
+ */
+export function getSkillsSnapshotVersion(workspaceDir?: string, projectId?: string): number {
+  const project = projectId ? (projectVersions.get(projectId) ?? 0) : 0;
   if (!workspaceDir) {
-    return globalVersion;
+    return Math.max(globalVersion, project);
   }
   const local = workspaceVersions.get(workspaceDir) ?? 0;
-  return Math.max(globalVersion, local);
+  return Math.max(globalVersion, local, project);
 }
 
 export function ensureSkillsWatcher(params: { workspaceDir: string; config?: EasyConfig }) {

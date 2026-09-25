@@ -84,7 +84,8 @@ export async function ensureSkillSnapshot(params: {
   let systemSent = sessionEntry?.systemSent ?? false;
   const remoteEligibility = getRemoteSkillEligibility();
   const projectSkills = resolveSessionProjectSkillsContext({ cfg, sessionKey });
-  const snapshotVersion = getSkillsSnapshotVersion(workspaceDir);
+  // A session in a project reads that project's snapshot version too (#854).
+  const snapshotVersion = getSkillsSnapshotVersion(workspaceDir, projectSkills?.projectId);
   ensureSkillsWatcher({ workspaceDir, config: cfg });
   // One builder for all three sites, so the project a snapshot is stamped with
   // is by construction the project whose library was read into it.

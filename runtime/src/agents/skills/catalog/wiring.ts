@@ -16,7 +16,7 @@ import {
 import { resolveStateDir } from "../../../config/paths.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
-import { bumpSkillsSnapshotVersion } from "../refresh.js";
+import { bumpProjectSkillsSnapshotVersion, bumpSkillsSnapshotVersion } from "../refresh.js";
 import { SkillCatalog, sourceKey } from "./service.js";
 import type { CatalogEntry, ResolveContext, SourceId } from "./types.js";
 
@@ -135,8 +135,9 @@ async function registerProjectSources(catalog: SkillCatalog): Promise<void> {
  * catalog's first sweep and bumps this globally, so stale snapshots
  * self-invalidate).
  *
- * A change confined to workspace sources is scoped to those workspaces, the
- * rule `refresh.ts` already applies to a watcher event under `<ws>/skills`.
+ * A change confined to workspace and project sources is scoped to those
+ * workspaces and projects, the rule `refresh.ts` already applies to a watcher
+ * event under `<ws>/skills`.
  * Only non-`shareable` loads read a workspace's own `skills/`, so a global
  * bump for one bought nothing and cost every agent a synchronous re-walk of
  * the shared roots on its next turn: the bundled root alone is 171 skills,
@@ -145,8 +146,21 @@ async function registerProjectSources(catalog: SkillCatalog): Promise<void> {
  * resolves a skill in it (#843).
  */
 function invalidateForCatalogChange(changed: readonly SourceId[]): void {
-  if (changed.length > 0 && changed.every((source) => source.ref.kind === "workspace")) {
-    for (const workspaceDir of new Set(changed.map((source) => path.dirname(source.rootDir)))) {
+  // A project's libraries are scoped the same way (#854): they load uncached
+  // (`easy-project` is not `shareable`) and only for a session in that
+  // project, which reads the project's snapshot version with its workspace's.
+  // A project change used to reach every agent: all of them re-walked the
+  // bundled root on their next turn for a library none of them but the
+  // project's sessions read.
+  const scoped = (source: SourceId) => source.ref.kind === "workspace" || source.ref.kind === "project";
+  if (changed.length > 0 && changed.every(scoped)) {
+    for (const source of changed) {
+      if (source.ref.kind === "project" && source.ref.projectId) {
+        bumpProjectSkillsSnapshotVersion(source.ref.projectId);
+      }
+    }
+    const workspaces = changed.filter((source) => source.ref.kind === "workspace");
+    for (const workspaceDir of new Set(workspaces.map((source) => path.dirname(source.rootDir)))) {
       bumpSkillsSnapshotVersion({ workspaceDir, scope: "workspace-local" });
     }
     return;

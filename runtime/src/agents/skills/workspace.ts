@@ -343,6 +343,25 @@ function resolveNestedSkillsRoot(
   return { baseDir: dir };
 }
 
+/**
+ * Whether every skill directory under `dir` names a skill `managed` already
+ * has, so loading `dir` beneath it in precedence would change nothing (#854).
+ * Directory names are the shipped skills' names; a directory with no skill in
+ * it, or a name the managed list lacks, makes the answer no, and the root is
+ * loaded as before.
+ */
+function managedHoldsEverySkillIn(dir: string, managed: Skill[], maxEntriesToScan: number): boolean {
+  if (managed.length === 0) {
+    return false;
+  }
+  const names = listChildDirectories(resolveNestedSkillsRoot(dir, { maxEntriesToScan }).baseDir);
+  if (names.length === 0) {
+    return false;
+  }
+  const managedNames = new Set(managed.map((skill) => skill.name));
+  return names.every((name) => managedNames.has(name));
+}
+
 function unwrapLoadedSkills(loaded: unknown): Skill[] {
   if (Array.isArray(loaded)) {
     return loaded as Skill[];
@@ -516,12 +535,23 @@ function loadSkillEntries(
   // bundled dir baked into the image) -- those go through the epoch-validated
   // shared cache. Workspace-local sources always load fresh: they are cheap
   // (usually empty) and the Easy-project dir is not on the watch list.
-  const loadSkills = (params: { dir: string; source: string; shareable?: boolean }): Skill[] => {
+  const loadSkills = (params: {
+    dir: string;
+    source: string;
+    shareable?: boolean;
+    /**
+     * Asked on a cache miss: true when this root would add nothing, so it is
+     * not walked (#854). The answer depends on `addsNothingKey`'s root too, so
+     * that root is part of the cache key.
+     */
+    addsNothing?: () => boolean;
+    addsNothingKey?: string;
+  }): Skill[] => {
     if (!params.shareable) {
       return loadSkillsUncached(params);
     }
     const resolvedDir = path.resolve(params.dir);
-    const key = `${resolvedDir}::${params.source}`;
+    const key = `${resolvedDir}::${params.source}${params.addsNothingKey ? `::${params.addsNothingKey}` : ""}`;
     const epoch = getSkillsInvalidationEpoch();
     const cached = sharedSkillListCache.get(key);
     if (cached && cached.epoch === epoch && cached.limitsKey === limitsKey) {
@@ -545,7 +575,7 @@ function loadSkillEntries(
     // empty while existing, which is the very state this exists to prevent.
     // Two failed stats on an absent root, against a walk that dominates them.
     const existedBefore = skillsRootExists(resolvedDir);
-    const skills = loadSkillsUncached(params);
+    const skills = params.addsNothing?.() ? [] : loadSkillsUncached(params);
     if (!existedBefore || !skillsRootExists(resolvedDir)) {
       sharedSkillListCache.delete(key);
       return skills;
@@ -568,11 +598,25 @@ function loadSkillEntries(
   });
   const mergedExtraDirs = [...extraDirs, ...pluginSkillDirs];
 
+  const managedSkills = loadSkills({
+    dir: managedSkillsDir,
+    source: "openclaw-managed",
+    shareable: true,
+  });
+  // The bundled root is the shipped tree and the managed root is skills-sync's
+  // copy of it (plus forge packs and operator skills), which wins every name
+  // they share. Once the copy holds every shipped skill, the bundled list is
+  // overwritten entirely in the merge below, so it is not walked: on a synced
+  // instance that was 171 skills read and parsed twice on every miss of the
+  // shared list cache (#854). It is still read before the first sync, on a box
+  // that never syncs, and for a shipped skill whose managed copy is gone.
   const bundledSkills = bundledSkillsDir
     ? loadSkills({
         dir: bundledSkillsDir,
         source: "openclaw-bundled",
         shareable: true,
+        addsNothing: () => managedHoldsEverySkillIn(bundledSkillsDir, managedSkills, limits.maxCandidatesPerRoot),
+        addsNothingKey: path.resolve(managedSkillsDir),
       })
     : [];
   const extraSkills = mergedExtraDirs.flatMap((dir) => {
@@ -582,11 +626,6 @@ function loadSkillEntries(
       source: "openclaw-extra",
       shareable: true,
     });
-  });
-  const managedSkills = loadSkills({
-    dir: managedSkillsDir,
-    source: "openclaw-managed",
-    shareable: true,
   });
   const personalAgentsSkillsDir = path.resolve(os.homedir(), ".agents", "skills");
   const personalAgentsSkills = loadSkills({
