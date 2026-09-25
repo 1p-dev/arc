@@ -32,7 +32,10 @@ function writeSkill(root: string, name: string): string {
   const dir = path.join(root, name);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "SKILL.md");
-  fs.writeFileSync(file, `---\nname: ${name}\ndescription: ${name} for the invalidation-scope test\n---\n\n# ${name}\n`);
+  fs.writeFileSync(
+    file,
+    `---\nname: ${name}\ndescription: ${name} for the invalidation-scope test\n---\n\n# ${name}\n`,
+  );
   return file;
 }
 
