@@ -135,6 +135,7 @@ export function installEasyHttpRoutes(): void {
         siteName: s.siteName,
         siteDescription: s.siteDescription,
         accentColor: s.accentColor,
+        topbarColor: s.topbarColor,
         version: s.updatedAt ?? 0,
         hasLogo: client.hasSiteLogo,
         hasIconAssets: client.hasSiteIcon,

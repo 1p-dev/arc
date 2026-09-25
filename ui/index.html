@@ -11,8 +11,11 @@
          static /manifest.webmanifest in public/ is left in the build but nothing
          links to it. -->
     <link rel="manifest" href="/__branding__/manifest.webmanifest" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#151921" media="(prefers-color-scheme: dark)" />
+    <!-- The header's navy (--brand-950) in both schemes: the header is navy in
+         light and dark mode, and the status bar sits on it (#873). Layout's
+         StatusBarFill points these at an operator's own topbar colour. -->
+    <meta name="theme-color" content="#232351" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#232351" media="(prefers-color-scheme: dark)" />
     <!-- Favicon points at the server's per-instance branded assets (same-origin,
          resolved per tenant at request time). generate-icon.ts rewrites these at
          runtime with a ?v= cache-buster when the brand changes; the server falls
@@ -23,7 +26,12 @@
 
     <!-- Safari/iOS PWA -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- black-translucent: iOS draws no status-bar material of its own, only
+         white text over the page. "default" drew a light material over the
+         navy header, which showed as a faded grey band (#873). The page owns
+         the strip instead: html paints it navy (index.css) and Layout's
+         StatusBarFill continues the header's gradient into it. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Easy" />
     <!-- apple-touch-icon injected at runtime by generate-icon.ts (data: URL) -->
 
@@ -56,7 +64,9 @@
     <style id="app-loader-style">
       #app-loader {
         position: fixed;
-        inset: 0;
+        /* Below the status bar, whose text is white over the navy strip html
+           paints there (#873): a white splash across it would hide the clock. */
+        inset: env(safe-area-inset-top, 0px) 0 0 0;
         z-index: 2147483647;
         display: flex;
         align-items: center;

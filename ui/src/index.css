@@ -432,7 +432,15 @@
     padding-top: env(safe-area-inset-top, 0px);
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
-    background-color: hsl(var(--card));
+    /* The strip the top padding leaves is the one under an installed iPhone
+     * app's status bar. With `black-translucent` (index.html) iOS writes white
+     * text straight onto it, so it is the header's navy on every page, the
+     * sign-in page and Admin included (#873); the rest stays the card colour
+     * for the side insets. On the main layout StatusBarFill paints the
+     * header's own gradient over it. */
+    background:
+      linear-gradient(hsl(var(--brand-950)), hsl(var(--brand-950))) top left / 100% env(safe-area-inset-top, 0px) no-repeat,
+      hsl(var(--card));
   }
 
   body {

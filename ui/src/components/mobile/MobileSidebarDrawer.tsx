@@ -65,7 +65,7 @@ export default function MobileSidebarDrawer({
           side="left"
           data-mobile-navigation-drawer
           overlayClassName="cursor-pointer bg-transparent"
-          className="flex h-dvh w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
+          className="top-0 flex h-dvh w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
           style={{
             ...closeSwipe.style,
             paddingTop: "env(safe-area-inset-top, 0px)",

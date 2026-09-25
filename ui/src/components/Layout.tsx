@@ -2375,11 +2375,11 @@ function AppShellLayout() {
        * an operator sees on any page. */}
       <SafeModeBanner />
       {!isMobile && !offlineReadingMode && isAdminSurface ? <AdminSidebar /> : null}
-      {/* The strip under an installed phone app's status bar wears the
-       * header's colours while the header is right below it (#873). Admin has
-       * no branded header, and the full-screen preview slides it away, so
-       * both keep the card-coloured strip that `html` paints. */}
-      {isAdminSurface || mobilePreviewActive ? null : <StatusBarFill background={topbarBackground} color={topbarBg} />}
+      {/* The strip under an installed phone app's status bar continues the
+       * header's own background (#873), also while the full-screen preview has
+       * slid the header up under it. Admin has no branded header and keeps the
+       * navy strip `html` paints. */}
+      {isAdminSurface ? null : <StatusBarFill background={topbarBackground} color={topbarBg} />}
       {/*
        * Topbar background color is operator-configurable via
        * Settings → Branding → Topbar color. When unset, falls back to

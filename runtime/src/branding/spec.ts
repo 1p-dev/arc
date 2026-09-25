@@ -81,5 +81,11 @@ export const LEGACY_USER_AVATAR_FILE = "user-avatar.png";
  *  independently of the master logo. */
 export const TOPBAR_LOGO_FILE = "topbar-logo.png";
 
-/** Default theme colour when the tenant hasn't chosen an accent. */
-export const DEFAULT_THEME_COLOR = "#0099ff";
+/**
+ * The header's default colour, the UI's navy `--brand-950`
+ * (ui/src/styles/figma-tokens.css), used when the tenant has not chosen a
+ * topbar colour. The manifest's theme and background colours are the header's,
+ * like ui/index.html's theme-color, because an installed app's status bar and
+ * launch screen sit on it (#873).
+ */
+export const DEFAULT_THEME_COLOR = "#232351";

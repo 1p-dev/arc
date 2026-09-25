@@ -43,6 +43,10 @@ export function brandSourceHash(src: BrandSource): string {
   h.update(src.siteName).update("\0");
   h.update(src.siteDescription).update("\0");
   h.update(src.accentColor ?? "").update("\0");
+  // The manifest's colours follow the topbar colour (#873). Adding it changed
+  // every stored hash once, so each instance rewrites its manifest on the next
+  // reconcile rather than keeping the old accent-coloured one.
+  h.update(src.topbarColor ?? "").update("\0");
   h.update(src.logo ?? Buffer.from("nologo")).update("\0icon\0");
   h.update(src.icon ?? Buffer.from("noicon")).update("\0topbar\0");
   h.update(src.topbarLogo ?? Buffer.from("notopbar"));
@@ -130,7 +134,7 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
   const manifest = buildWebManifest({
     siteName: src.siteName,
     siteDescription: src.siteDescription,
-    themeColor: src.accentColor,
+    themeColor: src.topbarColor,
     version: src.version,
     hasIconAssets,
   });
