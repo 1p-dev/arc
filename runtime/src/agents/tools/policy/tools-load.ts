@@ -37,7 +37,8 @@
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
-import { getTool, resolveTool, searchTools } from "../registry/catalog.js";
+import { getTool, searchTools } from "../registry/catalog.js";
+import { resolveOcToolAlias } from "../registry/tool-name-alias.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { readAgentToolAllowlist } from "./allowlist.js";
 import { policyDeniedRemedy } from "./not-found.js";
@@ -286,11 +287,11 @@ export function createToolsLoadTool(
         // that tool, and the result names the canonical spelling (#869).
         const aliases: Record<string, string> = {};
         for (const name of requestedTools) {
-          const resolved = resolveTool(name);
-          if (resolved) {
-            acceptedTools.push(resolved.entry.name);
-            if (resolved.alias) {
-              aliases[name] = resolved.entry.name;
+          const canonical = resolveOcToolAlias(name, (candidate) => getTool(candidate) !== undefined);
+          if (canonical) {
+            acceptedTools.push(canonical);
+            if (canonical !== name) {
+              aliases[name] = canonical;
             }
           } else {
             unknownTools.push(name);

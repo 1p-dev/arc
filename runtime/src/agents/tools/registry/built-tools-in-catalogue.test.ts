@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import "../../test-helpers/fast-core-tools.js";
 import { createEasyTools } from "../../easy-tools.js";
 import { SESSIONS_HISTORY_TOOL_NAME } from "../sessions-history-tool.js";
-import { getTool, listTools, resolveTool } from "./catalog.js";
+import { getTool, listTools } from "./catalog.js";
+import { resolveOcToolAlias } from "./tool-name-alias.js";
 
 /**
  * One agent-facing name per tool (#869).
@@ -67,6 +68,7 @@ describe("tool names agree across the build, the catalogue and the guidance (#86
   });
 
   it("resolves every oc_ tool from its bare name, and leaves a registered name as itself", () => {
+    const catalogued = (name: string) => getTool(name) !== undefined;
     const prefixed = listTools()
       .map((entry) => entry.name)
       .filter((name) => name.startsWith("oc_"));
@@ -76,10 +78,10 @@ describe("tool names agree across the build, the catalogue and the guidance (#86
       if (getTool(bare)) {
         continue;
       }
-      expect(resolveTool(bare), bare).toMatchObject({ entry: { name }, alias: true });
-      expect(resolveTool(name), name).toMatchObject({ entry: { name }, alias: false });
+      expect(resolveOcToolAlias(bare, catalogued), bare).toBe(name);
+      expect(resolveOcToolAlias(name, catalogued), name).toBe(name);
     }
-    expect(resolveTool("no_such_tool_869")).toBeUndefined();
+    expect(resolveOcToolAlias("no_such_tool_869", catalogued)).toBeUndefined();
   });
 
   it("hands back invocations that name the registered history tool", () => {
