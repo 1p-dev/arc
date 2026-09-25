@@ -41,6 +41,7 @@ import SiteAssistButton from "./site-assist/SiteAssistButton";
 import { SiteAssistMobileTabs } from "@/site-assist/SiteAssistMobileTabs";
 import { DeferredSiteAssistPanel } from "@/site-assist/DeferredSiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
+import { preloadRouteChunks } from "./lib/route-preload";
 import { PROJECT_ROUTE } from "./lib/project-routes";
 import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "./lib/legacy-routes";
 // Route pages are lazy-loaded so each one (and its heavy deps — recharts on
@@ -141,6 +142,166 @@ function ObserveRoute() {
   return enabled ? <Observe /> : <NotFound />;
 }
 
+/**
+ * The route table. It sits at module level so the boot preload below reads the
+ * same table the app renders (#845).
+ */
+const appRoutes = (
+  <Routes>
+    <Route element={<Layout />}>
+      <Route element={<ProjectScopeRouteGuard />}>
+        <Route path="/" element={<Index />} />
+        <Route path="/chat/*" element={<Index />} />
+        <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
+      </Route>
+      <Route path="/dashboard" element={<DashboardPage />} />
+      <Route path="/agents" element={<Agents />} />
+      {/* Static before the :name splat so `all` is the site-wide
+          instructions tab, never an agent id. */}
+      <Route path="/agents/all" element={<AllAgentsInstructions />} />
+      {/* Before :name -- a tag filter is not an agent. */}
+      <Route path="/agents/tag/:tag" element={<Agents />} />
+      <Route path="/agents/:name/*" element={<AgentDetail />} />
+      <Route path="/activity" element={<Activity />} />
+      <Route path="/jobs" element={<JobSelector />} />
+      {/* Job LIST views are routed, so each tab is a real
+          URL with its own history entry. Nested under
+          /jobs/view/ so a job id can never shadow one. */}
+      <Route path="/jobs/view/:view" element={<JobSelector />} />
+      {/* Splat so Jobs.tsx can parse the active tab + optional task id
+          from the path: /jobs/<jobId>/{tab}/{taskId?}.
+          Tabs: team (default), tasks, plan, files, messages, activity. */}
+      <Route path="/jobs/:jobId/*" element={<Jobs />} />
+      <Route path="/test-voice" element={<TestVoice />} />
+      <Route path="/search" element={<SearchPage />} />
+      <Route path="/trash" element={<Trash />} />
+      <Route path="/workspaces" element={<WorkspaceSelector />} />
+      {/* Type filters are routes. Listed explicitly, not as a
+          pattern: react-router v6 has no regex params, and these
+          must be matched BEFORE :workspaceId or a filter would be
+          read as a workspace id. */}
+      <Route path="/workspaces/all" element={<WorkspaceSelector />} />
+      <Route path="/workspaces/manual" element={<WorkspaceSelector />} />
+      <Route path="/workspaces/agent" element={<WorkspaceSelector />} />
+      <Route path="/workspaces/job" element={<WorkspaceSelector />} />
+      <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
+      <Route
+        path="/projects/*"
+        element={<Navigate to={PROJECT_ROUTE} replace />}
+      />
+      <Route path="/cron" element={<CronJobs />} />
+      <Route path="/cron/:jobId" element={<CronJobs />} />
+      <Route path="/cron/:jobId/:runTs" element={<CronJobs />} />
+      <Route path="/manage/flows" element={<FlowRuns />} />
+      <Route path="/manage/flows/library" element={<FlowRuns />} />
+      <Route path="/manage/flows/runs" element={<FlowRuns />} />
+      <Route path="/manage/flows/providers" element={<FlowRuns />} />
+      <Route path="/manage/flows/configs" element={<FlowRuns />} />
+      <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
+      <Route path="/manage/contacts" element={<Contacts />} />
+      <Route
+        path="/manage/active-agents"
+        element={<Navigate to="/manage/active-agents/by-project" replace />}
+      />
+      <Route path="/manage/active-agents/by-project" element={<ActiveAgents />} />
+      <Route path="/manage/active-agents/by-project/:projectId" element={<ActiveAgents />} />
+      <Route path="/manage/memories" element={<Memories />} />
+      <Route path="/manage/memories/:slug" element={<Memories />} />
+      <Route path="/manage/memories/:slug/:tab" element={<Memories />} />
+      <Route path="/debug/sessions" element={<DebugSessions />} />
+      <Route path="/automations" element={<AutomationsHub />} />
+      {/* Hub views are routed, so each tab is a real URL. */}
+      <Route path="/automations/:view" element={<AutomationsHub />} />
+      {/* Admin. Every page here is a real route, and every tab
+          below a page is a real route too, so deep links and the
+          browser Back button both work. */}
+      <Route path="/admin" element={<AdminOverview />} />
+      <Route path="/admin/skills" element={<Skills />} />
+      <Route path="/admin/branding" element={<AdminSite />} />
+      <Route path="/admin/user" element={<AdminUser />} />
+      {/* The User tab became its own page. Its old path is
+          referenced from platform skills and from links agents
+          have already written into live transcripts, so it
+          redirects rather than 404s. */}
+      <Route path="/admin/branding/user" element={<Navigate to="/admin/user" replace />} />
+      <Route path="/admin/gateway" element={<AdminRuntime />} />
+      <Route path="/admin/backups" element={<Backups />} />
+      <Route path="/admin/backups/:tab" element={<Backups />} />
+      <Route path="/admin/resources" element={<SystemResources />} />
+      <Route path="/admin/usage" element={<Usage />} />
+      <Route path="/admin/usage/calls" element={<Usage />} />
+      <Route path="/admin/providers" element={<AdminProviders />} />
+      <Route path="/admin/models" element={<AdminModels />} />
+      <Route path="/admin/models/effort" element={<AdminModels />} />
+      <Route path="/admin/models/routing" element={<AdminModels />} />
+      <Route path="/admin/models/simulate" element={<AdminModels />} />
+      <Route path="/admin/models/web-search" element={<AdminModels />} />
+      <Route path="/admin/images" element={<AdminImages />} />
+      <Route path="/admin/memory-models" element={<AdminMemoryModels />} />
+      <Route path="/admin/voice" element={<AdminVoice />} />
+      <Route path="/admin/voice/health" element={<AdminVoice />} />
+      <Route path="/admin/judgement-models" element={<AdminJudgementModels />} />
+      <Route path="/admin/endpoints" element={<Endpoints />} />
+      <Route path="/admin/api-keys" element={<ApiKeys />} />
+      <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
+      <Route path="/admin/channels" element={<Messaging />} />
+      <Route path="/admin/phone-lines" element={<AdminPhoneLines />} />
+      <Route path="/admin/webhooks" element={<Webhooks />} />
+      <Route path="/admin/alerts" element={<Alerts />} />
+      <Route path="/admin/alerts/:tab" element={<Alerts />} />
+      <Route path="/admin/vault/*" element={<Vault />} />
+      <Route path="/admin/devices" element={<Devices />} />
+      <Route path="/admin/agent-sharing" element={<Connections />} />
+      <Route path="/admin/agent-sharing/:tab" element={<Connections />} />
+      <Route path="/admin/mcp" element={<Mcp />} />
+      <Route path="/admin/engram" element={<EngramCoordinator />} />
+      <Route path="/admin/engram/history" element={<EngramCoordinator />} />
+      <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
+      <Route path="/admin/fold" element={<Fold />} />
+      <Route path="/admin/search" element={<AdminSearch />} />
+      <Route path="/admin/search/index" element={<AdminSearch />} />
+      <Route path="/admin/search/runs" element={<AdminSearch />} />
+      <Route path="/admin/logs" element={<LogViewer />} />
+      <Route path="/admin/observe" element={<ObserveRoute />} />
+      <Route path="/admin/observe/conversations" element={<ObserveRoute />} />
+      <Route path="/admin/development-testing" element={<AdminDevelopmentTesting />} />
+      <Route path="/admin/voice-harness" element={<Voice />} />
+      {/* Legacy paths. Permanent: agents have written these into
+          live transcripts and users have bookmarked them. */}
+      {LEGACY_ROUTE_MAP.map(([from]) => (
+        <Route key={from} path={from} element={<LegacyRouteRedirect />} />
+      ))}
+      {LEGACY_ROUTE_MAP.map(([from]) => (
+        <Route key={`${from}/*`} path={`${from}/*`} element={<LegacyRouteRedirect />} />
+      ))}
+    </Route>
+    {/* Easy Rider's consent step. Outside <Layout> -- it is one
+        card the user answers and leaves -- but inside the auth
+        gate above, so an unauthenticated visit gets the login
+        form at this same URL and the query survives it. */}
+    <Route path="/connect-device" element={<ConnectDevice />} />
+    {/* Easy Rider's desktop side panel. Outside <Layout> because
+        it IS its own shell -- header, chat list, pickers and the
+        ordinary chat inside them -- and reached nowhere else in
+        the site's navigation (planning/easy-rider/SIDEBAR.md). */}
+    {/* One file on its own, for the native viewer window the
+        companion opens instead of handing a preview to the
+        default browser (SIDEBAR.md, "Previews"). It sits before
+        the panel's own splat, which would otherwise read "view"
+        as an agent id. */}
+    <Route path="/rider/view" element={<RiderView />} />
+    <Route path="/rider/*" element={<RiderPanel />} />
+    <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
+    <Route path="*" element={<NotFound />} />
+  </Routes>
+);
+
+// Start the current URL's page chunks now, while the entry is still evaluating,
+// beside the Easy auth refresh and the gateway WebSocket. The routes render only
+// once the gateway is connected, which on a 4G phone was about 4.6 s into a cold
+// load (route-preload.ts).
+preloadRouteChunks(appRoutes.props.children, window.location.pathname);
+
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
   <VoiceSettingsProvider>
@@ -202,153 +363,7 @@ const App = () => (
                   }
                 >
                 <RiderRouteGuard>
-                <Routes>
-                  <Route element={<Layout />}>
-                    <Route element={<ProjectScopeRouteGuard />}>
-                      <Route path="/" element={<Index />} />
-                      <Route path="/chat/*" element={<Index />} />
-                      <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
-                    </Route>
-                    <Route path="/dashboard" element={<DashboardPage />} />
-                    <Route path="/agents" element={<Agents />} />
-                    {/* Static before the :name splat so `all` is the site-wide
-                        instructions tab, never an agent id. */}
-                    <Route path="/agents/all" element={<AllAgentsInstructions />} />
-                    {/* Before :name -- a tag filter is not an agent. */}
-                    <Route path="/agents/tag/:tag" element={<Agents />} />
-                    <Route path="/agents/:name/*" element={<AgentDetail />} />
-                    <Route path="/activity" element={<Activity />} />
-                    <Route path="/jobs" element={<JobSelector />} />
-                    {/* Job LIST views are routed, so each tab is a real
-                        URL with its own history entry. Nested under
-                        /jobs/view/ so a job id can never shadow one. */}
-                    <Route path="/jobs/view/:view" element={<JobSelector />} />
-                    {/* Splat so Jobs.tsx can parse the active tab + optional task id
-                        from the path: /jobs/<jobId>/{tab}/{taskId?}.
-                        Tabs: team (default), tasks, plan, files, messages, activity. */}
-                    <Route path="/jobs/:jobId/*" element={<Jobs />} />
-                    <Route path="/test-voice" element={<TestVoice />} />
-                    <Route path="/search" element={<SearchPage />} />
-                    <Route path="/trash" element={<Trash />} />
-                    <Route path="/workspaces" element={<WorkspaceSelector />} />
-                    {/* Type filters are routes. Listed explicitly, not as a
-                        pattern: react-router v6 has no regex params, and these
-                        must be matched BEFORE :workspaceId or a filter would be
-                        read as a workspace id. */}
-                    <Route path="/workspaces/all" element={<WorkspaceSelector />} />
-                    <Route path="/workspaces/manual" element={<WorkspaceSelector />} />
-                    <Route path="/workspaces/agent" element={<WorkspaceSelector />} />
-                    <Route path="/workspaces/job" element={<WorkspaceSelector />} />
-                    <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
-                    <Route
-                      path="/projects/*"
-                      element={<Navigate to={PROJECT_ROUTE} replace />}
-                    />
-                    <Route path="/cron" element={<CronJobs />} />
-                    <Route path="/cron/:jobId" element={<CronJobs />} />
-                    <Route path="/cron/:jobId/:runTs" element={<CronJobs />} />
-                    <Route path="/manage/flows" element={<FlowRuns />} />
-                    <Route path="/manage/flows/library" element={<FlowRuns />} />
-                    <Route path="/manage/flows/runs" element={<FlowRuns />} />
-                    <Route path="/manage/flows/providers" element={<FlowRuns />} />
-                    <Route path="/manage/flows/configs" element={<FlowRuns />} />
-                    <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
-                    <Route path="/manage/contacts" element={<Contacts />} />
-                    <Route
-                      path="/manage/active-agents"
-                      element={<Navigate to="/manage/active-agents/by-project" replace />}
-                    />
-                    <Route path="/manage/active-agents/by-project" element={<ActiveAgents />} />
-                    <Route path="/manage/active-agents/by-project/:projectId" element={<ActiveAgents />} />
-                    <Route path="/manage/memories" element={<Memories />} />
-                    <Route path="/manage/memories/:slug" element={<Memories />} />
-                    <Route path="/manage/memories/:slug/:tab" element={<Memories />} />
-                    <Route path="/debug/sessions" element={<DebugSessions />} />
-                    <Route path="/automations" element={<AutomationsHub />} />
-                    {/* Hub views are routed, so each tab is a real URL. */}
-                    <Route path="/automations/:view" element={<AutomationsHub />} />
-                    {/* Admin. Every page here is a real route, and every tab
-                        below a page is a real route too, so deep links and the
-                        browser Back button both work. */}
-                    <Route path="/admin" element={<AdminOverview />} />
-                    <Route path="/admin/skills" element={<Skills />} />
-                    <Route path="/admin/branding" element={<AdminSite />} />
-                    <Route path="/admin/user" element={<AdminUser />} />
-                    {/* The User tab became its own page. Its old path is
-                        referenced from platform skills and from links agents
-                        have already written into live transcripts, so it
-                        redirects rather than 404s. */}
-                    <Route path="/admin/branding/user" element={<Navigate to="/admin/user" replace />} />
-                    <Route path="/admin/gateway" element={<AdminRuntime />} />
-                    <Route path="/admin/backups" element={<Backups />} />
-                    <Route path="/admin/backups/:tab" element={<Backups />} />
-                    <Route path="/admin/resources" element={<SystemResources />} />
-                    <Route path="/admin/usage" element={<Usage />} />
-                    <Route path="/admin/usage/calls" element={<Usage />} />
-                    <Route path="/admin/providers" element={<AdminProviders />} />
-                    <Route path="/admin/models" element={<AdminModels />} />
-                    <Route path="/admin/models/effort" element={<AdminModels />} />
-                    <Route path="/admin/models/routing" element={<AdminModels />} />
-                    <Route path="/admin/models/simulate" element={<AdminModels />} />
-                    <Route path="/admin/models/web-search" element={<AdminModels />} />
-                    <Route path="/admin/images" element={<AdminImages />} />
-                    <Route path="/admin/memory-models" element={<AdminMemoryModels />} />
-                    <Route path="/admin/voice" element={<AdminVoice />} />
-                    <Route path="/admin/voice/health" element={<AdminVoice />} />
-                    <Route path="/admin/judgement-models" element={<AdminJudgementModels />} />
-                    <Route path="/admin/endpoints" element={<Endpoints />} />
-                    <Route path="/admin/api-keys" element={<ApiKeys />} />
-                    <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
-                    <Route path="/admin/channels" element={<Messaging />} />
-                    <Route path="/admin/phone-lines" element={<AdminPhoneLines />} />
-                    <Route path="/admin/webhooks" element={<Webhooks />} />
-                    <Route path="/admin/alerts" element={<Alerts />} />
-                    <Route path="/admin/alerts/:tab" element={<Alerts />} />
-                    <Route path="/admin/vault/*" element={<Vault />} />
-                    <Route path="/admin/devices" element={<Devices />} />
-                    <Route path="/admin/agent-sharing" element={<Connections />} />
-                    <Route path="/admin/agent-sharing/:tab" element={<Connections />} />
-                    <Route path="/admin/mcp" element={<Mcp />} />
-                    <Route path="/admin/engram" element={<EngramCoordinator />} />
-                    <Route path="/admin/engram/history" element={<EngramCoordinator />} />
-                    <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
-                    <Route path="/admin/fold" element={<Fold />} />
-                    <Route path="/admin/search" element={<AdminSearch />} />
-                    <Route path="/admin/search/index" element={<AdminSearch />} />
-                    <Route path="/admin/search/runs" element={<AdminSearch />} />
-                    <Route path="/admin/logs" element={<LogViewer />} />
-                    <Route path="/admin/observe" element={<ObserveRoute />} />
-                    <Route path="/admin/observe/conversations" element={<ObserveRoute />} />
-                    <Route path="/admin/development-testing" element={<AdminDevelopmentTesting />} />
-                    <Route path="/admin/voice-harness" element={<Voice />} />
-                    {/* Legacy paths. Permanent: agents have written these into
-                        live transcripts and users have bookmarked them. */}
-                    {LEGACY_ROUTE_MAP.map(([from]) => (
-                      <Route key={from} path={from} element={<LegacyRouteRedirect />} />
-                    ))}
-                    {LEGACY_ROUTE_MAP.map(([from]) => (
-                      <Route key={`${from}/*`} path={`${from}/*`} element={<LegacyRouteRedirect />} />
-                    ))}
-                  </Route>
-                  {/* Easy Rider's consent step. Outside <Layout> -- it is one
-                      card the user answers and leaves -- but inside the auth
-                      gate above, so an unauthenticated visit gets the login
-                      form at this same URL and the query survives it. */}
-                  <Route path="/connect-device" element={<ConnectDevice />} />
-                  {/* Easy Rider's desktop side panel. Outside <Layout> because
-                      it IS its own shell -- header, chat list, pickers and the
-                      ordinary chat inside them -- and reached nowhere else in
-                      the site's navigation (planning/easy-rider/SIDEBAR.md). */}
-                  {/* One file on its own, for the native viewer window the
-                      companion opens instead of handing a preview to the
-                      default browser (SIDEBAR.md, "Previews"). It sits before
-                      the panel's own splat, which would otherwise read "view"
-                      as an agent id. */}
-                  <Route path="/rider/view" element={<RiderView />} />
-                  <Route path="/rider/*" element={<RiderPanel />} />
-                  <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
-                  <Route path="*" element={<NotFound />} />
-                </Routes>
+                {appRoutes}
                 </RiderRouteGuard>
                 </Suspense>
                 </AdminSidebarProvider>
