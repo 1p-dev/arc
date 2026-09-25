@@ -91,7 +91,11 @@ export function applyProviderConfigWithDefaultModels(
   params: {
     agentModels: Record<string, AgentModelEntryConfig>;
     providerId: string;
-    api: ModelApi;
+    /**
+     * Left out, the connection keeps the API it already names, or names none
+     * and follows the catalogue's (xAI, #867).
+     */
+    api?: ModelApi;
     baseUrl: string;
     defaultModels: ModelDefinitionConfig[];
     defaultModelId?: string;
@@ -342,7 +346,7 @@ function applyProviderConfigWithMergedModels(
     agentModels: Record<string, AgentModelEntryConfig>;
     providerId: string;
     providerState: ProviderModelMergeState;
-    api: ModelApi;
+    api?: ModelApi;
     baseUrl: string;
     mergedModels: ModelDefinitionConfig[];
     fallbackModels: ModelDefinitionConfig[];
@@ -363,7 +367,7 @@ function applyProviderConfigWithMergedModels(
 
 function buildProviderConfig(params: {
   existingProvider: ModelProviderConfig | undefined;
-  api: ModelApi;
+  api?: ModelApi;
   baseUrl: string;
   mergedModels: ModelDefinitionConfig[];
   fallbackModels: ModelDefinitionConfig[];
@@ -376,7 +380,7 @@ function buildProviderConfig(params: {
   return {
     ...existingProviderRest,
     baseUrl: params.baseUrl,
-    api: params.api,
+    ...(params.api !== undefined ? { api: params.api } : {}),
     ...(normalizedApiKey ? { apiKey: normalizedApiKey } : {}),
     models: params.mergedModels.length > 0 ? params.mergedModels : params.fallbackModels,
   };

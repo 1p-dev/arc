@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Api, Credential, CredentialInfo, CredentialStore, Provider } from "@earendil-works/pi-ai";
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
-import { isCuratedProvider } from "../catalog/curated-models.js";
+import { curatedProviderApi, isCuratedProvider } from "../catalog/curated-models.js";
 import {
   isHandWiredCuratedProvider,
   registerCuratedProviders,
@@ -251,11 +251,13 @@ function resolveGenericCuratedProviders(credentials: PiCredentialMap | undefined
     const envVars = new Set([...getProviderEnvVars(known.id), ...getProviderEnvVars(authId)]);
     const hasEnvKey = [...envVars].some((envVar) => (process.env[envVar] ?? "").trim().length > 0);
     const hasProfile = Object.keys(credentials ?? {}).some((id) => normalizeProviderIdForAuth(id) === authId);
-    if (hasEnvKey || hasProfile) {
+    // An entry that names no API leaves it to the catalogue (#867).
+    const api = known.api ?? curatedProviderApi(known.id);
+    if ((hasEnvKey || hasProfile) && api) {
       providers.push({
         id: known.id,
         baseUrl: known.baseUrl,
-        api: known.api,
+        api,
         ...(known.baseUrlByApi ? { baseUrlByApi: known.baseUrlByApi } : {}),
       });
     }

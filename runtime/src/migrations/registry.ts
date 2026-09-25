@@ -5,6 +5,7 @@ import { migration as operatorCardFromBranding } from "./2026-09-23-operator-car
 import { migration as brandingOperatorFieldsCleanup } from "./2026-09-24-branding-operator-fields-cleanup.js";
 import { migration as execPermissionModes } from "./2026-09-24-exec-permission-modes.js";
 import { migration as operatorNotesFromMainUserMd } from "./2026-09-24-operator-notes-from-main-user-md.js";
+import { migration as xaiSetupDefaultApi } from "./2026-09-25-xai-setup-default-api.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -25,4 +26,5 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   operatorNotesFromMainUserMd,
   brandingOperatorFieldsCleanup,
   execPermissionModes,
+  xaiSetupDefaultApi,
 ];

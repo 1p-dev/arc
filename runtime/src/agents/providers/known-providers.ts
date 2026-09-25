@@ -27,8 +27,13 @@ export interface KnownProvider {
   displayName: string;
   /** Providers-store `type` (free-form connection tag). */
   type: string;
-  /** Dispatch adapter (matches the curated catalogue / bundled provider). */
-  api: string;
+  /**
+   * Dispatch adapter (matches the curated catalogue / bundled provider). Left
+   * out where the catalogue decides it (curatedProviderApi, xAI): a connection
+   * made from this entry then stores no API, and dispatch reads the
+   * catalogue's, so a change of default reaches every install (#867).
+   */
+  api?: string;
   /** Default connection base URL. */
   baseUrl: string;
   /**
@@ -148,7 +153,6 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     id: "xai",
     displayName: "xAI (Grok)",
     type: "xai",
-    api: "openai-completions",
     baseUrl: "https://api.x.ai/v1",
     curated: true,
     envVars: ["XAI_API_KEY"],

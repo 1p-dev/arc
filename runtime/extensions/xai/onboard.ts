@@ -4,12 +4,14 @@ import {
   withAgentModelAliases,
   type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
-import { XAI_BASE_URL, type XaiApi, xaiCatalogueApi, xaiDefaultModelRef } from "./model-definitions.js";
+import { XAI_BASE_URL, type XaiApi, xaiDefaultModelRef } from "./model-definitions.js";
 
 // The connection only, never a copy of a catalogue row: an inline config row
 // wins resolution over the catalogue and would freeze its price and window
-// against every refresh (the boot routing check drops such copies).
-function applyXaiConnection(cfg: EasyConfig, api: XaiApi): EasyConfig {
+// against every refresh (the boot routing check drops such copies). Without an
+// `api` it names none (or keeps the one it had), so dispatch reads the
+// catalogue's and a later change of default reaches it with no migration.
+function applyXaiConnection(cfg: EasyConfig, api?: XaiApi): EasyConfig {
   const modelRef = xaiDefaultModelRef();
   return applyProviderConfigWithDefaultModels(cfg, {
     agentModels: modelRef
@@ -30,9 +32,12 @@ export function applyXaiResponsesApiConfig(cfg: EasyConfig): EasyConfig {
   return applyXaiConnection(cfg, "openai-responses");
 }
 
-/** The connection on the catalogue's API, plus the catalogue's recommended xAI model as the agent default. */
+/**
+ * The connection, on the catalogue's API without writing it down (#867), plus
+ * the catalogue's recommended xAI model as the agent default.
+ */
 export function applyXaiConfig(cfg: EasyConfig): EasyConfig {
-  const next = applyXaiConnection(cfg, xaiCatalogueApi());
+  const next = applyXaiConnection(cfg);
   const modelRef = xaiDefaultModelRef();
   return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;
 }

@@ -884,6 +884,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       //    the list; a custom endpoint connects discovery:TRUE so its live
       //    /models populate. Base URL / api fall back to KNOWN_PROVIDERS so a
       //    built-in connects from a captured ref alone. Explicit caller value wins.
+      //    An entry with no api (xAI) stores none: the catalogue decides it at
+      //    dispatch, so a later change of default needs no migration (#867).
       const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
       upsertProvider(
         {
