@@ -571,6 +571,21 @@ describe("which kind of call it is", () => {
 describe("the tool definition", () => {
   const properties = tool.parameters.properties as Record<string, { description?: string; enum?: string[] }>;
 
+  it("says to load a named skill or tool rather than search for it, and to open a row that answers rather than search again", async () => {
+    // A turn on mai searched six times for one question, twice for a skill its
+    // own preferences note named.
+    const load = "If you know a skill's or tool's name, load it with skills_load or tools_load; never search for it.";
+    const once =
+      "When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.";
+    expect(tool.description).toContain(load);
+    expect(tool.description).toContain(once);
+    const { readFileSync } = await import("node:fs");
+    const nanoLoop = readFileSync(new URL("../../assets/skill-data/nano-loop/SKILL.md", import.meta.url), "utf8");
+    expect(nanoLoop).toContain(
+      "If you know a skill's or tool's name, load it with `skills_load` or `tools_load`; never search for it. When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.",
+    );
+  });
+
   it("tells a brief to state facts, lead with the kind needed most, say what to leave out, and carry no contact details", () => {
     const brief = properties.brief.description!;
     expect(brief).toContain("facts");

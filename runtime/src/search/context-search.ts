@@ -135,7 +135,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Default discovery search across skills, tools, flows, triggers, agents, Forge templates, chats, jobs, tasks, workspace files and Fold memory. `query`, `query2` and `keywords` find; a ranker reads what they find against your `brief` and returns only what you likely need, best first.",
+      "Default discovery search across skills, tools, flows, triggers, agents, Forge templates, chats, jobs, tasks, workspace files and Fold memory. `query`, `query2` and `keywords` find; a ranker reads what they find against your `brief` and returns only what you likely need, best first. If you know a skill's or tool's name, load it with skills_load or tools_load; never search for it. When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.",
     parameters: {
       type: "object",
       properties: {

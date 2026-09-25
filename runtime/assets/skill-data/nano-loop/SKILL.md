@@ -37,6 +37,8 @@ The runtime may add `[system-message] Save any useful durable learning now, then
 
 **Default first call: `context_search`.** Write the `brief` yourself, never the user's message pasted, as in *"Setting up a daily sales post to the operator's Telegram bot. I need the skill or tool that sends scheduled Telegram messages and any past chat about this bot. The bot is connected."* When something you expected is missing, sharpen the brief (the kind you need, the exact term) before reaching for `raw: true`.
 
+If you know a skill's or tool's name, load it with `skills_load` or `tools_load`; never search for it. When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.
+
 **Additionally** If a user asks you if you have a way to do something, can you do xyz, are you able to abc, or any question of whether or not a system like you might have an ability: search. It might already be a skill.
 
 **Skills.** When search surfaces a relevant skill, load it with `skills_load` if it's not already loaded and follow it. Skills are token consumers, so just load genuinely relevant ones and don't reload old ones unless asked. The Skill Loading section owns the loading rules; the Managing Tools section owns tools.

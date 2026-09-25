@@ -31,7 +31,10 @@ describe("the context_search tool surface", () => {
     // brief does and what raw: true returns. 282 from 2026-09-25 (operator:
     // the tool definition is paid on every turn, make it tighter): it names
     // the sources and what the ranker does, and leaves the rest to the result.
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(282);
+    // 501 later the same day (operator, after a turn that searched six times
+    // for one question): load a skill or tool you can name rather than search
+    // for it, and open a row that answers rather than search again.
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(501);
     // 4892 until 2026-09-16, when the skills cap (at most five, ordered by
     // relevance) went into the wording: 33 bytes more, on purpose. 5019 from
     // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
