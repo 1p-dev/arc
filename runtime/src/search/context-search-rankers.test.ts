@@ -609,44 +609,65 @@ describe("the drop log", () => {
 });
 
 describe("which model ranks", () => {
-  it("is the judgement model when a judgement provider is connected", () => {
+  const JEV = { provider: "typesafe", model: "jev-1.13.0" };
+  const none = {
+    ruleModel: () => null,
+    isJudgementModel: () => false,
+    judgementTarget: () => null,
+    fastPick: () => null,
+    sessionModel: () => null,
+  };
+
+  it("is first the operator's search-ranking rule: a chat model runs the chat route", () => {
     expect(
       chooseRankerModel({
-        judgementTarget: () => ({ provider: "typesafe", model: "jev-1.13.0" }),
-        agentProviders: () => ["anthropic"],
-        cheapestChatModel: () => "cheap",
+        ...none,
+        ruleModel: () => ({ provider: "openai", model: "gpt-quick" }),
+        judgementTarget: () => JEV,
       }),
-    ).toEqual({ kind: "judgement", provider: "typesafe", model: "jev-1.13.0" });
+    ).toEqual({ kind: "chat", provider: "openai", model: "gpt-quick" });
   });
 
-  it("is otherwise the cheapest curated chat model of the agent's own provider", () => {
-    const asked: string[] = [];
+  it("and a judgement model in that rule runs the judgement route with it", () => {
     expect(
       chooseRankerModel({
-        judgementTarget: () => null,
-        agentProviders: () => ["openai"],
-        cheapestChatModel: (provider) => {
-          asked.push(provider);
-          return "gpt-cheap";
-        },
+        ...none,
+        ruleModel: () => ({ provider: "typesafe", model: "jev-1.12.0" }),
+        isJudgementModel: (provider, model) => provider === "typesafe" && model.startsWith("jev"),
       }),
-    ).toEqual({ kind: "chat", provider: "openai", model: "gpt-cheap" });
-    expect(asked).toEqual(["openai"]);
+    ).toEqual({ kind: "judgement", provider: "typesafe", model: "jev-1.12.0" });
   });
 
-  it("falls back from the serving provider to the agent's configured default", () => {
+  it("is otherwise the connected judgement model", () => {
+    expect(
+      chooseRankerModel({ ...none, judgementTarget: () => JEV, fastPick: () => ({ provider: "a", model: "b" }) }),
+    ).toEqual({
+      kind: "judgement",
+      ...JEV,
+    });
+  });
+
+  it("is otherwise the router's fast pick", () => {
     expect(
       chooseRankerModel({
-        judgementTarget: () => null,
-        agentProviders: () => ["uncatalogued", "anthropic"],
-        cheapestChatModel: (provider) => (provider === "anthropic" ? "claude-cheap" : undefined),
+        ...none,
+        fastPick: () => ({ provider: "anthropic", model: "claude-fast" }),
+        sessionModel: () => ({ provider: "anthropic", model: "claude-big" }),
       }),
-    ).toEqual({ kind: "chat", provider: "anthropic", model: "claude-cheap" });
+    ).toEqual({ kind: "chat", provider: "anthropic", model: "claude-fast" });
   });
 
-  it("is nothing when neither exists", () => {
-    const none = { judgementTarget: () => null, cheapestChatModel: () => undefined };
-    expect(chooseRankerModel({ ...none, agentProviders: () => [] })).toBeNull();
-    expect(chooseRankerModel({ ...none, agentProviders: () => ["unknown-provider"] })).toBeNull();
+  it("is otherwise the model this turn runs on", () => {
+    expect(
+      chooseRankerModel({ ...none, sessionModel: () => ({ provider: "anthropic", model: "claude-big" }) }),
+    ).toEqual({
+      kind: "chat",
+      provider: "anthropic",
+      model: "claude-big",
+    });
+  });
+
+  it("is nothing when there is nothing to run on", () => {
+    expect(chooseRankerModel(none)).toBeNull();
   });
 });

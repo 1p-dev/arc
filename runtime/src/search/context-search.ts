@@ -114,9 +114,10 @@ export type { ContextSearchParams } from "./context-search-shared.js";
 export type ContextSearchToolOptions = {
   config?: EasyConfig;
   agentDir?: string;
-  /** The provider serving the calling agent's turn: the chat ranker's
-   *  fallback runs on the cheapest model of this provider. */
+  /** The provider and model serving the calling agent's turn: the ranker's
+   *  last resort is the model the turn runs on. */
   modelProvider?: string;
+  modelId?: string;
 };
 
 export function createContextSearchTool(

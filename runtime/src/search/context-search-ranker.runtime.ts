@@ -11,9 +11,10 @@
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
+import { resolveRoute } from "../agents/routing/router.js";
 import { completeSimpleText } from "../agents/simple-completion.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
-import { cheapestCuratedChatModelForProvider } from "../catalog/curated-models.js";
+import { curatedJudgementModelIdsForProvider } from "../catalog/curated-models.js";
 import { loadConfig, type EasyConfig } from "../config/config.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -39,8 +40,9 @@ export type RankedSearchRuntimeContext = {
   sessionKey?: string;
   config?: EasyConfig;
   agentDir?: string;
-  /** The provider serving the calling agent's current turn. */
+  /** The provider and model serving the calling agent's current turn. */
   modelProvider?: string;
+  modelId?: string;
 };
 
 function reasonOf(error: unknown): string {
@@ -186,25 +188,55 @@ async function workspaceRoots(workspaceIds: readonly string[]): Promise<Readonly
   return roots;
 }
 
+/**
+ * The Model Router scope the ranker's model is resolved under. An operator's
+ * Advanced Routing rule for it ("Search ranking" in the rule editor) picks the
+ * ranker's model; declared here the way the auto-titler declares
+ * `auto-title`.
+ */
+export const SEARCH_RANKING_ROUTING_SCOPE = "search-ranking";
+
+type RouteRef = { provider: string; model: string };
+
 export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedSearchDeps {
+  const cfg = () => ctx.config ?? loadConfig();
+  // One route answers both the rule step and the fast pick: the router tries
+  // the operator's rules for this scope first and, with none matching, the
+  // need tier (which leads with agents.defaults.modelPicks).
+  const route = (): { source: string; primary?: RouteRef } => {
+    try {
+      const resolved = resolveRoute({
+        cfg: cfg(),
+        context: { agentId: ctx.agentId, scope: SEARCH_RANKING_ROUTING_SCOPE, need: "fast" },
+      });
+      return { source: resolved.source, ...(resolved.primary ? { primary: resolved.primary } : {}) };
+    } catch {
+      return { source: "none" };
+    }
+  };
   return {
-    chooseRanker: () =>
-      chooseRankerModel({
+    chooseRanker: () => {
+      let resolved: ReturnType<typeof route> | undefined;
+      const routed = () => (resolved ??= route());
+      return chooseRankerModel({
+        ruleModel: () => (routed().source === "rule" ? (routed().primary ?? null) : null),
+        isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
         judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
-        agentProviders: () => {
-          const providers = ctx.modelProvider?.trim() ? [ctx.modelProvider] : [];
-          try {
-            const fallback = resolveDefaultModelForAgent({ cfg: ctx.config ?? loadConfig(), agentId: ctx.agentId });
-            if (fallback?.provider) {
-              providers.push(fallback.provider);
-            }
-          } catch {
-            // No configured default: the serving provider is all there is.
+        fastPick: () => (routed().source === "need" ? (routed().primary ?? null) : null),
+        sessionModel: () => {
+          if (ctx.modelProvider?.trim() && ctx.modelId?.trim()) {
+            return { provider: ctx.modelProvider, model: ctx.modelId };
           }
-          return [...new Set(providers)];
+          try {
+            // A call with no turn behind it (the operator's tools invoke): the
+            // model a turn of this agent would run on.
+            return resolveDefaultModelForAgent({ cfg: cfg(), agentId: ctx.agentId }) ?? null;
+          } catch {
+            return null;
+          }
         },
-        cheapestChatModel: cheapestCuratedChatModelForProvider,
-      }),
+      });
+    },
     runRanker: (choice, brief, keyed) =>
       choice.kind === "judgement"
         ? runJudgementRanker(ctx, choice, brief, keyed)

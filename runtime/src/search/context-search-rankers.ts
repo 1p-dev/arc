@@ -115,42 +115,42 @@ export const CHAT_RANKER_MAX_TOKENS = 2000;
 
 export type RankerChoice = { kind: RankerKind; provider: string; model: string };
 
+type ModelRef = { provider: string; model: string };
+
 export type RankerModelFacts = {
-  /** A connected judgement provider and its model, or null (the judge
-   *  service's own cheap check, `resolveJudgementTarget`). */
-  judgementTarget: () => { provider: string; model: string } | null;
-  /** The providers the calling agent runs on: the one serving this turn,
-   *  then its configured default. */
-  agentProviders: () => readonly string[];
-  /** The catalogue's cheapest chat model on a provider. */
-  cheapestChatModel: (provider: string) => string | undefined;
+  /** The model of the operator's Advanced Routing rule for the
+   *  `search-ranking` scope, when one matched. */
+  ruleModel: () => ModelRef | null;
+  /** Whether the catalogue grades a model for judgement. */
+  isJudgementModel: (provider: string, model: string) => boolean;
+  /** A usable judgement model (the judge service's own cheap check, which
+   *  honours `agents.defaults.judgementModel`), or null. */
+  judgementTarget: () => ModelRef | null;
+  /** The router's `need: "fast"` pick, led by `agents.defaults.modelPicks`. */
+  fastPick: () => ModelRef | null;
+  /** The model the calling turn runs on. */
+  sessionModel: () => ModelRef | null;
 };
 
 /**
- * The ranker's model, and with it the route (decision 14: from the
- * catalogue's model defaults, never a hard-coded id).
- *
- * The catalogue's instance-wide defaults with a `judgement` kind are not on
- * main yet (2026-09-24), so this is the plan's interim rule: the judge service
- * when a judgement provider is connected, otherwise the cheapest curated chat
- * model of the agent's own provider. Never the agent's own default model,
- * which is the expensive one ranking exists to spare. When the defaults land,
- * a judgement default means the judgement route and a chat default the chat
- * route, and this function is the only thing that changes.
+ * The ranker's model, and with it the route, in the operator's order
+ * (2026-09-25): an Advanced Routing rule for the `search-ranking` scope (a
+ * judgement model there runs the judgement route with it, any other model the
+ * chat route); otherwise the connected judgement model; otherwise the router's
+ * fast pick; otherwise the model the turn runs on. The one place the choice
+ * is made.
  */
 export function chooseRankerModel(facts: RankerModelFacts): RankerChoice | null {
+  const rule = facts.ruleModel();
+  if (rule) {
+    return { kind: facts.isJudgementModel(rule.provider, rule.model) ? "judgement" : "chat", ...rule };
+  }
   const judgement = facts.judgementTarget();
   if (judgement) {
     return { kind: "judgement", provider: judgement.provider, model: judgement.model };
   }
-  for (const raw of facts.agentProviders()) {
-    const provider = raw.trim();
-    const model = provider ? facts.cheapestChatModel(provider) : undefined;
-    if (model) {
-      return { kind: "chat", provider, model };
-    }
-  }
-  return null;
+  const fast = facts.fastPick() ?? facts.sessionModel();
+  return fast ? { kind: "chat", provider: fast.provider, model: fast.model } : null;
 }
 
 // ---------------------------------------------------------------------------
