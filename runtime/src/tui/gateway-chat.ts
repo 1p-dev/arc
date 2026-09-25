@@ -7,6 +7,7 @@ import {
   ensureExplicitGatewayAuth,
   resolveExplicitGatewayAuth,
 } from "../gateway/call.js";
+import { withCliGatewayCredential } from "../gateway/cli-credential-file.js";
 import { GatewayClient } from "../gateway/client.js";
 import { GATEWAY_CLIENT_CAPS } from "../gateway/protocol/client-info.js";
 import {
@@ -366,7 +367,14 @@ export async function resolveGatewayConnection(opts: GatewayConnectionOptions): 
           env,
           config,
         });
-    const token = explicitAuth.token ?? localToken.value ?? envToken;
+    // Last, the token file the gateway writes for a bare-metal host shell
+    // (#786). Only this local branch reaches here: a remote or --url target
+    // returned above and is never sent the local token.
+    const token =
+      explicitAuth.token ??
+      localToken.value ??
+      envToken ??
+      trimToUndefined(withCliGatewayCredential(env).EASY_GATEWAY_TOKEN);
     if (!token) {
       throwGatewayAuthResolutionError(localToken.unresolvedRefReason ?? "Missing gateway auth token.");
     }

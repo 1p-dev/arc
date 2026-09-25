@@ -194,6 +194,30 @@ describe("resolveGatewayConnection", () => {
     });
   });
 
+  it("falls back to the host CLI credential file for the local gateway (#786)", async () => {
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-tui-cli-credential-"));
+    try {
+      const file = path.join(stateDir, "credentials", "gateway-cli-token");
+      await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await fs.writeFile(file, "placeholder-token-from-file\n", { mode: 0o600 }); // pragma: allowlist secret
+      loadConfig.mockReturnValue({
+        gateway: { mode: "local", auth: { mode: "token", token: "${MISSING_GATEWAY_TOKEN}" } },
+      });
+
+      await withEnvAsync({ EASY_STATE_DIR: stateDir }, async () => {
+        const result = await resolveGatewayConnection({});
+        expect(result.token).toBe("placeholder-token-from-file");
+      });
+      // The environment still wins over the file.
+      await withEnvAsync({ EASY_STATE_DIR: stateDir, EASY_GATEWAY_TOKEN: "env-token" }, async () => {
+        const result = await resolveGatewayConnection({});
+        expect(result.token).toBe("env-token");
+      });
+    } finally {
+      await fs.rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
   it("fails with guidance when env-template config auth token is unresolved", async () => {
     loadConfig.mockReturnValue({
       gateway: {

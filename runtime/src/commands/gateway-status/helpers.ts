@@ -2,6 +2,7 @@ import { parseTimeoutMsWithFallback } from "../../cli/parse-timeout.js";
 import { resolveGatewayPort } from "../../config/config.js";
 import type { EasyConfig, ConfigFileSnapshot } from "../../config/types.js";
 import { hasConfiguredSecretInput } from "../../config/types.secrets.js";
+import { withCliGatewayCredential } from "../../gateway/cli-credential-file.js";
 import { readGatewayPasswordEnv, readGatewayTokenEnv } from "../../gateway/credentials.js";
 import type { GatewayProbeResult } from "../../gateway/probe.js";
 import { resolveConfiguredSecretInputString } from "../../gateway/resolve-configured-secret-input-string.js";
@@ -198,7 +199,10 @@ export async function resolveAuthForTarget(
     return {};
   }
 
-  const envToken = readGatewayTokenEnv();
+  // For the local gateway only, the token file the gateway writes for a
+  // bare-metal host shell (#786) stands in for an unset EASY_GATEWAY_TOKEN.
+  const tokenEnv = target.kind === "localLoopback" ? withCliGatewayCredential(process.env) : process.env;
+  const envToken = readGatewayTokenEnv(tokenEnv); // secret-scan-ok: reads the environment, not a literal
   const envPassword = readGatewayPasswordEnv();
   if (tokenOnly) {
     const token = await resolveToken(cfg.gateway?.auth?.token, "gateway.auth.token");

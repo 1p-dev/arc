@@ -13,6 +13,7 @@ import {
   type GatewayClientName,
 } from "../utils/message-channel.js";
 import { VERSION } from "../version.js";
+import { withCliGatewayCredential } from "./cli-credential-file.js";
 import { GatewayClient, type GatewayClientOptions } from "./client.js";
 import {
   GatewaySecretRefUnavailableError,
@@ -405,7 +406,14 @@ async function resolveGatewayCredentialsWithEnv(
       password: context.explicitAuth.password,
     };
   }
-  return resolveGatewayCredentialsFromConfigWithSecretInputs({ context, env });
+  // The local gateway only: a host shell's CLI on bare metal reads the token
+  // file the gateway writes (#786) when neither a flag nor the environment
+  // gives one. A remote or URL-override target is never sent the local token.
+  const targetsLocalGateway = !context.isRemoteMode && !context.urlOverride;
+  return resolveGatewayCredentialsFromConfigWithSecretInputs({
+    context,
+    env: targetsLocalGateway ? withCliGatewayCredential(env) : env,
+  });
 }
 
 type SupportedGatewaySecretInputPath =
