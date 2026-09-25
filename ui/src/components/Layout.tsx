@@ -62,6 +62,7 @@ import { useHaptic } from "@/hooks/use-haptic";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import CompactLayout from "./CompactLayout";
 import MobileSidebarDrawer from "./mobile/MobileSidebarDrawer";
+import { StatusBarFill } from "./mobile/StatusBarFill";
 import { HeaderMenuScrim } from "./HeaderMenuScrim";
 import { HeaderSelectedCaret } from "./HeaderSelectedCaret";
 import { ProjectSelector } from "./ProjectSelector";
@@ -2374,6 +2375,11 @@ function AppShellLayout() {
        * an operator sees on any page. */}
       <SafeModeBanner />
       {!isMobile && !offlineReadingMode && isAdminSurface ? <AdminSidebar /> : null}
+      {/* The strip under an installed phone app's status bar wears the
+       * header's colours while the header is right below it (#873). Admin has
+       * no branded header, and the full-screen preview slides it away, so
+       * both keep the card-coloured strip that `html` paints. */}
+      {isAdminSurface || mobilePreviewActive ? null : <StatusBarFill background={topbarBackground} color={topbarBg} />}
       {/*
        * Topbar background color is operator-configurable via
        * Settings → Branding → Topbar color. When unset, falls back to
