@@ -1,6 +1,6 @@
 import type * as Lark from "@larksuiteoapi/node-sdk";
 import { HttpsProxyAgent } from "https-proxy-agent";
-import { larkSdk } from "./sdk.js";
+import { loadLarkSdk } from "./sdk.js";
 import type { FeishuConfig, FeishuDomain, ResolvedFeishuAccount } from "./types.js";
 
 type FeishuClientSdk = Pick<
@@ -8,17 +8,12 @@ type FeishuClientSdk = Pick<
   "AppType" | "Client" | "defaultHttpInstance" | "Domain" | "EventDispatcher" | "LoggerLevel" | "WSClient"
 >;
 
-const defaultFeishuClientSdk: FeishuClientSdk = {
-  AppType: larkSdk.AppType,
-  Client: larkSdk.Client,
-  defaultHttpInstance: larkSdk.defaultHttpInstance,
-  Domain: larkSdk.Domain,
-  EventDispatcher: larkSdk.EventDispatcher,
-  LoggerLevel: larkSdk.LoggerLevel,
-  WSClient: larkSdk.WSClient,
-};
+let feishuClientSdkOverrides: Partial<FeishuClientSdk> | undefined;
 
-let feishuClientSdk: FeishuClientSdk = defaultFeishuClientSdk;
+/** One member of the Lark SDK, which loads on first use (#833); a test may substitute it. */
+function clientSdk<K extends keyof FeishuClientSdk>(key: K): FeishuClientSdk[K] {
+  return feishuClientSdkOverrides?.[key] ?? loadLarkSdk()[key];
+}
 let httpsProxyAgentCtor: typeof HttpsProxyAgent = HttpsProxyAgent;
 
 /** Default HTTP timeout for Feishu API requests (30 seconds). */
@@ -44,10 +39,10 @@ const clientCache = new Map<
 
 function resolveDomain(domain: FeishuDomain | undefined): Lark.Domain | string {
   if (domain === "lark") {
-    return feishuClientSdk.Domain.Lark;
+    return clientSdk("Domain").Lark;
   }
   if (domain === "feishu" || !domain) {
-    return feishuClientSdk.Domain.Feishu;
+    return clientSdk("Domain").Feishu;
   }
   return domain.replace(/\/+$/, ""); // Custom URL for private deployment
 }
@@ -58,7 +53,7 @@ function resolveDomain(domain: FeishuDomain | undefined): Lark.Domain | string {
  * (e.g. when the Feishu API is slow, causing per-chat queue deadlocks).
  */
 function createTimeoutHttpInstance(defaultTimeoutMs: number): Lark.HttpInstance {
-  const base: Lark.HttpInstance = feishuClientSdk.defaultHttpInstance as unknown as Lark.HttpInstance;
+  const base: Lark.HttpInstance = clientSdk("defaultHttpInstance") as unknown as Lark.HttpInstance;
 
   function injectTimeout<D>(opts?: Lark.HttpRequestOptions<D>): Lark.HttpRequestOptions<D> {
     return { timeout: defaultTimeoutMs, ...opts } as Lark.HttpRequestOptions<D>;
@@ -141,10 +136,11 @@ export function createFeishuClient(creds: FeishuClientCredentials): Lark.Client 
   }
 
   // Create new client with timeout-aware HTTP instance
-  const client = new feishuClientSdk.Client({
+  const Client = clientSdk("Client");
+  const client = new Client({
     appId,
     appSecret,
-    appType: feishuClientSdk.AppType.SelfBuild,
+    appType: clientSdk("AppType").SelfBuild,
     domain: resolveDomain(domain),
     httpInstance: createTimeoutHttpInstance(defaultHttpTimeoutMs),
   });
@@ -170,11 +166,12 @@ export function createFeishuWSClient(account: ResolvedFeishuAccount): Lark.WSCli
   }
 
   const agent = getWsProxyAgent();
-  return new feishuClientSdk.WSClient({
+  const WSClient = clientSdk("WSClient");
+  return new WSClient({
     appId,
     appSecret,
     domain: resolveDomain(domain),
-    loggerLevel: feishuClientSdk.LoggerLevel.info,
+    loggerLevel: clientSdk("LoggerLevel").info,
     ...(agent ? { agent } : {}),
   });
 }
@@ -183,7 +180,8 @@ export function createFeishuWSClient(account: ResolvedFeishuAccount): Lark.WSCli
  * Create an event dispatcher for an account.
  */
 export function createEventDispatcher(account: ResolvedFeishuAccount): Lark.EventDispatcher {
-  return new feishuClientSdk.EventDispatcher({
+  const EventDispatcher = clientSdk("EventDispatcher");
+  return new EventDispatcher({
     encryptKey: account.encryptKey,
     verificationToken: account.verificationToken,
   });
@@ -211,6 +209,6 @@ export function setFeishuClientRuntimeForTest(overrides?: {
   sdk?: Partial<FeishuClientSdk>;
   HttpsProxyAgent?: typeof HttpsProxyAgent;
 }): void {
-  feishuClientSdk = overrides?.sdk ? { ...defaultFeishuClientSdk, ...overrides.sdk } : defaultFeishuClientSdk;
+  feishuClientSdkOverrides = overrides?.sdk;
   httpsProxyAgentCtor = overrides?.HttpsProxyAgent ?? HttpsProxyAgent;
 }

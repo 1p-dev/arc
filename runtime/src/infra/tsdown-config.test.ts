@@ -45,7 +45,7 @@ describe("tsdown config", () => {
         "extensions/openai/index",
         "extensions/matrix/index",
         "extensions/msteams/index",
-        "extensions/feishu/sdk-runtime",
+        "extensions/feishu/index",
         "extensions/whatsapp/index",
         "bundled/boot-md/handler",
       ]),
@@ -63,12 +63,13 @@ describe("tsdown config", () => {
     ).toBe(false);
   });
 
-  it("keeps the Feishu SDK external at its stable extension-local runtime entry", () => {
+  it("keeps the Feishu and LanceDB SDKs and the email transports external", () => {
+    // The Feishu SDK resolves at runtime from dist/extensions/feishu/node_modules,
+    // loaded on first use by extensions/feishu/src/sdk.ts (#833).
     const configs = asConfigArray(tsdownConfig);
     const distGraph = configs.find(
       (config) =>
-        !Array.isArray(config.entry) &&
-        config.entry?.["extensions/feishu/sdk-runtime"] === "extensions/feishu/sdk-runtime.ts",
+        !Array.isArray(config.entry) && config.entry?.["extensions/feishu/index"] === "extensions/feishu/index.ts",
     );
 
     expect(distGraph).toBeDefined();
