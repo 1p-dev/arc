@@ -13,7 +13,12 @@ import type { EasyConfig } from "../config/config.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { runContextSearchFanOut, type ContextSearchCallerPolicy } from "./context-search-fanout.js";
 import { formatError, formatResults } from "./context-search-format.js";
-import { foldSourceProjectRef, foldSourceSlug, RAW_FOLD_CEILINGS } from "./context-search-providers.js";
+import {
+  foldSourceProjectRef,
+  foldSourceSlug,
+  fullTextWorkspaceHeaders,
+  RAW_FOLD_CEILINGS,
+} from "./context-search-providers.js";
 import {
   aggregateQueryBuckets,
   allocateGroupedSessionResults,
@@ -446,7 +451,7 @@ export async function handleSearchWithHits(
     trimmedSources,
     unusableSourceIds,
     searchedSourceCount,
-    foldRootPathBySlug,
+    foldRoots,
     resourceSnapshot,
     startTime,
   } = fan;
@@ -519,6 +524,9 @@ export async function handleSearchWithHits(
   }
 
   const elapsed = Math.round(performance.now() - startTime);
+  // Full-text workspace file rows show their matched text without the search
+  // indexer's header block, whose workspace lines come from here (#827).
+  const workspaceHeaders = await fullTextWorkspaceHeaders(results);
 
   const text = formatResults({
     buckets,
@@ -531,7 +539,8 @@ export async function handleSearchWithHits(
     backpressureSkips,
     trimmedSources,
     searchedSourceCount,
-    foldRootPathBySlug,
+    foldRoots,
+    workspaceHeaders,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
     detail: params.detail === true,
   });

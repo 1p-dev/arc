@@ -7,10 +7,18 @@
  * like. Split out of `context-search.ts` on 2026-08-30. Bodies verbatim.
  */
 
+import { fromFoldPath } from "../canon/paths.js";
 import { type MemoryProvenance } from "../context-sources/service.js";
 import { toChatReference } from "../sessions/chat-reference.js";
+import { cleanCandidateText, stripIndexHeader, textFromFirstMatch } from "./context-search-candidates.js";
 import { MAX_SEARCH_SOURCES } from "./context-search-scope.js";
-import { FOLD_SECTIONS_SHOWN, MAX_SESSION_RESULTS_PER_CHAT, UnifiedResult, truncate } from "./context-search-shared.js";
+import {
+  FOLD_SECTIONS_SHOWN,
+  type FoldRootLocation,
+  MAX_SESSION_RESULTS_PER_CHAT,
+  UnifiedResult,
+  truncate,
+} from "./context-search-shared.js";
 
 // ---------------------------------------------------------------------------
 // Output formatting
@@ -126,6 +134,99 @@ export function appendSessionResultGroups(
   }
 }
 
+/**
+ * Where each Fold source's files are on THIS host. A Memory Space's indexed
+ * root is the runtime's own path. A GitHub or GitLab project's root is Fold's
+ * clone inside its container, never a path here: it is named by its
+ * repository. Any other root is Fold's view of a directory, mapped back through
+ * the canon's `fromFoldPath`, never by statting (AGENTS.md: a path from another
+ * service is not ours to stat); one that maps to nothing here exists only in
+ * Fold. Raw mode's Roots block and ranked mode's identifiers both read this.
+ */
+export function foldRootLocations(
+  sources: ReadonlyArray<{ slug: string; config: unknown }>,
+  memoryProvenanceByFoldSlug: ReadonlyMap<string, Pick<MemoryProvenance, "indexedRoot">>,
+): Map<string, FoldRootLocation> {
+  const roots = new Map<string, FoldRootLocation>();
+  for (const { slug, config: raw } of sources) {
+    const config = (raw ?? {}) as {
+      provider?: string;
+      rootPath?: string;
+      remoteOwner?: string;
+      remoteRepo?: string;
+      remoteBranch?: string;
+    };
+    const indexedRoot = memoryProvenanceByFoldSlug.get(slug)?.indexedRoot;
+    if (indexedRoot) {
+      roots.set(slug, { kind: "local", path: indexedRoot });
+    } else if (config.provider === "github" || config.provider === "gitlab") {
+      roots.set(
+        slug,
+        config.remoteOwner && config.remoteRepo
+          ? {
+              kind: "repo",
+              repo: `${config.remoteOwner}/${config.remoteRepo}${config.remoteBranch ? `@${config.remoteBranch}` : ""}`,
+            }
+          : { kind: "fold-only" },
+      );
+    } else {
+      const local = config.rootPath?.trim() ? fromFoldPath(config.rootPath.trim()) : undefined;
+      roots.set(slug, local ? { kind: "local", path: local } : { kind: "fold-only" });
+    }
+  }
+  return roots;
+}
+
+/** A Roots line's text for one source: the host path, or how to open its files. */
+function formatFoldRoot(slug: string, location: FoldRootLocation | undefined): string {
+  const read = `files open with context_search({ action: "read", source: "fold:${slug}", path, lines })`;
+  if (location?.kind === "local") {
+    return location.path;
+  }
+  return location?.kind === "repo" ? `${location.repo}: ${read}` : read;
+}
+
+/** Today's snippet lengths for the full-text rows that show matched text. */
+const FULL_TEXT_ROW_LIMITS: Record<string, number> = { job: 180, task: 160, workspace_file: 160 };
+
+/**
+ * A full-text job, task or workspace file row shows the matched text the index
+ * returned, read the way ranked mode reads it (#827): the search indexer's
+ * header block stripped from a workspace file (`stripIndexHeader`, with the
+ * workspace's own lines when known), highlights and markup removed, from just
+ * before the first match. A job or task keeps its title in front
+ * (`<title>: <matched text>`) and a task its agent after; a workspace file's
+ * title is its file name, already in the path, so it shows the matched text
+ * alone. With no matched text (or, for a file, none left once the header is
+ * gone) the row keeps the snippet it had.
+ */
+export function fullTextRowSnippet(
+  result: UnifiedResult,
+  workspaceHeaders?: ReadonlyMap<string, readonly string[]>,
+): string {
+  const limit = result.type ? FULL_TEXT_ROW_LIMITS[result.type] : undefined;
+  const rank = result.rank;
+  if (!limit || !rank?.matchedText || !result.provider.split("+").includes("fts5")) {
+    return result.snippet;
+  }
+  if (result.type === "workspace_file") {
+    const rest = stripIndexHeader(
+      rank.matchedText,
+      rank.workspacePath ?? "",
+      rank.workspaceId ? workspaceHeaders?.get(rank.workspaceId) : undefined,
+    );
+    const matched = /<mark>/.test(rest) ? textFromFirstMatch(rest) : "";
+    return matched ? truncate(matched, limit) : result.snippet;
+  }
+  const matched = textFromFirstMatch(rank.matchedText);
+  if (!matched) {
+    return result.snippet;
+  }
+  const title = cleanCandidateText(rank.title);
+  const row = truncate(title ? `${title}: ${matched}` : matched, limit);
+  return result.type === "task" && rank.assignee ? `${row} (agent: ${rank.assignee})` : row;
+}
+
 export function formatResults(opts: {
   buckets: Array<{
     query?: string;
@@ -152,8 +253,12 @@ export function formatResults(opts: {
    *  ceiling, so this is not always MAX_SEARCH_SOURCES and the count has to be
    *  the measured one for "searched N/M" to stay true. */
   searchedSourceCount?: number;
-  /** Registered Fold roots, keyed by the slug rendered in result tags. */
-  foldRootPathBySlug: ReadonlyMap<string, string>;
+  /** Where each Fold source's files are, keyed by the slug rendered in result
+   *  tags (`foldRootLocations`). */
+  foldRoots: ReadonlyMap<string, FoldRootLocation>;
+  /** Workspace id -> the lines the search indexer writes above its files'
+   *  text, for full-text workspace file rows. */
+  workspaceHeaders?: ReadonlyMap<string, readonly string[]>;
   detail: boolean;
   /** Provenance captured with the same resource facts used by source policy. */
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>;
@@ -297,14 +402,15 @@ export function formatResults(opts: {
     for (const r of results) {
       const score = multi ? formatQueryMatches(r.queryMatches).trim() : r.score != null ? r.score.toFixed(2) : "";
       lines.push(`- ${score ? `${score} | ` : ""}${r.path}`);
-      if (r.snippet.includes("\n")) {
+      const snippet = fullTextRowSnippet(r, opts.workspaceHeaders);
+      if (snippet.includes("\n")) {
         // Multi-line snippet (verbose template sections, catalogue listings):
         // render as an indented block so the markdown structure survives.
-        for (const snippetLine of r.snippet.split("\n")) {
+        for (const snippetLine of snippet.split("\n")) {
           lines.push(snippetLine ? `  ${snippetLine}` : "");
         }
       } else {
-        lines.push(`  ${r.snippet}`);
+        lines.push(`  ${snippet}`);
       }
       // Same-file sections Fold grouped under this hit: list the extra spans so
       // the agent can read each directly instead of re-searching the file.
@@ -359,7 +465,10 @@ export function formatResults(opts: {
     lines.push("");
   }
 
-  const roots = new Map<string, string | null>();
+  // Each root as the agent can use it: a host path, or the read action for
+  // files only Fold holds (a repository's clone, any root with no copy here),
+  // never Fold's container path (#827).
+  const roots = new Map<string, string>();
   for (const result of opts.results) {
     if (!result.filePath) {
       continue;
@@ -369,16 +478,14 @@ export function formatResults(opts: {
       continue;
     }
     const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug);
-    const rootPath =
-      opts.memoryProvenanceByFoldSlug.get(foldSlug)?.indexedRoot ?? opts.foldRootPathBySlug.get(foldSlug) ?? null;
-    if (!roots.has(label) || (roots.get(label) === null && rootPath !== null)) {
-      roots.set(label, rootPath);
+    if (!roots.has(label)) {
+      roots.set(label, formatFoldRoot(foldSlug, opts.foldRoots.get(foldSlug)));
     }
   }
   if (roots.size > 0) {
     lines.push("Roots (Fold file paths above are relative):");
-    for (const [label, rootPath] of roots) {
-      lines.push(`  [${label}] ${rootPath ?? "(unavailable; do not guess)"}`);
+    for (const [label, root] of roots) {
+      lines.push(`  [${label}] ${root}`);
     }
     lines.push("");
   }

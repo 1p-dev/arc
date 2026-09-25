@@ -161,6 +161,14 @@ export type ContextSearchParams = {
   lines?: string;
 };
 
+/**
+ * Where a Fold source's files are, as raw mode's Roots block and ranked mode's
+ * identifiers need it: a path on this host, a GitHub or GitLab repository
+ * (`owner/repo@branch`) whose files exist only inside Fold, or any other root
+ * only Fold holds. Either of the last two opens with the read action.
+ */
+export type FoldRootLocation = { kind: "local"; path: string } | { kind: "repo"; repo: string } | { kind: "fold-only" };
+
 export type UnifiedResult = {
   provider: string;
   type?: string;
@@ -218,6 +226,8 @@ export type RankFacts = {
   title?: string;
   /** Jobs and tasks. */
   status?: string;
+  /** Tasks: the agent the task is assigned to (`agent_id`). */
+  assignee?: string;
   createdAt?: string;
   updatedAt?: string;
   /** Fold: the titles of the same-file sections grouped under this hit. */

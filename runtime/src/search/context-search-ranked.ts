@@ -25,7 +25,6 @@ import {
 } from "./context-search-candidates.js";
 import { runContextSearchFanOut, type FanOutProfile, type FanOutRan } from "./context-search-fanout.js";
 import { foldProjectSlugFromProvider } from "./context-search-format.js";
-import { foldSourceSlug } from "./context-search-providers.js";
 import {
   assignCandidateKeys,
   buildRankedSearchLog,
@@ -240,41 +239,19 @@ export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "tr
 }
 
 /**
- * Where each Fold source's files are on THIS host, and which sources have no
- * copy here. A Memory Space's indexed root is the runtime's own path. A GitHub
- * or GitLab project's root is Fold's clone inside its container, never a path
- * here: its rows name the repository and open with the read action. Any other
- * root is Fold's view of a directory, mapped back through the canon's
- * `fromFoldPath`, never by statting (AGENTS.md: a path from another service is
- * not ours to stat).
+ * Where each Fold source's files are on THIS host (a Memory Space's indexed
+ * root, or a Fold root `fromFoldPath` maps back), and which are GitHub or
+ * GitLab repositories whose rows name the repository and open with the read
+ * action: the fan-out's `foldRoots`, shared with raw mode's Roots block.
  */
 function foldRootsOf(fan: FanOutRan): { roots: Map<string, string>; repos: Map<string, string> } {
   const roots = new Map<string, string>();
   const repos = new Map<string, string>();
-  for (const source of fan.foldSources) {
-    const slug = foldSourceSlug(source);
-    const config = source.config as {
-      provider?: string;
-      rootPath?: string;
-      remoteOwner?: string;
-      remoteRepo?: string;
-      remoteBranch?: string;
-    };
-    const provenance = fan.resourceSnapshot.memoryProvenanceByFoldSlug.get(slug);
-    if (provenance?.indexedRoot) {
-      roots.set(slug, provenance.indexedRoot);
-    } else if (config.provider === "github" || config.provider === "gitlab") {
-      if (config.remoteOwner && config.remoteRepo) {
-        repos.set(
-          slug,
-          `${config.remoteOwner}/${config.remoteRepo}${config.remoteBranch ? `@${config.remoteBranch}` : ""}`,
-        );
-      }
-    } else if (config.rootPath?.trim()) {
-      const local = fromFoldPath(config.rootPath.trim());
-      if (local) {
-        roots.set(slug, local);
-      }
+  for (const [slug, location] of fan.foldRoots) {
+    if (location.kind === "local") {
+      roots.set(slug, location.path);
+    } else if (location.kind === "repo") {
+      repos.set(slug, location.repo);
     }
   }
   return { roots, repos };

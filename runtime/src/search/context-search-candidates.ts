@@ -600,6 +600,17 @@ function buildJobOrTask(result: UnifiedResult, kind: "job" | "task"): Built {
   };
 }
 
+/**
+ * The lines the search indexer writes after a workspace file's path, above
+ * its text: the workspace's name, slug and description (search-indexer
+ * `sources/plugin-db.ts`), for `stripIndexHeader`.
+ */
+export function indexedWorkspaceHeader(workspace: { name?: string; slug?: string; description?: string }): string[] {
+  return [workspace.name, workspace.slug, workspace.description].filter(
+    (line): line is string => typeof line === "string" && line.trim() !== "",
+  );
+}
+
 /** The ellipsis SQLite's snippet() puts where it cut the text
  *  (search-indexer `server.ts`). */
 const SNIPPET_ELLIPSIS = "...";

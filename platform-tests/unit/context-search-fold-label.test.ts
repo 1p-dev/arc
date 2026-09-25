@@ -17,7 +17,7 @@ function format(results: UnifiedResult[]): string {
     skipped: [],
     elapsed: 12,
     agentId: "main",
-    foldRootPathBySlug: new Map(),
+    foldRoots: new Map(),
     memoryProvenanceByFoldSlug: new Map(),
     detail: false,
   });
