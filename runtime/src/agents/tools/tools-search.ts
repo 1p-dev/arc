@@ -17,8 +17,9 @@ import type { PromptConfig } from "../../agents/prompt-config/config.js";
 import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
 import { policyDeniedRemedy } from "../../agents/tools/policy/not-found.js";
 import { getLoadedTools } from "../../agents/tools/policy/session-loaded-tools.js";
-import { listTools, resolveTool, searchTools } from "./registry/catalog.js";
+import { getTool, listTools, searchTools } from "./registry/catalog.js";
 import type { ToolEntry } from "./registry/catalog.js";
+import { resolveOcToolAlias } from "./registry/tool-name-alias.js";
 import { searchToolsets } from "./registry/toolsets.js";
 
 function ok(data: Record<string, unknown>) {
@@ -166,12 +167,13 @@ export function createToolsSearchTool(
         if (requestedName) {
           // A name without the `oc_` prefix of a tool registered with it is
           // that tool, answered under its canonical name with a note (#869).
-          const resolved = resolveTool(requestedName);
-          const entry = resolved?.entry;
+          const canonicalName = resolveOcToolAlias(requestedName, (name) => getTool(name) !== undefined);
+          const entry = canonicalName ? getTool(canonicalName) : undefined;
           const exactName = entry?.name ?? requestedName;
-          const aliasNote = resolved?.alias
-            ? ` \`${requestedName}\` is registered as \`${exactName}\`: use that name to load and call it.`
-            : "";
+          const aliasNote =
+            entry && canonicalName !== requestedName
+              ? ` \`${requestedName}\` is registered as \`${exactName}\`: use that name to load and call it.`
+              : "";
           if (!entry) {
             // Surface close matches the agent can actually load.
             const fallback = searchTools(exactName, 20)
