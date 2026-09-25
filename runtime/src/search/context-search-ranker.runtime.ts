@@ -9,16 +9,18 @@
  * context-search.ts (runtime/AGENTS.md, lazy loading).
  */
 
-import { modelKey } from "../agents/model-key.js";
-import { needChainEntries } from "../agents/model-picks.js";
-import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
+import {
+  type JobModel,
+  type JobModelEntry,
+  resolveDefaultModelForAgent,
+  resolveModelForJob,
+} from "../agents/model-selection.js";
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
-import { resolveRoute } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { completeSimpleText } from "../agents/simple-completion.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
-import { isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
+import { isChainEntryThinkingLevel } from "../canon/chain-entry.js";
 import { curatedEffortSpec, curatedJudgementModelIdsForProvider, pickEffort } from "../catalog/curated-models.js";
 import { loadConfig, type EasyConfig } from "../config/config.js";
 import type { RoutingPredicate } from "../config/types.model-routing.js";
@@ -284,10 +286,15 @@ export function ruleTargetsScope(when: readonly RoutingPredicate[] | undefined, 
   );
 }
 
-/** `provider/model` as a reference, or null when it has no provider. */
-function splitRef(ref: string): { provider: string; model: string } | null {
-  const slash = ref.indexOf("/");
-  return slash > 0 && slash < ref.length - 1 ? { provider: ref.slice(0, slash), model: ref.slice(slash + 1) } : null;
+/** A job's model and the rest of its chain, as the ranker's entries. */
+function chainOf(job: JobModel): RankerEntry & { next?: readonly RankerEntry[] } {
+  const entry = ({ ref, thinking }: JobModelEntry): RankerEntry => ({
+    provider: ref.provider,
+    model: ref.model,
+    ...(thinking ? { level: thinking } : {}),
+  });
+  const next = (job.fallbacks ?? []).map(entry);
+  return { ...entry(job), ...(next.length > 0 ? { next } : {}) };
 }
 
 export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedSearchDeps {
@@ -307,60 +314,47 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
   return {
     chooseRanker: () =>
       chooseRankerModel({
+        // The router's answer for the job (`resolveModelForJob`), taken only
+        // when the rule that chose it names the search-ranking scope.
         ruleModel: () => {
           try {
-            // The job's own context, as `resolveModelForJob` asks it; read
-            // whole here, because only the route says which rule matched.
-            const route = resolveRoute({
+            const job = resolveModelForJob({
               cfg: cfg(),
-              context: { agentId: ctx.agentId, scope: SEARCH_RANKING_ROUTING_SCOPE, need: "fast" },
+              agentId: ctx.agentId,
+              scope: SEARCH_RANKING_ROUTING_SCOPE,
+              need: "fast",
             });
-            if (route.source !== "rule" || !route.primary || !route.matchedRuleId) {
+            const ruleId = job?.ruleId;
+            if (!job || !ruleId) {
               return null;
             }
-            const ruleId = route.matchedRuleId;
             const rule = readRoutingTable().rules?.find((candidate) => candidate.id === ruleId);
-            if (!rule || !ruleTargetsScope(rule.when, SEARCH_RANKING_ROUTING_SCOPE)) {
-              return null;
-            }
-            // The rule's compiled chain, each entry with the level it carries.
-            const withLevel = (ref: { provider: string; model: string }): RankerEntry => {
-              const level = route.thinking?.[modelKey(ref.provider, ref.model)];
-              return { provider: ref.provider, model: ref.model, ...(level ? { level } : {}) };
-            };
-            const next = route.fallbacks.flatMap((raw) => {
-              const ref = splitRef(raw);
-              return ref ? [withLevel(ref)] : [];
-            });
-            return { ...withLevel(route.primary), ruleId, ...(next.length > 0 ? { next } : {}) };
+            return rule && ruleTargetsScope(rule.when, SEARCH_RANKING_ROUTING_SCOPE)
+              ? { ...chainOf(job), ruleId }
+              : null;
           } catch {
             return null;
           }
         },
         isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
         judgementTarget: () => resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
-        // The need tier's fast chain for the turn's own provider (operator
-        // ruling): `needChainEntries` asked about that one provider, where the
-        // operator's modelPicks entry counts only when it names that provider.
-        // Each entry keeps its level; the ones after the first are what the
-        // chat ranker falls through to.
+        // The need tier's fast pick on the turn's own provider (operator
+        // ruling), with the rest of that provider's fast chain for the chat
+        // ranker to fall through to.
         fastPick: () => {
           const provider = turnModel()?.provider;
           if (!provider) {
             return null;
           }
           try {
-            const chain = needChainEntries({ cfg: cfg(), need: "fast", orderedProviders: [provider] }).flatMap(
-              (raw): RankerEntry[] => {
-                const { ref, thinking } = splitTrailingThinkingLevel(raw);
-                const parsed = splitRef(ref);
-                return parsed && parsed.provider === provider
-                  ? [{ ...parsed, ...(thinking ? { level: thinking } : {}) }]
-                  : [];
-              },
-            );
-            const [first, ...next] = chain;
-            return first ? { ...first, ...(next.length > 0 ? { next } : {}) } : null;
+            const job = resolveModelForJob({
+              cfg: cfg(),
+              agentId: ctx.agentId,
+              scope: SEARCH_RANKING_ROUTING_SCOPE,
+              need: "fast",
+              provider,
+            });
+            return job ? chainOf(job) : null;
           } catch {
             // No pick: the turn's own model below.
             return null;
