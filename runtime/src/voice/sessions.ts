@@ -10,6 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { beginVoiceRoutingSession, endVoiceRoutingSession } from "../agents/routing/voice-session.js";
+import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
@@ -784,12 +785,20 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
  * The turn this replaces was also what gave a fresh chat its session entry and
  * transcript, and every line of the call is written into them
  * (`realtime-transcript.ts` refuses a line for a chat with no entry). So the
- * chat is made the way `chat.appendMessage` makes one. A start entry that
- * cannot be written does not stop the call: the call's lines and its ended
- * entry still land.
+ * chat is made the way `chat.appendMessage` makes one, catalogue row included:
+ * the turn's `session_start` wrote the chat's session id into that row, and a
+ * row the call's first line creates has none, which `trash.move` refuses
+ * (#835). A start entry that cannot be written does not stop the call: the
+ * call's lines and its ended entry still land.
  */
 async function openRemoteLiveVoiceCall(session: VoiceSessionRecord, startedEntry: VoiceCallSystemEntry): Promise<void> {
-  await ensureAppendableSession(session.sessionKey);
+  const chat = await ensureAppendableSession(session.sessionKey);
+  sessionIndexOnStart({
+    sessionKey: session.sessionKey,
+    sessionId: chat.sessionId,
+    agentId: chat.agentId,
+    easySessionVersion: chat.easySessionVersion,
+  });
   activateEntrySkills(session, startedEntry.data);
   const appended = await appendSystemEntryInSessionLane({ sessionKey: session.sessionKey, ...startedEntry });
   if (!appended.ok) {
