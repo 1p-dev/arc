@@ -1,11 +1,18 @@
 /** @vitest-environment jsdom */
 
-import type { ReactNode } from "react";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { useEffect, type ReactNode } from "react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AssistantRuntimeProvider,
+  ThreadPrimitive,
+  useExternalStoreRuntime,
+  type ThreadMessageLike as AuiThreadMessageLike,
+} from "@assistant-ui/react";
 import { GatewayContext } from "@/gateway/store";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { useChatSync } from "@/hooks/useChatSync";
+import { convertToThreadMessages } from "@/lib/message-converter";
 import { chatDebug } from "@/lib/chat-debug";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
@@ -486,6 +493,163 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(JSON.stringify(result.current.messages).match(/visible before acceptance/g)).toHaveLength(1);
+  });
+
+  /**
+   * #837: a new chat's first turn writes its Easy Rider line just before the
+   * operator's own row, stamped with the same client id, and the two can reach
+   * the browser in separate pushes. The Rider line is not the operator's
+   * message: it must neither replace the preview nor acknowledge the send.
+   * Taking it for the echo left one commit with no user row at all, so the
+   * bubble vanished, the "Thinking" row jumped into its place, and the bubble
+   * then mounted again (measured on mai and the dev UI at 60 fps, 2026-09-25).
+   */
+  function riderLinePush(sessionKey: string, clientMessageId: string, seq: number) {
+    return {
+      sessionKey,
+      messageId: `rider-${seq}`,
+      messageSeq: seq,
+      message: {
+        role: "user",
+        content: "[system] [Easy Rider on host: connected]",
+        timestamp: Date.now(),
+        openclawSystem: {
+          type: "rider-mode-changed",
+          severity: "info",
+          rollupKey: "rider-mode:node-1",
+          data: { line: "Easy Rider on host: connected" },
+        },
+        __openclaw: { id: `rider-${seq}`, seq, clientMessageId },
+      },
+    };
+  }
+
+  function operatorRowPush(sessionKey: string, clientMessageId: string, seq: number, text: string) {
+    return {
+      sessionKey,
+      messageId: `operator-${seq}`,
+      messageSeq: seq,
+      message: {
+        role: "user",
+        content: text,
+        timestamp: Date.now(),
+        __openclaw: { id: `operator-${seq}`, seq, clientMessageId },
+      },
+    };
+  }
+
+  function storedPendingIds(sessionKey: string): string[] {
+    const stored = JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    ) as { pending?: Array<{ id?: string }> };
+    return (stored.pending ?? []).map((pending) => pending.id ?? "");
+  }
+
+  it("keeps the first message's preview, and its delivery open, until its own row lands, not the turn's Rider line (#837)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:first-send-rider-line";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("first words of a new chat");
+    });
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const clientId = (sendCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey ?? "";
+    expect(clientId).toBeTruthy();
+    expect(storedPendingIds(sessionKey)).toEqual([clientId]);
+    const operatorRows = () =>
+      result.current.messages.filter((message) => message.role === "user" && !message.system);
+
+    act(() => {
+      gateway.emit("session.message", riderLinePush(sessionKey, clientId, 1));
+    });
+    await waitFor(() =>
+      expect(result.current.messages.some((message) => message.system?.type === "rider-mode-changed")).toBe(true),
+    );
+    // The preview is still the operator's row, and the send is not yet durable.
+    expect(operatorRows()).toHaveLength(1);
+    expect(operatorRows()[0]).toMatchObject({ clientId, content: "first words of a new chat" });
+    expect(storedPendingIds(sessionKey)).toEqual([clientId]);
+
+    act(() => {
+      gateway.emit("session.message", operatorRowPush(sessionKey, clientId, 2, "first words of a new chat"));
+    });
+    // The operator's own row is the echo: it replaces the preview and retires
+    // the delivery, so a send whose row never lands is still seen as unsent.
+    await waitFor(() => expect(storedPendingIds(sessionKey)).toEqual([]));
+    expect(operatorRows()).toHaveLength(1);
+    expect(operatorRows()[0].transcriptSeqs).toEqual([2]);
+    expect(JSON.stringify(result.current.messages).match(/first words of a new chat/g)).toHaveLength(1);
+  });
+
+  it("mounts the first message's bubble once when the Rider line and the operator's row arrive in separate pushes (#837)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:first-send-bubble-mounts";
+    let bubbleMounts = 0;
+    const identity = (message: AuiThreadMessageLike): AuiThreadMessageLike => message;
+    let sync: ReturnType<typeof useChatSync> | undefined;
+
+    function UserBubble() {
+      useEffect(() => {
+        bubbleMounts += 1;
+      }, []);
+      return <div data-testid="user-bubble" />;
+    }
+    function Chat() {
+      sync = useChatSync(sessionKey, { agentId: "test" });
+      const runtime = useExternalStoreRuntime({
+        messages: convertToThreadMessages(sync.messages) as unknown as AuiThreadMessageLike[],
+        isRunning: true,
+        convertMessage: identity,
+        onNew: async () => {},
+      });
+      return (
+        <AssistantRuntimeProvider runtime={runtime}>
+          <ThreadPrimitive.Messages
+            components={{
+              UserMessage: UserBubble,
+              AssistantMessage: () => <div data-testid="thinking-row" />,
+              SystemMessage: () => null,
+            }}
+          />
+        </AssistantRuntimeProvider>
+      );
+    }
+    const settle = () => act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    render(<Chat />, { wrapper: createWrapper(gateway) });
+    await waitFor(() => expect(sync?.isLoadingHistory).toBe(false));
+    await act(async () => {
+      await sync?.sendMessage("first words of a new chat");
+    });
+    await settle();
+    const clientId = (gateway.request.mock.calls.find(([method]) => method === "agent")?.[1] as
+      | { idempotencyKey?: string }
+      | undefined)?.idempotencyKey ?? "";
+    const bubble = screen.getByTestId("user-bubble");
+    expect(bubbleMounts).toBe(1);
+
+    act(() => {
+      gateway.emit("session.message", riderLinePush(sessionKey, clientId, 1));
+    });
+    await settle();
+    expect(screen.getByTestId("user-bubble")).toBe(bubble);
+
+    act(() => {
+      gateway.emit("session.message", operatorRowPush(sessionKey, clientId, 2, "first words of a new chat"));
+    });
+    await settle();
+    await waitFor(() => expect(storedPendingIds(sessionKey)).toEqual([]));
+    await settle();
+    expect(screen.getAllByTestId("user-bubble")).toHaveLength(1);
+    expect(screen.getByTestId("user-bubble")).toBe(bubble);
+    expect(bubbleMounts).toBe(1);
   });
 
   it("recovers from a pending open when a pushed row proves the transcript is readable (#481)", async () => {
