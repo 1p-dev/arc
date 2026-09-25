@@ -25,6 +25,7 @@ import {
   describePermissionRequestOutcome,
   normalizePermissionRequestChange,
   permissionRequestKindFitsTarget,
+  permissionRequestKindIsInstanceWide,
   type PermissionRequestChange,
   type PermissionRequestParties,
   type PermissionRequestStatus,
@@ -212,6 +213,10 @@ export async function raisePermissionRequest(
     };
   }
   const targetId = input.targetId?.trim() || requester.id;
+  // A request about the instance (a model default) is nobody's: the asking agent stands in as its target.
+  if (permissionRequestKindIsInstanceWide(change.kind) && targetId !== requester.id) {
+    return { ok: false, reason: "a model default is the instance's, not an agent's, so the request names no agent" };
+  }
   if (targetId === PROTECTED_AGENT_ID) {
     return { ok: false, reason: "Engram's tools and permissions are fixed" };
   }

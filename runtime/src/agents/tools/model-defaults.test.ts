@@ -1,0 +1,233 @@
+/**
+ * The instance model defaults `models set` and an approved `model-default`
+ * request change: each is resolved against what the admin pages list (a
+ * replaced id becomes its successor, an unusable provider is refused with the
+ * reason) and written exactly as its page writes it, config.get then
+ * config.patch with the base hash. The loopback gateway is faked; the rows and
+ * their effort levels are the fixture catalogue's.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { curatedEffortSpec, pickEffort } from "../../catalog/curated-models.js";
+
+const state = vi.hoisted(() => ({
+  purposes: {} as Record<string, unknown>,
+  models: [] as Record<string, unknown>[],
+  config: {} as Record<string, unknown>,
+}));
+
+const loopbackRequest = vi.fn(async (method: string, _params: Record<string, unknown>): Promise<unknown> => {
+  if (method === "models.purposes") {
+    return { revision: 1, purposes: state.purposes };
+  }
+  if (method === "models.list") {
+    return { models: state.models };
+  }
+  if (method === "config.get") {
+    return { hash: "base-hash", config: state.config };
+  }
+  return {};
+});
+
+vi.mock("../../gateway/loopback/client.js", () => ({
+  withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
+    fn({ request: (method: string, params: Record<string, unknown>) => loopbackRequest(method, params) }),
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+}));
+
+useFixtureCatalogue();
+
+const { applyModelDefaultChange, applyResolvedModelDefault, modelDefaultPatch, resolveModelDefault } =
+  await import("./model-defaults.js");
+
+const VOICE = "easy-fixture-am";
+const MINI = fixtureModel("l7-mini");
+const IMAGE = fixtureModel("media-image");
+
+function speechAnswer(usable = true) {
+  return {
+    providers: [
+      {
+        provider: VOICE,
+        rows: [
+          { id: "am-speech-fast", name: "Fixture AM Speech Fast" },
+          { id: "am-speech-alt", name: "Fixture AM Speech Alt" },
+        ],
+        default: "am-speech-fast",
+        usable,
+        ...(usable ? {} : { reason: "no-key" }),
+      },
+    ],
+  };
+}
+
+function patchesWritten(): unknown[] {
+  return loopbackRequest.mock.calls
+    .filter(([method]) => method === "config.patch")
+    .map(([, params]) => ({ ...params, raw: JSON.parse(String(params.raw)) }));
+}
+
+beforeEach(() => {
+  loopbackRequest.mockClear();
+  state.config = {};
+  state.models = [];
+  state.purposes = {
+    speech: speechAnswer(),
+    embedding: {
+      providers: [
+        {
+          provider: "easy-fixture-embed",
+          settingId: "fixture-memory",
+          rows: [{ id: "embed-small", name: "Fixture Embed Small", dimensions: 512, dimensionOptions: [256, 512] }],
+          usable: true,
+        },
+      ],
+    },
+    "web-search": {
+      providers: [{ provider: "fixture-search", label: "Fixture Search", rows: [], usable: true }],
+    },
+  };
+});
+
+describe("resolving a model default", () => {
+  it("names the row and its label, and moves a replaced id to its successor", async () => {
+    const plain = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });
+    expect(plain).toMatchObject({
+      ok: true,
+      resolved: {
+        change: { kind: "model-default", setting: "speech", provider: VOICE, model: "am-speech-fast" },
+        settingId: VOICE,
+      },
+    });
+    const moved = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-old` });
+    expect(moved).toMatchObject({
+      ok: true,
+      resolved: { change: { model: "am-speech-alt" }, replaced: "am-speech-old" },
+    });
+  });
+
+  it("refuses a provider this installation cannot use for the job, with the reason", async () => {
+    state.purposes.speech = speechAnswer(false);
+    const refused = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });
+    expect(refused.ok).toBe(false);
+    expect(refused.ok ? "" : refused.reason).toContain("reads a key of its own");
+  });
+
+  it("refuses a model the provider does not offer for the job, a provider that does not do it, and a bad setting", async () => {
+    for (const [input, words] of [
+      [{ setting: "speech", model: `${VOICE}/am-speech-story-of-nothing` }, "not one of"],
+      [{ setting: "speech", model: "easy-fixture-nobody/x" }, "does not offer"],
+      [{ setting: "judgement", model: `${VOICE}/x` }, "setting is one of"],
+      [{ setting: "speech", model: `${VOICE}/am-speech-fast`, effort: "low" }, "only the cheap and fast picks"],
+    ] as const) {
+      const result = await resolveModelDefault(input);
+      expect(result.ok ? "" : result.reason).toContain(words);
+    }
+  });
+
+  it("gives a cheap pick the row's quickest setting unless an effort is asked, and refuses one the row lacks", async () => {
+    state.models = [{ id: MINI.id, name: MINI.row.name, provider: MINI.provider, connected: true }];
+    const spec = curatedEffortSpec(MINI.provider, MINI.id);
+    const quickest = spec ? pickEffort(spec) : undefined;
+    expect(quickest).toBeDefined();
+    const plain = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(plain).toMatchObject({ ok: true, resolved: { change: { setting: "cheap", effort: quickest } } });
+    expect(plain.ok ? plain.resolved.note : "").toContain("quickest setting");
+    const asked = await resolveModelDefault({ setting: "fast", model: `${MINI.ref}[high]` });
+    expect(asked).toMatchObject({ ok: true, resolved: { change: { effort: "high" } } });
+    const wrong = await resolveModelDefault({ setting: "fast", model: MINI.ref, effort: "max" });
+    expect(wrong.ok ? "" : wrong.reason).toContain("does not take 'max'");
+  });
+
+  it("refuses a pick or an image model on a provider with no account", async () => {
+    state.models = [
+      { id: MINI.id, provider: MINI.provider, connected: false },
+      { id: IMAGE.id, provider: IMAGE.provider, capabilities: { image: "native" }, connected: false },
+    ];
+    for (const [setting, ref] of [
+      ["cheap", MINI.ref],
+      ["image-generation", IMAGE.ref],
+    ] as const) {
+      const result = await resolveModelDefault({ setting, model: ref });
+      expect(result.ok ? "" : result.reason).toContain("has no account on this instance");
+    }
+  });
+});
+
+describe("writing a model default", () => {
+  it("writes each setting as its admin page does", async () => {
+    const patch = async (setting: string, model: string, config = {}) => {
+      const result = await resolveModelDefault({ setting, model });
+      if (!result.ok) {
+        throw new Error(result.reason);
+      }
+      return modelDefaultPatch(result.resolved, { config });
+    };
+    expect(await patch("speech", `${VOICE}/am-speech-fast`)).toEqual({
+      agents: { defaults: { voiceModels: { speech: { [VOICE]: "am-speech-fast" } } } },
+    });
+    expect(await patch("web-search", "fixture-search")).toEqual({
+      tools: { web: { search: { provider: "fixture-search" } } },
+    });
+    expect(await patch("embedding", "fixture-memory/embed-small")).toEqual({
+      agents: { defaults: { memorySearch: { provider: "fixture-memory", model: "embed-small" } } },
+    });
+    expect(
+      await patch("embedding", "easy-fixture-embed/embed-small", {
+        agents: { defaults: { memorySearch: { outputDimensionality: 1024 } } },
+      }),
+    ).toEqual({
+      agents: {
+        defaults: { memorySearch: { provider: "fixture-memory", model: "embed-small", outputDimensionality: null } },
+      },
+    });
+    state.models = [
+      { id: MINI.id, provider: MINI.provider, connected: true },
+      { id: IMAGE.id, provider: IMAGE.provider, capabilities: { image: "native" }, connected: true },
+    ];
+    expect(await patch("image-generation", IMAGE.ref)).toEqual({
+      agents: { defaults: { imageGenerationModel: IMAGE.ref } },
+    });
+    expect(await patch("fast", `${MINI.ref}[high]`)).toEqual({
+      agents: { defaults: { modelPicks: { fast: `${MINI.ref}[high]` } } },
+    });
+  });
+
+  it("warns before an embedding change, as the Memory Models page does", async () => {
+    const result = await resolveModelDefault({ setting: "embedding", model: "fixture-memory/embed-small" });
+    expect(result.ok ? result.resolved.warning : "").toContain("rebuilds the memory index");
+  });
+
+  it("writes through config.get then config.patch with the base hash", async () => {
+    const result = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });
+    if (!result.ok) {
+      throw new Error(result.reason);
+    }
+    await applyResolvedModelDefault(result.resolved);
+    expect(loopbackRequest.mock.calls.map(([method]) => method)).toContain("config.get");
+    expect(patchesWritten()).toEqual([
+      {
+        raw: { agents: { defaults: { voiceModels: { speech: { [VOICE]: "am-speech-fast" } } } } },
+        acknowledged_skills_loaded: true,
+        baseHash: "base-hash",
+      },
+    ]);
+  });
+
+  it("resolves an approved request again, and writes nothing when it can no longer be made", async () => {
+    const change = {
+      kind: "model-default" as const,
+      setting: "speech" as const,
+      provider: VOICE,
+      model: "am-speech-fast",
+      label: "Fixture AM Speech Fast",
+    };
+    state.purposes.speech = speechAnswer(false);
+    await expect(applyModelDefaultChange(change)).rejects.toThrow("Nothing was changed");
+    expect(patchesWritten()).toEqual([]);
+    state.purposes.speech = speechAnswer(true);
+    await applyModelDefaultChange(change);
+    expect(patchesWritten()).toHaveLength(1);
+  });
+});

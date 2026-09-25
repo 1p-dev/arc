@@ -39,11 +39,18 @@
  * (default) agent, the same shape `avatar_set` uses for retargeting another
  * agent. `list`, `pick`, `levels`, `effort_defaults` and `switch` stay open to
  * every agent that has the tool.
+ *
+ * `set` changes an instance default too (the model defaults the admin model
+ * pages write), but it is not refused: the main agent writes it as the page
+ * does, and any other agent raises a `model-default` permission request, a
+ * card the operator approves in that chat, and writes nothing itself
+ * (agents/tools/model-defaults.ts; canon/permission-requests.ts).
  */
 
 import { listThinkingLevels, resolveThinkingDefaultForModel } from "../../auto-reply/thinking.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { resolveEasyStateDir as getStateDir } from "../../canon/paths.js";
+import { MODEL_DEFAULT_SETTINGS, MODEL_DEFAULT_SETTING_PHRASES } from "../../canon/permission-requests.js";
 import { VOICE_GENDERS } from "../../catalog/catalogue-format.js";
 import {
   curatedEffortSpec,
@@ -62,6 +69,7 @@ import { configuredModelPick } from "../model-picks.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { isSubscriptionServed } from "./model-billing.js";
+import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
 import {
   automaticRoutingStatus,
   indexRoutingUnavailable,
@@ -71,6 +79,8 @@ import {
   type RoutingUnavailableReason,
 } from "./model-routing-status.js";
 import { executeListKind, isModelListKind, MODEL_LIST_KINDS } from "./models-kinds.js";
+import { askForAccess } from "./permission-request-tool.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { toolRefusalResult } from "./registry/tool-result.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 
@@ -472,11 +482,19 @@ const INSTANCE_WIDE_ALTERNATIVE: Record<string, string> = {
  *
  * Returns the refusal to send back, or `null` when the caller may proceed.
  */
-function refuseInstanceWideForNonMain(sessionKey: string, action: string) {
+/**
+ * Who the caller is, from its own session key: its agent, and whether that is
+ * the instance's default (main) agent. An unreadable or absent key is never
+ * main: it resolves to the default agent id, which would open the gate.
+ */
+function callerOf(sessionKey: string): { agentId: string; isMain: boolean } {
   const trimmed = sessionKey.trim();
-  const cfg = loadConfig();
-  const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({ config: cfg, sessionKey: trimmed });
-  if (trimmed && sessionAgentId === defaultAgentId) {
+  const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({ config: loadConfig(), sessionKey: trimmed });
+  return { agentId: sessionAgentId, isMain: !!trimmed && sessionAgentId === defaultAgentId };
+}
+
+function refuseInstanceWideForNonMain(sessionKey: string, action: string) {
+  if (callerOf(sessionKey).isMain) {
     return null;
   }
   return toolRefusalResult(
@@ -487,19 +505,33 @@ function refuseInstanceWideForNonMain(sessionKey: string, action: string) {
   );
 }
 
-export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
+export function createModelsTool(registrationCtx?: {
+  sessionKey?: string;
+  /** The run's own facts, so a card is raised only from the operator's own chats (as permission_request raises one). */
+  operatorDeviceTurn?: OperatorDeviceTurn;
+}) {
   const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: "models",
     label: "Models (list / switch / routing availability / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model, leave explicit manual selection available, and are the MAIN agent's alone -- every other agent is refused and told to ask. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default and is likewise the MAIN agent's alone: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Every active agent has this tool and may run list, levels, effort_defaults and switch; switch only ever changes YOUR OWN session, exactly as an operator pinning it from the dashboard would, and a model this instance's catalogue does not carry is refused by name rather than substituted. Switching is NOT the normal course: leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, AGENTS.md or team page you are following names one for this work. Do not switch because the task feels hard or a dearer model might do better; a dearer model is the operator's call. kind: list defaults to chat models; kind=image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search or judgement lists the models for that job instead, per provider: usable or why not, the catalogue default, what this instance uses now and where that is set, the price, and for voices the gender and accent the provider states (filters gender, accent). Grades: each curated chat model carries power, cost and speed, 0 to 10 on ONE scale across every provider (compact rows show them as P C S, format='full' as a grades field); minPower, maxCost and minSpeed filter on them. action=pick need=cheap|fast|default answers what a job with that need gets on this instance, each model with its effort and why it was chosen: it is the router's own answer, so use it rather than ranking rows yourself. Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model, leave explicit manual selection available, and are the MAIN agent's alone -- every other agent is refused and told to ask. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default and is likewise the MAIN agent's alone: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Every active agent has this tool and may run list, levels, effort_defaults and switch; switch only ever changes YOUR OWN session, exactly as an operator pinning it from the dashboard would, and a model this instance's catalogue does not carry is refused by name rather than substituted. Switching is NOT the normal course: leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, AGENTS.md or team page you are following names one for this work. Do not switch because the task feels hard or a dearer model might do better; a dearer model is the operator's call. kind: list defaults to chat models; kind=image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search or judgement lists the models for that job instead, per provider: usable or why not, the catalogue default, what this instance uses now and where that is set, the price, and for voices the gender and accent the provider states (filters gender, accent). Grades: each curated chat model carries power, cost and speed, 0 to 10 on ONE scale across every provider (compact rows show them as P C S, format='full' as a grades field); minPower, maxCost and minSpeed filter on them. action=pick need=cheap|fast|default answers what a job with that need gets on this instance, each model with its effort and why it was chosen: it is the router's own answer, so use it rather than ranking rows yourself. action=set changes one of the instance's model defaults, the settings the admin model pages write (setting + model; cheap and fast also take effort): the model is resolved through the catalogue and refused where this installation cannot use it. The main agent's set is applied at once (embedding needs confirm: true, as it rebuilds the memory index); any other agent's set asks the operator on a card in this chat (give reason) and you are told the answer. Your own voice stays with voice_setup and your own model with action=switch. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "pick", "switch", "ignore", "unignore", "levels", "effort_defaults", "set_effort_default"],
+          enum: [
+            "list",
+            "pick",
+            "set",
+            "switch",
+            "ignore",
+            "unignore",
+            "levels",
+            "effort_defaults",
+            "set_effort_default",
+          ],
           description: "What to do. Defaults to 'list'.",
         },
         kind: {
@@ -560,6 +592,26 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
           type: "number",
           description: `list only: keep models whose speed grade is at least this (0 to ${GRADE_MAX}, at the model's quickest setting).`,
         },
+        setting: {
+          type: "string",
+          enum: [...MODEL_DEFAULT_SETTINGS],
+          description:
+            "set only: the instance default to change: image-generation, image-description, web-search (a provider), embedding (memory search), speech, narration, realtime-transcription, realtime-voice, or cheap and fast (the model picks for background jobs).",
+        },
+        effort: {
+          type: "string",
+          description:
+            "set setting=cheap|fast only: the effort the pick runs at, one of the model's levels; left out, its quickest setting.",
+        },
+        reason: {
+          type: "string",
+          description: "set, for any agent but main: why, in one sentence the operator reads on the approval card.",
+        },
+        confirm: {
+          type: "boolean",
+          description:
+            "set setting=embedding, main agent: true to go ahead once told the change rebuilds the memory index.",
+        },
         need: {
           type: "string",
           enum: ["cheap", "fast", "default"],
@@ -580,7 +632,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
         model: {
           type: "string",
           description:
-            "levels: one model as provider/model-id (or a unique bare id). switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. ignore/unignore: model to change; a unique bare id works, while a full provider/model reference can also clear a stale unavailable row that has left the catalogue. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default.",
+            "levels: one model as provider/model-id (or a unique bare id). switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. ignore/unignore: model to change; a unique bare id works, while a full provider/model reference can also clear a stale unavailable row that has left the catalogue. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default. set: provider/model-id, as models(action=list, kind=<setting>) lists it (web-search also takes a provider on its own).",
         },
         thinkingLevel: {
           type: "string",
@@ -624,6 +676,9 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
         }
         if (action === "pick") {
           return await executePick(params);
+        }
+        if (action === "set") {
+          return await executeSet(sessionKey, params, registrationCtx?.operatorDeviceTurn);
         }
         if (action === "set_effort_default") {
           return await executeSetEffortDefault(params);
@@ -986,6 +1041,85 @@ async function executeSetEffortDefault(params: Record<string, unknown>) {
           ? "The instance-wide global effort default was cleared; models without overrides fall through to agent-specific or catalogue defaults."
           : `The instance-wide global effort default is now '${requestedLevel}'; per-model and chat/session overrides still win.`,
     });
+  });
+}
+
+/**
+ * `set`: one of the instance's model defaults. The main agent writes it as the
+ * admin page does; any other agent asks the operator, on a card in its chat,
+ * and never writes. Either way the model is resolved first, so what is written
+ * or asked for is what the catalogue names now.
+ */
+async function executeSet(
+  sessionKey: string,
+  params: Record<string, unknown>,
+  operatorDeviceTurn: OperatorDeviceTurn | undefined,
+) {
+  const resolved = await resolveModelDefault({ setting: params.setting, model: params.model, effort: params.effort });
+  if (!resolved.ok) {
+    return err("set_refused", `${resolved.reason}. Nothing was changed.`);
+  }
+  const { change, replaced, warning, note } = resolved.resolved;
+  const subject = change.effort ? `${change.label} at ${change.effort}` : change.label;
+  const target = MODEL_DEFAULT_SETTING_PHRASES[change.setting];
+  const ref =
+    change.setting === "web-search" && change.model === change.provider
+      ? change.provider
+      : `${change.provider}/${change.model}`;
+  const replacedNote = replaced
+    ? `The catalogue has replaced ${replaced} with ${change.model}, so that is the one named here.`
+    : undefined;
+  const summary = {
+    setting: change.setting,
+    model: ref,
+    label: change.label,
+    ...(change.effort ? { effort: change.effort } : {}),
+  };
+  const caller = callerOf(sessionKey);
+
+  if (caller.isMain) {
+    if (warning && params.confirm !== true) {
+      return ok({
+        applied: false,
+        needsConfirm: true,
+        ...summary,
+        warning,
+        note: "Nothing was changed. Call again with confirm: true to make the change.",
+      });
+    }
+    await applyResolvedModelDefault(resolved.resolved);
+    return ok({
+      applied: true,
+      ...summary,
+      note: [`${subject} is now ${target}.`, replacedNote, note].filter(Boolean).join(" "),
+    });
+  }
+
+  const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+  if (!reason) {
+    return err(
+      "reason_required",
+      "Only the main agent sets an instance default itself. To ask the operator, pass reason: one sentence they read on the card. Nothing was asked.",
+    );
+  }
+  const asked = await askForAccess({
+    requesterId: caller.agentId,
+    change,
+    reason,
+    sessionKey,
+    operatorDeviceTurn: operatorDeviceTurn ?? { sessionKey, agentId: caller.agentId },
+  });
+  if (!asked.ok) {
+    return err("set_refused", asked.message);
+  }
+  return ok({
+    applied: false,
+    pending: true,
+    ...summary,
+    requestId: asked.requestId,
+    question: asked.question,
+    ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+    note: [asked.message, replacedNote, warning].filter(Boolean).join(" "),
   });
 }
 

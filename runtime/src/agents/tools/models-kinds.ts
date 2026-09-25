@@ -17,6 +17,7 @@
  * filters (gender and accent are only what the provider states).
  */
 
+import { MODEL_DEFAULT_SETTINGS } from "../../canon/permission-requests.js";
 import {
   kindOfPurpose,
   VOICE_GENDERS,
@@ -26,6 +27,7 @@ import {
 } from "../../catalog/catalogue-format.js";
 import {
   curatedCanonicalModelId,
+  curatedDispatchModelId,
   curatedImageGenerationChain,
   curatedKindModel,
   curatedModelGrades,
@@ -335,12 +337,14 @@ export function imageGenerationAnswer(catalog: readonly ListedModel[]): PurposeA
     if (group.provider !== savedProvider || !savedId) {
       return group;
     }
+    // As models.purposes reads a saved id: its row when it names one, its successor's when the catalogue moved it.
     const ids = new Set(group.rows.map((row) => row.id));
     const canonical = curatedCanonicalModelId(group.provider, savedId);
-    const current = ids.has(savedId)
-      ? { saved: savedId, row: savedId, status: "current" as const }
-      : ids.has(canonical)
-        ? { saved: savedId, row: canonical, status: "replaced" as const }
+    const sent = curatedDispatchModelId(group.provider, savedId);
+    const current = ids.has(canonical)
+      ? { saved: savedId, row: canonical, status: "current" as const }
+      : ids.has(sent)
+        ? { saved: savedId, row: sent, status: "replaced" as const }
         : { saved: savedId, status: "not-offered" as const };
     return { ...group, current };
   });
@@ -470,6 +474,8 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
   return ok({
     kind,
     setting: KIND_SETTING[kind],
+    // Whether models(action=set) can change it: the defaults the admin pages write.
+    settable: (MODEL_DEFAULT_SETTINGS as readonly string[]).includes(kind),
     providers,
     ...(answer.configured ? { configured: answer.configured } : {}),
     ...(answer.active ? { active: answer.active } : {}),

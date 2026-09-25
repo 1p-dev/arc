@@ -21,6 +21,12 @@
  *   permission like any other.
  * - `sandbox-admin`: whether a sandboxed agent may run the sandbox-agent tool
  *   as root to manage other sandboxes (`sandbox-agent admin enable`).
+ * - `model-default`: one of the instance's model defaults, the settings the
+ *   admin model pages write (the speech model, the memory search model, the
+ *   cheap model for background jobs, and so on). It is about the instance, not
+ *   an agent, so it has no target: the asking agent stands in for one. Only
+ *   the `models` tool raises it (`models action=set`), after resolving the
+ *   model through the catalogue, so the card names what will be stored.
  *
  * Who asks: any agent with the tool, for itself or for another agent. For a
  * sandboxed agent only its owner may ask, the same rule its configuration
@@ -35,20 +41,85 @@ import {
   type PermissionMode,
 } from "./exec-permission-modes.js";
 
-export const PERMISSION_REQUEST_KINDS = ["mode", "tools", "workspaces", "sandbox-admin"] as const;
+export const PERMISSION_REQUEST_KINDS = ["mode", "tools", "workspaces", "sandbox-admin", "model-default"] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
+
+/** The kinds the `permission_request` tool asks for. `model-default` is the `models` tool's own. */
+export const PERMISSION_TOOL_REQUEST_KINDS = [
+  "mode",
+  "tools",
+  "workspaces",
+  "sandbox-admin",
+] as const satisfies readonly PermissionRequestKind[];
+
+/**
+ * The instance model defaults a `model-default` request can change, each named
+ * as the admin model pages and `models list kind=...` name the job. `cheap` and
+ * `fast` are the model picks for background jobs (`agents.defaults.modelPicks`).
+ */
+export const MODEL_DEFAULT_SETTINGS = [
+  "image-generation",
+  "image-description",
+  "web-search",
+  "embedding",
+  "speech",
+  "narration",
+  "realtime-transcription",
+  "realtime-voice",
+  "cheap",
+  "fast",
+] as const;
+
+export type ModelDefaultSetting = (typeof MODEL_DEFAULT_SETTINGS)[number];
+
+/** What each setting is, as the end of "make X ...": the words on the card and in the answer. */
+export const MODEL_DEFAULT_SETTING_PHRASES: Readonly<Record<ModelDefaultSetting, string>> = {
+  "image-generation": "the image generation model",
+  "image-description": "the model that describes images",
+  "web-search": "the web search provider",
+  embedding: "the memory search model",
+  speech: "the default speech model",
+  narration: "the narration model",
+  "realtime-transcription": "the live-call transcription model",
+  "realtime-voice": "the model for Fast voice calls",
+  cheap: "the cheap model for background jobs",
+  fast: "the fast model for background jobs",
+};
+
+export function isModelDefaultSetting(value: unknown): value is ModelDefaultSetting {
+  return typeof value === "string" && (MODEL_DEFAULT_SETTINGS as readonly string[]).includes(value);
+}
 
 /** What one request asks for. Lists are deduplicated and sorted by `normalizePermissionRequestChange`. */
 export type PermissionRequestChange =
   | { kind: "mode"; mode: PermissionMode }
   | { kind: "tools"; group?: string; allow: string[]; deny: string[] }
   | { kind: "workspaces"; share: string[]; unshare: string[] }
-  | { kind: "sandbox-admin"; enabled: boolean };
+  | { kind: "sandbox-admin"; enabled: boolean }
+  | {
+      kind: "model-default";
+      setting: ModelDefaultSetting;
+      /** The catalogue provider id (a web-search provider that runs no model: its plugin id). */
+      provider: string;
+      /** The row's id as the catalogue names it now (a web-search provider that runs no model: the provider again). */
+      model: string;
+      /** The model's name as the catalogue gives it; the card shows the provider beside it. */
+      label: string;
+      /** `cheap` and `fast` only: the effort the pick runs at, one of the row's own levels. */
+      effort?: string;
+    };
 
 /** Which kinds are for a sandboxed agent, and which for one that runs on this computer. */
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
-  return targetSandboxed ? kind === "workspaces" || kind === "sandbox-admin" : kind === "mode" || kind === "tools";
+  return targetSandboxed
+    ? kind === "workspaces" || kind === "sandbox-admin"
+    : kind === "mode" || kind === "tools" || kind === "model-default";
+}
+
+/** A kind about the instance rather than an agent: it has no target, and the asking agent stands in for one. */
+export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind): boolean {
+  return kind === "model-default";
 }
 
 export const PERMISSION_REQUEST_STATUSES = ["pending", "approved", "denied", "expired"] as const;
@@ -66,6 +137,12 @@ export const PERMISSION_REQUEST_PENDING_LIMIT = 5;
 
 /** A tool or workspace name as a request may carry it: a plain identifier, no spaces or wildcards. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+
+/** A model id as a catalogue row carries it: no spaces, and it may hold a slash or a colon (`hf:<org>/<model>`). */
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/u;
+
+/** An effort level's shape; the host checks it against the row's own levels. */
+const EFFORT = /^[a-z]{2,12}$/u;
 
 function names(value: unknown): string[] | null {
   if (value === undefined) {
@@ -134,6 +211,28 @@ export function normalizePermissionRequestChange(
       }
       return { ok: true, change: { kind: "sandbox-admin", enabled: raw.enabled } };
     }
+    case "model-default": {
+      if (!isModelDefaultSetting(raw.setting)) {
+        return { ok: false, reason: `setting must be one of ${MODEL_DEFAULT_SETTINGS.join(", ")}` };
+      }
+      const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
+      const model = typeof raw.model === "string" ? raw.model.trim() : "";
+      if (!NAME.test(provider) || !MODEL_ID.test(model)) {
+        return { ok: false, reason: "provider and model are a catalogue provider id and model id" };
+      }
+      const label = typeof raw.label === "string" ? raw.label.trim() : "";
+      if (!label || label.length > 120 || /[\r\n]/u.test(label)) {
+        return { ok: false, reason: "label is the model's name, one short line" };
+      }
+      const effort = typeof raw.effort === "string" ? raw.effort.trim() : undefined;
+      if (effort !== undefined && (!EFFORT.test(effort) || (raw.setting !== "cheap" && raw.setting !== "fast"))) {
+        return { ok: false, reason: "effort is an effort level, and only the cheap and fast picks carry one" };
+      }
+      return {
+        ok: true,
+        change: { kind: "model-default", setting: raw.setting, provider, model, label, ...(effort ? { effort } : {}) },
+      };
+    }
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -176,7 +275,17 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     }
     case "sandbox-admin":
       return change.enabled ? "manage other sandboxes as admin" : "stop managing other sandboxes";
+    case "model-default":
+      // The memory index is rebuilt for a new embedding model; the operator reads that before approving.
+      return `make ${modelDefaultSubject(change)} ${MODEL_DEFAULT_SETTING_PHRASES[change.setting]}${
+        change.setting === "embedding" ? ", which rebuilds the memory index" : ""
+      }`;
   }
+}
+
+/** The model a `model-default` change names, with the effort a pick carries: "GPT-6 Luna at low". */
+function modelDefaultSubject(change: Extract<PermissionRequestChange, { kind: "model-default" }>): string {
+  return change.effort ? `${change.label} at ${change.effort}` : change.label;
 }
 
 export type PermissionRequestParties = {
@@ -205,6 +314,22 @@ export function describePermissionRequestOutcome(
   change: PermissionRequestChange,
   status: Exclude<PermissionRequestStatus, "pending">,
 ): string {
+  if (change.kind === "model-default") {
+    // About the instance, not an agent: "X is now the default speech model", never "you can now make".
+    const subject = modelDefaultSubject(change);
+    const setting = MODEL_DEFAULT_SETTING_PHRASES[change.setting];
+    switch (status) {
+      case "approved":
+        return `The operator approved your request: ${subject} is now ${setting}. Continue the task.`;
+      case "denied":
+        return `The operator said no to making ${subject} ${setting}. Nothing changed. Continue the task without it.`;
+      case "expired":
+        return (
+          `Nobody answered the request to make ${subject} ${setting} in time, so nothing changed. ` +
+          "Continue the task without it, and ask again only if you still need it."
+        );
+    }
+  }
   const who = parties.self ? "you" : parties.target;
   const asked = describePermissionChangeAsked(change);
   switch (status) {

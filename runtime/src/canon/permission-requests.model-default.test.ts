@@ -1,0 +1,107 @@
+/**
+ * A `model-default` request: an agent asks the operator to change one of the
+ * instance's model defaults (the models tool raises it). It is about the
+ * instance, not an agent, so it reads "make X the default speech model" and
+ * its answer says what the instance now uses. Fixture names only.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  MODEL_DEFAULT_SETTINGS,
+  MODEL_DEFAULT_SETTING_PHRASES,
+  PERMISSION_REQUEST_KINDS,
+  PERMISSION_TOOL_REQUEST_KINDS,
+  describePermissionRequest,
+  describePermissionRequestOutcome,
+  normalizePermissionRequestChange,
+  permissionRequestKindFitsTarget,
+  permissionRequestKindIsInstanceWide,
+  type PermissionRequestChange,
+} from "./permission-requests.js";
+
+const nova = { requester: "Nova", target: "Nova", self: true };
+
+const speech = {
+  kind: "model-default",
+  setting: "speech",
+  provider: "easy-fixture-voice",
+  model: "fixture-speech-fast",
+  label: "Fixture Voice Speech Fast",
+} as const;
+
+describe("a model-default request", () => {
+  it("is a kind the registry knows, and not one the permission_request tool asks for", () => {
+    expect(PERMISSION_REQUEST_KINDS).toContain("model-default");
+    expect(PERMISSION_TOOL_REQUEST_KINDS).not.toContain("model-default");
+    expect(PERMISSION_TOOL_REQUEST_KINDS).toEqual(["mode", "tools", "workspaces", "sandbox-admin"]);
+  });
+
+  it("names a phrase for every setting", () => {
+    expect(Object.keys(MODEL_DEFAULT_SETTING_PHRASES).toSorted()).toEqual([...MODEL_DEFAULT_SETTINGS].toSorted());
+  });
+
+  it("is the instance's, so it fits any agent that is not sandboxed and has no target of its own", () => {
+    expect(permissionRequestKindFitsTarget("model-default", false)).toBe(true);
+    expect(permissionRequestKindFitsTarget("model-default", true)).toBe(false);
+    expect(permissionRequestKindIsInstanceWide("model-default")).toBe(true);
+    expect(permissionRequestKindIsInstanceWide("mode")).toBe(false);
+  });
+
+  it("takes a setting, a provider, a model id with a slash or a colon, a label, and an effort for the picks only", () => {
+    expect(normalizePermissionRequestChange(speech)).toEqual({ ok: true, change: speech });
+    const cheap = {
+      kind: "model-default",
+      setting: "cheap",
+      provider: "easy-fixture-host",
+      model: "hf:fixture-org/fixture-model",
+      label: "Fixture Host Model",
+      effort: "low",
+    };
+    expect(normalizePermissionRequestChange(cheap)).toEqual({ ok: true, change: cheap });
+  });
+
+  it.each([
+    [{ ...speech, setting: "judgement" }, "setting must be one of"],
+    [{ ...speech, model: "two words" }, "catalogue provider id and model id"],
+    [{ ...speech, provider: "" }, "catalogue provider id and model id"],
+    [{ ...speech, label: "" }, "one short line"],
+    [{ ...speech, label: "line one\nline two" }, "one short line"],
+    [{ ...speech, effort: "low" }, "only the cheap and fast picks"],
+    [{ ...speech, setting: "fast", effort: "LOW!" }, "effort is an effort level"],
+  ])("refuses %j", (input, reason) => {
+    const result = normalizePermissionRequestChange(input);
+    expect(result.ok).toBe(false);
+    expect(result.ok ? "" : result.reason).toContain(reason);
+  });
+
+  it("asks to make the model the default, and says the memory index is rebuilt for an embedding model", () => {
+    expect(describePermissionRequest(nova, speech)).toBe(
+      "Nova asks to make Fixture Voice Speech Fast the default speech model",
+    );
+    const fast: PermissionRequestChange = {
+      kind: "model-default",
+      setting: "fast",
+      provider: "easy-fixture-host",
+      model: "fixture-mini",
+      label: "Fixture Mini",
+      effort: "low",
+    };
+    expect(describePermissionRequest(nova, fast)).toBe(
+      "Nova asks to make Fixture Mini at low the fast model for background jobs",
+    );
+    expect(describePermissionRequest(nova, { ...speech, setting: "embedding" })).toBe(
+      "Nova asks to make Fixture Voice Speech Fast the memory search model, which rebuilds the memory index",
+    );
+  });
+
+  it("answers with what the instance now uses, or that nothing changed", () => {
+    expect(describePermissionRequestOutcome(nova, speech, "approved")).toBe(
+      "The operator approved your request: Fixture Voice Speech Fast is now the default speech model. Continue the task.",
+    );
+    expect(describePermissionRequestOutcome(nova, speech, "denied")).toBe(
+      "The operator said no to making Fixture Voice Speech Fast the default speech model. Nothing changed. Continue the task without it.",
+    );
+    expect(describePermissionRequestOutcome(nova, speech, "expired")).toContain(
+      "Nobody answered the request to make Fixture Voice Speech Fast the default speech model in time",
+    );
+  });
+});
