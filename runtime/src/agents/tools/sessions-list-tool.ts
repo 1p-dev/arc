@@ -61,9 +61,9 @@ export function createSessionsListTool(opts?: {
       "agent), `kinds`, `activeMinutes` (updated within the last N minutes), " +
       "`updatedAfter`/`updatedBefore` (absolute time range -- epoch ms or an ISO date " +
       "string), and `search`. `search` matches these STORED fields: the session key, the " +
-      "saved title, label, subject, sessionId, displayName, groupChannel, space and the " +
-      "origin label. It does NOT match a title derived from the transcript, so a session " +
-      "that has never been given a title is not found by its first message. Set " +
+      "saved title, label, subject, sessionId, displayName, groupChannel, space, the " +
+      "origin label, and the opening lines of the chat's first message as the chat list " +
+      "stored them. It reads no transcript, so later messages are not searched. Set " +
       "`includeDerivedTitles` to RETURN the saved `title` and the gateway `derivedTitle` " +
       "on each row (a file read per row); it does not widen what `search` matches. " +
       "`regex: true` to treat `search` as a case-insensitive regular expression. " +

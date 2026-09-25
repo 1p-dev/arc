@@ -1868,6 +1868,13 @@ export type SessionCombinedListFilter = {
   updatedBefore?: number;
   search?: string;
   regex?: boolean;
+  /**
+   * Keys another authority already matched `search` against, OR-ed into the
+   * search: the chat catalogue's stored first message (#734), which lives in
+   * easy.db and so cannot join this query. Compared with the canonical key,
+   * lower-cased and trimmed as that is. Ignored without `search`.
+   */
+  searchKeys?: readonly string[];
 };
 
 export type SessionCombinedListPage = {
@@ -2030,10 +2037,19 @@ function combinedListWhere(filter: SessionCombinedListFilter): SqlFragment {
     const needle = filter.regex === true ? search : `%${search.replace(/[\\%_]/g, "\\$&")}%`.toLowerCase();
     const test = (field: string) =>
       filter.regex === true ? `${field} REGEXP ?` : `lower(${field}) LIKE ? ESCAPE '\\'`;
-    clauses.push(`(${fields.map((field) => test(field.sql)).join(" OR ")})`);
+    const tests = fields.map((field) => test(field.sql));
     for (const field of fields) {
       params.push(...field.params, needle);
     }
+    // One membership test per row against a set SQLite builds once per
+    // statement from the bound JSON array, so the page keeps its recency-index
+    // scan and the count stays a single pass.
+    const searchKeys = [...new Set((filter.searchKeys ?? []).map((key) => key.trim().toLowerCase()).filter(Boolean))];
+    if (searchKeys.length > 0) {
+      tests.push(`(${ck.sql}) IN (SELECT value FROM json_each(?))`);
+      params.push(...ck.params, JSON.stringify(searchKeys));
+    }
+    clauses.push(`(${tests.join(" OR ")})`);
   }
 
   return { sql: clauses.join(" AND "), params };
