@@ -86,7 +86,7 @@ function registeredFlowdownLintTool(ctx: { workspaceDir: string; agentId: string
   for (const factory of factories) {
     let built: unknown;
     try {
-      built = factory(ctx as unknown);
+      built = factory(ctx);
     } catch {
       continue;
     }

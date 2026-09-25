@@ -310,7 +310,8 @@ describe("a second module graph registers the same installers as different funct
   it("installers with NO name are still told apart, so none is dropped", () => {
     // Keying these on "" would keep the first and silently lose every other
     // one's hooks, which is worse than running them twice. The flip's replay
-    // (`gateway/easy-registrations/install.ts`) passes exactly this shape.
+    // (`gateway/easy-registrations/install.ts`) passed exactly this shape
+    // until it was named.
     resetCoreRegistrationsForTests();
     const installers = [
       (api: { on: (event: string, handler: unknown) => void }) => api.on("llm_input", () => undefined),

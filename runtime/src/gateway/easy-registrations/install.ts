@@ -117,6 +117,8 @@ import {
   registerCoreHttpRoute,
   registerCoreService,
   registerCoreToolFactory,
+  type CoreService,
+  type CoreToolFactory,
 } from "../../plugins/core-registrations.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { EasyPluginApi, PluginLogger } from "../../plugins/types.js";
@@ -125,6 +127,7 @@ import { reconcileOrphanProjectLinks, registerOrchestrationEntityPresenceChecks 
 import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { registerEasyVaultReferenceSources } from "../../vault/reference-sources.js";
 import { registerPhoneLineAdminMethods } from "../../voice/telephony/admin-methods.js";
 import { installTelephonyAtBoot } from "../../voice/telephony/boot.js";
@@ -194,27 +197,36 @@ type EasyRegistrationsInput = {
  * module graph, and a second pass here would hit
  * `registerCoreGatewayHandler`'s cross-owner refusal on its own names
  * ("core runtime method already registered: platform.versions") and crash
- * the restarted boot. Module-scoped deliberately: every registry this
- * function writes (core handlers, tool factories, hooks, services, routes)
- * is module-scoped in the same graph, so guard and state live and die
- * together -- a fresh graph gets a fresh install, exactly as it should.
- * install.test.ts carries the restored register-twice case.
+ * the restarted boot. install.test.ts carries the register-twice case.
+ *
+ * ON A PROCESS-WIDE SLOT, not in this module. Most of what the body writes
+ * lives on process-wide slots too (`plugins/core-registrations.ts`: tool
+ * factories, services, hook installers, routes), so a second module graph
+ * that reached this function with a guard of its own would have found it
+ * clear and recorded every one of them again: each core tool twice, each
+ * service started twice. `engram/concepts/problems/plugin-double-evaluation.md`
+ * forbids exactly that module-local memo. The one per-graph registry here is
+ * the core gateway handler map, and a graph that is not serving has no use
+ * for it.
  */
-let installedResult: { methodNames: string[] } | null = null;
+const installState = resolveGlobalSingleton<{ result: { methodNames: string[] } | null }>(
+  Symbol.for("easy.gateway.easy-registrations.installed"),
+  () => ({ result: null }),
+);
 
 /** Test-only: forget the once-guard, for suites that also reset the core registries. */
 export function resetEasyRegistrationsInstallForTests(): void {
-  installedResult = null;
+  installState.result = null;
 }
 
 export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): {
   methodNames: string[];
 } {
-  if (installedResult) {
+  if (installState.result) {
     (log ?? createSubsystemLogger("plugins")).info(
       "[easy-registrations] already installed in this process; repeat pass is a no-op",
     );
-    return installedResult;
+    return installState.result;
   }
   const methodNames: string[] = [];
   const hookRecords: Array<{ event: string; handler: unknown; opts?: unknown }> = [];
@@ -228,8 +240,8 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     pluginConfig: {},
     logger,
     runtime: createPluginRuntime(),
-    registerTool(factory: unknown) {
-      registerCoreToolFactory(factory as (ctx: unknown) => unknown);
+    registerTool(factory: CoreToolFactory, key?: string) {
+      registerCoreToolFactory(factory, key);
     },
     registerGatewayMethod(name: string, handler: unknown) {
       registerCoreGatewayHandler(name, handler as never);
@@ -241,11 +253,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     on(event: string, handler: unknown, opts?: unknown) {
       hookRecords.push({ event, handler, opts });
     },
-    registerService(service: {
-      id: string;
-      start: (ctx: unknown) => void | Promise<void>;
-      stop?: (ctx: unknown) => void | Promise<void>;
-    }) {
+    registerService(service: CoreService) {
       registerCoreService(service);
     },
   } as any; // the verbatim body treats this as the plugin api; the parity suite pins the surface
@@ -312,21 +320,30 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // name/description/parameters; if the factory needs real ctx and throws,
   // we silently skip registry insertion (the tool still registers normally).
   // MUST run before any registerTool call below.
+  // The probed name is also the factory's registration key, so a repeat of the
+  // same tool is one registration (core-registrations.ts).
   {
-    const origRegisterTool = api.registerTool.bind(api);
-    const stubCtx: any = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
-    api.registerTool = (factory: any, ...rest: any[]) => {
+    const origRegisterTool = api.registerTool.bind(api) as (factory: CoreToolFactory, key?: string) => void;
+    const stubCtx = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
+    api.registerTool = (factory: CoreToolFactory) => {
+      let key: string | undefined;
       try {
-        const def = typeof factory === "function" ? factory(stubCtx) : factory;
-        if (def && typeof def === "object") {
+        const def = factory(stubCtx);
+        if (def && typeof def === "object" && !Array.isArray(def)) {
           recordPluginTool(def);
+          key = def.name;
         }
       } catch {
         /* factory needs real ctx -- skip registry capture */
       }
-      return origRegisterTool(factory, ...rest);
+      return origRegisterTool(factory, key);
     };
   }
+  // Every registration below goes through this, TYPED: the recorder `api` is
+  // `any` for the verbatim body's helpers, and `any` is what let a tool whose
+  // `execute` took `(params)` alone compile and then read the call id as its
+  // params in a real run (the connections tool, 2026-09-21).
+  const registerTool = (factory: CoreToolFactory): void => api.registerTool(factory);
 
   bootTimeSync("vault:reference-sources", () => registerEasyVaultReferenceSources(stateDir));
   // Wire the global tagged-logger sink so tools executed via the tool
@@ -480,12 +497,12 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // The agent id comes from the trusted tool context and is what an agent's
   // change to a channel's `verified` is recorded under (`agent:<id>`).
   // `sandboxed` refuses a merge even if a jailed agent's config ever named the tool.
-  api.registerTool((ctx: any) => createContactsManageToolV4("default", ctx?.agentId, ctx?.sandboxed === true));
+  registerTool((ctx) => createContactsManageToolV4("default", ctx?.agentId, ctx?.sandboxed === true));
   // contact_lists_manage: top-level CRUD for the named directories
   // (main, guest lists, team rosters, etc.) that own contacts. Lives
   // alongside contacts_manage so the LLM can create a list and then
   // populate it in two tool calls.
-  api.registerTool((ctx: any) => createContactListsManageToolV4("default", ctx?.sessionKey));
+  registerTool((ctx) => createContactListsManageToolV4("default", ctx?.sessionKey));
 
   // TEMPORARY-#74-RECOVERY-TOOLS -- session-recovery tools wrapping the
   // new sessions.repoint / sessions.reload / sessions.cache_status
@@ -493,77 +510,81 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // grouping. Remove once the runtime tool's enum is extended (g1 fork)
   // or a plugin RPC namespace replaces them. See runtime
   // src/agents/tools/sessions/session-recovery.ts for full context.
-  api.registerTool((_ctx: any) => createFlushModelCachesTool());
-  api.registerTool((_ctx: any) => createSessionsRepointTool());
-  api.registerTool((_ctx: any) => createSessionsReloadTool());
-  api.registerTool((_ctx: any) => createSessionsCacheStatusTool());
-  api.registerTool((_ctx: any) => createSessionsDeleteTool());
-  api.registerTool((_ctx: any) => createSessionsRestoreFromTrashTool());
-  api.registerTool((_ctx: any) => createSessionsAdoptTool());
-  api.registerTool((_ctx: any) => createSessionsBatchTool());
-  api.registerTool((_ctx: any) => createSessionsRecoverAllTool());
-  api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
-  api.registerTool((_ctx: any) => createSessionsFindResetStubsTool());
+  registerTool(() => createFlushModelCachesTool());
+  registerTool(() => createSessionsRepointTool());
+  registerTool(() => createSessionsReloadTool());
+  registerTool(() => createSessionsCacheStatusTool());
+  registerTool(() => createSessionsDeleteTool());
+  registerTool(() => createSessionsRestoreFromTrashTool());
+  registerTool(() => createSessionsAdoptTool());
+  registerTool(() => createSessionsBatchTool());
+  registerTool(() => createSessionsRecoverAllTool());
+  registerTool(() => createSessionsRestoreFromArchiveTool());
+  registerTool(() => createSessionsFindResetStubsTool());
   // Read-only view of the runtime's in-flight run set (gateway-restart
   // detection). See runtime/assets/skills/troubleshooting + skill-data/active-runs.
-  api.registerTool((_ctx: any) => createActiveRunsTool());
+  registerTool(() => createActiveRunsTool());
   // Read-only view of the subagent run registry -- surfaces never-ended
   // descendant orphans that wedge cron/announce finalisers (see the
   // self-heal sweeper in runtime subagent-registry).
-  api.registerTool((_ctx: any) => createSubagentRunsTool());
+  registerTool(() => createSubagentRunsTool());
   // Permanent in-process repair -- runs alongside the temp WS tools.
-  api.registerTool((_ctx: any) => createSessionIndexRepairTool());
+  registerTool(() => createSessionIndexRepairTool());
   // Zero-param context-usage self-check, force-loaded for every
   // non-passthrough role via prompt-config TOOLS_DISCOVERY_KERNEL.
-  api.registerTool((ctx: any) => createContextUsageTool(ctx));
+  registerTool((ctx) => createContextUsageTool(ctx));
   // Generic ACP harness smoke test -- loaded by name from the coding-harness
   // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
-  api.registerTool((ctx: any) => createAcpTestTool(ctx));
+  registerTool((ctx) => createAcpTestTool(ctx));
   // Generic "enable the ACP runtime for a harness" -- safe idempotent config
   // enable (sanctioned writer) + status; loaded by the harness setup skill.
-  api.registerTool((_ctx: any) => createAcpxSetupTool());
+  registerTool(() => createAcpxSetupTool());
 
   // Flow run management — exposes flow.runs.start / get as agent
   // tools so an operator can fire a v4 flow from chat and watch it.
   // Without these, an LLM trying to "run my flow" falls back to ad-hoc
   // shell or misuses Easy's `runtime` built-in (which is for
   // process management, not RPC calls).
-  api.registerTool((ctx: any) => createFlowRunsStartToolV4(ctx?.sessionKey));
-  api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
-  api.registerTool((_ctx: any) => createFlowDescribeToolV4());
+  registerTool((ctx) => createFlowRunsStartToolV4(ctx?.sessionKey));
+  registerTool(() => createFlowRunsGetToolV4());
+  registerTool(() => createFlowDescribeToolV4());
   // flow_step — the llm-stepped shape: walk a flow step by step inline, the
   // harness keeping the LLM on rails (the `scope` anti-drift). v6 Slice 4.
-  api.registerTool((ctx: any) =>
-    createFlowStepTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)),
+  // No workspace, no tool: the step resolves the flow's workspace from it. The
+  // agent id feeds only the caller context's default, and that is passed.
+  registerTool((ctx) =>
+    ctx.workspaceDir === undefined
+      ? null
+      : createFlowStepTool(ctx.workspaceDir, ctx.agentId ?? "", ctx.sessionKey, workspaceCallerContext(ctx)),
   );
   // flow_response — Layer-0 common: report a result back into a run of any
   // shape, authenticated with the run key + quoting the run code (run
   // identity). v6 Slice 5.
-  api.registerTool((_ctx: any) => createFlowResponseTool());
+  registerTool(() => createFlowResponseTool());
   // Read-side: list / events / tree -- agent-debug surface so the LLM
   // can answer "why did run X fail" without falling back to raw SQLite.
   // Bundled into the `flow-runs` toolset alongside flow_runs_start/get.
-  api.registerTool((_ctx: any) => createFlowRunsListToolV4());
-  api.registerTool((_ctx: any) => createFlowRunsEventsToolV4());
-  api.registerTool((_ctx: any) => createFlowRunsTreeToolV4());
-  api.registerTool((_ctx: any) => createFlowRunsClearToolV4());
+  registerTool(() => createFlowRunsListToolV4());
+  registerTool(() => createFlowRunsEventsToolV4());
+  registerTool(() => createFlowRunsTreeToolV4());
+  registerTool(() => createFlowRunsClearToolV4());
   // flow_build is the v4 build acceptance gate — workers used to hand-roll
   // a WebSocket runtime client to reach flow.build (an anti-pattern lifted
   // into flowdown-compiler-node/SKILL.md the hard way after several worker
   // sessions reinvented it). Exposing it as a plugin tool here means the
   // worker just calls it like flow_runs_start. See flowBuildTool.ts.
-  api.registerTool((ctx: any) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId));
+  registerTool((ctx) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId));
 
   // flow_patch: the cheap-patch path for the review loop — edit bindings + re-
   // accept the existing artifact in seconds instead of a full recompile. See
   // flowPatchTool.ts + runFlowPatchConfig.
-  api.registerTool((_ctx: any) => createFlowPatchTool());
+  registerTool(() => createFlowPatchTool());
 
   // flow_instantiate: fork a built flow to a new name with binding overrides
   // (the variant is its own first-class flow; source untouched, immutable).
   // Reuses the source artifact + the same re-accept smoke as flow_patch; no
   // compile LLM. See flowInstantiateTool.ts + runFlowInstantiate.
-  api.registerTool((_ctx: any) => createFlowInstantiateTool());
+  registerTool(() => createFlowInstantiateTool());
 
   // complete_ask / fail_ask / touch / extend used to be mediator-LLM
   // verbs. Now that ask resolution doesn't route through an LLM
@@ -817,8 +838,11 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // plugin's hooks always ran before the core trio (prompt builder,
   // bootstrap filter, assistant-image pair), and the session-index comment
   // above pins that order explicitly.
+  // Named, because the installer list is on a process-wide slot and keys
+  // installers by name: an anonymous one is kept by identity, and a second
+  // copy of it would run every hook here twice.
   registerCoreHookInstallersBefore([
-    (hookApi) => {
+    function replayEasyRegistrationsHooks(hookApi) {
       for (const record of hookRecords) {
         (hookApi as { on: (e: string, h: unknown, o?: unknown) => void }).on(
           record.event,
@@ -829,6 +853,6 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     },
   ]);
 
-  installedResult = { methodNames };
-  return installedResult;
+  installState.result = { methodNames };
+  return installState.result;
 }
