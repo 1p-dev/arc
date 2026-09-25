@@ -296,6 +296,10 @@ describe("whatsapp_connect: the QR lifecycle (B5)", () => {
       contentType: "image/png",
       filename: "whatsapp-qr.png",
       ttlMinutes: 3,
+      // The QR image is written for this serve: runtime-created, so it goes
+      // when the serve ends, and a serve of a file that is not is left alone (#856).
+      ownsFile: true,
+      servedFor: "whatsapp login QR",
     });
     // The bytes on disk are the decoded PNG, not the data URL.
     expect(nodeFs.readFileSync(filePath).subarray(0, 8)).toEqual(
