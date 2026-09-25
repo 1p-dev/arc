@@ -58,7 +58,7 @@ const MISSING_SITE_FILE = {
   content: "",
   bytes: 0,
   revision: null,
-  maxBytes: 20000,
+  maxBytes: 25000,
 };
 
 beforeEach(() => {
@@ -117,11 +117,11 @@ describe("InstructionsEditor", () => {
 
   it("warns when the file on disk is longer than a prompt carries (#859)", async () => {
     const warning =
-      "ALL-AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
-      "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.";
+      "ALL-AGENTS.md is 25,088 characters, over the 25,000-character limit for always-on instructions, so characters " +
+      "20,001 to 20,088 (88 characters) are left out of every prompt until it is shortened.";
     state.request.mockResolvedValue({
       ok: true,
-      payload: { ...MISSING_SITE_FILE, exists: true, content: "x".repeat(20_088), promptWarning: warning },
+      payload: { ...MISSING_SITE_FILE, exists: true, content: "x".repeat(25_088), promptWarning: warning },
     });
     renderEditor();
 
@@ -139,6 +139,32 @@ describe("InstructionsEditor", () => {
 
     expect(await screen.findByText("Be brief.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the runtime's refusal of a save over the limit, with what to cut (#859)", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "instructions.get") return { ok: true, payload: MISSING_SITE_FILE };
+      return {
+        ok: false,
+        error: {
+          message:
+            "instruction_file_too_large: ALL-AGENTS.md is 27,310 characters; the limit is 25,000. " +
+            "Shorten it by 2,310 characters (move detail into a skill or a referenced file) and save again.",
+        },
+      };
+    });
+    renderEditor();
+    await clickEdit();
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: "x".repeat(27_310) } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+
+    expect(
+      await screen.findByText(
+        "ALL-AGENTS.md is 27,310 characters; the limit is 25,000. Shorten it by 2,310 characters " +
+          "(move detail into a skill or a referenced file) and save again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("content")).toHaveValue("x".repeat(27_310));
   });
 
   async function clickEdit() {

@@ -16,6 +16,7 @@ import { SafeOpenError, openFileWithinRoot, readFileWithinRoot, writeFileWithinR
 import { trySafeFileURLToPath } from "../infra/local-file-access.js";
 import { detectMime } from "../media/mime.js";
 import { sniffMimeFromBase64 } from "../media/sniff-mime-from-base64.js";
+import { assertWorkspaceFileSaveFits } from "./always-on-workspace-files.js";
 import type { ImageSanitizationLimits } from "./image-sanitization.js";
 import { toRelativeWorkspacePath } from "./path-policy.js";
 import { wrapHostEditToolWithPostWriteRecovery } from "./pi-tools.host-edit.js";
@@ -560,10 +561,31 @@ export function createSandboxedReadTool(params: SandboxToolParams) {
   });
 }
 
+/**
+ * An agent's own `write` or `edit` of an always-on file in its workspace
+ * (AGENTS.md, ROLE.md and the other startup files) over the instruction limit
+ * is refused before anything is written, with the size, the limit and what to
+ * cut, so the agent can shorten the file itself (operator decision of
+ * 2026-09-25). The refusal is thrown from the write, which is where both tools
+ * meet the final content.
+ */
+function withAlwaysOnFileGuard<T extends { writeFile: (absolutePath: string, content: string) => Promise<void> }>(
+  root: string,
+  operations: T,
+): T {
+  return {
+    ...operations,
+    writeFile: async (absolutePath: string, content: string) => {
+      assertWorkspaceFileSaveFits(path.relative(root, absolutePath), () => content);
+      await operations.writeFile(absolutePath, content);
+    },
+  };
+}
+
 export function createSandboxedWriteTool(params: SandboxToolParams) {
   const protectedPathPolicy = resolveProtectedPathPolicy(params.root, params.protectedPathPolicy);
   const base = createWriteTool(params.root, {
-    operations: createSandboxWriteOperations({ ...params, protectedPathPolicy }),
+    operations: withAlwaysOnFileGuard(params.root, createSandboxWriteOperations({ ...params, protectedPathPolicy })),
   }) as unknown as AnyAgentTool;
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.write);
 }
@@ -580,7 +602,7 @@ export function createSandboxedWriteTool(params: SandboxToolParams) {
 export function createSandboxedEditTool(params: SandboxToolParams) {
   const protectedPathPolicy = resolveProtectedPathPolicy(params.root, params.protectedPathPolicy);
   const base = createEditTool(params.root, {
-    operations: createSandboxEditOperations({ ...params, protectedPathPolicy }),
+    operations: withAlwaysOnFileGuard(params.root, createSandboxEditOperations({ ...params, protectedPathPolicy })),
   }) as unknown as AnyAgentTool;
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.edit);
 }
@@ -599,10 +621,13 @@ export function createHostWorkspaceReadTool(root: string, options?: EasyReadTool
 export function createHostWorkspaceWriteTool(root: string, options?: HostPathPolicyOptions) {
   const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
   const base = createWriteTool(root, {
-    operations: createHostWriteOperations(root, {
-      workspaceOnly: options?.workspaceOnly,
-      protectedPathPolicy,
-    }),
+    operations: withAlwaysOnFileGuard(
+      root,
+      createHostWriteOperations(root, {
+        workspaceOnly: options?.workspaceOnly,
+        protectedPathPolicy,
+      }),
+    ),
   }) as unknown as AnyAgentTool;
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.write);
 }
@@ -610,10 +635,13 @@ export function createHostWorkspaceWriteTool(root: string, options?: HostPathPol
 export function createHostWorkspaceEditTool(root: string, options?: HostPathPolicyOptions) {
   const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
   const base = createEditTool(root, {
-    operations: createHostEditOperations(root, {
-      workspaceOnly: options?.workspaceOnly,
-      protectedPathPolicy,
-    }),
+    operations: withAlwaysOnFileGuard(
+      root,
+      createHostEditOperations(root, {
+        workspaceOnly: options?.workspaceOnly,
+        protectedPathPolicy,
+      }),
+    ),
   }) as unknown as AnyAgentTool;
   const withRecovery = wrapHostEditToolWithPostWriteRecovery(base, root, protectedPathPolicy);
   return wrapToolParamNormalization(withRecovery, CLAUDE_PARAM_GROUPS.edit);

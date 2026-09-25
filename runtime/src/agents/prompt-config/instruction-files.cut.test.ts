@@ -58,44 +58,44 @@ async function build() {
 
 describe("an always-on instruction file over the prompt limit", () => {
   it("tells the agent before the text that the file is cut, and where", async () => {
-    writeFileSync(path.join(workspace, "AGENTS.md"), `${"h".repeat(16_000)}${"m".repeat(88)}${"t".repeat(4_000)}`);
+    writeFileSync(path.join(workspace, "AGENTS.md"), `${"h".repeat(20_000)}${"m".repeat(88)}${"t".repeat(5_000)}`);
 
     const section = await build();
 
     const agentScope = section.scopes.find((scope) => scope.fileName === "AGENTS.md");
     expect(agentScope?.truncated).toBe(true);
-    expect(agentScope?.cut).toEqual(expect.objectContaining({ chars: 20_088, cutFromChar: 16_001, cutToChar: 16_088 }));
+    expect(agentScope?.cut).toEqual(expect.objectContaining({ chars: 25_088, cutFromChar: 20_001, cutToChar: 20_088 }));
     const block = section.text.slice(section.text.indexOf("## AGENTS.md"));
     const notice = block.indexOf(
-      "Shown cut: AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, " +
-        "so characters 16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.",
+      "Shown cut: AGENTS.md is 25,088 characters, over the 25,000-character limit for always-on instructions, " +
+        "so characters 20,001 to 20,088 (88 characters) are left out of every prompt until it is shortened.",
     );
     expect(notice).toBeGreaterThan(-1);
     expect(notice).toBeLessThan(block.indexOf("h".repeat(100)));
-    expect(block).toContain("h".repeat(16_000));
-    expect(block).toContain("t".repeat(4_000));
+    expect(block).toContain("h".repeat(20_000));
+    expect(block).toContain("t".repeat(5_000));
     expect(block).not.toContain("mmmm");
   });
 
   it("logs the cut once per file size, not on every turn", async () => {
-    writeFileSync(path.join(workspace, "AGENTS.md"), "x".repeat(20_088));
+    writeFileSync(path.join(workspace, "AGENTS.md"), "x".repeat(25_088));
     await build();
     await build();
-    writeFileSync(path.join(workspace, "AGENTS.md"), "x".repeat(21_000));
+    writeFileSync(path.join(workspace, "AGENTS.md"), "x".repeat(26_000));
     await build();
 
     expect(warnings).toHaveLength(2);
     expect(warnings[0]).toContain("evt=instructions.cut");
-    expect(warnings[0]).toContain(`file="${path.join(workspace, "AGENTS.md")}" chars=20088 limit=20000`);
-    expect(warnings[1]).toContain("chars=21000");
+    expect(warnings[0]).toContain(`file="${path.join(workspace, "AGENTS.md")}" chars=25088 limit=25000`);
+    expect(warnings[1]).toContain("chars=26000");
   });
 
   it("carries a file within the limit whole, with no notice and no log", async () => {
-    writeFileSync(path.join(dirs.site, "ALL-AGENTS.md"), "x".repeat(20_000));
+    writeFileSync(path.join(dirs.site, "ALL-AGENTS.md"), "x".repeat(25_000));
 
     const section = await build();
 
-    expect(section.text).toContain("x".repeat(20_000));
+    expect(section.text).toContain("x".repeat(25_000));
     expect(section.text).not.toContain("Shown cut:");
     expect(warnings).toEqual([]);
   });

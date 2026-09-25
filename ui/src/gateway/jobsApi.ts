@@ -172,8 +172,6 @@ export type WorkspaceUploadResult = {
   fileName: string;
   size: number;
   modifiedAt: string;
-  /** As on a download: a saved AGENTS.md that a prompt will cut (#859). */
-  warning?: string;
 };
 
 export type OAuthProvider = "gdrive" | "dropbox" | "onedrive" | "box";

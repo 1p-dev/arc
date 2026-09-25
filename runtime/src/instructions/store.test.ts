@@ -139,18 +139,28 @@ describe("instruction file read and write", () => {
     expect(fs.existsSync(resolveAllAgentsFilePath())).toBe(false);
   });
 
+  it("refuses a save over the limit with what to cut, measured in characters as the prompt reads it", async () => {
+    await expect(writeInstructionFile({ scope: "site", content: "x".repeat(27_310) })).rejects.toThrow(
+      "instruction_file_too_large: ALL-AGENTS.md is 27,310 characters; the limit is 25,000. " +
+        "Shorten it by 2,310 characters (move detail into a skill or a referenced file) and save again.",
+    );
+    // 20,000 characters of a two-byte letter is 40,000 bytes, and a prompt carries all of it.
+    const accented = await writeInstructionFile({ scope: "site", content: "é".repeat(20_000) });
+    expect(accented.content.trim()).toHaveLength(20_000);
+  });
+
   it("reports a file written around the service that a prompt would cut (#859)", async () => {
     const small = await writeInstructionFile({ scope: "site", content: "Use British English." });
     expect(small.promptWarning).toBeNull();
-    expect(small.promptMaxChars).toBe(20_000);
+    expect(small.promptMaxChars).toBe(25_000);
 
     // An agent's own edit or a shell writes past the service's size guard.
-    fs.writeFileSync(resolveAllAgentsFilePath(), "x".repeat(20_088));
+    fs.writeFileSync(resolveAllAgentsFilePath(), "x".repeat(25_088));
     const oversized = await readInstructionFile({ scope: "site" });
 
     expect(oversized.promptWarning).toBe(
-      "ALL-AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
-        "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.",
+      "ALL-AGENTS.md is 25,088 characters, over the 25,000-character limit for always-on instructions, so characters " +
+        "20,001 to 20,088 (88 characters) are left out of every prompt until it is shortened.",
     );
   });
 

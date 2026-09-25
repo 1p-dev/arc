@@ -7,9 +7,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const toasts = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toasts }));
 vi.mock("@/components/FullscreenMdEditor", () => ({
-  FullscreenMdEditor: ({ value, onChange, onSave }: { value: string; onChange: (next: string) => void; onSave: () => void }) => (
+  FullscreenMdEditor: ({
+    value,
+    onChange,
+    onSave,
+    saveError,
+  }: {
+    value: string;
+    onChange: (next: string) => void;
+    onSave: () => void;
+    saveError: string | null;
+  }) => (
     <div>
       <textarea aria-label="content" value={value} onChange={(event) => onChange(event.target.value)} />
+      {saveError ? <p data-testid="save-error">{saveError}</p> : null}
       <button type="button" onClick={onSave}>
         Save file
       </button>
@@ -84,8 +95,8 @@ describe("the agent page's Info files", () => {
 
   it("warns on the Agents file when every prompt cuts it (#859)", async () => {
     const warning =
-      "AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
-      "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.";
+      "AGENTS.md is 25,088 characters, over the 25,000-character limit for always-on instructions, so characters " +
+      "20,001 to 20,088 (88 characters) are left out of every prompt until it is shortened.";
     const request = vi.fn((method: string, params?: { path?: string }) => {
       if (method === "workspace.files.download") {
         return Promise.resolve({
@@ -117,14 +128,16 @@ describe("the agent page's Info files", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("warns at the moment a save makes the Agents file too long for the prompt (#859)", async () => {
-    const warning = "AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions.";
+  it("shows the refusal of a save over the limit and keeps the operator's text in the editor", async () => {
+    const refusal =
+      "AGENTS.md is 27,310 characters; the limit is 25,000. Shorten it by 2,310 characters " +
+      "(move detail into a skill or a referenced file) and save again.";
     const request = vi.fn((method: string, params?: { path?: string }) => {
       if (method === "workspace.files.download") {
         return Promise.resolve({ ok: true, payload: { contentBase64: base64(`# ${params?.path}`) } });
       }
       if (method === "workspace.files.upload") {
-        return Promise.resolve({ ok: true, payload: { path: params?.path, warning } });
+        return Promise.resolve({ ok: false, payload: { error: "instruction_file_too_large", message: refusal } });
       }
       throw new Error(`Unexpected request ${method}`);
     });
@@ -136,23 +149,23 @@ describe("the agent page's Info files", () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(screen.getByRole("heading", { name: "AGENTS.md" })).toBeInTheDocument());
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /edit/i }));
     fireEvent.click(screen.getByRole("button", { name: "Edit anyway" }));
-    fireEvent.change(screen.getByLabelText("content"), { target: { value: "x".repeat(20_088) } });
+    const edit = "x".repeat(27_310);
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: edit } });
     fireEvent.click(screen.getByRole("button", { name: "Save file" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(warning);
-    expect(toasts.warning).toHaveBeenCalledWith("Saved, but this file is too long for the prompt.", {
-      description: warning,
-    });
+    expect(await screen.findByTestId("save-error")).toHaveTextContent(refusal);
+    // Never lose the operator's edit: the editor stays open with their text.
+    expect(screen.getByLabelText("content")).toHaveValue(edit);
+    expect(toasts.warning).not.toHaveBeenCalled();
   });
 
   it("warns on the Role file the same way when every prompt cuts it (#865)", async () => {
     const warning =
-      "ROLE.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
-      "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.";
+      "ROLE.md is 25,088 characters, over the 25,000-character limit for always-on instructions, so characters " +
+      "20,001 to 20,088 (88 characters) are left out of every prompt until it is shortened.";
     const request = vi.fn((method: string, params?: { path?: string }) => {
       if (method === "workspace.files.download") {
         return Promise.resolve({

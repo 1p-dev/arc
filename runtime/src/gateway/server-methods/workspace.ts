@@ -27,9 +27,10 @@
 
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import { workspaceFilePromptWarning, workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import { ENGRAM_AGENT_ID } from "../../agents/policy/system-agents.js";
-import { workspaceFilePromptWarning } from "../../agents/workspace-file-prompt-warning.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
+import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
 import { workspaceErrorMessage } from "../../jobs/model/coordination-context.js";
 import { isOAuthProvider } from "../../orchestration/types.js";
 import type { FormProvider, OAuthProvider, SyncDirection } from "../../orchestration/types.js";
@@ -562,6 +563,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     if (refuseEngramWorkspaceMutation(ws, respond)) {
       return;
     }
+    // The agent page saves AGENTS.md and ROLE.md through here. An always-on
+    // file over the limit is refused, not written, and the operator's edit
+    // stays in the editor with the reason (operator decision of 2026-09-25).
+    const tooLarge = workspaceFileSaveRefusal(path, () => Buffer.from(contentBase64, "base64").toString("utf8"));
+    if (tooLarge) {
+      respond(false, { error: INSTRUCTION_FILE_TOO_LARGE, message: tooLarge });
+      return;
+    }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
       const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, overwrite !== false);
@@ -578,9 +587,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       } catch {
         /* best-effort -- never break the upload */
       }
-      // The agent page saves AGENTS.md and ROLE.md through here (#859, #865).
-      const warning = workspaceFilePromptWarning(path, () => Buffer.from(contentBase64, "base64").toString("utf8"));
-      respond(true, warning ? { ...result, warning } : result);
+      respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
