@@ -25,8 +25,12 @@ interface SourceState extends SourceId {
 export interface SkillCatalogOptions {
   /** Absolute snapshot file path (state dir); omit to disable persistence. */
   snapshotPath?: string;
-  /** Called after any source actually changes (feed the invalidation epoch). */
-  onChange?: () => void;
+  /**
+   * Called after any source actually changes (feed the invalidation epoch),
+   * with the sources that changed, so the caller can scope what it
+   * invalidates: a workspace's own `skills/` feeds nothing shared (#843).
+   */
+  onChange?: (changed: readonly SourceId[]) => void;
 }
 
 export class SkillCatalog {
@@ -46,9 +50,10 @@ export class SkillCatalog {
   }
 
   removeSource(key: string): void {
-    if (this.sources.delete(key)) {
+    const removed = this.sources.get(key);
+    if (removed && this.sources.delete(key)) {
       this.reindex();
-      this.opts.onChange?.();
+      this.opts.onChange?.([sourceIdOf(removed)]);
     }
   }
 
@@ -64,22 +69,22 @@ export class SkillCatalog {
     if (scan.signature === state.signature) return false;
     this.applyScan(state, scan);
     this.reindex();
-    this.opts.onChange?.();
+    this.opts.onChange?.([sourceIdOf(state)]);
     return true;
   }
 
   /** Scan every registered source (initial build). */
   async buildAll(): Promise<void> {
-    let changed = false;
+    const changed: SourceId[] = [];
     for (const state of this.sources.values()) {
       const scan = await scanSourceRoot(state.rootDir, state.ref);
       if (scan.signature !== state.signature) {
         this.applyScan(state, scan);
-        changed = true;
+        changed.push(sourceIdOf(state));
       }
     }
     this.reindex();
-    if (changed) this.opts.onChange?.();
+    if (changed.length > 0) this.opts.onChange?.(changed);
   }
 
   /**
@@ -87,20 +92,20 @@ export class SkillCatalog {
    * ones. Returns the keys that changed.
    */
   async sweep(): Promise<string[]> {
-    const changed: string[] = [];
+    const changed: SourceId[] = [];
     for (const state of this.sources.values()) {
       const sig = await computeSourceSignature(state.rootDir);
       if (sig === state.signature) continue;
       const scan = await scanSourceRoot(state.rootDir, state.ref);
       this.applyScan(state, scan);
-      changed.push(state.key);
+      changed.push(sourceIdOf(state));
     }
     if (changed.length > 0) {
       this.reindex();
-      this.opts.onChange?.();
+      this.opts.onChange?.(changed);
       await this.saveSnapshot();
     }
-    return changed;
+    return changed.map((source) => source.key);
   }
 
   // ── Lookups (the turn path: pure map reads) ────────────────────────────────
@@ -184,7 +189,7 @@ export class SkillCatalog {
    */
   async loadSnapshotAndValidate(): Promise<{ reused: string[]; rescanned: string[] }> {
     const reused: string[] = [];
-    const rescanned: string[] = [];
+    const rescanned: SourceId[] = [];
     let snap: CatalogSnapshotFile | null = null;
     if (this.opts.snapshotPath) {
       try {
@@ -206,15 +211,15 @@ export class SkillCatalog {
       } else {
         const scan = await scanSourceRoot(state.rootDir, state.ref);
         this.applyScan(state, scan);
-        rescanned.push(state.key);
+        rescanned.push(sourceIdOf(state));
       }
     }
     this.reindex();
     if (rescanned.length > 0) {
-      this.opts.onChange?.();
+      this.opts.onChange?.(rescanned);
       await this.saveSnapshot();
     }
-    return { reused, rescanned };
+    return { reused, rescanned: rescanned.map((source) => source.key) };
   }
 
   // ── Internals ──────────────────────────────────────────────────────────────
@@ -235,6 +240,11 @@ export class SkillCatalog {
       }
     }
   }
+}
+
+/** The identity of a source, without its scan state. */
+function sourceIdOf(state: SourceId): SourceId {
+  return { key: state.key, ref: state.ref, rootDir: state.rootDir };
 }
 
 /** Canonical source keys, so callers and lookups agree. */

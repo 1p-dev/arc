@@ -61,7 +61,7 @@ import os from "node:os";
 import path from "node:path";
 import { PerformanceObserver } from "node:perf_hooks";
 import { Worker } from "node:worker_threads";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { TEST_HARNESS_PROVIDER_ID, testHarnessOrigin } from "../agents/test-harness/catalog.js";
 import { ensureTestHarnessServerStarted, stopTestHarnessServer } from "../agents/test-harness/registry.js";
@@ -74,6 +74,8 @@ import { resolveOrchestrationDbPath } from "../easy-db/orchestration-store.js";
 import type { CgroupReader } from "../infra/resource-cgroup.js";
 import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { resetLogger } from "../logging/logger.js";
+import type { PluginRegistry } from "../plugins/registry.js";
+import { getActivePluginRegistry, getActivePluginRegistryKey, setActivePluginRegistry } from "../plugins/runtime.js";
 import { captureEnv } from "../test-utils/env.js";
 import type { GatewayClient } from "./client.js";
 import { disconnectGatewayClient, startGatewayWithClient } from "./test-helpers.e2e.js";
@@ -550,6 +552,9 @@ describe("gateway under a concurrent-turn burst", () => {
   let client: GatewayClient;
   let gatewayPort: number;
   let closeGateway: (() => Promise<void>) | null = null;
+  /** The plugin registry the gateway booted with, and its key (see the beforeEach below). */
+  let gatewayPluginRegistry: PluginRegistry | null = null;
+  let gatewayPluginRegistryKey: string | null = null;
   let transcriptFile = "";
   let transcriptBytes = 0;
   /**
@@ -661,6 +666,9 @@ describe("gateway under a concurrent-turn burst", () => {
     };
 
     expect(isMinimalTestGateway()).toBe(false);
+    gatewayPluginRegistry = getActivePluginRegistry();
+    gatewayPluginRegistryKey = getActivePluginRegistryKey();
+    expect(gatewayPluginRegistryKey, "the gateway activated its plugin registry").not.toBeNull();
 
     // One turn on the main session, which creates its transcript, and pays the
     // worker's first-turn cost (module graph, prompt build, provider warm-up)
@@ -683,6 +691,32 @@ describe("gateway under a concurrent-turn burst", () => {
       envSnapshot?.restore();
     }
   }, BOOT_BUDGET_MS);
+
+  /**
+   * Put the running gateway's plugin registry back before every case.
+   *
+   * The cases share ONE gateway, booted in `beforeAll`, but the runtime's
+   * global test setup (`test/setup.ts`) swaps the active plugin registry for its
+   * stub after every test and clears the registry key. For a unit test that is
+   * hygiene; here it tears the registry out from under a gateway that is still
+   * serving. The next turn then finds no key, and `ensureRuntimePluginsLoaded`
+   * loads every plugin again inside that turn: 80 plugins from TypeScript
+   * through jiti, 23 to 30 s of CPU on a hosted runner, which is the whole of
+   * the block the queued case reported from 2026-09-25 (#843). No gateway can
+   * get there in production, since nothing outside a test clears the key.
+   *
+   * The reset is as old as this file. It cost nothing while the warm-up turn
+   * loaded every provider plugin through the same jiti loader, which left the
+   * modules compiled for the reload. #824 scoped those loads to the providers a
+   * turn can use (b4449f2ab, 37531fab7), and the compile cost moved into the
+   * cases: a 13.8 s block in the burst case at b4449f2ab, and this case's 22 to
+   * 30 s from 37531fab7 on (bisected on CI, 2026-09-25).
+   */
+  beforeEach(() => {
+    if (gatewayPluginRegistry && getActivePluginRegistryKey() !== gatewayPluginRegistryKey) {
+      setActivePluginRegistry(gatewayPluginRegistry, gatewayPluginRegistryKey ?? undefined);
+    }
+  });
 
   async function sendTurn(gatewayClient: GatewayClient, sessionKey: string, runId: string): Promise<string> {
     const ack = await gatewayClient.request<{ runId?: string; status?: string }>("chat.send", {
