@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 147,
-  "news": "## Kimi Code's two services, and Ollama Cloud plans\\n\\n- **Kimi Code connects to Kimi's overseas service by default.** The connect card lets you choose Overseas or China, and the key link follows your choice, because a key works only on its own region's service. Existing connections keep the service they use.\\n- **Ollama Cloud asks whether your account is on a plan.** Every account stays on a plan, recorded at $0, unless you untick it when you connect. Ollama's models now carry its per-token prices, which apply only to an account you mark as not on a plan.",
+  "revision": 148,
+  "news": "## Kimi Code's two services, Ollama Cloud plans, and shutdown dates\\n\\n- **Kimi Code connects to Kimi's overseas service by default.** The connect card lets you choose Overseas or China, and the key link follows your choice, because a key works only on its own region's service. Existing connections keep the service they use.\\n- **Ollama Cloud asks whether your account is on a plan.** Every account stays on a plan, recorded at $0, unless you untick it when you connect. Ollama's models now carry its per-token prices, which apply only to an account you mark as not on a plan.\\n- **Agents see when a model is due to shut down.** When a provider has announced a shutdown date, an agent listing models sees it: xAI's Grok Imagine Image Quality on 2 November 2026, and OpenAI's GPT-4o mini Transcribe on 26 February 2027. Easy moves you to the replacement before then.",
   "newsHistory": [
     {
       "revision": 145,
@@ -230,8 +230,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "ca547fb3dad08a4cd6046e8cc5bf7eb16f91412bbecba1e830dcbd8aee423046",
-      "url": "synthetic.ca547fb3dad08a4c.json"
+      "sha256": "83e344cb97863f77a053ed03fd033542201c6cc6c3e88d38a5e579e48921c256",
+      "url": "synthetic.83e344cb97863f77.json"
     }
   ]
 }
@@ -11044,9 +11044,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   synthetic: `{
   "provider": "synthetic",
   "links": {
+    "models": "https://dev.synthetic.new/docs/api/models",
     "pricing": "https://synthetic.new/pricing",
     "docs": "https://dev.synthetic.new/docs/api/overview",
     "status": "https://status.synthetic.new/",
+    "keys": "https://dev.synthetic.new/docs/api/getting-started",
     "terms": "https://synthetic.new/policies/terms-of-service",
     "dataUse": "https://synthetic.new/policies/privacy",
     "modelsEndpoint": {
