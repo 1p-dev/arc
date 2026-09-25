@@ -93,6 +93,7 @@
       "tokenUsage": "high",
       "tagline": "Alibaba's 2.4T flagship: 1M context, hybrid thinking",
       "description": "Qwen3.8 Max (2 Aug 2026): Alibaba's 2.4-trillion-parameter MoE flagship, with a 1M-token context, image and video input and hybrid thinking that is on by default. Built for coding and long agent tasks. Singapore list price $2 in and $6 out per 1M tokens.",
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max",
     },
     // https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash (updated 2026-09-11), Singapore: Input 0.15,
     // Output 0.47, Implicit Cache 0.016. Released 2026-08-26 (newly-released-models).
@@ -124,6 +125,7 @@
       "tokenUsage": "low",
       "tagline": "Qwen3.8's fast, low-cost tier with a 1M context",
       "description": "Qwen3.8 Flash (26 Aug 2026): the cost-efficient tier of the Qwen3.8 line, with a 1M-token context, image and video input and hybrid thinking on by default. $0.15 in and $0.47 out per 1M tokens in Singapore.",
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash",
     },
     // https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus (updated 2026-09-20): "Currently equivalent to
     // qwen3.7-plus-2026-05-26". Singapore list price: input <=256K 0.4, output 1.6, implicit cache 0.08; 256K to 1M
@@ -157,6 +159,7 @@
       "tokenUsage": "average",
       "tagline": "Qwen's balanced Plus tier, 1M context with vision",
       "description": "Qwen3.7 Plus (1 Jun 2026): Qwen's balanced tier, with a 1M-token context, image and video input and hybrid thinking on by default. $0.40 in and $1.60 out per 1M tokens up to 256K input, and $1.20 / $4.80 beyond.",
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
     },
     // https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash (updated 2026-09-11): "Currently equivalent to
     // qwen3.7-flash-2026-07-15". Singapore tiers: input <=32K 0.03 / output 0.13 / implicit 0.006; 32K to 256K 0.1 /
@@ -190,6 +193,7 @@
       "tokenUsage": "low",
       "tagline": "Qwen's cheapest tier, tiered by prompt length",
       "description": "Qwen3.7 Flash (21 Jul 2026): Qwen's lowest-cost tier, with a 1M-token context, image and video input and hybrid thinking on by default. Priced by prompt length: $0.03 / $0.13 per 1M up to 32K input, $0.10 / $0.40 up to 256K, and $0.20 / $0.80 beyond.",
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash",
     },
   ],
   "superseded": {

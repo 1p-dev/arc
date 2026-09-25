@@ -85,6 +85,7 @@
       "tokenUsage": "high",
       "tagline": "Mistral's frontier model for agents and coding",
       "description": "Mistral Medium 3.5 (28 Apr 2026): Mistral AI's 128B dense frontier model, open weights under a modified MIT licence, with a 256k context, vision and function calling, built for long-horizon agentic and coding work. It can reason (reasoning_effort), which Easy does not request yet.",
+      "docs": "https://docs.mistral.ai/models/mistral-medium-3-5-26-04",
     },
     // https://docs.mistral.ai/models/mistral-large-3-25-12: 2 Dec 2025, ids mistral-large-2512 / mistral-large-latest,
     // 256k, $0.5 / $1.5, multimodal, open weights (Apache 2.0). No reasoning mode.
@@ -112,6 +113,7 @@
       "tokenUsage": "average",
       "tagline": "Mistral's open multimodal generalist",
       "description": "Mistral Large 3 (2 Dec 2025): Mistral AI's 675B open-weight general-purpose multimodal model (Apache 2.0) with a 256k context, vision, function calling and strong multilingual output. No reasoning mode; priced below Medium 3.5.",
+      "docs": "https://docs.mistral.ai/models/mistral-large-3-25-12",
     },
     // https://docs.mistral.ai/models/mistral-small-4-0-26-03: 16 Mar 2026, ids mistral-small-2603 / mistral-small-latest,
     // 256k, $0.15 / $0.6, "Hybrid model unifying instruct, reasoning, and coding", multimodal, Apache 2.0.
@@ -140,6 +142,7 @@
       "tokenUsage": "low",
       "tagline": "Mistral's efficient multimodal all-rounder",
       "description": "Mistral Small 4 (16 Mar 2026): Mistral AI's 119B open model (Apache 2.0) that unifies instruct, reasoning and coding, with a 256k context, vision and function calling at a low per-token price. It can reason (reasoning_effort), which Easy does not request yet.",
+      "docs": "https://docs.mistral.ai/models/mistral-small-4-0-26-03",
     },
     // https://docs.mistral.ai/models/ministral-3-14b-25-12: 2 Dec 2025, ids ministral-14b-2512 / ministral-14b-latest,
     // 256k, $0.2 in and out, text and vision.
@@ -167,6 +170,7 @@
       "tokenUsage": "low",
       "tagline": "Mistral's largest small model, text and vision",
       "description": "Ministral 3 14B (2 Dec 2025): the largest of Mistral AI's open Ministral 3 edge models (Apache 2.0), with a 256k context, vision and function calling.",
+      "docs": "https://docs.mistral.ai/models/ministral-3-14b-25-12",
     },
     // https://docs.mistral.ai/models/ministral-3-8b-25-12: 2 Dec 2025, ids ministral-8b-2512 / ministral-8b-latest,
     // 256k, $0.15 in and out, text and vision.
@@ -194,6 +198,7 @@
       "tokenUsage": "low",
       "tagline": "Mistral's efficient small model, text and vision",
       "description": "Ministral 3 8B (2 Dec 2025): Mistral AI's mid-size open Ministral 3 edge model (Apache 2.0), with a 256k context, vision and function calling.",
+      "docs": "https://docs.mistral.ai/models/ministral-3-8b-25-12",
     },
     // https://docs.mistral.ai/models/ministral-3-3b-25-12: 2 Dec 2025, ids ministral-3b-2512 / ministral-3b-latest,
     // 256k, $0.1 in and out, text and vision.
@@ -221,6 +226,7 @@
       "tokenUsage": "low",
       "tagline": "Mistral's smallest model, text and vision",
       "description": "Ministral 3 3B (2 Dec 2025): the smallest of Mistral AI's open Ministral 3 edge models (Apache 2.0), with a 256k context, vision and function calling, for light, high-volume work.",
+      "docs": "https://docs.mistral.ai/models/ministral-3-3b-25-12",
     },
     // https://docs.mistral.ai/models/codestral-25-08: "released end of July 2025" (30 Jul 2025), ids codestral-2508 /
     // codestral-latest, 128k, $0.3 / $0.9, text only; chat completions with function calling, and FIM.
@@ -249,6 +255,7 @@
       "tokenUsage": "average",
       "tagline": "Mistral's low-latency code model",
       "description": "Codestral 25.08 (30 Jul 2025): Mistral AI's low-latency coding model for high-frequency completion, fill-in-the-middle and code generation, with a 128k context. Text only.",
+      "docs": "https://docs.mistral.ai/models/codestral-25-08",
     },
   ],
   // Every id Mistral retired, pointing at the alternative Mistral names for it in the deprecation table
@@ -357,6 +364,7 @@
         "maxInputTokens": 8000,
         "price": { "textInput": 0.1 },
         "tagline": "Mistral's text embeddings",
+        "docs": "https://docs.mistral.ai/models/mistral-embed-23-12",
       },
     ],
     "superseded": {},

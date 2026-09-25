@@ -316,6 +316,8 @@
       "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6 on the Go plan",
       "description": "GPT-6 Luna on OpenCode Go: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision. Covered by the Go subscription, with a $15 monthly limit (about 21,130 requests a month).",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
     },
   ],
   "superseded": {

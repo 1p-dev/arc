@@ -72,6 +72,7 @@
       "tokenUsage": "average",
       "tagline": "MiniMax's multimodal flagship on your Token Plan",
       "description": "MiniMax M3 on the MiniMax Token Plan: MiniMax's frontier multimodal coding model with a 1M-token context, billed from the plan's quota, and past it from purchased Credits at the list price.",
+      "docs": "https://www.minimax.io/models/text/m3",
     },
     {
       "id": "MiniMax-M2.7",
@@ -99,6 +100,7 @@
       "tokenUsage": "average",
       "tagline": "MiniMax's text-only coding model on your Token Plan",
       "description": "MiniMax M2.7 on the MiniMax Token Plan: MiniMax's text-only agentic model with a 204.8K-token context and always-on thinking, billed from the plan's quota.",
+      "docs": "https://www.minimax.io/models/text/m27",
     },
   ],
   "superseded": {

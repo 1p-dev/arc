@@ -86,6 +86,7 @@
       "tokenUsage": "average",
       "tagline": "MiniMax's multimodal coding flagship, 1M context",
       "description": "MiniMax M3 (1 Jun 2026): MiniMax's frontier multimodal coding model, with a 1M-token context and text, image and video input, built for agent reasoning, tool use and long-context work. Thinking is off by default and switched on per request. $0.30 in and $1.20 out per 1M tokens up to 512K input, and twice that beyond.",
+      "docs": "https://www.minimax.io/models/text/m3",
     },
     // https://platform.minimax.io/docs/api-reference/text-anthropic-api: "MiniMax-M2.7 | 204,800", "(output speed
     // approximately 60 tps)"; the M2.x series takes "text and tool-call content blocks only". Released 2026-03-18
@@ -116,6 +117,7 @@
       "tokenUsage": "average",
       "tagline": "MiniMax's text-only agentic coding model",
       "description": "MiniMax M2.7 (18 Mar 2026): MiniMax's text-only agentic model for real-world engineering and office work, with a 204.8K-token context and always-on thinking.",
+      "docs": "https://www.minimax.io/models/text/m27",
     },
     // https://platform.minimax.io/docs/guides/models-intro: "Same performance as M2.7 • Significantly faster inference";
     // text-anthropic-api: "(output speed approximately 100 tps)". Price: $0.6 input, $2.4 output, $0.06 cache read, $0.375

@@ -95,6 +95,9 @@
       "tokenUsage": "high",
       "tagline": "GPT-6 frontier tier on the ChatGPT subscription",
       "description": "GPT-6 Astra (3 Sep 2026) on the ChatGPT subscription surface: OpenAI's first GPT-6 model, a generational step above the GPT-5.6 tiers for the hardest reasoning, coding and agentic work. Plan-gated: confirmed for Pro, Business and Enterprise plans, and OpenAI's own pages disagree on Plus. The rollout is phased over days, so an eligible account may not see it immediately. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6-astra",
+      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-astra)
+      "knowledgeCutoff": "2026-04-30",
     },
     // GPT-6 Sol and Luna on the ChatGPT subscription (22 Sep 2026). Evidence is first-party but not live: the Codex
     // changelog and models page, plus the Codex CLI's bundled catalogue (codex-rs/models-manager/models.json), which
@@ -128,6 +131,9 @@
       "tokenUsage": "average",
       "tagline": "Workhorse GPT-6 for coding and everyday work",
       "description": "GPT-6 Sol (22 Sep 2026) on the ChatGPT subscription surface: built for complex coding and agentic workflows, with stronger factual reliability and clearer communication than GPT-5.6 Sol. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, rolling out, and Enterprise administrators must enable it. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6-sol",
+      // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
+      "knowledgeCutoff": "2026-04-20",
     },
     {
       "id": "gpt-6-luna",
@@ -155,6 +161,9 @@
       "tokenUsage": "low",
       "tagline": "Most efficient GPT-6 for focused, high-volume work",
       "description": "GPT-6 Luna (22 Sep 2026) on the ChatGPT subscription surface: OpenAI's most efficient model for focused, high-volume tasks, including summarisation, extraction and focused coding. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, and in the desktop app for Free and Go. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Image-generation specialist on the ChatGPT subscription. Display-only in the same way as openai/gpt-image-2 (no
     // `api`/`cost`, `chat: "unsupported"`), so it reaches the Images selector without ever entering chat dispatch.
@@ -178,6 +187,7 @@
       "tokenUsage": "average",
       "tagline": "ChatGPT-subscription image generation",
       "description": "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-image-2",
     },
   ],
   "superseded": {

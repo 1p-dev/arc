@@ -61,6 +61,7 @@
       "tokenUsage": "high",
       "tagline": "Moonshot's 2.8T flagship: 1M context, always thinking",
       "description": "Kimi K3 (16 Jul 2026): Moonshot AI's 2.8T-parameter MoE flagship (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
+      "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart",
     },
     {
       "id": "kimi-k2.7-code",
@@ -93,6 +94,7 @@
       "tokenUsage": "average",
       "tagline": "Moonshot's token-efficient 1T coding agent",
       "description": "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-dedicated 1T-class open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding.",
+      "docs": "https://platform.kimi.ai/docs/guide/kimi-k2-7-code-quickstart",
     },
     {
       "id": "kimi-k2.7-code-highspeed",

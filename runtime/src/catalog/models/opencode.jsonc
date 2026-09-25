@@ -77,6 +77,9 @@
       "tokenUsage": "high",
       "tagline": "Anthropic's flagship Claude, through OpenCode Zen",
       "description": "Claude Opus 5.5 through OpenCode Zen: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
     },
     // Claude on the Messages API. $10/$50, cache reads $0.25, cache writes $12.50. Always thinks (anthropic.jsonc).
     {
@@ -107,6 +110,9 @@
       "tokenUsage": "high",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Zen",
       "description": "Claude Fable 5.1 through OpenCode Zen: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
     },
     // Claude on the Messages API. $2/$10, cache reads $0.20, cache writes $2.50. The one Claude that thinks by default,
     // so off is an explicit {type:"disabled"} (anthropic.jsonc).
@@ -138,6 +144,9 @@
       "tokenUsage": "average",
       "tagline": "Near-Opus Claude at Sonnet price, through Zen",
       "description": "Claude Sonnet 5 through OpenCode Zen: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-01",
     },
     // GPT on the Responses API. $2/$10, cache reads $0.20, cache writes $2.50 up to 272K tokens; Zen bills $4/$15 above
     // that, which the flat cost shape cannot hold. The context is 1.05M, 922K of it input (models.dev). models.dev
@@ -166,6 +175,8 @@
       "tokenUsage": "average",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Zen",
       "description": "GPT-6 Sol through OpenCode Zen: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above.",
+      // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
+      "knowledgeCutoff": "2026-04-20",
     },
     // GPT on the Responses API. $0.10/$0.50, cache reads $0.01, cache writes $0.125 up to 272K tokens ($0.20/$0.75
     // above). Effort none through max (models.dev).
@@ -193,6 +204,8 @@
       "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6, through Zen",
       "description": "GPT-6 Luna through OpenCode Zen: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens up to 272K tokens.",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
     },
     // GPT on the Responses API. $10/$50, cache reads $1, cache writes $12.50 up to 272K tokens ($20/$75 above). Effort
     // low through max with no "none" (models.dev): it always thinks. It is the old GPT-5.4 Pro row brought up to date,
@@ -222,6 +235,8 @@
       "tokenUsage": "high",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Zen",
       "description": "GPT-6 Astra through OpenCode Zen: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens up to 272K tokens.",
+      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-astra)
+      "knowledgeCutoff": "2026-04-30",
     },
     // Gemini on Google's API. $1.50/$7.50, cache reads $0.15: Zen lists Google's standard rate. Effort low, medium and
     // high (models.dev), with medium as Google's default (google.jsonc).

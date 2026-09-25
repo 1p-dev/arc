@@ -85,6 +85,7 @@
       "tokenUsage": "high",
       "tagline": "Moonshot's 1M-context flagship, run privately by Venice",
       "description": "Kimi K3 on Venice: Moonshot AI's open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Private: Venice runs it on its own inference and does not log it. $3.75/$18.75 per 1M tokens, $0.375 cache reads.",
+      "docs": "https://venice.ai/models/kimi-k3",
     },
     // Anonymized: proxied to Anthropic. Venice's price is 1.2x Anthropic's own $4/$20.
     {
@@ -115,6 +116,10 @@
       "tokenUsage": "high",
       "tagline": "Anthropic's flagship Claude, through Venice",
       "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4.80/$24 per 1M tokens, $0.24 cache reads, $6 cache writes.",
+      "docs": "https://venice.ai/models/claude-opus-5-5",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
     },
     {
       "id": "claude-sonnet-5",
@@ -144,6 +149,10 @@
       "tokenUsage": "average",
       "tagline": "Near-Opus Claude at Sonnet price, through Venice",
       "description": "Claude Sonnet 5 on Venice: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3/$15 per 1M tokens, $0.30 cache reads, $3.75 cache writes.",
+      "docs": "https://venice.ai/models/claude-sonnet-5",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-01",
     },
     // Anonymized: proxied to OpenAI. The flat cost shape holds one rate, so the rows carry the standard rate. Venice
     // bills a request above 272K input tokens at its extended rate: Sol $5/$18.75 ($0.50 cache read, $6.25 write),
@@ -176,6 +185,9 @@
       "tokenUsage": "average",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Venice",
       "description": "GPT-6 Sol on Venice: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.25 cache reads; requests above 272K input tokens are billed at $5/$18.75.",
+      "docs": "https://venice.ai/models/openai-gpt-6-sol",
+      // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
+      "knowledgeCutoff": "2026-04-20",
     },
     {
       "id": "openai-gpt-6-luna",
@@ -205,6 +217,9 @@
       "tokenUsage": "low",
       "tagline": "OpenAI's most efficient GPT-6, through Venice",
       "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375.",
+      "docs": "https://venice.ai/models/openai-gpt-6-luna",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Private. On Venice's own recommendation list; the cheapest current row that beats Venice's older GLMs.
     {
@@ -235,6 +250,7 @@
       "tokenUsage": "low",
       "tagline": "Z.ai's multimodal GLM-5 at flash price, run privately",
       "description": "GLM 5.3 Flash on Venice: Z.ai's first natively multimodal GLM-5, a reasoning model for coding and sustained agentic work with a 1M-token context and 131K output. Private: Venice runs it on its own inference and does not log it. $0.15/$0.50 per 1M tokens, $0.03 cache reads.",
+      "docs": "https://venice.ai/models/z-ai-glm-5-3-flash",
     },
     // Private. On Venice's own recommendation list.
     {
@@ -266,6 +282,7 @@
       "tokenUsage": "low",
       "tagline": "Multimodal DeepSeek Flash with 1M context, run privately",
       "description": "DeepSeek V4.1 Flash on Venice: a 552B-parameter sparse MoE (8B active on input, 16B on output) with native image input, a 1M-token context and 131K output, strong on reasoning, coding and agentic work. Private: Venice runs it on its own inference and does not log it. $0.375/$1.50 per 1M tokens, $0.0075 cache reads.",
+      "docs": "https://venice.ai/models/deepseek-v4-1-flash",
     },
     // Private. Venice's "default_code" model: DeepSeek V4 Pro's GA build (0813). Text only.
     {
@@ -296,6 +313,7 @@
       "tokenUsage": "average",
       "tagline": "DeepSeek's frontier open coder, run privately",
       "description": "DeepSeek V4 Pro 0813 on Venice: the GA build of DeepSeek's 1.6T-parameter MoE (49B active), built for reasoning, coding and long-horizon agentic work, with a 1M-token context and 32K output. Text only. Private: Venice runs it on its own inference and does not log it. $1.65/$4.95 per 1M tokens, $0.165 cache reads.",
+      "docs": "https://venice.ai/models/deepseek-v4-pro-0813",
     },
     // Private. Always in thinking mode, per Venice's own description of it.
     {
@@ -326,6 +344,7 @@
       "tokenUsage": "average",
       "tagline": "Moonshot's coding agent, run privately by Venice",
       "description": "Kimi K2.7 Code on Venice: Moonshot AI's coding-focused 1T-parameter MoE (32B active), always in thinking mode, for long-horizon software engineering and multi-turn coding, with a 256K context and vision. Private: Venice runs it on its own inference and does not log it. $0.75/$3.50 per 1M tokens, $0.16 cache reads.",
+      "docs": "https://venice.ai/models/kimi-k2-7-code",
     },
     // Venice's own model ("most_uncensored"): a Dolphin fine-tune of Mistral 24B. It does not reason, takes tools and
     // images, and is small, so it is graded limited for agent work.
@@ -352,6 +371,7 @@
       "tokenUsage": "low",
       "tagline": "Venice's own uncensored model for open-ended chat",
       "description": "Venice Uncensored 1.2: Venice's own model, a Dolphin fine-tune of Mistral 24B built for creative freedom, role play and unfiltered dialogue. No reasoning; takes tools and images; 128K context, 8K output. Private: Venice runs it on its own inference and does not log it. $0.20/$0.90 per 1M tokens.",
+      "docs": "https://venice.ai/models/venice-uncensored-1-2",
     },
   ],
   "superseded": {

@@ -78,6 +78,7 @@
       "tokenUsage": "average",
       "tagline": "Xiaomi's 1T flagship on your Token Plan",
       "description": "MiMo V2.6 Pro on the MiMo Token Plan: Xiaomi's flagship 1.02T-parameter reasoning model with a 1M-token context and omni-modal input, billed from the plan's monthly Credits at three times Flash's rate.",
+      "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-pro",
     },
     {
       "id": "mimo-v2.6-flash",
@@ -107,6 +108,7 @@
       "tokenUsage": "low",
       "tagline": "Xiaomi's low-cost reasoner, easy on plan Credits",
       "description": "MiMo V2.6 Flash on the MiMo Token Plan: Xiaomi's low-cost omni-modal reasoning model with a 1M-token context, using a third of Pro's Credits per token.",
+      "docs": "https://mimo.mi.com/models/en-US/mimo-v2.6-flash",
     },
   ],
   "superseded": {
