@@ -113,12 +113,12 @@ describe("dedupeFilesPreserveOrder", () => {
 
 describe("packFilesByDuration", () => {
   it("packs heavier files into the lightest remaining bucket", () => {
-    const durationByFile = {
+    const durationByFile: Record<string, number> = {
       "src/a.test.ts": 100,
       "src/b.test.ts": 90,
       "src/c.test.ts": 20,
       "src/d.test.ts": 10,
-    } satisfies Record<string, number>;
+    };
 
     expect(packFilesByDuration(Object.keys(durationByFile), 2, (file) => durationByFile[file] ?? 0)).toEqual([
       ["src/a.test.ts", "src/d.test.ts"],

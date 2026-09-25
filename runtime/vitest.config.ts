@@ -114,9 +114,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],
-      // Keep coverage stable without an ever-growing exclude list:
-      // only count files actually exercised by the test suite.
-      all: false,
+      // No `all` option: Vitest 4 removed it. With `include` set below, every
+      // matching file is counted, exercised or not.
       thresholds: {
         lines: 70,
         functions: 70,

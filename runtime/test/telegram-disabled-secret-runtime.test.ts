@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramPlugin } from "../extensions/telegram/src/channel.js";
-import type { ChannelId } from "../src/channels/plugins/types.js";
+import type { ChannelId, ChannelPlugin } from "../src/channels/plugins/types.js";
 import type { EasyConfig } from "../src/config/config.js";
 import { createChannelManager } from "../src/gateway/server-channels.js";
 import { createSubsystemLogger, type SubsystemLogger, runtimeForLogger } from "../src/logging/subsystem.js";
@@ -10,8 +10,12 @@ import type { RuntimeEnv } from "../src/runtime.js";
 
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
 
+// The bot tokens below are SecretRefs, which the config schema accepts
+// (TelegramAccountSchemaBase takes a SecretInput) but TelegramAccountConfig types
+// as a plain string. A SecretRef that is never resolved is the whole point of
+// this test, so the fixture keeps its real shape and is widened through unknown.
 function createConfig(source: "account" | "inherited"): EasyConfig {
-  return {
+  const config = {
     channels: {
       telegram: {
         ...(source === "inherited" ? { botToken: envRef("INACTIVE_TOP_LEVEL_TOKEN") } : {}),
@@ -25,6 +29,7 @@ function createConfig(source: "account" | "inherited"): EasyConfig {
       },
     },
   };
+  return config as unknown as EasyConfig;
 }
 
 describe("Telegram disabled SecretRefs in runtime snapshots", () => {
@@ -34,7 +39,8 @@ describe("Telegram disabled SecretRefs in runtime snapshots", () => {
     previousRegistry = getActivePluginRegistry();
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "");
     const registry = createEmptyPluginRegistry();
-    registry.channels.push({ pluginId: telegramPlugin.id, source: "test", plugin: telegramPlugin });
+    // Widened the same way the extension's own entry registers it (extensions/telegram/index.ts).
+    registry.channels.push({ pluginId: telegramPlugin.id, source: "test", plugin: telegramPlugin as ChannelPlugin });
     setActivePluginRegistry(registry);
   });
 

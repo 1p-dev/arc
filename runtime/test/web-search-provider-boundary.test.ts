@@ -10,12 +10,12 @@ function createCapturedIo() {
   return {
     io: {
       stdout: {
-        write(chunk) {
+        write(chunk: unknown) {
           stdout += String(chunk);
         },
       },
       stderr: {
-        write(chunk) {
+        write(chunk: unknown) {
           stderr += String(chunk);
         },
       },
