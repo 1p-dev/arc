@@ -21,9 +21,9 @@
  * the component says something is active, and stops when nothing is. It is
  * armed at boot and by every event, and the first tick after either asks
  * `list({ active: true, summary: true })` whether to go on. Every list here is
- * the summary form (follow-up 10): it reads no file row's document. `touch()` is NEVER awaited here or
- * on any boot or request path: its promise resolves only when that pass's
- * downloads finish (N5).
+ * the summary form (follow-up 10): it reads no file row's document. `touch()`
+ * is NEVER awaited here or on any boot or request path: its promise resolves
+ * only when that pass's downloads finish (N5).
  *
  * THE CAP (N4). `accept` starts a job at once and the component has no bound
  * across sets, so a peer sending many offers would hold four descriptors and
