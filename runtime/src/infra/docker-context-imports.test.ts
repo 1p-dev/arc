@@ -55,7 +55,10 @@ function dockerignorePatternToRegex(pattern: string): RegExp {
       if (close === -1) {
         out += "\\[";
       } else {
-        const inner = body.slice(i + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\");
+        const inner = body
+          .slice(i + 1, close)
+          .replace(/^!/, "^")
+          .replace(/\\/g, "\\\\");
         out += `[${inner}]`;
         i = close;
       }
@@ -199,9 +202,9 @@ describe("the runtime's build contexts", () => {
 
   it("walk a real tree (control: the census is not empty and holds the harness this guard began with)", () => {
     expect(sources.length).toBeGreaterThan(1000);
-    expect(sources.some((file) => file.endsWith(path.join("instance-transfer", "restart-harness.test-helpers.ts")))).toBe(
-      true,
-    );
+    expect(
+      sources.some((file) => file.endsWith(path.join("instance-transfer", "restart-harness.test-helpers.ts"))),
+    ).toBe(true);
   });
 
   it.each(CONTEXTS)("never import a stripped file from a shipped one: $name", ({ root, ignore }) => {

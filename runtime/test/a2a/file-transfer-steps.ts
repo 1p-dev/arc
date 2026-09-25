@@ -116,7 +116,10 @@ export async function history(instance: EasyInstance, sessionKey: string): Promi
 }
 
 /** Every `a2a-transfer` entry a chat holds for one set, oldest first. */
-export function entriesFor(rows: HistoryRow[], set: string): Array<{ notice: TransferNotice; text: string; row: HistoryRow }> {
+export function entriesFor(
+  rows: HistoryRow[],
+  set: string,
+): Array<{ notice: TransferNotice; text: string; row: HistoryRow }> {
   return rows.flatMap((row) => {
     const notice = row.openclawSystem?.type === "a2a-transfer" ? row.openclawSystem.data?.a2aTransfer : undefined;
     return notice?.set === set ? [{ notice, text: textOf([row]), row }] : [];
