@@ -39,6 +39,7 @@ import {
   resolveOpenAIServiceTier,
   createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
+import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
 import type { RunToolPlan } from "./run-tool-plan.js";
 import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
@@ -389,4 +390,9 @@ export function applyExtraParamsToAgent(
       log.warn(`ignoring invalid parallel_tool_calls param: ${summary}`);
     }
   }
+
+  // Outermost, so every wrapper above sees the agent's key and this rewrite
+  // runs after theirs: one prompt cache key per agent and model, not per chat,
+  // so a new chat reuses the cache its agent's other chats wrote (#849).
+  agent.streamFn = createAgentPromptCacheKeyWrapper(agent.streamFn, agentId);
 }

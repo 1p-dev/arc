@@ -108,6 +108,22 @@ export function loadOrCreateDeviceIdentity(filePath: string = resolveDefaultIden
   return identity;
 }
 
+/**
+ * The device id stored at `filePath`, or undefined when no usable identity is
+ * there. Never writes: unlike loadOrCreateDeviceIdentity it neither mints nor
+ * repairs a key, so a reader that only needs the instance's stable name cannot
+ * change its identity.
+ */
+export function readDeviceIdentityId(filePath: string = resolveDefaultIdentityPath()): string | undefined {
+  const read = readIdentityFile(filePath, (parsed): string | null => {
+    const record = parsed as Partial<StoredIdentity> | null;
+    return record && typeof record === "object" && typeof record.deviceId === "string" && record.deviceId
+      ? record.deviceId
+      : null;
+  });
+  return read.kind === "usable" ? read.record : undefined;
+}
+
 export function signDevicePayload(privateKeyPem: string, payload: string): string {
   const key = crypto.createPrivateKey(privateKeyPem);
   const sig = crypto.sign(null, Buffer.from(payload, "utf8"), key);

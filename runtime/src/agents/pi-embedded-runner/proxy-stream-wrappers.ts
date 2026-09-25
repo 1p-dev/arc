@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import { promptCacheRoutingKey } from "./prompt-cache-key.js";
 import { type RunToolPlan, isRunToolPlanActive } from "./run-tool-plan.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 import { getEphemeralModelContent } from "./trailing-model-context.js";
@@ -571,12 +572,17 @@ function appendBedrockToolsCachePoint(arr: unknown[], cachePoint: Record<string,
   arr.push({ cachePoint: { ...cachePoint } });
 }
 
-function applyOpenRouterSessionId(payload: unknown, sessionId?: string): void {
-  const normalizedSessionId = sessionId?.trim();
-  if (!normalizedSessionId || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+/**
+ * OpenRouter's sticky-routing key: requests that share it stay on one upstream
+ * provider, so its cache can serve them. It carries the agent's prompt cache
+ * key, so every chat of an agent reaches the provider holding its shared
+ * prefix (#849); outside the agent runner it falls back to the session id.
+ */
+function applyOpenRouterSessionId(payload: unknown, routingKey: string | undefined): void {
+  if (!routingKey || !payload || typeof payload !== "object" || Array.isArray(payload)) {
     return;
   }
-  (payload as Record<string, unknown>).session_id = normalizedSessionId;
+  (payload as Record<string, unknown>).session_id = routingKey;
 }
 
 export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
@@ -788,7 +794,7 @@ export function createOpenRouterWrapper(baseStreamFn: StreamFn | undefined, thin
       },
       onPayload: (payload) => {
         normalizeProxyReasoningPayload(payload, thinkingLevel);
-        applyOpenRouterSessionId(payload, options?.sessionId);
+        applyOpenRouterSessionId(payload, promptCacheRoutingKey(options));
         return onPayload?.(payload, model);
       },
     });
