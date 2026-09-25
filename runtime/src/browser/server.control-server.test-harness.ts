@@ -23,6 +23,8 @@ type HarnessState = {
     }
   >;
   createTargetId: string | null;
+  /** Further `browser.*` keys, as a config edit on disk would set them. */
+  cfgBrowserOverrides: Record<string, unknown>;
   prevGatewayPort: string | undefined;
   prevGatewayToken: string | undefined;
   prevGatewayPassword: string | undefined;
@@ -37,6 +39,7 @@ const state: HarnessState = {
   cfgDefaultProfile: "openclaw",
   cfgProfiles: {},
   createTargetId: null,
+  cfgBrowserOverrides: {},
   prevGatewayPort: undefined,
   prevGatewayToken: undefined,
   prevGatewayPassword: undefined,
@@ -240,6 +243,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
         defaultProfile: state.cfgDefaultProfile,
         profiles:
           Object.keys(state.cfgProfiles).length > 0 ? state.cfgProfiles : defaultProfilesForState(state.testPort),
+        ...state.cfgBrowserOverrides,
       },
     };
   };
@@ -330,6 +334,18 @@ export async function startBrowserControlServerFromConfig() {
   return await server.startBrowserControlServerFromConfig();
 }
 
+/**
+ * A `browser.*` config edit followed by the gateway's hot reload of it (#853):
+ * the overrides become what every later config read sees, then the running
+ * server is asked to take them in place.
+ */
+export async function reloadBrowserControlServerWithConfig(browser: Record<string, unknown>): Promise<boolean> {
+  state.cfgBrowserOverrides = browser;
+  const server = await loadBrowserServerModule();
+  const { loadConfig } = await import("../config/config.js");
+  return await server.reloadBrowserControlServerFromConfig(loadConfig());
+}
+
 export async function stopBrowserControlServer(): Promise<void> {
   const server = browserServerModule;
   browserServerModule = null;
@@ -364,6 +380,7 @@ export async function resetBrowserControlServerTestContext(): Promise<void> {
   state.cfgDefaultProfile = "openclaw";
   state.cfgProfiles = defaultProfilesForState(state.testPort);
   state.createTargetId = null;
+  state.cfgBrowserOverrides = {};
 
   mockClearAll(pwMocks);
   mockClearAll(cdpMocks);

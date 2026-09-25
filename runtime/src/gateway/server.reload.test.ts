@@ -184,7 +184,9 @@ vi.mock("../cron/service.js", () => ({
   CronService: hoisted.CronService,
 }));
 
-vi.mock("./server-browser.js", () => ({
+vi.mock("./server-browser.js", async (importOriginal) => ({
+  // The real reload decision; only the start is a double.
+  ...(await importOriginal<typeof import("./server-browser.js")>()),
   startBrowserControlServerIfEnabled: hoisted.startBrowserControlServerIfEnabled,
 }));
 

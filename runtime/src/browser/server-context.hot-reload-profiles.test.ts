@@ -206,4 +206,72 @@ describe("server-context hot-reload profiles", () => {
     expect(runtime?.lastTargetId).toBeNull();
     expect(runtime?.reconcile?.reason).toContain("cdpPort");
   });
+
+  describe("a browser config reload applied in place (#853)", () => {
+    let reloadResolvedBrowserConfig: typeof import("./resolved-config-refresh.js").reloadResolvedBrowserConfig;
+
+    beforeEach(async () => {
+      ({ reloadResolvedBrowserConfig } = await import("./resolved-config-refresh.js"));
+    });
+
+    function stateWithRunningProfile(): BrowserServerState {
+      cfgProfiles = {
+        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        spare: { cdpPort: 18801, color: "#00AA00" },
+      };
+      const cfg = buildConfig();
+      const resolved = resolveBrowserConfig(cfg.browser as never, cfg as never);
+      return {
+        server: null,
+        port: 18791,
+        resolved,
+        profiles: new Map([
+          [
+            "openclaw",
+            {
+              profile: resolveProfile(resolved, "openclaw")!,
+              running: { pid: 123 } as never,
+              lastTargetId: "tab-1",
+              reconcile: null,
+            },
+          ],
+          [
+            "spare",
+            { profile: resolveProfile(resolved, "spare")!, running: null, lastTargetId: null, reconcile: null },
+          ],
+        ]),
+      };
+    }
+
+    function reloadWith(state: BrowserServerState, browser: Record<string, unknown>) {
+      const cfg = buildConfig();
+      const next = { ...cfg, browser: { ...cfg.browser, ...browser } };
+      reloadResolvedBrowserConfig(state, resolveBrowserConfig(next.browser as never, next as never));
+    }
+
+    it("keeps a running browser whose own launch settings did not change", () => {
+      const state = stateWithRunningProfile();
+      expect(state.resolved.evaluateEnabled).toBe(true);
+
+      reloadWith(state, { evaluateEnabled: false, color: "#123456", idleFailsafe: { idleHours: 2 } });
+
+      const runtime = state.profiles.get("openclaw");
+      expect(runtime?.running).toEqual({ pid: 123 });
+      expect(runtime?.reconcile).toBeNull();
+      expect(runtime?.lastTargetId).toBe("tab-1");
+      // A reload is the one place the evaluate gate may change.
+      expect(state.resolved.evaluateEnabled).toBe(false);
+      expect(state.resolved.idleFailsafe.idleMs).toBe(2 * 60 * 60 * 1000);
+    });
+
+    it("marks a running browser for relaunch when a launch setting changed, and only a running one", () => {
+      const state = stateWithRunningProfile();
+
+      reloadWith(state, { headless: false, extraArgs: ["--lang=de"] });
+
+      expect(state.profiles.get("openclaw")?.running).toEqual({ pid: 123 });
+      expect(state.profiles.get("openclaw")?.reconcile?.reason).toBe("profile invariants changed: headless, extraArgs");
+      expect(state.profiles.get("spare")?.reconcile).toBeNull();
+    });
+  });
 });

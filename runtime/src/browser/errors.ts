@@ -68,7 +68,7 @@ export function describeOpenTabs(tabs: ReadonlyArray<{ targetId: string; url?: s
 export function describeTabNotFound(params: {
   targetId: string;
   tabs: ReadonlyArray<{ targetId: string; url?: string }>;
-  replacedBrowser?: { atMs: number; reason: string } | null;
+  replacedBrowser?: { atMs: number; reason: string; cause?: "unresponsive" | "settings-changed" } | null;
   frameOf?: {
     targetId: string;
     type: string;
@@ -89,8 +89,11 @@ export function describeTabNotFound(params: {
     );
   }
   if (params.replacedBrowser) {
+    const when = secondsAgo(params.replacedBrowser.atMs, nowMs);
     parts.push(
-      `The browser stopped answering and was restarted ${secondsAgo(params.replacedBrowser.atMs, nowMs)} (${params.replacedBrowser.reason}), so every tab it held is gone; open the page again.`,
+      params.replacedBrowser.cause === "settings-changed"
+        ? `The browser was restarted ${when} because its settings changed (${params.replacedBrowser.reason}), so every tab it held is gone; open the page again.`
+        : `The browser stopped answering and was restarted ${when} (${params.replacedBrowser.reason}), so every tab it held is gone; open the page again.`,
     );
   }
   parts.push(describeOpenTabs(params.tabs));
@@ -202,4 +205,15 @@ export function toBrowserErrorResponse(err: unknown): {
     return { status: 400, message: err.message };
   }
   return null;
+}
+
+/**
+ * The line a call's result carries when the call itself relaunched the
+ * profile's browser because a config change asked for it (#853).
+ */
+export function describeSettingsRelaunch(params: { profileName: string; reason: string }): string {
+  return (
+    `The browser for profile "${params.profileName}" was restarted before this call because its settings changed ` +
+    `(${params.reason}). Logins are kept; tabs from before the restart are gone, so open the page again.`
+  );
 }

@@ -1,9 +1,11 @@
 import type { Server } from "node:http";
 import express from "express";
-import { loadConfig } from "../config/config.js";
+import { type EasyConfig, loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveBrowserConfig } from "./config.js";
 import { ensureBrowserControlAuth, resolveBrowserControlAuth } from "./control-auth.js";
+import { getBrowserControlState } from "./control-service.js";
+import { reloadResolvedBrowserConfig } from "./resolved-config-refresh.js";
 import { registerBrowserRoutes } from "./routes/index.js";
 import type { BrowserRouteRegistrar } from "./routes/types.js";
 import { createBrowserRuntimeState, stopBrowserRuntime } from "./runtime-lifecycle.js";
@@ -80,6 +82,34 @@ export async function startBrowserControlServerFromConfig(): Promise<BrowserServ
   const authMode = browserAuth.token ? "token" : browserAuth.password ? "password" : "off";
   logServer.info(`Browser control listening on http://127.0.0.1:${port}/ (auth=${authMode})`);
   return state;
+}
+
+/**
+ * Applies a `browser.*` config change without restarting browser control
+ * (#853). A restart stopped every managed browser, including ones a tool call
+ * was using mid-task. In place, both runtime states (this HTTP server's and the
+ * in-process one the browser tool uses) take the new config, running browsers
+ * keep running, and a profile whose own launch settings changed relaunches on
+ * its next call. Returns false when only a restart will do: browser control is
+ * not running here, has been disabled, or its port moved.
+ */
+export async function reloadBrowserControlServerFromConfig(cfg?: EasyConfig): Promise<boolean> {
+  const current = state;
+  if (!current) {
+    return false;
+  }
+  const nextConfig = cfg ?? loadConfig();
+  const resolved = resolveBrowserConfig(nextConfig.browser, nextConfig);
+  if (!resolved.enabled || resolved.controlPort !== current.port) {
+    return false;
+  }
+  reloadResolvedBrowserConfig(current, resolved);
+  const service = getBrowserControlState();
+  if (service && service !== current) {
+    reloadResolvedBrowserConfig(service, resolved);
+  }
+  logServer.info("browser config reloaded in place; running browsers kept");
+  return true;
 }
 
 export async function stopBrowserControlServer(): Promise<void> {

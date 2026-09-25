@@ -71,6 +71,18 @@ function wrapBrowserExternalJson(params: {
   };
 }
 
+/**
+ * Leads a result with the runtime's note that this call relaunched the
+ * profile's browser because its settings changed (#853). The note is the
+ * runtime's own, so it stays outside the untrusted page-content wrapper.
+ */
+function withBrowserRelaunchNotice(result: AgentToolResult<unknown>, notice: unknown): AgentToolResult<unknown> {
+  if (typeof notice !== "string" || !notice) {
+    return result;
+  }
+  return { ...result, content: [{ type: "text", text: notice }, ...result.content] };
+}
+
 function formatTabsToolResult(tabs: unknown[]): AgentToolResult<unknown> {
   const wrapped = wrapBrowserExternalJson({
     kind: "tabs",
@@ -257,40 +269,50 @@ export async function executeSnapshotAction(params: {
       },
     };
     if (labels && snapshot.imagePath) {
-      return await browserToolActionDeps.imageResultFromFile({
-        label: "browser:snapshot",
-        path: snapshot.imagePath,
-        extraText: wrappedSnapshot,
-        details: safeDetails,
-      });
+      return withBrowserRelaunchNotice(
+        await browserToolActionDeps.imageResultFromFile({
+          label: "browser:snapshot",
+          path: snapshot.imagePath,
+          extraText: wrappedSnapshot,
+          details: safeDetails,
+        }),
+        snapshot.browserRelaunched,
+      );
     }
-    return {
-      content: [{ type: "text" as const, text: wrappedSnapshot }],
-      details: safeDetails,
-    };
+    return withBrowserRelaunchNotice(
+      {
+        content: [{ type: "text" as const, text: wrappedSnapshot }],
+        details: safeDetails,
+      },
+      snapshot.browserRelaunched,
+    );
   }
   {
+    const { browserRelaunched, ...payload } = snapshot;
     const wrapped = wrapBrowserExternalJson({
       kind: "snapshot",
-      payload: snapshot,
+      payload,
     });
-    return {
-      content: [{ type: "text" as const, text: wrapped.wrappedText }],
-      details: {
-        ...wrapped.safeDetails,
-        format: "aria",
-        targetId: snapshot.targetId,
-        url: snapshot.url,
-        nodeCount: snapshot.nodes.length,
-        externalContent: {
-          untrusted: true,
-          source: "browser",
-          kind: "snapshot",
+    return withBrowserRelaunchNotice(
+      {
+        content: [{ type: "text" as const, text: wrapped.wrappedText }],
+        details: {
+          ...wrapped.safeDetails,
           format: "aria",
-          wrapped: true,
+          targetId: snapshot.targetId,
+          url: snapshot.url,
+          nodeCount: snapshot.nodes.length,
+          externalContent: {
+            untrusted: true,
+            source: "browser",
+            kind: "snapshot",
+            format: "aria",
+            wrapped: true,
+          },
         },
       },
-    };
+      browserRelaunched,
+    );
   }
 }
 

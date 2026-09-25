@@ -66,7 +66,7 @@ export type SnapshotAriaNode = {
   depth: number;
 };
 
-export type SnapshotResult =
+export type SnapshotResult = (
   | {
       ok: true;
       format: "aria";
@@ -93,7 +93,11 @@ export type SnapshotResult =
       labelsSkipped?: number;
       imagePath?: string;
       imageType?: "png" | "jpeg";
-    };
+    }
+) & {
+  /** Set when this call relaunched the profile's browser for a settings change (#853). */
+  browserRelaunched?: string;
+};
 
 function buildProfileQuery(profile?: string): string {
   return profile ? `?profile=${encodeURIComponent(profile)}` : "";
@@ -123,9 +127,16 @@ export async function browserProfiles(baseUrl?: string): Promise<ProfileStatus[]
   return res.profiles ?? [];
 }
 
-export async function browserStart(baseUrl?: string, opts?: { profile?: string }): Promise<void> {
+export type BrowserStartResult = {
+  ok?: boolean;
+  profile?: string;
+  /** Set when this start relaunched the profile's browser for a settings change (#853). */
+  browserRelaunched?: string;
+};
+
+export async function browserStart(baseUrl?: string, opts?: { profile?: string }): Promise<BrowserStartResult> {
   const q = buildProfileQuery(opts?.profile);
-  await fetchBrowserJson(withBaseUrl(baseUrl, `/start${q}`), {
+  return await fetchBrowserJson<BrowserStartResult>(withBaseUrl(baseUrl, `/start${q}`), {
     method: "POST",
     timeoutMs: 15000,
   });

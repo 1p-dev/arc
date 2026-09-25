@@ -229,6 +229,14 @@ export function createProfileAvailability({
       if (getProfileState().running === previousRunning) {
         setProfileRunning(null);
       }
+      // The browser this call relaunches was stopped on purpose; the route
+      // layer tells the caller why, and a stale targetId is explained (#853).
+      getProfileState().lastReplacedRunning = {
+        atMs: Date.now(),
+        pid: previousRunning.pid,
+        reason: reconcile.reason,
+        cause: "settings-changed",
+      };
     }
     if (getBrowserProfileCapabilities(previousProfile).usesChromeMcp) {
       await closeChromeMcpSession(previousProfile.name).catch(() => false);

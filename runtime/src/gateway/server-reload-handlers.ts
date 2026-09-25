@@ -20,7 +20,7 @@ import type { ChannelHealthMonitor } from "./channel-health-monitor.js";
 import type { ChannelKind } from "./config-reload-plan.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
 import { resolveHooksConfig } from "./hooks.js";
-import { startBrowserControlServerIfEnabled } from "./server-browser.js";
+import { reloadBrowserControl, startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { buildGatewayCronService, type GatewayCronState } from "./server-cron.js";
 import type { HookClientIpConfig } from "./server-http.js";
 import { applyGatewayLaneConcurrency } from "./server-lanes.js";
@@ -172,11 +172,12 @@ export function createGatewayReloadHandlers(params: {
     }
 
     if (plan.restartBrowserControl) {
-      if (state.browserControl) {
-        await state.browserControl.stop().catch(() => {});
-      }
       try {
-        nextState.browserControl = await startBrowserControlServerIfEnabled();
+        nextState.browserControl = await reloadBrowserControl({
+          current: state.browserControl,
+          nextConfig,
+          start: startBrowserControlServerIfEnabled,
+        });
       } catch (err) {
         params.logBrowser.error(`server failed to start: ${String(err)}`);
       }
