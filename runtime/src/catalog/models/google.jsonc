@@ -43,6 +43,7 @@
     {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       // The short name a config labels this row with and an operator types (`/model gemini`); it moves with the tier.
       "alias": "gemini",
       "recommended": true,
@@ -79,6 +80,7 @@
     {
       "id": "gemini-3.1-pro-preview",
       "name": "Gemini 3.1 Pro",
+      "family": "gemini-3.1-pro",
       // A short name older Easy configs used for this row.
       "otherIds": ["gemini-3.1-pro"],
       "api": "google-generative-ai",
@@ -109,6 +111,7 @@
     {
       "id": "gemini-3.5-flash-lite",
       "name": "Gemini 3.5 Flash-Lite",
+      "family": "gemini-3.5-flash-lite",
       // The short name a config labels this row with and an operator types (`/model gemini-flash-lite`); it moves with the tier.
       "alias": "gemini-flash-lite",
       "api": "google-generative-ai",
@@ -139,6 +142,7 @@
     {
       "id": "gemini-3.1-pro-preview-customtools",
       "name": "Gemini 3.1 Pro (Custom Tools)",
+      "family": "gemini-3.1-pro",
       "api": "google-generative-ai",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -169,6 +173,7 @@
     {
       "id": "gemini-3-flash-preview",
       "name": "Gemini 3 Flash",
+      "family": "gemini-3-flash",
       // Short names older Easy configs used. `gemini-3.1-flash` and its preview name come from earlier Easy docs, not
       // from Google's model list, and have always resolved to this row.
       "otherIds": ["gemini-3-flash", "gemini-3.1-flash", "gemini-3.1-flash-preview"],
@@ -211,6 +216,7 @@
     {
       "id": "gemini-3.1-flash-lite",
       "name": "Gemini 3.1 Flash-Lite",
+      "family": "gemini-3.1-flash-lite",
       // The preview id, shut down 2026-05-25 when this id went GA (ai.google.dev/gemini-api/docs/deprecations).
       "otherIds": ["gemini-3.1-flash-lite-preview"],
       "api": "google-generative-ai",

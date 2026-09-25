@@ -46,6 +46,7 @@
     {
       "id": "MiniMax-M3",
       "name": "MiniMax M3 (Token Plan)",
+      "family": "minimax-m3",
       "defaultFor": ["image-description"],
       "recommended": true,
       "api": "anthropic-messages",
@@ -76,6 +77,7 @@
     {
       "id": "MiniMax-M2.7",
       "name": "MiniMax M2.7 (Token Plan)",
+      "family": "minimax-m2.7",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text"],

@@ -37,6 +37,7 @@
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -65,6 +66,7 @@
     {
       "id": "kimi-k2.7-code",
       "name": "Kimi K2.7 Code",
+      "family": "kimi-k2.7-code",
       // Moonshot's image-description model: the cheapest current row that takes images. K3 always thinks at its
       // highest effort, which a short description does not need. It replaces a hardcoded id the catalogue no
       // longer carried.
@@ -97,6 +99,7 @@
     {
       "id": "kimi-k2.7-code-highspeed",
       "name": "Kimi K2.7 Code HighSpeed",
+      "family": "kimi-k2.7-code",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

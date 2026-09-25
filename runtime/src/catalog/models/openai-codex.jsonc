@@ -69,6 +69,7 @@
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-codex-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -106,6 +107,7 @@
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "recommended": true,
       "api": "openai-codex-responses",
       "reasoning": true,
@@ -136,6 +138,7 @@
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-codex-responses",
       "reasoning": true,
       "input": ["text", "image"],

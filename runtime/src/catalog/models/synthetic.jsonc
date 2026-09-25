@@ -68,6 +68,7 @@
     {
       "id": "hf:moonshotai/Kimi-K3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -100,6 +101,7 @@
     {
       "id": "hf:zai-org/GLM-5.3-Flash",
       "name": "GLM 5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       // https://api.synthetic.new/openai/v1/models: input_modalities text, image.
@@ -133,6 +135,7 @@
     {
       "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "api": "openai-completions",
       "reasoning": true,
       // https://api.synthetic.new/openai/v1/models: input_modalities text, image.
@@ -165,6 +168,7 @@
     {
       "id": "hf:Qwen/Qwen3.8-27B",
       "name": "Qwen 3.8 27B",
+      "family": "qwen3.8-27b",
       "api": "openai-completions",
       "reasoning": true,
       // https://api.synthetic.new/openai/v1/models: input_modalities text, image.
@@ -194,6 +198,7 @@
     {
       "id": "hf:zai-org/GLM-4.7-Flash",
       "name": "GLM 4.7 Flash",
+      "family": "glm-4.7-flash",
       "api": "openai-completions",
       "reasoning": true,
       // https://api.synthetic.new/openai/v1/models: input_modalities text.
@@ -226,6 +231,7 @@
     {
       "id": "hf:openai/gpt-oss-120b",
       "name": "GPT-OSS 120B",
+      "family": "gpt-oss-120b",
       "api": "openai-completions",
       "reasoning": true,
       // https://api.synthetic.new/openai/v1/models: input_modalities text.
@@ -255,6 +261,7 @@
     {
       "id": "hf:nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
       "name": "Nemotron 3 Super 120B",
+      "family": "nemotron-3-super-120b",
       "api": "openai-completions",
       "reasoning": true,
       // https://api.synthetic.new/openai/v1/models: input_modalities text.

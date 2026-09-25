@@ -49,6 +49,7 @@
     {
       "id": "kimi-for-coding",
       "name": "Kimi for Coding",
+      "family": "kimi-k2.7-code",
       // This extension's own older names for the same model: the coding endpoint serves them as kimi-for-coding, so a
       // pin written with either still names this row.
       "otherIds": ["kimi-code", "k2p5"],
@@ -80,6 +81,7 @@
     {
       "id": "k3",
       "name": "Kimi K3 (subscription)",
+      "family": "kimi-k3",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image"],
@@ -104,6 +106,7 @@
     {
       "id": "k3-256k",
       "name": "Kimi K3 256k (subscription)",
+      "family": "kimi-k3",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image"],
@@ -128,6 +131,7 @@
     {
       "id": "kimi-for-coding-highspeed",
       "name": "Kimi for Coding HighSpeed",
+      "family": "kimi-k2.7-code",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image"],

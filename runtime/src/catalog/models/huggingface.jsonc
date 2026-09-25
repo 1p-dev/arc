@@ -49,6 +49,7 @@
     {
       "id": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -80,6 +81,7 @@
     {
       "id": "moonshotai/Kimi-K3:together",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -109,6 +111,7 @@
     {
       "id": "moonshotai/Kimi-K2.7-Code:novita",
       "name": "Kimi K2.7 Code",
+      "family": "kimi-k2.7-code",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -138,6 +141,7 @@
     {
       "id": "zai-org/GLM-5.3:novita",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -166,6 +170,7 @@
     {
       "id": "zai-org/GLM-5.3-Flash:novita",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

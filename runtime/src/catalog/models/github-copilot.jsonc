@@ -104,6 +104,7 @@
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -139,6 +140,7 @@
     {
       "id": "claude-opus-5.5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image"],
@@ -173,6 +175,7 @@
     {
       "id": "claude-fable-5.1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -209,6 +212,7 @@
     {
       "id": "gpt-5.3-codex",
       "name": "GPT-5.3-Codex",
+      "family": "gpt-5.3-codex",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -233,6 +237,7 @@
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -257,6 +262,7 @@
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -281,6 +287,7 @@
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -305,6 +312,7 @@
     {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -336,6 +344,7 @@
     {
       "id": "grok-4.7",
       "name": "Grok 4.7",
+      "family": "grok-4.7",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -366,6 +375,7 @@
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

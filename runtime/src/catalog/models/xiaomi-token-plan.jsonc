@@ -52,6 +52,7 @@
     {
       "id": "mimo-v2.6-pro",
       "name": "MiMo V2.6 Pro (Token Plan)",
+      "family": "mimo-v2.6-pro",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -81,6 +82,7 @@
     {
       "id": "mimo-v2.6-flash",
       "name": "MiMo V2.6 Flash (Token Plan)",
+      "family": "mimo-v2.6-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

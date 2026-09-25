@@ -54,6 +54,7 @@
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       // The short name a config labels this row with and an operator types (`/model opus`); it moves with the tier.
       "alias": "opus",
       // The acpx Claude adapter and the Claude CLI both call the Opus tier `opus`.
@@ -101,6 +102,7 @@
     {
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -143,6 +145,7 @@
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       // The short name a config labels this row with and an operator types (`/model sonnet`); it moves with the tier.
       "alias": "sonnet",
       // acpx exposes the plain Sonnet tier as `default`; the Claude CLI calls it `sonnet`.
@@ -193,6 +196,7 @@
     {
       "id": "claude-haiku-4-5-20251001",
       "name": "Claude Haiku 4.5",
+      "family": "claude-haiku-4.5",
       "harnessNames": { "claude": "haiku", "claude-cli": "haiku" },
       "api": "anthropic-messages",
       "reasoning": true,
@@ -276,6 +280,7 @@
     {
       "id": "claude-sonnet-4-6",
       "name": "Claude Sonnet 4.6",
+      "family": "claude-sonnet-4.6",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],

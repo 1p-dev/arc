@@ -22,8 +22,8 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 162,
-  "news": "## Embedding Models\n\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.",
+  "revision": 163,
+  "news": "## Embedding Models\n\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\n\n## Two sets of grades for every model\n\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\n- **How it does on each provider.** Its power, cost and speed there stay as they were, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
   // The news items published so far, newest first, at most 20, so an instance that jumps several revisions in one
   // update still shows every item it skipped. A revision that clears news moves the published item here, unchanged;
   // the publish gate refuses one that drops or edits a published item.
@@ -123,4 +123,340 @@
     "voyage",
     "synthetic",
   ],
+  // The public sources the grades are derived from, with the credit each licence asks for (the model card shows
+  // them). Epoch AI's data grades the families (below); Artificial Analysis's measurements grade each row's power
+  // and speed. Neither's raw figures are published here: only the catalogue's own 0 to 10 grades.
+  "rankingSources": [
+    {
+      "name": "Epoch AI",
+      "url": "https://epoch.ai/benchmarks",
+      "licence": "CC BY 4.0",
+      "credit": "Epoch AI, 'Capabilities & Benchmarking'. Published online at epoch.ai.",
+      "readAt": "2026-09-25",
+      "covers": ["global"],
+    },
+    {
+      "name": "Artificial Analysis",
+      "url": "https://artificialanalysis.ai",
+      "licence": "attribution required; raw data not republished",
+      "credit": "Artificial Analysis, artificialanalysis.ai",
+      "readAt": "2026-09-24",
+      "covers": ["power", "speed"],
+    },
+  ],
+  // Each model's own grades, across every provider that serves it: overall, reasoning, coding and agent, 0 to 10,
+  // with the evidence for each ("independent": Epoch AI's results; "maker-reported": the maker's own, until Epoch
+  // has the model). A row names its family (`family`); variants that behave as the same model share it, and their
+  // rows' own grades show the difference. `reference` is the model's row on its maker's own API: its speed is the
+  // family's reference speed, and its price the list price a plan row of the family is costed at; `listPrice` gives
+  // that price where the maker's row is not in the catalogue. scripts/models-catalogue/import-epoch.mjs refreshes the
+  // independent grades; dev-skills/models-runbook, "Global grades", has the method and the evidence rule.
+  "families": {
+    "claude-opus-5.5": {
+      "name": "Claude Opus 5.5",
+      "reference": "anthropic/claude-opus-5-5",
+    },
+    "claude-fable-5.1": {
+      "name": "Claude Fable 5.1",
+      "grades": { "overall": 9, "reasoning": 8, "coding": 10 },
+      "evidence": "independent",
+      "reference": "anthropic/claude-fable-5-1",
+    },
+    "claude-sonnet-5": {
+      "name": "Claude Sonnet 5",
+      "grades": { "overall": 7, "reasoning": 6, "coding": 7 },
+      "evidence": "independent",
+      "reference": "anthropic/claude-sonnet-5",
+    },
+    "claude-haiku-4.5": {
+      "name": "Claude Haiku 4.5",
+      "grades": { "overall": 3, "reasoning": 3, "coding": 4, "agent": 4 },
+      "evidence": "independent",
+      "reference": "anthropic/claude-haiku-4-5-20251001",
+    },
+    "claude-sonnet-4.6": {
+      "name": "Claude Sonnet 4.6",
+      "grades": { "overall": 6, "reasoning": 4, "coding": 5, "agent": 5 },
+      "evidence": "independent",
+      "reference": "anthropic/claude-sonnet-4-6",
+    },
+    "codestral-25.08": {
+      "name": "Codestral 25.08",
+      "reference": "mistral/codestral-2508",
+    },
+    "deepseek-v4-flash-0731": {
+      "name": "DeepSeek V4 Flash 0731",
+      "grades": { "overall": 6, "reasoning": 6 },
+      "evidence": "independent",
+    },
+    "deepseek-v4-pro-0813": {
+      "name": "DeepSeek V4 Pro 0813",
+      "grades": { "overall": 6, "reasoning": 6 },
+      "evidence": "independent",
+    },
+    "deepseek-v4.1-flash": {
+      "name": "DeepSeek V4.1 Flash",
+      "grades": { "overall": 6 },
+      "evidence": "independent",
+      "reference": "deepseek/deepseek-flash",
+    },
+    "doubao-seed-2.0-mini": {
+      "name": "Doubao Seed 2.0 Mini",
+    },
+    "doubao-seed-2.1-lite": {
+      "name": "Doubao Seed 2.1 Lite",
+    },
+    "doubao-seed-2.1-pro": {
+      "name": "Doubao Seed 2.1 Pro",
+    },
+    "doubao-seed-evolving": {
+      "name": "Doubao Seed Evolving",
+    },
+    "glm-4.7-flash": {
+      "name": "GLM-4.7-Flash",
+    },
+    "glm-5": {
+      "name": "GLM-5",
+      "grades": { "overall": 4, "reasoning": 4, "coding": 5, "agent": 5 },
+      "evidence": "independent",
+    },
+    "glm-5.1": {
+      "name": "GLM-5.1",
+      "grades": { "overall": 5, "reasoning": 5, "coding": 5 },
+      "evidence": "independent",
+    },
+    "glm-5.2": {
+      "name": "GLM-5.2",
+      "grades": { "overall": 5, "reasoning": 5, "coding": 6 },
+      "evidence": "independent",
+    },
+    "glm-5.3": {
+      "name": "GLM-5.3",
+      "grades": { "overall": 6, "reasoning": 6 },
+      "evidence": "independent",
+      "reference": "zai/glm-5.3",
+    },
+    "glm-5.3-flash": {
+      "name": "GLM-5.3 Flash",
+      "grades": { "overall": 5, "reasoning": 4 },
+      "evidence": "independent",
+      "reference": "zai/glm-5.3-flash",
+    },
+    "gpt-5.3": {
+      "name": "GPT-5.3",
+      "reference": "openai/gpt-5.3",
+    },
+    "gpt-5.3-codex": {
+      "name": "GPT-5.3-Codex",
+      "grades": { "overall": 7, "coding": 6, "agent": 7 },
+      "evidence": "independent",
+    },
+    "gpt-6-astra": {
+      "name": "GPT-6 Astra",
+      "grades": { "overall": 9, "reasoning": 9, "coding": 8 },
+      "evidence": "independent",
+      "reference": "openai/gpt-6-astra",
+    },
+    "gpt-6-sol": {
+      "name": "GPT-6 Sol",
+      "reference": "openai/gpt-6-sol",
+    },
+    "gpt-6-luna": {
+      "name": "GPT-6 Luna",
+      "reference": "openai/gpt-6-luna",
+    },
+    "gpt-oss-120b": {
+      "name": "gpt-oss-120b",
+      "grades": { "overall": 2, "reasoning": 3, "coding": 2, "agent": 3 },
+      "evidence": "independent",
+    },
+    "gemini-3-flash": {
+      "name": "Gemini 3 Flash",
+      "grades": { "overall": 5, "reasoning": 6, "coding": 5, "agent": 6 },
+      "evidence": "independent",
+      "reference": "google/gemini-3-flash-preview",
+    },
+    "gemini-3.1-flash-lite": {
+      "name": "Gemini 3.1 Flash-Lite",
+      "grades": { "overall": 4, "reasoning": 4 },
+      "evidence": "independent",
+      "reference": "google/gemini-3.1-flash-lite",
+    },
+    "gemini-3.1-pro": {
+      "name": "Gemini 3.1 Pro",
+      "grades": { "overall": 6, "reasoning": 6, "coding": 6, "agent": 7 },
+      "evidence": "independent",
+      "reference": "google/gemini-3.1-pro-preview",
+    },
+    "gemini-3.5-flash-lite": {
+      "name": "Gemini 3.5 Flash-Lite",
+      "grades": { "overall": 4, "reasoning": 4 },
+      "evidence": "independent",
+      "reference": "google/gemini-3.5-flash-lite",
+    },
+    "gemini-3.8-flash": {
+      "name": "Gemini 3.8 Flash",
+      "grades": { "overall": 7, "reasoning": 7 },
+      "evidence": "independent",
+      "reference": "google/gemini-3.8-flash",
+    },
+    "gemma-4-31b": {
+      "name": "Gemma 4 31B",
+      "grades": { "overall": 3, "reasoning": 2 },
+      "evidence": "independent",
+    },
+    "grok-4.20-reasoning": {
+      "name": "Grok 4.20 Reasoning",
+      "grades": { "overall": 6, "reasoning": 5, "coding": 5, "agent": 5 },
+      "evidence": "independent",
+      "reference": "xai/grok-4.20-0309-reasoning",
+    },
+    "grok-4.20-non-reasoning": {
+      "name": "Grok 4.20 Non-Reasoning",
+      "reference": "xai/grok-4.20-0309-non-reasoning",
+    },
+    "grok-4.7": {
+      "name": "Grok 4.7",
+      "reference": "xai/grok-4.7",
+    },
+    "grok-build-0.1": {
+      "name": "Grok Build 0.1",
+      "reference": "xai/grok-build-0.1",
+    },
+    "kimi-k2.5": {
+      "name": "Kimi K2.5",
+      "grades": { "overall": 5, "reasoning": 4, "coding": 5, "agent": 4 },
+      "evidence": "independent",
+    },
+    "kimi-k2.6": {
+      "name": "Kimi K2.6",
+      "grades": { "overall": 5, "reasoning": 5, "coding": 6 },
+      "evidence": "independent",
+    },
+    "kimi-k2.7-code": {
+      "name": "Kimi K2.7 Code",
+      "grades": { "overall": 5, "reasoning": 5 },
+      "evidence": "independent",
+      "reference": "moonshot/kimi-k2.7-code",
+    },
+    "kimi-k2.8-preview": {
+      "name": "Kimi K2.8 Preview",
+    },
+    "kimi-k3": {
+      "name": "Kimi K3",
+      "grades": { "overall": 7, "reasoning": 6 },
+      "evidence": "independent",
+      "reference": "moonshot/kimi-k3",
+    },
+    "mimo-v2.6-pro": {
+      "name": "MiMo V2.6 Pro",
+      "reference": "xiaomi/mimo-v2.6-pro",
+    },
+    "mimo-v2.6-flash": {
+      "name": "MiMo V2.6 Flash",
+      "reference": "xiaomi/mimo-v2.6-flash",
+    },
+    "minimax-m2.5": {
+      "name": "MiniMax M2.5",
+      "grades": { "overall": 4, "coding": 4, "agent": 4 },
+      "evidence": "independent",
+    },
+    "minimax-m2.7": {
+      "name": "MiniMax M2.7",
+      "grades": { "overall": 4, "coding": 4, "agent": 4 },
+      "evidence": "independent",
+      "reference": "minimax/MiniMax-M2.7",
+    },
+    "minimax-m3": {
+      "name": "MiniMax M3",
+      "grades": { "overall": 4, "reasoning": 3 },
+      "evidence": "independent",
+      "reference": "minimax/MiniMax-M3",
+    },
+    "ministral-3-14b": {
+      "name": "Ministral 3 14B",
+      "reference": "mistral/ministral-14b-2512",
+    },
+    "ministral-3-8b": {
+      "name": "Ministral 3 8B",
+      "reference": "mistral/ministral-8b-2512",
+    },
+    "ministral-3-3b": {
+      "name": "Ministral 3 3B",
+      "reference": "mistral/ministral-3b-2512",
+    },
+    "mistral-large-3": {
+      "name": "Mistral Large 3",
+      "reference": "mistral/mistral-large-2512",
+    },
+    "mistral-medium-3.5": {
+      "name": "Mistral Medium 3.5",
+      "grades": { "overall": 3 },
+      "evidence": "independent",
+      "reference": "mistral/mistral-medium-3-5",
+    },
+    "mistral-small-4": {
+      "name": "Mistral Small 4",
+      "reference": "mistral/mistral-small-2603",
+    },
+    "nemotron-3-nano-omni-30b": {
+      "name": "Nemotron 3 Nano Omni 30B",
+      "reference": "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    },
+    "nemotron-3-super-120b": {
+      "name": "Nemotron 3 Super 120B",
+      "reference": "nvidia/nvidia/nemotron-3-super-120b-a12b",
+    },
+    "nemotron-3-ultra-550b": {
+      "name": "Nemotron 3 Ultra 550B",
+      "grades": { "overall": 4, "reasoning": 4 },
+      "evidence": "independent",
+      "reference": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
+    },
+    "nemotron-3.5-lightning-30b": {
+      "name": "Nemotron 3.5 Lightning 30B",
+      "reference": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
+    },
+    "qwen3.5-397b-a17b": {
+      "name": "Qwen3.5 397B A17B",
+      "grades": { "overall": 4, "reasoning": 4 },
+      "evidence": "independent",
+    },
+    "qwen3.5-9b": {
+      "name": "Qwen3.5 9B",
+      "grades": { "overall": 2, "reasoning": 3, "coding": 1, "agent": 1 },
+      "evidence": "independent",
+    },
+    "qwen3.7-flash": {
+      "name": "Qwen3.7 Flash",
+      "grades": { "overall": 4, "reasoning": 4 },
+      "evidence": "independent",
+      "reference": "modelstudio-api/qwen3.7-flash",
+    },
+    "qwen3.7-plus": {
+      "name": "Qwen3.7 Plus",
+      "grades": { "overall": 4, "reasoning": 5 },
+      "evidence": "independent",
+      "reference": "modelstudio-api/qwen3.7-plus",
+    },
+    "qwen3.8-27b": {
+      "name": "Qwen3.8 27B",
+      "grades": { "overall": 5 },
+      "evidence": "independent",
+    },
+    "qwen3.8-flash": {
+      "name": "Qwen3.8 Flash",
+      "reference": "modelstudio-api/qwen3.8-flash",
+    },
+    "qwen3.8-max": {
+      "name": "Qwen3.8 Max",
+      "grades": { "overall": 7, "reasoning": 6 },
+      "evidence": "independent",
+      "reference": "modelstudio-api/qwen3.8-max",
+    },
+    "venice-uncensored-1.2": {
+      "name": "Venice Uncensored 1.2",
+      "reference": "venice/venice-uncensored-1-2",
+    },
+  },
 }

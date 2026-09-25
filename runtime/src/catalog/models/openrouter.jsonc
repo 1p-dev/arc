@@ -50,6 +50,7 @@
     {
       "id": "anthropic/claude-opus-5.5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -84,6 +85,7 @@
     {
       "id": "anthropic/claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -114,6 +116,7 @@
     {
       "id": "openai/gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -143,6 +146,7 @@
     {
       "id": "openai/gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -174,6 +178,7 @@
     {
       "id": "google/gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -203,6 +208,7 @@
     {
       "id": "x-ai/grok-4.7",
       "name": "Grok 4.7",
+      "family": "grok-4.7",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -234,6 +240,7 @@
     {
       "id": "moonshotai/kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -263,6 +270,7 @@
     {
       "id": "z-ai/glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -291,6 +299,7 @@
     {
       "id": "z-ai/glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -322,6 +331,7 @@
     {
       "id": "deepseek/deepseek-v4.1-flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -351,6 +361,7 @@
     {
       "id": "deepseek/deepseek-v4-pro-0813",
       "name": "DeepSeek V4 Pro 0813",
+      "family": "deepseek-v4-pro-0813",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],

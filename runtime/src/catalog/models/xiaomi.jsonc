@@ -58,6 +58,7 @@
     {
       "id": "mimo-v2.6-pro",
       "name": "MiMo V2.6 Pro",
+      "family": "mimo-v2.6-pro",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -94,6 +95,7 @@
     {
       "id": "mimo-v2.6-flash",
       "name": "MiMo V2.6 Flash",
+      "family": "mimo-v2.6-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -131,6 +133,7 @@
     {
       "id": "mimo-v2.6-pro-ultraspeed",
       "name": "MiMo V2.6 Pro UltraSpeed",
+      "family": "mimo-v2.6-pro",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

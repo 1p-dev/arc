@@ -48,6 +48,7 @@
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -93,6 +94,7 @@
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       // The short name a config labels this row with and an operator types (`/model gpt`); it moves with the tier.
       "alias": "gpt",
       // The OpenAI API default since 2026-09-23 (operator ruling), replacing GPT-5.6 Terra: cheaper than Terra and
@@ -131,6 +133,7 @@
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       // The small tier's short name (`/model gpt-mini`), on the successor of the old mini tier; it moves with the tier.
       "alias": "gpt-mini",
       // The API's image-description model: the cheapest current tier that takes images. A short description needs
@@ -233,6 +236,7 @@
     {
       "id": "gpt-5.3",
       "name": "GPT-5.3",
+      "family": "gpt-5.3",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],

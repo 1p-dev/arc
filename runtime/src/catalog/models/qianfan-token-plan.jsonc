@@ -64,6 +64,7 @@
     {
       "id": "deepseek-v4-pro-0813",
       "name": "DeepSeek V4 Pro (Token Plan)",
+      "family": "deepseek-v4-pro-0813",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -92,6 +93,7 @@
     {
       "id": "deepseek-v4-flash-0731",
       "name": "DeepSeek V4 Flash (Token Plan)",
+      "family": "deepseek-v4-flash-0731",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -119,6 +121,7 @@
     {
       "id": "glm-5.3",
       "name": "GLM-5.3 (Token Plan)",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -145,6 +148,7 @@
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash (Token Plan)",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

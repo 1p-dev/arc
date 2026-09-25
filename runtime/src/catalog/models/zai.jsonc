@@ -36,6 +36,7 @@
     {
       "id": "glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -62,6 +63,7 @@
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       // Z.AI's image-description model: its one current row that takes images, and the cheapest. It replaces a
       // hardcoded id the catalogue no longer carried.
       "defaultFor": ["image-description"],

@@ -65,6 +65,7 @@
     {
       "id": "qwen3.8-max",
       "name": "Qwen3.8 Max",
+      "family": "qwen3.8-max",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -99,6 +100,7 @@
     {
       "id": "qwen3.8-flash",
       "name": "Qwen3.8 Flash",
+      "family": "qwen3.8-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -132,6 +134,7 @@
     {
       "id": "qwen3.7-plus",
       "name": "Qwen3.7 Plus",
+      "family": "qwen3.7-plus",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -165,6 +168,7 @@
     {
       "id": "qwen3.7-flash",
       "name": "Qwen3.7 Flash",
+      "family": "qwen3.7-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

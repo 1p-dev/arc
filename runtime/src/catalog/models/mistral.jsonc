@@ -62,6 +62,7 @@
     {
       "id": "mistral-medium-3-5",
       "name": "Mistral Medium 3.5",
+      "family": "mistral-medium-3.5",
       "otherIds": ["mistral-medium-3", "mistral-medium-latest"],
       "recommended": true,
       "api": "openai-completions",
@@ -91,6 +92,7 @@
     {
       "id": "mistral-large-2512",
       "name": "Mistral Large 3",
+      "family": "mistral-large-3",
       "otherIds": ["mistral-large-latest"],
       "api": "openai-completions",
       "reasoning": false,
@@ -118,6 +120,7 @@
     {
       "id": "mistral-small-2603",
       "name": "Mistral Small 4",
+      "family": "mistral-small-4",
       "otherIds": ["mistral-small-latest"],
       "api": "openai-completions",
       "reasoning": false,
@@ -146,6 +149,7 @@
     {
       "id": "ministral-14b-2512",
       "name": "Ministral 3 14B",
+      "family": "ministral-3-14b",
       "otherIds": ["ministral-14b-latest"],
       "api": "openai-completions",
       "reasoning": false,
@@ -173,6 +177,7 @@
     {
       "id": "ministral-8b-2512",
       "name": "Ministral 3 8B",
+      "family": "ministral-3-8b",
       "otherIds": ["ministral-8b-latest"],
       "api": "openai-completions",
       "reasoning": false,
@@ -200,6 +205,7 @@
     {
       "id": "ministral-3b-2512",
       "name": "Ministral 3 3B",
+      "family": "ministral-3-3b",
       "otherIds": ["ministral-3b-latest"],
       "api": "openai-completions",
       "reasoning": false,
@@ -227,6 +233,7 @@
     {
       "id": "codestral-2508",
       "name": "Codestral 25.08",
+      "family": "codestral-25.08",
       "otherIds": ["codestral-latest"],
       "api": "openai-completions",
       "reasoning": false,

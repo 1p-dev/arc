@@ -72,6 +72,7 @@
     {
       "id": "qwen3.7-plus",
       "name": "Qwen3.7 Plus (Coding Plan)",
+      "family": "qwen3.7-plus",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -104,6 +105,7 @@
     {
       "id": "kimi-k2.5",
       "name": "Kimi K2.5 (Coding Plan)",
+      "family": "kimi-k2.5",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -131,6 +133,7 @@
     {
       "id": "glm-5",
       "name": "GLM-5 (Coding Plan)",
+      "family": "glm-5",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -160,6 +163,7 @@
     {
       "id": "MiniMax-M2.5",
       "name": "MiniMax M2.5 (Coding Plan)",
+      "family": "minimax-m2.5",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],

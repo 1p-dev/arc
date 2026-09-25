@@ -50,6 +50,7 @@
     {
       "id": "nvidia/nemotron-3-ultra-550b-a55b",
       "name": "Nemotron 3 Ultra 550B",
+      "family": "nemotron-3-ultra-550b",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -80,6 +81,7 @@
     {
       "id": "nvidia/nemotron-3-super-120b-a12b",
       "name": "Nemotron 3 Super 120B",
+      "family": "nemotron-3-super-120b",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -110,6 +112,7 @@
     {
       "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
       "name": "Nemotron 3.5 Lightning 30B",
+      "family": "nemotron-3.5-lightning-30b",
       "api": "openai-completions",
       "reasoning": false,
       "input": ["text"],
@@ -137,6 +140,7 @@
     {
       "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "name": "Nemotron 3 Nano Omni 30B",
+      "family": "nemotron-3-nano-omni-30b",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -167,6 +171,7 @@
     {
       "id": "moonshotai/kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -195,6 +200,7 @@
     {
       "id": "deepseek-ai/deepseek-v4.1-flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -224,6 +230,7 @@
     {
       "id": "z-ai/glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -250,6 +257,7 @@
     {
       "id": "z-ai/glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -277,6 +285,7 @@
     {
       "id": "google/gemma-4-31b-it",
       "name": "Gemma 4 31B",
+      "family": "gemma-4-31b",
       "api": "openai-completions",
       "reasoning": false,
       "input": ["text", "image"],

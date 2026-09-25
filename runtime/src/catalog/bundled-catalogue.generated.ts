@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 162,
-  "news": "## Embedding Models\\n\\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.",
+  "revision": 163,
+  "news": "## Embedding Models\\n\\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\\n\\n## Two sets of grades for every model\\n\\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\\n- **How it does on each provider.** Its power, cost and speed there stay as they were, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
   "newsHistory": [
     {
       "revision": 161,
@@ -70,48 +70,48 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "5856e93f300f09b54e1345340a581edf9287a1af687590125000defbb882db0d",
-      "url": "anthropic.5856e93f300f09b5.json"
+      "sha256": "db2b46c6bb5c806b7aed638f866ef5eb3e664690cb713674c24b2b23bc83b87a",
+      "url": "anthropic.db2b46c6bb5c806b.json"
     },
     {
       "id": "openai",
-      "sha256": "faf16006ff9425d445f5ef9b694db2e4c58ef4fc918cfe7ec44667d3eabadebb",
-      "url": "openai.faf16006ff9425d4.json"
+      "sha256": "f4c7c19f32dd0eef4475b46818214f3b046c993a6335d240fe56c71b3393e3d0",
+      "url": "openai.f4c7c19f32dd0eef.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "e2f8b693092b3cfea44c0516be7cc2d28e7d3bbf3586a89b6a1a602a883ad3ba",
-      "url": "openai-codex.e2f8b693092b3cfe.json"
+      "sha256": "a133be7d8332572abd6a13cc8ae81985275dfe67d3b4b1bc904b4217f877bd3a",
+      "url": "openai-codex.a133be7d8332572a.json"
     },
     {
       "id": "xai",
-      "sha256": "9f3992ff5b3c23232c229fb8be9b66c063d11d09ee043eff29ab0ebee81e94b0",
-      "url": "xai.9f3992ff5b3c2323.json"
+      "sha256": "bb3e751679ca400287f247213be3aa9c6d37744715b86b4f4aebcde419256bdf",
+      "url": "xai.bb3e751679ca4002.json"
     },
     {
       "id": "google",
-      "sha256": "f75adf7641228e649ec3a6561c6dc97574c1405b5e05331fe9cc7623791f4b62",
-      "url": "google.f75adf7641228e64.json"
+      "sha256": "eb5985c618a94c0561c5254672a01d3da1260a7a66a306305811fb5e35acde86",
+      "url": "google.eb5985c618a94c05.json"
     },
     {
       "id": "cloud-ollama",
-      "sha256": "31ca529693b053ac66f1347cd98785ae763b325b87612e7d72d2272d6b5af058",
-      "url": "cloud-ollama.31ca529693b053ac.json"
+      "sha256": "f703eb9593dab38b0a2f30b664083afaccb89fdea49df942647ff19b83c34677",
+      "url": "cloud-ollama.f703eb9593dab38b.json"
     },
     {
       "id": "zai",
-      "sha256": "6b487c12cba12dca808837e24ac83832fd5dd68ca3b41e75763a775be37af0ad",
-      "url": "zai.6b487c12cba12dca.json"
+      "sha256": "08cca1a1f05277300ed187f6fc18e7e9e9fbc7760e180efcc62d60e85641c6e7",
+      "url": "zai.08cca1a1f0527730.json"
     },
     {
       "id": "moonshot",
-      "sha256": "af3acada21f6b10f50f4dde04f76df075c313c04a97184353be619bd8cf4b0a2",
-      "url": "moonshot.af3acada21f6b10f.json"
+      "sha256": "49ef66efa255e836b5ddf2f6148b39313f4d11d4e5a4558f2e7ff778fb34a1c7",
+      "url": "moonshot.49ef66efa255e836.json"
     },
     {
       "id": "kimi",
-      "sha256": "4fd4972c93a96cd9ed5724fb42d60dd6fccb36411c7d4563d099a84fd4cdf902",
-      "url": "kimi.4fd4972c93a96cd9.json"
+      "sha256": "d39a4b51dd0ef3ad148b6d1ef2d877efde120dd6cd2f6da2aef8382b0e673935",
+      "url": "kimi.d39a4b51dd0ef3ad.json"
     },
     {
       "id": "fal",
@@ -125,108 +125,108 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "11f29fe35c4cbf71ab15dc1a80150c973ce61797d6d59378d63ef1b5ae9c8f5f",
-      "url": "venice.11f29fe35c4cbf71.json"
+      "sha256": "7d6410367ada8e67a10780dacbb9964efc66f37c449c63caeecf10a9b283f101",
+      "url": "venice.7d6410367ada8e67.json"
     },
     {
       "id": "xiaomi",
-      "sha256": "053096ee8935fa9081b9d434b0b1683e71d96ffc552ef18b5c5aef535286fa91",
-      "url": "xiaomi.053096ee8935fa90.json"
+      "sha256": "0160430f8c955a67da0b31346f7e3092f93139942f56539b1f84a1b8879e3531",
+      "url": "xiaomi.0160430f8c955a67.json"
     },
     {
       "id": "xiaomi-token-plan",
-      "sha256": "1e61a234c28e56b3843593c565d584a9623580bb23e20423646d33e9fe47a894",
-      "url": "xiaomi-token-plan.1e61a234c28e56b3.json"
+      "sha256": "89347969457d98839772fc081b86afedb2f65195f6034bf1863beba77c95658f",
+      "url": "xiaomi-token-plan.89347969457d9883.json"
     },
     {
       "id": "together",
-      "sha256": "d22a9e05c0ac98699e9298061c7e54bb48fe5dc5f864fa2deb90593574eab237",
-      "url": "together.d22a9e05c0ac9869.json"
+      "sha256": "7cda40ba18748934c673ec0a26f74b02512774c9b1bc87f00183bd9f1be2db9a",
+      "url": "together.7cda40ba18748934.json"
     },
     {
       "id": "chutes",
-      "sha256": "45171d3c04de2475ee96a14dabb83af5a16b0f577a4311c109af4e274240a1d8",
-      "url": "chutes.45171d3c04de2475.json"
+      "sha256": "af56fbd7592af5879aba1433feec8e69aecbec135844a0a783ec6be942ed8626",
+      "url": "chutes.af56fbd7592af587.json"
     },
     {
       "id": "mistral",
-      "sha256": "e53c82afaf61bd01d7b12a7a12292ec00ee969dfe5b349d1cb4176d96d1f92cd",
-      "url": "mistral.e53c82afaf61bd01.json"
+      "sha256": "7dc8902e39294643fe92c9d5a0db367c4973a21fc3ec5ccf2bc61e343704b580",
+      "url": "mistral.7dc8902e39294643.json"
     },
     {
       "id": "deepseek",
-      "sha256": "e3a6021ecb922c81a2981ac5a6490cdb7d2251d5ffdc964c3054fad201335f1d",
-      "url": "deepseek.e3a6021ecb922c81.json"
+      "sha256": "05e2bd2e744a65b56d31ba7de58f0f0f045356f356a880115b94f1e0d7dafa52",
+      "url": "deepseek.05e2bd2e744a65b5.json"
     },
     {
       "id": "modelstudio",
-      "sha256": "06756bd1509b014d66a6ba821829888364942f380d806ccc27ca33b82c23557d",
-      "url": "modelstudio.06756bd1509b014d.json"
+      "sha256": "e80d1bbae885cea77e2769b47c24d6aaf6996fb682423fcd24e118e67ad35261",
+      "url": "modelstudio.e80d1bbae885cea7.json"
     },
     {
       "id": "modelstudio-api",
-      "sha256": "774a2a9d51dbea49a4c28d76e4ff78c3d3d65664991cc20b1957525b74d47ad9",
-      "url": "modelstudio-api.774a2a9d51dbea49.json"
+      "sha256": "c6757ef15b14bf696e12fc238d64562c8060010b4118db86e5b3fc92c0c051e6",
+      "url": "modelstudio-api.c6757ef15b14bf69.json"
     },
     {
       "id": "nvidia",
-      "sha256": "a731d59857fd0fa3f109d858f4883cb2bd6494c76aa5813402e368136dd2a4ee",
-      "url": "nvidia.a731d59857fd0fa3.json"
+      "sha256": "7ae9ed77b39e6afaa64fd9272a9e2ca821abf7275ac54f4acc2044ed65e6193d",
+      "url": "nvidia.7ae9ed77b39e6afa.json"
     },
     {
       "id": "openrouter",
-      "sha256": "5e835ae772407459914f4702574a9455bfa3f735aeed758167112f89f62c0adb",
-      "url": "openrouter.5e835ae772407459.json"
+      "sha256": "c72d92abb335572251bfd4f1974c307be4ed4134d4093d9091750938bec2c607",
+      "url": "openrouter.c72d92abb3355722.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "0969fe0f2de7c2a23b20cef7ae530fd6ad08008daaf37a761e9915c6367d34c3",
-      "url": "anthropic-vertex.0969fe0f2de7c2a2.json"
+      "sha256": "48b929300869083d258cbb3fcfe347e036245a6ebea7defeb2a6b0f1a669947a",
+      "url": "anthropic-vertex.48b929300869083d.json"
     },
     {
       "id": "volcengine-plan",
-      "sha256": "921f090587c6c5105d542f3cdd4f760568021e3e441031025e4dcf755ec8228b",
-      "url": "volcengine-plan.921f090587c6c510.json"
+      "sha256": "d1fbeab5dc50cf461735b5b0f332b2517adf43ba89e929620f713e4e85f10623",
+      "url": "volcengine-plan.d1fbeab5dc50cf46.json"
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "bc9c463bcfb59edcf099d063c1d076126dcce431d1ea855812376266b599c2ea",
-      "url": "vercel-ai-gateway.bc9c463bcfb59edc.json"
+      "sha256": "f2065d426913ba6ab3185e8e6d2497302cb831848a6f003c5f4f29be7226a06c",
+      "url": "vercel-ai-gateway.f2065d426913ba6a.json"
     },
     {
       "id": "minimax",
-      "sha256": "af64884c9210b3f8f39e3f28470c8f958ecf67e2c438f85316e8da2e1ffe1109",
-      "url": "minimax.af64884c9210b3f8.json"
+      "sha256": "341048712224bc03ede0388821ba6b83141eeb2f3e5c2b5c7e53d7c708ac51c8",
+      "url": "minimax.341048712224bc03.json"
     },
     {
       "id": "minimax-portal",
-      "sha256": "919081d128d2f707bdc99eb0ab72d052a9b33f11af14aa7aeaddd0fbbbb68d66",
-      "url": "minimax-portal.919081d128d2f707.json"
+      "sha256": "b947667295abb72e826faacb50e494f43868df74083bb9346b71bdac7719e7ee",
+      "url": "minimax-portal.b947667295abb72e.json"
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "1aded9bb75bda3036ff586b04439c5751b0a40b09262d4e3e9d63640eaa870a0",
-      "url": "qianfan-token-plan.1aded9bb75bda303.json"
+      "sha256": "9973111ec331009c0970c35bafbaab06ab17c94498ecc1d1ca2ed83a3473989d",
+      "url": "qianfan-token-plan.9973111ec331009c.json"
     },
     {
       "id": "opencode",
-      "sha256": "290b7c530e32406951ec20ffe9b8c15f516ef3c0148596399ff6ccae191512a4",
-      "url": "opencode.290b7c530e324069.json"
+      "sha256": "8da698e12d7024e02459e68ad5e40dbea9688f2277f00868a49d5c55d4843e40",
+      "url": "opencode.8da698e12d7024e0.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "f39b566c89648986edab83c0e13d7eee42b8bdc6c5c98d4eaacd1d773c19d713",
-      "url": "opencode-go.f39b566c89648986.json"
+      "sha256": "c6585aa3ba41820e97b43b7af959d3ae7e96c41c93ebdbd1b8813588855c90b7",
+      "url": "opencode-go.c6585aa3ba41820e.json"
     },
     {
       "id": "huggingface",
-      "sha256": "3227b36662375b1f2e75851212aa32c307c13dbacad3936e1c92bea8dac339f3",
-      "url": "huggingface.3227b36662375b1f.json"
+      "sha256": "a99c43d93c19b51dba318a1726672dcd61fa8f2391d9c8a029fff85de8365183",
+      "url": "huggingface.a99c43d93c19b51d.json"
     },
     {
       "id": "github-copilot",
-      "sha256": "20771df4ab100cf07e0c994d91c292fdaf93b861a6699fbe798fc4b9eadda480",
-      "url": "github-copilot.20771df4ab100cf0.json"
+      "sha256": "12caa7bf7599308826bc697b8a27b8263e502c58870433821a413d7d39ad2d04",
+      "url": "github-copilot.12caa7bf75993088.json"
     },
     {
       "id": "elevenlabs",
@@ -250,10 +250,476 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "d152a9d9f4cba651a7c49e5e573e4abfd9f0b50a5cc9025e327d24ac94e733bf",
-      "url": "synthetic.d152a9d9f4cba651.json"
+      "sha256": "c391e386efb6d086be7ee8d7c93d3d03e52c33d186b49b077a16f90a3c139908",
+      "url": "synthetic.c391e386efb6d086.json"
     }
-  ]
+  ],
+  "rankingSources": [
+    {
+      "name": "Epoch AI",
+      "url": "https://epoch.ai/benchmarks",
+      "licence": "CC BY 4.0",
+      "credit": "Epoch AI, 'Capabilities & Benchmarking'. Published online at epoch.ai.",
+      "readAt": "2026-09-25",
+      "covers": [
+        "global"
+      ]
+    },
+    {
+      "name": "Artificial Analysis",
+      "url": "https://artificialanalysis.ai",
+      "licence": "attribution required; raw data not republished",
+      "credit": "Artificial Analysis, artificialanalysis.ai",
+      "readAt": "2026-09-24",
+      "covers": [
+        "power",
+        "speed"
+      ]
+    }
+  ],
+  "families": {
+    "claude-opus-5.5": {
+      "name": "Claude Opus 5.5",
+      "reference": "anthropic/claude-opus-5-5"
+    },
+    "claude-fable-5.1": {
+      "name": "Claude Fable 5.1",
+      "grades": {
+        "overall": 9,
+        "reasoning": 8,
+        "coding": 10
+      },
+      "evidence": "independent",
+      "reference": "anthropic/claude-fable-5-1"
+    },
+    "claude-sonnet-5": {
+      "name": "Claude Sonnet 5",
+      "grades": {
+        "overall": 7,
+        "reasoning": 6,
+        "coding": 7
+      },
+      "evidence": "independent",
+      "reference": "anthropic/claude-sonnet-5"
+    },
+    "claude-haiku-4.5": {
+      "name": "Claude Haiku 4.5",
+      "grades": {
+        "overall": 3,
+        "reasoning": 3,
+        "coding": 4,
+        "agent": 4
+      },
+      "evidence": "independent",
+      "reference": "anthropic/claude-haiku-4-5-20251001"
+    },
+    "claude-sonnet-4.6": {
+      "name": "Claude Sonnet 4.6",
+      "grades": {
+        "overall": 6,
+        "reasoning": 4,
+        "coding": 5,
+        "agent": 5
+      },
+      "evidence": "independent",
+      "reference": "anthropic/claude-sonnet-4-6"
+    },
+    "codestral-25.08": {
+      "name": "Codestral 25.08",
+      "reference": "mistral/codestral-2508"
+    },
+    "deepseek-v4-flash-0731": {
+      "name": "DeepSeek V4 Flash 0731",
+      "grades": {
+        "overall": 6,
+        "reasoning": 6
+      },
+      "evidence": "independent"
+    },
+    "deepseek-v4-pro-0813": {
+      "name": "DeepSeek V4 Pro 0813",
+      "grades": {
+        "overall": 6,
+        "reasoning": 6
+      },
+      "evidence": "independent"
+    },
+    "deepseek-v4.1-flash": {
+      "name": "DeepSeek V4.1 Flash",
+      "grades": {
+        "overall": 6
+      },
+      "evidence": "independent",
+      "reference": "deepseek/deepseek-flash"
+    },
+    "doubao-seed-2.0-mini": {
+      "name": "Doubao Seed 2.0 Mini"
+    },
+    "doubao-seed-2.1-lite": {
+      "name": "Doubao Seed 2.1 Lite"
+    },
+    "doubao-seed-2.1-pro": {
+      "name": "Doubao Seed 2.1 Pro"
+    },
+    "doubao-seed-evolving": {
+      "name": "Doubao Seed Evolving"
+    },
+    "glm-4.7-flash": {
+      "name": "GLM-4.7-Flash"
+    },
+    "glm-5": {
+      "name": "GLM-5",
+      "grades": {
+        "overall": 4,
+        "reasoning": 4,
+        "coding": 5,
+        "agent": 5
+      },
+      "evidence": "independent"
+    },
+    "glm-5.1": {
+      "name": "GLM-5.1",
+      "grades": {
+        "overall": 5,
+        "reasoning": 5,
+        "coding": 5
+      },
+      "evidence": "independent"
+    },
+    "glm-5.2": {
+      "name": "GLM-5.2",
+      "grades": {
+        "overall": 5,
+        "reasoning": 5,
+        "coding": 6
+      },
+      "evidence": "independent"
+    },
+    "glm-5.3": {
+      "name": "GLM-5.3",
+      "grades": {
+        "overall": 6,
+        "reasoning": 6
+      },
+      "evidence": "independent",
+      "reference": "zai/glm-5.3"
+    },
+    "glm-5.3-flash": {
+      "name": "GLM-5.3 Flash",
+      "grades": {
+        "overall": 5,
+        "reasoning": 4
+      },
+      "evidence": "independent",
+      "reference": "zai/glm-5.3-flash"
+    },
+    "gpt-5.3": {
+      "name": "GPT-5.3",
+      "reference": "openai/gpt-5.3"
+    },
+    "gpt-5.3-codex": {
+      "name": "GPT-5.3-Codex",
+      "grades": {
+        "overall": 7,
+        "coding": 6,
+        "agent": 7
+      },
+      "evidence": "independent"
+    },
+    "gpt-6-astra": {
+      "name": "GPT-6 Astra",
+      "grades": {
+        "overall": 9,
+        "reasoning": 9,
+        "coding": 8
+      },
+      "evidence": "independent",
+      "reference": "openai/gpt-6-astra"
+    },
+    "gpt-6-sol": {
+      "name": "GPT-6 Sol",
+      "reference": "openai/gpt-6-sol"
+    },
+    "gpt-6-luna": {
+      "name": "GPT-6 Luna",
+      "reference": "openai/gpt-6-luna"
+    },
+    "gpt-oss-120b": {
+      "name": "gpt-oss-120b",
+      "grades": {
+        "overall": 2,
+        "reasoning": 3,
+        "coding": 2,
+        "agent": 3
+      },
+      "evidence": "independent"
+    },
+    "gemini-3-flash": {
+      "name": "Gemini 3 Flash",
+      "grades": {
+        "overall": 5,
+        "reasoning": 6,
+        "coding": 5,
+        "agent": 6
+      },
+      "evidence": "independent",
+      "reference": "google/gemini-3-flash-preview"
+    },
+    "gemini-3.1-flash-lite": {
+      "name": "Gemini 3.1 Flash-Lite",
+      "grades": {
+        "overall": 4,
+        "reasoning": 4
+      },
+      "evidence": "independent",
+      "reference": "google/gemini-3.1-flash-lite"
+    },
+    "gemini-3.1-pro": {
+      "name": "Gemini 3.1 Pro",
+      "grades": {
+        "overall": 6,
+        "reasoning": 6,
+        "coding": 6,
+        "agent": 7
+      },
+      "evidence": "independent",
+      "reference": "google/gemini-3.1-pro-preview"
+    },
+    "gemini-3.5-flash-lite": {
+      "name": "Gemini 3.5 Flash-Lite",
+      "grades": {
+        "overall": 4,
+        "reasoning": 4
+      },
+      "evidence": "independent",
+      "reference": "google/gemini-3.5-flash-lite"
+    },
+    "gemini-3.8-flash": {
+      "name": "Gemini 3.8 Flash",
+      "grades": {
+        "overall": 7,
+        "reasoning": 7
+      },
+      "evidence": "independent",
+      "reference": "google/gemini-3.8-flash"
+    },
+    "gemma-4-31b": {
+      "name": "Gemma 4 31B",
+      "grades": {
+        "overall": 3,
+        "reasoning": 2
+      },
+      "evidence": "independent"
+    },
+    "grok-4.20-reasoning": {
+      "name": "Grok 4.20 Reasoning",
+      "grades": {
+        "overall": 6,
+        "reasoning": 5,
+        "coding": 5,
+        "agent": 5
+      },
+      "evidence": "independent",
+      "reference": "xai/grok-4.20-0309-reasoning"
+    },
+    "grok-4.20-non-reasoning": {
+      "name": "Grok 4.20 Non-Reasoning",
+      "reference": "xai/grok-4.20-0309-non-reasoning"
+    },
+    "grok-4.7": {
+      "name": "Grok 4.7",
+      "reference": "xai/grok-4.7"
+    },
+    "grok-build-0.1": {
+      "name": "Grok Build 0.1",
+      "reference": "xai/grok-build-0.1"
+    },
+    "kimi-k2.5": {
+      "name": "Kimi K2.5",
+      "grades": {
+        "overall": 5,
+        "reasoning": 4,
+        "coding": 5,
+        "agent": 4
+      },
+      "evidence": "independent"
+    },
+    "kimi-k2.6": {
+      "name": "Kimi K2.6",
+      "grades": {
+        "overall": 5,
+        "reasoning": 5,
+        "coding": 6
+      },
+      "evidence": "independent"
+    },
+    "kimi-k2.7-code": {
+      "name": "Kimi K2.7 Code",
+      "grades": {
+        "overall": 5,
+        "reasoning": 5
+      },
+      "evidence": "independent",
+      "reference": "moonshot/kimi-k2.7-code"
+    },
+    "kimi-k2.8-preview": {
+      "name": "Kimi K2.8 Preview"
+    },
+    "kimi-k3": {
+      "name": "Kimi K3",
+      "grades": {
+        "overall": 7,
+        "reasoning": 6
+      },
+      "evidence": "independent",
+      "reference": "moonshot/kimi-k3"
+    },
+    "mimo-v2.6-pro": {
+      "name": "MiMo V2.6 Pro",
+      "reference": "xiaomi/mimo-v2.6-pro"
+    },
+    "mimo-v2.6-flash": {
+      "name": "MiMo V2.6 Flash",
+      "reference": "xiaomi/mimo-v2.6-flash"
+    },
+    "minimax-m2.5": {
+      "name": "MiniMax M2.5",
+      "grades": {
+        "overall": 4,
+        "coding": 4,
+        "agent": 4
+      },
+      "evidence": "independent"
+    },
+    "minimax-m2.7": {
+      "name": "MiniMax M2.7",
+      "grades": {
+        "overall": 4,
+        "coding": 4,
+        "agent": 4
+      },
+      "evidence": "independent",
+      "reference": "minimax/MiniMax-M2.7"
+    },
+    "minimax-m3": {
+      "name": "MiniMax M3",
+      "grades": {
+        "overall": 4,
+        "reasoning": 3
+      },
+      "evidence": "independent",
+      "reference": "minimax/MiniMax-M3"
+    },
+    "ministral-3-14b": {
+      "name": "Ministral 3 14B",
+      "reference": "mistral/ministral-14b-2512"
+    },
+    "ministral-3-8b": {
+      "name": "Ministral 3 8B",
+      "reference": "mistral/ministral-8b-2512"
+    },
+    "ministral-3-3b": {
+      "name": "Ministral 3 3B",
+      "reference": "mistral/ministral-3b-2512"
+    },
+    "mistral-large-3": {
+      "name": "Mistral Large 3",
+      "reference": "mistral/mistral-large-2512"
+    },
+    "mistral-medium-3.5": {
+      "name": "Mistral Medium 3.5",
+      "grades": {
+        "overall": 3
+      },
+      "evidence": "independent",
+      "reference": "mistral/mistral-medium-3-5"
+    },
+    "mistral-small-4": {
+      "name": "Mistral Small 4",
+      "reference": "mistral/mistral-small-2603"
+    },
+    "nemotron-3-nano-omni-30b": {
+      "name": "Nemotron 3 Nano Omni 30B",
+      "reference": "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    },
+    "nemotron-3-super-120b": {
+      "name": "Nemotron 3 Super 120B",
+      "reference": "nvidia/nvidia/nemotron-3-super-120b-a12b"
+    },
+    "nemotron-3-ultra-550b": {
+      "name": "Nemotron 3 Ultra 550B",
+      "grades": {
+        "overall": 4,
+        "reasoning": 4
+      },
+      "evidence": "independent",
+      "reference": "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    "nemotron-3.5-lightning-30b": {
+      "name": "Nemotron 3.5 Lightning 30B",
+      "reference": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"
+    },
+    "qwen3.5-397b-a17b": {
+      "name": "Qwen3.5 397B A17B",
+      "grades": {
+        "overall": 4,
+        "reasoning": 4
+      },
+      "evidence": "independent"
+    },
+    "qwen3.5-9b": {
+      "name": "Qwen3.5 9B",
+      "grades": {
+        "overall": 2,
+        "reasoning": 3,
+        "coding": 1,
+        "agent": 1
+      },
+      "evidence": "independent"
+    },
+    "qwen3.7-flash": {
+      "name": "Qwen3.7 Flash",
+      "grades": {
+        "overall": 4,
+        "reasoning": 4
+      },
+      "evidence": "independent",
+      "reference": "modelstudio-api/qwen3.7-flash"
+    },
+    "qwen3.7-plus": {
+      "name": "Qwen3.7 Plus",
+      "grades": {
+        "overall": 4,
+        "reasoning": 5
+      },
+      "evidence": "independent",
+      "reference": "modelstudio-api/qwen3.7-plus"
+    },
+    "qwen3.8-27b": {
+      "name": "Qwen3.8 27B",
+      "grades": {
+        "overall": 5
+      },
+      "evidence": "independent"
+    },
+    "qwen3.8-flash": {
+      "name": "Qwen3.8 Flash",
+      "reference": "modelstudio-api/qwen3.8-flash"
+    },
+    "qwen3.8-max": {
+      "name": "Qwen3.8 Max",
+      "grades": {
+        "overall": 7,
+        "reasoning": 6
+      },
+      "evidence": "independent",
+      "reference": "modelstudio-api/qwen3.8-max"
+    },
+    "venice-uncensored-1.2": {
+      "name": "Venice Uncensored 1.2",
+      "reference": "venice/venice-uncensored-1-2"
+    }
+  }
 }
 `;
 
@@ -285,6 +751,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "alias": "opus",
       "harnessNames": {
         "claude": "opus",
@@ -352,6 +819,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -413,6 +881,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "alias": "sonnet",
       "harnessNames": {
         "claude": "default",
@@ -480,6 +949,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-haiku-4-5-20251001",
       "name": "Claude Haiku 4.5",
+      "family": "claude-haiku-4.5",
       "harnessNames": {
         "claude": "haiku",
         "claude-cli": "haiku"
@@ -567,6 +1037,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-sonnet-4-6",
       "name": "Claude Sonnet 4.6",
+      "family": "claude-sonnet-4.6",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -642,6 +1113,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -694,6 +1166,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "alias": "gpt",
       "recommended": true,
       "api": "openai-responses",
@@ -753,6 +1226,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "alias": "gpt-mini",
       "defaultFor": [
         "image-description"
@@ -856,6 +1330,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-5.3",
       "name": "GPT-5.3",
+      "family": "gpt-5.3",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -1162,6 +1637,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-codex-responses",
       "reasoning": true,
       "input": [
@@ -1213,6 +1689,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "recommended": true,
       "api": "openai-codex-responses",
       "reasoning": true,
@@ -1268,6 +1745,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-codex-responses",
       "reasoning": true,
       "input": [
@@ -1395,6 +1873,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "grok-4.7",
       "name": "Grok 4.7",
+      "family": "grok-4.7",
       "recommended": true,
       "defaultFor": [
         "web-search"
@@ -1443,6 +1922,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "grok-4.20-0309-reasoning",
       "name": "Grok 4.20 Reasoning",
+      "family": "grok-4.20-reasoning",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -1484,6 +1964,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "grok-4.20-0309-non-reasoning",
       "name": "Grok 4.20 Non-Reasoning",
+      "family": "grok-4.20-non-reasoning",
       "api": "openai-responses",
       "reasoning": false,
       "input": [
@@ -1525,6 +2006,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "grok-build-0.1",
       "name": "Grok Build 0.1",
+      "family": "grok-build-0.1",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -2180,6 +2662,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       "alias": "gemini",
       "recommended": true,
       "defaultFor": [
@@ -2228,6 +2711,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.1-pro-preview",
       "name": "Gemini 3.1 Pro",
+      "family": "gemini-3.1-pro",
       "otherIds": [
         "gemini-3.1-pro"
       ],
@@ -2275,6 +2759,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.5-flash-lite",
       "name": "Gemini 3.5 Flash-Lite",
+      "family": "gemini-3.5-flash-lite",
       "alias": "gemini-flash-lite",
       "api": "google-generative-ai",
       "reasoning": true,
@@ -2324,6 +2809,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.1-pro-preview-customtools",
       "name": "Gemini 3.1 Pro (Custom Tools)",
+      "family": "gemini-3.1-pro",
       "api": "google-generative-ai",
       "reasoning": true,
       "input": [
@@ -2369,6 +2855,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3-flash-preview",
       "name": "Gemini 3 Flash",
+      "family": "gemini-3-flash",
       "otherIds": [
         "gemini-3-flash",
         "gemini-3.1-flash",
@@ -2423,6 +2910,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.1-flash-lite",
       "name": "Gemini 3.1 Flash-Lite",
+      "family": "gemini-3.1-flash-lite",
       "otherIds": [
         "gemini-3.1-flash-lite-preview"
       ],
@@ -2718,6 +3206,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4-pro",
       "name": "DeepSeek V4 Pro",
+      "family": "deepseek-v4-pro-0813",
       "recommended": true,
       "api": "ollama",
       "reasoning": true,
@@ -2763,6 +3252,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4.1-flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "api": "ollama",
       "reasoning": true,
       "input": [
@@ -2805,6 +3295,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "minimax-m3",
       "name": "MiniMax M3",
+      "family": "minimax-m3",
       "api": "ollama",
       "reasoning": true,
       "input": [
@@ -2847,6 +3338,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2.7-code",
       "name": "Kimi K2.7 Code",
+      "family": "kimi-k2.7-code",
       "compat": {
         "openAiPayloadNormalization": "moonshot-thinking"
       },
@@ -2891,6 +3383,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "qwen3.5:397b",
       "name": "Qwen 3.5 397B",
+      "family": "qwen3.5-397b-a17b",
       "api": "ollama",
       "reasoning": true,
       "input": [
@@ -2933,6 +3426,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mistral-large-3:675b",
       "name": "Mistral Large 3 675B",
+      "family": "mistral-large-3",
       "api": "ollama",
       "reasoning": false,
       "input": [
@@ -2973,6 +3467,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "nemotron-3-ultra",
       "name": "Nemotron 3 Ultra",
+      "family": "nemotron-3-ultra-550b",
       "api": "ollama",
       "reasoning": true,
       "input": [
@@ -3013,6 +3508,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "nemotron-3-super",
       "name": "Nemotron 3 Super",
+      "family": "nemotron-3-super-120b",
       "api": "ollama",
       "reasoning": true,
       "input": [
@@ -3053,6 +3549,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemma4:31b",
       "name": "Gemma 4 31B",
+      "family": "gemma-4-31b",
       "api": "ollama",
       "reasoning": true,
       "input": [
@@ -3095,6 +3592,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3",
       "name": "GLM 5.3",
+      "family": "glm-5.3",
       "api": "ollama",
       "reasoning": true,
       "input": [
@@ -3137,6 +3635,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3-flash",
       "name": "GLM 5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "ollama",
       "reasoning": true,
       "input": [
@@ -3209,6 +3708,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -3253,6 +3753,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "defaultFor": [
         "image-description"
       ],
@@ -3332,6 +3833,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -3375,6 +3877,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2.7-code",
       "name": "Kimi K2.7 Code",
+      "family": "kimi-k2.7-code",
       "defaultFor": [
         "image-description"
       ],
@@ -3419,6 +3922,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2.7-code-highspeed",
       "name": "Kimi K2.7 Code HighSpeed",
+      "family": "kimi-k2.7-code",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -3503,6 +4007,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-for-coding",
       "name": "Kimi for Coding",
+      "family": "kimi-k2.7-code",
       "otherIds": [
         "kimi-code",
         "k2p5"
@@ -3548,6 +4053,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "k3",
       "name": "Kimi K3 (subscription)",
+      "family": "kimi-k3",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -3589,6 +4095,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "k3-256k",
       "name": "Kimi K3 256k (subscription)",
+      "family": "kimi-k3",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -3630,6 +4137,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-for-coding-highspeed",
       "name": "Kimi for Coding HighSpeed",
+      "family": "kimi-k2.7-code",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -3798,6 +4306,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -3840,6 +4349,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -3884,6 +4394,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -3928,6 +4439,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "openai-gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -3971,6 +4483,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "openai-gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4014,6 +4527,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "z-ai-glm-5-3-flash",
       "name": "GLM 5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4056,6 +4570,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4-1-flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4096,6 +4611,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4-pro-0813",
       "name": "DeepSeek V4 Pro 0813",
+      "family": "deepseek-v4-pro-0813",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4138,6 +4654,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2-7-code",
       "name": "Kimi K2.7 Code",
+      "family": "kimi-k2.7-code",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4180,6 +4697,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "venice-uncensored-1-2",
       "name": "Venice Uncensored 1.2",
+      "family": "venice-uncensored-1.2",
       "api": "openai-completions",
       "reasoning": false,
       "input": [
@@ -4262,6 +4780,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mimo-v2.6-pro",
       "name": "MiMo V2.6 Pro",
+      "family": "mimo-v2.6-pro",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -4306,6 +4825,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mimo-v2.6-flash",
       "name": "MiMo V2.6 Flash",
+      "family": "mimo-v2.6-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4348,6 +4868,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mimo-v2.6-pro-ultraspeed",
       "name": "MiMo V2.6 Pro UltraSpeed",
+      "family": "mimo-v2.6-pro",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4425,6 +4946,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mimo-v2.6-pro",
       "name": "MiMo V2.6 Pro (Token Plan)",
+      "family": "mimo-v2.6-pro",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -4469,6 +4991,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mimo-v2.6-flash",
       "name": "MiMo V2.6 Flash (Token Plan)",
+      "family": "mimo-v2.6-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4538,6 +5061,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "moonshotai/Kimi-K3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -4581,6 +5105,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "zai-org/GLM-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4623,6 +5148,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "zai-org/GLM-5.3-Flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4664,6 +5190,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
       "name": "DeepSeek V4 Pro 0813",
+      "family": "deepseek-v4-pro-0813",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4708,6 +5235,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "Qwen/Qwen3.5-9B",
       "name": "Qwen3.5 9B",
+      "family": "qwen3.5-9b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4784,6 +5312,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "zai-org/GLM-5.2-TEE",
       "name": "GLM-5.2",
+      "family": "glm-5.2",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -4825,6 +5354,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "moonshotai/Kimi-K3-TEE",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4866,6 +5396,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-ai/DeepSeek-V4-Flash-0731-TEE",
       "name": "DeepSeek V4 Flash 0731",
+      "family": "deepseek-v4-flash-0731",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4905,6 +5436,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "moonshotai/Kimi-K2.6-TEE",
       "name": "Kimi K2.6",
+      "family": "kimi-k2.6",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4945,6 +5477,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "Qwen/Qwen3.5-397B-A17B-TEE",
       "name": "Qwen3.5 397B A17B",
+      "family": "qwen3.5-397b-a17b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -4984,6 +5517,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "Qwen/Qwen3.8-27B-TEE",
       "name": "Qwen3.8 27B",
+      "family": "qwen3.8-27b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5026,6 +5560,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "google/gemma-4-31B-turbo-TEE",
       "name": "Gemma 4 31B Turbo",
+      "family": "gemma-4-31b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5068,6 +5603,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "zai-org/GLM-5.1-TEE",
       "name": "GLM-5.1",
+      "family": "glm-5.1",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5137,6 +5673,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mistral-medium-3-5",
       "name": "Mistral Medium 3.5",
+      "family": "mistral-medium-3.5",
       "otherIds": [
         "mistral-medium-3",
         "mistral-medium-latest"
@@ -5182,6 +5719,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mistral-large-2512",
       "name": "Mistral Large 3",
+      "family": "mistral-large-3",
       "otherIds": [
         "mistral-large-latest"
       ],
@@ -5224,6 +5762,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mistral-small-2603",
       "name": "Mistral Small 4",
+      "family": "mistral-small-4",
       "otherIds": [
         "mistral-small-latest"
       ],
@@ -5267,6 +5806,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "ministral-14b-2512",
       "name": "Ministral 3 14B",
+      "family": "ministral-3-14b",
       "otherIds": [
         "ministral-14b-latest"
       ],
@@ -5309,6 +5849,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "ministral-8b-2512",
       "name": "Ministral 3 8B",
+      "family": "ministral-3-8b",
       "otherIds": [
         "ministral-8b-latest"
       ],
@@ -5351,6 +5892,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "ministral-3b-2512",
       "name": "Ministral 3 3B",
+      "family": "ministral-3-3b",
       "otherIds": [
         "ministral-3b-latest"
       ],
@@ -5393,6 +5935,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "codestral-2508",
       "name": "Codestral 25.08",
+      "family": "codestral-25.08",
       "otherIds": [
         "codestral-latest"
       ],
@@ -5552,6 +6095,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -5630,6 +6174,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "qwen3.7-plus",
       "name": "Qwen3.7 Plus (Coding Plan)",
+      "family": "qwen3.7-plus",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -5674,6 +6219,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2.5",
       "name": "Kimi K2.5 (Coding Plan)",
+      "family": "kimi-k2.5",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5714,6 +6260,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5",
       "name": "GLM-5 (Coding Plan)",
+      "family": "glm-5",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5754,6 +6301,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "MiniMax-M2.5",
       "name": "MiniMax M2.5 (Coding Plan)",
+      "family": "minimax-m2.5",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5826,6 +6374,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "qwen3.8-max",
       "name": "Qwen3.8 Max",
+      "family": "qwen3.8-max",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -5870,6 +6419,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "qwen3.8-flash",
       "name": "Qwen3.8 Flash",
+      "family": "qwen3.8-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5912,6 +6462,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "qwen3.7-plus",
       "name": "Qwen3.7 Plus",
+      "family": "qwen3.7-plus",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5955,6 +6506,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "qwen3.7-flash",
       "name": "Qwen3.7 Flash",
+      "family": "qwen3.7-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6024,6 +6576,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "nvidia/nemotron-3-ultra-550b-a55b",
       "name": "Nemotron 3 Ultra 550B",
+      "family": "nemotron-3-ultra-550b",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -6066,6 +6619,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "nvidia/nemotron-3-super-120b-a12b",
       "name": "Nemotron 3 Super 120B",
+      "family": "nemotron-3-super-120b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6107,6 +6661,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
       "name": "Nemotron 3.5 Lightning 30B",
+      "family": "nemotron-3.5-lightning-30b",
       "api": "openai-completions",
       "reasoning": false,
       "input": [
@@ -6146,6 +6701,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "name": "Nemotron 3 Nano Omni 30B",
+      "family": "nemotron-3-nano-omni-30b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6187,6 +6743,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "moonshotai/kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6228,6 +6785,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-ai/deepseek-v4.1-flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6269,6 +6827,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "z-ai/glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6308,6 +6867,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "z-ai/glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6347,6 +6907,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "google/gemma-4-31b-it",
       "name": "Gemma 4 31B",
+      "family": "gemma-4-31b",
       "api": "openai-completions",
       "reasoning": false,
       "input": [
@@ -6413,6 +6974,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "anthropic/claude-opus-5.5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -6459,6 +7021,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "anthropic/claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6503,6 +7066,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "openai/gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6548,6 +7112,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "openai/gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6593,6 +7158,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "google/gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6636,6 +7202,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "x-ai/grok-4.7",
       "name": "Grok 4.7",
+      "family": "grok-4.7",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6680,6 +7247,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "moonshotai/kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6728,6 +7296,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "z-ai/glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6777,6 +7346,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "z-ai/glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6825,6 +7395,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek/deepseek-v4.1-flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -6872,6 +7443,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek/deepseek-v4-pro-0813",
       "name": "DeepSeek V4 Pro 0813",
+      "family": "deepseek-v4-pro-0813",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7098,6 +7670,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -7159,6 +7732,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -7219,6 +7793,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -7280,6 +7855,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-haiku-4-5",
       "name": "Claude Haiku 4.5",
+      "family": "claude-haiku-4.5",
       "otherIds": [
         "claude-haiku-4-5@20251001"
       ],
@@ -7390,6 +7966,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "doubao-seed-2.1-pro",
       "name": "Doubao Seed 2.1 Pro (Coding Plan)",
+      "family": "doubao-seed-2.1-pro",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -7431,6 +8008,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "doubao-seed-evolving",
       "name": "Doubao Seed Evolving (Coding Plan)",
+      "family": "doubao-seed-evolving",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7471,6 +8049,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "doubao-seed-2.1-lite",
       "name": "Doubao Seed 2.1 Lite (Coding Plan)",
+      "family": "doubao-seed-2.1-lite",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7510,6 +8089,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "doubao-seed-2.0-mini",
       "name": "Doubao Seed 2.0 Mini (Coding Plan)",
+      "family": "doubao-seed-2.0-mini",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7549,6 +8129,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "minimax-m3",
       "name": "MiniMax M3 (Coding Plan)",
+      "family": "minimax-m3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7588,6 +8169,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3",
       "name": "GLM-5.3 (Coding Plan)",
+      "family": "glm-5.3",
       "otherIds": [
         "glm-latest"
       ],
@@ -7630,6 +8212,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash (Coding Plan)",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7668,6 +8251,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4.1-flash",
       "name": "DeepSeek V4.1 Flash (Coding Plan)",
+      "family": "deepseek-v4.1-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7708,6 +8292,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4-flash",
       "name": "DeepSeek V4 Flash (Coding Plan)",
+      "family": "deepseek-v4-flash-0731",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7748,6 +8333,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4-pro",
       "name": "DeepSeek V4 Pro (Coding Plan)",
+      "family": "deepseek-v4-pro-0813",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7789,6 +8375,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2.7-code",
       "name": "Kimi K2.7 Code (Coding Plan)",
+      "family": "kimi-k2.7-code",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7828,6 +8415,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2.8-preview",
       "name": "Kimi K2.8 Preview (Coding Plan)",
+      "family": "kimi-k2.8-preview",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7866,6 +8454,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k3",
       "name": "Kimi K3 (Coding Plan)",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7935,6 +8524,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "anthropic/claude-opus-5.5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -7988,6 +8578,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "anthropic/claude-fable-5.1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -8039,6 +8630,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "anthropic/claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -8092,6 +8684,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "openai/gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8135,6 +8728,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "openai/gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8178,6 +8772,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "openai/gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8221,6 +8816,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "google/gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8263,6 +8859,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "moonshotai/kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8313,6 +8910,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "zai/glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8364,6 +8962,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "zai/glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8463,6 +9062,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "MiniMax-M3",
       "name": "MiniMax M3",
+      "family": "minimax-m3",
       "defaultFor": [
         "image-description"
       ],
@@ -8510,6 +9110,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "MiniMax-M2.7",
       "name": "MiniMax M2.7",
+      "family": "minimax-m2.7",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -8551,6 +9152,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "MiniMax-M2.7-highspeed",
       "name": "MiniMax M2.7 Highspeed",
+      "family": "minimax-m2.7",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -8625,6 +9227,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "MiniMax-M3",
       "name": "MiniMax M3 (Token Plan)",
+      "family": "minimax-m3",
       "defaultFor": [
         "image-description"
       ],
@@ -8672,6 +9275,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "MiniMax-M2.7",
       "name": "MiniMax M2.7 (Token Plan)",
+      "family": "minimax-m2.7",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -8745,6 +9349,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4-pro-0813",
       "name": "DeepSeek V4 Pro (Token Plan)",
+      "family": "deepseek-v4-pro-0813",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -8785,6 +9390,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-v4-flash-0731",
       "name": "DeepSeek V4 Flash (Token Plan)",
+      "family": "deepseek-v4-flash-0731",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8823,6 +9429,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3",
       "name": "GLM-5.3 (Token Plan)",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8862,6 +9469,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash (Token Plan)",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8929,6 +9537,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -8982,6 +9591,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -9034,6 +9644,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -9088,6 +9699,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -9133,6 +9745,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -9178,6 +9791,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -9222,6 +9836,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       "api": "google-generative-ai",
       "reasoning": true,
       "input": [
@@ -9264,6 +9879,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9303,6 +9919,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9345,6 +9962,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9438,6 +10056,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k2.7-code",
       "name": "Kimi K2.7 Code",
+      "family": "kimi-k2.7-code",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -9479,6 +10098,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9518,6 +10138,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9560,6 +10181,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9601,6 +10223,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mimo-v2.6-pro",
       "name": "MiMo V2.6 Pro",
+      "family": "mimo-v2.6-pro",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9641,6 +10264,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "mimo-v2.6-flash",
       "name": "MiMo V2.6 Flash",
+      "family": "mimo-v2.6-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9680,6 +10304,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "qwen3.8-max",
       "name": "Qwen3.8 Max",
+      "family": "qwen3.8-max",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -9720,6 +10345,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "qwen3.8-flash",
       "name": "Qwen3.8 Flash",
+      "family": "qwen3.8-flash",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -9759,6 +10385,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -9838,6 +10465,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "deepseek-ai/DeepSeek-V4.1-Flash:novita",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -9880,6 +10508,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "moonshotai/Kimi-K3:together",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9921,6 +10550,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "moonshotai/Kimi-K2.7-Code:novita",
       "name": "Kimi K2.7 Code",
+      "family": "kimi-k2.7-code",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -9962,6 +10592,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "zai-org/GLM-5.3:novita",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10004,6 +10635,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "zai-org/GLM-5.3-Flash:novita",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10082,6 +10714,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -10136,6 +10769,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-opus-5.5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -10187,6 +10821,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "claude-fable-5.1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10230,6 +10865,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-5.3-codex",
       "name": "GPT-5.3-Codex",
+      "family": "gpt-5.3-codex",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -10270,6 +10906,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -10311,6 +10948,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -10352,6 +10990,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -10393,6 +11032,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10434,6 +11074,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "grok-4.7",
       "name": "Grok 4.7",
+      "family": "grok-4.7",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10476,6 +11117,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10894,6 +11536,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "hf:moonshotai/Kimi-K3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -10936,6 +11579,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "hf:zai-org/GLM-5.3-Flash",
       "name": "GLM 5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10977,6 +11621,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
       "name": "DeepSeek V4.1 Flash",
+      "family": "deepseek-v4.1-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -11019,6 +11664,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "hf:Qwen/Qwen3.8-27B",
       "name": "Qwen 3.8 27B",
+      "family": "qwen3.8-27b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -11061,6 +11707,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "hf:zai-org/GLM-4.7-Flash",
       "name": "GLM 4.7 Flash",
+      "family": "glm-4.7-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -11100,6 +11747,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "hf:openai/gpt-oss-120b",
       "name": "GPT-OSS 120B",
+      "family": "gpt-oss-120b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -11139,6 +11787,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "hf:nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
       "name": "Nemotron 3 Super 120B",
+      "family": "nemotron-3-super-120b",
       "api": "openai-completions",
       "reasoning": true,
       "input": [

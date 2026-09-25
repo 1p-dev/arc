@@ -50,6 +50,7 @@
     {
       "id": "grok-4.7",
       "name": "Grok 4.7",
+      "family": "grok-4.7",
       "recommended": true,
       // xAI's web_search tool documentation sends grok-4.7 in every example
       // (https://docs.x.ai/developers/tools/web-search, read 2026-09-24).
@@ -82,6 +83,7 @@
     {
       "id": "grok-4.20-0309-reasoning",
       "name": "Grok 4.20 Reasoning",
+      "family": "grok-4.20-reasoning",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -109,6 +111,7 @@
     {
       "id": "grok-4.20-0309-non-reasoning",
       "name": "Grok 4.20 Non-Reasoning",
+      "family": "grok-4.20-non-reasoning",
       "api": "openai-responses",
       "reasoning": false,
       "input": ["text", "image"],
@@ -133,6 +136,7 @@
     {
       "id": "grok-build-0.1",
       "name": "Grok Build 0.1",
+      "family": "grok-build-0.1",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],

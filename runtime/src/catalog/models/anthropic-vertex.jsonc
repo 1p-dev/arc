@@ -40,6 +40,7 @@
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -93,6 +94,7 @@
     {
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -145,6 +147,7 @@
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -198,6 +201,7 @@
     {
       "id": "claude-haiku-4-5",
       "name": "Claude Haiku 4.5",
+      "family": "claude-haiku-4.5",
       "otherIds": ["claude-haiku-4-5@20251001"],
       "api": "anthropic-messages",
       "reasoning": true,

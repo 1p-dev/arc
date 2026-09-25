@@ -50,6 +50,7 @@
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -84,6 +85,7 @@
     {
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -117,6 +119,7 @@
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -152,6 +155,7 @@
     {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
+      "family": "gpt-6-sol",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -180,6 +184,7 @@
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -209,6 +214,7 @@
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
+      "family": "gpt-6-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -238,6 +244,7 @@
     {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
+      "family": "gemini-3.8-flash",
       "api": "google-generative-ai",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -265,6 +272,7 @@
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
@@ -292,6 +300,7 @@
     {
       "id": "glm-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -319,6 +328,7 @@
     {
       "id": "glm-5.3-flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],

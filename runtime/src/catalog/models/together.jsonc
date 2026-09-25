@@ -59,6 +59,7 @@
     {
       "id": "moonshotai/Kimi-K3",
       "name": "Kimi K3",
+      "family": "kimi-k3",
       "recommended": true,
       "api": "openai-completions",
       "reasoning": true,
@@ -91,6 +92,7 @@
     {
       "id": "zai-org/GLM-5.3",
       "name": "GLM-5.3",
+      "family": "glm-5.3",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -121,6 +123,7 @@
     {
       "id": "zai-org/GLM-5.3-Flash",
       "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -151,6 +154,7 @@
     {
       "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
       "name": "DeepSeek V4 Pro 0813",
+      "family": "deepseek-v4-pro-0813",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text"],
@@ -181,6 +185,7 @@
     {
       "id": "Qwen/Qwen3.5-9B",
       "name": "Qwen3.5 9B",
+      "family": "qwen3.5-9b",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
