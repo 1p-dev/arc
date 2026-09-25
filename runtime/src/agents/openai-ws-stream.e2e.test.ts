@@ -205,30 +205,6 @@ describe("OpenAI WebSocket e2e", () => {
   );
 
   testFn(
-    "supports websocket warm-up before the first request",
-    async () => {
-      const sid = freshSession("warmup");
-      const streamFn = openAIWsStreamModule.createOpenAIWebSocketStreamFn(API_KEY!, sid);
-      const events = await collectEvents(
-        streamFn(model, makeContext("Reply with the word warmed."), {
-          transport: "websocket",
-          openaiWsWarmup: true,
-          maxTokens: 32,
-        } as unknown as StreamFnParams[2]),
-      );
-
-      const hasTerminal = events.some((event) => event.type === "done" || event.type === "error");
-      expect(hasTerminal).toBe(true);
-
-      const done = events.find((event) => event.type === "done")?.message;
-      if (done) {
-        expect(assistantText(done).toLowerCase()).toContain("warmed");
-      }
-    },
-    45_000,
-  );
-
-  testFn(
     "session is tracked in registry during request",
     async () => {
       const sid = freshSession("registry");

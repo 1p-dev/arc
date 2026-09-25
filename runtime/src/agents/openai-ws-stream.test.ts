@@ -8,6 +8,7 @@
  *  - Session registry helpers (releaseWsSession, hasWsSession)
  */
 
+import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
@@ -22,6 +23,8 @@ import {
   hasWsSession,
   releaseWsSession,
 } from "./openai-ws-stream.js";
+import { __testing as extraParamsTesting, applyExtraParamsToAgent } from "./pi-embedded-runner/extra-params.js";
+import { __testing as providerCapabilitiesTesting } from "./provider-capabilities.js";
 
 // The models these tests name: fixture rows (test/helpers/models.ts). The stream
 // reads one catalogue fact, the explicit prompt cache mode, which only the
@@ -81,26 +84,15 @@ const { MockManager } = vi.hoisted(() => {
         throw new Error("Mock send failure");
       }
       this.sentEvents.push(event);
-      const maybeEvent = event as { type?: string; generate?: boolean; model?: string } | null;
-      // Auto-complete warm-up events so warm-up-enabled tests don't hang waiting
-      // for the warm-up terminal event.
-      if (maybeEvent?.type === "response.create" && maybeEvent.generate === false) {
-        queueMicrotask(() => {
-          this.simulateEvent({
-            type: "response.completed",
-            response: makeResponseObject(`warmup-${Date.now()}`),
-          });
-        });
-      }
     }
 
-    warmUp(params: { model: string; tools?: unknown[]; instructions?: string }): void {
-      this.send({
-        type: "response.create",
-        generate: false,
-        model: params.model,
-        ...(params.tools ? { tools: params.tools } : {}),
-        ...(params.instructions ? { instructions: params.instructions } : {}),
+    // The real manager has no warm-up since #851. The double keeps one that
+    // records what a warm-up would send, so a warm-up anywhere in the stream
+    // shows up in sentEvents instead of failing unseen.
+    warmUp(params: { model: string }): void {
+      this.sentEvents.push({ type: "response.create", generate: false, model: params.model });
+      queueMicrotask(() => {
+        this.simulateEvent({ type: "response.completed", response: makeResponseObject(`warmup-${Date.now()}`) });
       });
     }
 
@@ -1331,8 +1323,12 @@ describe("createOpenAIWebSocketStreamFn", () => {
     });
   });
 
-  it("sends warm-up event before first request when openaiWsWarmup=true", async () => {
-    const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-warmup-enabled");
+  // #851: the opt-in warm-up (a `generate: false` request straight before the
+  // first real one, on the same socket, inside the same turn) could hide no
+  // latency and, since #849, warmed nothing the request did not warm itself. It
+  // is gone; an old `openaiWsWarmup` option is ignored.
+  it("sends one request and no warm-up, whatever openaiWsWarmup says (#851)", async () => {
+    const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-no-warmup");
     const stream = streamFn(
       modelStub as Parameters<typeof streamFn>[0],
       contextStub as Parameters<typeof streamFn>[1],
@@ -1344,38 +1340,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
           await new Promise((r) => setImmediate(r));
           MockManager.lastInstance!.simulateEvent({
             type: "response.completed",
-            response: makeResponseObject("resp-warm", "Done"),
-          });
-          for await (const _ of await resolveStream(stream)) {
-            // consume
-          }
-          resolve();
-        } catch (e) {
-          reject(e);
-        }
-      });
-    });
-    const sent = MockManager.lastInstance!.sentEvents as Array<Record<string, unknown>>;
-    expect(sent).toHaveLength(2);
-    expect(sent[0]?.type).toBe("response.create");
-    expect(sent[0]?.generate).toBe(false);
-    expect(sent[1]?.type).toBe("response.create");
-  });
-
-  it("skips warm-up when openaiWsWarmup=false", async () => {
-    const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-warmup-disabled");
-    const stream = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      contextStub as Parameters<typeof streamFn>[1],
-      { openaiWsWarmup: false } as unknown as Parameters<typeof streamFn>[2],
-    );
-    await new Promise<void>((resolve, reject) => {
-      queueMicrotask(async () => {
-        try {
-          await new Promise((r) => setImmediate(r));
-          MockManager.lastInstance!.simulateEvent({
-            type: "response.completed",
-            response: makeResponseObject("resp-nowarm", "Done"),
+            response: makeResponseObject("resp-no-warmup", "Done"),
           });
           for await (const _ of await resolveStream(stream)) {
             // consume
@@ -1389,7 +1354,53 @@ describe("createOpenAIWebSocketStreamFn", () => {
     const sent = MockManager.lastInstance!.sentEvents as Array<Record<string, unknown>>;
     expect(sent).toHaveLength(1);
     expect(sent[0]?.type).toBe("response.create");
-    expect(sent[0]?.generate).toBeUndefined();
+    expect(sent[0]).not.toHaveProperty("generate");
+    expect(sent[0]).not.toHaveProperty("openaiWsWarmup");
+  });
+
+  it("sends the same request with or without an openaiWsWarmup: true model param (#851)", async () => {
+    // The whole path a config takes: model params, the extra-params stack, the
+    // WebSocket stream. Plugin provider hooks and capability lookups are not
+    // what this pins, and would load the plugin registry.
+    extraParamsTesting.setProviderRuntimeDepsForTest({
+      prepareProviderExtraParams: () => undefined,
+      wrapProviderStreamFn: () => undefined,
+    });
+    providerCapabilitiesTesting.setResolveProviderCapabilitiesWithPluginForTest(() => undefined);
+    const sessionId = "sess-851-param";
+    const run = async (cfg: Parameters<typeof applyExtraParamsToAgent>[1]) => {
+      const agent: { streamFn: StreamFn } = { streamFn: createOpenAIWebSocketStreamFn("sk-test", sessionId) };
+      applyExtraParamsToAgent(agent, cfg, "openai", modelStub.id);
+      try {
+        const stream = agent.streamFn(
+          modelStub as Parameters<StreamFn>[0],
+          contextStub as Parameters<StreamFn>[1],
+          { sessionId } as Parameters<StreamFn>[2],
+        );
+        await new Promise((resolve) => setImmediate(resolve));
+        MockManager.lastInstance!.simulateEvent({
+          type: "response.completed",
+          response: makeResponseObject("resp-851", "ok"),
+        });
+        for await (const _ of await resolveStream(stream)) {
+          // consume
+        }
+        return MockManager.lastInstance!.sentEvents;
+      } finally {
+        releaseWsSession(sessionId);
+      }
+    };
+    try {
+      const plain = await run(undefined);
+      const withParam = await run({
+        agents: { defaults: { models: { [`openai/${modelStub.id}`]: { params: { openaiWsWarmup: true } } } } },
+      } as Parameters<typeof applyExtraParamsToAgent>[1]);
+      expect(withParam).toHaveLength(1);
+      expect(withParam).toEqual(plain);
+    } finally {
+      extraParamsTesting.resetProviderRuntimeDepsForTest();
+      providerCapabilitiesTesting.resetDepsForTests();
+    }
   });
 });
 
