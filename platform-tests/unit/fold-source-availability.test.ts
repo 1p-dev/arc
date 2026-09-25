@@ -72,7 +72,7 @@ const ENDPOINT = "https://fold.invalid";
  *  whole instance being unreadable. */
 const SECOND_ENDPOINT = "https://fold-two.invalid";
 
-type FixtureProject = { id: string; slug: string; name: string };
+type FixtureProject = { id: string; slug: string; name: string; extra?: Record<string, unknown> };
 
 /** The endpoint's live project list. Removing an entry is how a project
  *  "vanishes" between two sweeps. */
@@ -96,6 +96,7 @@ function foldProject(project: FixtureProject) {
     exclude: [],
     created_at: "2026-01-01T00:00:00.000Z",
     updated_at: "2026-01-01T00:00:00.000Z",
+    ...project.extra,
   };
 }
 
@@ -547,5 +548,52 @@ describe("#700 an endpoint whose credential resolver throws", () => {
     // is still synced.
     await expect(syncSources()).resolves.toMatchObject({ synced: 2 });
     expect(getFoldSource("fold:second-endpoint")?.availability).toBe("unreachable");
+  });
+});
+
+describe("a repository project's origin reaches the source config, and no secret does", () => {
+  it("stores the owner, repository and branch beside the provider and root, and nothing else the answer carried", async () => {
+    liveProjects = [
+      {
+        id: "project-repo",
+        slug: "agency-agent",
+        name: "Easy repository",
+        extra: {
+          provider: "github",
+          root_path: "/data/repos/agency-agent/agency-agent-agency-agent",
+          remote_owner: "agency-agent",
+          remote_repo: "agency-agent",
+          remote_branch: "main",
+          // A hostile or future answer: none of this may be stored.
+          access_token: "ghp_fixture-secret",
+          webhook_secret: "whsec_fixture-secret",
+          connected_account_id: "account-1",
+        },
+      },
+    ];
+    await syncSources();
+    const config = getFoldSource("fold:agency-agent")?.config as Record<string, unknown>;
+    expect(config).toMatchObject({
+      slug: "agency-agent",
+      projectId: "project-repo",
+      provider: "github",
+      rootPath: "/data/repos/agency-agent/agency-agent-agency-agent",
+      remoteOwner: "agency-agent",
+      remoteRepo: "agency-agent",
+      remoteBranch: "main",
+    });
+    expect(Object.keys(config).toSorted()).toEqual(
+      ["projectId", "provider", "remoteBranch", "remoteOwner", "remoteRepo", "rootPath", "slug", "tokenVar", "url"].toSorted(),
+    );
+    expect(JSON.stringify(config)).not.toContain("fixture-secret");
+  });
+
+  it("stores no origin for a local project", async () => {
+    liveProjects = [{ id: "project-local", slug: "notes", name: "Notes" }];
+    await syncSources();
+    const config = getFoldSource("fold:notes")?.config as Record<string, unknown>;
+    expect(config).not.toHaveProperty("remoteOwner");
+    expect(config).not.toHaveProperty("remoteRepo");
+    expect(config).not.toHaveProperty("remoteBranch");
   });
 });

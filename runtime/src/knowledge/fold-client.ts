@@ -23,6 +23,12 @@ export type FoldProject = {
   description?: string;
   provider: "local" | "github" | "gitlab";
   root_path: string;
+  /** A GitHub or GitLab project's origin (Fold's ProjectResponse). Fold's
+   *  `root_path` for one is its own clone inside its container, never a path
+   *  on this host. */
+  remote_owner?: string;
+  remote_repo?: string;
+  remote_branch?: string;
   memory_count: number;
   include: string[];
   exclude: string[];

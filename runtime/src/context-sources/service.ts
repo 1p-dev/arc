@@ -1012,6 +1012,11 @@ async function readEndpointProjects(
           projectId: p.id,
           provider: p.provider,
           rootPath: p.root_path,
+          // Named fields only: nothing else Fold answers with is stored, so a
+          // credential in its answer could never land here.
+          ...(p.remote_owner ? { remoteOwner: p.remote_owner } : {}),
+          ...(p.remote_repo ? { remoteRepo: p.remote_repo } : {}),
+          ...(p.remote_branch ? { remoteBranch: p.remote_branch } : {}),
           url: endpoint.url,
           tokenVar: endpoint.tokenVar,
         },
