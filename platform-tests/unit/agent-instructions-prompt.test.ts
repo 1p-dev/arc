@@ -410,8 +410,13 @@ describe("instruction hierarchy ordering and headings", () => {
 
     const prompt = await buildFor("main", "agent:main:aa:1");
 
-    expect(prompt).toContain("truncated ALL-AGENTS.md");
-    expect(prompt).toContain("shorten the file");
+    // The cut is explicit and names the file: a line above the text says which
+    // characters are missing, and a marker sits where they were (#859).
+    expect(prompt).toContain(
+      "Shown cut: ALL-AGENTS.md is 25,000 characters, over the 20,000-character limit for always-on instructions, " +
+        "so characters 16,001 to 21,000 (5,000 characters) are left out of every prompt until it is shortened.",
+    );
+    expect(prompt).toContain("…[5,000 characters of ALL-AGENTS.md left out here (characters 16,001 to 21,000)");
   });
 
   it("omits the agent scope when its bootstrap toggle is off", async () => {
