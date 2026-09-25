@@ -52,6 +52,33 @@ function backoffDelay(attempt: number): number {
 }
 
 // ---------------------------------------------------------------------------
+// Liveness deadlines
+// ---------------------------------------------------------------------------
+
+/**
+ * How long one connection attempt may take, from opening the socket to the
+ * runtime's answer to the connect request, before the client gives up on that
+ * socket and tries again.
+ *
+ * Nothing else bounds the handshake. The dead-tick deadline only starts once
+ * the runtime has said hello, and a socket that goes dead mid-handshake (a
+ * phone suspending the app, or switching network, just as it reconnects)
+ * delivers no close event, so the client sat on "Connecting" or "Reconnecting"
+ * until the app was restarted. The runtime itself drops a handshake that has
+ * not finished within 10s of accepting it, so twice that leaves room for a
+ * slow network to open the socket without ever cutting off an attempt the
+ * runtime would still have accepted.
+ */
+const HANDSHAKE_DEADLINE_MS = 20_000;
+
+/**
+ * On resume, how long a socket that has already missed its tick deadline gets
+ * to deliver frames the frozen page has not processed yet, before the client
+ * treats it as dead.
+ */
+const RESUME_GRACE_MS = 3_000;
+
+// ---------------------------------------------------------------------------
 // GatewayClient
 // ---------------------------------------------------------------------------
 
@@ -184,6 +211,10 @@ export class GatewayClient {
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
   private statusSubs = new Set<(status: ConnectionStatus, error?: string) => void>();
   private tickTimer: ReturnType<typeof setTimeout> | null = null;
+  // Wall-clock time of the last sign of life (the hello, then each tick). The
+  // dead-tick deadline is measured from it, so time spent suspended counts.
+  private lastTickAt = 0;
+  private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private wasConnected = false;
@@ -297,6 +328,7 @@ export class GatewayClient {
   private openSocket(config: GatewayConfig): void {
     const ws = new WebSocket(config.url);
     this.ws = ws;
+    this.armHandshakeDeadline(ws);
 
     ws.onopen = () => {
       this.setStatus("challenge");
@@ -313,6 +345,7 @@ export class GatewayClient {
     ws.onclose = (ev) => {
       this.ws = null;
       this.clearTickTimer();
+      this.clearHandshakeDeadline();
       // A response can never arrive on a closed socket. Release callers now so
       // durable UI outboxes can recover immediately instead of staying locked
       // behind the request timeout while a new runtime connection is opening.
@@ -616,6 +649,10 @@ export class GatewayClient {
   }
 
   private handleConnectResponse(res: ResponseFrame): void {
+    // The runtime answered, whatever the answer: the attempt is no longer
+    // hanging. A NOT_PAIRED answer keeps this socket open on purpose, waiting
+    // for the operator's approval, so the deadline must not outlive it.
+    this.clearHandshakeDeadline();
     if (res.ok && res.payload) {
       const hello = res.payload as HelloPayload;
       this._serverInfo = hello.server;
@@ -637,7 +674,8 @@ export class GatewayClient {
       }
 
       this.setStatus("connected");
-      this.startTickTimer();
+      // The hello is the first sign of life the dead-tick deadline counts from.
+      this.resetTickTimer();
     } else if (res.error) {
       // Operator revoked this browser: the runtime denylists the deviceId so it
       // cannot silently re-pair. Do NOT degrade or retry -- drop the device
@@ -700,25 +738,30 @@ export class GatewayClient {
 
   // -- tick monitoring ------------------------------------------------------
 
-  private startTickTimer(): void {
+  /** Arm the dead-tick deadline `timeoutMs` from now (default: the full window). */
+  private startTickTimer(timeoutMs?: number): void {
     this.clearTickTimer();
     if (!this._policy) return;
-    const timeout = this._policy.tickIntervalMs * 2;
+    const timeout = timeoutMs ?? this._policy.tickIntervalMs * 2;
     this.tickTimer = setTimeout(() => {
+      this.tickTimer = null;
       // No tick received in time -- connection is dead
-      console.warn("[gw.tick] no tick within timeout; closing socket", {
+      console.warn("[gw.tick] no tick within timeout; abandoning socket", {
         timeoutMs: timeout,
+        sinceLastTickMs: Date.now() - this.lastTickAt,
         readyState: this.ws?.readyState,
         pendingCount: this.pending.size,
         status: this._status,
       });
       if (this.ws) {
-        this.ws.close();
+        this.abandonSocket("Connection lost");
       }
     }, timeout);
   }
 
+  /** A sign of life arrived: restart the full window from now. */
   private resetTickTimer(): void {
+    this.lastTickAt = Date.now();
     this.startTickTimer();
   }
 
@@ -726,6 +769,67 @@ export class GatewayClient {
     if (this.tickTimer) {
       clearTimeout(this.tickTimer);
       this.tickTimer = null;
+    }
+  }
+
+  // -- handshake deadline ---------------------------------------------------
+
+  private armHandshakeDeadline(ws: WebSocket): void {
+    this.clearHandshakeDeadline();
+    this.handshakeTimer = setTimeout(() => {
+      this.handshakeTimer = null;
+      if (this.ws !== ws) return;
+      console.warn("[gw.handshake] no answer to the connect within the deadline; abandoning socket", {
+        deadlineMs: HANDSHAKE_DEADLINE_MS,
+        readyState: ws.readyState,
+        status: this._status,
+      });
+      this.abandonSocket("The runtime did not answer in time");
+    }, HANDSHAKE_DEADLINE_MS);
+  }
+
+  private clearHandshakeDeadline(): void {
+    if (this.handshakeTimer) {
+      clearTimeout(this.handshakeTimer);
+      this.handshakeTimer = null;
+    }
+  }
+
+  /**
+   * Give up on the current socket now, without waiting for its close event.
+   *
+   * `ws.close()` alone is not enough on a dead link: it starts a closing
+   * handshake nobody will answer, and the browser holds the socket in CLOSING
+   * until its own closing timeout runs out, which can take a minute, before
+   * `onclose` fires. All that time the client still reported "connected" and
+   * sent requests into a socket that drops them. So detach the socket first,
+   * then take the same route its close event would have taken.
+   */
+  private abandonSocket(error: string): void {
+    const ws = this.ws;
+    if (ws) {
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      if (ws.readyState < WebSocket.CLOSING) {
+        try {
+          ws.close();
+        } catch {
+          /* already failing; nothing to release */
+        }
+      }
+      this.ws = null;
+    }
+    this.clearTickTimer();
+    this.clearHandshakeDeadline();
+    this.rejectPendingRequests("Connection closed");
+
+    if (this.wasConnected) {
+      this.scheduleReconnect();
+    } else if (this._status !== "disconnected" && this._status !== "error" && this._status !== "pairing-required") {
+      // First connect: surface it, and ConnectionManager retries from "error".
+      this.setStatus("error", error);
     }
   }
 
@@ -788,12 +892,20 @@ export class GatewayClient {
       return;
     }
 
-    // Socket says OPEN but may be half-open after sleep. Re-anchor the
-    // dead-tick deadline to now: a healthy socket delivers its next tick well
-    // inside the window; a silently-dead one is closed (→ reconnect) at the
-    // deadline. This also avoids a spurious close from an overdue, throttled
-    // tick timer firing the instant the tab wakes.
-    this.resetTickTimer();
+    // Still handshaking on an open socket: the handshake deadline covers it.
+    if (this._status !== "connected" || !this._policy) return;
+
+    // Socket says OPEN but may be half-open after sleep. Measure the dead-tick
+    // deadline from the last tick actually received, not from now: re-anchoring
+    // to now forgave all the time spent suspended, so a phone resuming a PWA on
+    // a dead socket looked connected, and answered nothing, for up to another
+    // two tick intervals (about a minute), with no reload button to reach for.
+    // A socket already past the deadline gets a short grace for ticks the
+    // frozen page has not processed yet; a live one delivers them at once and
+    // resets the timer, a dead one is abandoned and reconnected.
+    const deadlineWindow = this._policy.tickIntervalMs * 2;
+    const remaining = this.lastTickAt + deadlineWindow - Date.now();
+    this.startTickTimer(Math.max(remaining, RESUME_GRACE_MS));
   };
 
   private forceReconnectNow(): void {
@@ -827,6 +939,7 @@ export class GatewayClient {
     }
 
     this.clearTickTimer();
+    this.clearHandshakeDeadline();
 
     // Close socket
     if (this.ws) {
