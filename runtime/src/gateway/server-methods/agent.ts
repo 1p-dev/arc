@@ -20,7 +20,7 @@ import {
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { sessionIndexOnStart } from "../../chat-catalog/session-index.js";
+import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
@@ -139,20 +139,26 @@ function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions
 }
 
 /**
- * Name a new chat's generation in its catalogue row as its first turn starts.
+ * Name a chat's generation in its catalogue row as a turn starts, when the row
+ * does not name one yet.
  *
  * The channel door gets this from `session_start` (`initSessionState`), whose
  * hook writes the session id into the row. This door fires no `session_start`,
- * so a chat the browser started kept the row's empty id until the turn's first
- * `llm_output` self-healed it, and for that whole window `trash.move` found
- * the catalogue naming no generation while the session store named one and
- * refused the chat as `trash_chat_session_id_missing` (#839). Written the way
+ * so a row stayed unbound until the turn's first `llm_output` self-healed it,
+ * and for that whole window `trash.move` found the catalogue naming no
+ * generation while the session store named one and refused the chat as
+ * `trash_chat_session_id_missing`. That was a brand-new chat's first turn
+ * (#839), and it was every chat a spawn creates with `sessions.patch` before
+ * its first turn here: a helper's row stayed unbound for its first turn, and
+ * an ACP child's never healed at all, because its turns run in the harness
+ * rather than the embedded runner and fire no `llm_output`, which left it and
+ * the chat that spawned it undeletable (#861). Written the way
  * `chat.appendMessage` and a Fast voice call (#835) write it, behind the
- * hook's own guard: only the generation the store still names, so a reset that
- * raced this send is never overwritten by it. Best effort, as the hook is: the
- * next turn's `llm_output` still heals a row this could not write.
+ * hook's own guard: only the generation the store still names, so a reset
+ * that raced this send is never overwritten by it. A row that already names a
+ * generation is left alone. Best effort, as the hook is.
  */
-function recordNewChatGeneration(params: {
+function recordChatGeneration(params: {
   sessionKey: string;
   agentId: string;
   sessionId: string;
@@ -160,6 +166,9 @@ function recordNewChatGeneration(params: {
   warn: (message: string) => void;
 }): void {
   try {
+    if (sessionIndexGetSessionId(params.sessionKey)) {
+      return;
+    }
     const current = loadSessionMetaPoint(params.sessionKey, params.agentId);
     if (current?.sessionId !== params.sessionId) {
       return;
@@ -172,7 +181,7 @@ function recordNewChatGeneration(params: {
       lineage: lineageFromEntry(params.sessionKey, current),
     });
   } catch (err) {
-    params.warn(`session-index: new chat generation not recorded: ${formatForLog(err)}`);
+    params.warn(`session-index: chat generation not recorded: ${formatForLog(err)}`);
   }
 }
 
@@ -1312,8 +1321,8 @@ export const agentHandlers: GatewayRequestHandlers = {
           return;
         }
       }
-      if (isNewSession && sessionEntry?.sessionId) {
-        recordNewChatGeneration({
+      if (sessionEntry?.sessionId) {
+        recordChatGeneration({
           sessionKey: canonicalSessionKey,
           agentId,
           sessionId: sessionEntry.sessionId,

@@ -1675,6 +1675,21 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
   return row ? rowToSessionIndex(row) : null;
 }
 
+/**
+ * The generation a chat's row names: its session id, `""` while the row is
+ * unbound, or `null` when there is no row. One primary-key read, for a caller
+ * deciding whether the row still has to be told its generation.
+ */
+export function sessionIndexGetSessionId(sessionKey: string): string | null {
+  if (!sessionKey) {
+    return null;
+  }
+  const row = getDb()
+    .prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?")
+    .get(...sqlParams(sessionKey)) as { sessionId: string | null } | undefined;
+  return row ? (row.sessionId ?? "") : null;
+}
+
 /** O(1) engagement lookup; never scans the session transcript. */
 export function sessionIndexGetLastExternalUserAt(sessionKey: string): string | null {
   if (!sessionKey) {
