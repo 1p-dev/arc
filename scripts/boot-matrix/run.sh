@@ -228,6 +228,20 @@ snapshot_into() {
     > "$dir/snapshot-$label.json" 2>"$dir/snapshot-$label.err" || true
 }
 
+# The fresh and baremetal shapes boot as `node` straight from the unit entry,
+# with no start.sh in front to take ownership of the home, so the fixture must
+# already belong to node, as a real host's home belongs to its service user.
+# Built by the runner's own user, it did not on a hosted runner (uid 1001 there,
+# node is 1000), and every boot died on `EACCES: mkdir /home/node/.easy`
+# (#857: the first real rehearsal since 2026-09-03). The dev box never showed
+# it because its user is uid 1000. The tenant shapes need nothing: start.sh
+# runs as root and takes ownership itself.
+give_fixture_to_node() {
+  local fx="$1"
+  docker run --rm -v "$fx:/fx" --entrypoint chown "$IMAGE" -R node:node /fx >/dev/null 2>&1 \
+    || log "could not give $fx to node; its boots may not be able to write their home"
+}
+
 reclaim_fixture() {
   local fx="$1"
   docker run --rm -v "$fx:/fx" --entrypoint chown "$IMAGE" \
@@ -244,6 +258,7 @@ run_shape() {
   ( cd "$fx" && find . -printf '%y %p\n' | sort ) > "$dir/fixture-listing.txt"
 
   shape_setup "$shape" "$fx"
+  case "$shape" in fresh|baremetal) give_fixture_to_node "$fx" ;; esac
   probe_into "$dir" "before"
   snapshot_into "$dir" "before"
 
