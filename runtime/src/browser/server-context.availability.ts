@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { getBrowserAgentActivity } from "./agent-activity.js";
 import {
   CHROME_MCP_ATTACH_READY_POLL_MS,
@@ -46,6 +47,15 @@ import type {
 import { hasVisualBrowserBackend, stopVisualBrowserBackend } from "./visual-browser-registry.js";
 
 const log = createSubsystemLogger("browser").child("availability");
+
+/**
+ * One ensure at a time per browser, across every caller in the process (#847).
+ * A profile context is rebuilt for each request, so nothing narrower sees two
+ * callers of the same profile: unserialised, both found no browser, both
+ * launched one into the same user-data directory and port, and the second
+ * handle replaced the first in the profile's runtime state.
+ */
+const ensureQueue = new KeyedAsyncQueue();
 
 type AvailabilityDeps = {
   opts: ContextOptions;
@@ -230,7 +240,7 @@ export function createProfileAvailability({
     );
   };
 
-  const ensureBrowserAvailable = async (): Promise<void> => {
+  const ensureBrowserAvailableNow = async (): Promise<void> => {
     await reconcileProfileRuntime();
     if (capabilities.usesChromeMcp) {
       if (profile.userDataDir && !fs.existsSync(profile.userDataDir)) {
@@ -437,6 +447,11 @@ export function createProfileAvailability({
       throw new Error(`Chrome CDP websocket for profile "${profile.name}" is not reachable after restart.`);
     }
   };
+
+  // Keyed by endpoint as well as name, so a sandbox's profile of the same name
+  // never queues behind the host's.
+  const ensureBrowserAvailable = (): Promise<void> =>
+    ensureQueue.enqueue(`${profile.name}\u0000${profile.cdpUrl}`, ensureBrowserAvailableNow);
 
   const stopRunningBrowser = async (): Promise<{ stopped: boolean }> => {
     await reconcileProfileRuntime();

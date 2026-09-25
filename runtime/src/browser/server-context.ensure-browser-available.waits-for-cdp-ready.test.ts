@@ -116,6 +116,43 @@ describe("browser server-context ensureBrowserAvailable", () => {
     expect(stopEasyChrome).not.toHaveBeenCalled();
   });
 
+  it("launches one browser when two callers ensure the same profile at once (#847)", async () => {
+    const { launchEasyChrome, isChromeCdpReady, state } = setupEnsureBrowserAvailableHarness();
+    let browserUp = false;
+    vi.mocked(chromeModule.isChromeReachable).mockImplementation(async () => browserUp);
+    isChromeCdpReady.mockImplementation(async () => browserUp);
+    const pendingLaunches: Array<(running: RunningChrome) => void> = [];
+    launchEasyChrome.mockImplementation(
+      () =>
+        new Promise<RunningChrome>((resolve) => {
+          pendingLaunches.push(resolve);
+        }),
+    );
+    // Two requests build two profile contexts, exactly as two tool calls do.
+    const ctx = createBrowserRouteContext({ getState: () => state });
+    const first = ctx.forProfile("openclaw").ensureBrowserAvailable();
+    const second = ctx.forProfile("openclaw").ensureBrowserAvailable();
+    for (let i = 0; i < 50; i += 1) {
+      await Promise.resolve();
+    }
+
+    browserUp = true;
+    for (const [index, finish] of pendingLaunches.entries()) {
+      finish({
+        pid: 700 + index,
+        exe: { kind: "chromium", path: "/usr/bin/chromium" },
+        userDataDir: "/tmp/openclaw-test",
+        cdpPort: 18800,
+        startedAt: Date.now(),
+        proc: new EventEmitter() as unknown as ChildProcessWithoutNullStreams,
+      });
+    }
+    await Promise.all([first, second]);
+
+    expect(launchEasyChrome).toHaveBeenCalledTimes(1);
+    expect(state.profiles.get("openclaw")?.running?.pid).toBe(700);
+  });
+
   it("stops launched chrome when CDP readiness never arrives", async () => {
     const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(false);
