@@ -22,8 +22,8 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 156,
-  "news": "## New chats share the prompt cache, and default rules for background jobs\n\n- **New chats of an agent share its prompt cache on OpenAI and Codex.** Each new chat used to start with an empty cache and send the agent's whole base prompt at the full price, about 25,000 tokens on a typical agent. Every chat of one agent and model now shares one cache, so a new chat can read that base prompt from the cache.\n- **Default rules for background jobs.** Admin, Agent Models, Advanced Routing lists the built-in default rules: Fold, chat titles and file summaries use the cheapest model, and search ranking the fastest. A rule of your own for the same job wins, and Override starts one.",
+  "revision": 157,
+  "news": "## Background jobs stay on your chat's account, and default rules for them\n\n- **Background jobs stay on your chat's account.** Titles, summaries, the summary read before a long spoken reply, search ranking and other background jobs now run on the account the chat uses, so a per-token chat's jobs bill per token and a plan chat's stay on the plan. A job no one watches, such as Fold, never runs on an account whose terms forbid background use: add a routing rule to give it a model. A search refused for that reason now says so.\n- **Default rules for background jobs.** Admin, Agent Models, Advanced Routing lists the built-in default rules: Fold, chat titles and file summaries use the cheapest model, and search ranking the fastest. A rule of your own for the same job wins, and Override starts one.",
   // The news items published so far, newest first, at most 20, so an instance that jumps several revisions in one
   // update still shows every item it skipped. A revision that clears news moves the published item here, unchanged;
   // the publish gate refuses one that drops or edits a published item.
