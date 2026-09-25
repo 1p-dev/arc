@@ -1358,7 +1358,7 @@ describe("a ranked search", () => {
       "Not searchable from this chat: fold:engram (backing Workspace is outside the current project). Searchable here: fold:easy-docs, fold:agency-agent, fold:team-notes, fold:broken.";
     const foldProjectsAsked = () =>
       stubs.getClientForSource.mock.calls.map(
-        ([source]: [{ config: { projectId: string } }]) => source.config.projectId,
+        (call) => (call[0] as { config: { projectId: string } }).config.projectId,
       );
 
     it("is ignored with a note, and the search runs on the chat's own sources", async () => {

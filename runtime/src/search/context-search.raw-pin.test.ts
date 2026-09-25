@@ -1051,7 +1051,7 @@ describe("context_search raw: true with a pinned source this chat cannot search 
     );
     expect(lines.slice(1).join("\n")).toBe(await run({ query: "set up telegram voice notes" }));
     const asked = stubs.getClientForSource.mock.calls.map(
-      ([source]: [{ config: { projectId: string } }]) => source.config.projectId,
+      (call) => (call[0] as { config: { projectId: string } }).config.projectId,
     );
     expect(asked).not.toContain("project-engram");
   });
