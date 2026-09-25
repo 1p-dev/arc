@@ -302,7 +302,20 @@ it("reaps abandoned partials on an otherwise idle boot pass", async () => {
   const partials = new Partials(p.a.id, p.a.tempRoot);
   const abandoned = partials.path("e".repeat(64), 0);
   await fsp.writeFile(abandoned, "abandoned");
-  p.a.advance(LIMITS.stalePartialMs + 1000);
+  // The reaper ages a partial by its REAL filesystem times, and the peer's clock
+  // is a fake one based when the pair was built. Advancing that clock by a fixed
+  // amount made the case depend on how much real time passed between the two,
+  // and a busy run (more than a second) left the partial too young to reap. So
+  // the fake clock is set from the file's own times, and the case holds however
+  // slowly it runs.
+  const stat = await fsp.stat(abandoned);
+  const written = Math.max(stat.mtimeMs, stat.ctimeMs, stat.birthtimeMs);
+  const advanceTo = (at: number) => p.a.advance(at - p.a.ports.now!());
+  advanceTo(written + LIMITS.stalePartialMs - 60_000);
+  await p.a.component.touch();
+  expect(await fsp.readFile(abandoned, "utf8")).toBe("abandoned");
+  // The reaper looks at most once an hour; the next look finds the partial stale.
+  advanceTo(written + LIMITS.stalePartialMs - 60_000 + LIMITS.reapIntervalMs);
   await p.a.component.touch();
   await expect(fsp.stat(abandoned)).rejects.toMatchObject({ code: "ENOENT" });
 });
