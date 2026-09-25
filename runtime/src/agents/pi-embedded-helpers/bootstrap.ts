@@ -6,6 +6,7 @@ import { createSessionTranscriptHeader } from "../../config/sessions/transcript-
 import {
   describeInstructionPromptCutForAgent,
   fitInstructionToPrompt,
+  INSTRUCTION_PROMPT_MAX_CHARS,
   type InstructionPromptCut,
   logInstructionPromptCut,
 } from "../../instructions/prompt-limit.js";
@@ -86,7 +87,12 @@ export function stripThoughtSignatures<T>(content: T, options?: ThoughtSignature
   }) as T;
 }
 
-export const DEFAULT_BOOTSTRAP_MAX_CHARS = 20_000;
+/**
+ * The per-file startup-file cap, which is the instruction prompt limit: a
+ * sandboxed agent's AGENTS.md and every agent's ROLE.md are cut where the
+ * instruction hierarchy's files are, so the agent page warns by one number.
+ */
+export const DEFAULT_BOOTSTRAP_MAX_CHARS = INSTRUCTION_PROMPT_MAX_CHARS;
 export const DEFAULT_BOOTSTRAP_TOTAL_MAX_CHARS = 150_000;
 export const DEFAULT_BOOTSTRAP_PROMPT_TRUNCATION_WARNING_MODE = "once";
 const MIN_BOOTSTRAP_FILE_BUDGET_CHARS = 64;

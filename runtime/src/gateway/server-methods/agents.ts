@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
+import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import { trashAgentData } from "../../agents/registry/trash-agent-data.js";
-import { workspaceFilePromptWarning } from "../../agents/workspace-file-prompt-warning.js";
 import {
   DEFAULT_AGENTS_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
@@ -30,6 +30,7 @@ import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
 import { isNotFoundPathError } from "../../infra/path-guards.js";
+import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID } from "../../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
@@ -1024,6 +1025,17 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
     const content = params.content ?? "";
+    // An always-on file over the limit is refused, not written: whoever saved
+    // it reads what to cut (operator decision of 2026-09-25).
+    const tooLarge = workspaceFileSaveRefusal(name, () => content);
+    if (tooLarge) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, tooLarge, { details: { code: INSTRUCTION_FILE_TOO_LARGE } }),
+      );
+      return;
+    }
     const relativeWritePath = path.relative(resolvedPath.workspaceReal, resolvedPath.ioPath);
     if (!relativeWritePath || relativeWritePath.startsWith("..") || path.isAbsolute(relativeWritePath)) {
       respondWorkspaceFileUnsafe(respond, name);
@@ -1041,7 +1053,6 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
     const meta = await statFileSafely(resolvedPath.ioPath);
-    const warning = workspaceFilePromptWarning(name, () => content);
     respond(
       true,
       {
@@ -1056,7 +1067,6 @@ export const agentsHandlers: GatewayRequestHandlers = {
           updatedAtMs: meta?.updatedAtMs,
           content,
         },
-        ...(warning ? { warning } : {}),
       },
       undefined,
     );

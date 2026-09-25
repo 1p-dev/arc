@@ -146,7 +146,8 @@ export default function InstructionsEditor({
         message.includes("instruction_file_revision_conflict")
           ? "This file changed elsewhere since you opened it. Cancel, reload the page, and reapply your edit."
           : message.includes("instruction_file_too_large")
-            ? `This file is too long. Keep it under ${file?.maxBytes ?? 20000} bytes.`
+            ? // The runtime's own sentence: the size, the limit and how much to cut.
+              message.replace(/^.*instruction_file_too_large:\s*/, "")
             : message,
       );
     } finally {
@@ -208,8 +209,8 @@ export default function InstructionsEditor({
           <div className="space-y-1">
             <p className="text-foreground">{file.promptWarning}</p>
             <p className="text-muted-foreground">
-              Shorten it so every agent reads all of it. Saves here are held
-              to {file.maxBytes.toLocaleString("en-GB")} bytes.
+              Shorten it so every agent reads all of it. A save over the
+              limit is refused until it fits.
             </p>
           </div>
         </div>

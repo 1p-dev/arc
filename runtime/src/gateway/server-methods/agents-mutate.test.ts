@@ -948,7 +948,7 @@ describe("agents.files.get/set symlink safety", () => {
     );
   });
 
-  it("saves an AGENTS.md longer than a prompt carries, and warns what every prompt will leave out (#859)", async () => {
+  it("refuses an AGENTS.md over the limit with what to cut, and writes nothing", async () => {
     const workspace = "/workspace/test-agent";
     agentsTesting.setDepsForTests({
       resolveAgentWorkspaceFilePath: async ({ name }) => ({
@@ -959,26 +959,24 @@ describe("agents.files.get/set symlink safety", () => {
       }),
     });
 
-    const long = makeCall("agents.files.set", { agentId: "main", name: "AGENTS.md", content: "r".repeat(20_088) });
+    const long = makeCall("agents.files.set", { agentId: "main", name: "AGENTS.md", content: "r".repeat(27_310) });
     await long.promise;
-    const short = makeCall("agents.files.set", { agentId: "main", name: "AGENTS.md", content: "Be brief." });
-    await short.promise;
 
     expect(long.respond).toHaveBeenCalledWith(
-      true,
+      false,
+      undefined,
       expect.objectContaining({
-        ok: true,
-        warning:
-          "AGENTS.md is 20,088 characters, over the 20,000-character limit for always-on instructions, so characters " +
-          "16,001 to 16,088 (88 characters) are left out of every prompt until it is shortened.",
+        message:
+          "AGENTS.md is 27,310 characters; the limit is 25,000. Shorten it by 2,310 characters " +
+          "(move detail into a skill or a referenced file) and save again.",
+        details: { code: "instruction_file_too_large" },
       }),
-      undefined,
     );
-    expect(short.respond).toHaveBeenCalledWith(
-      true,
-      expect.not.objectContaining({ warning: expect.anything() }),
-      undefined,
-    );
+    expect(mocks.writeFileWithinRoot).not.toHaveBeenCalled();
+
+    const short = makeCall("agents.files.set", { agentId: "main", name: "AGENTS.md", content: "Be brief." });
+    await short.promise;
+    expect(short.respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
   });
 
   function mockHardlinkedWorkspaceAlias() {
