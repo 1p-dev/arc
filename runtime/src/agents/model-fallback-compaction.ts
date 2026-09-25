@@ -60,6 +60,26 @@ export function estimateModelFallbackPendingInputTokens(...segments: Array<strin
   return bytes;
 }
 
+/**
+ * A run result with the compactions made before its fallback candidate added
+ * to its own compaction count, for callers whose session accounting reads the
+ * result (`updateSessionStoreAfterAgentRun`). Unchanged with none, or with no
+ * agent meta to carry them.
+ */
+export function withFallbackCompactions<T extends { meta: { agentMeta?: { compactionCount?: number } } }>(
+  result: T,
+  count: number,
+): T {
+  const agentMeta = result.meta.agentMeta;
+  if (count <= 0 || !agentMeta) {
+    return result;
+  }
+  return {
+    ...result,
+    meta: { ...result.meta, agentMeta: { ...agentMeta, compactionCount: (agentMeta.compactionCount ?? 0) + count } },
+  };
+}
+
 export function createModelFallbackCompactionController(params: {
   initialProjectedInputTokens?: number;
   /** Input queued for this turn but absent from the persisted prompt snapshot. */
@@ -73,6 +93,10 @@ export function createModelFallbackCompactionController(params: {
   // The persisted baseline carries no provenance, so this starts unknown and
   // is only ever set by a real provider observation.
   let observedOn: ModelRef | undefined;
+  // Compactions made before a fallback candidate: they happen outside any run
+  // attempt, so no attempt reports them, and the caller adds them to its own
+  // accounting (`withFallbackCompactions`, or its run's compaction count).
+  let compactions = 0;
 
   const getProjectedInputTokens = (): number => addTokenCounts(persistedInputTokens, pendingInputTokens);
 
@@ -121,6 +145,10 @@ export function createModelFallbackCompactionController(params: {
       observedOn = undefined;
     },
     getProjectedInputTokens,
+    /** How many compactions ran before a fallback candidate this turn. */
+    compactionsBeforeCandidates(): number {
+      return compactions;
+    },
     async beforeUndersizedCandidate(
       candidate: BeforeUndersizedCandidateParams,
     ): Promise<BeforeUndersizedCandidateResult> {
@@ -128,6 +156,9 @@ export function createModelFallbackCompactionController(params: {
         ...candidate,
         persistedInputTokens,
       });
+      if (result.compacted) {
+        compactions += 1;
+      }
       const tokensAfter = result.result?.tokensAfter;
       if (typeof tokensAfter === "number" && Number.isFinite(tokensAfter) && tokensAfter >= 0) {
         // Compaction reads persisted history before the queued input is

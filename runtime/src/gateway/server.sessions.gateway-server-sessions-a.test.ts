@@ -1438,6 +1438,9 @@ describe("gateway server sessions", () => {
     const filesAfterCompact = await fs.readdir(dir);
     expect(filesAfterCompact.some((f) => f.startsWith("sess-main.jsonl.bak."))).toBe(true);
     const entryAfterCompact = loadSessionStore(storePath, "test")["agent:main:main"];
+    // A compaction like any other: context_search tells a session how to read
+    // its results again after one, from this count.
+    expect(entryAfterCompact?.compactionCount).toBe(1);
     expect(entryAfterCompact?.inputTokens).toBe(15);
     expect(entryAfterCompact?.outputTokens).toBeUndefined();
     expect(entryAfterCompact?.lastCallOutputTokens).toBeUndefined();
