@@ -4,6 +4,7 @@ import { EdgeTTS } from "node-edge-tts";
 import { getApiKeyForModel, requireApiKey } from "../agents/model-auth.js";
 import {
   buildModelAliasIndex,
+  jobAccount,
   resolveDefaultModelForAgent,
   resolveModelForJob,
   resolveModelRefFromString,
@@ -420,6 +421,8 @@ type SummaryModelSelection = {
   source: "summaryModel" | "default";
   /** The effort its route entry carries (the cheap pick's), sent as the reasoning level. */
   thinking?: ThinkLevel;
+  /** The chat's own credential, when its account pins one. */
+  profileId?: string;
 };
 
 /**
@@ -429,12 +432,41 @@ type SummaryModelSelection = {
  * level. Undefined when neither names one (no provider connected), and the
  * caller then does not summarise. It has no session, so no chat's pin reaches it.
  */
-function resolveSummaryModelRef(cfg: EasyConfig, config: ResolvedTtsConfig): SummaryModelSelection | undefined {
+/** The chat a spoken reply answers, as its dispatch read it: the account its summary runs on. */
+export type TtsSummarySession = {
+  agentId?: string;
+  modelProvider?: string;
+  model?: string;
+  authProfileOverride?: string;
+};
+
+function resolveSummaryModelRef(
+  cfg: EasyConfig,
+  config: ResolvedTtsConfig,
+  session?: TtsSummarySession,
+): SummaryModelSelection | undefined {
   const cheap = (): SummaryModelSelection | undefined => {
-    // A reply being spoken: attended, as the chat it answers is.
-    const job = resolveModelForJob({ cfg, need: "cheap", attended: true });
-    return job?.ref
-      ? { ref: job.ref, source: "default", ...(job.thinking ? { thinking: job.thinking } : {}) }
+    // A reply being spoken: attended, as the chat it answers is, and on that
+    // chat's account (agents/model-picks.ts).
+    const job = jobAccount({
+      cfg,
+      ...(session?.agentId ? { agentId: session.agentId } : {}),
+      ...(session ? { session } : {}),
+    });
+    const pick = resolveModelForJob({
+      cfg,
+      ...(session?.agentId ? { agentId: session.agentId } : {}),
+      need: "cheap",
+      ...(job ? { account: job.account } : {}),
+      attended: true,
+    });
+    return pick?.ref
+      ? {
+          ref: pick.ref,
+          source: "default",
+          ...(pick.thinking ? { thinking: pick.thinking } : {}),
+          ...(pick.profileId ? { profileId: pick.profileId } : {}),
+        }
       : undefined;
   };
   const override = config.summaryModel?.trim();
@@ -468,6 +500,8 @@ export async function summarizeText(params: {
   cfg: EasyConfig;
   config: ResolvedTtsConfig;
   timeoutMs: number;
+  /** The chat the spoken reply answers: its summary stays on that chat's account. */
+  session?: TtsSummarySession;
 }): Promise<SummarizeResult> {
   const { text, targetLength, cfg, config, timeoutMs } = params;
   if (targetLength < 100 || targetLength > 10_000) {
@@ -475,7 +509,7 @@ export async function summarizeText(params: {
   }
 
   const startTime = Date.now();
-  const selection = resolveSummaryModelRef(cfg, config);
+  const selection = resolveSummaryModelRef(cfg, config, params.session);
   if (!selection) {
     throw new Error("No model to summarise with: no model provider is connected");
   }
@@ -490,7 +524,14 @@ export async function summarizeText(params: {
     cfg,
     ...(selection.thinking ? { thinking: selection.thinking } : {}),
   });
-  const apiKey = requireApiKey(await getApiKeyForModel({ model: completionModel, cfg }), ref.provider);
+  const apiKey = requireApiKey(
+    await getApiKeyForModel({
+      model: completionModel,
+      cfg,
+      ...(selection.profileId ? { profileId: selection.profileId } : {}),
+    }),
+    ref.provider,
+  );
 
   try {
     const controller = new AbortController();

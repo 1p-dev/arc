@@ -3,6 +3,7 @@ import type { EasyConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
 import { runMessageAction } from "../../infra/outbound/message-action-runner.js";
+import type { TtsSummarySession } from "../../tts/tts-core.js";
 import { maybeApplyTtsToPayload } from "../../tts/tts.js";
 import type { FinalizedMsgContext } from "../templating.js";
 import type { ReplyPayload } from "../types.js";
@@ -45,6 +46,8 @@ export function createAcpDispatchDeliveryCoordinator(params: {
   dispatcher: ReplyDispatcher;
   inboundAudio: boolean;
   sessionTtsAuto?: TtsAutoMode;
+  /** The chat the replies answer: a long reply's spoken summary runs on its account. */
+  ttsSession?: TtsSummarySession;
   ttsChannel?: string;
   shouldRouteToOriginating: boolean;
   originatingChannel?: string;
@@ -132,6 +135,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
       kind,
       inboundAudio: params.inboundAudio,
       ttsAuto: params.sessionTtsAuto,
+      ...(params.ttsSession ? { session: params.ttsSession } : {}),
     });
 
     if (params.shouldRouteToOriginating && params.originatingChannel && params.originatingTo) {

@@ -16,6 +16,7 @@ import { prefixSystemMessage } from "../../infra/system-message.js";
 import { applyMediaUnderstanding } from "../../media-understanding/apply.js";
 import { normalizeAttachmentPath, normalizeAttachments } from "../../media-understanding/attachments.normalize.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { TtsSummarySession } from "../../tts/tts-core.js";
 import { maybeApplyTtsToPayload, resolveTtsConfig } from "../../tts/tts.js";
 import { isCommandEnabled, maybeResolveTextAlias, shouldHandleTextCommands } from "../commands-registry.js";
 import type { FinalizedMsgContext } from "../templating.js";
@@ -163,6 +164,8 @@ export async function tryDispatchAcpReply(params: {
   abortSignal?: AbortSignal;
   inboundAudio: boolean;
   sessionTtsAuto?: TtsAutoMode;
+  /** The chat the replies answer: a long reply's spoken summary runs on its account. */
+  ttsSession?: TtsSummarySession;
   ttsChannel?: string;
   shouldRouteToOriginating: boolean;
   originatingChannel?: string;
@@ -194,6 +197,7 @@ export async function tryDispatchAcpReply(params: {
     dispatcher: params.dispatcher,
     inboundAudio: params.inboundAudio,
     sessionTtsAuto: params.sessionTtsAuto,
+    ...(params.ttsSession ? { ttsSession: params.ttsSession } : {}),
     ttsChannel: params.ttsChannel,
     shouldRouteToOriginating: params.shouldRouteToOriginating,
     originatingChannel: params.originatingChannel,
@@ -296,6 +300,7 @@ export async function tryDispatchAcpReply(params: {
           kind: "final",
           inboundAudio: params.inboundAudio,
           ttsAuto: params.sessionTtsAuto,
+          ...(params.ttsSession ? { session: params.ttsSession } : {}),
         });
         if (ttsSyntheticReply.mediaUrl) {
           const delivered = await delivery.deliver("final", {

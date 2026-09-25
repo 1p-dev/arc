@@ -78,6 +78,33 @@ describe("the spoken-reply summariser's model", () => {
     });
   });
 
+  it("stays on the account of the chat the reply answers, with its credential", async () => {
+    mocks.resolveModelForJob.mockReturnValue({
+      ref: { provider: MINI.provider, model: MINI.id },
+      thinking: "low",
+      profileId: "mini:me",
+    });
+    const cfg = { messages: { tts: {} } };
+    await _test.summarizeText({
+      text: LONG,
+      targetLength: 200,
+      cfg,
+      config: resolveTtsConfig(cfg),
+      timeoutMs: 5_000,
+      session: { agentId: "main", modelProvider: MINI.provider, model: MINI.id, authProfileOverride: "mini:me" },
+    });
+    expect(mocks.resolveModelForJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        need: "cheap",
+        agentId: "main",
+        account: { provider: MINI.provider, model: MINI.id, profileId: "mini:me" },
+        attended: true,
+      }),
+    );
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    expect(getApiKeyForModel).toHaveBeenLastCalledWith(expect.objectContaining({ profileId: "mini:me" }));
+  });
+
   it("is the configured summaryModel when one is set, at the provider's own default", async () => {
     await summarise({ summaryModel: FLAGSHIP.ref });
     const [model, , options] = mocks.completeSimple.mock.calls[0] ?? [];

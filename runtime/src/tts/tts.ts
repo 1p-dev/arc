@@ -27,6 +27,7 @@ import {
   parseTtsDirectives,
   scheduleCleanup,
   summarizeText,
+  type TtsSummarySession,
 } from "./tts-core.js";
 export { openaiTtsModels, openaiTtsVoices } from "./tts-core.js";
 
@@ -789,6 +790,8 @@ export async function maybeApplyTtsToPayload(params: {
   kind?: "tool" | "block" | "final";
   inboundAudio?: boolean;
   ttsAuto?: string;
+  /** The chat this reply answers: a long reply's summary runs on that chat's account. */
+  session?: TtsSummarySession;
 }): Promise<ReplyPayload> {
   // Compaction notices are informational UI signals — never synthesise them as speech.
   if (params.payload.isCompactionNotice) {
@@ -866,6 +869,7 @@ export async function maybeApplyTtsToPayload(params: {
           cfg: params.cfg,
           config,
           timeoutMs: config.timeoutMs,
+          ...(params.session ? { session: params.session } : {}),
         });
         textForAudio = summary.summary;
         wasSummarized = true;

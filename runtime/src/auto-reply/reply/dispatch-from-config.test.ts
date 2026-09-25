@@ -411,6 +411,34 @@ describe("dispatchReplyFromConfig", () => {
     );
   });
 
+  it("hands TTS the chat the reply answers, so a long reply's summary stays on its account", async () => {
+    setNoAbort();
+    const { SessionStore } = await import("../../config/sessions/session-store.js");
+    const read = vi.spyOn(SessionStore, "get").mockReturnValue({
+      sessionId: "chat",
+      updatedAt: 0,
+      modelProvider: "anthropic",
+      model: "claude-chat",
+      authProfileOverride: "anthropic:work",
+    } as never);
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({ Provider: "webchat", Surface: "webchat", SessionKey: "agent:main:main" });
+    const replyResolver = async () => ({ text: "hi" }) satisfies ReplyPayload;
+    await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+    expect(ttsMocks.maybeApplyTtsToPayload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        session: {
+          agentId: "main",
+          modelProvider: "anthropic",
+          model: "claude-chat",
+          authProfileOverride: "anthropic:work",
+        },
+      }),
+    );
+    read.mockRestore();
+  });
+
   it("falls back to thread-scoped session key when current ctx has no MessageThreadId", async () => {
     setNoAbort();
     mocks.routeReply.mockClear();

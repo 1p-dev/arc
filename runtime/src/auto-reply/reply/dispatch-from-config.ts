@@ -212,6 +212,14 @@ export async function dispatchReplyFromConfig(params: {
   const routeThreadId = ctx.MessageThreadId ?? parseSessionThreadInfo(acpDispatchSessionKey).threadId;
   const inboundAudio = isInboundAudioContext(ctx);
   const sessionTtsAuto = normalizeTtsAutoMode(sessionStoreEntry.entry?.ttsAuto);
+  // The chat a spoken reply answers: a long reply's summary runs on its account.
+  const ttsSessionEntry = sessionStoreEntry.entry;
+  const ttsSession = {
+    agentId: resolveSessionAgentId({ sessionKey: sessionStoreEntry.sessionKey ?? sessionKey, config: cfg }),
+    ...(ttsSessionEntry?.modelProvider ? { modelProvider: ttsSessionEntry.modelProvider } : {}),
+    ...(ttsSessionEntry?.model ? { model: ttsSessionEntry.model } : {}),
+    ...(ttsSessionEntry?.authProfileOverride ? { authProfileOverride: ttsSessionEntry.authProfileOverride } : {}),
+  };
   const hookRunner = getGlobalHookRunner();
 
   // Extract message context for hooks (plugin and internal)
@@ -526,6 +534,7 @@ export async function dispatchReplyFromConfig(params: {
       abortSignal: params.replyOptions?.abortSignal,
       inboundAudio,
       sessionTtsAuto,
+      ttsSession,
       ttsChannel,
       shouldRouteToOriginating,
       originatingChannel,
@@ -599,6 +608,7 @@ export async function dispatchReplyFromConfig(params: {
               kind: "tool",
               inboundAudio,
               ttsAuto: sessionTtsAuto,
+              session: ttsSession,
             });
             const deliveryPayload = resolveToolDeliveryPayload(ttsPayload);
             if (!deliveryPayload) {
@@ -637,6 +647,7 @@ export async function dispatchReplyFromConfig(params: {
               kind: "block",
               inboundAudio,
               ttsAuto: sessionTtsAuto,
+              session: ttsSession,
             });
             if (shouldRouteToOriginating) {
               await sendPayloadAsync(ttsPayload, context?.abortSignal, false);
@@ -667,6 +678,7 @@ export async function dispatchReplyFromConfig(params: {
         kind: "final",
         inboundAudio,
         ttsAuto: sessionTtsAuto,
+        session: ttsSession,
       });
       if (shouldRouteToOriginating && originatingChannel && originatingTo) {
         // Route final reply to originating channel.
@@ -707,6 +719,7 @@ export async function dispatchReplyFromConfig(params: {
           kind: "final",
           inboundAudio,
           ttsAuto: sessionTtsAuto,
+          session: ttsSession,
         });
         // Only send if TTS was actually applied (mediaUrl exists)
         if (ttsSyntheticReply.mediaUrl) {
