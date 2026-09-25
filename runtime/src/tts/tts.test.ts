@@ -555,7 +555,11 @@ describe("tts", () => {
         timeoutMs: 30_000,
       });
 
-      expect(ensureCustomApiRegisteredForTest).toHaveBeenCalledWith("ollama", expect.any(Function));
+      // Its own api for the provider, base URL and level (none here), not the shared `ollama` one.
+      expect(ensureCustomApiRegisteredForTest).toHaveBeenCalledWith(
+        "openclaw-ollama-simple:ollama:http%3A%2F%2F127.0.0.1%3A11434:default",
+        expect.any(Function),
+      );
     });
 
     it("validates targetLength bounds", async () => {
