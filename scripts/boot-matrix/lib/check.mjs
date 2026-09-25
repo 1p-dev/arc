@@ -97,6 +97,9 @@ const VOLATILE = [
   /(^|\/)identity(\/|$)/,
   /(^|\/)sessions(\/|$)/,
   /(^|\/)media(\/|$)/,
+  // The boot CPU profiler's record: every boot writes the one the next boot
+  // reads (infra/boot-cpu-profiler.ts), stamped with its own time.
+  /(^|\/)boot-cpu-record\.json$/,
 ];
 
 function isVolatile(rel) {

@@ -18,7 +18,12 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HARNESS_DIR="$REPO_ROOT/scripts/boot-matrix"
 
-SHAPES_ARG="all"
+SHAPES_ARG="${BOOT_MATRIX_SHAPES:-all}"
+# A CPU ceiling for every boot container (`docker run --cpus`), so a boot can be
+# measured under a tenant's limit: a k8s tenant runs on 1 CPU, a hosted runner
+# offers 4, and a boot's event-loop blocks scale with the difference. Empty is
+# no ceiling, as before.
+CPUS="${BOOT_MATRIX_CPUS:-}"
 OUT_DIR=""
 IMAGE=""
 DO_BUILD=1
@@ -30,6 +35,7 @@ SETTLE_MAX="${BOOT_MATRIX_SETTLE_MAX:-180}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --shape) SHAPES_ARG="$2"; shift 2 ;;
+    --cpus) CPUS="$2"; shift 2 ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --image) IMAGE="$2"; shift 2 ;;
     --no-build) DO_BUILD=0; shift ;;
@@ -46,7 +52,7 @@ STAMP="$(date -u '+%Y%m%dT%H%M%SZ')"
 FIXTURES_ROOT="$OUT_DIR/fixtures"
 
 mkdir -p "$OUT_DIR"
-echo "boot-matrix: sha=$SHA image=$IMAGE out=$OUT_DIR"
+echo "boot-matrix: sha=$SHA image=$IMAGE out=$OUT_DIR cpus=${CPUS:-unlimited}"
 
 log() { printf '%s [boot-matrix] %s\n' "$(date -u '+%H:%M:%SZ')" "$*"; }
 
@@ -154,6 +160,7 @@ boot_once() {
   docker rm -f "$name" >/dev/null 2>&1 || true
 
   local -a args=(run -d --name "$name" "${MOUNTS[@]}" "${ENVS[@]}")
+  if [ -n "$CPUS" ]; then args+=(--cpus "$CPUS"); fi
   if [ "${#ENTRY[@]}" -gt 0 ]; then
     args+=("${ENTRY[@]}" "$IMAGE" "${ENTRY_ARGS[@]}")
   else

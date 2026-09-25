@@ -732,9 +732,15 @@ function logSummary(st: ProfilerState, reason: string): void {
     lines.push(rowFor(s, overlapping));
   }
 
-  for (const l of lines) {
-    st.logger.info?.(l);
-  }
+  // ONE log call for the whole summary, not one per row. The summary is a
+  // header, a note and three sorted copies of every span -- about 150 rows by
+  // the time the boot settles, printed at ready and again on each settle -- and
+  // every call pays the logger's full per-line cost (the file transport's
+  // append, the console write, the formatting) in one synchronous loop. On a
+  // 1-CPU runner capped at a fifth of a core, the ready summary alone was a
+  // 1.0-1.1 s event-loop block just after the gateway started answering, named
+  // by the boot CPU profiler as `info` in a burst (#824). Same text, one record.
+  st.logger.info?.(lines.join("\n"));
 }
 
 function rowFor(s: BootSpan, overlapping: ReadonlySet<string>): string {
