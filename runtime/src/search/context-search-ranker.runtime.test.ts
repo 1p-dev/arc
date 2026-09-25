@@ -156,6 +156,8 @@ describe("the chat ranker", () => {
       timeoutMs: number;
       onUsage?: (u: { input: number; output: number }) => void;
     };
+    /** What each completeSimpleText call was sent, in order. */
+    const sent = (): Params[] => doubles.completeSimpleText.mock.calls.map((call) => call[0] as Params);
     const chain = {
       kind: "chat" as const,
       provider: "ollama",
@@ -206,7 +208,7 @@ describe("the chat ranker", () => {
           },
         ],
       });
-      const calls = doubles.completeSimpleText.mock.calls.map(([params]: [Params]) => ({
+      const calls = sent().map((params) => ({
         model: params.modelRef.model,
         thinking: params.thinking,
         maxTokens: params.maxTokens,
@@ -244,9 +246,7 @@ describe("the chat ranker", () => {
         ok: true,
         model: "deepseek-v4.1-flash",
       });
-      expect(doubles.completeSimpleText.mock.calls.map(([params]: [Params]) => params.timeoutMs)).toEqual([
-        10000, 3500,
-      ]);
+      expect(sent().map((params) => params.timeoutMs)).toEqual([10000, 3500]);
     });
   });
 

@@ -329,7 +329,9 @@ export async function handleRankedSearch(
         ([id, workspace]): Array<[string, string]> => (workspace.root ? [[id, workspace.root]] : []),
       ),
     ),
-    workspaceHeaders: new Map([...workspaces].map(([id, workspace]) => [id, workspace.header])),
+    workspaceHeaders: new Map(
+      [...workspaces].map(([id, workspace]): [string, readonly string[]] => [id, workspace.header]),
+    ),
     // Only full-text workspace files need them; Fold rows go by their path.
     memorySpaceRoots: workspaceIds.length > 0 ? deps.memorySpaceRoots() : [],
     memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
