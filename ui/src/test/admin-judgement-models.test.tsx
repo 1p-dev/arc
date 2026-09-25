@@ -148,6 +148,21 @@ describe("Admin > Large Judgement Models", () => {
     expect(patches()).toEqual([]);
   });
 
+  it("greys out a provider whose accounts are switched off or cannot serve, saying which (#836)", async () => {
+    const provider = judgement();
+    Object.assign(provider, { usable: false, reason: "switched-off" });
+    const first = renderPage();
+    let list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    expect(cardFor(list, provider.provider, provider.default!).disabled).toBe(true);
+    expect(within(list).getByText(/Switched off\./)).toBeTruthy();
+    first.unmount();
+
+    Object.assign(provider, { reason: "unavailable" });
+    renderPage();
+    list = await waitFor(() => screen.getByRole("group", { name: "Judgement models" }));
+    expect(within(list).getByText(/Its accounts can't be used right now\./)).toBeTruthy();
+  });
+
   it("says what it needs when no judgement provider offers a model", async () => {
     (state.purposes as ModelPurposes).purposes.judgement.providers = [];
     renderPage();

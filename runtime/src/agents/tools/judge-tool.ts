@@ -102,7 +102,7 @@ export function createJudgeTool(options?: { config?: EasyConfig; agentDir?: stri
         if (error.kind === "not_connected") {
           return errorResult({
             tool: "judge",
-            message: "No judgement provider is connected on this installation.",
+            message: "No judgement provider can be used on this installation.",
             kind: "config",
             remedy: NOT_CONNECTED_REMEDY,
           });

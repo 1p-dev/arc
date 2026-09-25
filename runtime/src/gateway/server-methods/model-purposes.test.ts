@@ -385,6 +385,18 @@ describe("models.purposes", () => {
       expect(provider(off, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "switched-off" });
     });
 
+    it("says a provider whose accounts cannot serve is not usable, by the judge's own account rule (#836)", () => {
+      const every = modelPurposesPayload(deps({ judgementAccount: () => ({ usable: false, reason: "accounts-off" }) }));
+      expect(provider(every, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "switched-off" });
+      const cooled = modelPurposesPayload(
+        deps({ judgementAccount: () => ({ usable: false, reason: "accounts-unavailable" }) }),
+      );
+      expect(provider(cooled, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "unavailable" });
+      const serving = modelPurposesPayload(deps({ judgementAccount: () => ({ usable: true, profileId: "p" }) }));
+      expect(provider(serving, "judgement", JUDGE)).toMatchObject({ usable: true });
+      expect(provider(serving, "judgement", JUDGE)).not.toHaveProperty("reason");
+    });
+
     it("reads the installation's judgement model as the judge does: current, successor, or not offered", () => {
       const judge = fixtureModel("media-judge");
       const read = (judgementModel: string) =>

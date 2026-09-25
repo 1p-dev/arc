@@ -1,7 +1,10 @@
+import { selectAuthProfile } from "../agents/auth-profiles/select.js";
+import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
 import { getProvider } from "../agents/providers/store.js";
 import { hasAuthForProvider } from "../agents/tools/model-config.helpers.js";
+import { isOperatorDisableActive } from "../canon/availability.js";
 import {
   validateJudgementRequest,
   type JudgementQuestions,
@@ -19,7 +22,9 @@ import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
  *
  * It names no provider and no model. The catalogue's judgement chain says which
  * providers exist and which model each leads with; the first one that is
- * connected, not switched off by the operator, and has an adapter wins, unless
+ * connected, not switched off by the operator, has an account that can serve
+ * (the account rule chat dispatch uses: an account the operator switched off,
+ * or one cooling down, never serves) and has an adapter wins, unless
  * a call pins a model or the operator chose one (`agents.defaults.
  * judgementModel`, Admin > Large Judgement Models). A second vendor is a
  * catalogue group plus one entry in ADAPTERS.
@@ -45,13 +50,59 @@ export interface JudgementTarget {
   model: string;
 }
 
+/**
+ * Whether a provider's stored accounts can serve a call, and which one would.
+ * `accounts-off`: every account is switched off by the operator;
+ * `accounts-unavailable`: none can serve for another reason (cooling down,
+ * failed). A provider with no stored account is usable here: its key comes
+ * from the environment or the config, which `isConnected` vouches for.
+ */
+export type JudgementAccount =
+  | { usable: true; profileId?: string }
+  | { usable: false; reason: "accounts-off" | "accounts-unavailable" };
+
+/**
+ * The account a judgement call on `provider` would use, by the one rule chat
+ * dispatch uses: `selectAuthProfile` over the canon availability verdict, so
+ * an account the operator switched off (for a while or for good) is never
+ * chosen and its key is never read. Used by the judge and by models.purposes,
+ * so the Large Judgement Models page and the judge agree.
+ */
+export function judgementAccountFor(
+  provider: string,
+  params: { cfg?: EasyConfig; agentDir?: string },
+): JudgementAccount {
+  let store: ReturnType<typeof ensureAuthProfileStore>;
+  try {
+    store = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+  } catch {
+    // No store to read: nothing is known against the provider's accounts.
+    return { usable: true };
+  }
+  const now = Date.now();
+  const selection = selectAuthProfile({ cfg: params.cfg, store, provider, now });
+  if (selection.order.length === 0) {
+    return { usable: true };
+  }
+  if (selection.profileId && !selection.allInCooldown) {
+    return { usable: true, profileId: selection.profileId };
+  }
+  const everyOff = selection.order.every((profileId) =>
+    isOperatorDisableActive(store.operatorDisabled?.[profileId], now),
+  );
+  return { usable: false, reason: everyOff ? "accounts-off" : "accounts-unavailable" };
+}
+
 /** Seams a test replaces; production uses the real catalogue, auth and store. */
 export interface JudgeServiceDeps {
   chain: () => string[];
   adapters: readonly JudgementAdapter[];
   isConnected: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
-  resolveApiKey: (provider: string) => Promise<string | undefined>;
+  /** The account a call would use (judgementAccountFor). Absent: nothing is known against any account. */
+  account?: (provider: string) => JudgementAccount;
+  /** The provider's API key: `profileId`'s when an account was chosen, else the provider's own resolution. */
+  resolveApiKey: (provider: string, profileId?: string) => Promise<string | undefined>;
   resolveBaseUrl: (provider: string) => string | undefined;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -75,14 +126,65 @@ function productionDeps(params: { cfg?: EasyConfig; agentDir?: string }): JudgeS
     adapters: ADAPTERS,
     isConnected: (provider) => hasAuthForProvider({ provider, agentDir: params.agentDir, cfg: params.cfg }),
     isSwitchedOff: (provider) => readStore(provider)?.enabled === false,
-    resolveApiKey: async (provider) =>
-      (await resolveApiKeyForProvider({ provider, cfg: params.cfg, agentDir: params.agentDir, apiKeyOnly: true }))
-        .apiKey,
+    account: (provider) => judgementAccountFor(provider, params),
+    resolveApiKey: async (provider, profileId) =>
+      (
+        await resolveApiKeyForProvider({
+          provider,
+          cfg: params.cfg,
+          agentDir: params.agentDir,
+          apiKeyOnly: true,
+          ...(profileId ? { profileId } : {}),
+        })
+      ).apiKey,
     resolveBaseUrl: (provider) => readStore(provider)?.baseUrl ?? getKnownProvider(provider)?.baseUrl,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
     dispatchModelId: curatedDispatchModelId,
   };
+}
+
+/** Why a provider in the chain cannot be used, or undefined when it can. */
+function blockedBy(provider: string, deps: JudgeServiceDeps): string | undefined {
+  if (!deps.adapters.some((adapter) => adapter.provider === provider)) {
+    return "has no adapter";
+  }
+  if (!deps.isConnected(provider)) {
+    return "is not connected";
+  }
+  if (deps.isSwitchedOff(provider)) {
+    return "is switched off";
+  }
+  const account = deps.account?.(provider);
+  if (account && !account.usable) {
+    return account.reason === "accounts-off" ? "has every account switched off" : "has no account that can serve now";
+  }
+  return undefined;
+}
+
+function usableTargets(deps: JudgeServiceDeps): JudgementTarget[] {
+  return deps
+    .chain()
+    .map(splitRef)
+    .filter((target) => blockedBy(target.provider, deps) === undefined);
+}
+
+/**
+ * The refusal when nothing can answer: which provider is blocked and why,
+ * past "not connected", and the operator's choice when it names one.
+ */
+function notUsableMessage(params: { cfg?: EasyConfig }, deps: JudgeServiceDeps): string {
+  const reasons = deps
+    .chain()
+    .map(splitRef)
+    .map((target) => ({ provider: target.provider, why: blockedBy(target.provider, deps) }))
+    .filter((entry) => entry.why !== undefined && entry.why !== "is not connected" && entry.why !== "has no adapter")
+    .map((entry) => `${entry.provider} ${entry.why}`);
+  const chosen = params.cfg?.agents?.defaults?.judgementModel?.trim();
+  const setting = chosen ? ` (agents.defaults.judgementModel names ${chosen})` : "";
+  return reasons.length > 0
+    ? `no judgement provider can be used: ${reasons.join("; ")}${setting}`
+    : `no judgement provider is connected${setting}`;
 }
 
 function keepModel(_provider: string, model: string): string {
@@ -101,22 +203,14 @@ function splitRef(ref: string): JudgementTarget {
  * The order: the call's own pin; else the operator's choice
  * (`agents.defaults.judgementModel`) when its provider is usable here; else
  * the catalogue chain's first usable provider with its leading model. A choice
- * on a provider that is not connected, switched off or has no adapter falls
- * to the chain, as if nothing were chosen.
+ * on a provider that is not connected, switched off, has no account that can
+ * serve or has no adapter falls to the chain, as if nothing were chosen.
  */
 export function resolveJudgementTarget(
   params: { cfg?: EasyConfig; agentDir?: string; model?: string },
   deps: JudgeServiceDeps = productionDeps(params),
 ): JudgementTarget | null {
-  const usable = deps
-    .chain()
-    .map(splitRef)
-    .filter(
-      (target) =>
-        deps.adapters.some((adapter) => adapter.provider === target.provider) &&
-        deps.isConnected(target.provider) &&
-        !deps.isSwitchedOff(target.provider),
-    );
+  const usable = usableTargets(deps);
   if (usable.length === 0) {
     return null;
   }
@@ -159,7 +253,7 @@ export async function judge(
   }
   const target = resolveJudgementTarget(params, deps);
   if (!target) {
-    throw new JudgementError("not_connected", "no judgement provider is connected");
+    throw new JudgementError("not_connected", notUsableMessage(params, deps));
   }
   const adapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
   if (!adapter) {
@@ -172,7 +266,9 @@ export async function judge(
       `${target.provider} cannot answer ${unsupported.map(([id, q]) => `${id} (${q.type})`).join(", ")}; it supports ${adapter.supports.join(", ")}`,
     );
   }
-  const apiKey = await deps.resolveApiKey(target.provider);
+  // The chosen account's key only: a switched-off account's key is never read.
+  const account = deps.account?.(target.provider);
+  const apiKey = await deps.resolveApiKey(target.provider, account?.usable ? account.profileId : undefined);
   if (!apiKey) {
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }
