@@ -74,6 +74,16 @@ export type SessionAcpMeta = {
   state: "idle" | "running" | "error";
   lastActivityAt: number;
   lastError?: string;
+  /**
+   * The model the agent reports as current for this session, as the ACP
+   * runtime's status last stated it (acpx's current model id). It is in the
+   * agent's OWN namespace, an id or tier name its adapter or CLI uses, and is
+   * not a catalogue `<provider>/<id>` ref: nothing that prices or picks models
+   * reads it. Recorded when a turn's model is applied and refreshed after each
+   * persistent turn, so what a spawn's note said can be checked afterwards
+   * (agency-agent#852). Absent when the agent names none.
+   */
+  currentModel?: string;
 };
 
 export type AcpSessionRuntimeOptions = {

@@ -12,6 +12,10 @@ import type { AcpRuntime, AcpRuntimeHandle, AcpRuntimeStatus } from "../runtime/
 import type { SessionAcpMeta, SessionEntry } from "./manager.types.js";
 import { hasLegacyAcpIdentityProjection } from "./manager.utils.js";
 
+function withCurrentModel(currentModel: string | undefined): { currentModel?: string } {
+  return currentModel ? { currentModel } : {};
+}
+
 export async function reconcileManagerRuntimeSessionIdentifiers(params: {
   cfg: EasyConfig;
   sessionKey: string;
@@ -82,7 +86,15 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
     params.setCachedHandle(params.sessionKey, nextHandle);
   }
 
-  const metaChanged = !identityEquals(currentIdentity, nextIdentity) || hasLegacyAcpIdentityProjection(params.meta);
+  // The agent's current model as the status states it (agency-agent#852): a
+  // persistent session's harness can move model between turns, so the row
+  // follows it. A status that names none leaves the recorded one alone.
+  const reportedModel = runtimeStatus?.currentModel?.trim() || undefined;
+  const currentModelChanged = reportedModel !== undefined && reportedModel !== params.meta.currentModel;
+  const metaChanged =
+    !identityEquals(currentIdentity, nextIdentity) ||
+    hasLegacyAcpIdentityProjection(params.meta) ||
+    currentModelChanged;
   if (!metaChanged) {
     return {
       handle: nextHandle,
@@ -101,6 +113,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
     lastActivityAt: now,
     state: params.meta.state,
     ...(params.meta.lastError ? { lastError: params.meta.lastError } : {}),
+    ...withCurrentModel(reportedModel ?? params.meta.currentModel),
   };
   if (!identityEquals(currentIdentity, nextIdentity)) {
     const currentAgentSessionId = currentIdentity?.agentSessionId ?? "<none>";
@@ -138,6 +151,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
         state: base.state,
         lastActivityAt: now,
         ...(base.lastError ? { lastError: base.lastError } : {}),
+        ...withCurrentModel(reportedModel ?? base.currentModel),
       };
     },
   });

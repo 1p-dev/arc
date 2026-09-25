@@ -167,6 +167,8 @@ describe("gateway session utils", () => {
               lastActivityAt: 1,
               cwd: "/workspaces/base-dir",
               runtimeOptions: { cwd: "/workspaces/override-dir" },
+              // The harness's own model id as the ACP runtime reported it (agency-agent#852).
+              currentModel: "harness-reported-model",
             },
           },
         };
@@ -199,6 +201,7 @@ describe("gateway session utils", () => {
                   mode: "persistent",
                   state: "idle",
                   cwd: "/workspaces/override-dir",
+                  currentModel: "harness-reported-model",
                 },
               },
             ],

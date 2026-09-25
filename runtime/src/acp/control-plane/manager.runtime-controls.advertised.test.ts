@@ -254,3 +254,75 @@ describe("the notice is worded by how the backend launches the agent (agency-age
     expect(result.modelNotice).toBe(`The codex agent doesn't offer ${top.id}; used its own default.`);
   });
 });
+
+describe("the model the agent reports as current (agency-agent#852 follow-up)", () => {
+  useFixtureCatalogue();
+
+  beforeEach(() => {
+    route.next = undefined;
+  });
+
+  /** A runtime whose successive status reads answer from `statuses`, the last repeating. */
+  function runtimeWithStatuses(statuses: AcpRuntimeStatus[], refuseModel = false) {
+    const created = createRuntime("no-status");
+    let reads = 0;
+    const getStatus = vi.fn(async () => statuses[Math.min(reads++, statuses.length - 1)] ?? {});
+    if (refuseModel) {
+      created.setConfigOption.mockImplementation(async (input: { key: string; value: string }) => {
+        if (input.key === "model") {
+          throw new Error("Invalid value for config option model");
+        }
+      });
+    }
+    return { ...created, runtime: { ...created.runtime, getStatus } as AcpRuntime, getStatus };
+  }
+
+  async function run(created: ReturnType<typeof runtimeWithStatuses>) {
+    return await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: handle.sessionKey,
+      runtime: created.runtime,
+      handle,
+      meta: meta("codex"),
+      getCachedRuntimeState: () => null,
+      platform: "darwin",
+    });
+  }
+
+  it("is the agent's own default, with no second read, when no model is sent", async () => {
+    route.next = { model: fixtureModel("l17-top").ref, source: "rule" };
+    const created = runtimeWithStatuses([{ availableModels: ["cli-model-a"], currentModel: "cli-model-a" }]);
+    const result = await run(created);
+    expect(result.currentModel).toBe("cli-model-a");
+    expect(created.getStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("is what the agent reports after the model is sent, read once more", async () => {
+    const top = fixtureModel("l17-top");
+    route.next = { model: top.ref, source: "catalogue" };
+    const created = runtimeWithStatuses([
+      { availableModels: [top.id, "cli-model-a"], currentModel: "cli-model-a" },
+      { availableModels: [top.id, "cli-model-a"], currentModel: top.id },
+    ]);
+    const result = await run(created);
+    expect(result.currentModel).toBe(top.id);
+    expect(created.getStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("is the agent's own default when it refuses the model sent", async () => {
+    const top = fixtureModel("l17-top");
+    route.next = { model: top.ref, source: "catalogue" };
+    const created = runtimeWithStatuses([{ availableModels: [top.id], currentModel: "cli-model-a" }], true);
+    const result = await run(created);
+    expect(result.currentModel).toBe("cli-model-a");
+    expect(created.getStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("is absent, with no second read, when the agent names no current model", async () => {
+    route.next = { model: fixtureModel("l17-top").ref, source: "catalogue" };
+    const created = runtimeWithStatuses([{ summary: "status=alive" }]);
+    const result = await run(created);
+    expect(result.currentModel).toBeUndefined();
+    expect(created.getStatus).toHaveBeenCalledTimes(1);
+  });
+});
