@@ -215,7 +215,7 @@ describe("the rest of the turn", () => {
     doubles.workspaceGet.mockImplementation(async (id: string) =>
       id === "ws-1" ? { id, localPath: "/srv/workspaces/docs" } : null,
     );
-    expect(await createRankedSearchDeps(ctx).workspaceFoldRoots(["ws-1", "ws-gone"])).toEqual(
+    expect(await createRankedSearchDeps(ctx).workspaceRoots(["ws-1", "ws-gone"])).toEqual(
       new Map([["ws-1", "/srv/workspaces/docs"]]),
     );
   });

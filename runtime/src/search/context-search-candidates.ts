@@ -858,7 +858,10 @@ export function prioritiseNameMatches(candidates: readonly Candidate[], searchTe
     queues.set(candidate.budgetSource, queue);
   }
   for (const [source, queue] of queues) {
-    queues.set(source, [...queue.filter(matches), ...queue.filter((candidate) => !matches(candidate))]);
+    queues.set(source, [
+      ...queue.filter(matches).map((candidate) => ({ ...candidate, nameMatch: true })),
+      ...queue.filter((candidate) => !matches(candidate)),
+    ]);
   }
   const taken = new Map<string, number>();
   return candidates.map((candidate) => {
@@ -975,48 +978,111 @@ export function mergeDuplicateCandidates(candidates: readonly Candidate[]): Cand
 // Budget
 // ---------------------------------------------------------------------------
 
+export type BudgetBucket = { name: string; share: number; sources: readonly string[] };
+
+export type BudgetPlan = {
+  buckets: readonly BudgetBucket[];
+  total: number;
+  /** A source's own cap, applied before bucketing. */
+  capOf: (budgetSource: string) => number;
+};
+
+/** `fold` in a bucket's sources stands for every `fold:<slug>` source. */
+function bucketIndexOf(buckets: readonly BudgetBucket[], budgetSource: string): number {
+  return buckets.findIndex(
+    (bucket) =>
+      bucket.sources.includes(budgetSource) || (budgetSource.startsWith("fold:") && bucket.sources.includes("fold")),
+  );
+}
+
+/** Take one item from each queue in turn until all are empty. */
+function alternate(queues: ReadonlyArray<readonly Candidate[]>): Candidate[] {
+  const out: Candidate[] = [];
+  const longest = Math.max(0, ...queues.map((queue) => queue.length));
+  for (let index = 0; index < longest; index++) {
+    for (const queue of queues) {
+      if (queue[index]) {
+        out.push(queue[index]);
+      }
+    }
+  }
+  return out;
+}
+
 /**
- * Fill the budget round-robin across sources, each source in its own order and
- * never more than its cap from one (`rankedSourceCap`, or one number for every
- * source). Whatever does not fit is returned, for the drop log.
+ * The memory bucket's order: every Fold source's top two first (its first,
+ * then its second, source by source, so a small source is never crowded out),
+ * then everything else by best Fold score across sources. A name match stays
+ * ahead of the rest, as it is at the front of its own source.
  */
-export function fillCandidateBudget(
+function memoryOrder(queues: ReadonlyArray<readonly Candidate[]>): Candidate[] {
+  const firsts = alternate(queues.map((queue) => queue.slice(0, 2)));
+  const rest = queues
+    .flatMap((queue) => queue.slice(2))
+    .toSorted(
+      (a, b) =>
+        Number(b.nameMatch === true) - Number(a.nameMatch === true) ||
+        (b.retrievalScore ?? -1) - (a.retrievalScore ?? -1),
+    );
+  return [...firsts, ...rest];
+}
+
+/**
+ * The budget, in two levels (operator's steer, 2026-09-25). Each source is cut
+ * to its own cap in its own order, which already has name matches first. Each
+ * bucket then takes up to its share: the memory bucket in `memoryOrder`, a
+ * bucket of two sources alternating between them, any other in its source's
+ * order. What the shares leave of the total goes round the buckets that still
+ * have candidates, one place each in turn, until the total is reached or
+ * nothing is left. Whatever does not fit is returned, for the drop log.
+ */
+export function fillBucketBudget(
   candidates: readonly Candidate[],
-  perSource: number | ((budgetSource: string) => number),
-  total: number,
+  plan: BudgetPlan,
 ): { sent: Candidate[]; overBudget: Candidate[] } {
-  const capOf = typeof perSource === "number" ? () => perSource : perSource;
-  const queues = new Map<string, Candidate[]>();
   const overBudget: Candidate[] = [];
+  const bySource = new Map<string, Candidate[]>();
   for (const candidate of candidates) {
-    const queue = queues.get(candidate.budgetSource) ?? [];
-    if (queue.length >= capOf(candidate.budgetSource)) {
+    const queue = bySource.get(candidate.budgetSource) ?? [];
+    if (queue.length >= plan.capOf(candidate.budgetSource)) {
       overBudget.push(candidate);
       continue;
     }
     queue.push(candidate);
-    queues.set(candidate.budgetSource, queue);
+    bySource.set(candidate.budgetSource, queue);
   }
-  const sent: Candidate[] = [];
-  const lanes = [...queues.values()];
-  for (let round = 0; sent.length < total && lanes.some((lane) => lane.length > round); round++) {
-    for (const lane of lanes) {
-      if (sent.length >= total) {
-        break;
-      }
-      const next = lane[round];
-      if (next) {
-        sent.push(next);
+
+  // A source no bucket names still competes, for spare places only.
+  const buckets: BudgetBucket[] = [...plan.buckets, { name: "other", share: 0, sources: [] }];
+  const sourcesOf = buckets.map(() => [] as Candidate[][]);
+  for (const [source, queue] of bySource) {
+    const index = bucketIndexOf(plan.buckets, source);
+    sourcesOf[index === -1 ? buckets.length - 1 : index].push(queue);
+  }
+  const queues = buckets.map((bucket, index) =>
+    bucket.sources.includes("fold") ? memoryOrder(sourcesOf[index]) : alternate(sourcesOf[index]),
+  );
+
+  const taken = queues.map(() => 0);
+  let left = plan.total;
+  buckets.forEach((bucket, index) => {
+    const share = Math.min(bucket.share, queues[index].length, left);
+    taken[index] = share;
+    left -= share;
+  });
+  while (left > 0 && queues.some((queue, index) => taken[index] < queue.length)) {
+    for (let index = 0; index < queues.length && left > 0; index++) {
+      if (taken[index] < queues[index].length) {
+        taken[index]++;
+        left--;
       }
     }
   }
-  const sentSet = new Set(sent);
-  for (const lane of lanes) {
-    for (const candidate of lane) {
-      if (!sentSet.has(candidate)) {
-        overBudget.push(candidate);
-      }
-    }
+
+  const chosen = queues.map((queue, index) => queue.slice(0, taken[index]));
+  for (const [index, queue] of queues.entries()) {
+    overBudget.push(...queue.slice(taken[index]));
   }
-  return { sent, overBudget };
+  // Sent round the buckets, so the head of the list mixes kinds.
+  return { sent: alternate(chosen), overBudget };
 }

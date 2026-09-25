@@ -147,6 +147,14 @@ function foldSource(id: string, slug: string, extra: Record<string, unknown> = {
 
 const SOURCES = [
   foldSource("fold:easy-docs", "easy-docs", { rootPath: "/data/workspaces/docs" }),
+  // Fold's own clone of a GitHub project: no copy on this host.
+  foldSource("fold:agency-agent", "agency-agent", {
+    provider: "github",
+    rootPath: "/data/repos/agency-agent/agency-agent-agency-agent",
+    remoteOwner: "agency-agent",
+    remoteRepo: "agency-agent",
+    remoteBranch: "main",
+  }),
   foldSource("fold:team-notes", "team-notes"),
   foldSource("fold:broken", "broken"),
 ];
@@ -172,6 +180,18 @@ function foldHit(overrides: Record<string, unknown>) {
 function foldAnswer(project: string) {
   if (project === "project-broken") {
     throw new Error("Fold API POST /projects/project-broken/search failed (500)");
+  }
+  if (project === "project-agency-agent") {
+    return [
+      foldHit({
+        title: "Remote catalogue",
+        content: "The model catalogue is hosted remotely as signed JSON.",
+        combined_score: 0.9,
+        metadata: { file_path: "planning/models/remote.md" },
+        line_start: 1,
+        line_end: 112,
+      }),
+    ];
   }
   if (project === "project-team-notes") {
     return [
@@ -270,6 +290,9 @@ function ftsHits(): Array<Record<string, unknown>> {
 }
 
 beforeEach(() => {
+  // Bare metal's shape: Fold sees workspaces where the runtime does.
+  vi.stubEnv("WORKSPACE_BASE_PATH", "/data/workspaces");
+  vi.stubEnv("FOLD_WORKSPACE_PREFIX", "");
   stubs.runtimeContexts = [];
   stubs.getClientForSource.mockReset().mockImplementation(async () => ({
     search: async (project: string) => ({ results: foldAnswer(project) }),
@@ -379,6 +402,7 @@ const SCORES: Record<string, number> = {
   "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677": 0.77,
   "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3": 0.72,
   telegram_send: 0.71,
+  "fold:agency-agent planning/models/remote.md:1-112": 0.93,
   "/data/memory/team-notes/decisions/telegram.md:1-30": 0.66,
   transcribe: 0.6,
   "job:job-17": 0.55,
@@ -406,7 +430,7 @@ function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): { deps: RankedSear
       };
     },
     attachedToolNames: async () => new Set(["transcribe"]),
-    workspaceFoldRoots: async (ids) =>
+    workspaceRoots: async (ids) =>
       new Map(ids.filter((id) => id === "ws-1").map((id) => [id, "/data/workspaces/docs"])),
     log: (entry) => recorded.logs.push(entry),
     ...overrides,
@@ -560,12 +584,13 @@ describe("a ranked search", () => {
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
     expect(out).toBe(
       [
-        "context_search: 13 candidates ranked by jev-1.13.0 in 0.6 s. 8 shown, 5 dropped.",
+        "context_search: 14 candidates ranked by jev-1.13.0 in 0.6 s. 9 shown, 5 dropped.",
         "Each number is the ranker's estimate that you need the item for your brief.",
         "Work down the list and stop when you have what you need.",
         "Labels are shortened; open an item for its full text.",
         "",
         "0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
+        "0.93  file, via read          fold:agency-agent planning/models/remote.md:1-112  agency-agent/agency-agent@main · planning/models/remote.md:1-112: The model catalogue is hosted remotely as signed JSON.",
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
         '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
         "0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.",
@@ -592,24 +617,28 @@ describe("a ranked search", () => {
     // Round-robin across sources, each in its own order.
     expect(recorded.brief).toBe(BRIEF);
     expect(recorded.keyed!.map(({ key, candidate }) => `${key} ${candidate.kind} ${candidate.id}`)).toEqual([
-      "c01 job job:job-17",
-      "c02 skill telegram-connect",
+      "c01 file /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
+      "c02 job job:job-17",
       "c03 tool telegram_send",
-      "c04 toolset channels",
+      "c04 skill telegram-connect",
       "c05 template support-desk",
-      "c06 agent support-bot",
-      "c07 file /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
-      "c08 memory /data/memory/team-notes/decisions/telegram.md:1-30",
-      "c09 chat chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3",
-      "c10 skill voice-notes",
-      "c11 tool transcribe",
-      "c12 agent travel",
-      "c13 file /data/workspaces/docs/notes/telegram.md:1-12",
+      "c06 file fold:agency-agent planning/models/remote.md:1-112",
+      "c07 chat chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3",
+      "c08 toolset channels",
+      "c09 skill voice-notes",
+      "c10 agent support-bot",
+      "c11 memory /data/memory/team-notes/decisions/telegram.md:1-30",
+      "c12 tool transcribe",
+      "c13 agent travel",
+      "c14 file /data/workspaces/docs/notes/telegram.md:1-12",
     ]);
-    expect(recorded.keyed![0].candidate.text).toBe(
+    expect(recorded.keyed!.find(({ candidate }) => candidate.kind === "job")?.candidate.text).toBe(
       "Telegram onboarding [active]: Walk the operator through BotFather and test a voice note.",
     );
-    expect(recorded.keyed![12].candidate.sources).toEqual(["fts5", "fold:easy-docs"]);
+    expect(
+      recorded.keyed!.find(({ candidate }) => candidate.id === "/data/workspaces/docs/notes/telegram.md:1-12")
+        ?.candidate.sources,
+    ).toEqual(["fts5", "fold:easy-docs"]);
 
     // Ranked caps reached the providers: 15 per source, Forge and agents on.
     expect(stubs.searchSkills.mock.calls[0]?.[1]).toBe(10);
@@ -639,12 +668,28 @@ describe("a ranked search", () => {
         ranker: "judgement",
         provider: "typesafe",
         model: "jev-1.13.0",
-        thresholds: { upper: 0.7, lower: 0.5 },
+        thresholds: {
+          upper: 0.7,
+          lower: 0.5,
+        },
         latencyMs: 612,
         inputTokens: 8000,
         outputTokens: 40,
         candidates: [
-          { kind: "skill", id: "telegram-connect", source: "skills", probability: 0.94, shown: true },
+          {
+            kind: "skill",
+            id: "telegram-connect",
+            source: "skills",
+            probability: 0.94,
+            shown: true,
+          },
+          {
+            kind: "file",
+            id: "fold:agency-agent planning/models/remote.md:1-112",
+            source: "fold:agency-agent",
+            probability: 0.93,
+            shown: true,
+          },
           {
             kind: "file",
             id: "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
@@ -659,7 +704,13 @@ describe("a ranked search", () => {
             probability: 0.72,
             shown: true,
           },
-          { kind: "tool", id: "telegram_send", source: "tools", probability: 0.71, shown: true },
+          {
+            kind: "tool",
+            id: "telegram_send",
+            source: "tools",
+            probability: 0.71,
+            shown: true,
+          },
           {
             kind: "memory",
             id: "/data/memory/team-notes/decisions/telegram.md:1-30",
@@ -667,12 +718,48 @@ describe("a ranked search", () => {
             probability: 0.66,
             shown: true,
           },
-          { kind: "tool", id: "transcribe", source: "tools", probability: 0.6, shown: true },
-          { kind: "job", id: "job:job-17", source: "fts5", probability: 0.55, shown: true },
-          { kind: "skill", id: "voice-notes", source: "skills", probability: 0.52, shown: true },
-          { kind: "toolset", id: "channels", source: "tools", probability: 0.1, shown: false },
-          { kind: "template", id: "support-desk", source: "forge_templates", probability: 0.1, shown: false },
-          { kind: "agent", id: "support-bot", source: "agents", probability: 0.1, shown: false },
+          {
+            kind: "tool",
+            id: "transcribe",
+            source: "tools",
+            probability: 0.6,
+            shown: true,
+          },
+          {
+            kind: "job",
+            id: "job:job-17",
+            source: "fts5",
+            probability: 0.55,
+            shown: true,
+          },
+          {
+            kind: "skill",
+            id: "voice-notes",
+            source: "skills",
+            probability: 0.52,
+            shown: true,
+          },
+          {
+            kind: "template",
+            id: "support-desk",
+            source: "forge_templates",
+            probability: 0.1,
+            shown: false,
+          },
+          {
+            kind: "toolset",
+            id: "channels",
+            source: "tools",
+            probability: 0.1,
+            shown: false,
+          },
+          {
+            kind: "agent",
+            id: "support-bot",
+            source: "agents",
+            probability: 0.1,
+            shown: false,
+          },
           {
             kind: "file",
             id: "/data/workspaces/docs/notes/telegram.md:1-12",
@@ -680,8 +767,20 @@ describe("a ranked search", () => {
             probability: 0.1,
             shown: false,
           },
-          { kind: "agent", id: "travel", source: "agents", probability: 0.05, shown: false },
-          { kind: "file", id: "ws:ws-1 archive/telegram-old.md", source: "fts5", shown: false, dropped: "unjudgeable" },
+          {
+            kind: "agent",
+            id: "travel",
+            source: "agents",
+            probability: 0.05,
+            shown: false,
+          },
+          {
+            kind: "file",
+            id: "ws:ws-1 archive/telegram-old.md",
+            source: "fts5",
+            shown: false,
+            dropped: "unjudgeable",
+          },
           {
             kind: "chat",
             id: "chat:main/aa/0a0a0a0a-1111-2222-3333-444444444444",
@@ -692,6 +791,24 @@ describe("a ranked search", () => {
         ],
       },
     ]);
+  });
+
+  it("maps a Fold root under the workspace prefix to the host path, and leaves a repository to the read action", async () => {
+    vi.stubEnv("FOLD_WORKSPACE_PREFIX", "/data/workspaces");
+    vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.openclaw/workspaces");
+    const { recorded } = fakeDeps({
+      workspaceRoots: async (ids) =>
+        new Map(ids.filter((id) => id === "ws-1").map((id) => [id, "/home/node/.openclaw/workspaces/docs"])),
+    });
+    const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+    const ids = recorded.keyed!.map(({ candidate }) => candidate.id);
+    expect(ids).toContain("/home/node/.openclaw/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677");
+    // The full-text copy of the same file merged into Fold's row on the host path.
+    expect(ids).toContain("/home/node/.openclaw/workspaces/docs/notes/telegram.md:1-12");
+    expect(ids.filter((id) => id.includes("notes/telegram.md"))).toHaveLength(1);
+    expect(ids).toContain("fold:agency-agent planning/models/remote.md:1-112");
+    expect(ids.some((id) => id.includes("/data/workspaces/") || id.includes("/data/repos/"))).toBe(false);
+    expect(out).toContain("file, via read          fold:agency-agent planning/models/remote.md:1-112");
   });
 
   it("says ranking failed and returns nothing ranked when the ranker fails (decision 13)", async () => {
@@ -742,11 +859,11 @@ describe("a ranked search", () => {
     expect(out.split("\n").filter((line) => /^\d\.\d\d {2}/.test(line))).toEqual([
       "0.95  skill  telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
     ]);
-    expect(out).toContain("13 candidates ranked by claude-haiku in 4.8 s. 1 shown, 12 dropped.");
+    expect(out).toContain("14 candidates ranked by claude-haiku in 4.8 s. 1 shown, 13 dropped.");
     const log = recorded.logs[0];
     expect(log).toMatchObject({ outcome: "ranked", ranker: "chat" });
-    expect(log.candidates.filter((c) => c.below === 0.3)).toHaveLength(12);
-    expect(log.candidates.filter((c) => c.probability === null)).toHaveLength(12);
+    expect(log.candidates.filter((c) => c.below === 0.3)).toHaveLength(13);
+    expect(log.candidates.filter((c) => c.probability === null)).toHaveLength(13);
     expect(log.candidates.some((c) => c.dropped === "unanswered")).toBe(false);
   });
 
@@ -809,7 +926,7 @@ describe("a ranked search", () => {
   it("marks no tool when the attached set cannot be told", async () => {
     fakeDeps({ attachedToolNames: async () => null });
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
-    expect(out).toContain("0.71  tool    telegram_send ");
+    expect(out).toContain("0.71  tool            telegram_send ");
     expect(out).not.toContain("needs tools_load");
   });
 });

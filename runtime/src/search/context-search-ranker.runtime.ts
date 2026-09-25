@@ -13,7 +13,6 @@ import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
 import { completeSimpleText } from "../agents/simple-completion.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
-import { toFoldPath } from "../canon/paths.js";
 import { cheapestCuratedChatModelForProvider } from "../catalog/curated-models.js";
 import { loadConfig, type EasyConfig } from "../config/config.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
@@ -168,15 +167,16 @@ async function attachedToolNames(ctx: RankedSearchRuntimeContext): Promise<Reado
   }
 }
 
-async function workspaceFoldRoots(workspaceIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+async function workspaceRoots(workspaceIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
   const roots = new Map<string, string>();
   await Promise.all(
     workspaceIds.map(async (id) => {
       try {
         const workspace = await workspaceGet(id);
         if (workspace?.localPath) {
-          // Fold's path space, where Fold's roots already are (canon/paths.ts).
-          roots.set(id, toFoldPath(workspace.localPath));
+          // The host path: Fold's roots are mapped back to it (fromFoldPath),
+          // so identifiers and the duplicate merge share one shape.
+          roots.set(id, workspace.localPath);
         }
       } catch {
         // An unresolvable workspace only means its files are not merged.
@@ -210,7 +210,7 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
         ? runJudgementRanker(ctx, choice, brief, keyed)
         : runChatRanker(ctx, choice, brief, keyed),
     attachedToolNames: () => attachedToolNames(ctx),
-    workspaceFoldRoots,
+    workspaceRoots,
     log: (entry) => {
       log.info("ranked search", { ...entry, agentId: ctx.agentId });
     },

@@ -52,6 +52,26 @@ export function rankedSourceCap(budgetSource: string): number {
  *  note on a live search while templates held five slots. */
 export const RANKED_TOTAL_BUDGET = 80;
 
+/**
+ * The budget's first level: buckets by kind of source, each with a share of
+ * RANKED_TOTAL_BUDGET it is guaranteed, and RANKED_SPARE_SHARE for none
+ * (operator's steer, 2026-09-25, after five Fold sources took most of the
+ * budget on a live test project). A bucket with fewer candidates than its
+ * share gives the rest, with the spare, to the buckets that still have
+ * candidates, one place each in turn. `fold` stands for every Fold source;
+ * inside that bucket each source first gets its top two, then the share fills
+ * by best Fold score (`fillBucketBudget`). Per-source caps apply first.
+ */
+export const RANKED_BUCKETS = [
+  { name: "memory", share: 24, sources: ["fold"] },
+  { name: "full text", share: 15, sources: ["fts5"] },
+  { name: "tools", share: 12, sources: ["tools", "toolsets"] },
+  { name: "skills", share: 10, sources: ["skills"] },
+  { name: "flows", share: 8, sources: ["flows", "triggers"] },
+  { name: "agents", share: 6, sources: ["agents", "forge_templates"] },
+] as const;
+export const RANKED_SPARE_SHARE = 5;
+
 export type RankerKind = "judgement" | "chat";
 
 /**
