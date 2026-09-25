@@ -35,9 +35,14 @@ describe("admin search", () => {
   });
 
   it("ranks a name match above a description mention", () => {
-    // "voice" names a page and is also mentioned by the Voice Harness entry.
+    // "voice" names two pages (Voice Models and Voice Harness), which tie and
+    // sort by label; any page that only mentions it in its description follows.
     const results = searchAdminPages("voice", ALL);
-    expect(results[0]?.to).toBe("/admin/voice");
+    const named = results.map((r) => r.label.toLowerCase().includes("voice"));
+    const firstDescriptionOnly = named.indexOf(false);
+    expect(named[0]).toBe(true);
+    expect(firstDescriptionOnly === -1 || named.lastIndexOf(true) < firstDescriptionOnly).toBe(true);
+    expect(results.map((r) => r.to)).toContain("/admin/voice");
   });
 
   it("returns nothing for an empty query", () => {
