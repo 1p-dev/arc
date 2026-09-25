@@ -6,6 +6,7 @@ import {
   isModelNeed,
   MODEL_NEEDS,
   NEED_POWER_FLOOR,
+  NEED_SPEED_FLOOR,
   pickEffort,
 } from "./curated-models.js";
 
@@ -28,6 +29,15 @@ describe("the needs", () => {
     expect(isModelNeed("cheap")).toBe(true);
     expect(isModelNeed("lowest")).toBe(false);
     expect(NEED_POWER_FLOOR).toEqual({ cheap: 2, fast: 4 });
+    expect(NEED_SPEED_FLOOR).toEqual({ cheap: 1 });
+  });
+
+  it("turn a row under cheap's speed floor away from cheap, however low its price", () => {
+    // l7-slow is the provider's cheapest row that clears cheap's power floor (cost 1, power 3), and speed 0.
+    const cheap = refs(curatedPicksForNeed("cheap", { providers: [API] }));
+    expect(cheap).not.toContain(`${API}/l7-slow`);
+    expect(cheap[0]).toBe(`${API}/l7-small`);
+    expect(cheapestCuratedChatModelForProvider(API)).toBe("l7-small");
   });
 });
 

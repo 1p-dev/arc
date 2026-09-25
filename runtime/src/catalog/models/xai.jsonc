@@ -58,9 +58,10 @@
       "contextWindow": 500000,
       "maxTokens": 64000,
       "cost": { "input": 2, "output": 6, "cacheRead": 0.5, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Grok 4.7 high index 46.3; speed 4 at low,
-      // 10.64 s for 500 tokens on SpaceXAI (AA's high timing).
-      "grades": { "power": 8, "speed": 4 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Grok 4.7 high index 46.3; speed 5 at low, 10.64
+      // s for 500 tokens on SpaceXAI (AA's high timing); +1 speed: AA's timing is at high; the pick runs it at low,
+      // which thinks less.
+      "grades": { "power": 8, "speed": 5 },
       "tokenizerFamily": "xai",
       "capabilities": { "agentic": "native", "tool-use": "native", "coding": "native" },
       // xAI publishes low|medium|high|xhigh with a high default; reasoning is not documented as switchable off.

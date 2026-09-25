@@ -56,9 +56,10 @@
       "contextWindow": 1048576,
       "maxTokens": 393216,
       "cost": { "input": 0.3, "output": 1.2, "cacheRead": 0.3, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 3 at
-      // its own default, 15.56 s for 500 tokens on Novita (AA's max timing).
-      "grades": { "power": 7, "speed": 3 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 7, DeepSeek V4.1 Flash max index 39.5; speed 4 at
+      // its own default, 15.56 s for 500 tokens on Novita (AA's max timing); +1 speed: AA's timing is at max; it runs
+      // at its own default, DeepSeek's high, which thinks less.
+      "grades": { "power": 7, "speed": 4 },
       "tokenizerFamily": "huggingface-deepseek",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

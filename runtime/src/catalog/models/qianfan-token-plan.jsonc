@@ -98,9 +98,10 @@
       "contextWindow": 1000000,
       "maxTokens": 393216,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 4 at
-      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing).
-      "grades": { "power": 5, "speed": 4 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 5 at
+      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing); +1 speed: AA's timing is at max; it runs
+      // at its own default, DeepSeek's high, which thinks less.
+      "grades": { "power": 5, "speed": 5 },
       "tokenizerFamily": "qianfan-deepseek-v4-flash-0731",
       "capabilities": { "agentic": "limited", "vision": "unsupported" },
       "effort": {

@@ -157,9 +157,10 @@
         "cacheWrite": 4,
       },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
-      // non-reasoning index.
-      "grades": { "power": 6, "speed": 5, "powerOff": 4 },
+      // speed 6 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
+      // non-reasoning index; +1 speed: AA's timing is at low (adaptive); the pick runs it at minimal, which thinks
+      // less.
+      "grades": { "power": 6, "speed": 6, "powerOff": 4 },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",

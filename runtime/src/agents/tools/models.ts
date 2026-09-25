@@ -58,6 +58,7 @@ import {
   GRADE_MAX,
   type ModelGrades,
   NEED_POWER_FLOOR,
+  NEED_SPEED_FLOOR,
   type RankedModelNeed,
 } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
@@ -1189,7 +1190,7 @@ async function executePick(params: Record<string, unknown>) {
     notes.push(
       route.source === "rule"
         ? `Operator rule "${route.matchedRuleId ?? "?"}" matches and decides before the need is considered, so this is its chain.`
-        : `Nothing connected can serve the ${need} need (a graded model with power at least ${NEED_POWER_FLOOR[need]}, on a provider whose terms allow unattended work), so a job asking for it gets the ordinary route shown here.`,
+        : `Nothing connected can serve the ${need} need (a graded model with power at least ${NEED_POWER_FLOOR[need]}${NEED_SPEED_FLOOR[need] ? ` and speed at least ${NEED_SPEED_FLOOR[need]}` : ""}, on a provider whose terms allow unattended work), so a job asking for it gets the ordinary route shown here.`,
     );
   }
   if (need !== "default") {

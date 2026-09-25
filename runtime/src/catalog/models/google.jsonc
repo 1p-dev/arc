@@ -87,10 +87,11 @@
       "contextWindow": 1000000,
       "maxTokens": 65536,
       "cost": { "input": 2.5, "output": 15, "cacheRead": 0.25, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Gemini 3.1 Pro reasoning (no effort label)
-      // index 29.7; speed 2 at low, 31.7 s for 500 tokens on Google (AI Studio) (AA's reasoning (no effort label)
-      // timing).
-      "grades": { "power": 5, "speed": 2 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Gemini 3.1 Pro reasoning (no effort label) index
+      // 29.7; speed 3 at low, 31.7 s for 500 tokens on Google (AI Studio) (AA's reasoning (no effort label) timing);
+      // +1 speed: AA times it only at its unlabelled default (dynamic high); the pick runs it at low, which thinks
+      // less.
+      "grades": { "power": 5, "speed": 3 },
       "tokenizerFamily": "google",
       "capabilities": { "agentic": "native" },
       "effort": {
@@ -144,10 +145,11 @@
       "contextWindow": 1000000,
       "maxTokens": 65536,
       "cost": { "input": 2.5, "output": 15, "cacheRead": 0.25, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Gemini 3.1 Pro reasoning (no effort label)
-      // index 29.7; speed 2 at low, 31.7 s for 500 tokens on Google (AI Studio) (AA's reasoning (no effort label)
-      // timing).
-      "grades": { "power": 5, "speed": 2 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Gemini 3.1 Pro reasoning (no effort label) index
+      // 29.7; speed 3 at low, 31.7 s for 500 tokens on Google (AI Studio) (AA's reasoning (no effort label) timing);
+      // +1 speed: AA times it only at its unlabelled default (dynamic high); the pick runs it at low, which thinks
+      // less.
+      "grades": { "power": 5, "speed": 3 },
       "tokenizerFamily": "google",
       "capabilities": { "agentic": "native", "tool-use": "native" },
       // Docs publish no separate thinking table for the variant -- assumed same as base Gemini 3.1 Pro (flagged

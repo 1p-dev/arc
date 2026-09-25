@@ -665,6 +665,15 @@ export function isModelNeed(value: unknown): value is ModelNeed {
  */
 export const NEED_POWER_FLOOR: Readonly<Record<RankedModelNeed, number>> = { cheap: 2, fast: 4 };
 
+/**
+ * The least speed a need accepts (the speed grade, at the effort the pick runs
+ * the row). Only cheap has one: cheap ranks by price, and without it would
+ * take a row that answers in about a minute, which a title or a spoken summary
+ * cannot wait for. 1 turns away only speed 0, a 500-token answer over 48 s.
+ * fast needs none, because it ranks by speed.
+ */
+export const NEED_SPEED_FLOOR: Readonly<Partial<Record<RankedModelNeed, number>>> = { cheap: 1 };
+
 /** One row a need picked, with the effort it should run at (absent: the row's own default). */
 export interface ModelPick {
   provider: string;
@@ -736,7 +745,7 @@ const NEED_RANK_CACHE_CAP = 64;
  *
  * A candidate dispatches, takes text, is not a chat-unsupported specialist,
  * carries power and speed, clears the need's power floor at the effort it will
- * run, and belongs to a
+ * run and its speed floor (`NEED_SPEED_FLOOR`, cheap only), and belongs to a
  * provider whose terms allow unattended work (`account.unattended`). Its
  * effective cost is its cost grade, or 0 when its provider is served on a plan
  * for this instance (`servedOnPlan`, the one account-plan predicate's answer).
@@ -775,6 +784,7 @@ export function curatedPicksForNeed(
     return cached.map((pick) => ({ ...pick }));
   }
   const floor = NEED_POWER_FLOOR[need];
+  const speedFloor = NEED_SPEED_FLOOR[need] ?? 0;
   const candidates: NeedCandidate[] = [];
   params.providers.forEach((provider, providerIndex) => {
     if (curatedProviderAccount(provider)?.unattended === false) {
@@ -788,7 +798,7 @@ export function curatedPicksForNeed(
       }
       const effort = pickEffort(effectiveEffortSpec(row));
       const power = pickPower(grades, effort);
-      if (effectiveCapabilities(row).chat === "unsupported" || power < floor) {
+      if (effectiveCapabilities(row).chat === "unsupported" || power < floor || grades.speed < speedFloor) {
         return;
       }
       candidates.push({
@@ -851,7 +861,7 @@ export function curatedPicksForNeed(
  * The cheap need for one provider: the id of the row a pick by `cheap` takes
  * when `provider` is the only one in play (`curatedPicksForNeed`), so it is
  * the provider's lowest-cost graded row that still does text work and
- * categorisation, clearing the cheap floor at the effort a pick runs it at.
+ * categorisation, clearing the cheap floors at the effort a pick runs it at.
  * Undefined when no row of the provider qualifies, and for a provider whose
  * terms rule out unattended work (`account.unattended: false`), so the caller
  * tries another provider or keeps its own model. A plan changes nothing here:

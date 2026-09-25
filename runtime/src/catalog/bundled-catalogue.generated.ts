@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 152,
-  "news": "## Quicker small jobs on Ollama, and cost grades\\n\\n- **Small jobs on Ollama run at their pick's thinking setting.** Search ranking, titles and summaries on Ollama used to think at the model's full default, which made them slow and could leave the answer empty. They now run with thinking off or low, as their pick says.\\n- **Ollama Cloud's thinking settings.** DeepSeek V4.1 Flash and V4 Pro gain a low thinking setting, and GLM 5.3 and GLM 5.3 Flash no longer offer thinking off, which Ollama Cloud does not support for them. Quick jobs on Ollama Cloud now go to MiniMax M3 first, and low-cost ones to Gemma 4 31B.\\n- **Cost grades replace the usage labels.** Models no longer carry a Low, Average or High usage label, and the model picker's usage filters are gone. A model's details show its cost grade instead, from 0 to 10: 0 costs nothing per token, and a higher grade costs more.",
+  "revision": 153,
+  "news": "## Quicker small jobs, cost grades, and Kimi's new web search\\n\\n- **Small jobs on Ollama run at their pick's thinking setting.** Search ranking, titles and summaries on Ollama used to think at the model's full default, which made them slow and could leave the answer empty. They now run with thinking off or low, as their pick says, and so does the summary read before a long spoken reply.\\n- **Ollama Cloud's thinking settings.** DeepSeek V4.1 Flash and V4 Pro gain a low thinking setting, and GLM 5.3 and GLM 5.3 Flash no longer offer thinking off, which Ollama Cloud does not support for them. Quick jobs on Ollama Cloud now go to MiniMax M3 first, and low-cost ones to Gemma 4 31B.\\n- **Copilot's small jobs draw the fewest credits.** Copilot's models carry GitHub's published per-token rates, so quick and low-cost jobs on GitHub Copilot prefer the models that draw the fewest AI credits. Copilot turns are still recorded at $0.\\n- **Low-cost jobs skip the slowest models.** Titles, summaries and other low-cost jobs no longer go to a model that takes about a minute to answer, and speed grades now credit a model that thinks less at the setting Easy runs it at.\\n- **Cost grades replace the usage labels.** Models no longer carry a Low, Average or High usage label, and the model picker's usage filters are gone. A model's details show its cost grade instead, from 0 to 10: 0 costs nothing per token, and a higher grade costs more.\\n- **Kimi web search moves to Moonshot's search API** before Kimi's old search tool retires on 20 October. It costs less per search, with no chat tokens on top, and returns the most relevant passages from each page. It needs a Kimi Open Platform (Moonshot) key; a Kimi Code subscription key cannot search. Kimi no longer appears in the Web Search tab's list, as it runs no model, but you can still choose it in config or leave search on Automatic.",
   "newsHistory": [
     {
       "revision": 148,
@@ -54,8 +54,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "anthropic",
-      "sha256": "4044ff84f0b297b7aaa1618fd0b55da171ddf111a7dd64f3b9fca6d8a4c0024d",
-      "url": "anthropic.4044ff84f0b297b7.json"
+      "sha256": "5856e93f300f09b54e1345340a581edf9287a1af687590125000defbb882db0d",
+      "url": "anthropic.5856e93f300f09b5.json"
     },
     {
       "id": "openai",
@@ -69,23 +69,23 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xai",
-      "sha256": "e5ad967b90ebcbfb15fd725ae2a0f622820c82b2b70b2e48cfa7920a59994f01",
-      "url": "xai.e5ad967b90ebcbfb.json"
+      "sha256": "d9bb096d5d1a7959b0a97587ef550f9ec427b0f3db20ebbec4a0e029c545a19c",
+      "url": "xai.d9bb096d5d1a7959.json"
     },
     {
       "id": "google",
-      "sha256": "e01208469f891cacfbf9dd626cf52c6c049e384ab71cc3e2e80068f206630eb6",
-      "url": "google.e01208469f891cac.json"
+      "sha256": "f75adf7641228e649ec3a6561c6dc97574c1405b5e05331fe9cc7623791f4b62",
+      "url": "google.f75adf7641228e64.json"
     },
     {
       "id": "cloud-ollama",
-      "sha256": "83f489025bfd8ed089f4933a6ce8f06b29c454c36cb7dc2946bbcbf1153e7a62",
-      "url": "cloud-ollama.83f489025bfd8ed0.json"
+      "sha256": "31ca529693b053ac66f1347cd98785ae763b325b87612e7d72d2272d6b5af058",
+      "url": "cloud-ollama.31ca529693b053ac.json"
     },
     {
       "id": "zai",
-      "sha256": "5c8e5c348724679552819bf6c992b3ebb1e5643dd1880dc8df104108564954bd",
-      "url": "zai.5c8e5c3487246795.json"
+      "sha256": "6b487c12cba12dca808837e24ac83832fd5dd68ca3b41e75763a775be37af0ad",
+      "url": "zai.6b487c12cba12dca.json"
     },
     {
       "id": "moonshot",
@@ -109,8 +109,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "ecf34baee4ffe3cb3c4909302f7eabbcd2c33827d6fef080600d95fd85fd6fcb",
-      "url": "venice.ecf34baee4ffe3cb.json"
+      "sha256": "11f29fe35c4cbf71ab15dc1a80150c973ce61797d6d59378d63ef1b5ae9c8f5f",
+      "url": "venice.11f29fe35c4cbf71.json"
     },
     {
       "id": "xiaomi",
@@ -129,8 +129,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "chutes",
-      "sha256": "9caa434b43b205aa8f91ac98268352707ff458c564baa81ee9a6189bc0be36c1",
-      "url": "chutes.9caa434b43b205aa.json"
+      "sha256": "45171d3c04de2475ee96a14dabb83af5a16b0f577a4311c109af4e274240a1d8",
+      "url": "chutes.45171d3c04de2475.json"
     },
     {
       "id": "mistral",
@@ -139,8 +139,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "deepseek",
-      "sha256": "cdc21b1720d3d2eefaef112b2dfbf622cfdf10db4fab8b8950c9344b622b3397",
-      "url": "deepseek.cdc21b1720d3d2ee.json"
+      "sha256": "e3a6021ecb922c81a2981ac5a6490cdb7d2251d5ffdc964c3054fad201335f1d",
+      "url": "deepseek.e3a6021ecb922c81.json"
     },
     {
       "id": "modelstudio",
@@ -154,18 +154,18 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "nvidia",
-      "sha256": "b33e2104c579da80f6bf39f03290a134662631ac8a1a9278ee3486dc9256759b",
-      "url": "nvidia.b33e2104c579da80.json"
+      "sha256": "a731d59857fd0fa3f109d858f4883cb2bd6494c76aa5813402e368136dd2a4ee",
+      "url": "nvidia.a731d59857fd0fa3.json"
     },
     {
       "id": "openrouter",
-      "sha256": "efaf894174f09287945f16157578a87338413bc1d12095bba1ac0d6d6737185f",
-      "url": "openrouter.efaf894174f09287.json"
+      "sha256": "5e835ae772407459914f4702574a9455bfa3f735aeed758167112f89f62c0adb",
+      "url": "openrouter.5e835ae772407459.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "99618f38621d60450a277c0ec1637c7a4190814e2a980d478c6c52d99d23f5e8",
-      "url": "anthropic-vertex.99618f38621d6045.json"
+      "sha256": "0969fe0f2de7c2a23b20cef7ae530fd6ad08008daaf37a761e9915c6367d34c3",
+      "url": "anthropic-vertex.0969fe0f2de7c2a2.json"
     },
     {
       "id": "volcengine-plan",
@@ -174,8 +174,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "1344f3363f78e9745e6370b9f593a00e1d00c7f3c76e8ccd52a95a71cee07369",
-      "url": "vercel-ai-gateway.1344f3363f78e974.json"
+      "sha256": "bc9c463bcfb59edcf099d063c1d076126dcce431d1ea855812376266b599c2ea",
+      "url": "vercel-ai-gateway.bc9c463bcfb59edc.json"
     },
     {
       "id": "minimax",
@@ -189,28 +189,28 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "qianfan-token-plan",
-      "sha256": "30fb55bc199212f5dde6fc62a1d439ec15e1982a955c6b67b33763aa7dce7aca",
-      "url": "qianfan-token-plan.30fb55bc199212f5.json"
+      "sha256": "1aded9bb75bda3036ff586b04439c5751b0a40b09262d4e3e9d63640eaa870a0",
+      "url": "qianfan-token-plan.1aded9bb75bda303.json"
     },
     {
       "id": "opencode",
-      "sha256": "12f7e782f6a37173b797986a6ae303537a1c912903d9c290202cfe20885402fd",
-      "url": "opencode.12f7e782f6a37173.json"
+      "sha256": "290b7c530e32406951ec20ffe9b8c15f516ef3c0148596399ff6ccae191512a4",
+      "url": "opencode.290b7c530e324069.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "235a7dd7f4091dcb3c0ef111d31a9e6562f580f2e62f6673d8437f6a8cd24f6e",
-      "url": "opencode-go.235a7dd7f4091dcb.json"
+      "sha256": "f39b566c89648986edab83c0e13d7eee42b8bdc6c5c98d4eaacd1d773c19d713",
+      "url": "opencode-go.f39b566c89648986.json"
     },
     {
       "id": "huggingface",
-      "sha256": "e7ea55ed8958805e44024ec53b77c51f5636002e8cb02dd0d8b5a3668d9aea17",
-      "url": "huggingface.e7ea55ed8958805e.json"
+      "sha256": "3227b36662375b1f2e75851212aa32c307c13dbacad3936e1c92bea8dac339f3",
+      "url": "huggingface.3227b36662375b1f.json"
     },
     {
       "id": "github-copilot",
-      "sha256": "2de2c4bd99817fea65e47b14ba7ae1b8366b44117592413c148dcbbbd1a0fc1a",
-      "url": "github-copilot.2de2c4bd99817fea.json"
+      "sha256": "20771df4ab100cf07e0c994d91c292fdaf93b861a6699fbe798fc4b9eadda480",
+      "url": "github-copilot.20771df4ab100cf0.json"
     },
     {
       "id": "elevenlabs",
@@ -234,8 +234,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "0b7d4f542b53b0a7d413f9a0e7da5c127db29fac8ff154275510602cb6ad9329",
-      "url": "synthetic.0b7d4f542b53b0a7.json"
+      "sha256": "d152a9d9f4cba651a7c49e5e573e4abfd9f0b50a5cc9025e327d24ac94e733bf",
+      "url": "synthetic.d152a9d9f4cba651.json"
     }
   ]
 }
@@ -419,7 +419,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 6,
-        "speed": 5,
+        "speed": 6,
         "powerOff": 4,
         "cost": 7
       },
@@ -1396,7 +1396,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 4,
+        "speed": 5,
         "cost": 7
       },
       "tokenizerFamily": "xai",
@@ -2229,7 +2229,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 2,
+        "speed": 3,
         "cost": 8
       },
       "tokenizerFamily": "google",
@@ -2322,7 +2322,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 2,
+        "speed": 3,
         "cost": 8
       },
       "tokenizerFamily": "google",
@@ -2715,7 +2715,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 1,
+        "speed": 2,
         "powerOff": 4,
         "cost": 6
       },
@@ -2760,7 +2760,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 4,
+        "speed": 5,
         "powerOff": 4,
         "cost": 4
       },
@@ -3134,7 +3134,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 0,
+        "speed": 1,
         "cost": 3
       },
       "tokenizerFamily": "cloud-ollama",
@@ -3253,7 +3253,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 0,
+        "speed": 1,
         "cost": 3
       },
       "tokenizerFamily": "zai",
@@ -4011,7 +4011,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 0,
+        "speed": 1,
         "cost": 3
       },
       "tokenizerFamily": "venice-zai",
@@ -4053,7 +4053,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 4,
+        "speed": 5,
         "cost": 5
       },
       "tokenizerFamily": "venice-deepseek-v4.1",
@@ -4092,7 +4092,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 1,
+        "speed": 2,
         "cost": 7
       },
       "tokenizerFamily": "venice-deepseek-v4",
@@ -4135,7 +4135,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 1,
+        "speed": 2,
         "cost": 6
       },
       "tokenizerFamily": "venice-moonshot",
@@ -4862,7 +4862,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 4,
+        "speed": 5,
         "cost": 5
       },
       "tokenizerFamily": "chutes-deepseek-v4",
@@ -5550,7 +5550,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 4,
+        "speed": 5,
         "powerOff": 4,
         "cost": 4
       },
@@ -6225,7 +6225,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 4,
+        "speed": 5,
         "cost": 0
       },
       "tokenizerFamily": "deepseek-ai/deepseek-v4.1-flash",
@@ -6633,7 +6633,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 4,
+        "speed": 5,
         "cost": 7
       },
       "tokenizerFamily": "openrouter-xai",
@@ -6774,7 +6774,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 0,
+        "speed": 1,
         "cost": 3
       },
       "tokenizerFamily": "openrouter-zai",
@@ -6822,7 +6822,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 4,
+        "speed": 5,
         "cost": 4
       },
       "tokenizerFamily": "openrouter-deepseek-v4.1",
@@ -6868,7 +6868,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 1,
+        "speed": 2,
         "cost": 6
       },
       "tokenizerFamily": "openrouter-deepseek-v4",
@@ -7217,7 +7217,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 6,
-        "speed": 5,
+        "speed": 6,
         "powerOff": 4,
         "cost": 7
       },
@@ -8036,7 +8036,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 6,
-        "speed": 5,
+        "speed": 6,
         "powerOff": 4,
         "cost": 7
       },
@@ -8361,7 +8361,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 0,
+        "speed": 1,
         "cost": 3
       },
       "tokenizerFamily": "vercel-zai",
@@ -8781,7 +8781,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 5,
-        "speed": 4,
+        "speed": 5,
         "cost": 0
       },
       "tokenizerFamily": "qianfan-deepseek-v4-flash-0731",
@@ -9032,7 +9032,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 6,
-        "speed": 5,
+        "speed": 6,
         "powerOff": 4,
         "cost": 7
       },
@@ -9342,7 +9342,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 0,
+        "speed": 1,
         "cost": 3
       },
       "tokenizerFamily": "opencode-zai",
@@ -9557,7 +9557,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 0,
+        "speed": 1,
         "cost": 0
       },
       "tokenizerFamily": "opencode-go-zai",
@@ -9836,7 +9836,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 3,
+        "speed": 4,
         "cost": 5
       },
       "tokenizerFamily": "huggingface-deepseek",
@@ -10080,7 +10080,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 6,
-        "speed": 5,
+        "speed": 6,
         "powerOff": 4,
         "cost": 7
       },
@@ -10933,7 +10933,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 8,
-        "speed": 0,
+        "speed": 1,
         "cost": 3
       },
       "tokenizerFamily": "synthetic-zai-glm-5.3",
@@ -10974,7 +10974,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 4,
+        "speed": 5,
         "cost": 5
       },
       "tokenizerFamily": "synthetic-deepseek-v4.1",
@@ -11057,7 +11057,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 3,
-        "speed": 1,
+        "speed": 2,
         "cost": 3
       },
       "tokenizerFamily": "synthetic-zai-glm-4.7",
@@ -11135,7 +11135,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 2,
-        "speed": 3,
+        "speed": 4,
         "cost": 4
       },
       "tokenizerFamily": "synthetic-nemotron-3",

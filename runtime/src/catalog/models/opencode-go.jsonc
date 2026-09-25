@@ -151,9 +151,10 @@
       "contextWindow": 1000000,
       "maxTokens": 131072,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 0 at low,
-      // 62.12 s for 500 tokens on Zai (AA's max timing).
-      "grades": { "power": 8, "speed": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GLM-5.3 Flash max index 41.8; speed 1 at low,
+      // 62.12 s for 500 tokens on Zai (AA's max timing); +1 speed: AA's timing is at max; the pick runs it at low,
+      // which thinks less.
+      "grades": { "power": 8, "speed": 1 },
       "tokenizerFamily": "opencode-go-zai",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {

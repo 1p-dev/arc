@@ -99,9 +99,10 @@
       "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 0.44, "output": 1.32, "cacheRead": 0.044, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 4 at
-      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing).
-      "grades": { "power": 5, "speed": 4 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, DeepSeek V4 Flash high index 26.0; speed 5 at
+      // its own default, 12.34 s for 500 tokens on DeepSeek (AA's max timing); +1 speed: AA's timing is at max; it runs
+      // at its own default, DeepSeek's high, which thinks less.
+      "grades": { "power": 5, "speed": 5 },
       "tokenizerFamily": "chutes-deepseek-v4",
       "capabilities": { "agentic": "native", "vision": "unsupported" },
       "effort": {
