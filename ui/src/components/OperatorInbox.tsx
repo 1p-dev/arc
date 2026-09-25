@@ -243,9 +243,11 @@ function approvalQuestion(request: ExecApprovalRequest, agentName: string | unde
 }
 
 /**
- * The panel's security row: the site default mode, which every agent without
- * its own setting follows, and Manage, which opens the main agent's
- * Permissions tab (the list of agents with their own setting is there).
+ * The panel's Permissions section: a header like the panel's other sections,
+ * one small line on what the setting is, then the site default mode, which
+ * every agent without its own setting follows, and Manage, which opens the
+ * main agent's Permissions tab (the list of agents with their own setting is
+ * there).
  *
  * Read when the panel opens rather than when the page loads: the bell is on
  * every page, and the setting is only needed while somebody is looking at it.
@@ -291,74 +293,83 @@ function SiteDefaultRow({ open, onManage }: { open: boolean; onManage: () => voi
   };
 
   return (
-    <div
-      className="flex items-center gap-2 border-t border-border px-4 py-2"
-      data-permission-site-default
-    >
-      {siteMode ? (
-        <PermissionModeIcon mode={siteMode} className="h-3.5 w-3.5" />
-      ) : (
-        <Shield aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      )}
-      <span className="shrink-0 text-xs text-foreground">Site default</span>
-      {snapshot && !unavailable ? (
-        <Select
-          value={siteMode ?? undefined}
-          disabled={saving}
-          onValueChange={(next) => {
-            if (isPermissionMode(next) && next !== siteMode) setPending(next);
+    <section className="border-t border-border" aria-labelledby="notifications-permissions-heading">
+      <div className="flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5">
+        <Shield aria-hidden className="h-3.5 w-3.5 shrink-0 text-brand-icon" />
+        <span id="notifications-permissions-heading" className="flex-1 text-xs font-semibold text-foreground">
+          Permissions
+        </span>
+      </div>
+      <p className="px-4 pt-1.5 text-[10px] leading-snug text-muted-foreground">
+        What agents may run on this computer without asking. Agents without their own setting follow the site
+        default.
+      </p>
+      <div className="flex items-center gap-2 px-4 pb-2 pt-1" data-permission-site-default>
+        {siteMode ? (
+          <PermissionModeIcon mode={siteMode} className="h-3.5 w-3.5" />
+        ) : (
+          <Shield aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <span className="shrink-0 text-xs text-foreground">Site default</span>
+        {snapshot && !unavailable ? (
+          <Select
+            value={siteMode ?? undefined}
+            disabled={saving}
+            onValueChange={(next) => {
+              if (isPermissionMode(next) && next !== siteMode) setPending(next);
+            }}
+          >
+            <SelectTrigger aria-label="Site default" className="h-7 w-auto min-w-0 gap-1.5 px-2 text-xs">
+              <SelectValue placeholder="Not set" />
+            </SelectTrigger>
+            <SelectContent>
+              {PERMISSION_MODES.map((mode) => (
+                <SelectItem key={mode} value={mode} className="text-xs">
+                  <PermissionModeBadge mode={mode} />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+        <button
+          type="button"
+          onClick={onManage}
+          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          Manage
+          <ArrowRight aria-hidden className="h-3 w-3" />
+        </button>
+        <AlertDialog
+          open={pending !== null}
+          onOpenChange={(next) => {
+            if (!next) setPending(null);
           }}
         >
-          <SelectTrigger aria-label="Site default" className="h-7 w-auto min-w-0 gap-1.5 px-2 text-xs">
-            <SelectValue placeholder="Not set" />
-          </SelectTrigger>
-          <SelectContent>
-            {PERMISSION_MODES.map((mode) => (
-              <SelectItem key={mode} value={mode} className="text-xs">
-                <PermissionModeBadge mode={mode} />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : null}
-      <button
-        type="button"
-        onClick={onManage}
-        className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      >
-        Manage
-        <ArrowRight aria-hidden className="h-3 w-3" />
-      </button>
-      <AlertDialog
-        open={pending !== null}
-        onOpenChange={(next) => {
-          if (!next) setPending(null);
-        }}
-      >
-        <AlertDialogContent data-assist-surface="Notifications › Site default › Confirm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {pending ? `Change the site default to ${PERMISSION_MODE_LABELS[pending]}?` : null}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {pending ? `${PERMISSION_MODE_DESCRIPTIONS[pending]} ` : null}
-              Changing the site default affects every agent without its own setting.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (pending) void change(pending);
-                setPending(null);
-              }}
-            >
-              Change
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+          <AlertDialogContent data-assist-surface="Notifications › Site default › Confirm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {pending ? `Change the site default to ${PERMISSION_MODE_LABELS[pending]}?` : null}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {pending ? `${PERMISSION_MODE_DESCRIPTIONS[pending]} ` : null}
+                Changing the site default affects every agent without its own setting.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  if (pending) void change(pending);
+                  setPending(null);
+                }}
+              >
+                Change
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+    </section>
   );
 }
 
@@ -1447,7 +1458,7 @@ export default function OperatorInbox() {
             ))
           )}
         </div>
-        {/* Security, one row: the site default and the way to everything else.
+        {/* Permissions: the site default and the way to everything else.
             The Messages page this used to open is in the sidebar. */}
         <SiteDefaultRow
           open={open}
