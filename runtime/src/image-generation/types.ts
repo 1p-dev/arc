@@ -37,6 +37,13 @@ export type ImageGenerationResult = {
   images: GeneratedImageAsset[];
   model?: string;
   metadata?: Record<string, unknown>;
+  /**
+   * A sentence the caller must read with these images, about something the
+   * images themselves do not show: for example that they are test images, or
+   * that a requested parameter was accepted but not applied. `image_generate`
+   * prints it on its own line of the text the model reads.
+   */
+  notice?: string;
 };
 
 export type ImageGenerationModeCapabilities = {

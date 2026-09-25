@@ -842,6 +842,10 @@ export function createImageGenerateTool(options?: {
         .filter((entry): entry is string => Boolean(entry));
       const lines = [
         `Generated ${stagedImages.length} image${stagedImages.length === 1 ? "" : "s"} with ${result.provider}/${result.model}.`,
+        // The provider's notice goes in the text the model reads, straight after
+        // the line naming the provider: a test image, or a parameter accepted but
+        // not applied, is something the caller must not mistake for the real thing.
+        ...(result.notice ? [result.notice] : []),
       ];
       // Name the files in the text the model actually reads, as DATA rather
       // than prose. `details` carries the same fields for the UI and for
@@ -934,6 +938,7 @@ export function createImageGenerateTool(options?: {
           },
           attempts: result.attempts,
           metadata: result.metadata,
+          ...(result.notice ? { notice: result.notice } : {}),
           ...(revisedPrompts.length > 0 ? { revisedPrompts } : {}),
         },
       };

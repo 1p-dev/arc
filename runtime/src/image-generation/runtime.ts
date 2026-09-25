@@ -57,6 +57,8 @@ export type GenerateImageRuntimeResult = {
   model: string;
   attempts: FallbackAttempt[];
   metadata?: Record<string, unknown>;
+  /** The serving provider's notice about these images, passed through unchanged. */
+  notice?: string;
 };
 
 function parseModelRef(raw: string | undefined): { provider: string; model: string } | null {
@@ -456,6 +458,7 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
         model: result.model ?? candidate.model,
         attempts,
         metadata: result.metadata,
+        ...(result.notice?.trim() ? { notice: result.notice.trim() } : {}),
       };
     } catch (err) {
       lastError = err;
