@@ -3,7 +3,7 @@
  * deadlines, pinned model and failure reasons. The judge service and the
  * chat completion are doubled; everything else is real.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const doubles = vi.hoisted(() => ({
   judge: vi.fn(),
@@ -38,7 +38,16 @@ import { assignCandidateKeys } from "./context-search-rankers.js";
 useFixtureCatalogue();
 
 const CONFIG = {} as EasyConfig;
-const ctx = { agentId: "main", config: CONFIG, agentDir: "/agents/main", modelProvider: "anthropic" };
+/** A fixed clock: the ranker's deadline and latency read only this, so no
+ *  test depends on how long the machine takes. A double moves it on. */
+const clock = { now: 0 };
+const ctx = {
+  agentId: "main",
+  config: CONFIG,
+  agentDir: "/agents/main",
+  modelProvider: "anthropic",
+  now: () => clock.now,
+};
 
 const KEYED = assignCandidateKeys([
   {
@@ -53,6 +62,7 @@ const KEYED = assignCandidateKeys([
 ]);
 
 beforeEach(() => {
+  clock.now = 0;
   for (const double of Object.values(doubles)) {
     double.mockReset();
   }
@@ -92,13 +102,17 @@ describe("the judgement ranker", () => {
   });
 
   it("turns a judgement error into a reason", async () => {
-    doubles.judge.mockRejectedValue(new JudgementError("transient", "the judgment call did not finish in time"));
+    doubles.judge.mockImplementation(async () => {
+      clock.now += 1200;
+      throw new JudgementError("transient", "the judgment call did not finish in time");
+    });
     const run = await createRankedSearchDeps(ctx).runRanker(
       { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" },
       "b",
       KEYED,
     );
-    expect(run).toMatchObject({ ok: false, reason: "the judgment call did not finish in time" });
+    // The latency is read off the ranker's clock.
+    expect(run).toMatchObject({ ok: false, reason: "the judgment call did not finish in time", latencyMs: 1200 });
   });
 });
 
@@ -109,6 +123,7 @@ describe("the chat ranker", () => {
     doubles.completeSimpleText.mockImplementation(
       async (params: { onUsage?: (u: { input: number; output: number }) => void }) => {
         params.onUsage?.({ input: 1200, output: 20 });
+        clock.now += 4800;
         return '```json\n{"c01": 0.8}\n```';
       },
     );
@@ -117,6 +132,7 @@ describe("the chat ranker", () => {
       ok: true,
       scores: new Map([["c01", 0.8]]),
       model: "claude-cheap",
+      latencyMs: 4800,
       inputTokens: 1200,
       outputTokens: 20,
     });
@@ -169,15 +185,6 @@ describe("the chat ranker", () => {
         { provider: "ollama", model: "glm-5.3", level: "low" },
       ],
     };
-    let now = 0;
-    beforeEach(() => {
-      now = 0;
-      vi.spyOn(Date, "now").mockImplementation(() => now);
-    });
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
     it("moves past an empty or reasoning-only answer to the next entry, each at the budget its level needs", async () => {
       doubles.completeSimpleText
         .mockImplementationOnce(async () => null)
@@ -224,7 +231,7 @@ describe("the chat ranker", () => {
 
     it("tries the next entry only while three seconds of the deadline are left, and names the last one", async () => {
       doubles.completeSimpleText.mockImplementation(async () => {
-        now += 7500;
+        clock.now += 7500;
         return null;
       });
       expect(await createRankedSearchDeps(ctx).runRanker(chain, "b", KEYED)).toMatchObject({
@@ -238,7 +245,7 @@ describe("the chat ranker", () => {
     it("gives the next entry what is left of the one deadline", async () => {
       doubles.completeSimpleText
         .mockImplementationOnce(async () => {
-          now += 6500;
+          clock.now += 6500;
           return null;
         })
         .mockImplementationOnce(async () => '{"c01": 0.8}');

@@ -56,6 +56,9 @@ export type RankedSearchRuntimeContext = {
   /** The provider and model serving the calling agent's current turn. */
   modelProvider?: string;
   modelId?: string;
+  /** The clock the rankers' deadlines and latencies read, in milliseconds;
+   *  `Date.now` unless a caller fixes it. */
+  now?: () => number;
 };
 
 function reasonOf(error: unknown): string {
@@ -83,7 +86,8 @@ async function runJudgementRanker(
   brief: string,
   keyed: readonly KeyedCandidate[],
 ): Promise<RankerRun> {
-  const started = Date.now();
+  const now = ctx.now ?? Date.now;
+  const started = now();
   const deadlineMs = RANKER_DEADLINE_MS.judgement;
   try {
     const { state, questions } = buildJudgeRequest(brief, keyed);
@@ -106,7 +110,7 @@ async function runJudgementRanker(
       ...(result.usage ? { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens } : {}),
     };
   } catch (error) {
-    return { ok: false, reason: reasonOf(error), latencyMs: Date.now() - started };
+    return { ok: false, reason: reasonOf(error), latencyMs: now() - started };
   }
 }
 
@@ -130,7 +134,8 @@ async function runChatRanker(
   brief: string,
   keyed: readonly KeyedCandidate[],
 ): Promise<RankerRun> {
-  const started = Date.now();
+  const now = ctx.now ?? Date.now;
+  const started = now();
   const deadlineMs = RANKER_DEADLINE_MS.chat;
   const message = buildRankingPrompt(brief, keyed);
   const chain: RankerEntry[] = [
@@ -139,7 +144,7 @@ async function runChatRanker(
   ];
   const attempts: RankerAttempt[] = [];
   for (const [index, entry] of chain.entries()) {
-    const remainingMs = deadlineMs - (Date.now() - started);
+    const remainingMs = deadlineMs - (now() - started);
     if (index > 0 && remainingMs < CHAT_RANKER_NEXT_ENTRY_MIN_MS) {
       break;
     }
@@ -174,7 +179,7 @@ async function runChatRanker(
           ok: true,
           scores,
           ...tried,
-          latencyMs: Date.now() - started,
+          latencyMs: now() - started,
           ...(usage ? { inputTokens: usage.input, outputTokens: usage.output } : {}),
           ...(attempts.length > 0 ? { attempts } : {}),
         };
@@ -187,9 +192,7 @@ async function runChatRanker(
           : "the ranker answered with nothing";
     } catch (error) {
       reason =
-        Date.now() - started >= deadlineMs
-          ? `the ranker did not answer within ${deadlineMs / 1000} s`
-          : reasonOf(error);
+        now() - started >= deadlineMs ? `the ranker did not answer within ${deadlineMs / 1000} s` : reasonOf(error);
     }
     attempts.push({ ...tried, reason });
   }
@@ -200,7 +203,7 @@ async function runChatRanker(
     // entry the ranker gave up on.
     reason:
       chain.length > 1 && last ? `${last.reason} (${rankerEntryName(last)})` : (last?.reason ?? "the ranker failed"),
-    latencyMs: Date.now() - started,
+    latencyMs: now() - started,
     attempts,
   };
 }
