@@ -14,8 +14,8 @@
 //   - each grade is round((capability - 130) / 4), held between 0 and 10: 130 grades 0, 170 grades 10.
 // Only benchmarks whose results may be used commercially with credit are read: Epoch's own runs, and the Apache-2.0
 // and MIT ones (Terminal-Bench 2.0, Aider Polyglot, GSO-Bench). Everything else Epoch collects keeps its owner's
-// licence and is left out, even where Epoch has results (lanes/l15-scratch/benchmark-licences-2026-09-25.tsv in the
-// round that built this has the reading). Epoch's raw scores are never written anywhere: only the 0 to 10 grades.
+// licence and is left out, even where Epoch has results (dev-skills/models-runbook, "Global grades"). Epoch's raw
+// scores are never written anywhere: only the 0 to 10 grades.
 //
 // With --maker <figures.tsv> it prints instead the grades a maker's own figures give (makerFamilyGrades), on the same
 // scale, for the maker-reported entries written by hand with the maker's page cited beside them.

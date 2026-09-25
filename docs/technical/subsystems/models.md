@@ -33,11 +33,20 @@ Auth methods are declared by provider plugins, not by a fixed list: `ProviderAut
 
 ## The catalogue
 
-`runtime/src/catalog/curated-models.ts` is the source of truth for model rows: metadata, cost, context window, effort surface and capability grades. A grade is `native`, `limited` or `unsupported` on each of the roles `agentic`, `chat`, `tool-use`, `coding`, `reasoning`, `passthrough`, `vision`, `translate` and `image`. Rows also carry `recommended`, `tokenUsage` (relative usage within one provider, not a price) and `subscription`; a routing write that moves a lane off subscription-backed models returns a billing warning.
+The model rows live in the catalogue under `runtime/src/catalog/models/`: `index.jsonc` and one file per provider. It is published, signed, at models.host.example.com, so an installation refreshes it without a deploy, and a compiled-in copy serves when it can't. `runtime/src/catalog/curated-models.ts` holds no data: it is the typed API over the catalogue in hand. A row carries its metadata, cost, context window, effort surface and capability grades. A capability grade is `native`, `limited` or `unsupported` on each of the roles `agentic`, `chat`, `tool-use`, `coding`, `reasoning`, `passthrough`, `vision`, `translate` and `image`. A provider's `account` block says how its accounts bill, and a routing write that moves a lane off plan-served models returns a billing warning.
 
 `agentic` is the load-bearing grade: whether a model can drive an autonomous, tool-using loop. The router never picks a `limited` model as an implicit default, and pickers mark a chain containing one.
 
 Those rows are registered into a model registry rebuilt for every resolution, and credential-gated providers only when a credential exists, so an id from an unconnected provider cannot resolve and then fail auth.
+
+### Grades
+
+Every chat model also has two groups of grades, each 0 to 10 on one scale across every provider. `gradesOf(row)` in `curated-models.ts` projects them as `{ global, provider }`, and the `models` tool, the model information card and the picks by need read them there.
+
+- **The model itself** (`global`): overall, reasoning, coding and agent, written once per model family in `index.jsonc`, and the same on every provider that serves it. They come from Epoch AI's independent benchmark results (CC BY 4.0), through `runtime/scripts/models-catalogue/import-epoch.mjs`, and from the maker's own published results, marked maker-reported, until Epoch has the model. The family's reference speed is its speed on the maker's own API.
+- **The model on this provider** (`provider`): power and speed, graded from Artificial Analysis's measurements; cost, from the row's price; and relative cost, computed at run time against the provider's other models. A plan row that costs $0 per token takes its relative cost from the maker's list price, so it says how fast the model uses the plan.
+
+Each chat provider's file also says how it bills (`billing`: per token, by plan, or both, and what happens past a plan) and where its speeds come from (`speedSource`: measured on that host, the provider's own figure, or borrowed from another host). The catalogue publishes only its own grades, never a source's raw scores, and credits the sources in `rankingSources`, which the card shows. The picks by need (`cheap` for titles and summaries, `fast` for search ranking) read only the provider group. The rules for writing grades are in the `models-runbook` dev-skill.
 
 ## Choosing a model for a turn
 

@@ -13,7 +13,7 @@ Setup is agent first. The assistant connects, removes and reorders API-key and c
 | Base URL, dispatch adapter, store `type`, and whether models are curated or discovered | `runtime/src/agents/providers/known-providers.ts`, one entry per built-in provider id |
 | The credential | An auth profile keyed `provider:label` holding a vault reference, never the value |
 | The connection row (endpoint, api, enabled, discovery, position) | `providers.db` in the state directory (`~/.easy` on a fresh install), which the runtime process is the only writer of |
-| The model rows | `runtime/src/catalog/curated-models.ts` when the entry says `curated: true`, otherwise a live `/models` scan of the base URL |
+| The model rows, their grades and how the provider bills | The catalogue under `runtime/src/catalog/models/` when the entry says `curated: true`, otherwise a live `/models` scan of the base URL |
 
 `curated: true` connects with discovery off, because a live scan registers after the curated registration and would override the curated set. `curated: false`, which today is the aggregator `openrouter`, connects with discovery on so its live list fills the picker.
 
@@ -146,12 +146,12 @@ To ask an installation what it can actually dispatch, without spending an agent 
 This is development work rather than configuration. The procedure lives in the `provider-onboarding` dev-skill, with the per-model rules in `models-runbook`. In outline:
 
 1. Rescan the provider's own model and pricing pages before writing a row. The existing rows and your training data are both presumed stale.
-2. Add a curated group in `runtime/src/catalog/curated-models.ts`: a complete `cost` in USD per million tokens, `contextWindow` as served on that surface, capability grades, an honest `effort` spec and exactly one `recommended: true` row.
+2. Add the provider's file under `runtime/src/catalog/models/` and list it in `index.jsonc`. It carries the provider's `links` and `account` block; `billing`, which agrees with the account block; `speedSource`, where its speeds come from; and rows with a complete `cost` in USD per million tokens, `contextWindow` as served on that surface, capability grades, `grades` with the row's `family`, an honest `effort` spec and exactly one `recommended: true` row. Raise the revision and relock, as the runbook says.
 3. Register dispatch in `runtime/src/catalog/register-curated-providers.ts`, with a credential gate in `runtime/src/agents/pi-model-discovery.ts` so an id from an unconnected provider cannot resolve and then fail auth.
 4. Add the connection facts to `known-providers.ts`.
 5. Add an extension under `runtime/extensions/<id>/` whose `model-definitions.ts` derives from `easy/plugin-sdk/curated-models` instead of declaring rows, and whose `easy.plugin.json` declares `providers`, `providerAuthEnvVars` and `providerAuthChoices`. Regenerate the generated manifests with the scripts in `runtime/scripts/`.
 6. Add the setup card and the provider family entries in `ui/src/components/`, and the picker suppression hook in `runtime/extensions/easy-models/index.ts`.
-7. Keep a subscription surface and a per-token surface as separate providers, mirroring `openai` and `openai-codex`. A plan-billed surface carries `cost` of zero on every row.
+7. Keep a subscription surface and a per-token surface as separate providers, mirroring `openai` and `openai-codex`. A plan-billed surface carries a `cost` of zero on every row, unless its plan draws at published per-token rates, as Copilot's does.
 
 Assert invariants in the catalogue suites rather than pinning ids elsewhere: `curated-models.effort`, `curated-models.tokenizer`, `curated-models.tool-use`, `curated-models.cache`, `curated-models.harness`, `register-curated-providers`, `removed-models` and `model-routing-check`, all under `runtime/src/catalog/`, plus `runtime/src/plugins/contracts/catalog.contract.test.ts`. Behavioural tests run on the fake provider, never on a real curated id, so a later prune cannot break them.
 
