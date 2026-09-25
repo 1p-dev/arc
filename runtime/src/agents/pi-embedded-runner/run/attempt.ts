@@ -35,7 +35,6 @@ import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
-import { mergeBeforePromptBuildToolsFilter } from "../../../plugins/hooks.js";
 import type { PluginInstanceIdentity } from "../../../plugins/plugin-instance.js";
 import type {
   PluginHookAgentContext,
@@ -268,6 +267,7 @@ import {
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
+import { applyTurnToolsFilter, resolveTurnToolsFailClosed, resolveTurnToolsFilter } from "./turn-tools-filter.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
 type PromptBuildHookRunner = {
@@ -2120,85 +2120,90 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     const turnToolDispatch = toolVisibilityInputs
       ? resolveTurnToolDispatch(toolVisibilityInputs, turnToolUniverseOptions)
       : undefined;
-    const toolsFilter: PluginHookBeforePromptBuildResult["tools"] = (() => {
-      if (!toolVisibilityInputs) {
-        return toolsPhaseResult?.tools;
-      }
-      const decidedAllow = turnToolDispatch?.kernel ?? [];
-      if (decidedAllow.length === 0) {
-        return toolsPhaseResult?.tools;
-      }
-      return mergeBeforePromptBuildToolsFilter({ allow: decidedAllow }, toolsPhaseResult?.tools);
-    })();
+    // No inputs from the tools phase, whatever the road (a handler the runner
+    // caught, a runner that rejected, no hook at all), is "no filter" for the
+    // operator's own turn and NO TOOL for a turn somebody else drives: a
+    // visitor on a public link, a connected instance's chat, a remote peer.
+    // Asked only on that path, so every other turn pays nothing
+    // (run/turn-tools-filter.ts).
+    const toolsFailClosed =
+      toolVisibilityInputs || engramPromptBuild || !toolsEnabled
+        ? null
+        : resolveTurnToolsFailClosed({
+            sessionKey: params.sessionKey,
+            inputProvenanceKind: params.inputProvenance?.kind,
+            senderIsOwner: params.senderIsOwner,
+          });
+    if (toolsFailClosed) {
+      log.warn(
+        `tiered-tools-visibility: the tools phase handed over no visibility inputs on a ${toolsFailClosed} turn; ` +
+          `failing closed with no tool. agent=${sessionAgentId} run=${params.runId}`,
+      );
+    }
+    const toolsFilter = resolveTurnToolsFilter({
+      toolsPhaseResult,
+      decidedAllow: turnToolDispatch?.kernel,
+      failClosed: toolsFailClosed,
+    });
     const baseTools = (() => {
       if (!toolsFilter) {
         return tools;
       }
-      const denySet = new Set(toolsFilter.deny ?? []);
       // G1 patch (tiered-tools-visibility cache prefix): when an allow list
-      // is provided, emit tools in **allow-list order**, not registry order.
-      // The plugin sends `[ ...roleDefaults, ...sessionPromotedTools ]` so
-      // the role-default base prefix stays at positions 0..N-1 stable
-      // across every session of the agent. That keeps the prompt-prefix
-      // cache (OpenAI auto, Anthropic cache_control) hot across sessions
-      // even when individual sessions tools_load different extras.
-      if (toolsFilter.allow) {
-        const toolByName = new Map(tools.map((t) => [t.name, t]));
-        const seen = new Set<string>();
-        const filtered: typeof tools = [];
-        // Names the session asked for (via loadedTools / role) that aren't in the
-        // freshly-built tool set. Previously dropped SILENTLY here, which turned an
-        // owner-only strip (or a registration gap) into an invisible "Tool X not
-        // found" loop the model couldn't escape. Capture + WARN so the divergence
-        // is never silent again. (Phase 0; the move makes this impossible — see
-        // planning/tools/tool-loading-move-to-easyclaw.md.)
-        const droppedFromAllow: string[] = [];
-        for (const name of toolsFilter.allow) {
-          if (seen.has(name) || denySet.has(name)) {
-            continue;
-          }
-          const t = toolByName.get(name);
-          if (t) {
-            filtered.push(t);
-            seen.add(name);
-          } else {
-            droppedFromAllow.push(name);
-          }
-        }
+      // is provided, tools come out in **allow-list order**, not registry
+      // order, so the role-default base prefix stays at positions 0..N-1
+      // across every session of the agent and the prompt-prefix cache
+      // (OpenAI auto, Anthropic cache_control) stays hot.
+      const { tools: filtered, droppedFromAllow } = applyTurnToolsFilter(tools, toolsFilter);
+      const denyCount = toolsFilter.deny?.length ?? 0;
+      if (!toolsFilter.allow) {
         log.debug(
-          `tiered-tools-visibility: tools ${tools.length} -> ${filtered.length} allow=${toolsFilter.allow.length} (allow-order)` +
-            (denySet.size ? ` deny=${denySet.size}` : ""),
+          `tiered-tools-visibility: tools ${tools.length} -> ${filtered.length}` +
+            (denyCount ? ` deny=${denyCount}` : ""),
         );
-        // The reason has to name the real one: when the attempt built no tools
-        // at all (a tool-free typed turn, a model with no tool support) every
-        // name drops by construction, and reporting that as a registry fault --
-        // or as the owner-only strip, when an owner-only name happens to sit in
-        // the list -- sent two lanes into the tool-loading desync history for a
-        // defect that was not there (ai.host.example.com 0.3.193, N2).
-        const dropLog = buildTurnAllowDropLog({
-          dropped: droppedFromAllow,
-          senderIsOwner: params.senderIsOwner,
-          toolsEnabled,
-          agentId: sessionAgentId,
-          sessionKey: params.sessionKey,
-        });
-        if (dropLog?.level === "warn") {
-          log.warn(dropLog.message);
-        } else if (dropLog) {
-          log.debug(dropLog.message);
-        }
         return filtered;
       }
-      const filtered = tools.filter((t) => !denySet.has(t.name));
       log.debug(
-        `tiered-tools-visibility: tools ${tools.length} -> ${filtered.length}` +
-          (denySet.size ? ` deny=${denySet.size}` : ""),
+        `tiered-tools-visibility: tools ${tools.length} -> ${filtered.length} allow=${toolsFilter.allow.length} (allow-order)` +
+          (denyCount ? ` deny=${denyCount}` : ""),
       );
+      // Names the session asked for (via loadedTools / role) that aren't in
+      // the freshly-built tool set. Once dropped SILENTLY, which turned an
+      // owner-only strip (or a registration gap) into an invisible "Tool X
+      // not found" loop the model couldn't escape; reported instead.
+      //
+      // The reason has to name the real one: when the attempt built no tools
+      // at all (a tool-free typed turn, a model with no tool support) every
+      // name drops by construction, and reporting that as a registry fault --
+      // or as the owner-only strip, when an owner-only name happens to sit in
+      // the list -- sent two lanes into the tool-loading desync history for a
+      // defect that was not there (ai.host.example.com 0.3.193, N2).
+      const dropLog = buildTurnAllowDropLog({
+        dropped: droppedFromAllow,
+        senderIsOwner: params.senderIsOwner,
+        toolsEnabled,
+        agentId: sessionAgentId,
+        sessionKey: params.sessionKey,
+      });
+      if (dropLog?.level === "warn") {
+        log.warn(dropLog.message);
+      } else if (dropLog) {
+        log.debug(dropLog.message);
+      }
       return filtered;
     })();
+    // A bundle's host-side tools are appended AFTER the allow list, so no
+    // filter above reaches them. A turn that failed closed gets none, and
+    // neither does a public link's turn: a jailed agent never built them, and
+    // one that left the jail after the visitor's message was admitted is
+    // answered with no tool, which a host process must not undo.
+    const withholdBundleTools = toolsFailClosed !== null || toolVisibilityInputs?.openTurn !== undefined;
+    const bundleTools = withholdBundleTools
+      ? []
+      : [...(bundleMcpRuntime?.tools ?? []), ...(bundleLspRuntime?.tools ?? [])];
     const effectiveTools = clampEngramTools({
       agentId: sessionAgentId,
-      tools: [...baseTools, ...(bundleMcpRuntime?.tools ?? []), ...(bundleLspRuntime?.tools ?? [])],
+      tools: [...baseTools, ...bundleTools],
       canonicalPromptAvailable: engramPromptBuild?.canonicalPromptAvailable ?? false,
     });
     // Dynamically loaded tools stay dispatchable but are kept out of the

@@ -38,6 +38,9 @@ const hoisted = vi.hoisted(() => {
   // so a case can ask whether a run BUILT them; they build nothing by default.
   const createBundleMcpToolRuntimeMock = vi.fn(async (_params?: unknown): Promise<undefined> => undefined);
   const createBundleLspToolRuntimeMock = vi.fn(async (_params?: unknown): Promise<undefined> => undefined);
+  // The names of the tools the run was built with, as the allow-list step saw
+  // them: what the model would be offered.
+  const collectAllowedToolNamesMock = vi.fn((_toolNames: string[]) => undefined);
   const sessionManager = {
     getLeafEntry: vi.fn(() => null),
     branch: vi.fn(),
@@ -59,6 +62,7 @@ const hoisted = vi.hoisted(() => {
     runContextEngineMaintenanceMock,
     createBundleMcpToolRuntimeMock,
     createBundleLspToolRuntimeMock,
+    collectAllowedToolNamesMock,
     sessionManager,
   };
 });
@@ -400,6 +404,7 @@ vi.mock("../tool-name-allowlist.js", () => ({
     tools: Array<{ name?: string }>;
     clientTools?: Array<{ function?: { name?: string } }>;
   }) => {
+    hoisted.collectAllowedToolNamesMock(params.tools.map((tool) => tool.name ?? ""));
     const names = new Set<string>();
     for (const tool of params.tools) {
       if (typeof tool.name === "string" && tool.name.trim()) {
@@ -532,6 +537,7 @@ export function resetEmbeddedAttemptHarness(
   hoisted.runContextEngineMaintenanceMock.mockReset().mockResolvedValue(undefined);
   hoisted.createBundleMcpToolRuntimeMock.mockReset().mockResolvedValue(undefined);
   hoisted.createBundleLspToolRuntimeMock.mockReset().mockResolvedValue(undefined);
+  hoisted.collectAllowedToolNamesMock.mockReset();
   hoisted.sessionManager.getLeafEntry.mockReset().mockReturnValue(null);
   hoisted.sessionManager.branch.mockReset();
   hoisted.sessionManager.resetLeaf.mockReset();

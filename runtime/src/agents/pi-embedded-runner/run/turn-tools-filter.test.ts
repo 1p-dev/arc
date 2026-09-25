@@ -1,0 +1,227 @@
+/**
+ * A tools phase that hands over nothing fails CLOSED for a turn somebody else
+ * drives, whatever the road that lost it (the public endpoint review, N5).
+ *
+ * The three roads are real ones, taken through the real hook runner and the
+ * real `resolvePromptBuildHookResult`: a handler that throws (the gateway's
+ * runner catches it and resolves without that handler's result), a runner that
+ * rejects (the resolver catches it), and no hook at all. Before this the
+ * attempt answered all three with "no filter", and a visitor on a public link
+ * was handed the whole jail floor, the seven withheld tools included. The
+ * chats are real ones in the real store, and the controls are the same agent's
+ * ordinary chat, where the old answer stands.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { a2aHostedSessionKey } from "../../../a2a/conversation/admission.js";
+import { a2aContextKey } from "../../../a2a/conversation/correlation.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../../../a2a/conversation/return-route.js";
+import {
+  openTheLink,
+  startOpenTestHarness,
+  type OpenedLink,
+  type OpenTestHarness,
+} from "../../../a2a/open/open.test-helpers.js";
+import { mintA2aOpenVisitorId } from "../../../a2a/open/visitor-ids.js";
+import { openA2aContext } from "../../../a2a/store/contexts.js";
+import { createA2aGrant } from "../../../a2a/store/grants.js";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../../canon/a2a-grant-state.js";
+import { createHookRunner } from "../../../plugins/hooks.js";
+import { createMockPluginRegistry } from "../../../plugins/hooks.test-helpers.js";
+import type { PluginHookBeforePromptBuildResult } from "../../../plugins/types.js";
+import type { InputProvenanceKind } from "../../../sessions/input-provenance.js";
+import {
+  CONNECTION_CHAT_ONLY_TOOLS,
+  OPEN_TURN_NOT_SANDBOXED_ALLOW,
+  OPEN_TURN_TOOLS,
+  OPEN_TURN_WITHHELD_TOOLS,
+} from "../../tools/policy/turn-allow-list.js";
+import { resolvePromptBuildHookResult } from "./attempt.js";
+import {
+  applyTurnToolsFilter,
+  resolveTurnToolsFailClosed,
+  resolveTurnToolsFilter,
+  TOOLS_PHASE_FAILED_CLOSED_ALLOW,
+} from "./turn-tools-filter.js";
+
+/** What a jailed agent's attempt builds: its whole floor, and one of its own tools. */
+const JAIL_FLOOR = [...OPEN_TURN_TOOLS, ...OPEN_TURN_WITHHELD_TOOLS, ...CONNECTION_CHAT_ONLY_TOOLS, "sandbox_lookup"];
+const BUILT = JAIL_FLOOR.map((name) => ({ name }));
+
+type HookRunner = Parameters<typeof resolvePromptBuildHookResult>[0]["hookRunner"];
+
+/** The gateway's runner (`catchErrors: true`), with a tools phase that throws. */
+function runnerWhoseHandlerThrows(): HookRunner {
+  const registry = createMockPluginRegistry([
+    {
+      hookName: "before_prompt_build",
+      handler: () => {
+        throw new Error("the tools phase broke");
+      },
+    },
+  ]);
+  return createHookRunner(registry, { catchErrors: true }) as unknown as HookRunner;
+}
+
+/** A runner whose whole call rejects, the road the resolver's own catch takes. */
+function runnerThatRejects(): HookRunner {
+  const registry = createMockPluginRegistry([
+    {
+      hookName: "before_prompt_build",
+      handler: () => {
+        throw new Error("the tools phase broke");
+      },
+    },
+  ]);
+  return createHookRunner(registry, { catchErrors: false }) as unknown as HookRunner;
+}
+
+const ROADS: Array<[string, () => HookRunner | null]> = [
+  ["a handler the runner catches", runnerWhoseHandlerThrows],
+  ["a runner that rejects", runnerThatRejects],
+  ["no hook at all", () => null],
+];
+
+/** The tools one turn is built with, from the tools phase to the filtered list. */
+async function toolsFor(params: {
+  sessionKey: string;
+  hookRunner: HookRunner | null;
+  inputProvenanceKind?: InputProvenanceKind;
+  senderIsOwner?: boolean;
+}): Promise<string[]> {
+  const toolsPhaseResult: PluginHookBeforePromptBuildResult = await resolvePromptBuildHookResult({
+    prompt: "hello",
+    messages: [],
+    hookCtx: { agentId: harness.agentId, sessionKey: params.sessionKey },
+    hookRunner: params.hookRunner,
+    phase: "tools",
+  });
+  // The attempt asks only when the inputs are missing; so does this.
+  expect(toolsPhaseResult.toolVisibilityInputs).toBeUndefined();
+  const failClosed = resolveTurnToolsFailClosed({
+    sessionKey: params.sessionKey,
+    inputProvenanceKind: params.inputProvenanceKind,
+    senderIsOwner: params.senderIsOwner,
+  });
+  const filter = resolveTurnToolsFilter({ toolsPhaseResult, decidedAllow: undefined, failClosed });
+  return applyTurnToolsFilter(BUILT, filter).tools.map((tool) => tool.name);
+}
+
+let harness: OpenTestHarness;
+let link: OpenedLink;
+
+/** A hosted conversation under `grantId`, in the chat the admission would mint. */
+async function hostedChat(grantId: string): Promise<string> {
+  const peerContextId = mintA2aOpenVisitorId().storedId;
+  const localSessionKey = a2aHostedSessionKey({
+    localAgentId: harness.agentId,
+    contextKey: a2aContextKey(grantId, peerContextId),
+  });
+  await openA2aContext({
+    grantId,
+    role: "server",
+    peerContextId,
+    localSessionKey,
+    localAgentId: harness.agentId,
+    returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+  });
+  return localSessionKey;
+}
+
+beforeEach(async () => {
+  harness = await startOpenTestHarness({ prefix: "turn-tools-filter-" });
+  link = await openTheLink(harness);
+});
+
+afterEach(() => {
+  harness.dispose();
+});
+
+describe("a tools phase that hands over nothing", () => {
+  for (const [road, runner] of ROADS) {
+    it(`gives a visitor's turn on a public link no tool at all: ${road}`, async () => {
+      const visitor = await toolsFor({ sessionKey: await hostedChat(link.grantId), hookRunner: runner() });
+      for (const name of OPEN_TURN_WITHHELD_TOOLS) {
+        expect(visitor, `${name} in a visitor's turn`).not.toContain(name);
+      }
+      expect(visitor).toEqual([]);
+
+      // THE CONTROL: the same agent, the same failure, its own chat. The old
+      // answer stands there, so the floor really was there to be handed out.
+      const ordinary = await toolsFor({ sessionKey: `agent:${harness.agentId}:main`, hookRunner: runner() });
+      expect(ordinary).toEqual(JAIL_FLOOR);
+    });
+  }
+
+  it("gives a connected instance's chat no tool at all, whoever typed the turn", async () => {
+    const grant = await createA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: harness.selfPeerId,
+      publicationId: harness.publicationId,
+      state: "active",
+    });
+    const chat = await hostedChat(grant.grantId);
+    expect(resolveTurnToolsFailClosed({ sessionKey: chat })).toBe("connection_chat");
+    expect(await toolsFor({ sessionKey: chat, hookRunner: runnerWhoseHandlerThrows() })).toEqual([]);
+    // The owner whispering in that chat does not widen it on this path either.
+    expect(await toolsFor({ sessionKey: chat, hookRunner: runnerWhoseHandlerThrows(), senderIsOwner: true })).toEqual(
+      [],
+    );
+  });
+
+  it("gives a remote peer's turn no tool at all wherever it lands, unless the operator's own harness acts for them", async () => {
+    const ordinary = `agent:${harness.agentId}:main`;
+    expect(
+      await toolsFor({ sessionKey: ordinary, hookRunner: runnerThatRejects(), inputProvenanceKind: "remote_peer" }),
+    ).toEqual([]);
+    // A harness the operator connected with the owner switch is the operator.
+    expect(
+      await toolsFor({
+        sessionKey: ordinary,
+        hookRunner: runnerThatRejects(),
+        inputProvenanceKind: "remote_peer",
+        senderIsOwner: true,
+      }),
+    ).toEqual(JAIL_FLOOR);
+  });
+
+  it("narrows, and never widens, a plain filter another plugin returned", () => {
+    const withheld = resolveTurnToolsFilter({
+      toolsPhaseResult: { tools: { allow: ["read", "timer"], deny: ["todo"] } },
+      decidedAllow: undefined,
+      failClosed: "public_link",
+    });
+    expect(applyTurnToolsFilter(BUILT, withheld).tools).toEqual([]);
+    // The tools phase's own failure arm answers a sentinel of its own; the two
+    // together are still nothing.
+    const phaseArm = resolveTurnToolsFilter({
+      toolsPhaseResult: { tools: { allow: [...OPEN_TURN_NOT_SANDBOXED_ALLOW] } },
+      decidedAllow: undefined,
+      failClosed: "public_link",
+    });
+    expect(applyTurnToolsFilter(BUILT, phaseArm).tools).toEqual([]);
+    // The sentinel names no tool, and it is not the empty list that means "no filter".
+    expect(TOOLS_PHASE_FAILED_CLOSED_ALLOW.length).toBe(1);
+    expect(JAIL_FLOOR).not.toContain(TOOLS_PHASE_FAILED_CLOSED_ALLOW[0]);
+  });
+
+  it("leaves the decided path as it was: the decider's list, in its own order, merged with plain filters", () => {
+    const decided = resolveTurnToolsFilter({
+      toolsPhaseResult: { toolVisibilityInputs: {} as never, tools: { deny: ["sandbox_search"] } },
+      decidedAllow: ["sandbox_search", "read", "missing_tool"],
+      failClosed: null,
+    });
+    expect(applyTurnToolsFilter(BUILT, decided)).toEqual({
+      tools: [{ name: "read" }],
+      droppedFromAllow: ["missing_tool"],
+    });
+    // An empty decider output is "no filter from the decider", the old `return {}`.
+    expect(
+      resolveTurnToolsFilter({
+        toolsPhaseResult: { toolVisibilityInputs: {} as never },
+        decidedAllow: [],
+        failClosed: null,
+      }),
+    ).toBeUndefined();
+  });
+});

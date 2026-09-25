@@ -1,0 +1,145 @@
+/**
+ * The per-turn tools filter at the attempt site, and what it answers when the
+ * tools phase handed over nothing.
+ *
+ * The `tools` phase of `before_prompt_build` gathers the visibility inputs and
+ * the runtime decides from them (`tools/policy/turn-allow-list.ts`). When no
+ * inputs arrive the answer used to be "no filter": every tool the attempt
+ * built. Three roads lead there, and none of them passes through a catch that
+ * knows whose turn it is:
+ *
+ *   - a handler that throws is caught by the hook runner itself, which the
+ *     gateway builds with `catchErrors: true`, so the runner resolves without
+ *     that handler's result;
+ *   - a runner that rejects is caught by `resolvePromptBuildHookResult`, which
+ *     answers an object with no inputs in it;
+ *   - a runner with no `before_prompt_build` hook never asks at all.
+ *
+ * For the operator's own chat "no filter" is a degraded turn and stays that
+ * way. For a turn somebody else drives it WIDENED: a visitor on a public link
+ * was handed the whole jail floor, the seven withheld tools included (the
+ * public endpoint review's note N5). The tools phase's own failure arm could
+ * not help, because on the first two roads it never ran or its answer was
+ * dropped on the way.
+ *
+ * So a turn another party drives fails CLOSED here, at the one site every road
+ * reaches: no tool at all, logged by the caller. That is narrower than the
+ * decider would have been, on purpose: with the inputs gone nothing in hand
+ * says which tools this party may have, and the reply still goes out as text.
+ */
+
+import { resolveA2aHostedAdmission } from "../../../a2a/conversation/hosted-turn.js";
+import { mergeBeforePromptBuildToolsFilter } from "../../../plugins/hooks.js";
+import type { PluginHookBeforePromptBuildResult } from "../../../plugins/types.js";
+import type { InputProvenanceKind } from "../../../sessions/input-provenance.js";
+import { senderIsRemotePeer } from "../../session-owner-authority.js";
+
+export type TurnToolsFilter = PluginHookBeforePromptBuildResult["tools"];
+
+/** Whose turn made a missing tools phase fail closed. */
+export type TurnToolsFailClosed = "public_link" | "connection_chat" | "remote_peer";
+
+/**
+ * The allow list of a turn that failed closed: one name that is no tool's.
+ *
+ * NOT AN EMPTY LIST. An empty allow list from the decider means "no filter"
+ * (`resolveTurnAllowList`), the trap `OPEN_TURN_NOT_SANDBOXED_ALLOW` names; a
+ * list naming nothing real filters every tool out. Its own name, so the
+ * attempt's dropped-name line says why.
+ */
+export const TOOLS_PHASE_FAILED_CLOSED_ALLOW: readonly string[] = ["@tools-phase:failed_closed"];
+
+/**
+ * Must this turn fail closed if the tools phase hands over no inputs? Null when
+ * the old "no filter" answer stands, which is the operator's own turn anywhere
+ * but a hosted chat.
+ *
+ * A hosted chat answers by the chat, whoever typed this turn: the same narrow
+ * reading `a2a/open/turn.ts` gives the tool list, and a store that will not
+ * read counts as a public link's. A remote peer answers by the turn, wherever
+ * it lands, unless the operator's own harness is acting for them.
+ *
+ * Asked only when the inputs are missing, so the other turns pay nothing.
+ */
+export function resolveTurnToolsFailClosed(params: {
+  sessionKey?: string;
+  inputProvenanceKind?: InputProvenanceKind;
+  senderIsOwner?: boolean;
+}): TurnToolsFailClosed | null {
+  const admission = resolveA2aHostedAdmission(params.sessionKey);
+  if (admission) {
+    return admission.kind === "connection" ? "connection_chat" : "public_link";
+  }
+  if (senderIsRemotePeer(params.inputProvenanceKind) && params.senderIsOwner !== true) {
+    return "remote_peer";
+  }
+  return null;
+}
+
+/**
+ * The turn's tools filter. The decider's allow list when the tools phase
+ * handed over inputs; otherwise the plain `tools` filters other plugins
+ * returned, narrowed to nothing when `failClosed` names whose turn this is.
+ *
+ * Plain `tools` filters keep their contract throughout: allow intersects and
+ * deny unions, through the same merge the hook runner applies.
+ */
+export function resolveTurnToolsFilter(params: {
+  toolsPhaseResult: Pick<PluginHookBeforePromptBuildResult, "tools" | "toolVisibilityInputs"> | undefined;
+  /** The decider's kernel for this turn; absent when there were no inputs. */
+  decidedAllow: readonly string[] | undefined;
+  failClosed: TurnToolsFailClosed | null;
+}): TurnToolsFilter {
+  const pluginTools = params.toolsPhaseResult?.tools;
+  if (!params.toolsPhaseResult?.toolVisibilityInputs) {
+    return params.failClosed
+      ? mergeBeforePromptBuildToolsFilter({ allow: [...TOOLS_PHASE_FAILED_CLOSED_ALLOW] }, pluginTools)
+      : pluginTools;
+  }
+  // An empty decider output means "no filter from the visibility decider",
+  // exactly the old `return {}`.
+  if (!params.decidedAllow || params.decidedAllow.length === 0) {
+    return pluginTools;
+  }
+  return mergeBeforePromptBuildToolsFilter({ allow: [...params.decidedAllow] }, pluginTools);
+}
+
+/**
+ * Apply the turn's filter to the tools the attempt built.
+ *
+ * With an allow list the tools come out in ALLOW-LIST order, not registry
+ * order: the list starts with the role defaults, so the base prefix stays at
+ * the same positions across every session of the agent and the prompt-prefix
+ * cache stays hot (tiered-tools-visibility). Names in the list with no tool
+ * behind them come back in `droppedFromAllow`, for the caller to report rather
+ * than drop silently.
+ */
+export function applyTurnToolsFilter<T extends { name: string }>(
+  tools: T[],
+  filter: TurnToolsFilter,
+): { tools: T[]; droppedFromAllow: string[] } {
+  if (!filter) {
+    return { tools, droppedFromAllow: [] };
+  }
+  const denySet = new Set(filter.deny ?? []);
+  if (!filter.allow) {
+    return { tools: tools.filter((t) => !denySet.has(t.name)), droppedFromAllow: [] };
+  }
+  const toolByName = new Map(tools.map((t) => [t.name, t]));
+  const seen = new Set<string>();
+  const filtered: T[] = [];
+  const droppedFromAllow: string[] = [];
+  for (const name of filter.allow) {
+    if (seen.has(name) || denySet.has(name)) {
+      continue;
+    }
+    const t = toolByName.get(name);
+    if (t) {
+      filtered.push(t);
+      seen.add(name);
+    } else {
+      droppedFromAllow.push(name);
+    }
+  }
+  return { tools: filtered, droppedFromAllow };
+}
