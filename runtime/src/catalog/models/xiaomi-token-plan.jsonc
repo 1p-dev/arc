@@ -45,7 +45,10 @@
     // bonus or account balance."
     "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service; it never charges your bonus or account balance.",
     "plan": "always",
-    // Xiaomi's Token Plan page: the quota is "only available for use in programming tools" and API use in "obvious non-coding scenarios such as automated scripts and custom application backends" is prohibited ({L9}'s research, 2026-09-24), so no pick by need may send it background work.
+    // Xiaomi's Token Plan subscription page (https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription, read
+    // 2026-09-24): the quota is "only available for use in programming tools" and API use in "obvious non-coding
+    // scenarios such as automated scripts and custom application backends" is prohibited, so no pick by need may send
+    // it background work.
     "unattended": false,
   },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so

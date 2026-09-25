@@ -7,7 +7,7 @@
 //   context caching:   https://api-docs.deepseek.com/guides/kv_cache
 //   weights:           https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash
 // No DeepSeek key is on the dev box, so no live GET /models read yet (it reports context_window, max_output_tokens
-// and the effort levels per model); that probe is an open follow-up in the {L4c} lane record.
+// and the effort levels per model); that probe is an open follow-up.
 //
 // Prices: DeepSeek bills peak and off-peak hours ("Off-peak rates are half of the peak rates"; peak is 01:00-04:00
 // and 06:00-10:00 UTC on weekdays). The flat cost shape cannot express a time-of-day rate, so the row carries the peak
