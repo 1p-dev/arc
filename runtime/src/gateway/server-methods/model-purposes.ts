@@ -42,7 +42,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  * this runtime can do it with, their rows, the model catalogue's default,
  * whether this installation can use each provider for it (and why not), and
  * the model the instance's setting names, as the runtime will resolve it. The
- * admin model pages (Image Models, Agent Models' Web Search, Memory Models,
+ * admin model pages (Image Models, Agent Models' Web Search, Embedding Models,
  * Voice, Decision Models) list from it, so the UI names no model and
  * re-implements no rule: what counts as a row, which row is the default, and
  * what a saved id that the provider has dropped turns into are all answered
@@ -453,7 +453,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       }),
   });
 
-  // Embedding: memory search's remote providers, named as memory names them.
+  // Embedding: the installation's embedding model (Admin > Embedding Models). The setting keeps an older
+  // name, agents.defaults.memorySearch, and its providers are the remote ones that setting names, as it names them.
   const memorySearch = cfg.agents?.defaults?.memorySearch;
   const memoryProvider = memorySearch?.provider;
   const memoryModel = memorySearch?.model?.trim();

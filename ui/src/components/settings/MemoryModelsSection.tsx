@@ -1,19 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { resolveProviderFamily } from "@/components/modelProviders";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { useModelPurposes, type PurposeProvider, type PurposeRow } from "@/gateway/modelPurposesApi";
+import { useModelPurposes, type PurposeAnswer, type PurposeProvider, type PurposeRow } from "@/gateway/modelPurposesApi";
 import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
 import {
   patchConfig,
@@ -26,24 +16,29 @@ import {
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Memory Models: the model memory search embeds your agents' memory with,
+// Embedding Models: this installation's default embedding model, the one that
+// turns text into embeddings so it can be compared by meaning. The code keeps
+// its old name ("memory"), as does the setting it writes,
 // `agents.defaults.memorySearch.{provider, model}`. Its rows, default and saved
-// choice are the runtime's (`models.purposes`, `embedding`). A different model
-// means a different vector space, so every agent's memory index is rebuilt:
-// the page asks first, and says what the rebuild costs. Nothing here changes
-// the setting on its own, so an index is never rebuilt by accident.
+// choice are the runtime's (`models.purposes`, `embedding`).
+//
+// What reads the setting (traced 2026-09-25): only the runtime's built-in
+// index, which nothing in an agent's ordinary work uses. Easy switches the
+// memory_search tools off, and agents search through Fold, which embeds on its
+// own server. So the page claims no search, and a pick saves at once: there is
+// no rebuild to warn about.
+//
+// FOLLOW-UP: the health line makes one paid embed call on every page load
+// (`doctor.memory.status` probes the model with "ping"). A check the operator
+// asks for, or a cached answer, would cost less.
 
-type MemoryIndexStatus = {
-  agentId: string;
-  provider?: string;
+type EmbeddingHealth = {
+  /** The model the runtime embeds with now, as it resolves the setting. */
   model?: string;
-  files?: number;
-  chunks?: number;
-  dims?: number;
   embedding: { ok: boolean; error?: string };
 };
 
-type MemorySearchConfig = {
+type EmbeddingConfig = {
   provider?: string;
   model?: string;
   outputDimensionality?: number;
@@ -52,41 +47,39 @@ type MemorySearchConfig = {
 type ConfigPayload = {
   config?: {
     agents?: {
-      defaults?: { memorySearch?: MemorySearchConfig };
-      list?: Array<{ id?: string; memorySearch?: MemorySearchConfig }>;
+      defaults?: { memorySearch?: EmbeddingConfig };
     };
   };
 };
 
-type Pending = { provider: PurposeProvider; row: PurposeRow } | "automatic";
-
-const MEMORY_MODELS_ASSIST_DEF = defineAssist({
+const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
   id: "settings-memory-models",
-  title: "Memory Models",
+  title: "Embedding Models",
   coverage: {
     level: "partial",
     notes:
-      "The assistant searches memory with its tools; choosing the embedding model is the operator's pick on this " +
-      "page (one config setting), and changing it rebuilds every agent's memory index.",
+      "The assistant can explain embedding models and recommend one; choosing the installation's embedding model " +
+      "is the operator's pick on this page (one config setting).",
   },
   summary:
-    "Admin → Memory Models: pick the model memory search embeds with, from the embedding models of connected " +
-    "providers (plus Automatic). A change asks first, because it rebuilds every agent's memory index: until the " +
-    "rebuild finishes, memory search finds by keywords only.",
-  skills: ["ui-memory-models"],
+    "Admin → Embedding Models: pick this installation's default embedding model, the model that turns text into " +
+    "embeddings (lists of numbers that let text be compared by meaning), from the embedding models of connected " +
+    "providers (plus Automatic). A pick saves at once. Embeddings made with one model can't be compared with " +
+    "another's, so anything already embedded is embedded again after a change.",
+  skills: ["ui-embedding-models"],
   panel: {
     autoOpen: true,
-    title: "Memory Models",
-    placeholder: "Ask about memory models…",
-    greeting: "I can explain which model memory search uses, and what changing it would rebuild.",
+    title: "Embedding Models",
+    placeholder: "Ask about embedding models…",
+    greeting: "I can explain what an embedding model does, and how the ones you can pick here differ.",
   },
   prompts: [
     {
-      id: "explain-memory-model",
-      label: "Should I change my memory model?",
+      id: "explain-embedding-model",
+      label: "Should I change my embedding model?",
       prompt:
-        "Explain the embedding model my memory search uses, what a different one would change, and what a " +
-        "rebuild of the memory index costs me.",
+        "Explain what an embedding model does, how the ones I can pick here differ (cost, languages, what they " +
+        "embed besides text), and what changing mine would mean.",
     },
   ],
 });
@@ -111,19 +104,27 @@ function embeddingFacts(row: PurposeRow): string[] {
   return facts;
 }
 
-function useMemoryState() {
+/** The row a pick or the saved choice names. */
+function rowFor(answer: PurposeAnswer | undefined, choice: { provider: string; id: string } | null) {
+  if (!choice) return undefined;
+  const provider = answer?.providers.find((entry) => entry.provider === choice.provider);
+  const row = provider?.rows.find((entry) => entry.id === choice.id);
+  return provider && row ? { provider, row } : undefined;
+}
+
+function useEmbeddingState() {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const [index, setIndex] = useState<MemoryIndexStatus | null>(null);
+  const [health, setHealth] = useState<EmbeddingHealth | null>(null);
   const [config, setConfig] = useState<ConfigPayload["config"] | null>(null);
 
   const load = useCallback(async () => {
     if (status !== "connected") return;
-    const [indexRes, configRes] = await Promise.all([
+    const [healthRes, configRes] = await Promise.all([
       gw.request("doctor.memory.status", {}),
       gw.request("config.get", {}),
     ]);
-    if (indexRes.ok) setIndex(indexRes.payload as MemoryIndexStatus);
+    if (healthRes.ok) setHealth(healthRes.payload as EmbeddingHealth);
     if (configRes.ok) setConfig((configRes.payload as ConfigPayload).config ?? {});
   }, [gw, status]);
 
@@ -131,15 +132,14 @@ function useMemoryState() {
     void load();
   }, [load]);
 
-  return { index, config, reload: load };
+  return { health, config, reload: load };
 }
 
 export function MemoryModelsSection() {
-  useAssistDefinition(MEMORY_MODELS_ASSIST_DEF, "tab");
+  useAssistDefinition(EMBEDDING_MODELS_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
-  const { index, config, reload } = useMemoryState();
-  const [pending, setPending] = useState<Pending | null>(null);
+  const { health, config, reload } = useEmbeddingState();
   const [saving, setSaving] = useState<string | null>(null);
 
   const answer = purposes?.purposes.embedding;
@@ -149,35 +149,19 @@ export function MemoryModelsSection() {
   }, [answer]);
   const saved = savedProvider(answer);
   const configured = config?.agents?.defaults?.memorySearch;
-  const ownSetting = (config?.agents?.list ?? []).filter(
-    (agent) => agent.memorySearch?.provider !== undefined || agent.memorySearch?.model !== undefined,
-  ).length;
+  const currentName = rowFor(answer, selectedChoice(answer))?.row.name ?? health?.model ?? "The embedding model";
 
   const pick = useCallback(
-    (choice: ModelChoicePick | null) => {
+    async (choice: ModelChoicePick | null) => {
       const current = selectedChoice(answer);
-      const automaticNow = current === null && !answer?.custom;
-      // Picking what is already in use changes nothing, so it asks nothing.
-      if (!choice) {
-        if (!automaticNow) setPending("automatic");
-        return;
-      }
-      if (current?.provider === choice.group.provider && current.id === choice.row.id) return;
-      const provider = answer?.providers.find((entry) => entry.provider === choice.group.provider);
-      const row = provider?.rows.find((entry) => entry.id === choice.row.id);
-      if (provider && row) setPending({ provider, row });
-    },
-    [answer],
-  );
-
-  const confirm = useCallback(async () => {
-    if (!pending) return;
-    const target = pending;
-    setPending(null);
-    setSaving(target === "automatic" ? "automatic" : `${target.provider.provider}/${target.row.id}`);
-    try {
-      const memorySearch =
-        target === "automatic"
+      // Picking what is already in use changes nothing, so it writes nothing.
+      if (!choice && current === null && !answer?.custom) return;
+      if (choice && current?.provider === choice.group.provider && current.id === choice.row.id) return;
+      const target = choice ? rowFor(answer, { provider: choice.group.provider, id: choice.row.id }) : undefined;
+      if (choice && !target) return;
+      setSaving(target ? `${target.provider.provider}/${target.row.id}` : "automatic");
+      try {
+        const memorySearch = !target
           ? { provider: null, model: null, outputDimensionality: null }
           : {
               provider: settingProviderId(target.provider),
@@ -188,51 +172,39 @@ export function MemoryModelsSection() {
                 ? { outputDimensionality: null }
                 : {}),
             };
-      await patchConfig(gw, { agents: { defaults: { memorySearch } } });
-      await Promise.all([refresh(), reload()]);
-      toast.success(
-        target === "automatic"
-          ? "Memory search set to automatic. The memory index is being rebuilt."
-          : `Memory search now embeds with ${target.row.name}. The memory index is being rebuilt.`,
-      );
-    } catch (err) {
-      toast.error(saveErrorText("the memory model", err));
-    } finally {
-      setSaving(null);
-    }
-  }, [configured, gw, pending, refresh, reload]);
-
-  const newDims =
-    pending && pending !== "automatic"
-      ? configured?.outputDimensionality !== undefined &&
-        (pending.row.dimensionOptions ?? []).includes(configured.outputDimensionality)
-        ? configured.outputDimensionality
-        : pending.row.dimensions
-      : undefined;
+        await patchConfig(gw, { agents: { defaults: { memorySearch } } });
+        await Promise.all([refresh(), reload()]);
+        toast.success(target ? `Embedding model set to ${target.row.name}` : "Embedding model set to automatic");
+      } catch (err) {
+        toast.error(saveErrorText("the embedding model", err));
+      } finally {
+        setSaving(null);
+      }
+    },
+    [answer, configured, gw, refresh, reload],
+  );
 
   return (
-    <section className="space-y-4" aria-labelledby="memory-models-heading">
-      <div>
-        <h2 id="memory-models-heading" className="text-lg font-semibold">
-          Memory search
-        </h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          The model memory search embeds your agents' memory notes with (each agent's MEMORY.md and memory files),
-          so they can find them by meaning. Changing it rebuilds every agent's memory index. Agents with their own
-          memory search setting keep theirs.
+    <section className="space-y-4" aria-label="Embedding models">
+      <p className="text-sm text-muted-foreground">
+        Embeddings made with one model can't be compared with another's, so anything already embedded is embedded
+        again after a change. Agents with their own embedding setting keep theirs.
+      </p>
+      {health && !health.embedding.ok ? (
+        <p className="rounded-md border border-destructive/30 p-3 text-xs text-destructive">
+          {currentName} can't embed right now: {health.embedding.error ?? "no embedding provider is available"}.
         </p>
-      </div>
-      {index ? <IndexLine index={index} /> : null}
+      ) : null}
       {answer?.custom ? (
         <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-          Memory search uses a model set by hand in the config ({configured?.provider}
+          The config names a model by hand ({configured?.provider}
           {configured?.model ? `, ${configured.model}` : ""}). Pick a model below to use it instead.
         </p>
       ) : null}
       {saved?.current?.status === "not-offered" ? (
         <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          The saved model {saved.current.saved} is not one the catalogue lists for {providerLabel(saved)}. Memory
-          search sends it as written.
+          The saved model {saved.current.saved} is not one the catalogue lists for {providerLabel(saved)}. It is sent
+          as written.
         </p>
       ) : null}
       {loading && !purposes ? (
@@ -243,7 +215,7 @@ export function MemoryModelsSection() {
         <p className="text-sm text-destructive">{error}</p>
       ) : (
         <ModelChoiceList
-          label="Memory embedding models"
+          label="Embedding models"
           groups={groups}
           selected={selectedChoice(answer)}
           automatic={{
@@ -251,75 +223,11 @@ export function MemoryModelsSection() {
             description: "The first connected provider that embeds, with its default model.",
             selected: selectedChoice(answer) === null && !answer?.custom,
           }}
-          onPick={pick}
+          onPick={(choice) => void pick(choice)}
           saving={saving}
           empty={<>No provider that embeds is connected yet. Connect one under Admin &gt; Providers.</>}
         />
       )}
-      <AlertDialog
-        open={pending !== null}
-        onOpenChange={(open) => {
-          if (!open) setPending(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {pending === "automatic"
-                ? "Let memory search choose its model?"
-                : pending
-                  ? `Embed memory with ${pending.row.name}?`
-                  : ""}
-            </AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-2 text-sm">
-                <p>
-                  Every agent's memory index is rebuilt with the new model.
-                  {index?.chunks !== undefined
-                    ? ` The main agent's memory holds ${index.chunks.toLocaleString("en-GB")} chunks from ${(index.files ?? 0).toLocaleString("en-GB")} files, and each is embedded again. Large memories can take a while.`
-                    : " Large memories can take a while."}
-                </p>
-                <p>Until the rebuild finishes, memory search finds notes by their words only, not their meaning.</p>
-                {newDims !== undefined && index?.dims !== undefined && newDims !== index.dims ? (
-                  <p>
-                    The new model's vectors have {newDims.toLocaleString("en-GB")} dimensions and the current index's
-                    have {index.dims.toLocaleString("en-GB")}, so none of the current vectors can be kept.
-                  </p>
-                ) : null}
-                {ownSetting > 0 ? (
-                  <p>
-                    {ownSetting === 1
-                      ? "One agent has its own memory search setting and is not changed."
-                      : `${ownSetting} agents have their own memory search setting and are not changed.`}
-                  </p>
-                ) : null}
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void confirm()}>Rebuild the index</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </section>
-  );
-}
-
-function IndexLine({ index }: { index: MemoryIndexStatus }) {
-  if (!index.embedding.ok) {
-    return (
-      <p className="rounded-md border border-destructive/30 p-3 text-xs text-destructive">
-        Memory search cannot embed right now: {index.embedding.error ?? "no embedding provider is available"}.
-      </p>
-    );
-  }
-  if (!index.model) return null;
-  return (
-    <p className="text-xs text-muted-foreground">
-      The main agent's memory index is built with {index.model}
-      {index.chunks !== undefined ? `: ${index.chunks.toLocaleString("en-GB")} chunks` : ""}
-      {index.dims !== undefined ? `, ${index.dims.toLocaleString("en-GB")} dimensions` : ""}.
-    </p>
   );
 }

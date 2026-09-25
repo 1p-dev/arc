@@ -1,0 +1,37 @@
+---
+name: ui-embedding-models
+description: "The Admin Embedding Models page (/admin/embedding-models): choose this installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. Load when the operator asks what an embedding model is, which one is set, or wants to change it."
+tags: [embedding, embeddings, embedding-models, vectors, dimensions, default-model, models, per-provider, page]
+parent: ui-admin
+metadata:
+  easy:
+    emoji: "\U0001F522"
+disable-model-invocation: true
+---
+
+# Admin → Embedding Models
+
+The page is **Embedding Models**; its route is `/admin/embedding-models`, and the old `/admin/memory-models` redirects there. The Admin menu lists it under Models. It picks this installation's default **embedding model**: the model that turns text into embeddings, lists of numbers that let text be compared by meaning. Talk to the operator about "the model that turns text into embeddings", not config keys.
+
+It lists the embedding models of the providers that embed, a group per provider, each with its vector length and what it embeds besides text, the catalogue's **Default** marked, and a check on the current choice. A provider the operator has not connected is greyed out with "Not connected" and a link to Providers. **Automatic** takes the first connected provider that embeds, with its default model. When the config names a model by hand (a local model or Ollama), the page says so and shows no card as chosen. When the chosen model cannot embed right now (a bad key, an exhausted quota), the page says so above the list.
+
+A pick saves at once. Embeddings made with one model can't be compared with another's, so anything already embedded is embedded again after a change. Agents with their own embedding setting keep theirs.
+
+This page does not change what agents find when they search: that search embeds with its own models, set elsewhere. Do not suggest changing this model to improve search results.
+
+## Acting on this page
+
+- **Choosing the model** is the operator's pick on this page. The setting is `agents.defaults.memorySearch.provider` and `.model`; the key keeps an older name, and Google is `gemini` there. A vector length set by hand stays when the new model offers it, and goes when it does not. You can explain the trade-off (cost, languages, what it embeds besides text) and change it through config if asked (the `config-safety` skill governs that write), or with the `models` tool (`set`, setting `embedding`), but the page is the simplest path.
+
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Providers](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Connect an embedding provider -- `/admin/providers`
+- Agent Models (chat, jobs, flows) -- `/admin/models`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
+## Coverage
+
+Partial: you can explain embedding models and recommend one; choosing it on this page is the operator's pick (one config setting).

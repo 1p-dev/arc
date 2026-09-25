@@ -132,7 +132,7 @@ describe("models set, as the main agent", () => {
   it("asks before an embedding change, and writes it once confirmed", async () => {
     const first = await run(MAIN, { setting: "embedding", model: "easy-fixture-embed/embed-small" });
     expect(first).toMatchObject({ status: "ok", applied: false, needsConfirm: true });
-    expect(String(first.warning)).toContain("rebuilds the memory index");
+    expect(String(first.warning)).toContain("anything already embedded is embedded again with the new model");
     expect(writes()).toEqual([]);
     const confirmed = await run(MAIN, { setting: "embedding", model: "easy-fixture-embed/embed-small", confirm: true });
     expect(confirmed).toMatchObject({ applied: true });

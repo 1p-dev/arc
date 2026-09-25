@@ -3,7 +3,7 @@
  * chatting, listed exactly as the admin model pages list them.
  *
  * Every purpose but image generation comes from `models.purposes` over the
- * loopback, the same answer the Image Models, Agent Models, Memory Models,
+ * loopback, the same answer the Image Models, Agent Models, Embedding Models,
  * Voice Models and Judgement Models pages read: its rows, the catalogue's
  * default per provider, whether this installation can use each provider (and
  * why not) and the instance's current choice as the runtime will resolve it.

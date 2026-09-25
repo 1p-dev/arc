@@ -1,6 +1,6 @@
 ---
 name: ui-admin
-description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Memory Models, Voice Models, Judgement Models, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Messaging, Phone lines, Webhooks, Agent Sharing, MCP, Alerts or LLM Endpoints."
+description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Messaging, Phone lines, Webhooks, Agent Sharing, MCP, Alerts or LLM Endpoints."
 parent: ui-assistant
 metadata:
   easy:
@@ -30,7 +30,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
 | Agent Models (`/admin/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate, and the web search model |
 | Image Models (`/admin/images`) | the `ui-images` skill | two tabs: **Generation** (the default image-generation model) and **Vision** (`/admin/images/vision`, the model that describes images agents are sent) |
-| Memory Models (`/admin/memory-models`) | the `ui-memory-models` skill | the model memory search embeds agents' memory notes with; a change rebuilds every agent's memory index |
+| Embedding Models (`/admin/embedding-models`) | the `ui-embedding-models` skill | the installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning |
 | Voice Models (`/admin/voice`) | the `ui-voice` skill | the installation's voice models (spoken replies, narration, file and live-call transcription, Fast voice), and on Health and agents (`/admin/voice/health`) the voice checks and each agent's voice; an agent's own voice is set on its page |
 | Judgement Models (`/admin/judgement-models`) | the `ui-judgement-models` skill | the model the judge tool answers typed questions with when a call names none |
 | LLM Endpoints (`/admin/endpoints`) | the `ui-endpoints` skill | the OpenAI- and Anthropic-compatible base URLs for external apps, with quickstarts |

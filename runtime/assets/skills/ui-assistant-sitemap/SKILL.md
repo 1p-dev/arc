@@ -26,7 +26,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin > Providers (`/admin/providers`) | Connected AI services, signed-in accounts, provider order | partial | `ui-providers` |
 | Admin > Agent Models (`/admin/models`) | Model routing: Default, Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`), each its own route | full | `ui-models` |
 | Admin > Image Models (`/admin/images`) | Generation, the image-generation model; Vision (`/admin/images/vision`), the model that describes images agents are sent | partial | `ui-images` |
-| Admin > Memory Models (`/admin/memory-models`) | The model memory search embeds with; a change rebuilds every agent's memory index | partial | `ui-memory-models` |
+| Admin > Embedding Models (`/admin/embedding-models`) | The installation's default embedding model, the model that turns text into embeddings | partial | `ui-embedding-models` |
 | Admin > Voice Models (`/admin/voice`) | The installation's voice models, one pick per voice provider; Health and agents (`/admin/voice/health`) holds the voice checks and each agent's voice, which is set on the agent's page | partial | `ui-voice` |
 | Admin > Judgement Models (`/admin/judgement-models`) | The model the judge tool answers with when a call names none | partial | `ui-judgement-models` |
 | Admin > Phone lines (`/admin/phone-lines`) | The telephone lines agents answer and call from, with the provider URLs, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one; a line is registered by asking the assistant | partial | `ui-phone-lines` |

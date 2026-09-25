@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "@/lib/legacy-routes";
 import { ADMIN_NAV, filterNavTree } from "@/components/nav/nav-tree";
@@ -44,6 +45,17 @@ describe("legacy route redirects", () => {
     expect(adminRouteForLegacyPath(legacy("devices"))).toBe("/admin/devices");
     expect(adminRouteForLegacyPath(legacy("backups"))).toBe("/admin/backups");
     expect(adminRouteForLegacyPath(legacy("debug", "logs"))).toBe("/admin/logs");
+  });
+
+  it("sends the renamed Memory Models page to Embedding Models", () => {
+    // Operator, 2026-09-25: the page is the installation's embedding model, so
+    // its address says so. The old one is in shipped skills and in links agents
+    // have already written, so it redirects rather than 404s.
+    expect(adminRouteForLegacyPath(legacy("admin", "memory-models"))).toBe("/admin/embedding-models");
+    const app = readFileSync("src/App.tsx", "utf8");
+    expect(app).toContain('<Route path="/admin/embedding-models" element={<AdminMemoryModels />} />');
+    // The map registers the old path; a route of its own would shadow the redirect.
+    expect(app).not.toContain(`<Route path="${legacy("admin", "memory-models")}"`);
   });
 
   it("keeps the sub-path, so a deep link lands on its own tab", () => {

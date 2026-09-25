@@ -199,9 +199,11 @@ describe("writing a model default", () => {
     });
   });
 
-  it("warns before an embedding change, as the Memory Models page does", async () => {
+  it("warns before an embedding change that anything already embedded is embedded again", async () => {
     const result = await resolveModelDefault({ setting: "embedding", model: "fixture-memory/embed-small" });
-    expect(result.ok ? result.resolved.warning : "").toContain("rebuilds the memory index");
+    expect(result.ok ? result.resolved.warning : "").toContain(
+      "anything already embedded is embedded again with the new model",
+    );
   });
 
   it("writes through config.get then config.patch with the base hash", async () => {

@@ -34,7 +34,7 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   "image-generation": "Image generation",
   "image-description": "Image understanding",
   "web-search": "Web search",
-  embedding: "Memory search",
+  embedding: "Embeddings",
   speech: "Speech",
   narration: "Narration",
   "realtime-transcription": "Live-call transcription",

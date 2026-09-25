@@ -22,7 +22,7 @@
  * - `sandbox-admin`: whether a sandboxed agent may run the sandbox-agent tool
  *   as root to manage other sandboxes (`sandbox-agent admin enable`).
  * - `model-default`: one of the instance's model defaults, the settings the
- *   admin model pages write (the speech model, the memory search model, the
+ *   admin model pages write (the speech model, the embedding model, the
  *   cheap model for background jobs, and so on). It is about the instance, not
  *   an agent, so it has no target: the asking agent stands in for one. Only
  *   the `models` tool raises it (`models action=set`), after resolving the
@@ -79,7 +79,7 @@ export const MODEL_DEFAULT_SETTING_PHRASES: Readonly<Record<ModelDefaultSetting,
   "image-generation": "the image generation model",
   "image-description": "the model that describes images",
   "web-search": "the web search provider",
-  embedding: "the memory search model",
+  embedding: "the embedding model",
   speech: "the default speech model",
   narration: "the narration model",
   "realtime-transcription": "the live-call transcription model",
@@ -278,9 +278,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     case "sandbox-admin":
       return change.enabled ? "manage other sandboxes as admin" : "stop managing other sandboxes";
     case "model-default":
-      // The memory index is rebuilt for a new embedding model; the operator reads that before approving.
+      // Anything already embedded is embedded again with a new embedding model; the operator reads that before approving.
       return `make ${modelDefaultSubject(change)} ${MODEL_DEFAULT_SETTING_PHRASES[change.setting]}${
-        change.setting === "embedding" ? ", which rebuilds the memory index" : ""
+        change.setting === "embedding" ? ", so anything already embedded is embedded again with the new model" : ""
       }`;
   }
 }

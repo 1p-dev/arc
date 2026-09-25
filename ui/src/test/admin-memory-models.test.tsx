@@ -7,11 +7,12 @@ import type { ModelPurposes } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
 
 /**
- * Admin > Memory Models: the model memory search embeds with, from
- * `models.purposes` (`embedding`; the fixture is the RPC's own answer on the
- * fixture catalogue). A change rebuilds every agent's memory index, so the
- * page asks first, with the index's size from `doctor.memory.status`, and
- * only then writes `agents.defaults.memorySearch`.
+ * Admin > Embedding Models (the file keeps the page's old name): this
+ * installation's default embedding model, from `models.purposes`
+ * (`embedding`; the fixture is the RPC's own answer on the fixture catalogue).
+ * A pick writes `agents.defaults.memorySearch` at once: nothing live rebuilds
+ * when it changes, so there is no dialog. `doctor.memory.status` feeds the one
+ * health line.
  */
 
 const state = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const state = vi.hoisted(() => ({
   },
   purposes: null as unknown,
   config: {} as Record<string, unknown>,
+  health: { ok: true } as { ok: boolean; error?: string },
 }));
 
 vi.mock("@/gateway/store", async () => {
@@ -34,6 +36,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
+import { ADMIN_NAV } from "@/components/nav/nav-tree";
 
 function embedding() {
   return (state.purposes as ModelPurposes).purposes.embedding;
@@ -54,7 +57,7 @@ function patches(): Array<Record<string, unknown>> {
 }
 
 function list() {
-  return screen.getByRole("group", { name: "Memory embedding models" });
+  return screen.getByRole("group", { name: "Embedding models" });
 }
 
 function renderPage() {
@@ -66,6 +69,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  state.health = { ok: true };
   state.purposes = fixtureModelPurposes();
   const { provider, current } = rows();
   state.config = { agents: { defaults: { memorySearch: { provider: provider.settingId ?? provider.provider } } } };
@@ -83,7 +87,7 @@ beforeEach(() => {
             files: 12,
             chunks: 3400,
             dims: current.dimensions,
-            embedding: { ok: true },
+            embedding: state.health,
           },
         };
       case "config.get":
@@ -98,7 +102,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("Memory Models", () => {
+describe("Embedding Models", () => {
   it("lists the embedding rows with their vector lengths, marks the default and the saved choice", async () => {
     const { current, other } = rows();
     renderPage();
@@ -110,32 +114,10 @@ describe("Memory Models", () => {
     expect(within(otherCard).getByText(/^Also /)).toBeTruthy();
   });
 
-  it("asks before a change: the index is rebuilt, its size, keyword-only search meanwhile, and differing dimensions", async () => {
-    const { current, other } = rows();
-    renderPage();
-    fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(other.name) })));
-    const dialog = await waitFor(() => screen.getByRole("alertdialog"));
-    expect(within(dialog).getByText(/memory index is rebuilt/)).toBeTruthy();
-    expect(within(dialog).getByText(/3,400 chunks from 12 files/)).toBeTruthy();
-    expect(within(dialog).getByText(/Large memories can take a while/)).toBeTruthy();
-    expect(within(dialog).getByText(/by their words only/)).toBeTruthy();
-    expect(
-      within(dialog).getByText(
-        new RegExp(
-          `${other.dimensions!.toLocaleString("en-GB")} dimensions and the current index's have ${current.dimensions!.toLocaleString("en-GB")}`,
-        ),
-      ),
-    ).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(patches()).toEqual([]);
-  });
-
-  it("writes agents.defaults.memorySearch only once the rebuild is confirmed", async () => {
+  it("saves a pick at once, with no dialog", async () => {
     const { provider, other } = rows();
     renderPage();
     fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(other.name) })));
-    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Rebuild the index" })));
     await waitFor(() =>
       expect(patches()).toEqual([
         {
@@ -145,14 +127,36 @@ describe("Memory Models", () => {
         },
       ]),
     );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("asks nothing when the pick is the model already in use", async () => {
+  it("clears the setting for Automatic", async () => {
+    const { current } = rows();
+    renderPage();
+    await waitFor(() => within(list()).getByRole("button", { name: new RegExp(current.name) }));
+    fireEvent.click(within(list()).getByRole("button", { name: /^Automatic/ }));
+    await waitFor(() =>
+      expect(patches()).toEqual([
+        { agents: { defaults: { memorySearch: { provider: null, model: null, outputDimensionality: null } } } },
+      ]),
+    );
+  });
+
+  it("writes nothing when the pick is the model already in use", async () => {
     const { current } = rows();
     renderPage();
     fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(current.name) })));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(patches()).toEqual([]);
+  });
+
+  it("says when the chosen model can't embed right now", async () => {
+    const { current } = rows();
+    state.health = { ok: false, error: "the provider's quota is exhausted" };
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText(`${current.name} can't embed right now: the provider's quota is exhausted.`)).toBeTruthy(),
+    );
   });
 
   it("greys out a provider that is not connected, and cannot pick it", async () => {
@@ -167,25 +171,21 @@ describe("Memory Models", () => {
     expect(within(card.closest("section") as HTMLElement).getByText(/Not connected\./)).toBeTruthy();
   });
 
-  it("names agents that keep their own memory search setting", async () => {
-    const { provider, other } = rows();
-    (state.config as { agents: Record<string, unknown> }).agents.list = [
-      { id: "research", memorySearch: { provider: provider.settingId ?? provider.provider, model: other.id } },
-      { id: "main" },
-    ];
-    renderPage();
-    await waitFor(() => expect(state.gateway.request).toHaveBeenCalledWith("config.get", {}));
-    fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(other.name) })));
-    const dialog = await waitFor(() => screen.getByRole("alertdialog"));
-    await waitFor(() => expect(within(dialog).getByText(/One agent has its own memory search setting/)).toBeTruthy());
-  });
-
-  it("says when memory search runs on a model set by hand, and does not call it Automatic", async () => {
+  it("says when the config names a model by hand, and does not call it Automatic", async () => {
     embedding().custom = true;
     for (const entry of embedding().providers) delete entry.current;
     state.config = { agents: { defaults: { memorySearch: { provider: "local" } } } };
     renderPage();
-    await waitFor(() => expect(screen.getByText(/set by hand in the config \(local/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/names a model by hand \(local/)).toBeTruthy());
     expect(within(list()).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("names neither memory nor Fold, on the page or in its menu row", async () => {
+    const { container } = renderPage();
+    await waitFor(() => list());
+    expect(container.textContent ?? "").not.toMatch(/memory|fold/i);
+    const row = ADMIN_NAV.flatMap((node) => node.children ?? []).filter((node) => node.label === "Embedding Models");
+    expect(row.map((node) => node.to)).toEqual(["/admin/embedding-models"]);
+    expect(`${row[0]?.label} ${row[0]?.description}`).not.toMatch(/memory|fold/i);
   });
 });

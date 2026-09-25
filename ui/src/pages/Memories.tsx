@@ -491,12 +491,7 @@ export default function Memories() {
               contract: who reads it, who writes, how content is filed.{" "}
               <span className="text-foreground font-medium">Internal</span> memories stay private to
               your installation; <span className="text-foreground font-medium">public</span> ones are
-              surfaced to bots, customers, and the world. Agents search their own memory notes by meaning with the
-              model chosen on{" "}
-              <Link to="/admin/memory-models" className="underline underline-offset-2 hover:text-foreground">
-                Memory Models
-              </Link>
-              .
+              surfaced to bots, customers, and the world.
             </>
           }
           titleAction={

@@ -95,7 +95,7 @@ memorySearch.multimodal.enabled               -- requires Gemini embedding-2
 memorySearch.multimodal.modalities            -- "image" | "audio" | "all"
 memorySearch.provider                         -- "openai" | "gemini" | "voyage" | "mistral" | "ollama" | "local"
 memorySearch.fallback                         -- same enum + "none"
-memorySearch.model                            -- provider and model are set on Admin > Memory Models; a change rebuilds every agent's index
+memorySearch.model                            -- provider and model are set on Admin > Embedding Models (the installation's embedding model)
 memorySearch.outputDimensionality             -- Gemini embedding-2 only: 768 | 1536 | 3072
 memorySearch.remote.baseUrl / apiKey / headers
 memorySearch.remote.batch.enabled / wait / concurrency / pollIntervalMs / timeoutMinutes

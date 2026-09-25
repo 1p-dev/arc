@@ -6,7 +6,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
-import { Brain, Bug, Globe, Plug, Scale, Wrench } from "lucide-react";
+import { Binary, Bug, Globe, Plug, Scale, Wrench } from "lucide-react";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
 import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
@@ -64,7 +64,7 @@ const SETTINGS_ASSIST = defineAssist({
   },
   summary:
     "Admin: installation configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
-    "Models, Image Models, Memory Models, Voice Models, Judgement Models, Chat Index and Development Testing). The on-screen markers name " +
+    "Models, Image Models, Embedding Models, Voice Models, Judgement Models, Chat Index and Development Testing). The on-screen markers name " +
     "the active page. Most settings map to runtime config or dedicated tools.",
   panel: {
     autoOpen: true,
@@ -172,7 +172,7 @@ const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Runtime: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
-  Memory: "Explain memory models: what the embedding model does for my agents' memory search, what changing it rebuilds, and when I would change it.",
+  Memory: "Explain embedding models: what an embedding model does, how the ones I can pick differ, and when I would change mine.",
   Judgement: "Explain judgement models: what the judge tool asks them, when an agent or a flow would use one instead of reasoning itself, and which one my installation uses.",
   Search: "Explain the chat index: what it makes searchable, and when I would rebuild it.",
 };
@@ -199,9 +199,9 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
     description: "Model routing for agents.",
   },
   Memory: {
-    icon: Brain,
-    title: "Memory Models",
-    description: "The model your agents' memory search embeds with. Changing it rebuilds every agent's memory index.",
+    icon: Binary,
+    title: "Embedding Models",
+    description: "The model that turns text into embeddings, lists of numbers that let text be compared by meaning. This installation's default for anything that embeds.",
   },
   Judgement: {
     icon: Scale,

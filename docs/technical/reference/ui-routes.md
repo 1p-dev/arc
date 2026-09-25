@@ -74,11 +74,11 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
+| `/admin/embedding-models` | Admin > Models > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
 | `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible endpoint external apps call for raw model access. |
 | `/admin/images` | Admin > Models > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
 | `/admin/images/vision` | Admin > Models > Image Models (Vision tab) | none | The model that describes images agents are sent. |
 | `/admin/judgement-models` | Admin > Models > Judgement Models | none | The model the judge tool answers typed questions with when a call names none. |
-| `/admin/memory-models` | Admin > Models > Memory Models (also Admin > Memory) | none | The model memory search embeds agents' memory notes with; a change rebuilds every agent's memory index. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
 | `/admin/voice` | Admin > Models > Voice Models | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Fast voice. |
@@ -182,7 +182,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 A redirect replaces the history entry rather than adding one, so the Back button does not bounce between the old path and the new. Sub-paths are preserved: `/manage/vault/requests` lands on `/admin/vault/requests`, not on the Vault default tab.
 
-### Permanent map (30 paths)
+### Permanent map (31 paths)
 
 Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the path itself and for everything under it. These paths are in shipped skills, in links agents have already written into transcripts, and in bookmarks, so they are kept indefinitely.
 
@@ -190,6 +190,7 @@ Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the pat
 |---|---|
 | `/admin/backups/imports` | `/admin/backups/import` |
 | `/admin/maintenance` | `/admin/gateway` |
+| `/admin/memory-models` | `/admin/embedding-models` |
 | `/admin/site` | `/admin/branding` |
 | `/backups` | `/admin/backups` |
 | `/debug/logs` | `/admin/logs` |

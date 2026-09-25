@@ -83,7 +83,7 @@ const UNUSABLE: Readonly<Record<PurposeUnusableReason, string>> = {
 };
 
 const EMBEDDING_WARNING =
-  "Changing the memory search model rebuilds the memory index, as the Memory Models page warns: memory search is slower and less complete until the rebuild finishes.";
+  "Changing the embedding model means anything already embedded is embedded again with the new model: embeddings made with one model cannot be compared with another's.";
 
 /**
  * The model as the card and the answer name it: the catalogue's name for the

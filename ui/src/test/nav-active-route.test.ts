@@ -22,9 +22,9 @@ describe("active nav route", () => {
     expect(openGroupForPath(ADMIN_NAV, "/admin/models/effort")).toBe("admin-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/vault")).toBe("admin-security");
     expect(openGroupForPath(ADMIN_NAV, "/admin/fold")).toBe("admin-memory");
-    // Listed in both Models and Memory; the Models group, where it belongs, opens.
-    expect(activeNavRoute(ADMIN_NAV, "/admin/memory-models")).toBe("/admin/memory-models");
-    expect(openGroupForPath(ADMIN_NAV, "/admin/memory-models")).toBe("admin-models");
+    // Embedding Models is under Models only: it is not about memory.
+    expect(activeNavRoute(ADMIN_NAV, "/admin/embedding-models")).toBe("/admin/embedding-models");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/embedding-models")).toBe("admin-models");
     // Voice's Health and agents tab is Voice's own route.
     expect(activeNavRoute(ADMIN_NAV, "/admin/voice/health")).toBe("/admin/voice");
     expect(openGroupForPath(ADMIN_NAV, "/admin/voice/health")).toBe("admin-models");

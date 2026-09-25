@@ -14,6 +14,9 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // what they hold: Maintenance became Runtime, Site became Branding.
   ["/admin/maintenance", "/admin/gateway"],
   ["/admin/site", "/admin/branding"],
+  // Memory Models became Embedding Models (operator, 2026-09-25): the setting
+  // is the installation's embedding model, and drives no memory search.
+  ["/admin/memory-models", "/admin/embedding-models"],
   // The Backups Import tab is one tab, so its slug went singular. The plural
   // is in shipped skills and in links agents have already written.
   ["/admin/backups/imports", "/admin/backups/import"],

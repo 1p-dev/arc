@@ -109,7 +109,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/models/web-search": { title: "Agent Models", subtitle: "The model agents search the web with" },
   "/admin/images": { title: "Image Models", subtitle: "The model that creates new images" },
   "/admin/images/vision": { title: "Image Models", subtitle: "The model that describes images agents are sent" },
-  "/admin/memory-models": { title: "Memory Models", subtitle: "The model memory search embeds with" },
+  "/admin/embedding-models": { title: "Embedding Models", subtitle: "The default model for anything that embeds text" },
   "/admin/voice": { title: "Voice Models", subtitle: "The models agents speak, listen and hold calls with" },
   "/admin/voice/health": { title: "Voice Models", subtitle: "Voice health and each agent's voice" },
   "/admin/judgement-models": { title: "Judgement Models", subtitle: "The model the judge tool answers with" },
