@@ -433,7 +433,7 @@ describe("context_search project source policy", () => {
     expect(result.hits).toHaveLength(5);
   });
 
-  it("rejects a wrong-project explicit source before any provider request", async () => {
+  it("ignores a wrong-project explicit source, saying why, and never asks its Fold project", async () => {
     const { projectA } = seedMemorySource();
     const preparedSql = observePreparedSql();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -445,18 +445,21 @@ describe("context_search project source policy", () => {
       projectA,
     );
 
-    // Regression guard for the 2026-08-16 shakedown finding: the refusal must
+    // Regression guard for the 2026-08-16 shakedown finding: the note must
     // name both Projects and a route, not the flat "outside the current
     // project" that sent an investigation chasing a broken recall path.
-    expect(output).toContain("explicit sources are unavailable");
+    // Operator ruling (#868 batch): the source is ignored, not fatal, and the
+    // search runs on the chat's own sources; access is never widened.
+    expect(output.split("\n")[0]).toMatch(/^Not searchable from this chat: fold:private-b \(/);
     expect(output).toContain("backing Memory Space 'private-b' belongs to project \"Project B\"");
     expect(output).toContain("this chat is in project \"Project A\"");
     expect(output).toContain("project_current");
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(output).not.toContain("explicit sources are unavailable");
+    expect(JSON.stringify(fetchSpy.mock.calls)).not.toContain("fold-private-b");
     expectOneResourceSnapshot(preparedSql);
   });
 
-  it("names the connected Projects when an ordinary source is selected from another project", async () => {
+  it("names the connected Projects when an ordinary source from another project is pinned, and ignores it", async () => {
     // Regression guard for the 2026-08-23 mai finding: the operator selected
     // manual-fold source "Easy (G1 code)", which IS connected -- to three
     // Projects the agent belongs to (Home, Easy, Mai development testing) --
@@ -481,13 +484,14 @@ describe("context_search project source policy", () => {
       projectA,
     );
 
-    expect(output).toContain("explicit sources are unavailable");
+    expect(output.split("\n")[0]).toMatch(/^Not searchable from this chat: fold:ordinary \(/);
     expect(output).toContain('source "Ordinary marker" is connected to project "Project B"');
     expect(output).toContain('this chat is in project "Project A"');
     expect(output).toContain("project_current");
     // The flat text is what left the agent guessing; it must be gone.
     expect(output).not.toContain("ordinary source is not connected to the current project");
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(JSON.stringify(fetchSpy.mock.calls)).not.toContain("11111111-1111-4111-8111-111111111111");
+    expect(JSON.stringify(fetchSpy.mock.calls)).not.toContain("fold-custom.invalid");
   });
 
   it("accepts an explicit Memory Space source from inside its own project", async () => {
@@ -643,7 +647,9 @@ describe("context_search project source policy", () => {
 
     expect(output).toContain("1 visible");
     expect(output).toContain("0/8 connected");
-    expect(output).toContain("  fold:test-p-map  | test-p-map index  (on this instance)");
+    // Not connected, so this chat cannot search it yet: the row says so
+    // rather than read as usable (operator ruling, #868 batch).
+    expect(output).toContain("  fold:test-p-map  | test-p-map index  (on this instance) (not searched from this chat)");
     expect(output).not.toContain("* fold:test-p-map");
   });
 

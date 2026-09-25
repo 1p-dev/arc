@@ -285,6 +285,7 @@ export function createContextSearchTool(
               p,
               call.brief,
               createRankedSearchDeps({ agentId, workspaceDir, sessionKey, ...options }),
+              call.ignoredNote,
             );
           }
         }
@@ -480,7 +481,7 @@ export async function handleSearchWithHits(
   // one source the call actually named fell outside the cap -- the measured
   // cause of #676 on the tenant. Only the explicit form gets this: an
   // automatic project fan-out has asked for nothing in particular.
-  const pinnedProviderBases = params.sources && params.sources.length > 0 ? new Set(["fold"]) : undefined;
+  const pinnedProviderBases = fan.pinned ? new Set(["fold"]) : undefined;
   for (const b of buckets) {
     const deduped = deduplicateResults(b.results);
     b.results = allocateGroupedSessionResults(interleaveResults(deduped, pinnedProviderBases), perBucketLimit);
@@ -528,7 +529,7 @@ export async function handleSearchWithHits(
   // indexer's header block, whose workspace lines come from here (#827).
   const workspaceHeaders = await fullTextWorkspaceHeaders(results);
 
-  const text = formatResults({
+  const resultsText = formatResults({
     buckets,
     results,
     skipped,
@@ -544,12 +545,14 @@ export async function handleSearchWithHits(
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
     detail: params.detail === true,
   });
+  // A pinned source this chat cannot search was ignored: one line says so.
+  const text = fan.sourceNote ? `${fan.sourceNote}\n${resultsText}` : resultsText;
   const foldSourceIds = new Set(foldSources.map((source) => source.id));
   const failedFoldSourceIds = fan.rejectedLabels.filter((label) => foldSourceIds.has(label) && !strandRan.has(label));
   // Keywords-only: the Fold strands were skipped above for want of a query.
   const unasked = !params.query && limits.fold > 0 ? [...foldSourceIds] : [];
   const unsearchedSourceIds = [
-    ...new Set([...unusableSourceIds, ...trimmedSources, ...unasked, ...failedFoldSourceIds]),
+    ...new Set([...fan.ignoredSourceIds, ...unusableSourceIds, ...trimmedSources, ...unasked, ...failedFoldSourceIds]),
   ];
   return { text, hits: collectHits(results, hasQuery2), unsearchedSourceIds };
 }

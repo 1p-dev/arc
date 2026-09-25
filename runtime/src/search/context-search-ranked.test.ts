@@ -102,10 +102,24 @@ vi.mock("../context-sources/service.js", async (importOriginal) => ({
 vi.mock("./context-search-scope.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-scope.js")>()),
   buildContextSearchResourceScope: () => ({}),
-  resolveContextSearchSources: (_agentId: string, sources: ReadonlyArray<{ id: string }>) => ({
-    allowedSourceIds: sources.map((source) => source.id),
-    rejected: [],
-  }),
+  // fold:engram is registered but this chat cannot reach it: the engram
+  // agent's own Workspace, linked to no project.
+  resolveContextSearchSources: (
+    _agentId: string,
+    sources: ReadonlyArray<{ id: string }>,
+    _projectScope: unknown,
+    selection: { kind: string; sourceIds?: string[] },
+  ) =>
+    selection.kind === "explicit"
+      ? {
+          allowedSourceIds: (selection.sourceIds ?? []).filter(
+            (id) => id !== "fold:engram" && sources.some((source) => source.id === id),
+          ),
+          rejected: (selection.sourceIds ?? [])
+            .filter((id) => id === "fold:engram")
+            .map((sourceId) => ({ sourceId, reason: "workspace_not_in_project", projectRelations: [] })),
+        }
+      : { allowedSourceIds: sources.map((source) => source.id).filter((id) => id !== "fold:engram"), rejected: [] },
 }));
 vi.mock("./context-search-sources.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-sources.js")>()),
@@ -158,6 +172,7 @@ const SOURCES = [
   }),
   foldSource("fold:team-notes", "team-notes"),
   foldSource("fold:broken", "broken"),
+  foldSource("fold:engram", "engram"),
 ];
 
 const CHAT = "agent:main:aa:6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10";
@@ -179,6 +194,9 @@ function foldHit(overrides: Record<string, unknown>) {
 }
 
 function foldAnswer(project: string) {
+  if (project === "project-engram") {
+    return [foldHit({ id: "e-1", title: "Engram secret", content: "engram secret", combined_score: 0.9 })];
+  }
   if (project === "project-broken") {
     throw new Error("Fold API POST /projects/project-broken/search failed (500)");
   }
@@ -505,20 +523,31 @@ describe("which kind of call it is", () => {
     expect(RAW_CALL_SHAPE).toContain("raw: true })");
   });
 
-  it("a ranked call with any other parameter names it", () => {
+  it("a ranked call ignores any other parameter and says so, rather than failing (operator ruling)", () => {
     expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 5 })).toEqual({
-      mode: "error",
-      message: [
-        "context_search: error | `limit` is not a ranked-search parameter. A ranked search takes `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`. Everything else needs raw: true.",
-        RANKED_CALL_SHAPE,
-        RAW_CALL_SHAPE,
-      ].join("\n"),
+      mode: "ranked",
+      brief: "b",
+      ignoredNote: "Ignored in ranked mode: `limit`. Use raw: true for it.",
     });
-    const two = classifyContextSearchCall({ brief: "b", query: "q", verbose: false, relaxed: true, bogus: 1 });
-    expect(two.mode).toBe("error");
-    expect((two as { message: string }).message).toContain(
-      "`verbose`, `relaxed` and `bogus` are not ranked-search parameters.",
-    );
+    expect(classifyContextSearchCall({ brief: "b", query: "q", verbose: false, types: ["job"] })).toMatchObject({
+      ignoredNote: "Ignored in ranked mode: `verbose` and `types`. Use raw: true for them.",
+    });
+    // A name raw mode does not take either is ignored without the advice.
+    expect(classifyContextSearchCall({ brief: "b", query: "q", limit: 2, bogus: 1 })).toMatchObject({
+      ignoredNote: "Ignored in ranked mode: `limit` and `bogus`. Use raw: true for `limit`.",
+    });
+  });
+
+  it("runs the ranked search without an ignored parameter, the note first", async () => {
+    fakeDeps();
+    const out = await search({
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      keywords: "telegram voice",
+      limit: 3,
+    });
+    expect(out.split("\n")[0]).toBe("Ignored in ranked mode: `limit`. Use raw: true for it.");
+    expect(out.split("\n")[1]).toMatch(/^context_search: 14 candidates ranked by jev-1\.13\.0/);
   });
 
   it("a brief alone has nothing to search with", () => {
@@ -551,12 +580,15 @@ describe("the tool definition", () => {
     expect(brief).toContain("No contact details");
   });
 
-  it("offers the read action with its three parameters, and a ranked search refuses them", () => {
+  it("offers the read action with its three parameters, and a ranked search ignores them", () => {
     expect(properties.action.enum).toContain("read");
     for (const name of ["source", "path", "lines"]) {
       expect(properties[name]?.description, name).toMatch(/^read: /);
     }
-    expect(classifyContextSearchCall({ brief: "b", query: "q", path: "a.md" }).mode).toBe("error");
+    expect(classifyContextSearchCall({ brief: "b", query: "q", path: "a.md" })).toMatchObject({
+      mode: "ranked",
+      ignoredNote: "Ignored in ranked mode: `path`.",
+    });
   });
 });
 
@@ -1279,6 +1311,52 @@ describe("a ranked search", () => {
     );
     expect(recorded.keyed).toBeUndefined();
     expect(recorded.logs).toEqual([{ outcome: "empty", candidates: [] }]);
+  });
+
+  describe("a pinned source this chat cannot search (operator ruling)", () => {
+    const NOTE =
+      "Not searchable from this chat: fold:engram (backing Workspace is outside the current project). Searchable here: fold:easy-docs, fold:agency-agent, fold:team-notes, fold:broken.";
+    const foldProjectsAsked = () =>
+      stubs.getClientForSource.mock.calls.map(
+        ([source]: [{ config: { projectId: string } }]) => source.config.projectId,
+      );
+
+    it("is ignored with a note, and the search runs on the chat's own sources", async () => {
+      const { recorded } = fakeDeps();
+      const out = await search({ brief: BRIEF, query: "set up telegram voice notes", sources: ["fold:engram"] });
+      expect(out.split("\n")[0]).toBe(NOTE);
+      expect(out.split("\n")[1]).toMatch(/^context_search: \d+ candidates ranked/);
+      expect(recorded.keyed!.map(({ candidate }) => candidate.source)).toContain("fold:team-notes");
+      // Never widened: the unreachable source is never asked, and nothing of it shows.
+      expect(foldProjectsAsked()).not.toContain("project-engram");
+      expect(out).not.toContain("ngram secret");
+    });
+
+    it("leaves the reachable ones of a mixed list to be searched", async () => {
+      const { recorded } = fakeDeps();
+      const out = await search({
+        brief: BRIEF,
+        query: "set up telegram voice notes",
+        sources: ["fold:engram", "fold:team-notes"],
+      });
+      expect(out.split("\n")[0]).toBe(NOTE);
+      expect(foldProjectsAsked()).toEqual(["project-team-notes"]);
+      const foldSources = new Set(
+        recorded.keyed!.map(({ candidate }) => candidate.source).filter((source) => source.startsWith("fold:")),
+      );
+      expect([...foldSources]).toEqual(["fold:team-notes"]);
+    });
+
+    it("shares one line with the ignored-parameter note", async () => {
+      fakeDeps();
+      const out = await search({
+        brief: BRIEF,
+        query: "set up telegram voice notes",
+        sources: ["fold:engram"],
+        limit: 3,
+      });
+      expect(out.split("\n")[0]).toBe(`Ignored in ranked mode: \`limit\`. Use raw: true for it. ${NOTE}`);
+    });
   });
 
   it("refuses a pinned source list over the limit as raw mode does", async () => {

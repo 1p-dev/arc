@@ -76,10 +76,18 @@ export async function handleSources(agentId: string, projectId?: string): Promis
     return formatError("current project is required for source management");
   }
   await ensureSourcesSynced();
-  const { sources, visible, visibleIds, selectedSourceIds } = buildProjectSourceManagementSnapshot(agentId, projectId);
+  const { sources, visible, visibleIds, selectedSourceIds, projectScope } = buildProjectSourceManagementSnapshot(
+    agentId,
+    projectId,
+  );
   const selected = new Set(selectedSourceIds);
   const ownership = buildSourceAgentIndex();
   const ownSourceId = getAgentOwnFoldSourceId(agentId);
+  // What a search from this chat reaches, by the search's own resolution: a
+  // listed source outside it says so rather than read as usable.
+  const searchable = new Set(
+    resolveContextSearchSources(agentId, sources, projectScope, { kind: "automatic" }).allowedSourceIds,
+  );
   const onThisInstance = (sourceId: string) => visible.provenance[sourceId]?.via === "instance_catalogue";
 
   const lines: string[] = [];
@@ -110,12 +118,14 @@ export async function handleSources(agentId: string, projectId?: string): Promis
       const marker = selected.has(s.id) ? "* " : "  ";
       const desc = s.description ? ` -- ${s.description}` : "";
       const tags = describeSourceTags(s.id, ownSourceId, ownership, onThisInstance(s.id));
-      lines.push(`  ${marker}${s.id}  | ${s.name}${desc}${tags}`);
+      const reach = searchable.has(s.id) || s.id === ownSourceId ? "" : " (not searched from this chat)";
+      lines.push(`  ${marker}${s.id}  | ${s.name}${desc}${tags}${reach}`);
     }
     lines.push("");
     lines.push(
       "Markers: * = connected to this project, (yours) = your agent-workspace's Fold project, " +
-        "(on this instance) = a project on this instance's own Fold, connectable with no API key",
+        "(on this instance) = a project on this instance's own Fold, connectable with no API key, " +
+        "(not searched from this chat) = connect it to this project to search it",
     );
   }
 
@@ -387,8 +397,38 @@ export function describeUnconnectedSourceRejection(
   }
 }
 
+/** How many searchable sources the unreachable-sources note names. */
+const SEARCHABLE_LISTED = 8;
+
+/**
+ * The one line a search with unreachable pinned sources starts with (operator
+ * ruling): which were ignored and why, in the refusal's own words, and what
+ * this chat can search, the first eight and a count of the rest.
+ */
+export function unreachableSourcesNote(
+  resolution: Pick<EffectiveContextSources, "rejected">,
+  searchable: readonly string[],
+  context?: { projectId?: string; snapshot?: ContextSourceResourceSnapshot },
+): string {
+  const listed = searchable.slice(0, SEARCHABLE_LISTED);
+  const more = searchable.length - listed.length;
+  const here =
+    listed.length === 0
+      ? "Nothing else is searchable here."
+      : `Searchable here: ${listed.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+  return `Not searchable from this chat: ${describeSourceRejections(resolution, context)}. ${here}`;
+}
+
 export function formatSourceRejections(
   heading: string,
+  resolution: Pick<EffectiveContextSources, "rejected">,
+  context?: { projectId?: string; snapshot?: ContextSourceResourceSnapshot },
+): string {
+  return formatError(`${heading}: ${describeSourceRejections(resolution, context)}`);
+}
+
+/** Each rejected source with its reason: `fold:x (reason), fold:y (reason)`. */
+function describeSourceRejections(
   resolution: Pick<EffectiveContextSources, "rejected">,
   context?: { projectId?: string; snapshot?: ContextSourceResourceSnapshot },
 ): string {
@@ -422,7 +462,7 @@ export function formatSourceRejections(
       return `${entry.sourceId} (${text})`;
     })
     .join(", ");
-  return formatError(`${heading}: ${details}`);
+  return details;
 }
 
 export function formatProjectSourcesSummary(
