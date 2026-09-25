@@ -17,9 +17,22 @@ import * as crypto from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { isPathInside } from "../../infra/path-guards.js";
 import { dispatchInstanceTransfer } from "../../instance-transfer/index.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { requireWorkspacePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
+
+const log = createSubsystemLogger("serve-file");
+
+/**
+ * The longest any serve URL lives unless a runtime caller raises it for a file
+ * it created (a backup export). The URL is unauthenticated: the token is the
+ * whole of its protection.
+ */
+const MAX_SERVE_TTL_MINUTES = 60;
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -30,6 +43,13 @@ interface ServedFile {
   filename: string;
   createdAt: number;
   expiresAt: number;
+  /**
+   * The file was created for this serve (write_and_serve's copy, a QR image,
+   * a backup part) and goes when the serve ends. A file served where it
+   * already was is never deleted: `serve` points at the caller's own path,
+   * usually a workspace file (#856).
+   */
+  ownsFile: boolean;
 }
 
 // ── In-memory store (singleton via globalThis) ───────────────────────────
@@ -59,15 +79,28 @@ function ensureCleanupTimer() {
     for (const [token, entry] of store) {
       if (entry.expiresAt < now) {
         store.delete(token);
-        fs.unlink(entry.filePath).catch(() => {});
+        releaseServedFile(entry);
       }
     }
   }, 60_000);
   timer.unref();
 }
 
+/** End a serve: delete the file only when the serve created it (#856). */
+function releaseServedFile(entry: ServedFile): void {
+  if (entry.ownsFile) {
+    fs.unlink(entry.filePath).catch(() => {});
+  }
+}
+
 // ── Core functions (shared between tool and HTTP handler) ────────────────
 
+/**
+ * Serve a file the RUNTIME created (write_and_serve's copy, the WhatsApp QR
+ * image, a backup export part), with no agent check. Never hand it a path an
+ * agent supplied: an agent's path goes through `serveAgentFile`, which the
+ * tool's `serve` action is the only caller of (#864).
+ */
 export function serveFilePath(
   filePath: string,
   opts?: {
@@ -76,6 +109,14 @@ export function serveFilePath(
     ttlMinutes?: number;
     /** Override the default 60-minute cap (e.g. backup exports want 24h). */
     maxTtlMinutes?: number;
+    /**
+     * The caller created this file for the serve and hands it over: it is
+     * deleted when the serve ends. Omit it for a file that exists in its own
+     * right, which the serve must never touch (#856).
+     */
+    ownsFile?: boolean;
+    /** Who asked, for the serve log line: an agent id, or the runtime caller. */
+    servedFor?: string;
   },
 ): ServedFile {
   ensureCleanupTimer();
@@ -83,7 +124,7 @@ export function serveFilePath(
   const token = crypto.randomBytes(16).toString("hex");
   const filename = opts?.filename || path.basename(filePath);
   const contentType = opts?.contentType || guessMime(filename);
-  const maxMs = (opts?.maxTtlMinutes ?? 60) * 60_000;
+  const maxMs = (opts?.maxTtlMinutes ?? MAX_SERVE_TTL_MINUTES) * 60_000;
   const ttl = Math.min(Math.max((opts?.ttlMinutes ?? 10) * 60_000, 60_000), maxMs);
 
   const entry: ServedFile = {
@@ -93,14 +134,94 @@ export function serveFilePath(
     filename,
     createdAt: Date.now(),
     expiresAt: Date.now() + ttl,
+    ownsFile: opts?.ownsFile === true,
   };
   store.set(token, entry);
+  log.info(
+    `serve_file: ${opts?.servedFor ?? "runtime"} served ${filePath} as ${filename} until ` +
+      `${new Date(entry.expiresAt).toISOString()} (token ${token.slice(0, 8)}...)`,
+  );
   return entry;
+}
+
+/** Why an agent's serve was refused: a code the tool returns and a sentence for the agent. */
+export class ServeFileRefusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ServeFileRefusal";
+  }
+}
+
+/**
+ * Serve a file an AGENT named, only when the agent could read it through its
+ * own workspace tools (#864). The path must be absolute; its real location
+ * (symlinks followed, `..` resolved) must be a regular file inside a
+ * workspace the caller may use, inside that workspace's own real root, and
+ * not one of the gateway's protected stores (config, credentials, sessions,
+ * vault) even when a workspace contains it. The serve never owns the file.
+ */
+export async function serveAgentFile(
+  requestedPath: string,
+  context: WorkspaceCallerContext,
+  opts?: { contentType?: string; filename?: string; ttlMinutes?: number },
+): Promise<ServedFile> {
+  if (!path.isAbsolute(requestedPath)) {
+    throw new ServeFileRefusal(
+      "path_not_absolute",
+      `serve needs an absolute path to a workspace file, not '${requestedPath}'`,
+    );
+  }
+  const lexical = path.resolve(requestedPath);
+  let realPath: string;
+  try {
+    realPath = await fs.realpath(lexical);
+  } catch {
+    throw new ServeFileRefusal("file_not_found", `File not found: ${requestedPath}`);
+  }
+  if (!(await fs.stat(realPath)).isFile()) {
+    throw new ServeFileRefusal("not_a_file", `Not a file: ${requestedPath}`);
+  }
+  try {
+    await createAgentProtectedPathPolicy().assertPath({ path: realPath, operation: "serve" });
+  } catch (error) {
+    if (error instanceof AgentProtectedPathError) {
+      throw new ServeFileRefusal("protected_path", error.message);
+    }
+    throw error;
+  }
+  let workspaceRoot: string;
+  try {
+    const access = await requireWorkspacePathAccess(lexical, context, "use");
+    workspaceRoot = path.resolve(access.workspace.localPath, access.basePath ?? "");
+  } catch {
+    throw new ServeFileRefusal(
+      "outside_workspace",
+      `'${requestedPath}' is not in a workspace this agent can read. serve publishes workspace files only.`,
+    );
+  }
+  // The access check reads the path as written; the file served is the real
+  // one. A symlink inside the workspace that leads out of it stops here.
+  const realRoot = await fs.realpath(workspaceRoot).catch(() => workspaceRoot);
+  if (!isPathInside(realRoot, realPath)) {
+    throw new ServeFileRefusal(
+      "outside_workspace",
+      `'${requestedPath}' leads outside its workspace. serve publishes workspace files only.`,
+    );
+  }
+  return serveFilePath(realPath, {
+    ...opts,
+    maxTtlMinutes: MAX_SERVE_TTL_MINUTES,
+    ownsFile: false,
+    servedFor: `agent ${context.agentId ?? "unknown"}`,
+  });
 }
 
 export function serveBase64(
   base64: string,
-  opts: { contentType: string; filename: string; ttlMinutes?: number },
+  opts: { contentType: string; filename: string; ttlMinutes?: number; servedFor?: string },
 ): ServedFile {
   const dir = getServeDir();
   const ext = opts.filename.includes(".") ? "" : mimeToExt(opts.contentType);
@@ -108,7 +229,7 @@ export function serveBase64(
   const outPath = path.join(dir, outName);
   const buf = Buffer.from(base64, "base64");
   fsSync.writeFileSync(outPath, buf);
-  return serveFilePath(outPath, opts);
+  return serveFilePath(outPath, { ...opts, maxTtlMinutes: MAX_SERVE_TTL_MINUTES, ownsFile: true });
 }
 
 export function getServedFile(token: string): ServedFile | undefined {
@@ -119,7 +240,7 @@ export function getServedFile(token: string): ServedFile | undefined {
   }
   if (entry.expiresAt < Date.now()) {
     store.delete(token);
-    fs.unlink(entry.filePath).catch(() => {});
+    releaseServedFile(entry);
     return undefined;
   }
   return entry;
@@ -132,7 +253,7 @@ export function listServedFiles(): ServedFile[] {
   for (const [token, entry] of store) {
     if (entry.expiresAt < now) {
       store.delete(token);
-      fs.unlink(entry.filePath).catch(() => {});
+      releaseServedFile(entry);
     } else {
       result.push(entry);
     }
@@ -147,7 +268,7 @@ export function removeServedFile(token: string): boolean {
     return false;
   }
   store.delete(token);
-  fs.unlink(entry.filePath).catch(() => {});
+  releaseServedFile(entry);
   return true;
 }
 
@@ -237,7 +358,8 @@ const ServeFileInput = {
     },
     path: {
       type: "string",
-      description: "Absolute path to file on disk (for 'serve' action).",
+      description:
+        "Absolute path to a file in a workspace you can read (for 'serve' action). Files outside your workspaces, and the gateway's own config and credential stores, are refused.",
     },
     base64: {
       type: "string",
@@ -271,7 +393,7 @@ function fail(code: string, message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
 }
 
-export function createServeFileTool() {
+export function createServeFileTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "serve_file",
     label: "Serve File",
@@ -287,16 +409,19 @@ export function createServeFileTool() {
             if (!filePath) {
               return fail("missing_params", "path is required for serve action");
             }
+            let entry: ServedFile;
             try {
-              await fs.access(filePath);
-            } catch {
-              return fail("file_not_found", `File not found: ${filePath}`);
+              entry = await serveAgentFile(filePath, context, {
+                contentType: params.contentType as string | undefined,
+                filename: params.filename as string | undefined,
+                ttlMinutes: params.ttlMinutes as number | undefined,
+              });
+            } catch (error) {
+              if (error instanceof ServeFileRefusal) {
+                return fail(error.code, error.message);
+              }
+              throw error;
             }
-            const entry = serveFilePath(filePath, {
-              contentType: params.contentType as string | undefined,
-              filename: params.filename as string | undefined,
-              ttlMinutes: params.ttlMinutes as number | undefined,
-            });
             return ok({
               url: `/__files__/${entry.token}/${encodeURIComponent(entry.filename)}`,
               token: entry.token,
@@ -318,6 +443,7 @@ export function createServeFileTool() {
               contentType: contentType || guessMime(filename),
               filename,
               ttlMinutes: params.ttlMinutes as number | undefined,
+              servedFor: `agent ${context.agentId ?? "unknown"}`,
             });
             return ok({
               url: `/__files__/${entry.token}/${encodeURIComponent(entry.filename)}`,
