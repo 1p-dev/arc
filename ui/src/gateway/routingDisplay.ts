@@ -33,6 +33,19 @@ export function listRefModels(
 }
 
 /**
+ * How to name a route that names no model: a pick by need ("Cheap pick") or a
+ * capability role ("Role: coding"). The runtime answers both from the catalogue
+ * and the connected providers, so they list no models here, yet they route:
+ * undefined for a route of models or a named list.
+ */
+export function catalogueRouteLabel(use: RoutingListRef | undefined): string | undefined {
+  if (!use) return undefined;
+  if ("need" in use) return use.need === "fast" ? "Fast pick" : "Cheap pick";
+  if ("role" in use) return `Role: ${use.role}${use.provider ? ` on ${use.provider}` : ""}`;
+  return undefined;
+}
+
+/**
  * Spell a routing-list entry for display.
  *
  * A qualified entry (`provider/model`) is shown as written. So is a bare one

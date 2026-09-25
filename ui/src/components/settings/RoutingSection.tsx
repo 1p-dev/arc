@@ -36,6 +36,7 @@ import { defineAssist } from "@/site-assist/schema";
 import { resolveChainEntryState } from "@/lib/modelAvailability";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
+  catalogueRouteLabel,
   listRefModels,
   RoutingSetError,
   useRoutingApi,
@@ -422,7 +423,29 @@ function RuleEditModal(props: {
             </select>
           </div>
 
-          {usesNamedList && "list" in draft.use ? (
+          {"need" in draft.use || "role" in draft.use ? (
+            <p className="text-sm text-muted-foreground" data-routing-catalogue-route>
+              {"need" in draft.use ? (
+                <>
+                  This rule picks the <span className="font-medium text-foreground">{draft.use.need}</span> model for
+                  background jobs: the best graded model among your connected providers, chosen on every call, so it
+                  names no model.{" "}
+                </>
+              ) : (
+                <>
+                  This rule routes by the <span className="font-mono">{draft.use.role}</span> role: the catalogue's
+                  models graded for it.{" "}
+                </>
+              )}
+              <button
+                className="text-primary hover:underline"
+                onClick={() => setDraft({ ...draft, use: { models: [] } })}
+              >
+                Choose models instead
+              </button>
+              .
+            </p>
+          ) : usesNamedList && "list" in draft.use ? (
             <p className="text-sm text-muted-foreground">
               This rule uses the named list <span className="font-mono">{draft.use.list}</span> —{" "}
               <button
@@ -680,6 +703,8 @@ function SimulateBox(props: { agents: { id: string }[] }) {
                 "the default chain"
               ) : result.source === "platform" ? (
                 "the built-in default: first provider, first model"
+              ) : result.source === "need" ? (
+                "a pick by need for background jobs: the best graded models among your connected providers"
               ) : (
                 result.source
               )}
@@ -1030,7 +1055,9 @@ export function RoutingSection() {
   // never has to guess client-side. Re-resolves on routing events (e.g. the
   // operator drags the provider order, or a model gets flagged).
   const [defaultRoute, setDefaultRoute] = useState<ResolvedRoute | null>(null);
-  const noDefaultConfigured = !loading && defaultChain.length === 0;
+  // A default routed by need names no model, but it is configured.
+  const defaultNeed = draft.default && "need" in draft.default ? draft.default.need : undefined;
+  const noDefaultConfigured = !loading && defaultChain.length === 0 && defaultNeed === undefined;
   useEffect(() => {
     if (status !== "connected") return;
     let cancelled = false;
@@ -1156,6 +1183,28 @@ export function RoutingSection() {
               </div>
             </div>
           )}
+          {!loading && defaultNeed && (
+            <div
+              data-routing-default-need={defaultNeed}
+              className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-brand-icon/25 bg-brand-icon/5"
+            >
+              <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0 space-y-1">
+                <p className="text-sm text-foreground">
+                  The default picks the {defaultNeed} model: the best graded model among your connected providers,
+                  chosen on every call. Now:
+                  {implicitDefault ? (
+                    <span className="font-mono font-semibold"> {implicitDefault}</span>
+                  ) : (
+                    " resolving…"
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Add a model below to replace it with an explicit chain.
+                </p>
+              </div>
+            </div>
+          )}
           {noDefaultConfigured && (
             <div className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-brand-icon/25 bg-brand-icon/5">
               <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
@@ -1206,13 +1255,15 @@ export function RoutingSection() {
               <div className="space-y-1.5">
                 {rules.map((rule, i) => {
                   const chain = listRefModels(draft, rule.use);
+                  // A pick by need or a role names no model but still routes.
+                  const catalogueRoute = catalogueRouteLabel(rule.use);
                   const ruleDiagnostics = diagnostics.filter(
                     (diagnostic) => diagnostic.ruleIndex === i,
                   );
                   // A rule with no models can never fire (the runtime compiler
                   // skips it) -- render it inert and keep the switch off so an
                   // "enabled" empty rule can't masquerade as active.
-                  const emptyChain = chain.length === 0;
+                  const emptyChain = chain.length === 0 && catalogueRoute === undefined;
                   const enabled = rule.enabled !== false && !emptyChain;
                   const isDraggingThis = dragging === i;
                   const isOver = overIdx === i && dragging !== null && dragging !== i;
@@ -1292,7 +1343,7 @@ export function RoutingSection() {
                         </div>
                         <div className="flex items-center gap-2 mt-0.5">
                           <span className="text-[11px] text-muted-foreground font-mono truncate">
-                            {chain.join(" → ") || "(no models)"}
+                            {catalogueRoute ?? (chain.join(" → ") || "(no models)")}
                           </span>
                         </div>
                       </div>

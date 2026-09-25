@@ -2,6 +2,7 @@ import { useCallback, useContext, useMemo } from "react";
 import { GatewayContext } from "@/gateway/store";
 import { findAgentRule } from "./routingDisplay";
 export {
+  catalogueRouteLabel,
   findAgentRule,
   listRefModels,
   resolveAgentDisplayModel,
@@ -73,7 +74,8 @@ export type ResolvedRoute = {
   primary: { provider: string; model: string };
   fallbacks: string[];
   role?: string;
-  source: "activation" | "session" | "rule" | "capability" | "default" | "platform";
+  /** Which tier decided (runtime RoutedRoute.source). `need`: a background job's pick by need (cheap or fast). */
+  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform";
   matchedRuleId?: string;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];

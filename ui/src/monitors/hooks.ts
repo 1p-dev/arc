@@ -585,6 +585,11 @@ export interface ModelChoice {
   recommended?: boolean;
   /** Relative token cost within the provider (low/average/high). */
   tokenUsage?: "low" | "average" | "high";
+  /** From models.list: power, cost and speed, 0 to 10 on ONE scale across every
+   *  provider (10 = most capable, dearest, fastest). Power is at the model's
+   *  default effort, cost from its list price (absent without one), speed at
+   *  its quickest setting. Absent on a model the catalogue does not grade. */
+  grades?: ModelGrades;
   /** Tokeniser identity from the curated catalogue. Models sharing a family
    *  count tokens identically; across families a measurement taken on one says
    *  nothing about the other, so the picker cannot size-check the switch in
@@ -613,6 +618,13 @@ export interface ModelChoice {
    * absent = usable-as-today (older runtimes too) — show nothing. Rendering
    * rules live in `@/lib/modelAvailability`. */
   availability?: ModelAvailabilityInfo;
+}
+
+/** A model's grades as models.list carries them (runtime ModelCatalogEntry.grades). */
+export interface ModelGrades {
+  power: number;
+  cost?: number;
+  speed: number;
 }
 
 /** UI mirror of the runtime's catalogue EffortSpec (curated-models.ts). */
