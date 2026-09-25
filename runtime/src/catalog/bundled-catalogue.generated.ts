@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 164,
+  "revision": 165,
   "news": "## Embedding Models, and two sets of grades for every model\\n\\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\\n- **How it does on each provider.** Its power, cost and speed there stay as they were, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
   "newsHistory": [
     {
@@ -380,20 +380,40 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "overall": 3,
         "reasoning": 3
       },
-      "evidence": "maker-reported"
+      "evidence": "maker-reported",
+      "listPrice": {
+        "input": 0.1,
+        "output": 0.4,
+        "cacheRead": 0.02
+      }
     },
     "doubao-seed-2.1-lite": {
-      "name": "Doubao Seed 2.1 Lite"
+      "name": "Doubao Seed 2.1 Lite",
+      "listPrice": {
+        "input": 0.119,
+        "output": 0.402,
+        "cacheRead": 0.0238
+      }
     },
     "doubao-seed-2.1-pro": {
       "name": "Doubao Seed 2.1 Pro",
       "grades": {
         "reasoning": 6
       },
-      "evidence": "maker-reported"
+      "evidence": "maker-reported",
+      "listPrice": {
+        "input": 0.894,
+        "output": 4.47,
+        "cacheRead": 0.179
+      }
     },
     "doubao-seed-evolving": {
-      "name": "Doubao Seed Evolving"
+      "name": "Doubao Seed Evolving",
+      "listPrice": {
+        "input": 0.894,
+        "output": 4.47,
+        "cacheRead": 0.179
+      }
     },
     "glm-4.7-flash": {
       "name": "GLM-4.7-Flash",
@@ -412,7 +432,12 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "coding": 5,
         "agent": 5
       },
-      "evidence": "independent"
+      "evidence": "independent",
+      "listPrice": {
+        "input": 1,
+        "output": 3.2,
+        "cacheRead": 0.2
+      }
     },
     "glm-5.1": {
       "name": "GLM-5.1",
@@ -667,6 +692,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "reasoning": "maker-reported",
         "coding": "independent",
         "agent": "independent"
+      },
+      "listPrice": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.03
       }
     },
     "minimax-m2.7": {

@@ -22,7 +22,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 164,
+  "revision": 165,
   "news": "## Embedding Models, and two sets of grades for every model\n\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\n- **How it does on each provider.** Its power, cost and speed there stay as they were, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
   // The news items published so far, newest first, at most 20, so an instance that jumps several revisions in one
   // update still shows every item it skipped. A revision that clears news moves the published item here, unchanged;
@@ -236,9 +236,15 @@
       "name": "Doubao Seed 2.0 Mini",
       "grades": { "overall": 3, "reasoning": 3 },
       "evidence": "maker-reported",
+      // The maker's list price, read 2026-09-25: BytePlus ModelArk's price for Seed 2.0 Mini (prompts up to 128K),
+      // https://docs.byteplus.com/en/docs/ModelArk/1544106.
+      "listPrice": { "input": 0.1, "output": 0.4, "cacheRead": 0.02 },
     },
     "doubao-seed-2.1-lite": {
       "name": "Doubao Seed 2.1 Lite",
+      // The maker's list price, read 2026-09-25: Volcengine Ark's price, CNY 0.8, 2.7 and 0.16 (not on BytePlus),
+      // converted at the ECB rates of 2026-09-25, https://docs.volcengine.com/docs/ark/doc/model-pricing.
+      "listPrice": { "input": 0.119, "output": 0.402, "cacheRead": 0.0238 },
     },
     // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
     //   ARC-AGI-2 62.5: ARC-AGI-2, model card Table 11 (input format and effort not stated); its HLE-Verified and
@@ -248,9 +254,15 @@
       "name": "Doubao Seed 2.1 Pro",
       "grades": { "reasoning": 6 },
       "evidence": "maker-reported",
+      // The maker's list price, read 2026-09-25: Volcengine Ark's price, CNY 6, 30 and 1.2 (not on BytePlus),
+      // converted at the ECB rates of 2026-09-25, https://docs.volcengine.com/docs/ark/doc/model-pricing.
+      "listPrice": { "input": 0.894, "output": 4.47, "cacheRead": 0.179 },
     },
     "doubao-seed-evolving": {
       "name": "Doubao Seed Evolving",
+      // The maker's list price, read 2026-09-25: Volcengine Ark's price, CNY 6, 30 and 1.2 (not on BytePlus),
+      // converted at the ECB rates of 2026-09-25, https://docs.volcengine.com/docs/ark/doc/model-pricing.
+      "listPrice": { "input": 0.894, "output": 4.47, "cacheRead": 0.179 },
     },
     // Maker-reported overall, reasoning, coding, from the maker's own published results (read 2026-09-25):
     //   GPQA Diamond 75.2: GPQA as the card labels it (the Diamond set, as Z.ai reports it);
@@ -266,6 +278,8 @@
       "name": "GLM-5",
       "grades": { "overall": 4, "reasoning": 4, "coding": 5, "agent": 5 },
       "evidence": "independent",
+      // The maker's list price, read 2026-09-25: Z.ai's price for GLM-5, https://docs.z.ai/guides/overview/pricing.
+      "listPrice": { "input": 1, "output": 3.2, "cacheRead": 0.2 },
     },
     // Maker-reported agent, from the maker's own published results (read 2026-09-25):
     //   Terminal-Bench 2.0 63.5: Terminal-Bench 2.0 with Terminus-2 (69.0 with Claude Code; the lower kept);
@@ -449,6 +463,9 @@
         "coding": "independent",
         "agent": "independent",
       },
+      // The maker's list price, read 2026-09-25: MiniMax's price for MiniMax-M2.5, listed under Legacy Models,
+      // https://platform.minimax.io/docs/guides/pricing-paygo.
+      "listPrice": { "input": 0.3, "output": 1.2, "cacheRead": 0.03 },
     },
     // Maker-reported reasoning, from the maker's own published results (read 2026-09-25):
     //   GPQA Diamond 89.8: GPQA Diamond, MiniMax-M2 Series technical report; https://arxiv.org/html/2605.26494v2
