@@ -11,6 +11,7 @@ const stubs = vi.hoisted(() => ({
   allowed: new Set<string>(),
   files: new Map<string, string>(),
   reads: [] as Array<{ project: string; path: string }>,
+  provenance: new Map<string, { slug: string; indexedRoot: string }>(),
 }));
 
 vi.mock("../projects/store.js", async (importOriginal) => ({
@@ -21,7 +22,11 @@ vi.mock("../context-sources/service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../context-sources/service.js")>()),
   listSources: () => SOURCES,
   getSource: (id: string) => SOURCES.find((source) => source.id === id),
-  getContextSourceResourceSnapshot: () => ({ memories: [], workspaces: [], memoryProvenanceByFoldSlug: new Map() }),
+  getContextSourceResourceSnapshot: () => ({
+    memories: [],
+    workspaces: [],
+    memoryProvenanceByFoldSlug: stubs.provenance,
+  }),
   getClientForSource: async () => ({
     readFile: async (project: string, path: string) => {
       stubs.reads.push({ project, path });
@@ -73,7 +78,12 @@ function foldSource(id: string, slug: string) {
   };
 }
 
-const SOURCES = [foldSource("fold:agency-agent", "agency-agent"), foldSource("fold:secret-team", "secret-team")];
+const SOURCES = [
+  foldSource("fold:agency-agent", "agency-agent"),
+  foldSource("fold:secret-team", "secret-team"),
+  foldSource("fold:mai", "mai"),
+  foldSource("fold:engram", "engram"),
+];
 
 const tool = createContextSearchTool("main", "/ws/agent", "agent:main:aa:read");
 
@@ -92,6 +102,7 @@ beforeEach(() => {
     ["project-agency-agent/big.md", numbered(1000)],
   ]);
   stubs.reads = [];
+  stubs.provenance = new Map();
 });
 
 describe("the path stays inside the Fold project", () => {
@@ -116,21 +127,71 @@ describe("the path stays inside the Fold project", () => {
 });
 
 describe("access follows the search's source policy", () => {
-  it("refuses a source the agent could not search", async () => {
+  it("refuses a source the agent could not search, saying what to do instead (#868)", async () => {
     const out = await read({ source: "fold:secret-team", path: "notes.md" });
-    expect(out).toBe("context_search: error | fold:secret-team is not a source you can search from here.");
+    expect(out).toBe(
+      "context_search: error | fold:secret-team isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:agency-agent.",
+    );
     expect(stubs.reads).toEqual([]);
   });
 
   it("refuses a source that does not exist the same way", async () => {
-    expect(await read({ source: "fold:nowhere", path: "notes.md" })).toBe(
-      "context_search: error | fold:nowhere is not a source you can search from here.",
+    expect(await read({ source: "fold:nowhere", path: "notes.md" })).toMatch(
+      /^context_search: error \| fold:nowhere isn't searchable from this chat\. /,
     );
   });
 
   it("reads through the source's own Fold project", async () => {
     await read({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "2-3" });
     expect(stubs.reads).toEqual([{ project: "project-agency-agent", path: "planning/models/remote.md" }]);
+  });
+});
+
+describe("a guessed source whose file this chat can reach under another (#868)", () => {
+  // Live: a memory row showed /workspaces/main/fold/engram/concepts/...; the
+  // agent guessed fold:engram, while the file is main's own memory, fold:mai.
+  let root: string;
+  beforeEach(async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const nodePath = await import("node:path");
+    root = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-guess-"));
+    fs.mkdirSync(nodePath.join(root, "concepts", "people"), { recursive: true });
+    fs.writeFileSync(nodePath.join(root, "concepts", "people", "frank.md"), "Frank\nprefers short answers\n");
+    stubs.allowed = new Set(["fold:mai"]);
+    stubs.provenance = new Map([["mai", { slug: "mai", indexedRoot: root }]]);
+  });
+
+  it("reads it from the source that holds it, and says which", async () => {
+    const out = await read({ source: "fold:engram", path: "concepts/people/frank.md" });
+    expect(out).toBe(
+      [
+        "fold:engram isn't searchable from this chat; concepts/people/frank.md is read from fold:mai, which holds it. A row with a local path opens with the read tool.",
+        "fold:mai concepts/people/frank.md:1-2 (2 lines)",
+        "1  Frank",
+        "2  prefers short answers",
+      ].join("\n"),
+    );
+    // Never through the guessed source's Fold project.
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("never follows a link out of the reachable root", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const nodePath = await import("node:path");
+    const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
+    fs.writeFileSync(nodePath.join(outside, "secret.md"), "secret\n");
+    fs.symlinkSync(nodePath.join(outside, "secret.md"), nodePath.join(root, "secret.md"));
+    const out = await read({ source: "fold:engram", path: "secret.md" });
+    expect(out).toMatch(/^context_search: error \| fold:engram isn't searchable from this chat\. /);
+    expect(out).not.toContain("secret\n");
+  });
+
+  it("refuses as before when no reachable root holds the path", async () => {
+    expect(await read({ source: "fold:engram", path: "concepts/people/nobody.md" })).toBe(
+      "context_search: error | fold:engram isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:mai.",
+    );
   });
 });
 

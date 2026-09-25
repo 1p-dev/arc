@@ -6,17 +6,24 @@
  *
  * Access is the search's own source policy (`resolveReadableFoldSource`),
  * asked about one source: a read never reaches a source the caller could not
- * search. The path must stay inside the Fold project. A long read stops at a
+ * search. A source the caller cannot search is refused with what to do (a
+ * local path opens with the read tool) and what it can search; when the path
+ * names a file under one of those sources' own local roots, most often the
+ * agent's own Memory Space guessed under another name, that file is read and
+ * the answer names the source that holds it (#868). The path must stay inside the Fold project. A long read stops at a
  * line or character ceiling and says, through `truncateForModel`, how to read
  * on.
  */
 
+import fs from "node:fs/promises";
 import path from "node:path";
+import { isWithin } from "../canon/paths.js";
 import { getClientForSource } from "../context-sources/service.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
-import { resolveReadableFoldSource } from "./context-search-fanout.js";
+import { chatSearchableFoldSources, resolveReadableFoldSource } from "./context-search-fanout.js";
 import { formatError } from "./context-search-format.js";
 import { foldSourceProjectRef } from "./context-search-providers.js";
+import type { FoldRootLocation } from "./context-search-shared.js";
 
 /** At most this many lines, and this many characters, in one read. */
 export const READ_LINE_CEILING = 300;
@@ -123,6 +130,56 @@ export function renderFoldRead(params: { source: string; path: string; text: str
   return `${params.source} ${params.path}:${start}-${shownEnd} (${total} lines)\n${shown}`;
 }
 
+/** How many searchable sources a refusal names. */
+const SEARCHABLE_LISTED = 8;
+
+function searchableHere(ids: readonly string[]): string {
+  if (ids.length === 0) {
+    return "Nothing is searchable here.";
+  }
+  const listed = ids.slice(0, SEARCHABLE_LISTED);
+  const more = ids.length - listed.length;
+  return `Searchable here: ${listed.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+}
+
+/** A local copy is read only below this size; the read shows a few hundred
+ *  lines at most anyway. */
+const LOCAL_READ_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The file `relativePath` names under one of this chat's own local roots, and
+ * its text, or null. Only sources a search from this chat reaches, only local
+ * roots (the host's own paths, never Fold's), only a regular file whose real
+ * path stays inside its root's real path, so a link cannot lead out. Access
+ * is never wider than the search's: these are files the caller can already
+ * read with the read tool.
+ */
+async function findReachableCopy(
+  roots: ReadonlyMap<string, FoldRootLocation>,
+  relativePath: string,
+): Promise<{ sourceId: string; text: string } | null> {
+  for (const [sourceId, location] of roots) {
+    if (location.kind !== "local") {
+      continue;
+    }
+    try {
+      const root = await fs.realpath(location.path);
+      const file = await fs.realpath(path.join(root, relativePath));
+      if (!isWithin(root, file)) {
+        continue;
+      }
+      const stat = await fs.stat(file);
+      if (!stat.isFile() || stat.size > LOCAL_READ_MAX_BYTES) {
+        continue;
+      }
+      return { sourceId, text: await fs.readFile(file, "utf8") };
+    } catch {
+      // Not there, or not readable: try the next root.
+    }
+  }
+  return null;
+}
+
 /** The read action, from the tool's arguments to its answer. */
 export async function handleFoldRead(
   agentId: string,
@@ -145,7 +202,19 @@ export async function handleFoldRead(
   }
   const source = resolveReadableFoldSource(agentId, ref, projectId);
   if (!source) {
-    return formatError(`${ref} is not a source you can search from here.`);
+    const reach = chatSearchableFoldSources(agentId, projectId);
+    // A guessed source: the path may be a file this chat reaches under one of
+    // its own local roots, most often the agent's own Memory Space (#868).
+    const local = await findReachableCopy(reach.roots, filePath);
+    if (local) {
+      return [
+        `${ref} isn't searchable from this chat; ${filePath} is read from ${local.sourceId}, which holds it. A row with a local path opens with the read tool.`,
+        renderFoldRead({ source: local.sourceId, path: filePath, text: local.text, range }),
+      ].join("\n");
+    }
+    return formatError(
+      `${ref} isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as \`fold:<slug> <path>\`. ${searchableHere(reach.ids)}`,
+    );
   }
   const client = await getClientForSource(source);
   if (!client) {

@@ -47,8 +47,9 @@ describe("the context_search tool surface", () => {
     // capability-angle rule nano-loop used to repeat. 3335 later the same day:
     // the brief asks for facts, the kind needed most first, what to leave out
     // and no contact details (18 bytes), and the read action takes `source`,
-    // `path` and `lines` for a Fold-only row (179 bytes).
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3335);
+    // `path` and `lines` for a Fold-only row (179 bytes). 3338 from the #868
+    // live check: the read action says it is for `via read` rows (3 bytes).
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3338);
   });
 
   it("pins the parameter names and their order", () => {
@@ -113,7 +114,7 @@ describe("the context_search tool surface", () => {
       verbose: 72,
       detail: 47,
       relaxed: 63,
-      action: 201,
+      action: 204,
       sourceIds: 91,
       source: 18,
       path: 15,

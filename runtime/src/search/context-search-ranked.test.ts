@@ -566,6 +566,10 @@ describe("which kind of call it is", () => {
 describe("the tool definition", () => {
   const properties = tool.parameters.properties as Record<string, { description?: string; enum?: string[] }>;
 
+  it("says the read action is for via read rows (#868)", () => {
+    expect(properties.action.description).toContain("read opens a via read row's file");
+  });
+
   it("says to load a named skill or tool rather than search for it, and to open a row that answers rather than search again", async () => {
     // A turn on mai searched six times for one question, twice for a skill its
     // own preferences note named.
@@ -677,13 +681,14 @@ describe("a ranked search", () => {
         "Work down the list and stop when you have what you need.",
         "Labels are shortened; open an item for its full text.",
         "",
+        // The query says "voice notes": it names the skill of that name (#868),
+        // and a named item comes first.
+        "0.52  skill, exact name       voice-notes                   Transcribe inbound voice notes.",
         "0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
         "0.93  file, via read          fold:agency-agent planning/models/remote.md:1-112  agency-agent/agency-agent@main · planning/models/remote.md:1-112: The model catalogue is hosted remotely as signed JSON.",
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
         '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
         "0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.",
-        // The query says "voice notes": it names the skill of that name (#868).
-        "0.52  skill, exact name       voice-notes                   Transcribe inbound voice notes.",
         "0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
         "0.60  tool                    transcribe                    Turn an audio file into text.",
         "0.55  job                     job:job-17                    Telegram onboarding [active]",
@@ -770,6 +775,14 @@ describe("a ranked search", () => {
         candidates: [
           {
             kind: "skill",
+            id: "voice-notes",
+            source: "skills",
+            probability: 0.52,
+            shown: true,
+            exact: true,
+          },
+          {
+            kind: "skill",
             id: "telegram-connect",
             source: "skills",
             probability: 0.94,
@@ -802,14 +815,6 @@ describe("a ranked search", () => {
             source: "tools",
             probability: 0.71,
             shown: true,
-          },
-          {
-            kind: "skill",
-            id: "voice-notes",
-            source: "skills",
-            probability: 0.52,
-            shown: true,
-            exact: true,
           },
           {
             kind: "memory",
@@ -969,8 +974,8 @@ describe("a ranked search", () => {
     // The query names the voice-notes skill (#868), which the sparse answer
     // left out: shown all the same, as under the floor.
     expect(out.split("\n").filter((line) => /^(\d\.\d\d|<0\.3) {2}/.test(line))).toEqual([
-      "0.95  skill              telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
       "<0.3  skill, exact name  voice-notes                   Transcribe inbound voice notes.",
+      "0.95  skill              telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
     ]);
     expect(out).toContain("14 candidates ranked by claude-haiku in 4.8 s. 2 shown, 12 dropped.");
     const log = recorded.logs[0];
@@ -1230,6 +1235,56 @@ describe("a ranked search", () => {
       shown: true,
       exact: true,
     });
+  });
+
+  it("marks the skill keywords name, first, and forces no note that only says the same two words (#868)", async () => {
+    // Live: keywords "writing-style" marked 9 of 10 rows exact phrase, and the
+    // named skill came ninth.
+    stubs.searchSkills.mockResolvedValue([
+      {
+        name: "writing-style",
+        description: "Write clearly and directly for the operator.",
+        tags: [],
+        tier: "deferred",
+        path: "/skills/writing-style/SKILL.md",
+      },
+    ]);
+    stubs.querySearchIndex.mockImplementation(async (params: { q: string }) => ({
+      hits: [
+        ...ftsHits(),
+        {
+          type: "workspace_file",
+          workspace_id: "ws-1",
+          workspace_path: "notes/style.md",
+          title: "style.md",
+          _formatted: { body: "notes/style.md\nTeam space\n\nOur <mark>writing</mark> <mark>style</mark> is plain." },
+        },
+      ],
+      query: params.q,
+      processingTimeMs: 1,
+    }));
+    fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(
+          keyed.map(({ key, candidate }) => [
+            key,
+            candidate.id === "writing-style" ? 0.45 : candidate.id.endsWith("style.md") ? 0.3 : 0.1,
+          ]),
+        ),
+        model: "jev-1.13.0",
+        latencyMs: 600,
+      }),
+    });
+    const out = await search({
+      brief: "Find the writing style skill.",
+      keywords: "writing-style",
+      providers: { fold: 0 },
+    });
+    expect(out.split("\n").filter((line) => /^\d\.\d\d {2}/.test(line))).toEqual([
+      "0.45  skill, exact name  writing-style                 Write clearly and directly for the operator.",
+    ]);
+    expect(out).not.toContain("exact phrase");
   });
 
   it("does not force a skill the brief names when keywords and query do not (#868)", async () => {

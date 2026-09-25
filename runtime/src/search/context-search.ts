@@ -223,7 +223,7 @@ export function createContextSearchTool(
           type: "string",
           enum: ["sources", "sync", "set_defaults", "add_defaults", "remove_defaults", "read"],
           description:
-            "Instead of searching: read opens a fold: row's file; sources lists the project's custom Fold sources, sync re-discovers them, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
+            "Instead of searching: read opens a via read row's file; sources lists the project's custom Fold sources, sync re-discovers them, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
         },
         sourceIds: {
           type: "array",

@@ -906,8 +906,9 @@ export function nameTokens(text: string): string[] {
     .filter((token) => token.length >= 2);
 }
 
-/** A phrase is at least this many words; one word is a keyword, not a phrase. */
-export const EXACT_PHRASE_MIN_WORDS = 2;
+/** A phrase is at least this many words: two ("writing style") forced in
+ *  every note that says them (#868); #855's phrase was five. */
+export const EXACT_PHRASE_MIN_WORDS = 3;
 
 /** Whether `words` holds `run` as consecutive entries. */
 function holdsRun(words: readonly (string | null)[], run: readonly string[]): boolean {
