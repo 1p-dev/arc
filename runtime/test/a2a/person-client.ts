@@ -62,7 +62,21 @@ export async function personRpc<T = unknown>(
   params: Record<string, unknown> = {},
 ): Promise<T> {
   const client = await personClient(instance);
-  return await client.request<T>(method, params);
+  try {
+    return await client.request<T>(method, params);
+  } catch (error) {
+    // AN INSTANCE THAT RESTARTED UNDER THIS CLIENT. Its socket died with the
+    // old process and it is still reconnecting on its own backoff when the
+    // next call comes, which throws before anything is sent. A person reloads
+    // the page: a fresh client, once. `pairing-lifecycle` met this straight
+    // after `restart()` in CI (run 36194571024).
+    if (!(error instanceof Error) || !error.message.includes("gateway not connected")) {
+      throw error;
+    }
+    // The old client is dropped whatever its stop says: it is being replaced.
+    await stopPersonClient(instance).catch(() => {});
+    return await (await personClient(instance)).request<T>(method, params);
+  }
 }
 
 /** Close a person's client, if this instance has one. Safe to call twice. */

@@ -36,6 +36,26 @@ function hasExited(child: GatewayChild): boolean {
   return child.exitCode !== null || child.signalCode !== null;
 }
 
+/**
+ * One line of evidence about the run itself: when an instance was ready, what
+ * its boot cost, when a journey killed it. The e2e config runs vitest `silent`,
+ * so a `console.log` never reaches a CI lane's log; when the battery names its
+ * output directory (`TEST_ALL_OUT`), the line is also appended to
+ * `a2a-run-timeline.log` there, which the battery uploads with the lane's log.
+ */
+export function recordRunLine(line: string): void {
+  const stamped = `[${new Date().toISOString()}] ${line}`;
+  console.log(stamped);
+  const out = process.env.TEST_ALL_OUT?.trim();
+  if (out) {
+    try {
+      fs.appendFileSync(path.join(out, "a2a-run-timeline.log"), `${stamped}\n`);
+    } catch {
+      // Evidence is best effort; the run itself must not fail over it.
+    }
+  }
+}
+
 /** Every child this process started, so a crash cannot leave a gateway behind. */
 const liveChildren = new Set<GatewayChild>();
 let exitHookInstalled = false;
@@ -148,7 +168,7 @@ export async function spawnGateway(params: {
       }
       if ((await isPortOpen(port)) && (await isHealthy(port))) {
         // One line per boot, so a slow boot in a CI run is a number and not a feeling.
-        console.log(`[instance ${name}] ready on ${port} in ${Date.now() - spawnedAt} ms (spawn to /healthz)`);
+        recordRunLine(`[instance ${name}] ready on ${port} in ${Date.now() - spawnedAt} ms (spawn to /healthz)`);
         return child;
       }
       await sleep(POLL_MS);

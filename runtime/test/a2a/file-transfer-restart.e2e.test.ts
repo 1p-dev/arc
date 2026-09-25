@@ -65,7 +65,7 @@ import {
   writeLarge,
 } from "./file-transfer-steps.js";
 import { putHarnessScenario } from "./harness-provider.js";
-import { killGateway, newestBootSummary } from "./instance-process.js";
+import { killGateway, newestBootSummary, recordRunLine } from "./instance-process.js";
 import { startPairedConversation, type PairedConversation } from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 import { stopPersonClient } from "./person-client.js";
@@ -91,7 +91,7 @@ type SetOnDisk = { set_id: string; state: string; receipt_state: string; total_b
 type FileOnDisk = { file_index: number; relative_path: string; state: string; bytes_done: number; length: number };
 
 function timeline(line: string): void {
-  console.log(`[restart-journey ${new Date().toISOString()}] ${line}`);
+  recordRunLine(`[restart-journey] ${line}`);
 }
 
 function setsOn(instance: EasyInstance, direction: "inbound" | "outbound"): SetOnDisk[] {
@@ -128,7 +128,12 @@ function readDead<T>(instance: EasyInstance, sql: string, ...params: unknown[]):
  */
 function partialSize(receiver: EasyInstance, setId: string, index: number): number {
   const suffix = `-${setId}-${index}.part`;
-  const roots = [resolveManagedEasyTmpDir(), path.join(receiver.homeDir, "tmp")];
+  const roots = [path.join(receiver.homeDir, "tmp")];
+  try {
+    roots.unshift(resolveManagedEasyTmpDir());
+  } catch {
+    // This process may not be able to use the shared root; the instance's own temp dir is still searched.
+  }
   const stack = roots.map((root) => ({ dir: root, depth: 0 }));
   while (stack.length > 0) {
     const { dir, depth } = stack.pop()!;
