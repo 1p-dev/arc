@@ -39,6 +39,7 @@ import type {
   EasyPluginApi,
   EasyPluginCommandDefinition,
   EasyPluginHttpRouteParams,
+  EasyPluginToolContext,
   PluginHookRegistration,
 } from "./types.js";
 
@@ -74,14 +75,12 @@ type CoreRegistrationsState = {
   httpRoutes: PluginHttpRouteRegistration[];
   /** Tool factories the runtime registers itself; resolvePluginTools appends
    *  them AFTER the active registry's tool entries. */
-  toolFactories: Array<(ctx: unknown) => unknown>;
-  /** Services the runtime registers itself; startPluginServices appends them
-   *  AFTER the registry's entries. */
-  services: Array<{
-    id: string;
-    start: (ctx: unknown) => void | Promise<void>;
-    stop?: (ctx: unknown) => void | Promise<void>;
-  }>;
+  toolFactories: CoreToolFactory[];
+  /** The keys the factories above were registered under, for the repeat rule. */
+  toolFactoryKeys: Set<string>;
+  /** Services the runtime registers itself, one per id; startPluginServices
+   *  appends them AFTER the registry's entries. */
+  services: CoreService[];
   typed: PluginHookRegistration[] | null;
   legacy: LegacyRegistration[] | null;
   /** How many installers the cached registrations were built from. */
@@ -96,6 +95,7 @@ const state = resolveGlobalSingleton<CoreRegistrationsState>(Symbol.for("easy.pl
   commands: [],
   httpRoutes: [],
   toolFactories: [],
+  toolFactoryKeys: new Set(),
   services: [],
   typed: null,
   legacy: null,
@@ -312,25 +312,63 @@ export function clearCoreHttpRoutesForTest(): void {
 }
 
 /**
- * Tool factories the runtime registers ITSELF (plugin-migration chunk 23,
- * ruling R1). Unlike methods and routes, tools are NOT name-keyed at
- * registration -- a factory registered on both sides would serve the tool
- * twice in one turn -- so the cutover that populates this list deletes the
- * plugin's registrations in the same commit rather than relying on a
- * migration-window collision rule. The installer records each definition
- * into the tool registry itself (runtime-side probe), so nothing here names
- * the registry's cone.
+ * What a core tool factory yields, as far as the registration can hold it to:
+ * a name, and an `execute` that takes the call id and then the params, which
+ * is how the runner calls every tool. Typed `any`, a tool whose `execute` took
+ * `(params)` alone compiled, and in a real run read the call id as its params
+ * (the connections tool, 2026-09-21). Deliberately not `AnyAgentTool`: the
+ * core tools declare plain JSON-schema parameters and results without
+ * `details`, which that type refuses for reasons that are not this one.
  */
-export function registerCoreToolFactory(factory: (ctx: unknown) => unknown): void {
+export type CoreTool = {
+  name: string;
+  // oxlint-disable-next-line typescript/no-explicit-any -- each tool narrows its own params
+  execute: (toolCallId: string, params: any, ...rest: any[]) => unknown;
+};
+
+export type CoreToolFactory = (ctx: EasyPluginToolContext) => CoreTool | CoreTool[] | null | undefined;
+
+export type CoreService = {
+  id: string;
+  start: (ctx: unknown) => void | Promise<void>;
+  stop?: (ctx: unknown) => void | Promise<void>;
+};
+
+/**
+ * Tool factories the runtime registers ITSELF (plugin-migration chunk 23,
+ * ruling R1). The installer records each definition into the tool registry
+ * itself (runtime-side probe), so nothing here names the registry's cone.
+ *
+ * KEYED, because the list is on a process-wide slot and its callers are not:
+ * a second module graph evaluating an installer, or a hot re-registration
+ * (`tool_update`), would otherwise append a second factory for the same tool,
+ * built on every turn and refused as a name conflict, logged, every time
+ * (`plugins/tools.ts`). The key is the tool's name where the caller knows it; the
+ * FIRST registration under a key holds, as for commands, routes and services,
+ * because the first graph is the one the gateway runs. With no key the same
+ * function is still one registration, and a different function is a new one.
+ * `engram/concepts/problems/plugin-double-evaluation.md`.
+ *
+ * Answers whether the factory was added.
+ */
+export function registerCoreToolFactory(factory: CoreToolFactory, key?: string): boolean {
+  if (key ? state.toolFactoryKeys.has(key) : state.toolFactories.includes(factory)) {
+    return false;
+  }
+  if (key) {
+    state.toolFactoryKeys.add(key);
+  }
   state.toolFactories.push(factory);
+  return true;
 }
 
-export function coreToolFactories(): Array<(ctx: unknown) => unknown> {
+export function coreToolFactories(): CoreToolFactory[] {
   return state.toolFactories;
 }
 
 export function clearCoreToolFactoriesForTest(): void {
   state.toolFactories = [];
+  state.toolFactoryKeys = new Set();
 }
 
 /**
@@ -339,20 +377,18 @@ export function clearCoreToolFactoriesForTest(): void {
  * entries, the same append-at-read shape as routes and tool factories: the
  * lifecycle (start under the service context, stop in reverse at shutdown)
  * is unchanged, and an activating registry rebuild cannot clear them.
+ *
+ * ONE PER ID, the first holding, for the reason the tool factories are keyed:
+ * a second registration of the same service would start it twice.
  */
-export function registerCoreService(service: {
-  id: string;
-  start: (ctx: unknown) => void | Promise<void>;
-  stop?: (ctx: unknown) => void | Promise<void>;
-}): void {
+export function registerCoreService(service: CoreService): void {
+  if (state.services.some((existing) => existing.id === service.id)) {
+    return;
+  }
   state.services.push(service);
 }
 
-export function coreServices(): Array<{
-  id: string;
-  start: (ctx: unknown) => void | Promise<void>;
-  stop?: (ctx: unknown) => void | Promise<void>;
-}> {
+export function coreServices(): CoreService[] {
   return state.services;
 }
 

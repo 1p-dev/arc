@@ -76,9 +76,10 @@ export function resolvePluginTools(params: {
   const blockedPlugins = new Set<string>();
 
   // The runtime's own tool factories ride AFTER the registry's (ruling R1,
-  // chunk 23). Tools are not name-keyed at registration, so the cutover that
-  // filled this list deleted the plugin's registrations in the same commit;
-  // the append itself makes no collision rule.
+  // chunk 23). The core list is keyed by tool name at registration, so a
+  // second module graph or a hot re-registration adds nothing to it
+  // (core-registrations.ts); across the two lists the append makes no
+  // collision rule, and the name check below keeps the first.
   const coreEntries = coreToolFactories().map((factory) => ({
     pluginId: "easy-core",
     source: "core",

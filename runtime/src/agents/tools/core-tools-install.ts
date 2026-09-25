@@ -152,7 +152,7 @@ import {
 import { readRecentLogLines } from "../../logging/recent-log-lines.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createTaggedLogger } from "../../logging/tagged-log.js";
-import { registerCoreToolFactory } from "../../plugins/core-registrations.js";
+import { registerCoreToolFactory, type CoreToolFactory } from "../../plugins/core-registrations.js";
 import {
   createPluginRuntime,
   getGatewaySessionInputRuntime,
@@ -247,16 +247,20 @@ export function installCoreAgentTools(): void {
   let pluginRuntime: ReturnType<typeof createPluginRuntime> | null = null;
   const api = {
     logger: log,
-    registerTool: (factory: (ctx: unknown) => unknown) => {
+    // Typed, so every tool's `execute` is held to `(toolCallId, params)`; the
+    // probed name is the registration key, so a repeat is one registration.
+    registerTool: (factory: CoreToolFactory) => {
+      let key: string | undefined;
       try {
-        const def = typeof factory === "function" ? factory(stubCtx) : factory;
-        if (def && typeof def === "object") {
+        const def = factory(stubCtx);
+        if (def && typeof def === "object" && !Array.isArray(def)) {
           recordPluginTool(def as never);
+          key = def.name;
         }
       } catch {
         /* factory needs real ctx -- skip registry capture */
       }
-      registerCoreToolFactory(factory);
+      registerCoreToolFactory(factory, key);
     },
     runtime: {
       get subagent() {

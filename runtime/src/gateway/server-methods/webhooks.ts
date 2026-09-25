@@ -1,9 +1,10 @@
 // Gateway-native webhook verbs (Plan 04, slice 2.3). webhook.create mints a
 // persistent agent/operator-created inbound endpoint in the unified registry.
 // It lives here (not as a plugin verb) because the abuse guard needs cfg +
-// resolveDeliveryTarget, which are gateway-internal. Lifecycle verbs
-// (webhook.list / setEnabled / endpoint.revoke / consumer.revoke) remain plugin
-// verbs over the same registry; see plugin/src/webhooks/webhookVerbs.ts.
+// resolveDeliveryTarget, which are gateway-internal. The lifecycle verbs
+// (webhook.list / setEnabled / endpoint.revoke / consumer.revoke) are
+// registered by the flip over the same registry; see
+// gateway/easy-registrations/webhooks/webhookVerbs.ts.
 
 import { loadConfig } from "../../config/config.js";
 import type { WebhookAuth } from "../../infra/webhook-endpoints.js";

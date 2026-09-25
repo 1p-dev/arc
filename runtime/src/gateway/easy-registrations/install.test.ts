@@ -219,4 +219,35 @@ describe("the flipped registration surface", () => {
     expect(coreTypedHooks().length).toBe(hooksAfterFirst);
     expect(coreHttpRoutes().length).toBe(routesAfterFirst);
   });
+
+  /**
+   * And once per PROCESS. The registries this pass writes are on process-wide
+   * slots (`plugins/core-registrations.ts`), so the once-guard is on one too: a
+   * second module graph reaching this function used to find its own guard
+   * clear and record every tool factory and service again.
+   */
+  it("installs once per process: a second module graph's pass records nothing either", async () => {
+    const toolsAfterFirst = coreToolFactories().length;
+    const servicesAfterFirst = coreServices().length;
+    const hooksAfterFirst = coreTypedHooks().length;
+    const routesAfterFirst = coreHttpRoutes().length;
+
+    const firstGraph = await import("./install.js");
+    vi.resetModules();
+    const secondGraph = await import("./install.js");
+    // THE CONTROL: really a second evaluation of the module and its guard.
+    expect(secondGraph.installEasyRegistrations).not.toBe(firstGraph.installEasyRegistrations);
+
+    const info = vi.fn();
+    const second = secondGraph.installEasyRegistrations({
+      cfg: { agents: { list: [] } } as never,
+      log: { info, warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
+    });
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("already installed in this process"));
+    expect(second.methodNames).toEqual(pinned.methods);
+    expect(coreToolFactories().length).toBe(toolsAfterFirst);
+    expect(coreServices().length).toBe(servicesAfterFirst);
+    expect(coreTypedHooks().length).toBe(hooksAfterFirst);
+    expect(coreHttpRoutes().length).toBe(routesAfterFirst);
+  }, 180_000);
 });
