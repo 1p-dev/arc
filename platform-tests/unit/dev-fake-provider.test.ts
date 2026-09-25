@@ -304,6 +304,18 @@ describe("dev-fake-provider catalogue", () => {
     }
   });
 
+  it("keeps easy-dev-fake off the Image generation list: every def declares a capability", () => {
+    // The Admin Image Models page lists every model of a connected provider
+    // whose models declare no capability as "imported", a possible image
+    // generator. These are text chat fixtures, so each def declares one, and
+    // none declares that it generates images. The runtime side is pinned in
+    // runtime/src/gateway/server.models-voicewake-misc.test.ts.
+    for (const d of buildProviderModelDefs()) {
+      expect(Object.keys(d.capabilities).length).toBeGreaterThan(0);
+      expect(Object.entries(d.capabilities)).not.toContainEqual(["image", "native"]);
+    }
+  });
+
   it("estimates ~4 chars per token over serialised messages and tools", () => {
     const messages = [{ role: "user", content: "x".repeat(400) }];
     const tools = [{ type: "function", function: { name: "read", description: "y".repeat(80) } }];

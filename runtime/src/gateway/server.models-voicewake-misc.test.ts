@@ -11,6 +11,7 @@ import {
 import { getChannelPlugin } from "../channels/plugins/index.js";
 import type { ChannelOutboundAdapter } from "../channels/plugins/types.js";
 import { clearConfigCache } from "../config/config.js";
+import { buildProviderEntry, DEV_FAKE_MODELS, DEV_FAKE_PROVIDER_ID } from "../dev-fake/catalog.js";
 import { resolveCanvasHostUrl } from "../infra/canvas-host-url.js";
 import { GatewayLockError } from "../infra/gateway-lock.js";
 import { getActivePluginRegistry, setActivePluginRegistry } from "../plugins/runtime.js";
@@ -364,6 +365,25 @@ describe("gateway server models + voicewake", () => {
         `${TEST_HARNESS_PROVIDER_ID}/${TEST_HARNESS_IMAGE_MODEL_ID}`,
       ]);
     });
+  });
+
+  test("easy-dev-fake's rows declare what they do, so none is on the Image generation list", async () => {
+    const models = await withModelsConfig(
+      { models: { providers: { [DEV_FAKE_PROVIDER_ID]: buildProviderEntry() } } },
+      async () => {
+        seedPiCatalog();
+        return (await listModels()).payload?.models ?? [];
+      },
+    );
+    const devFake = models.filter((m) => m.provider === DEV_FAKE_PROVIDER_ID);
+
+    expect(devFake.map((m) => m.id).toSorted()).toEqual(DEV_FAKE_MODELS.map((model) => model.id).toSorted());
+    for (const row of devFake) {
+      expect(row.connected).toBe(true);
+      expect(Object.keys(row.capabilities ?? {}).length).toBeGreaterThan(0);
+      expect(row.capabilities?.image).not.toBe("native");
+    }
+    expect(imageGenerationListRefs(models).filter((ref) => ref.startsWith(`${DEV_FAKE_PROVIDER_ID}/`))).toEqual([]);
   });
 
   test("with the harness off, models.list has nothing from it", async () => {
